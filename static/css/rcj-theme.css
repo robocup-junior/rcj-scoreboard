@@ -401,7 +401,7 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
 .side-item.nested-2 { padding-left: 48px; font-size: 12px; color: var(--mute); }
 .side-sep { height: 1px; background: var(--line); margin: 8px 12px; }
 
-/* Sidebar Leagues tree (core/nav_tree.py): sport groups fold, and leagues fold to stages.
+/* Sidebar Leagues tree (core/sports.py, templates/_sidebar.html): sport groups fold, and leagues fold to stages.
    nav.js drives the toggles; without it the toggles stay hidden and the server's state shows. */
 .side-group {
   margin: 2px 8px 8px;
@@ -1829,9 +1829,8 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 /* ═══ Rescue document admin (card grid, one card per league —
  * CMS migration plan follow-up: "very technical," cramped small
  * buttons weren't taking advantage of the page's available width;
- * mirrors the Common/Leagues card language already established on
- * the Rescue landing page, ``.rescue-common-card``/``.rescue-league-
- * hero`` above) ═══ */
+ * mirrors the card language of ``.rescue-common-card`` on the sport
+ * overview page above) ═══ */
 .rescue-doc-card-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(440px, 1fr));

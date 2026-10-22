@@ -13,23 +13,13 @@ from core.models import League
 from core.sports import SPORTS, SPORTS_BY_KEY, stage_url
 
 # Section keys (core.nav_sections) that belong to a sport even without a league in the URL.
-_SECTION_SPORT = {key: sport.key for sport in SPORTS for key in sport.sections} | {
-    "inspection": League.Type.SOCCER
-}
+_SECTION_SPORT = {key: sport.key for sport in SPORTS for key in sport.sections}
 
 
 @dataclass(frozen=True)
 class Crumb:
     label: str
     url: str | None  # None: the current page
-
-
-def page_sport(match, section, leagues=None) -> str | None:
-    """The sport the page belongs to, from its league (if any) or its section."""
-    league = find_league(match, leagues)
-    if league is not None:
-        return league.league_type
-    return _SECTION_SPORT.get(section.key) if section is not None else None
 
 
 def find_league(match, leagues=None):
@@ -39,20 +29,22 @@ def find_league(match, leagues=None):
         return None
     if leagues is not None:
         return next((lg for lg in leagues if lg.abbrev.lower() == abbrev.lower()), None)
-    if not hasattr(match, "_crumb_league"):
-        match._crumb_league = League.objects.filter(
-            tournament__slug=match.kwargs.get("slug"), abbrev__iexact=abbrev
-        ).first()
-    return match._crumb_league
+    return League.objects.filter(
+        tournament__slug=match.kwargs.get("slug"), abbrev__iexact=abbrev
+    ).first()
 
 
-def trail(
-    match, section, path, league_caps=lambda league: frozenset(), leagues=None
-) -> list[Crumb]:
+def page_sport(league, section) -> str | None:
+    """The sport the page belongs to, from its league (if any) or its section."""
+    if league is not None:
+        return league.league_type
+    return _SECTION_SPORT.get(section.key) if section is not None else None
+
+
+def trail(match, section, path, league, league_caps=lambda league: frozenset()) -> list[Crumb]:
     slug = match.kwargs.get("slug")
     view_name = getattr(match, "view_name", None) or ""
-    league = find_league(match, leagues)
-    sport = SPORTS_BY_KEY.get(page_sport(match, section, leagues))
+    sport = SPORTS_BY_KEY.get(page_sport(league, section))
     crumbs = []
     if sport is not None and sport.landing:
         crumbs.append(Crumb(sport.label, reverse(sport.landing, kwargs={"slug": slug})))

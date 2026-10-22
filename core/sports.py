@@ -109,7 +109,7 @@ SPORTS: tuple[Sport, ...] = (
         League.Type.SOCCER,
         "○",
         "soccer:landing",
-        frozenset({"soccer", "referees", "results"}),
+        frozenset({"soccer", "referees", "results", "inspection"}),
         (
             Tool(
                 "Enter results",
@@ -208,8 +208,8 @@ def sport_tree(
 ) -> list[NavSport]:
     """The sidebar groups for ``leagues`` (ordered, with ``nav_stages`` and ``nav_caps``).
 
-    Only sports with a league get a group, in the user's ``order``. Sets ``league.nav_current`` and each stage's
-    ``nav_url``; runs no queries.
+    Only sports with a league get a group, in the user's ``order``. Sets
+    ``league.nav_current`` and each stage's ``nav_url``; runs no queries.
     """
     view_name = view_name or ""
     groups = []

@@ -171,8 +171,9 @@ def nav(request):
     if slug is not None:
         # Signed in, the sidebar's leagues are loaded already: the trail reuses them.
         leagues = ctx["nav_tournament_leagues"] if "_league_caps" in ctx else None
-        ctx["nav_crumbs"] = crumbs.trail(match, section, request.path, league_caps, leagues)
-        sport = crumbs.page_sport(match, section, leagues)
+        league = crumbs.find_league(match, leagues)
+        ctx["nav_crumbs"] = crumbs.trail(match, section, request.path, league, league_caps)
+        sport = crumbs.page_sport(league, section)
         ctx["nav_show_results_desk"] = ctx["nav_can_enter_results"] and sport != League.Type.RESCUE
     ctx.pop("_league_caps", None)
     return ctx

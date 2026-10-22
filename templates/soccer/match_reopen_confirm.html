@@ -3,9 +3,7 @@
 {% block title %}Reopen {{ match.code }} — {{ tournament.name }}{% endblock %}
 
 {% block topbar_crumbs %}
-  {% include "_crumbs.html" %}
-  <span class="sep">/</span>
-  <span class="cur">Reopen {{ match.code }}</span>
+  {% include "_crumbs.html" with current="Reopen "|add:match.code %}
 {% endblock %}
 
 {% block content %}
