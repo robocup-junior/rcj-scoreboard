@@ -55,13 +55,13 @@ def test_effective_match_timing(override_seconds, expected_seconds):
         assert timing.play_duration + timing.half_time_duration <= timing.slot_duration
 
 
-# Window 09:00-12:00, 25-minute match, 5-minute venue break unless the row overrides.
+# Window 09:00-12:00, 25-minute match, 5-minute field break unless the row overrides.
 @pytest.mark.parametrize(
-    "window, venue_busy, team_busy, expected",
+    "window, field_busy, team_busy, expected",
     [
         pytest.param(None, [], [], _dt(9), id="empty-window"),
         pytest.param((_dt(9), _dt(9, 20)), [], [], None, id="window-too-short"),
-        pytest.param(None, [(_dt(9), _dt(9, 25))], [], _dt(9, 30), id="venue-blocker-plus-break"),
+        pytest.param(None, [(_dt(9), _dt(9, 25))], [], _dt(9, 30), id="field-blocker-plus-break"),
         pytest.param(None, [], [(_dt(9), _dt(9, 25))], _dt(9, 25), id="team-blocker-no-break"),
         pytest.param(
             None, [(_dt(9), _dt(9, 25))], [(_dt(9, 30), _dt(10))], _dt(10), id="both-blockers"
@@ -87,14 +87,14 @@ def test_effective_match_timing(override_seconds, expected_seconds):
         ),
     ],
 )
-def test_earliest_valid_start(window, venue_busy, team_busy, expected):
+def test_earliest_valid_start(window, field_busy, team_busy, expected):
     window_start, window_end = window or (_dt(9), _dt(12))
-    for busy in (venue_busy, list(reversed(venue_busy))):
+    for busy in (field_busy, list(reversed(field_busy))):
         got = scheduling._earliest_valid_start(
             window_start=window_start,
             window_end=window_end,
             duration=MIN25,
-            venue_occupancy_in_window=busy,
+            field_occupancy_in_window=busy,
             team_occupancy_combined=team_busy,
             break_between_matches=datetime.timedelta(minutes=5),
         )

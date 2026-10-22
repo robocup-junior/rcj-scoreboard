@@ -1,4 +1,4 @@
-"""Venue availability windows and per-tournament scheduling defaults."""
+"""Field availability windows and per-tournament scheduling defaults."""
 
 import datetime
 
@@ -11,27 +11,28 @@ from django.dispatch import receiver
 from core.models import Tournament
 
 
-class VenueAvailability(models.Model):
+class FieldAvailability(models.Model):
     """Naive times on ``date``, interpreted in the tournament's timezone; several per day allowed."""
 
-    venue = models.ForeignKey("core.Venue", on_delete=models.CASCADE, related_name="availability")
+    field = models.ForeignKey("core.Field", on_delete=models.CASCADE, related_name="availability")
     date = models.DateField()
     starts_at = models.TimeField()
     ends_at = models.TimeField()
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        ordering = ["venue", "date", "starts_at", "id"]
+        verbose_name_plural = "field availability"
+        ordering = ["field", "date", "starts_at", "id"]
         constraints = [
             models.CheckConstraint(
                 condition=models.Q(ends_at__gt=models.F("starts_at")),
-                name="soccer_venueavailability_ends_after_start",
+                name="soccer_fieldavailability_ends_after_start",
             )
         ]
-        indexes = [models.Index(fields=["venue", "date"], name="soccer_venueavail_venue_date")]
+        indexes = [models.Index(fields=["field", "date"], name="soccer_fieldavail_field_date")]
 
     def __str__(self):
-        return f"{self.venue} {self.date} {self.starts_at}-{self.ends_at}"
+        return f"{self.field} {self.date} {self.starts_at}-{self.ends_at}"
 
 
 class ScheduleTemplate(models.Model):

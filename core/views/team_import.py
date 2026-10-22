@@ -1,7 +1,6 @@
-"""Bulk team CSV import: upload + preview, then a transactional confirm. Host-only."""
+"""Bulk team CSV import: upload + preview, then a transactional confirm. Needs ``league.configure``."""
 
 import logging
-from datetime import UTC, datetime
 
 from django.contrib import messages
 from django.core.exceptions import ValidationError
@@ -13,8 +12,9 @@ from django.views.generic.edit import FormView
 from core.crud import FormPageMixin
 from core.csv_import import parse_teams_csv
 from core.forms.team import TeamImportUploadForm
-from core.mixins import HostRequiredMixin, LeagueScopedMixin
+from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
 from core.models import League, Team
+from core.roles import Cap
 
 logger = logging.getLogger(__name__)
 
@@ -25,11 +25,13 @@ def _session_key_for(league):
     return f"team_import:{league.pk}"
 
 
-class TeamImportUploadView(FormPageMixin, HostRequiredMixin, LeagueScopedMixin, FormView):
+class TeamImportUploadView(FormPageMixin, CapabilityRequiredMixin, LeagueScopedMixin, FormView):
     """Whole-file errors re-render the upload form; otherwise show the preview.
 
     Only a preview without row errors is stashed in the session for confirm.
     """
+
+    required_caps = Cap.LEAGUE_CONFIGURE
 
     form_class = TeamImportUploadForm
     template_name = "team/import_upload.html"
@@ -45,14 +47,12 @@ class TeamImportUploadView(FormPageMixin, HostRequiredMixin, LeagueScopedMixin, 
         parsed = parse_teams_csv(form.cleaned_data["csv_file"], self.league)
         if parsed.file_errors:
             return self.render_to_response(
-                self.get_context_data(form=form, file_errors=parsed.file_errors)
+                self.get_context_data(form=form, file_errors=parsed.file_errors), status=400
             )
 
         has_errors = any(row.action == "error" for row in parsed.rows)
         if not has_errors:
             self.request.session[_session_key_for(self.league)] = {
-                "league_pk": self.league.pk,
-                "uploaded_at": datetime.now(UTC).isoformat(),
                 "rows": [
                     {
                         "row_number": row.row_number,
@@ -81,7 +81,7 @@ def _failure_reason(exc) -> str:
     """A stable user-facing reason; raw DB constraint text never reaches the flash."""
     if isinstance(exc, IntegrityError):
         return DUPLICATE_REASON
-    raw_messages = list(getattr(exc, "messages", None) or [])
+    raw_messages = exc.messages
     if any("Constraint" in m or "UNIQUE constraint" in m or "unique" in m for m in raw_messages):
         return DUPLICATE_REASON
     return "; ".join(raw_messages[:3]) or "invalid row data"
@@ -93,10 +93,11 @@ def _where(row) -> str:
     return f" at row {row['row_number']} (team {row['data'].get('name', '')!r})"
 
 
-class TeamImportConfirmView(HostRequiredMixin, LeagueScopedMixin, View):
+class TeamImportConfirmView(CapabilityRequiredMixin, LeagueScopedMixin, View):
     """Apply the stashed creates + sparse updates atomically; any failure rolls back."""
 
     http_method_names = ["post", "options"]
+    required_caps = Cap.LEAGUE_CONFIGURE
 
     def post(self, request, *args, **kwargs):
         # Popped up front: every outcome (success or failure) consumes the stash.

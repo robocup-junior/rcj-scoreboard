@@ -20,6 +20,7 @@ from soccer.models import (
     SoccerStageConfig,
 )
 from soccer.tests import factories
+from tests.helpers import make_scorer
 
 pytestmark = pytest.mark.django_db
 
@@ -32,7 +33,7 @@ def _schedule_template():
     "model, factory",
     [
         ("soccerstageconfig", factories.SoccerStageConfigFactory),
-        ("venueavailability", factories.VenueAvailabilityFactory),
+        ("fieldavailability", factories.FieldAvailabilityFactory),
         ("referee", factories.RefereeFactory),
         ("refereeavailability", factories.RefereeAvailabilityFactory),
         ("refereeleagueeligibility", factories.RefereeLeagueEligibilityFactory),
@@ -128,8 +129,10 @@ HOST_ONLY = {"notes": (Referee, _new_referee), "reason": (RefereeTeamConflict, _
 
 def _staff_request(who, tournament):
     user = UserFactory(is_staff=True, is_superuser=who == "superuser")
-    if who in ("host", "editor"):
+    if who == "host":
         TournamentMembershipFactory(user=user, tournament=tournament, role=who)
+    elif who == "scorer":
+        make_scorer(tournament, user)
     elif who == "foreign_host":
         TournamentMembershipFactory(user=user, role="host")
     request = RequestFactory().get("/admin/")
@@ -145,8 +148,8 @@ def _staff_request(who, tournament):
         ("superuser", False, True),
         ("host", True, True),
         ("host", False, True),
-        ("editor", True, False),
-        ("editor", False, False),
+        ("scorer", True, False),
+        ("scorer", False, False),
         ("foreign_host", True, False),
         ("foreign_host", False, True),  # the add form has no tournament to check yet
         ("staff", True, False),
@@ -167,7 +170,7 @@ def test_host_only_field_visibility(field, who, on_change, visible):
 @pytest.mark.parametrize("field", HOST_ONLY)
 @pytest.mark.parametrize(
     "who, change, kept",
-    [("foreign_host", False, False), ("host", False, True), ("editor", True, True)],
+    [("foreign_host", False, False), ("host", False, True), ("scorer", True, True)],
 )
 def test_save_model_rechecks_host_only_field(field, who, change, kept):
     model, new = HOST_ONLY[field]

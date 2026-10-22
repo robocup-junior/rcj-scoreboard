@@ -1,3 +1,4 @@
+import logging
 from dataclasses import dataclass
 from typing import ClassVar
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -15,12 +16,29 @@ from django.dispatch import receiver
 from django.utils.timezone import now
 from django_countries.fields import CountryField
 
+from core.roles import ROLES
+
+logger = logging.getLogger(__name__)
+
 
 def validate_timezone(value):
     try:
         ZoneInfo(value)
     except ZoneInfoNotFoundError, KeyError, ValueError:
         raise ValidationError(f"'{value}' is not a valid IANA timezone.") from None
+
+
+def tournament_tz(tournament) -> ZoneInfo:
+    """The tournament's zone; a corrupt stored value falls back to UTC with a warning."""
+    try:
+        return ZoneInfo(tournament.timezone)
+    except ZoneInfoNotFoundError:
+        logger.warning(
+            "Tournament %s has invalid timezone %r; falling back to UTC",
+            tournament.slug,
+            tournament.timezone,
+        )
+        return ZoneInfo("UTC")
 
 
 class UserManager(BaseUserManager):
@@ -141,6 +159,11 @@ class Tournament(models.Model):
     )
     is_public = models.BooleanField(default=False)
     description = models.TextField(blank=True, default="")
+    # Legacy: League.scoring() no longer falls back to these. Only the CatiGoal
+    # import still uses them -- it writes them when it creates a tournament and
+    # the refresh reads them back as the default when the tournament has no
+    # Soccer league yet. Do not add new readers; a follow-up will move that
+    # default onto the import settings and drop the columns.
     points_win = models.PositiveSmallIntegerField(default=3)
     points_draw = models.PositiveSmallIntegerField(default=1)
     points_loss = models.PositiveSmallIntegerField(default=0)
@@ -192,9 +215,10 @@ class Tournament(models.Model):
 
 
 class TournamentMembership(models.Model):
+    """A tournament host. Every narrower right is a ``StaffGrant`` role."""
+
     class Role(models.TextChoices):
         HOST = "host", "Host"
-        EDITOR = "editor", "Editor"
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="tournament_memberships")
     tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="memberships")
@@ -207,13 +231,46 @@ class TournamentMembership(models.Model):
                 fields=["user", "tournament"], name="core_tournamentmembership_user_tournament_uniq"
             ),
             models.CheckConstraint(
-                condition=models.Q(role__in=["host", "editor"]),
+                condition=models.Q(role="host"),
                 name="core_tournamentmembership_role_valid",
             ),
         ]
 
     def __str__(self):
         return f"{self.user} — {self.tournament} ({self.get_role_display()})"
+
+
+class StaffGrant(models.Model):
+    """One hardcoded staff role (``core.roles.ROLES``), covering the role's whole sport.
+
+    Hosts grant any role; committee members grant the non-committee roles of their own
+    sport.
+    """
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="staff_grants")
+    tournament = models.ForeignKey(
+        Tournament, on_delete=models.CASCADE, related_name="staff_grants"
+    )
+    role = models.CharField(max_length=40)
+    granted_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "tournament", "role"],
+                name="core_staffgrant_user_tournament_role_uniq",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.user} — {self.role}"
+
+    def clean(self):
+        if self.role not in ROLES:
+            raise ValidationError({"role": "Unknown role."})
 
 
 @dataclass(frozen=True)
@@ -226,6 +283,11 @@ class LeagueScoring:
     bye_home_goals: int
 
 
+SOCCER_POINTS_WIN_DEFAULT = 3
+SOCCER_POINTS_DRAW_DEFAULT = 1
+SOCCER_POINTS_LOSS_DEFAULT = 0
+
+
 class League(models.Model):
     tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="leagues")
     name = models.CharField(max_length=100)
@@ -235,7 +297,20 @@ class League(models.Model):
         help_text="Short code used in URLs and match codes, e.g. IR, VIS, E1SK.",
     )
     order = models.PositiveIntegerField()
-    # NULL points fields inherit the tournament's scheme.
+
+    class Type(models.TextChoices):
+        SOCCER = "soccer", "Soccer"
+        RESCUE = "rescue", "Rescue"
+        ONSTAGE = "onstage", "OnStage"
+
+    league_type = models.CharField(
+        max_length=16,
+        choices=Type.choices,
+        default=Type.SOCCER,
+        help_text="Competition family this league belongs to.",
+    )
+
+    # Soccer-only scoring; Rescue/OnStage leagues keep these NULL.
     points_win = models.PositiveSmallIntegerField(null=True, blank=True)
     points_draw = models.PositiveSmallIntegerField(null=True, blank=True)
     points_loss = models.PositiveSmallIntegerField(null=True, blank=True)
@@ -256,6 +331,10 @@ class League(models.Model):
             models.UniqueConstraint(
                 fields=["tournament", "order"], name="core_league_tournament_order_uniq"
             ),
+            models.CheckConstraint(
+                condition=models.Q(league_type__in=["soccer", "rescue", "onstage"]),
+                name="core_league_type_valid",
+            ),
         ]
 
     def __str__(self):
@@ -267,11 +346,21 @@ class League(models.Model):
         super().save(*args, **kwargs)
 
     def scoring(self) -> LeagueScoring:
-        t = self.tournament
+        """Soccer scoring; the defaults only cover direct-ORM rows that bypassed the forms."""
+        if self.league_type != self.Type.SOCCER:
+            raise ValueError(
+                f"League {self.pk} is {self.league_type!r}; soccer scoring is unavailable."
+            )
         return LeagueScoring(
-            points_win=self.points_win if self.points_win is not None else t.points_win,
-            points_draw=self.points_draw if self.points_draw is not None else t.points_draw,
-            points_loss=self.points_loss if self.points_loss is not None else t.points_loss,
+            points_win=(
+                self.points_win if self.points_win is not None else SOCCER_POINTS_WIN_DEFAULT
+            ),
+            points_draw=(
+                self.points_draw if self.points_draw is not None else SOCCER_POINTS_DRAW_DEFAULT
+            ),
+            points_loss=(
+                self.points_loss if self.points_loss is not None else SOCCER_POINTS_LOSS_DEFAULT
+            ),
             bye_home_goals=self.bye_home_goals,
         )
 
@@ -350,32 +439,32 @@ def _names_outside(rows, tournament_id) -> str:
 
 
 def _leagues_error(leagues, tournament_id, verb) -> str:
-    """Error text for ``leagues`` outside the venue's tournament ("" when all fit)."""
+    """Error text for ``leagues`` outside the field's tournament ("" when all fit)."""
     names = _names_outside(leagues, tournament_id)
     return names and (
-        f"All {verb} leagues must belong to the venue's tournament. Wrong tournament: {names}."
+        f"All {verb} leagues must belong to the field's tournament. Wrong tournament: {names}."
     )
 
 
-class Venue(models.Model):
-    """A pitch. Empty ``leagues`` means the venue may host any league."""
+class Field(models.Model):
+    """A pitch. Empty ``leagues`` means the field may host any league."""
 
-    tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="venues")
+    tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="fields")
     name = models.CharField(
         max_length=120,
-        validators=[RegexValidator(r"\d", "Venue name must contain a number.")],
+        validators=[RegexValidator(r"\d", "Field name must contain a number.")],
         help_text="Must contain a number, e.g. 'Field 1'.",
     )
     short_name = models.CharField(
         max_length=20,
-        validators=[RegexValidator(r"\d", "Venue short name must contain a number.")],
+        validators=[RegexValidator(r"\d", "Field short name must contain a number.")],
         help_text="Must contain a number, e.g. 'F1'.",
     )
     leagues = models.ManyToManyField(
         League,
         blank=True,
-        related_name="venues",
-        help_text="Leagues this venue may host. Empty means any league.",
+        related_name="fields",
+        help_text="Leagues this field may host. Empty means any league.",
     )
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -383,7 +472,7 @@ class Venue(models.Model):
         ordering = ["tournament", "name", "id"]
         constraints = [
             models.UniqueConstraint(
-                fields=["tournament", "name"], name="core_venue_tournament_name_uniq"
+                fields=["tournament", "name"], name="core_field_tournament_name_uniq"
             )
         ]
 
@@ -451,19 +540,19 @@ class StageEntry(models.Model):
             raise ValidationError({"team": "Team's league must match the stage's league."})
 
 
-@receiver(m2m_changed, sender=Venue.leagues.through)
-def _validate_venue_leagues_invariant(sender, instance, action, pk_set, reverse, **kwargs):
+@receiver(m2m_changed, sender=Field.leagues.through)
+def _validate_field_leagues_invariant(sender, instance, action, pk_set, reverse, **kwargs):
     if action != "pre_add" or not pk_set:
         return
     if reverse:
-        candidates = Venue.objects.filter(pk__in=pk_set)
+        candidates = Field.objects.filter(pk__in=pk_set)
     elif instance.tournament_id is None:
         return
     else:
         candidates = League.objects.filter(pk__in=pk_set)
     names = _names_outside(candidates, instance.tournament_id)
     if names:
-        raise ValueError(f"Cannot link Venue to leagues from a different tournament: {names}")
+        raise ValueError(f"Cannot link Field to leagues from a different tournament: {names}")
 
 
 class StageRound(models.Model):
@@ -521,5 +610,9 @@ class PendingToast(models.Model):
         )
 
 
-for _model in (Tournament, League, Stage, Team, StageEntry, StageRound):
+for _model in (Tournament, League, Stage, Team, StageEntry, StageRound, StaffGrant):
     auditlog.register(_model)
+
+# Bare imports so migration autodetection sees models living in feature modules.
+from core.mail_models import MailTemplate, OutboundEmail  # noqa: E402, F401
+from core.shorturl import ShortLink  # noqa: E402, F401

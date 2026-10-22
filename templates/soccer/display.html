@@ -24,7 +24,7 @@
             {% for m in now_playing %}
               <li class="upnext-row is-now">
                 <div class="upnext-link">
-                  {% include "soccer/_display_row.html" with venue_pill=True %}
+                  {% include "soccer/_display_row.html" with field_pill=True %}
                 </div>
               </li>
             {% endfor %}
@@ -32,18 +32,18 @@
         </section>
       {% endif %}
 
-      {% if venue_groups %}
-        <section class="display-grid{% if multi_venue %} is-multi{% endif %}">
-          {% for venue, matches in venue_groups %}
+      {% if field_groups %}
+        <section class="display-grid{% if multi_field %} is-multi{% endif %}">
+          {% for field, matches in field_groups %}
             <div class="panel">
               <div class="panel-head">
-                <div class="panel-title">{% if venue %}{{ venue.short_name|default:venue.name }}{% else %}Unassigned{% endif %}</div>
+                <div class="panel-title">{% if field %}{{ field.short_name|default:field.name }}{% else %}Unassigned{% endif %}</div>
               </div>
               <ul class="upnext">
                 {% for m in matches %}
                   <li class="upnext-row">
                     <div class="upnext-link">
-                      {% include "soccer/_display_row.html" with venue_pill=False %}
+                      {% include "soccer/_display_row.html" with field_pill=False %}
                     </div>
                   </li>
                 {% endfor %}

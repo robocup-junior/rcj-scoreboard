@@ -5,21 +5,21 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.tests.factories import (
+    FieldFactory,
     StageEntryFactory,
     StageFactory,
     TeamFactory,
     UserFactory,
-    VenueFactory,
 )
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.tests.factories import (
+    FieldAvailabilityFactory,
     MatchFactory,
     RefereeAvailabilityFactory,
     RefereeFactory,
     RefereeLeagueEligibilityFactory,
     SoccerStageConfigFactory,
-    VenueAvailabilityFactory,
 )
 from soccer.views.advance import _advance_state
 from soccer.views.seeding import _serialize_cut_snapshot
@@ -125,7 +125,7 @@ class TestPreview:
 
 
 class TestConfirm:
-    def test_seeds_generates_and_reports_without_venues(self, host_client, advanceable):
+    def test_seeds_generates_and_reports_without_fields(self, host_client, advanceable):
         target = advanceable()
         report = _report(host_client, _advance(host_client, target))
         assert target.entries.count() == 4
@@ -201,8 +201,8 @@ class TestConfirm:
         self, host_client, advanceable, tournament, league
     ):
         target = advanceable()
-        VenueAvailabilityFactory(
-            venue=VenueFactory(tournament=tournament),
+        FieldAvailabilityFactory(
+            field=FieldFactory(tournament=tournament),
             date=tournament.start_date,
             starts_at=dt.time(9, 0),
             ends_at=dt.time(17, 0),
@@ -217,7 +217,7 @@ class TestConfirm:
         )
         report = _report(host_client, _advance(host_client, target))
         placed = Match.objects.filter(stage=target, scheduled_start__isnull=False)
-        assert placed.filter(venue__isnull=False).count() == 2
+        assert placed.filter(field__isnull=False).count() == 2
         assert Match.objects.filter(stage=target, scheduled_start__isnull=True).count() == 1
         assert "2 matches placed." in report
         assert "teams_not_resolved" in report
@@ -269,7 +269,7 @@ class TestLeagueDetailCta:
         StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN, order=1)
         assert "advance/preview/" not in self._html(host_client, league)
 
-    @pytest.mark.parametrize("role", ["editor", "viewer"])
+    @pytest.mark.parametrize("role", ["scorer", "viewer"])
     def test_hidden_from_non_hosts(self, client_for, public_tournament, advanceable, league, role):
         advanceable()
         assert "advance/preview/" not in self._html(client_for(role), league)

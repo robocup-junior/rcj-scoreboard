@@ -3,7 +3,9 @@ from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
+from core.forms.tournament import clean_league_type_scoring, rescue_subleague_field
 from core.models import (
+    Field,
     League,
     Region,
     RegionAdmin,
@@ -12,7 +14,6 @@ from core.models import (
     Team,
     Tournament,
     TournamentMembership,
-    Venue,
     _leagues_error,
 )
 
@@ -80,8 +81,8 @@ class TournamentModelAdmin(admin.ModelAdmin):
         (None, {"fields": ("name", "slug", "region", "description")}),
         ("Schedule", {"fields": ("start_date", "end_date", "timezone")}),
         (
-            "Scoring",
-            {"fields": ("points_win", "points_draw", "points_loss", "has_third_place_match")},
+            "Soccer fixtures",
+            {"fields": ("has_third_place_match",)},
         ),
         ("Visibility", {"fields": ("is_public", "is_archived", "archived_at")}),
         ("Advanced", {"fields": ("external_ref",), "classes": ("collapse",)}),
@@ -99,14 +100,71 @@ class TournamentMembershipModelAdmin(admin.ModelAdmin):
     readonly_fields = ("created_at",)
 
 
+class _LeagueAdminForm(forms.ModelForm):
+    rescue_subleague = rescue_subleague_field()
+
+    class Meta:
+        model = League
+        fields = (
+            "tournament",
+            "name",
+            "abbrev",
+            "order",
+            "league_type",
+            "points_win",
+            "points_draw",
+            "points_loss",
+            "bye_home_goals",
+        )
+
+    def clean(self):
+        cleaned = super().clean()
+        return clean_league_type_scoring(
+            cleaned,
+            instance=self.instance,
+            add_error=self.add_error,
+        )
+
+
 @admin.register(League)
 class LeagueModelAdmin(admin.ModelAdmin):
-    list_display = ("name", "abbrev", "tournament", "order")
-    list_filter = ("tournament",)
+    form = _LeagueAdminForm
+    list_display = ("name", "abbrev", "league_type", "tournament", "order")
+    list_filter = ("league_type", "tournament")
     list_select_related = ("tournament",)
     search_fields = ("name", "abbrev", "tournament__name")
     autocomplete_fields = ("tournament",)
     readonly_fields = ("created_at",)
+    fieldsets = (
+        (None, {"fields": ("name", "abbrev", "league_type", "tournament", "order")}),
+        (
+            "Soccer scoring",
+            {"fields": ("points_win", "points_draw", "points_loss", "bye_home_goals")},
+        ),
+        ("Timestamps", {"fields": ("created_at",)}),
+    )
+
+    def get_fieldsets(self, request, obj=None):
+        # The subleague is chosen once, on create; type is immutable afterwards.
+        if obj is not None:
+            return self.fieldsets
+        return (
+            *self.fieldsets[:2],
+            ("Rescue", {"fields": ("rescue_subleague",)}),
+            *self.fieldsets[2:],
+        )
+
+    def get_readonly_fields(self, request, obj=None):
+        if obj is not None:
+            return (*self.readonly_fields, "league_type")
+        return self.readonly_fields
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        if not change and obj.league_type == League.Type.RESCUE:
+            from rescue.league_provisioning import provision_rescue_league
+
+            provision_rescue_league(obj, form.cleaned_data["rescue_subleague"])
 
 
 @admin.register(Stage)
@@ -135,11 +193,11 @@ class TeamModelAdmin(admin.ModelAdmin):
     )
 
 
-class _VenueAdminForm(forms.ModelForm):
+class _FieldAdminForm(forms.ModelForm):
     """The load-bearing leagues check; the picker narrowing below is UX only."""
 
     class Meta:
-        model = Venue
+        model = Field
         fields = ["tournament", "name", "short_name", "leagues"]
 
     def clean(self):
@@ -152,9 +210,9 @@ class _VenueAdminForm(forms.ModelForm):
         return cleaned
 
 
-@admin.register(Venue)
-class VenueModelAdmin(admin.ModelAdmin):
-    form = _VenueAdminForm
+@admin.register(Field)
+class FieldModelAdmin(admin.ModelAdmin):
+    form = _FieldAdminForm
     list_display = ("name", "short_name", "tournament")
     list_filter = ("tournament",)
     list_select_related = ("tournament",)
@@ -164,9 +222,9 @@ class VenueModelAdmin(admin.ModelAdmin):
     readonly_fields = ("created_at",)
 
     def formfield_for_manytomany(self, db_field, request, **kwargs):
-        venue_id = request.resolver_match.kwargs.get("object_id")
-        if db_field.name == "leagues" and venue_id:
-            kwargs["queryset"] = League.objects.filter(tournament__venues=venue_id)
+        field_id = request.resolver_match.kwargs.get("object_id")
+        if db_field.name == "leagues" and field_id:
+            kwargs["queryset"] = League.objects.filter(tournament__fields=field_id)
         return super().formfield_for_manytomany(db_field, request, **kwargs)
 
 

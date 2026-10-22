@@ -6,14 +6,19 @@ from django.shortcuts import redirect
 from django.views.generic import TemplateView
 from django.views.generic.edit import FormView, UpdateView
 
-from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
+from core.crud import (
+    ConfirmDeleteView,
+    FailedSaveStatusMixin,
+    FormPageMixin,
+    UniqueRaceMixin,
+)
 from core.forms.tournament import (
     ScheduleTemplateForm,
     TournamentCreateForm,
     TournamentUpdateForm,
 )
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, RegionAdminRequiredMixin
-from core.models import RegionAdmin, TournamentMembership
+from core.models import TournamentMembership
 from core.schedule import partition_assignments, referee_assignments_qs
 from core.scopes import tournaments_visible_to
 
@@ -27,10 +32,6 @@ class HomeView(TemplateView):
         ctx = super().get_context_data(**kwargs)
         user = self.request.user
         ctx["visible_tournaments"] = tournaments_visible_to(user).order_by("-start_date")[:20]
-        ctx["can_create_tournament"] = bool(
-            user.is_authenticated
-            and (user.is_superuser or RegionAdmin.objects.filter(user=user).exists())
-        )
         ctx["my_upcoming"] = []
         if user.is_authenticated:
             referee_ids = list(user.referee_records.values_list("pk", flat=True))
@@ -54,7 +55,7 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         return ctx
 
 
-class TournamentCreateView(RegionAdminRequiredMixin, FormView):
+class TournamentCreateView(RegionAdminRequiredMixin, FailedSaveStatusMixin, FormView):
     """The creating region admin becomes host; site admins get no redundant membership."""
 
     template_name = "tournament/create.html"

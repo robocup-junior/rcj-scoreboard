@@ -4,6 +4,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from itertools import pairwise
 
+from django.db import transaction
 from django.db.models import Exists, F, OuterRef
 from django.urls import reverse
 from django.views import View
@@ -12,10 +13,16 @@ from django.views.generic.edit import CreateView, UpdateView
 
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.tournament import LeagueForm
-from core.mixins import HostRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
-from core.models import StageEntry, StageRound
-from core.scopes import can_edit_tournament
+from core.mixins import (
+    CapabilityRequiredMixin,
+    HostRequiredMixin,
+    LeagueScopedMixin,
+    PublicOrMemberMixin,
+)
+from core.models import League, StageEntry, StageRound
+from core.roles import Cap
 from core.views.ordering import AppendOrderMixin, ReorderMixin
+from rescue.league_provisioning import provision_rescue_league
 from soccer import standings
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
@@ -27,12 +34,6 @@ from soccer.views.advance import _advance_state
 
 #: How many upcoming matches the league-detail "Up next" panel shows.
 UPCOMING_MATCHES_LIMIT = 6
-
-_REPORTED_STATUSES = (
-    Match.Status.COMPLETED,
-    Match.Status.FORFEITED,
-    Match.Status.WITHDRAWN_FORFEIT,
-)
 
 
 @dataclass
@@ -94,7 +95,7 @@ def _summarise(stage, rows, stage_round_count) -> _FixtureSummary:
     return _FixtureSummary(
         match_count=len(rows),
         round_count=round_count,
-        reported_count=sum(row["status"] in _REPORTED_STATUSES for row in played),
+        reported_count=sum(row["status"] in Match.REPORTED_STATUSES for row in played),
         outstanding_count=sum(row["status"] == Match.Status.SCHEDULED for row in played),
     )
 
@@ -139,6 +140,7 @@ class LeagueListView(PublicOrMemberMixin, ListView):
 
 class _LeagueFormMixin(FormPageMixin, UniqueRaceMixin):
     form_class = LeagueForm
+    template_name = "league/form.html"
     integrity_error_field = "abbrev"
     integrity_error_message = (
         "A league with this name or abbrev already exists. Try a different value."
@@ -161,7 +163,12 @@ class LeagueCreateView(
 
     def form_valid(self, form):
         form.instance.tournament = self.tournament
-        return super().form_valid(form)
+        with transaction.atomic():
+            response = super().form_valid(form)
+            if self.object is not None and self.object.league_type == League.Type.RESCUE:
+                # A Rescue league's subleague fully determines the stages it needs.
+                provision_rescue_league(self.object, form.cleaned_data["rescue_subleague"])
+        return response
 
 
 class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
@@ -180,22 +187,23 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
             .order_by("order")
         )
         summaries = _fixture_summaries(self.league, stages)
-        can_edit = can_edit_tournament(self.request.user, self.tournament)
+        can_schedule_edit = Cap.SCHEDULE_EDIT in self.staff.caps(self.league)
         for stage in stages:
             stage.fixture_summary = summaries.get(stage.id)
             stage.advance_state = None
             stage.can_generate_next = False
-        # The Advance CTA is host-only; skip its standings compute for everyone else.
-        if can_edit:
+        # The Advance CTA needs schedule rights; skip its standings compute for everyone else.
+        if can_schedule_edit:
             for stage, nxt in pairwise(stages):
+                if stage.league_app != "soccer" or nxt.league_app != "soccer":
+                    continue
                 stage.advance_state = _advance_state(nxt)
                 stage.advance_target_pk = nxt.pk
                 stage.advance_target_name = nxt.name
             # Only the last stage can spawn a next one; earlier ones have the Advance CTA.
-            if stages:
+            if stages and stages[-1].league_app == "soccer":
                 stages[-1].can_generate_next = next_stage_ready(stages[-1].fixture_summary)
         ctx["stages"] = stages
-        ctx["can_edit"] = can_edit
 
         # Standings panel for the latest stage that has matches.
         featured = next((s for s in reversed(stages) if s.fixture_summary), None)
@@ -207,7 +215,7 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
             Match.objects.filter(
                 stage__league=self.league, status=Match.Status.SCHEDULED, is_bye=False
             )
-            .select_related("home_team", "away_team", "venue", "stage")
+            .select_related("home_team", "away_team", "field", "stage")
             .order_by(F("scheduled_start").asc(nulls_last=True), "stage__order", "sequence")[
                 :UPCOMING_MATCHES_LIMIT
             ]
@@ -219,7 +227,9 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
         return ctx
 
 
-class LeagueUpdateView(HostRequiredMixin, LeagueScopedMixin, _LeagueFormMixin, UpdateView):
+class LeagueUpdateView(CapabilityRequiredMixin, LeagueScopedMixin, _LeagueFormMixin, UpdateView):
+    required_caps = Cap.LEAGUE_CONFIGURE
+
     def get_object(self, queryset=None):
         return self.league
 

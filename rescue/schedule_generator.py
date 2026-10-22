@@ -1,0 +1,199 @@
+"""Bulk schedule generation for Rescue Line/Maze stages.
+
+Faithful port of the source CMS's ``games_bulk.js: $scope.generateSchedule``
+(Bulk Registration -> Generator tab). Two modes:
+
+- ``scrambled`` (default): every team plays every selected map exactly once.
+  Fields are parallel lanes; the map/normalization-group a field hosts
+  rotates day to day, and teams rotate across fields round to round so each
+  team eventually visits every map.
+- ``fixedMap``: every field hosts the same map/normalization group within a
+  round. Fields are purely parallel execution lanes; the map changes only
+  round to round, identically for every field.
+
+This module is pure (no Django ORM writes) so the two-step preview/commit
+flow used by the view can render a ``GeneratedRun`` preview before anything
+is persisted, matching the source CMS's "Generate Schedule" -> "Execution"
+split and the CatiGoal-import preview/commit pattern already used elsewhere
+in this app.
+"""
+
+from __future__ import annotations
+
+import random
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+
+SCHEDULE_MODE_SCRAMBLED = "scrambled"
+SCHEDULE_MODE_FIXED_MAP = "fixedMap"
+
+#: Source CMS special-cases the common "4 fields over 2 days" shift pattern
+#: with a fixed table rather than the general ``(day + round) % fields``
+#: formula (``games_bulk.js:222-227``). Preserved verbatim for parity.
+_FOUR_FIELD_TWO_DAY_SHIFTS = [
+    [0, 3, 1, 2],
+    [2, 0, 1, 3],
+]
+
+
+@dataclass(frozen=True)
+class GeneratedRun:
+    round_name: str
+    team_name: str
+    map_name: str
+    field_name: str
+    start_time: datetime
+    normalization_group: int
+
+
+def _after(moment: datetime, delta: timedelta) -> datetime:
+    """``moment`` plus ``delta`` of elapsed time. Aware values step in UTC so a
+    slot never repeats or skips an hour across a DST change; plain ``+`` on a
+    ``ZoneInfo`` datetime adds wall-clock time instead."""
+    if moment.tzinfo is None:
+        return moment + delta
+    return (moment.astimezone(UTC) + delta).astimezone(moment.tzinfo)
+
+
+def generate_schedule(
+    *,
+    teams: list[str],
+    rounds: list[str],
+    fields: list[str],
+    maps: list[str],
+    days: int,
+    slot_minutes: int,
+    small_break_multiplier: int,
+    lunch_minutes: int,
+    start_time: datetime,
+    schedule_mode: str = SCHEDULE_MODE_SCRAMBLED,
+    require_maps: bool = True,
+    rng: random.Random | None = None,
+) -> list[GeneratedRun]:
+    """Return the generated run list. Callers must run
+    :func:`validate_schedule_inputs` first (also invoked here defensively).
+
+    ``teams`` is shuffled (via ``rng``, defaulting to the module-level
+    ``random``) before being dealt round-robin into ``len(fields)`` columns,
+    exactly like the source generator.
+
+    ``require_maps=False`` (Rescue Simulation stages, which have no map
+    concept -- source: ``models/simRun.js`` carries no ``map`` field)
+    skips every map-related validation/pairing; every generated run's
+    ``map_name`` is simply ``""``.
+    """
+    validate_schedule_inputs(
+        teams=teams,
+        rounds=rounds,
+        fields=fields,
+        maps=maps,
+        days=days,
+        require_maps=require_maps,
+    )
+    rng = rng or random.Random()
+
+    num_fields = len(fields)
+    num_rounds = len(rounds)
+    rounds_per_day = num_rounds // days
+
+    shuffled_teams = list(teams)
+    rng.shuffle(shuffled_teams)
+
+    columns: list[list[str]] = [[] for _ in range(num_fields)]
+    for idx, team in enumerate(shuffled_teams):
+        columns[idx % num_fields].append(team)
+
+    runs: list[GeneratedRun] = []
+    start = start_time
+    original_hour, original_minute = start_time.hour, start_time.minute
+    day_count = 0
+
+    for r in range(num_rounds):
+        # Rotate each field-column by one team so a different team visits
+        # this field/normalization-group each round.
+        columns = [(col[1:] + col[:1]) if col else col for col in columns]
+
+        if num_fields == 4 and days == 2:
+            table = _FOUR_FIELD_TWO_DAY_SHIFTS[day_count] if day_count < 2 else None
+            shift_count = table[r % num_fields] if table else r % num_fields
+        else:
+            shift_count = (day_count + r) % num_fields
+
+        shifted_columns = columns[shift_count:] + columns[:shift_count]
+        max_len = max((len(c) for c in columns), default=0)
+
+        for slot in range(max_len):
+            for idx in range(num_fields):
+                column = shifted_columns[idx]
+                team_name = column[slot] if slot < len(column) else ""
+                if not team_name:
+                    continue
+
+                if schedule_mode == SCHEDULE_MODE_FIXED_MAP:
+                    norm_id = r + 1
+                    map_name = maps[r] if maps else ""
+                else:
+                    norm_id = idx + 1 + (num_fields * day_count)
+                    map_name = maps[(norm_id - 1) % len(maps)] if maps else ""
+
+                runs.append(
+                    GeneratedRun(
+                        round_name=rounds[r],
+                        team_name=team_name,
+                        map_name=map_name,
+                        field_name=fields[idx],
+                        start_time=start,
+                        normalization_group=norm_id,
+                    )
+                )
+            start = _after(start, timedelta(minutes=slot_minutes))
+
+        is_last_round_of_day = (r + 1) % rounds_per_day == 0
+        is_last_round_overall = r == num_rounds - 1
+        if not is_last_round_of_day:
+            if (r + 1) % rounds_per_day == 2:
+                start = _after(start, timedelta(minutes=lunch_minutes))
+            else:
+                start = _after(start, timedelta(minutes=slot_minutes * small_break_multiplier))
+        elif not is_last_round_overall:
+            next_day = start + timedelta(days=1)
+            next_day = next_day.replace(
+                hour=original_hour, minute=original_minute, second=0, microsecond=0
+            )
+            start = next_day + timedelta(hours=1)
+            if start.tzinfo is not None:
+                # The wall-clock target can fall in a spring-forward gap; a
+                # UTC round trip moves it to the real instant the stored run
+                # will have, so the preview and the saved run agree.
+                start = start.astimezone(UTC).astimezone(start.tzinfo)
+            day_count += 1
+
+    return runs
+
+
+def validate_schedule_inputs(
+    *,
+    teams: list[str],
+    rounds: list[str],
+    fields: list[str],
+    maps: list[str],
+    days: int,
+    require_maps: bool = True,
+) -> None:
+    """Raise :class:`ValueError` with the same messages as the source CMS's
+    client-side checks (``games_bulk.js:117-164``)."""
+    if not teams or not rounds or not fields:
+        raise ValueError("Please select at least one team, one round and one field.")
+    if require_maps:
+        if not maps:
+            raise ValueError("Please select at least one map.")
+        if len(rounds) != len(maps):
+            raise ValueError("Number of selected rounds must match number of selected maps.")
+    if len(rounds) % len(fields) != 0:
+        raise ValueError(
+            "For a valid schedule, the number of rounds must be divisible by the "
+            "number of selected fields."
+        )
+    expected_days = len(rounds) // len(fields)
+    if days != expected_days:
+        raise ValueError(f"Selected days ({days}) must equal rounds / fields ({expected_days}).")

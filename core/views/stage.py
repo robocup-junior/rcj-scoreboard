@@ -1,6 +1,9 @@
-"""Stage create / edit / delete / reorder views (host-only)."""
+"""Stage create / edit / delete / reorder views (``league.configure``)."""
+
+from functools import cached_property
 
 from django.contrib import messages
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.views import View
@@ -8,8 +11,14 @@ from django.views.generic.edit import CreateView, UpdateView
 
 from core.crud import ConfirmDeleteView, FormPageMixin
 from core.forms.tournament import StageForm
-from core.mixins import HostRequiredMixin, LeagueScopedMixin, StageScopedMixin
-from core.models import Stage
+from core.mixins import (
+    CapabilityRequiredMixin,
+    LeagueScopedMixin,
+    SoccerStageMixin,
+    StageScopedMixin,
+)
+from core.models import League, Stage
+from core.roles import Cap
 from core.views.league import _fixture_summaries, next_stage_ready
 from core.views.ordering import AppendOrderMixin, ReorderMixin
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, SoccerStageConfig
@@ -28,6 +37,17 @@ def _league_url(view) -> str:
     return reverse("tournament:league_detail", kwargs=kwargs)
 
 
+class _SoccerLeagueMixin:
+    """Stage CRUD here is soccer-only; Rescue stages are provisioned and edited by ``rescue``."""
+
+    @cached_property
+    def league(self):
+        league = super().league
+        if league.league_type != League.Type.SOCCER:
+            raise Http404
+        return league
+
+
 class _StageFormMixin(FormPageMixin):
     form_class = StageForm
     template_name = "stage/form.html"
@@ -37,13 +57,15 @@ class _StageFormMixin(FormPageMixin):
 
 
 class StageCreateView(
-    HostRequiredMixin,
+    CapabilityRequiredMixin,
+    _SoccerLeagueMixin,
     LeagueScopedMixin,
     _StageOrderMixin,
     AppendOrderMixin,
     _StageFormMixin,
     CreateView,
 ):
+    required_caps = Cap.LEAGUE_CONFIGURE
     submit_label = "Create"
 
     def get_form_title(self):
@@ -92,7 +114,8 @@ class _NextStageMixin:
 
 
 class StageCreateNextView(
-    HostRequiredMixin,
+    CapabilityRequiredMixin,
+    SoccerStageMixin,
     StageScopedMixin,
     _StageOrderMixin,
     AppendOrderMixin,
@@ -102,6 +125,7 @@ class StageCreateNextView(
 ):
     """Create the stage after ``self.stage`` (the source), defaulting to a 4-team bracket."""
 
+    required_caps = Cap.LEAGUE_CONFIGURE
     submit_label = "Create & advance"
 
     def get_initial(self):
@@ -132,7 +156,11 @@ class StageCreateNextView(
         return super().form_valid(form)
 
 
-class StageUpdateView(HostRequiredMixin, StageScopedMixin, _StageFormMixin, UpdateView):
+class StageUpdateView(
+    CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, _StageFormMixin, UpdateView
+):
+    required_caps = Cap.LEAGUE_CONFIGURE
+
     def get_object(self, queryset=None):
         return self.stage
 
@@ -140,7 +168,10 @@ class StageUpdateView(HostRequiredMixin, StageScopedMixin, _StageFormMixin, Upda
         return f"Edit stage: {self.object.name}"
 
 
-class StageDeleteView(HostRequiredMixin, StageScopedMixin, ConfirmDeleteView):
+class StageDeleteView(
+    CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, ConfirmDeleteView
+):
+    required_caps = Cap.LEAGUE_CONFIGURE
     submit_label = "Delete stage"
     protected_message = (
         "This stage cannot be deleted because another stage's seed source points at it. "
@@ -185,5 +216,7 @@ class StageDeleteView(HostRequiredMixin, StageScopedMixin, ConfirmDeleteView):
         return _league_url(self)
 
 
-class StageReorderView(HostRequiredMixin, LeagueScopedMixin, _StageOrderMixin, ReorderMixin, View):
-    pass
+class StageReorderView(
+    CapabilityRequiredMixin, LeagueScopedMixin, _StageOrderMixin, ReorderMixin, View
+):
+    required_caps = Cap.LEAGUE_CONFIGURE

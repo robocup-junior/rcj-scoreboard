@@ -1,4 +1,4 @@
-"""Host auto-place action: confirm page with a dry-run preview, POST fills the schedule."""
+"""Auto-place action (``schedule.edit``): confirm page with a dry-run preview, POST fills the schedule."""
 
 import datetime
 import zoneinfo
@@ -24,7 +24,7 @@ from soccer.scheduling import UnplacedReason, autoplace_stage, predict_autoplace
 
 _UNPLACED_REASON_LABELS = {
     UnplacedReason.TEAMS_NOT_RESOLVED.value: "Teams not yet resolved",
-    UnplacedReason.NO_VALID_SLOT.value: "No valid venue + time slot",
+    UnplacedReason.NO_VALID_SLOT.value: "No valid field + time slot",
     UnplacedReason.INSUFFICIENT_REFEREES.value: "Not enough eligible referees",
 }
 
@@ -32,7 +32,7 @@ _UNPLACED_REASON_LABELS = {
 class _ProposedRow(NamedTuple):
     match_code: str
     start_iso: str
-    venue_name: str
+    field_name: str
     referee_names: str
 
 
@@ -47,10 +47,10 @@ def _unplaced_detail_text(reason: str, detail: dict) -> str:
         return ""
     iso = detail.get("attempted_start_iso", "")
     when = iso[:16].replace("T", " ")
-    venue_name = detail.get("attempted_venue_name", "?")
+    field_name = detail.get("attempted_field_name", "?")
     return (
         f"{detail.get('available', 0)} of {detail.get('required', 0)} needed "
-        f"at {venue_name} · {when}"
+        f"at {field_name} · {when}"
     )
 
 
@@ -68,8 +68,8 @@ class AutoplacePlan(ActionPlan):
     stage_type_display: str
     pending_match_count: int
     total_match_count: int
-    venue_window_count: int
-    venue_window_hours: float
+    field_window_count: int
+    field_window_hours: float
     eligible_referee_count: int
     proposed_placed: list[_ProposedRow] = field(default_factory=list)
     proposed_unplaced: list[_UnplacedRow] = field(default_factory=list)
@@ -80,13 +80,13 @@ class AutoplacePlan(ActionPlan):
 
     @property
     def summary(self):
-        windows = self.venue_window_count
+        windows = self.field_window_count
         return [
             ("Stage type", self.stage_type_display),
             ("Matches to place", f"{self.pending_match_count} / {self.total_match_count}"),
             (
-                "Venue availability",
-                f"{windows} window{pluralize(windows)}, {self.venue_window_hours:.1f} h total",
+                "Field availability",
+                f"{windows} window{pluralize(windows)}, {self.field_window_hours:.1f} h total",
             ),
             ("Eligible referees", self.eligible_referee_count),
         ]
@@ -111,15 +111,15 @@ def _eligible_referee_count(stage) -> int:
     )
 
 
-def _venue_window_summary(stage) -> tuple[int, float]:
-    """(window count, total hours) over venues open to the stage's league (none listed = all)."""
+def _field_window_summary(stage) -> tuple[int, float]:
+    """(window count, total hours) over fields open to the stage's league (none listed = all)."""
     count = 0
     seconds = 0.0
-    for venue in stage.league.tournament.venues.prefetch_related("leagues", "availability"):
-        league_ids = [league.id for league in venue.leagues.all()]
+    for pitch in stage.league.tournament.fields.prefetch_related("leagues", "availability"):
+        league_ids = [league.id for league in pitch.leagues.all()]
         if league_ids and stage.league_id not in league_ids:
             continue
-        for window in venue.availability.all():
+        for window in pitch.availability.all():
             count += 1
             start = datetime.datetime.combine(window.date, window.starts_at)
             end = datetime.datetime.combine(window.date, window.ends_at)
@@ -132,7 +132,7 @@ def build_plan(stage) -> AutoplacePlan:
     tournament = stage.league.tournament
     matches = Match.objects.filter(stage=stage)
     total = matches.count()
-    windows, hours = _venue_window_summary(stage)
+    windows, hours = _field_window_summary(stage)
     referees = _eligible_referee_count(stage)
     plan = AutoplacePlan(
         stage_type_display=stage_type_label(stage),
@@ -140,14 +140,14 @@ def build_plan(stage) -> AutoplacePlan:
             scheduled_start__isnull=True, status=Match.Status.SCHEDULED
         ).count(),
         total_match_count=total,
-        venue_window_count=windows,
-        venue_window_hours=hours,
+        field_window_count=windows,
+        field_window_hours=hours,
         eligible_referee_count=referees,
     )
     checks = plan.preconditions
     scope = {"slug": tournament.slug, "abbrev": stage.league.abbrev}
     autoplace_url = reverse("tournament:stage_autoplace_confirm", kwargs={**scope, "pk": stage.pk})
-    # Only the venue/referee pages honour ``next`` (validated in core.nav), so only
+    # Only the field/referee pages honour ``next`` (validated in core.nav), so only
     # their fix links promise a round-trip back here.
     generate = {
         "fix_url": reverse(
@@ -193,14 +193,16 @@ def build_plan(stage) -> AutoplacePlan:
             f"Tournament timezone {tournament.timezone!r} is not recognised.",
             fix_url=reverse("tournament:edit", kwargs={"slug": tournament.slug}),
             fix_label="Edit tournament settings",
+            host_only=True,
         )
     checks.check(
         windows > 0,
-        "Venue availability present",
+        "Field availability present",
         f"{windows} window{pluralize(windows)}.",
-        "No venue windows in the stage's date range; add availability rows.",
-        fix_url=append_next(reverse("tournament:venue_list", kwargs=scope), autoplace_url),
-        fix_label="Add venue availability",
+        "No field windows in the stage's date range; add availability rows.",
+        fix_url=append_next(reverse("tournament:field_list", kwargs=scope), autoplace_url),
+        fix_label="Add field availability",
+        host_only=True,
     )
     checks.check(
         referees > 0,
@@ -222,7 +224,7 @@ def build_plan(stage) -> AutoplacePlan:
         _ProposedRow(
             match_code=placement.match.code,
             start_iso=placement.start.isoformat(timespec="minutes"),
-            venue_name=placement.venue.name,
+            field_name=placement.field.name,
             referee_names=", ".join(
                 f"{ref.first_name} {ref.last_name}" for ref, _role in placement.assignments
             ),

@@ -9,8 +9,8 @@ House style matches its sibling, [rcj-slot-manager](https://github.com/robocup-j
 
 ## What it does
 
-A tournament Host configures everything; Editors (scorekeepers) run the
-event day-to-day:
+A tournament Host configures everything and hands out staff roles (committees,
+scorekeepers, inspectors, reviewers) who run the event day-to-day:
 
 - **Tournaments, leagues, stages** — Region → Tournament → League
   (Soccer Infrared / Vision, Entry 1:1 Standard Kit / Infrared) →
@@ -18,7 +18,7 @@ event day-to-day:
 - **Fixture generation** — Round Robin (incl. 1–2-team groups with
   phantom byes), Swiss (round-at-a-time, hard no-rematch invariant),
   and Single Elimination (bye materialisation, optional third place).
-- **Scheduling** — venue/referee availability, greedy auto-place with
+- **Scheduling** — field/referee availability, greedy auto-place with
   conflict validation, schedule templates.
 - **Results entry** — per-match form and a fast results-entry grid for
   paper scoresheets, with optimistic locking, reopen flow, and a JSON
@@ -31,8 +31,10 @@ event day-to-day:
   tournament-wide module (MAC) registry, and soft inspection warnings
   on the results grid.
 - **Auth & audit** — passwordless magic-link login
-  ([django-sesame](https://github.com/aaugustin/django-sesame)), role
-  matrix (Site admin / Region admin / Host / Editor), and
+  ([django-sesame](https://github.com/aaugustin/django-sesame)), site/region
+  admins and tournament hosts, plus six hardcoded staff roles granted per
+  tournament (Rescue committee, judge and document reviewer; Soccer committee,
+  scorekeeper and robot inspector), and
   [django-auditlog](https://github.com/jazzband/django-auditlog)
   trails on everything that matters.
 
@@ -46,7 +48,7 @@ is [`docs/catigoal.md`](docs/catigoal.md).
 
 | Path | What lives there |
 |---|---|
-| `core/` | Users, regions, tournaments, leagues, stages, teams, venues, auth, scopes/permissions, `/healthz/` |
+| `core/` | Users, regions, tournaments, leagues, stages, teams, fields, auth, scopes/permissions, `/healthz/` |
 | `soccer/` | Matches, fixture generation, scheduling, standings, results entry, robot inspection |
 | `rcj_scoreboard/` | Settings (env-driven via django-environ), root URLconf, WSGI |
 | `templates/`, `static/` | Server-rendered HTML + the `rcj-theme.css` design system |

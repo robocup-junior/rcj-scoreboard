@@ -1,0 +1,161 @@
+"""Interactive tile-by-tile judge scoring view for Rescue Maze runs.
+
+Alternative, richer entry point next to :class:`rescue.views.RescueRunEditView`'s
+plain manual score form -- not a replacement, exactly like
+:class:`rescue.judging_line.RescueRunJudgeLineView` for Rescue Line (see
+that module's docstring for the shared design rationale).
+
+Client records raw scoring EVENTS (static tile flags merged with judge
+taps -- scored checkpoints/speedbumps/ramps/steps, blue-tile visit
+counts, per-edge victim rescues + rescue-kit counts, plus a per-run LoP
+count, exit-bonus flag, and misidentification count) as the judge works
+through the maze grid; this view recomputes the authoritative score from
+that raw log via :func:`rescue.judging.calculate_maze_score` (a faithful
+port of ``rcj-rescue-cms-1/helper/scoreCalculatorRules/2026.js``'s
+``calculateMazeScore``) and persists both the raw log
+(``RescueRun.judge_log``, for re-scoring/audit) and the computed
+``score``/``raw_score``.
+"""
+
+from __future__ import annotations
+
+from django.contrib import messages
+
+from rescue.constants import RESCUE_MAZE_VICTIM_EDGES, RESCUE_STAGE_TYPE_MAZE
+from rescue.forms import normalize_maze_map_definition
+from rescue.judging import calculate_maze_score
+from rescue.judging_views import JudgeRunViewBase, _map_count
+from rescue.run_writes import InvalidJudgeLog
+
+
+def _ordered_scoring_tiles(definition):
+    """Every tile cell (``isTile: True``), sorted by cell key for a stable,
+    deterministic iteration order.
+
+    Unlike Line, Maze's ``calculate_maze_score`` has no path-distance-
+    dependent scoring (no checkpoint-segment tile-count term) -- tile
+    order only needs to be *stable* (it feeds ``kits_by_victim``'s
+    ``f"{tile_index}:{edge}"`` identity key), not a physically walked
+    path. Sorting by cell key is simpler and sufficient.
+    """
+    cells = definition.get("cells") or {}
+    entries = [
+        (key, cell["tile"])
+        for key, cell in cells.items()
+        if cell.get("isTile") and isinstance(cell.get("tile"), dict)
+    ]
+    entries.sort(key=lambda entry: entry[0])
+    return entries
+
+
+def _as_dict(value):
+    return value if isinstance(value, dict) else {}
+
+
+def _build_tiles_payload(ordered_cells, judge_events_by_key):
+    """Merge each tile's static map attributes with the judge's recorded
+    events for that tile into the dict shape ``calculate_maze_score``
+    expects (see its docstring).
+
+    Raises :class:`InvalidJudgeLog` when a tile's events are not an object.
+    """
+    tiles = []
+    for tile_key, tile in ordered_cells:
+        events = judge_events_by_key.get(tile_key)
+        if events is None:
+            events = {}
+        elif not isinstance(events, dict):
+            raise InvalidJudgeLog
+        victims = tile.get("victims") or {}
+        cognitive_targets = tile.get("cognitiveTargets") or {}
+        cognitive_rings = {
+            edge: (cognitive_targets.get(edge) or {}).get("rings")
+            for edge in RESCUE_MAZE_VICTIM_EDGES
+        }
+        scored_victims = _as_dict(events.get("scored_victims"))
+        rescue_kits = _as_dict(events.get("rescue_kits"))
+        tiles.append(
+            {
+                "is_linear": bool(events.get("is_linear")),
+                "checkpoint": bool(tile.get("checkpoint")),
+                "speedbump": bool(tile.get("speedbump")),
+                "ramp": bool(tile.get("ramp")),
+                "steps": bool(tile.get("steps")),
+                "blue": bool(tile.get("blue")),
+                "scored_checkpoint": bool(events.get("scored_checkpoint")),
+                "scored_speedbump": bool(events.get("scored_speedbump")),
+                "scored_ramp": bool(events.get("scored_ramp")),
+                "scored_steps": bool(events.get("scored_steps")),
+                "blue_visits": _map_count(events.get("blue_visits")),
+                "victims": victims,
+                "cognitive_rings": cognitive_rings,
+                "scored_victims": {
+                    edge: bool(scored_victims.get(edge)) for edge in RESCUE_MAZE_VICTIM_EDGES
+                },
+                "rescue_kits": {
+                    edge: _map_count(rescue_kits.get(edge)) for edge in RESCUE_MAZE_VICTIM_EDGES
+                },
+            }
+        )
+    return tiles
+
+
+class RescueRunJudgeMazeView(JudgeRunViewBase):
+    """Tile-by-tile judge scoring for one Rescue Maze run."""
+
+    template_name = "rescue/judge_maze.html"
+    stage_type = RESCUE_STAGE_TYPE_MAZE
+    judge_url_name = "rescue:stage_run_judge_maze"
+
+    def _score(self, request, stage, run):
+        """Score ``run`` (row-locked by the caller) from the posted judge log."""
+        payload = self._load_payload(request)
+        if payload is None:
+            messages.error(request, "Judge log was not valid JSON.")
+            return self._judge_redirect(stage, run)
+
+        definition = normalize_maze_map_definition(run.map.definition or {}, instance=run.map)
+        ordered_cells = _ordered_scoring_tiles(definition)
+        judge_events_by_key = _as_dict(payload.get("tiles"))
+        try:
+            tiles = _build_tiles_payload(ordered_cells, judge_events_by_key)
+        except InvalidJudgeLog:
+            messages.error(request, "Judge log was not valid for this map.")
+            return self._judge_redirect(stage, run)
+
+        lops = _map_count(payload.get("LoPs"))
+        misidentification = _map_count(payload.get("misidentification"))
+        exit_bonus = bool(payload.get("exitBonus"))
+
+        result = calculate_maze_score(
+            lops=lops,
+            tiles=tiles,
+            exit_bonus=exit_bonus,
+            misidentification=misidentification,
+        )
+
+        return self._save_scored(
+            request,
+            stage,
+            run,
+            judge_log={
+                "LoPs": lops,
+                "tiles": judge_events_by_key,
+                "exitBonus": exit_bonus,
+                "misidentification": misidentification,
+            },
+            raw_score=result["score"],
+            score=result["score"],
+        )
+
+    def _context(self, stage, run):
+        definition = normalize_maze_map_definition(run.map.definition or {}, instance=run.map)
+        ordered_cells = _ordered_scoring_tiles(definition)
+        saved_log = run.judge_log or {}
+        return self._run_context(
+            stage,
+            run,
+            map_definition=definition,
+            ordered_tile_keys=[key for key, _tile in ordered_cells],
+            judge_log=saved_log,
+        )

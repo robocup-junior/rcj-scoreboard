@@ -12,13 +12,13 @@ from django.utils import timezone
 
 from core.models import StageRound
 from core.tests.factories import (
+    FieldFactory,
     LeagueFactory,
     StageFactory,
     StageRoundFactory,
     TeamFactory,
     TournamentFactory,
     UserFactory,
-    VenueFactory,
 )
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
 from soccer.tests.factories import MatchFactory, report_match
@@ -302,7 +302,7 @@ def test_clean_on_a_row_without_stage_raises_nothing_but_validation_errors():
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("problem", ["same_team", "home_league", "away_league", "venue"])
+@pytest.mark.parametrize("problem", ["same_team", "home_league", "away_league", "field"])
 def test_cross_table_invariants(problem):
     stage = StageFactory()
     other_league = LeagueFactory(tournament=stage.league.tournament)
@@ -313,7 +313,7 @@ def test_cross_table_invariants(problem):
         sequence=1,
         home_team=home,
         away_team=home if problem == "same_team" else away,
-        venue=VenueFactory() if problem == "venue" else None,
+        field=FieldFactory() if problem == "field" else None,
     )
     with pytest.raises(ValidationError):
         m.save()
@@ -378,13 +378,22 @@ def test_auto_points_for(goals, points):
 
 
 @pytest.mark.django_db
-def test_league_scoring_inherits_the_tournament_and_overrides_per_field():
-    tournament = TournamentFactory(points_win=5, points_draw=2, points_loss=1)
-    inherited = LeagueFactory(tournament=tournament).scoring()
-    assert (inherited.points_win, inherited.points_draw, inherited.points_loss) == (5, 2, 1)
-    assert inherited.bye_home_goals == 10
-    overridden = LeagueFactory(tournament=tournament, points_win=9, bye_home_goals=4).scoring()
-    assert (overridden.points_win, overridden.points_loss, overridden.bye_home_goals) == (9, 1, 4)
+def test_league_scoring_uses_its_own_values_and_falls_back_to_soccer_defaults():
+    # NULL points only arise from rows that bypassed LeagueForm/admin.
+    unset = LeagueFactory(points_win=None, points_draw=None, points_loss=None).scoring()
+    assert (unset.points_win, unset.points_draw, unset.points_loss) == (3, 1, 0)
+    assert unset.bye_home_goals == 10
+    own = LeagueFactory(points_win=9, points_draw=4, points_loss=2, bye_home_goals=4).scoring()
+    assert (own.points_win, own.points_draw, own.points_loss, own.bye_home_goals) == (9, 4, 2, 4)
+
+
+@pytest.mark.django_db
+def test_league_scoring_rejects_non_soccer_leagues():
+    league = LeagueFactory(
+        league_type="rescue", points_win=None, points_draw=None, points_loss=None
+    )
+    with pytest.raises(ValueError):
+        league.scoring()
 
 
 @pytest.mark.django_db

@@ -17,21 +17,21 @@
 {% endblock %}
 
 {% block tournament_actions %}
-  {% if can_edit and not is_frozen %}
+  {% if "league.configure" in caps and not is_frozen %}
     <a class="btn btn-primary"
        href="{% url 'tournament:entry_create' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">+ Add team</a>
   {% endif %}
-  {% if can_edit and not is_frozen and entries %}
+  {% if stage.league_app == "soccer" and "schedule.edit" in caps and not is_frozen and entries %}
     <a class="btn btn-primary"
        href="{% url 'tournament:stage_generate_fixtures_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
       Generate fixtures
     </a>
   {% endif %}
-  {% if can_edit and is_frozen %}
+  {% if "league.configure" in caps and is_frozen %}
     <a class="btn btn-outline-warning"
        href="{% url 'tournament:stage_unfreeze' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Unfreeze…</a>
   {% endif %}
-  {% if can_edit and is_frozen and has_matches %}
+  {% if stage.league_app == "soccer" and "schedule.edit" in caps and is_frozen and has_matches %}
     <a class="btn btn-primary"
        href="{% url 'tournament:stage_autoplace_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
       Auto-place schedule
@@ -42,7 +42,7 @@
 {% block tournament_content %}
 
 {% if is_frozen %}
-  <div class="alert alert-warning" role="alert" style="margin:0 28px 14px">
+  <div class="alert alert-warning" role="alert" style="margin:0 0 14px">
     <strong>Stage is frozen.</strong>
     Fixtures have been generated. Use <em>Withdraw</em> on individual
     entries; <em>Add</em> and hard-delete are unavailable until you
@@ -59,7 +59,7 @@
       <button type="submit" class="btn">Populate from {{ source_stage.name }} standings</button>
     </form>
   {% endif %}
-  {% if can_edit and not is_frozen %}
+  {% if "league.configure" in caps and not is_frozen %}
     <form method="post"
           action="{% url 'tournament:entry_copy_from_league' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}"
           style="margin:0">
@@ -84,14 +84,14 @@
           <th style="text-align:right;width:70px">Group</th>
           <th style="text-align:right;width:60px">Seed</th>
           <th style="width:110px">Status</th>
-          {% if can_edit %}<th style="text-align:right">Actions</th>{% endif %}
+          {% if "league.configure" in caps %}<th style="text-align:right">Actions</th>{% endif %}
         </tr>
       </thead>
       <tbody>
         {% for grp in group_list %}
           {% if grp.grouper or group_list|length > 1 %}
             <tr class="group-head">
-              <td colspan="{% if can_edit %}6{% else %}5{% endif %}">
+              <td colspan="{% if "league.configure" in caps %}6{% else %}5{% endif %}">
                 {% if grp.grouper %}
                   Group {{ grp.grouper }}
                 {% else %}
@@ -123,7 +123,7 @@
                   <span class="pill mute">{{ entry.get_status_display }}</span>
                 {% endif %}
               </td>
-              {% if can_edit %}
+              {% if "league.configure" in caps %}
                 <td style="text-align:right;white-space:nowrap">
                   {% if entry.status in pipeline_statuses %}
                     <span class="mono" style="color:var(--mute);font-size:11.5px"
@@ -164,7 +164,7 @@
   {% else %}
     <div class="panel-empty">
       No teams yet.
-      {% if can_edit and not is_frozen %}
+      {% if "league.configure" in caps and not is_frozen %}
         <a href="{% url 'tournament:entry_create' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Add one manually</a>
         or use <em>Copy all teams from {{ league.abbrev }}</em> above.
       {% endif %}
