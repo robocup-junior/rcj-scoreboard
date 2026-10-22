@@ -44,8 +44,10 @@
               <td>{% if module.label %}{{ module.label }}{% else %}<span class="muted">—</span>{% endif %}</td>
               <td class="text-end">
                 <span class="row-actions">
+                  {% if can_manage_modules %}
                   <a class="btn btn-sm btn-outline-secondary"
                      href="{% url 'soccer:inspection_module_edit' slug=tournament.slug pk=module.pk %}?next={{ request.path|urlencode }}">Edit</a>
+                  {% endif %}
                   <form method="post"
                         action="{% url 'soccer:robot_module_detach' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number module_pk=module.pk %}">
                     {% csrf_token %}
@@ -76,6 +78,7 @@
           <button type="submit" class="btn btn-outline-primary">Assign</button>
         </form>
       {% endif %}
+      {% if can_manage_modules %}
       <form method="post" class="photo-upload-row"
             action="{% url 'soccer:robot_module_register' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number %}">
         {% csrf_token %}
@@ -85,6 +88,9 @@
         <input type="text" name="module_type" value="comm" class="form-control" aria-label="Module type">
         <button type="submit" class="btn btn-outline-primary">Register for this robot</button>
       </form>
+      {% elif not unassigned_modules %}
+        <p class="muted mb-0">No registered modules are free to assign. The soccer committee registers them in the module registry.</p>
+      {% endif %}
     </div>
   </div>
 {% endblock %}

@@ -42,7 +42,8 @@ class Cap(StrEnum):
     RESCUE_TEAM_SERVICES = "rescue.team_services"  # cabinet, reservations, surveys
 
     # Soccer only.
-    SOCCER_INSPECT = "soccer.inspect"  # robot inspection desk
+    SOCCER_INSPECT = "soccer.inspect"  # robot inspection desk: checks, photos, module assignment
+    SOCCER_MODULES_MANAGE = "soccer.modules.manage"  # register, edit, delete modules
 
 
 RESCUE_CAPS = frozenset(c for c in Cap if c.value.startswith("rescue."))
@@ -62,7 +63,8 @@ CAP_LABELS: dict[Cap, str] = {
     Cap.RESCUE_DOCS_CONFIGURE: "Set up documents and reviews",
     Cap.RESCUE_DOCS_REVIEW: "Review assigned team documents",
     Cap.RESCUE_TEAM_SERVICES: "Manage cabinet, reservations and surveys",
-    Cap.SOCCER_INSPECT: "Inspect robots",
+    Cap.SOCCER_INSPECT: "Inspect robots and assign them modules",
+    Cap.SOCCER_MODULES_MANAGE: "Register, edit and delete modules",
 }
 
 
@@ -115,7 +117,8 @@ ROLES: dict[str, Role] = {
             "soccer.committee",
             Sport.SOCCER,
             "Soccer committee",
-            "Runs soccer: leagues, fixtures, referees, inspection, results; grants soccer roles.",
+            "Runs soccer: leagues, fixtures, referees, inspection, module registry, results; "
+            "grants soccer roles.",
             _SOCCER_ALL,
             committee=True,
         ),
@@ -130,7 +133,8 @@ ROLES: dict[str, Role] = {
             "soccer.inspector",
             Sport.SOCCER,
             "Robot inspector",
-            "Runs the inspection desk: scans robots, records checks, modules and photos.",
+            "Runs the inspection desk: scans robots, records checks and photos, assigns "
+            "registered modules.",
             # The inspection desk is its own page; no stage progress needed.
             frozenset({Cap.SOCCER_INSPECT}),
         ),
