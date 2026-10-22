@@ -335,6 +335,15 @@ class TestScheduleSettingsView:
         assert template.default_period_duration == datetime.timedelta(seconds=525)
         assert template.break_between_matches == datetime.timedelta(minutes=7)
 
+    @pytest.mark.parametrize(("next_value", "back"), [("/back/", True), ("//evil.com/", False)])
+    def test_round_trips_to_a_safe_next(self, host_client, tournament, url, next_value, back):
+        dashboard = f"/t/{tournament.slug}/"
+        page = host_client.get(url, {"next": next_value})
+        assert ('name="next" value="/back/"' in page.content.decode()) is back
+        assert page.context["cancel_url"] == ("/back/" if back else dashboard)
+        response = host_client.post(url, _schedule_payload(next=next_value))
+        assert response["Location"] == ("/back/" if back else dashboard)
+
     def test_slot_equal_to_live_clock_and_zero_half_time_are_valid(self, host_client, url):
         payload = _schedule_payload(match=29, period=12, half_time=5)
         assert host_client.post(url, payload).status_code == 302
