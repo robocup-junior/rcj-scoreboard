@@ -7,6 +7,7 @@ import json
 import re
 from datetime import datetime
 
+from auditlog.models import LogEntry
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
@@ -580,6 +581,21 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
             pk=stage.pk,
             map_pk=map_.pk,
         )
+        if request.POST.get("action") == "mark_ready":
+            # Legacy imports may have played runs on Draft maps. Recover
+            # readiness without accepting any geometry or scoring metadata.
+            if not map_.is_finished:
+                map_.is_finished = True
+                map_.save(update_fields=["is_finished", "updated_at"])
+                LogEntry.objects.log_create(
+                    map_,
+                    action=LogEntry.Action.UPDATE,
+                    actor=request.user,
+                    changes={"is_finished": [False, True]},
+                    additional_data={"operation": "mark_ready"},
+                )
+            messages.success(request, "Map marked Ready. Course and scoring settings preserved.")
+            return back_to_editor
         if _map_has_locked_runs(map_):
             messages.error(request, "Maps cannot be edited after a run has started.")
             return back_to_editor
@@ -618,6 +634,7 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
             "map": map_,
             "form": form,
             "map_definition": normalizer(map_.definition or {}, instance=map_),
+            "map_locked": _map_has_locked_runs(map_),
             "import_form": import_form_class(instance=map_),
             "can_save_as": can_save_as,
             "save_as_stages": (

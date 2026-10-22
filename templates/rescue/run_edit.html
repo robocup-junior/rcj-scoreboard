@@ -16,7 +16,7 @@
 {% block tournament_heading %}Edit run{% endblock %}
 
 {% block tournament_content %}
-{% if run.map and not run.map.is_finished %}<div class="alert alert-warning">Map {{ run.map.name }} is Draft. Mark it Ready or choose a Ready map before saving. The existing result is preserved until you save or reset.</div>{% endif %}
+{% if run.map and not run.map.is_finished %}<div class="alert alert-warning">Map {{ run.map.name }} is Draft. {% if "league.configure" in caps %}<a href="{% url 'rescue:stage_map_editor' slug=tournament.slug abbrev=league.abbrev pk=stage.pk map_pk=run.map.pk %}">Open the map and mark it Ready</a>{% else %}Ask the host to mark it Ready{% endif %} before correcting this run. This preserves the existing course and result.</div>{% endif %}
 <div class="panel">
   <form method="post" class="panel-body" novalidate>
     {% csrf_token %}

@@ -313,3 +313,153 @@ def test_generator_post_rejects_a_draft_map(client, workflow):
     assert response.status_code == 400
     assert "maps" in response.context["generator_form"].errors
     assert stage.rescue_runs.count() == 1
+
+
+@pytest.mark.parametrize("stage_type", [RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE])
+@pytest.mark.parametrize(
+    "status", [RescueRun.Status.RUNNING, RescueRun.Status.SCORED, RescueRun.Status.SIGNED]
+)
+def test_played_draft_can_be_marked_ready_without_changing_course_or_results(
+    client, workflow, stage_type, status
+):
+    from auditlog.models import LogEntry
+
+    tournament, old_stage, _old_run = workflow
+    stage = _run_stage(tournament, stage_type=stage_type, league=old_stage.league)
+    map_ = RescueMapFactory(
+        stage=stage, is_finished=False, definition={"finished": False, "course": "original"}
+    )
+    run = RescueRunFactory(
+        stage=stage,
+        map=map_,
+        status=status,
+        score=42,
+        raw_score=47,
+        time_seconds=155,
+        judge_log={"tiles": {"original": True}},
+    )
+    before_map = type(map_).objects.values().get(pk=map_.pk)
+    before_run = RescueRun.objects.values().get(pk=run.pk)
+    edit_target = url("stage_run_edit", tournament, stage, run_pk=run.pk)
+    version = client.get(edit_target).context["run_version"]
+    assert client.post(edit_target, edit_data(run, version, status=status)).status_code == 400
+    target = url("stage_map_editor", tournament, stage, map_pk=map_.pk)
+    assert b"Mark map Ready" in client.get(target).content
+    # Even a forged request cannot use recovery to edit the played course.
+    response = client.post(
+        target,
+        {
+            "action": "mark_ready",
+            "duration_seconds": 1,
+            "width": 20,
+            "name": "Changed",
+            "definition_json": '{"tiles": {}}',
+        },
+    )
+    assert response.status_code == 302
+    after_map = type(map_).objects.values().get(pk=map_.pk)
+    assert after_map.pop("is_finished") is True
+    before_map.pop("is_finished")
+    assert after_map.pop("updated_at") > before_map.pop("updated_at")
+    assert after_map == before_map
+    assert RescueRun.objects.values().get(pk=run.pk) == before_run
+    audit = LogEntry.objects.get_for_object(map_).get()
+    assert audit.actor_id == response.wsgi_request.user.pk
+    assert audit.changes_dict == {"is_finished": [False, True]}
+    # Recovery is idempotent and cannot add an audit entry for a non-change.
+    assert client.post(target, {"action": "mark_ready"}).status_code == 302
+    assert LogEntry.objects.get_for_object(map_).count() == 1
+    response = client.post(edit_target, edit_data(run, version, status=status, score=43))
+    assert response.status_code == 302
+    run.refresh_from_db()
+    assert (run.map_id, run.status, run.score, run.time_seconds) == (map_.pk, status, 43, 155)
+    # Ordinary editing still cannot alter geometry or duration after recovery.
+    assert (
+        client.post(
+            target, {"action": "save", "duration_seconds": 1, "definition_json": "{}"}
+        ).status_code
+        == 302
+    )
+    map_.refresh_from_db()
+    assert map_.duration_seconds == before_map["duration_seconds"]
+    assert map_.definition == before_map["definition"]
+
+
+def test_map_readiness_recovery_requires_map_configuration_access(client, workflow):
+    from rescue.tests.test_views import _staff
+
+    tournament, stage, run = workflow
+    run.map.is_finished = False
+    run.map.save()
+    run.status = RescueRun.Status.SCORED
+    run.save()
+    target = url("stage_map_editor", tournament, stage, map_pk=run.map_id)
+    client.force_login(_staff(tournament, "rescue.judge"))
+    assert client.post(target, {"action": "mark_ready"}).status_code == 403
+    run.map.refresh_from_db()
+    assert run.map.is_finished is False
+
+
+def test_unrelated_score_correction_preserves_legacy_date_seconds_and_over_limit_time(
+    client, workflow
+):
+    import re
+
+    tournament, stage, run = workflow
+    run.status = RescueRun.Status.SCORED
+    run.start_time = datetime(2026, 7, 14, 0, 0, 33, 123456, tzinfo=UTC)
+    run.time_seconds = 678  # A legacy time beyond the map's 08:00 limit.
+    run.save()
+    target = url("stage_run_edit", tournament, stage, run_pk=run.pk)
+    page = client.get(target)
+    displayed_start = re.search(r'name="start_time"[^>]*value="([^"]+)"', page.content.decode())[1]
+    response = client.post(
+        target,
+        edit_data(
+            run,
+            page.context["run_version"],
+            score=43,
+            time_seconds=run.time_display,
+            start_time=displayed_start,
+            comment="Corrected score",
+        ),
+    )
+    assert response.status_code == 302
+    run.refresh_from_db()
+    assert (run.score, run.comment) == (43, "Corrected score")
+    assert run.time_seconds == 678
+    assert run.start_time == datetime(2026, 7, 14, 0, 0, 33, 123456, tzinfo=UTC)
+    # Changed invalid values must still fail, even for imported runs.
+    response = client.post(
+        target,
+        edit_data(
+            run, run.updated_at.isoformat(), time_seconds="11:19", start_time=displayed_start
+        ),
+    )
+    assert response.status_code == 400
+    assert "time_seconds" in response.context["form"].errors
+    response = client.post(
+        target,
+        edit_data(
+            run,
+            run.updated_at.isoformat(),
+            time_seconds=run.time_display,
+            start_time="2026-07-15T09:00",
+        ),
+    )
+    assert response.status_code == 400
+    assert "start_time" in response.context["form"].errors
+    # A changed map also revalidates an unchanged old elapsed time.
+    shorter = RescueMapFactory(stage=stage, duration_seconds=60)
+    response = client.post(
+        target,
+        edit_data(
+            run,
+            run.updated_at.isoformat(),
+            map=shorter.pk,
+            time_seconds=run.time_display,
+            start_time=displayed_start,
+        ),
+    )
+    assert response.status_code == 400
+    assert "time_seconds" in response.context["form"].errors

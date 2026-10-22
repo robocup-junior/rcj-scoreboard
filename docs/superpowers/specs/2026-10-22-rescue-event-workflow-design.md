@@ -27,6 +27,11 @@ rejects the whole preview if any row has become invalid, so a host does
 not accidentally save half a schedule. Map rows are locked while saving
 runs or judging, and editor/import writes take the same map lock.
 Existing results remain readable when an imported or legacy map is Draft.
+A played Draft map has a separate Mark map Ready action. It changes only
+`is_finished` and `updated_at` under the map lock, logs the acting user,
+and ignores submitted geometry, duration and other editor fields. This
+recovers legacy scored maps for correction without resetting results or
+changing the played course. The run edit warning links to this action.
 
 The generator uses checkbox lists with Select all and Select none. It
 explains Scrambled and Fixed Map and the one-map-per-field-per-day rule.
@@ -40,9 +45,13 @@ group generation and CSV override remain in place.
 ## Judging and corrections
 
 One time field accepts mm:ss and stores seconds. Integer seconds remain
-accepted for existing callers. A time past the map duration, or 10:00 for
+accepted for existing callers. A new or changed time past the map duration, or 10:00 for
 Simulation, fails validation. The manual edit form labels adjustment as
-Score adjustment (%).
+Score adjustment (%). Unrelated score or comment corrections preserve
+unchanged legacy elapsed times and scheduled starts, even if current
+limits or tournament dates have changed. Changing the map also checks
+the elapsed time against its duration. The minute-only date widget
+preserves the original seconds when its displayed minute is unchanged.
 
 Reset run is a distinct action. It requires the same permission, run row
 lock and exact version as an edit. It changes status to Pending and
@@ -70,3 +79,5 @@ wrap within tablet width.
   meant before removing dimensions or another useful editor control
 - Field-model consolidation with Soccer, default round templates, public
   map exports and map PDF policy remain separate work
+- Concurrent saves of the same schedule preview can still create duplicate
+  runs, as on the base branch. Preview deduplication remains separate work

@@ -19,6 +19,7 @@
 {% endblock %}
 
 {% block tournament_content %}
+{% include "rescue/_map_readiness_recovery.html" %}
 <div data-maze-editor>
   {{ map_definition|json_script:"maze-definition-data" }}
 

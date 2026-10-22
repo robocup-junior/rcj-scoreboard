@@ -764,15 +764,31 @@ class RescueRunForm(forms.ModelForm):
     def clean(self):
         cleaned = super().clean()
         map_ = cleaned.get("map")
-        if "time_seconds" in cleaned:
+        # Preserve imported values when correcting unrelated result fields.
+        # A new map or elapsed time must satisfy today's course duration.
+        time_changed = cleaned.get("time_seconds") != self.instance.time_seconds
+        map_changed = (map_.pk if map_ else None) != self.instance.map_id
+        if "time_seconds" in cleaned and (not self.instance.pk or time_changed or map_changed):
             try:
                 validate_run_time(cleaned["time_seconds"], self.stage, map_)
             except ValidationError as exc:
                 self.add_error("time_seconds", exc)
-        try:
-            validate_tournament_date(cleaned.get("start_time"), self.stage.league.tournament)
-        except ValidationError as exc:
-            self.add_error("start_time", exc)
+        start = cleaned.get("start_time")
+        original_start = self.instance.start_time
+        # The datetime-local widget displays minutes. Preserve seconds from
+        # an imported start if its displayed minute was left unchanged.
+        if (
+            self.instance.pk
+            and original_start
+            and start
+            and original_start.replace(second=0, microsecond=0) == start
+        ):
+            cleaned["start_time"] = start = original_start
+        if not self.instance.pk or start != original_start:
+            try:
+                validate_tournament_date(start, self.stage.league.tournament)
+            except ValidationError as exc:
+                self.add_error("start_time", exc)
         status = cleaned.get("status")
         has_result = cleaned.get("score") or cleaned.get("time_seconds")
         if status in RescueRun.UNPLAYED_STATUSES and has_result:
