@@ -8,25 +8,23 @@ from django.contrib import messages
 from django.db import IntegrityError, transaction
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 from django.views.generic import FormView, TemplateView, View
 
 from core.crud import FormPageMixin
-from core.mixins import (
-    EditorRequiredMixin,
-    HostRequiredMixin,
-    LeagueScopedMixin,
-    TournamentScopedMixin,
-)
-from core.models import Team
+from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
+from core.models import Team, tournament_tz
 from core.nav import safe_next_url
+from core.roles import Cap, Sport
 from soccer.inspection import (
     MAC_PATTERN,
     day_bounds,
-    ensure_robots,
+    first_match_starts,
+    league_inspection_robots,
+    mint_robots,
     normalize_mac,
-    team_inspection_status,
+    rollup_status,
     tournament_today,
-    tournament_tz,
 )
 from soccer.inspection_criteria import template_for
 from soccer.inspection_forms import (
@@ -56,15 +54,21 @@ def _form_error_text(form):
     return "; ".join(e for errors in form.errors.values() for e in errors)
 
 
-class LeagueInspectionProfileView(HostRequiredMixin, LeagueScopedMixin, FormPageMixin, FormView):
+class LeagueInspectionProfileView(
+    CapabilityRequiredMixin, LeagueScopedMixin, FormPageMixin, FormView
+):
     template_name = "soccer/inspection/profile_form.html"
     form_class = LeagueInspectionProfileForm
+    required_caps = Cap.LEAGUE_CONFIGURE
 
     def get_form_title(self):
         return f"Inspection profile — {self.league.name}"
 
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
+        if not LeagueInspectionProfile.category_choices_for_league_type(self.league.league_type):
+            raise Http404("League is not inspectable.")
+        kwargs["league"] = self.league
         kwargs["instance"] = LeagueInspectionProfile.objects.filter(league=self.league).first()
         return kwargs
 
@@ -78,33 +82,59 @@ class LeagueInspectionProfileView(HostRequiredMixin, LeagueScopedMixin, FormPage
         return self.url("soccer:inspection_dashboard")
 
 
-class LeagueInspectionDashboardView(EditorRequiredMixin, LeagueScopedMixin, TemplateView):
+class LeagueInspectionDashboardView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateView):
     template_name = "soccer/inspection/dashboard.html"
+    required_caps = Cap.SOCCER_INSPECT
 
     def get_context_data(self, **kwargs):
+        tz = tournament_tz(self.tournament)
         today = tournament_today(self.tournament)
         view_date = _requested_date(self.request, today)
-        rows = [
-            {
-                "team": team,
-                "robots": list(ensure_robots(team, mint=not self.tournament.is_archived)),
-                "status": team_inspection_status(team, view_date),
+        is_today = view_date == today
+        teams = list(self.league.teams.order_by("name"))
+        starts = first_match_starts((team.pk for team in teams), view_date, tz)
+        profile = getattr(self.league, "inspection_profile", None)
+        archived = self.tournament.is_archived
+        if profile is not None and not archived:  # an archived tournament is read-only
+            mint_robots(teams, profile)
+        robots = league_inspection_robots(teams, profile, view_date)
+        if archived:  # the robot page 404s for a number without a row, so don't link to it
+            existing = _existing_robot_numbers(teams)
+            robots = {
+                pk: [row for row in rows if (pk, row["robot"]) in existing]
+                for pk, rows in robots.items()
             }
-            for team in self.league.teams.order_by("name")
-        ]
+        now = timezone.now()
+        rows = []
+        for team in teams:
+            first_match = starts.get(team.pk)
+            rows.append(
+                {
+                    "team": team,
+                    "robots": robots[team.pk],
+                    "status": rollup_status(robots[team.pk]),
+                    "first_match": first_match,
+                    "started": is_today and first_match is not None and first_match <= now,
+                }
+            )
+        # Soonest first so teams about to play stand out; teams without a match that day last.
+        rows.sort(key=lambda row: (row["first_match"] is None, row["first_match"] or now))
         return super().get_context_data(
             view_date=view_date,
-            is_today=view_date == today,
+            is_today=is_today,
             is_past=view_date < today,
             is_future=view_date > today,
             rows=rows,
-            has_profile=hasattr(self.league, "inspection_profile"),
+            display_tz=tz,
+            has_profile=profile is not None,
             **kwargs,
         )
 
 
-class InspectionScanRobotView(EditorRequiredMixin, LeagueScopedMixin, View):
+class InspectionScanRobotView(CapabilityRequiredMixin, LeagueScopedMixin, View):
     """Resolve a scanned module MAC to the league's robot page, or bounce to the dashboard."""
+
+    required_caps = Cap.SOCCER_INSPECT
 
     def get(self, request, *args, **kwargs):
         found = self._find_robot(request.GET.get("mac_address", ""))
@@ -143,8 +173,15 @@ class InspectionScanRobotView(EditorRequiredMixin, LeagueScopedMixin, View):
         return robot
 
 
-class _RobotScopedMixin(EditorRequiredMixin, LeagueScopedMixin):
+def _existing_robot_numbers(teams) -> set:
+    """``{(team_id, number)}`` of the Robot rows that exist for ``teams``."""
+    return set(Robot.objects.filter(team__in=teams).values_list("team_id", "number"))
+
+
+class _RobotScopedMixin(CapabilityRequiredMixin, LeagueScopedMixin):
     """Resolve the URL's robot within this league's profile; anything foreign 404s."""
+
+    required_caps = Cap.SOCCER_INSPECT
 
     @cached_property
     def profile(self):
@@ -192,7 +229,7 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
     def post(self, request, *args, **kwargs):
         form = build_inspection_form_class(self.profile.category)(request.POST)
         if not form.is_valid():
-            return self._render(form)
+            return self._render(form, status=400)
         today = tournament_today(self.tournament)
         with transaction.atomic():
             inspection, _ = Inspection.objects.update_or_create(
@@ -219,7 +256,8 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
                 photo.inspection = inspection
                 photo.save(update_fields=["inspection"])
         messages.success(request, f"Inspection saved for robot {self.robot.number}.")
-        return redirect(self.url("soccer:inspection_dashboard"))
+        # Stay put: inspectors check the robot's photos before moving on (#201).
+        return self.redirect_to_robot()
 
     def _initial_for(self, today):
         inspection = self.robot.inspections.filter(inspection_date=today).first()
@@ -232,7 +270,7 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
                 initial[f"crit_{m.criterion_key}"] = value
         return initial
 
-    def _render(self, form):
+    def _render(self, form, status=200):
         context = self.robot_context(
             form=form,
             today=tournament_today(self.tournament),
@@ -242,7 +280,7 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
                 tournament=self.tournament, robot__isnull=True
             ).order_by("mac_address"),
         )
-        return render(self.request, self.template_name, context)
+        return render(self.request, self.template_name, context, status=status)
 
     def _render_readonly(self, view_date, today):
         inspection = self.robot.inspections.filter(inspection_date=view_date).first()
@@ -281,7 +319,7 @@ class RobotPhotoUploadView(_RobotScopedMixin, View):
 
 
 class RobotPhotoServeView(_RobotScopedMixin, View):
-    """Stream a photo behind the editor gate; MEDIA_URL is not served in production."""
+    """Stream a photo behind the inspection gate; MEDIA_URL is not served in production."""
 
     def get(self, request, *args, **kwargs):
         photo = get_object_or_404(RobotPhoto, pk=self.kwargs["photo_pk"], robot=self.robot)
@@ -344,10 +382,12 @@ class RobotModuleDetachView(_RobotScopedMixin, View):
         return self.redirect_to_robot()
 
 
-class _ModuleFormView(EditorRequiredMixin, TournamentScopedMixin, View):
+class _ModuleFormView(CapabilityRequiredMixin, View):
     """GET renders ``ModuleForm`` for ``module``; POST saves it, surfacing a duplicate MAC."""
 
     template_name = None
+    required_caps = Cap.SOCCER_INSPECT
+    capability_sport = Sport.SOCCER
     module = None
 
     def get_success_url(self):
@@ -365,7 +405,12 @@ class _ModuleFormView(EditorRequiredMixin, TournamentScopedMixin, View):
                 messages.success(self.request, self.success_message(module))
                 return redirect(self.get_success_url())
             form.add_error("mac_address", ModuleForm.DUPLICATE_MAC_ERROR)
-        return render(self.request, self.template_name, self.get_context_data(form=form))
+        return render(
+            self.request,
+            self.template_name,
+            self.get_context_data(form=form),
+            status=200 if data is None else 400,
+        )
 
     def get(self, request, *args, **kwargs):
         return self.render_form()
@@ -405,7 +450,10 @@ class ModuleEditView(FormPageMixin, _ModuleFormView):
         return super().get_context_data(next_url=safe_next_url(self.request), **kwargs)
 
 
-class ModuleDeleteView(EditorRequiredMixin, TournamentScopedMixin, View):
+class ModuleDeleteView(CapabilityRequiredMixin, View):
+    required_caps = Cap.SOCCER_INSPECT
+    capability_sport = Sport.SOCCER
+
     def post(self, request, *args, **kwargs):
         get_object_or_404(Module, pk=self.kwargs["pk"], tournament=self.tournament).delete()
         messages.success(request, "Module deleted.")

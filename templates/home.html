@@ -43,7 +43,7 @@
       </div>
       <table class="table table-sm table-borderless linked-rows" aria-label="Your upcoming matches">
         <thead>
-          <tr><th>When</th><th>Tournament</th><th>Match</th><th>Venue</th><th>Role</th></tr>
+          <tr><th>When</th><th>Tournament</th><th>Match</th><th>Field</th><th>Role</th></tr>
         </thead>
         <tbody>
           {% for a in my_upcoming %}
@@ -56,7 +56,7 @@
                 vs
                 {{ a.match.away_team|default:a.match.away_placeholder|default:"TBD" }}</a>
               </td>
-              <td>{% if a.match.venue %}{{ a.match.venue.short_name|default:a.match.venue.name }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
+              <td>{% if a.match.field %}{{ a.match.field.short_name|default:a.match.field.name }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
               <td>{{ a.get_role_display }}</td>
             </tr>
           {% endfor %}

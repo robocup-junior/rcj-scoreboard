@@ -83,14 +83,14 @@ def test_live_tournament_is_not_locked(client_for, tournament, match, name, kwar
 def test_lock_runs_after_the_role_check(client_for, tournament, match):
     _archive(tournament)
     url = reverse("tournament:team_create", kwargs={"slug": tournament.slug, "abbrev": "IR"})
-    assert_access(client_for, url, method="post", anon=404, viewer=404, editor=403, host=423)
+    assert_access(client_for, url, method="post", anon=404, viewer=403, scorer=403, host=423)
 
 
-def test_unsupported_method_is_still_405(client_for, tournament):
+def test_unsupported_method_is_still_405(client_for, tournament, stage):
     # Nothing could be written, so the lock must not mask Django's method check.
     _archive(tournament)
     url = reverse(
-        "soccer:stage_progress", kwargs={"slug": tournament.slug, "abbrev": "IR", "pk": 1}
+        "soccer:stage_progress", kwargs={"slug": tournament.slug, "abbrev": "IR", "pk": stage.pk}
     )
     assert client_for("host").post(url).status_code == 405
 
@@ -117,10 +117,10 @@ def test_live_write_goes_through(host_client, tournament, league):
     assert league.teams.filter(name="On Time").exists()
 
 
-def test_json_callers_get_a_json_lock(editor_client, tournament, match):
+def test_json_callers_get_a_json_lock(scorer_client, tournament, match):
     _archive(tournament)
     url = reverse("soccer:match_result_json", kwargs={"slug": tournament.slug, "code": match.code})
-    response = editor_client.post(
+    response = scorer_client.post(
         url,
         data={"home_goals": 1, "away_goals": 0, "version": match.version},
         content_type="application/json",
@@ -132,10 +132,10 @@ def test_json_callers_get_a_json_lock(editor_client, tournament, match):
     assert match.status == match.Status.SCHEDULED
 
 
-def test_jump_to_match_still_works_when_archived(editor_client, tournament, match):
+def test_jump_to_match_still_works_when_archived(scorer_client, tournament, match):
     _archive(tournament)
     url = reverse("soccer:dashboard_jump_to_match", kwargs={"slug": tournament.slug})
-    response = editor_client.post(url, {"code": match.code})
+    response = scorer_client.post(url, {"code": match.code})
     assert response.status_code == 302
     assert response.url == reverse(
         "soccer:match_edit", kwargs={"slug": tournament.slug, "code": match.code}
@@ -148,8 +148,8 @@ class TestArchiveAction:
 
     def test_host_only(self, client_for, tournament):
         url = self._url(tournament)
-        assert_access(client_for, url, anon=404, viewer=404, editor=403, host=200, region_admin=200)
-        assert_access(client_for, url, method="post", data={"archive": "1"}, editor=403)
+        assert_access(client_for, url, anon=404, viewer=403, scorer=403, host=200, region_admin=200)
+        assert_access(client_for, url, method="post", data={"archive": "1"}, scorer=403)
         tournament.refresh_from_db()
         assert tournament.is_archived is False
 
@@ -205,7 +205,7 @@ class TestBanner:
         body = host_client.get(reverse("tournament:dashboard", kwargs={"slug": tournament.slug}))
         assert b'id="archived-banner"' not in body.content
 
-    @pytest.mark.parametrize(("role", "shown"), [("host", True), ("editor", False)])
+    @pytest.mark.parametrize(("role", "shown"), [("host", True), ("scorer", False)])
     def test_dashboard_links_the_archive_action(self, client_for, tournament, role, shown):
         body = client_for(role).get(
             reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
@@ -213,7 +213,7 @@ class TestBanner:
         archive_url = reverse("tournament:archive", kwargs={"slug": tournament.slug})
         assert (archive_url.encode() in body.content) is shown
 
-    @pytest.mark.parametrize(("role", "shown"), [("host", True), ("editor", False)])
+    @pytest.mark.parametrize(("role", "shown"), [("host", True), ("scorer", False)])
     def test_unarchive_link_in_banner_for_hosts_only(
         self, client_for, tournament, league, role, shown
     ):

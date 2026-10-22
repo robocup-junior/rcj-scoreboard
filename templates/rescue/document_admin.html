@@ -1,0 +1,66 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <a href="{% url 'rescue:landing' slug=tournament.slug %}">Rescue</a>
+  <span class="sep">/</span>
+  <span class="cur">Documents</span>
+{% endblock %}
+
+{% block tournament_heading %}Document admin{% endblock %}
+
+{% block tournament_content %}
+<div class="rescue-section-label">&#9873; Setup</div>
+<div class="rescue-card-grid">
+  <a class="rescue-common-card" href="{% url 'rescue:document_config_teams' slug=tournament.slug %}">
+    <div class="rescue-common-card-icon">&#128101;</div>
+    <div class="rescue-common-card-title">Team access</div>
+    <div class="rescue-common-card-desc">Enable submissions, set deadlines/penalties, and copy portal links for every team across every league.</div>
+  </a>
+</div>
+
+<div class="rescue-section-label">&#127942; Leagues</div>
+{% if rows %}
+  <div class="rescue-doc-card-grid">
+    {% for row in rows %}
+      <div class="rescue-doc-card">
+        <div class="rescue-doc-card-head">
+          <div class="rescue-doc-card-title">{{ row.league.abbrev }} &middot; {{ row.league.name }}</div>
+          {% if row.config.enabled %}<span class="pill ok">Enabled</span>
+          {% elif row.config %}<span class="pill mute">Disabled</span>
+          {% else %}<span class="pill mute">Not configured</span>{% endif %}
+        </div>
+        <div class="rescue-doc-stats">
+          <div class="rescue-doc-stat">
+            <div class="rescue-doc-stat-value">{{ row.submitted_count }} / {{ row.team_count }}</div>
+            <div class="rescue-doc-stat-label">Submitted</div>
+          </div>
+          <div class="rescue-doc-stat">
+            <div class="rescue-doc-stat-value">{{ row.reviewer_count }}</div>
+            <div class="rescue-doc-stat-label">Reviewers</div>
+          </div>
+          <div class="rescue-doc-stat">
+            <div class="rescue-doc-stat-value">{{ row.reviewed_count }} / {{ row.team_count }}</div>
+            <div class="rescue-doc-stat-label">Reviewed</div>
+          </div>
+        </div>
+        <div class="rescue-doc-actions">
+          <div class="rescue-doc-action-line">
+            <span class="rescue-doc-action-label">Submission</span>
+            <a class="rescue-doc-btn" href="{% url 'rescue:document_config' slug=tournament.slug abbrev=row.league.abbrev %}">Config</a>
+          </div>
+          <div class="rescue-doc-action-line">
+            <span class="rescue-doc-action-label">Review</span>
+            <a class="rescue-doc-btn" href="{% url 'rescue:document_review_config' slug=tournament.slug abbrev=row.league.abbrev %}">Review config</a>
+            <a class="rescue-doc-btn" href="{% url 'rescue:document_review_assignments' slug=tournament.slug abbrev=row.league.abbrev %}">Assignments</a>
+            <a class="rescue-doc-btn" href="{% url 'rescue:document_review_status' slug=tournament.slug abbrev=row.league.abbrev %}">Status</a>
+            <a class="rescue-doc-btn accent" href="{% url 'rescue:document_review_queue' slug=tournament.slug abbrev=row.league.abbrev %}">Review queue</a>
+          </div>
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+{% else %}
+  <div class="panel"><div class="panel-empty">No Rescue leagues yet.</div></div>
+{% endif %}
+{% endblock %}

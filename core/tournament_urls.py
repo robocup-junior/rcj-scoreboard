@@ -2,16 +2,18 @@
 
 from django.urls import include, path
 
+from core import mail_views
 from core.views import (
     catigoal_import,
+    field,
     league,
     referee,
+    staff,
     stage,
     stage_entry,
     team,
     team_import,
     tournament,
-    venue,
 )
 from soccer.views import autoplace, fixtures, seeding, swiss
 
@@ -65,25 +67,25 @@ stage_patterns = [
     ),
 ]
 
-venue_patterns = [
-    path("", venue.VenueListView.as_view(), name="venue_list"),
-    path("new/", venue.VenueCreateView.as_view(), name="venue_create"),
-    path("<int:pk>/", venue.VenueDetailView.as_view(), name="venue_detail"),
-    path("<int:pk>/edit/", venue.VenueUpdateView.as_view(), name="venue_edit"),
-    path("<int:pk>/delete/", venue.VenueDeleteView.as_view(), name="venue_delete"),
+field_patterns = [
+    path("", field.FieldListView.as_view(), name="field_list"),
+    path("new/", field.FieldCreateView.as_view(), name="field_create"),
+    path("<int:pk>/", field.FieldDetailView.as_view(), name="field_detail"),
+    path("<int:pk>/edit/", field.FieldUpdateView.as_view(), name="field_edit"),
+    path("<int:pk>/delete/", field.FieldDeleteView.as_view(), name="field_delete"),
     path(
         "<int:pk>/availability/new/",
-        venue.AvailabilityCreateView.as_view(),
+        field.AvailabilityCreateView.as_view(),
         name="availability_create",
     ),
     path(
         "<int:pk>/availability/<int:aid>/edit/",
-        venue.AvailabilityUpdateView.as_view(),
+        field.AvailabilityUpdateView.as_view(),
         name="availability_edit",
     ),
     path(
         "<int:pk>/availability/<int:aid>/delete/",
-        venue.AvailabilityDeleteView.as_view(),
+        field.AvailabilityDeleteView.as_view(),
         name="availability_delete",
     ),
 ]
@@ -105,7 +107,7 @@ league_patterns = [
         team_import.TeamImportConfirmView.as_view(),
         name="team_import_confirm",
     ),
-    path("venues/", include(venue_patterns)),
+    path("fields/", include(field_patterns)),
 ]
 
 referee_patterns = [
@@ -149,5 +151,41 @@ urlpatterns = [
     path("leagues/<str:abbrev>/", include(league_patterns)),
     path("teams/", team.TournamentTeamListView.as_view(), name="team_list_all"),
     path("referees/", include(referee_patterns)),
+    path("staff/", staff.StaffRolesView.as_view(), name="staff_roles"),
     path("my-matches/", referee.MyMatchesView.as_view(), name="my_matches"),
+    path(
+        "mail/",
+        mail_views.MailComposeView.as_view(),
+        name="mail_compose",
+    ),
+    path(
+        "mail/sent/",
+        mail_views.MailSentLogView.as_view(),
+        name="mail_sent_log",
+    ),
+    path(
+        "mail/sent/<int:pk>/",
+        mail_views.MailDetailView.as_view(),
+        name="mail_detail",
+    ),
+    path(
+        "mail/templates/",
+        mail_views.MailTemplateListView.as_view(),
+        name="mail_template_list",
+    ),
+    path(
+        "mail/templates/new/",
+        mail_views.MailTemplateCreateView.as_view(),
+        name="mail_template_create",
+    ),
+    path(
+        "mail/templates/<int:pk>/edit/",
+        mail_views.MailTemplateEditView.as_view(),
+        name="mail_template_edit",
+    ),
+    path(
+        "mail/templates/<int:pk>/delete/",
+        mail_views.MailTemplateDeleteView.as_view(),
+        name="mail_template_delete",
+    ),
 ]

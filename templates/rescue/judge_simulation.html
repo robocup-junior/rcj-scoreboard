@@ -1,0 +1,46 @@
+{% extends "rescue/_judge_base.html" %}
+{% load static %}
+
+{% block judge_form %}
+<div class="panel" data-simulation-judge data-max-time-seconds="{{ max_time_seconds }}">
+  <form method="post" class="panel-body" novalidate data-simulation-judge-form>
+    {% csrf_token %}
+
+    {% include "_error_summary.html" %}
+
+    <div class="row g-3 align-items-end">
+      <div class="col-md-4">
+        <label class="form-label">Elapsed time</label>
+        <div class="d-flex gap-2 align-items-center">
+          <span class="fs-3" data-clock-display>00:00</span>
+          <button type="button" class="btn btn-success" data-clock-toggle>Start</button>
+          <button type="button" class="btn btn-outline-secondary" data-clock-reset>Reset</button>
+        </div>
+      </div>
+      <div class="col-md-2">
+        {% include "tournament/_form_field.html" with field=form.minutes %}
+      </div>
+      <div class="col-md-2">
+        {% include "tournament/_form_field.html" with field=form.seconds %}
+      </div>
+      <div class="col-md-4">
+        {% include "tournament/_form_field.html" with field=form.score %}
+      </div>
+    </div>
+
+    <div class="panel mt-3" style="background:var(--panel-alt-bg,#f8f9fa);">
+      <div class="panel-body">
+        <strong>Live preview</strong> (clamped the same way the server will score it on save):
+        <div class="fs-4" data-live-preview>score 0 &middot; time 00:00</div>
+      </div>
+    </div>
+
+    <div class="d-flex gap-2 mt-3">
+      <button type="submit" class="btn btn-primary">Finish &amp; Save</button>
+      <a class="btn btn-outline-secondary" href="{% url 'rescue:stage_runs' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endblock %}
+
+{% block judge_script %}<script src="{% static 'js/rescue_judge_simulation.js' %}"></script>{% endblock %}

@@ -1,0 +1,21 @@
+{% load survey_tags tz %}
+{% for card in team|targeted_surveys %}
+  {% if card.state == "not_open" %}
+    <div class="rescue-common-card" style="cursor:default">
+      <div class="rescue-common-card-icon">&#128203;</div>
+      <div class="rescue-common-card-title">{{ card.survey.name }}</div>
+      <div class="rescue-common-card-desc">Opens on {% timezone tournament.timezone %}{{ card.survey.opens_at|date:"Y-m-d H:i" }}{% endtimezone %} ({{ tournament.timezone }}).</div>
+    </div>
+  {% else %}
+    <a class="rescue-common-card" href="{{ card.url }}">
+      <div class="rescue-common-card-icon">&#128203;</div>
+      <div class="rescue-common-card-title">
+        {{ card.survey.name }}
+        {% if card.state == "answered" %}<span class="pill ok">Answered</span>
+        {% elif card.state == "closed" %}<span class="pill mute">Closed</span>
+        {% else %}<span class="pill accent">Open</span>{% endif %}
+      </div>
+      <div class="rescue-common-card-desc">Deadline {% timezone tournament.timezone %}{{ card.survey.deadline|date:"Y-m-d H:i" }}{% endtimezone %} ({{ tournament.timezone }}).</div>
+    </a>
+  {% endif %}
+{% endfor %}

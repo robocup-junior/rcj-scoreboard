@@ -7,11 +7,11 @@ from django.urls import reverse
 
 from core.schedule import partition_assignments, referee_assignments_qs
 from core.tests.factories import (
+    FieldFactory,
     LeagueFactory,
     StageFactory,
     TournamentFactory,
     UserFactory,
-    VenueFactory,
 )
 from soccer.models import Match, MatchReferee
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
@@ -126,12 +126,12 @@ def test_home_upcoming_lists_all_tournaments_soonest_first(client):
     ref_a = RefereeFactory(user=user)
     ref_b = RefereeFactory(user=user)
     assign(ref_a, at(2, 1, hour=9))
-    venue = VenueFactory(tournament=ref_b.tournament)
-    assign(ref_b, at(1, 1, hour=9), venue=venue)
+    field = FieldFactory(tournament=ref_b.tournament)
+    assign(ref_b, at(1, 1, hour=9), field=field)
     client.force_login(user)
     html = client.get(HOME).content.decode()
     assert "Your upcoming matches" in html
     assert ref_a.tournament.name in html
     assert ref_b.tournament.name in html
-    assert venue.short_name in html
+    assert field.short_name in html
     assert html.index("2027-01-01 09:00") < html.index("2027-02-01 09:00")

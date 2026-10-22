@@ -1,4 +1,4 @@
-"""Greedy auto-placement of a stage's unscheduled matches onto venues and referees."""
+"""Greedy auto-placement of a stage's unscheduled matches onto fields and referees."""
 
 from __future__ import annotations
 
@@ -11,10 +11,11 @@ from typing import Literal, TypedDict
 
 from django.db import transaction
 
-from core.models import Stage, User, Venue
+from core.models import Field, Stage, User
 from soccer.fixtures.common import actor_context
 from soccer.models import (
     SOCCER_LEAGUE_APP,
+    FieldAvailability,
     Match,
     MatchReferee,
     Referee,
@@ -22,7 +23,6 @@ from soccer.models import (
     RefereeLeagueEligibility,
     RefereeTeamConflict,
     ScheduleTemplate,
-    VenueAvailability,
 )
 
 logger = logging.getLogger(__name__)
@@ -73,8 +73,8 @@ class InsufficientRefereesDetail(TypedDict):
     available: int
     required: int
     attempted_start_iso: str
-    attempted_venue_id: int
-    attempted_venue_name: str
+    attempted_field_id: int
+    attempted_field_name: str
 
 
 @dataclass(frozen=True)
@@ -88,7 +88,7 @@ class Unplaced:
 class PlannedPlacement:
     match: Match
     start: datetime.datetime
-    venue: Venue
+    field: Field
     assignments: list[tuple[Referee, MatchReferee.Role]]
 
 
@@ -104,8 +104,8 @@ class SchedulingState:
     """Tournament-wide occupancy snapshot, mutated in memory as matches are placed."""
 
     template: ScheduleTemplate
-    eligible_venues: list[tuple[Venue, list[Interval]]]
-    venue_occupancy: dict[int, list[Interval]]
+    eligible_fields: list[tuple[Field, list[Interval]]]
+    field_occupancy: dict[int, list[Interval]]
     team_occupancy: dict[int, list[Interval]]
     ref_occupancy: dict[int, list[Interval]]
     active_referees: list[Referee]
@@ -114,9 +114,9 @@ class SchedulingState:
     ref_team_conflicts: dict[int, list[int]]
 
     def add_placement(self, placement: PlannedPlacement) -> None:
-        match, venue = placement.match, placement.venue
+        match, field = placement.match, placement.field
         span = (placement.start, placement.start + effective_match_duration(match))
-        self.venue_occupancy.setdefault(venue.id, []).append(span)
+        self.field_occupancy.setdefault(field.id, []).append(span)
         for tid in (match.home_team_id, match.away_team_id):
             if tid is not None:
                 self.team_occupancy.setdefault(tid, []).append(span)
@@ -124,9 +124,9 @@ class SchedulingState:
             self.ref_occupancy.setdefault(ref.id, []).append(span)
 
 
-def _overlaps(start, end, intervals, pad=datetime.timedelta(0)):
-    """True if ``[start, end)`` collides with any interval once ``pad`` is added on both sides."""
-    return any(not (end + pad <= s or start >= e + pad) for s, e in intervals)
+def _overlaps(start, end, intervals):
+    """True if ``[start, end)`` collides with any interval."""
+    return any(not (end <= s or start >= e) for s, e in intervals)
 
 
 def _ref_eligible_for_slot(ref: Referee, match: Match, start, duration, state) -> bool:
@@ -155,17 +155,17 @@ def _earliest_valid_start(
     window_start: datetime.datetime,
     window_end: datetime.datetime,
     duration: datetime.timedelta,
-    venue_occupancy_in_window: list[Interval],
+    field_occupancy_in_window: list[Interval],
     team_occupancy_combined: list[Interval],
     break_between_matches: datetime.timedelta,
 ) -> datetime.datetime | None:
-    """Earliest whole-minute start in the window clear of venue (+break) and team blockers."""
+    """Earliest whole-minute start in the window clear of field (+break) and team blockers."""
     start = window_start
     while start + duration <= window_end:
         end = start + duration
         blockers = [
             ve + break_between_matches
-            for vs, ve in venue_occupancy_in_window
+            for vs, ve in field_occupancy_in_window
             if not (end + break_between_matches <= vs or start >= ve + break_between_matches)
         ] + [te for ts, te in team_occupancy_combined if not (end <= ts or start >= te)]
         if not blockers:
@@ -192,9 +192,9 @@ def _build_preload(stage):
     tournament = stage.league.tournament
     tz = zoneinfo.ZoneInfo(tournament.timezone)
 
-    eligible_venues = []
-    for venue in tournament.venues.prefetch_related("leagues", "availability"):
-        league_ids = [lg.id for lg in venue.leagues.all()]
+    eligible_fields = []
+    for pitch in tournament.fields.prefetch_related("leagues", "availability"):
+        league_ids = [lg.id for lg in pitch.leagues.all()]
         if league_ids and stage.league_id not in league_ids:
             continue
         windows = [
@@ -202,13 +202,13 @@ def _build_preload(stage):
                 datetime.datetime.combine(va.date, va.starts_at, tzinfo=tz),
                 datetime.datetime.combine(va.date, va.ends_at, tzinfo=tz),
             )
-            for va in venue.availability.all()
+            for va in pitch.availability.all()
         ]
-        eligible_venues.append((venue, windows))
+        eligible_fields.append((pitch, windows))
 
     scheduled = list(
         Match.objects.filter(
-            stage__league__tournament=tournament, scheduled_start__isnull=False, venue__isnull=False
+            stage__league__tournament=tournament, scheduled_start__isnull=False, field__isnull=False
         ).select_related("stage")
     )
     assignments = MatchReferee.objects.filter(
@@ -220,8 +220,8 @@ def _build_preload(stage):
     availability = RefereeAvailability.objects.filter(**per_ref)
     return SchedulingState(
         template=tournament.schedule_template,
-        eligible_venues=eligible_venues,
-        venue_occupancy=_grouped((m.venue_id, _span(m)) for m in scheduled),
+        eligible_fields=eligible_fields,
+        field_occupancy=_grouped((m.field_id, _span(m)) for m in scheduled),
         team_occupancy=_grouped(
             (tid, _span(m))
             for m in scheduled
@@ -242,21 +242,21 @@ def _build_preload(stage):
 
 
 def _earliest_slot(match, state: SchedulingState):
-    """Earliest ``(start, venue)`` across eligible venues (ties -> lowest venue pk), or None."""
+    """Earliest ``(start, field)`` across eligible fields (ties -> lowest field pk), or None."""
     duration = effective_match_duration(match)
     team_combined = state.team_occupancy.get(match.home_team_id, []) + state.team_occupancy.get(
         match.away_team_id, []
     )
     candidates = []
-    for venue, windows in state.eligible_venues:
+    for pitch, windows in state.eligible_fields:
         for ws, we in windows:
             start = _earliest_valid_start(
                 window_start=ws,
                 window_end=we,
                 duration=duration,
-                venue_occupancy_in_window=[
+                field_occupancy_in_window=[
                     (vs, ve)
-                    for vs, ve in state.venue_occupancy.get(venue.id, [])
+                    for vs, ve in state.field_occupancy.get(pitch.id, [])
                     if ve > ws and vs < we
                 ],
                 team_occupancy_combined=[
@@ -265,7 +265,7 @@ def _earliest_slot(match, state: SchedulingState):
                 break_between_matches=state.template.break_between_matches,
             )
             if start is not None:
-                candidates.append((start, venue))
+                candidates.append((start, pitch))
     return min(candidates, key=lambda c: (c[0], c[1].pk), default=None)
 
 
@@ -296,8 +296,8 @@ def _pick_referees(match, start, state: SchedulingState, n_referees_per_match):
 def _place_match(placement: PlannedPlacement) -> None:
     match = placement.match
     match.scheduled_start = placement.start
-    match.venue = placement.venue
-    match.save(update_fields=["scheduled_start", "venue"])
+    match.field = placement.field
+    match.save(update_fields=["scheduled_start", "field"])
     MatchReferee.objects.bulk_create(
         [MatchReferee(match=match, referee=ref, role=role) for ref, role in placement.assignments]
     )
@@ -310,18 +310,18 @@ def _attempt_match(match, state, n_referees_per_match) -> PlannedPlacement | Unp
     slot = _earliest_slot(match, state)
     if slot is None:
         return Unplaced(match=match, reason=UnplacedReason.NO_VALID_SLOT)
-    start, venue = slot
+    start, field = slot
     assignments = _pick_referees(match, start, state, n_referees_per_match)
     if len(assignments) < n_referees_per_match:
         detail: InsufficientRefereesDetail = {
             "available": len(assignments),
             "required": n_referees_per_match,
             "attempted_start_iso": start.isoformat(),
-            "attempted_venue_id": venue.id,
-            "attempted_venue_name": venue.name,
+            "attempted_field_id": field.id,
+            "attempted_field_name": field.name,
         }
         return Unplaced(match=match, reason=UnplacedReason.INSUFFICIENT_REFEREES, detail=detail)
-    return PlannedPlacement(match=match, start=start, venue=venue, assignments=assignments)
+    return PlannedPlacement(match=match, start=start, field=field, assignments=assignments)
 
 
 def _fill(stage, n_referees_per_match, mode, persist) -> AutoplaceReport:
@@ -330,7 +330,7 @@ def _fill(stage, n_referees_per_match, mode, persist) -> AutoplaceReport:
             match__stage=stage, match__status=Match.Status.SCHEDULED
         ).delete()
         Match.objects.filter(stage=stage, status=Match.Status.SCHEDULED).update(
-            scheduled_start=None, venue=None
+            scheduled_start=None, field=None
         )
     state = _build_preload(stage)
     pending = (
@@ -367,7 +367,7 @@ def _lock_tournament_rows(stage) -> None:
     for rows in (
         Stage.objects.filter(pk=stage.pk),
         Match.objects.filter(stage=stage),
-        VenueAvailability.objects.filter(venue__tournament=tournament),
+        FieldAvailability.objects.filter(field__tournament=tournament),
         RefereeAvailability.objects.filter(referee__tournament=tournament),
     ):
         list(rows.select_for_update().order_by("pk"))

@@ -4,7 +4,6 @@ import hashlib
 import json
 from dataclasses import dataclass
 
-from auditlog.models import LogEntry
 from django.db import IntegrityError, transaction
 from django.http import JsonResponse
 from django.utils import timezone
@@ -39,8 +38,6 @@ from soccer.services.match_writes import (
 from .auth import authenticate_capability_token
 from .ratelimit import ADDRESS_RATE, capability_token_key
 from .reconcile import parse_actual_modules, side_team, try_reconcile_actual_modules
-
-_STALE_RETRY_BOOKKEEPING_FIELDS = frozenset({"external_ref", "updated_at", "version"})
 
 
 class _TokenRefused(Exception):
@@ -210,7 +207,9 @@ def _match_payload(match):
         payload[f"{side}_inspection_notes"] = team_inspection_notes(team, today) if team else []
         payload[f"{side}_inspection_robots"] = team_inspection_robots(team, today) if team else []
     payload.update(
-        venue=match.venue.short_name if match.venue_id else None,
+        field=match.field.short_name if match.field_id else None,
+        # Deprecated alias of ``field``: soccer-referee-app still reads ``venue``.
+        venue=match.field.short_name if match.field_id else None,
         scheduled_start=match.scheduled_start.isoformat() if match.scheduled_start else None,
         duration_seconds=int(timing.slot_duration.total_seconds()),
         slot_duration_seconds=int(timing.slot_duration.total_seconds()),
@@ -235,34 +234,6 @@ class MatchDetailAPIView(View):
         if token is None:
             return _json(401, ok=False, reason="unauthorized")
         return _json(200, ok=True, **_match_payload(token.match))
-
-
-def _scheduled_stale_retry_safe(match, submitted_version):
-    """Whether every audited update since ``submitted_version`` only touched bookkeeping.
-
-    CatiGoal refreshes bump the version without changing fixture identity; a stale
-    retry against such a still-scheduled row is safe to accept.
-    """
-    entries = LogEntry.objects.filter(
-        content_type__app_label="soccer",
-        content_type__model="match",
-        object_pk=str(match.pk),
-        action=LogEntry.Action.UPDATE,
-    ).order_by("-timestamp", "-id")
-    for entry in entries:
-        changes = entry.changes_dict
-        version_change = changes.get("version")
-        if not version_change or len(version_change) != 2:
-            continue
-        try:
-            new_version = int(version_change[1])
-        except TypeError, ValueError:
-            continue
-        if new_version <= submitted_version:
-            break
-        if set(changes) - _STALE_RETRY_BOOKKEEPING_FIELDS:
-            return False
-    return True
 
 
 @method_decorator(csrf_exempt, name="dispatch")
@@ -322,7 +293,7 @@ class MatchResultAPIView(View):
         if self._commit(match, payload, sub.version, token):
             response = self._finalize(token, match, sub)
         else:
-            response = self._recover_after_cas_miss(token, match, payload, sub)
+            response = self._recover_after_cas_miss(token, match, sub)
         return response if response is not None else self._classify_failure(match)
 
     def _replay_response(self, token, sub):
@@ -382,22 +353,11 @@ class MatchResultAPIView(View):
             try_reconcile_actual_modules(match, submission, sub.actual_modules)
         return JsonResponse(body, status=status)
 
-    def _recover_after_cas_miss(self, token, match, payload, sub):
+    def _recover_after_cas_miss(self, token, match, sub):
         # A concurrent same-key request may have won between the replay check and the CAS.
         replay = self._replay_response(token, sub)
         if replay is not None:
             return replay
-
-        current = Match.objects.get(pk=match.pk)
-        if (
-            current.status == Match.Status.SCHEDULED
-            and current.version != sub.version
-            and _scheduled_stale_retry_safe(current, sub.version)
-            and self._commit(current, payload, current.version, token)
-        ):
-            response = self._finalize(token, current, sub)
-            if response is not None:
-                return response
 
         # Our own committed-but-unrecorded write (crash between CAS and _record): the full
         # field + reporter match never claims another user's completion. Propagation re-runs

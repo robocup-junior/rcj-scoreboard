@@ -3,6 +3,7 @@ from django.db import models
 
 from core.models import TournamentMembership
 from soccer.models import (
+    FieldAvailability,
     Inspection,
     InspectionMeasurement,
     LeagueInspectionProfile,
@@ -17,7 +18,6 @@ from soccer.models import (
     RobotPhoto,
     ScheduleTemplate,
     SoccerStageConfig,
-    VenueAvailability,
 )
 
 
@@ -96,13 +96,13 @@ class SoccerStageConfigAdmin(FrozenOneToOneMixin, admin.ModelAdmin):
     readonly_fields = ("auto_seeded_at",)
 
 
-@admin.register(VenueAvailability)
-class VenueAvailabilityAdmin(admin.ModelAdmin):
-    list_display = ("venue", "date", "starts_at", "ends_at")
-    list_filter = ("venue__tournament", "venue")
-    list_select_related = ("venue__tournament",)
-    search_fields = ("venue__name", "venue__short_name")
-    autocomplete_fields = ("venue",)
+@admin.register(FieldAvailability)
+class FieldAvailabilityAdmin(admin.ModelAdmin):
+    list_display = ("field", "date", "starts_at", "ends_at")
+    list_filter = ("field__tournament", "field")
+    list_select_related = ("field__tournament",)
+    search_fields = ("field__name", "field__short_name")
+    autocomplete_fields = ("field",)
     readonly_fields = ("created_at",)
 
 
@@ -118,13 +118,13 @@ class MatchAdmin(admin.ModelAdmin):
         "home_goals",
         "away_goals",
         "scheduled_start",
-        "venue",
+        "field",
         "version",
     )
-    list_filter = ("status", "is_bye", "stage__league__tournament", "venue")
-    list_select_related = ("stage__league__tournament", "home_team", "away_team", "venue")
+    list_filter = ("status", "is_bye", "stage__league__tournament", "field")
+    list_select_related = ("stage__league__tournament", "home_team", "away_team", "field")
     search_fields = ("code", "home_team__name", "away_team__name")
-    autocomplete_fields = ("stage", "home_team", "away_team", "venue", "reported_by")
+    autocomplete_fields = ("stage", "home_team", "away_team", "field", "reported_by")
     # The confirmation flags are set only by the referee-app result API.
     readonly_fields = (
         "code",

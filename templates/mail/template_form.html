@@ -1,0 +1,33 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load static %}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <a href="{% url 'tournament:mail_sent_log' slug=tournament.slug %}">Mail</a>
+  <span class="sep">/</span>
+  <a href="{% url 'tournament:mail_template_list' slug=tournament.slug %}">Templates</a>
+  <span class="sep">/</span>
+  <span class="cur">{% if mail_template %}Edit{% else %}New{% endif %}</span>
+{% endblock %}
+
+{% block tournament_heading %}{% if mail_template %}Edit template{% else %}New template{% endif %}{% endblock %}
+
+{% block tournament_content %}
+<div class="panel">
+  <form method="post" class="panel-body" novalidate>
+    {% csrf_token %}
+    {% include "_error_summary.html" %}
+    {% for field in form %}
+      {% include "tournament/_form_field.html" with field=field %}
+    {% endfor %}
+    <div class="d-flex gap-2">
+      <button type="submit" class="btn btn-primary">Save</button>
+      <a class="btn btn-outline-secondary"
+         href="{% url 'tournament:mail_template_list' slug=tournament.slug %}">Cancel</a>
+    </div>
+  </form>
+</div>
+<link rel="stylesheet" href="{% static 'css/quill.snow.min.css' %}">
+<script src="{% static 'js/quill.min.js' %}"></script>
+<script src="{% static 'js/rich_text_editor.js' %}"></script>
+{% endblock %}

@@ -1,5 +1,7 @@
 {% extends "crud/form.html" %}
 
+{% block error_summary %}{% include "_error_summary.html" with summary_errors=file_errors %}{% endblock %}
+
 {% block form_fields %}
 <div class="alert alert-secondary">
   <strong>CSV format:</strong> UTF-8 encoded, header row required, max 1 MB / 500 rows.
@@ -15,12 +17,5 @@
   blank cells on updates leave the existing value alone.
 </div>
 
-{% if file_errors %}
-  <div class="alert alert-danger" role="alert">
-    <ul class="mb-0">
-      {% for err in file_errors %}<li>{{ err }}</li>{% endfor %}
-    </ul>
-  </div>
-{% endif %}
 {{ block.super }}
 {% endblock %}

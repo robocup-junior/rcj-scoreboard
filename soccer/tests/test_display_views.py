@@ -5,13 +5,13 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, VenueFactory
+from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, TeamFactory
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory
 from soccer.views.display import (
     FLAT_LIMIT,
-    PER_VENUE_LIMIT,
-    group_by_venue,
+    PER_FIELD_LIMIT,
+    group_by_field,
     partition_now_playing,
     upcoming_matches,
 )
@@ -60,9 +60,9 @@ def test_private_tournament_leaks_nothing_to_anonymous(client, tournament, stage
         assert tournament.name.encode() not in response.content
 
 
-def test_private_tournament_visible_to_members(host_client, editor_client, tournament, stage):
+def test_private_tournament_visible_to_members(host_client, scorer_client, tournament, stage):
     at(60, stage=stage, home_team=TeamFactory(league=stage.league, name="Members Only"))
-    for member in (host_client, editor_client):
+    for member in (host_client, scorer_client):
         response = member.get(display_url(tournament))
         assert response.status_code == 200
         assert b"Members Only" in response.content
@@ -123,48 +123,48 @@ def test_explicit_duration_beats_the_template_default(stage):
     assert partition_now_playing([short], timezone.now()) == ([], [])
 
 
-def test_group_by_venue_sorts_by_name_with_unassigned_last_and_caps_per_venue(tournament, stage):
-    v1 = VenueFactory(tournament=tournament, name="Field 01", short_name="F01")
-    v2 = VenueFactory(tournament=tournament, name="Field 02", short_name="F02")
-    b = at(10, stage=stage, venue=v2)
-    busy = [at(10 + i, stage=stage, venue=v1) for i in range(3)]
-    c = at(10, stage=stage, venue=None)
-    groups = group_by_venue([b, *busy, c], limit=2)
+def test_group_by_field_sorts_by_name_with_unassigned_last_and_caps_per_field(tournament, stage):
+    v1 = FieldFactory(tournament=tournament, name="Field 01", short_name="F01")
+    v2 = FieldFactory(tournament=tournament, name="Field 02", short_name="F02")
+    b = at(10, stage=stage, field=v2)
+    busy = [at(10 + i, stage=stage, field=v1) for i in range(3)]
+    c = at(10, stage=stage, field=None)
+    groups = group_by_field([b, *busy, c], limit=2)
     assert groups == [(v1, busy[:2]), (v2, [b]), (None, [c])]
 
 
 def test_view_context_groups_now_playing_and_league_scope(client, public_tournament, league, stage):
-    v1 = VenueFactory(tournament=public_tournament, name="Field 01", short_name="F01")
-    v2 = VenueFactory(tournament=public_tournament, name="Field 02", short_name="F02")
-    live = at(-5, stage=stage, venue=v1, duration=25 * MIN)
-    mine = at(30, stage=stage, venue=v1)
-    at(30, stage=stage, venue=v2)
+    v1 = FieldFactory(tournament=public_tournament, name="Field 01", short_name="F01")
+    v2 = FieldFactory(tournament=public_tournament, name="Field 02", short_name="F02")
+    live = at(-5, stage=stage, field=v1, duration=25 * MIN)
+    mine = at(30, stage=stage, field=v1)
+    at(30, stage=stage, field=v2)
     theirs = at(30, stage=StageFactory(league=LeagueFactory(tournament=public_tournament)))
 
     ctx = client.get(display_url(public_tournament)).context
     assert ctx["now_playing"] == [live]
-    assert ctx["multi_venue"] is True
-    assert [venue for venue, _ in ctx["venue_groups"]] == [v1, v2, None]
+    assert ctx["multi_field"] is True
+    assert [field for field, _ in ctx["field_groups"]] == [v1, v2, None]
     assert ctx["league"] is None
 
     ctx = client.get(league_display_url(league)).context
-    rows = [m for _, group in ctx["venue_groups"] for m in group]
+    rows = [m for _, group in ctx["field_groups"] for m in group]
     assert mine in rows
     assert theirs not in rows
     assert ctx["league"] == league
 
 
-def test_row_limit_depends_on_venue_count(client, public_tournament, stage):
-    venue = VenueFactory(tournament=public_tournament)
+def test_row_limit_depends_on_field_count(client, public_tournament, stage):
+    field = FieldFactory(tournament=public_tournament)
     for i in range(FLAT_LIMIT + 3):
-        at(10 + i, stage=stage, venue=venue)
-    ((_, rows),) = client.get(display_url(public_tournament)).context["venue_groups"]
+        at(10 + i, stage=stage, field=field)
+    ((_, rows),) = client.get(display_url(public_tournament)).context["field_groups"]
     assert len(rows) == FLAT_LIMIT
 
-    other = VenueFactory(tournament=public_tournament)
-    at(10, stage=stage, venue=other)
-    groups = client.get(display_url(public_tournament)).context["venue_groups"]
-    assert max(len(rows) for _, rows in groups) == PER_VENUE_LIMIT
+    other = FieldFactory(tournament=public_tournament)
+    at(10, stage=stage, field=other)
+    groups = client.get(display_url(public_tournament)).context["field_groups"]
+    assert max(len(rows) for _, rows in groups) == PER_FIELD_LIMIT
 
 
 def test_page_is_chromeless_and_auto_refreshes(client, public_tournament):
@@ -175,11 +175,11 @@ def test_page_is_chromeless_and_auto_refreshes(client, public_tournament):
 
 
 def test_page_renders_rows_with_placeholders_and_league_pill(client, public_tournament, stage):
-    venue = VenueFactory(tournament=public_tournament, name="Field 01", short_name="F01")
+    field = FieldFactory(tournament=public_tournament, name="Field 01", short_name="F01")
     at(
         60,
         stage=stage,
-        venue=venue,
+        field=field,
         home_team=TeamFactory(league=stage.league, name="Alpha"),
         away_team=None,
         away_placeholder="Winner SF1",
@@ -211,10 +211,10 @@ def test_query_count_is_constant_with_unset_durations(
         with django_assert_max_num_queries(6):
             assert client.get(display_url(public_tournament)).status_code == 200
 
-    venue = VenueFactory(tournament=public_tournament)
-    at(-5, stage=stage, venue=venue, duration=None)
+    field = FieldFactory(tournament=public_tournament)
+    at(-5, stage=stage, field=field, duration=None)
     load()
     for i in range(10):
-        at(-3 - i, stage=stage, venue=venue, duration=None)
-        at(10 + i, stage=stage, venue=venue)
+        at(-3 - i, stage=stage, field=field, duration=None)
+        at(10 + i, stage=stage, field=field)
     load()

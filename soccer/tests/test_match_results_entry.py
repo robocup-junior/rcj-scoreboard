@@ -6,12 +6,13 @@ import zoneinfo
 
 import pytest
 from auditlog.models import LogEntry
+from django.contrib.messages import get_messages
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
 from core.models import Stage
-from core.tests.factories import LeagueFactory, StageFactory, VenueFactory
+from core.tests.factories import FieldFactory, LeagueFactory, StageFactory
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.services.match_writes import commit_match_result_cas, completion_payload
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
@@ -72,11 +73,11 @@ def test_access(client_for, tournament, match, target):
     assert_access(client_for, url, method=method, anon="login", viewer=403)
 
 
-def test_grid_lists_only_scheduled_rows(editor_client, tournament, stage, match):
+def test_grid_lists_only_scheduled_rows(scorer_client, tournament, stage, match):
     completed = MatchFactory(stage=stage)
     Match.objects.filter(pk=completed.pk).update(status=Match.Status.COMPLETED)
 
-    content = editor_client.get(_grid_url(tournament)).content.decode()
+    content = scorer_client.get(_grid_url(tournament)).content.decode()
 
     assert match.code in content
     assert completed.code not in content
@@ -90,22 +91,22 @@ def test_grid_lists_only_scheduled_rows(editor_client, tournament, stage, match)
 @pytest.fixture
 def filter_rows(tournament, league, stage):
     today = _today(tournament)
-    venue = VenueFactory(tournament=tournament)
+    field = FieldFactory(tournament=tournament)
     other_stage = StageFactory(league=LeagueFactory(tournament=tournament, abbrev="OTHER"))
     return {
-        "today_venue": MatchFactory(
-            stage=stage, venue=venue, scheduled_start=_at(tournament, today)
+        "today_field": MatchFactory(
+            stage=stage, field=field, scheduled_start=_at(tournament, today)
         ),
         "other_league": MatchFactory(stage=other_stage, scheduled_start=_at(tournament, today, 11)),
         "later": MatchFactory(
             stage=stage, scheduled_start=_at(tournament, today + dt.timedelta(3))
         ),
-        "venue": venue,
+        "field": field,
         "today": today,
     }
 
 
-ALL_ROWS = {"today_venue", "other_league", "later"}
+ALL_ROWS = {"today_field", "other_league", "later"}
 
 
 @pytest.mark.parametrize(
@@ -114,38 +115,38 @@ ALL_ROWS = {"today_venue", "other_league", "later"}
         ({}, ALL_ROWS),
         ({"date": "all"}, ALL_ROWS),
         ({"date": "bogus"}, ALL_ROWS),
-        ({"league": "IR", "date": "all"}, {"today_venue", "later"}),
-        ({"venue": "VENUE", "date": "all"}, {"today_venue"}),
-        ({"venue": "²", "date": "all"}, ALL_ROWS),
-        ({"venue": "abc", "date": "all"}, ALL_ROWS),
-        ({"date": "TODAY"}, {"today_venue", "other_league"}),
+        ({"league": "IR", "date": "all"}, {"today_field", "later"}),
+        ({"field": "FIELD", "date": "all"}, {"today_field"}),
+        ({"field": "²", "date": "all"}, ALL_ROWS),
+        ({"field": "abc", "date": "all"}, ALL_ROWS),
+        ({"date": "TODAY"}, {"today_field", "other_league"}),
     ],
 )
-def test_grid_filters(editor_client, tournament, filter_rows, params, visible):
-    substitutions = {"VENUE": filter_rows["venue"].id, "TODAY": filter_rows["today"].isoformat()}
+def test_grid_filters(scorer_client, tournament, filter_rows, params, visible):
+    substitutions = {"FIELD": filter_rows["field"].id, "TODAY": filter_rows["today"].isoformat()}
     params = {key: substitutions.get(value, value) for key, value in params.items()}
 
-    response = editor_client.get(_grid_url(tournament), params)
+    response = scorer_client.get(_grid_url(tournament), params)
 
     assert response.status_code == 200
     for name in ALL_ROWS:
         assert (filter_rows[name].code.encode() in response.content) == (name in visible), name
 
 
-def test_date_filter_uses_tournament_timezone(editor_client, tournament, stage):
+def test_date_filter_uses_tournament_timezone(scorer_client, tournament, stage):
     tournament.timezone = "Asia/Tokyo"
     tournament.save(update_fields=["timezone"])
     # 22:00 UTC on the 22nd is 07:00 on the 23rd in Tokyo.
     match = MatchFactory(stage=stage, scheduled_start=dt.datetime(2026, 4, 22, 22, tzinfo=dt.UTC))
 
-    local_day = editor_client.get(_grid_url(tournament), {"date": "2026-04-23"})
-    utc_day = editor_client.get(_grid_url(tournament), {"date": "2026-04-22"})
+    local_day = scorer_client.get(_grid_url(tournament), {"date": "2026-04-23"})
+    utc_day = scorer_client.get(_grid_url(tournament), {"date": "2026-04-22"})
 
     assert match.code.encode() in local_day.content
     assert match.code.encode() not in utc_day.content
 
 
-def test_invalid_tournament_timezone_falls_back_to_utc(editor_client, tournament, stage):
+def test_invalid_tournament_timezone_falls_back_to_utc(scorer_client, tournament, stage):
     type(tournament).objects.filter(pk=tournament.pk).update(timezone="Not/A/Real/Zone")
     utc_today = timezone.now().astimezone(dt.UTC).date()
     today_match = MatchFactory(
@@ -158,8 +159,8 @@ def test_invalid_tournament_timezone_falls_back_to_utc(editor_client, tournament
         ),
     )
 
-    unfiltered = editor_client.get(_grid_url(tournament))
-    filtered = editor_client.get(_grid_url(tournament), {"date": utc_today.isoformat()})
+    unfiltered = scorer_client.get(_grid_url(tournament))
+    filtered = scorer_client.get(_grid_url(tournament), {"date": utc_today.isoformat()})
 
     assert unfiltered.status_code == filtered.status_code == 200
     assert today_match.code.encode() in unfiltered.content
@@ -168,13 +169,13 @@ def test_invalid_tournament_timezone_falls_back_to_utc(editor_client, tournament
     assert tomorrow_match.code.encode() not in filtered.content
 
 
-def test_json_completes_match(editor_client, editor, match):
+def test_json_completes_match(scorer_client, scorer, match):
     # A hand-entered result clears any earlier referee-app confirmation.
     Match.objects.filter(pk=match.pk).update(home_confirmed=True, away_confirmed=True)
     match.refresh_from_db()
     old_version = match.version
 
-    response = _post(editor_client, match, _score(match, 3, 1))
+    response = _post(scorer_client, match, _score(match, 3, 1))
 
     assert response.status_code == 200
     match.refresh_from_db()
@@ -190,12 +191,12 @@ def test_json_completes_match(editor_client, editor, match):
     }
     assert match.status == Match.Status.COMPLETED
     assert (match.home_goals, match.away_goals) == (3, 1)
-    assert match.reported_by == editor
+    assert match.reported_by == scorer
     assert match.reported_at is not None
     assert (match.home_confirmed, match.away_confirmed) == (False, False)
     entry = LogEntry.objects.get_for_object(match).latest("timestamp")
     assert entry.action == LogEntry.Action.UPDATE
-    assert entry.actor == editor
+    assert entry.actor == scorer
     assert {"status", "home_goals", "away_goals"} <= set(entry.changes_dict)
 
 
@@ -214,10 +215,10 @@ def test_json_completes_match(editor_client, editor, match):
         ],
     ],
 )
-def test_json_invalid_input_is_422(editor_client, match, body, field):
+def test_json_invalid_input_is_422(scorer_client, match, body, field):
     body = {key: match.version if value is VERSION else value for key, value in body.items()}
 
-    response = _post(editor_client, match, body)
+    response = _post(scorer_client, match, body)
 
     assert response.status_code == 422
     payload = response.json()
@@ -228,27 +229,27 @@ def test_json_invalid_input_is_422(editor_client, match, body, field):
     assert match.status == Match.Status.SCHEDULED
 
 
-def test_json_malformed_body_is_422(editor_client, match):
-    response = editor_client.post(
+def test_json_malformed_body_is_422(scorer_client, match):
+    response = scorer_client.post(
         _json_url(match), data="not json", content_type="application/json"
     )
     assert response.status_code == 422
     assert response.json()["reason"] == "invalid"
 
 
-def test_json_unresolved_placeholder_is_422(editor_client, match):
+def test_json_unresolved_placeholder_is_422(scorer_client, match):
     Match.objects.filter(pk=match.pk).update(home_team=None, away_team=None)
-    response = _post(editor_client, match, _score(match))
+    response = _post(scorer_client, match, _score(match))
     assert response.status_code == 422
     assert response.json()["errors"] == {"__all__": ["match has unresolved placeholders"]}
 
 
-def test_json_single_elim_tie_fails_shadow_validation(editor_client, league):
+def test_json_single_elim_tie_fails_shadow_validation(scorer_client, league):
     stage = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM)
     SoccerStageConfigFactory(stage=stage)
     match = MatchFactory(stage=stage)
 
-    response = _post(editor_client, match, _score(match, 2, 2))
+    response = _post(scorer_client, match, _score(match, 2, 2))
 
     assert response.status_code == 422
     assert response.json()["reason"] == "invalid"
@@ -256,11 +257,11 @@ def test_json_single_elim_tie_fails_shadow_validation(editor_client, league):
     assert match.status == Match.Status.SCHEDULED
 
 
-def test_json_stale_version_is_409_conflict(editor_client, match):
+def test_json_stale_version_is_409_conflict(scorer_client, match):
     stale = match.version
     Match.objects.filter(pk=match.pk).update(version=stale + 1)
 
-    response = _post(editor_client, match, {"home_goals": 5, "away_goals": 5, "version": stale})
+    response = _post(scorer_client, match, {"home_goals": 5, "away_goals": 5, "version": stale})
 
     assert response.status_code == 409
     assert response.json() == {
@@ -281,10 +282,10 @@ def test_json_stale_version_is_409_conflict(editor_client, match):
 @pytest.mark.parametrize(
     "status", [Match.Status.CANCELLED, Match.Status.COMPLETED, Match.Status.FORFEITED]
 )
-def test_json_non_scheduled_is_409_terminal(editor_client, match, status):
+def test_json_non_scheduled_is_409_terminal(scorer_client, match, status):
     Match.objects.filter(pk=match.pk).update(status=status, home_goals=1, away_goals=1)
 
-    response = _post(editor_client, match, _score(match, 5, 0))
+    response = _post(scorer_client, match, _score(match, 5, 0))
 
     assert response.status_code == 409
     assert response.json() == {"ok": False, "reason": "terminal", "edit_url": _edit_url(match)}
@@ -292,13 +293,13 @@ def test_json_non_scheduled_is_409_terminal(editor_client, match, status):
     assert match.home_goals == 1
 
 
-def test_json_propagation_failure_still_commits(editor_client, match, monkeypatch):
+def test_json_propagation_failure_still_commits(scorer_client, match, monkeypatch):
     def boom(*args, **kwargs):
         raise RuntimeError("downstream exploded")
 
     monkeypatch.setattr("soccer.services.match_writes.resolve_downstream_placeholders", boom)
 
-    response = _post(editor_client, match, _score(match, 2, 2))
+    response = _post(scorer_client, match, _score(match, 2, 2))
 
     assert response.status_code == 200
     assert response.json()["propagation_failed"] is True
@@ -306,27 +307,27 @@ def test_json_propagation_failure_still_commits(editor_client, match, monkeypatc
     assert match.status == Match.Status.COMPLETED
 
 
-def test_json_requires_csrf(editor, match):
+def test_json_requires_csrf(scorer, match):
     client = Client(enforce_csrf_checks=True)
-    client.force_login(editor)
+    client.force_login(scorer)
     assert _post(client, match, _score(match)).status_code == 403
 
 
-def test_sequential_submits_leave_the_grid(editor_client, tournament, stage):
+def test_sequential_submits_leave_the_grid(scorer_client, tournament, stage):
     matches = [MatchFactory(stage=stage) for _ in range(3)]
-    assert all(m.code.encode() in editor_client.get(_grid_url(tournament)).content for m in matches)
+    assert all(m.code.encode() in scorer_client.get(_grid_url(tournament)).content for m in matches)
 
     for m in matches:
-        assert _post(editor_client, m, _score(m)).json()["ok"] is True
+        assert _post(scorer_client, m, _score(m)).json()["ok"] is True
 
-    grid = editor_client.get(_grid_url(tournament)).content
+    grid = scorer_client.get(_grid_url(tournament)).content
     for m in matches:
         m.refresh_from_db()
         assert (m.status, m.home_goals, m.away_goals) == (Match.Status.COMPLETED, 1, 0)
         assert m.code.encode() not in grid
 
 
-def test_commit_cas_takes_stage_lock(editor, match, monkeypatch):
+def test_commit_cas_takes_stage_lock(scorer, match, monkeypatch):
     # Serialises with stage unfreeze so it cannot wipe the row mid-save.
     calls = []
     original = Stage.objects.select_for_update
@@ -336,9 +337,141 @@ def test_commit_cas_takes_stage_lock(editor, match, monkeypatch):
         return original(*args, **kwargs)
 
     monkeypatch.setattr(Stage.objects, "select_for_update", capture)
-    payload = completion_payload(match, 2, 1, "", editor)
+    payload = completion_payload(match, 2, 1, "", scorer)
 
     assert commit_match_result_cas(
-        match=match, payload=payload, submitted_version=match.version, actor=editor
+        match=match, payload=payload, submitted_version=match.version, actor=scorer
     )
     assert calls
+
+
+# Top-bar "Jump to…" box: a GET to the same resolver the grid's jump field POSTs to.
+
+
+def _jump_url(tournament):
+    return reverse("soccer:dashboard_jump_to_match", kwargs={"slug": tournament.slug})
+
+
+def _jump(client, tournament, **params):
+    return client.get(_jump_url(tournament), params)
+
+
+def _message_texts(response):
+    return [str(m) for m in get_messages(response.wsgi_request)]
+
+
+def test_jump_get_access(client_for, tournament, match):
+    url = f"{_jump_url(tournament)}?code={match.code}"
+    assert_access(client_for, url, anon=404, viewer=403, scorer=302, host=302)
+    tournament.is_public = True
+    tournament.save(update_fields=["is_public"])
+    assert_access(client_for, url, anon="login", viewer=403, scorer=302)
+
+
+def test_jump_get_known_code_opens_match(scorer_client, tournament, match):
+    response = _jump(scorer_client, tournament, code=f"  {match.code} ", next="/elsewhere/")
+
+    assert response.status_code == 302
+    assert response["Location"] == _edit_url(match)
+
+
+@pytest.mark.parametrize(
+    "code,message",
+    [
+        ("NOPE#1:01", "No match with code 'NOPE#1:01' in this tournament."),
+        ("   ", "Enter a match code."),
+    ],
+)
+def test_jump_get_miss_returns_to_next_with_message(scorer_client, tournament, code, message):
+    back = f"/t/{tournament.slug}/"
+    response = _jump(scorer_client, tournament, code=code, next=back)
+
+    assert response.status_code == 302
+    assert response["Location"] == back
+    assert _message_texts(response) == [message]
+
+
+@pytest.mark.parametrize("params", [{}, {"next": "https://evil.example/"}])
+def test_jump_get_miss_without_safe_next_falls_back_to_grid(scorer_client, tournament, params):
+    response = _jump(scorer_client, tournament, code="NOPE#1:01", **params)
+
+    assert response["Location"] == _grid_url(tournament)
+
+
+def test_jump_get_ignores_other_tournaments_matches(scorer_client, tournament):
+    foreign = MatchFactory()
+
+    response = _jump(scorer_client, tournament, code=foreign.code)
+
+    assert response["Location"] == _grid_url(tournament)
+    assert _message_texts(response) == [f"No match with code {foreign.code!r} in this tournament."]
+
+
+def _topbar_of(response):
+    return _topbar_of_content(response.content.decode())
+
+
+def _topbar_of_content(content):
+    return content.split('<header class="topbar">', 1)[1].split("</header>", 1)[0]
+
+
+def _topbar(client, url):
+    return _topbar_of(client.get(url))
+
+
+def test_topbar_jump_form_for_scorers_in_a_tournament(scorer_client, tournament):
+    dashboard = f"/t/{tournament.slug}/"
+    topbar = _topbar(scorer_client, dashboard)
+
+    assert f'action="{_jump_url(tournament)}"' in topbar
+    assert 'method="get"' in topbar
+    assert 'name="code"' in topbar
+    assert f'name="next" value="{dashboard}"' in topbar
+    assert 'aria-label="Match code"' in topbar
+    assert "coming soon" not in topbar
+
+
+def test_topbar_jump_wires_the_ctrl_k_shortcut(scorer_client, tournament):
+    # kbar.js focuses the input on Ctrl-K / Cmd-K and fills in the platform's hint.
+    content = scorer_client.get(f"/t/{tournament.slug}/").content.decode()
+    topbar = _topbar_of_content(content)
+
+    assert "data-kbar-input" in topbar
+    assert 'class="kbar-hint" data-kbar-hint hidden' in topbar
+    assert "js/kbar.js" in content
+
+
+def test_topbar_jump_skips_next_on_a_post_rendered_page(host_client, tournament, league):
+    # A page re-rendered by a POST may sit on a POST-only URL; a miss goes to the grid.
+    url = reverse(
+        "tournament:field_create", kwargs={"slug": tournament.slug, "abbrev": league.abbrev}
+    )
+    response = host_client.post(url, {})
+    topbar = _topbar_of(response)
+
+    assert response.status_code == 400
+    assert f'action="{_jump_url(tournament)}"' in topbar
+    assert 'name="next"' not in topbar
+
+
+def test_topbar_jump_hidden_outside_a_tournament(scorer_client, tournament):
+    topbar = _topbar(scorer_client, "/")
+
+    assert "kbar" not in topbar
+    assert "Jump to" not in topbar
+
+
+# ``viewer`` exercises the scorer gate; ``anon`` is a sanity check (never saw the box).
+@pytest.mark.parametrize("role", ["viewer", "anon"])
+def test_topbar_jump_hidden_for_non_scorers(client_for, public_tournament, role):
+    topbar = _topbar(client_for(role), f"/t/{public_tournament.slug}/")
+
+    assert "kbar" not in topbar
+    assert _jump_url(public_tournament) not in topbar
+
+
+def test_topbar_jump_yields_to_the_grids_own_jump(scorer_client, tournament):
+    # The grid has its own jump field (and "/" shortcut); one box per page.
+    topbar = _topbar(scorer_client, _grid_url(tournament))
+
+    assert "kbar" not in topbar
