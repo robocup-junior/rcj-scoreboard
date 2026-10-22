@@ -543,7 +543,10 @@ def test_contact_form_rejects_duplicate_emails_and_rolls_back(host_client, conta
     assert team.contacts.count() == 1
 
 
-def test_contact_form_race_rolls_back_team_update(host_client, contact_team, monkeypatch):
+@pytest.mark.parametrize("delete_original", [False, True])
+def test_contact_form_race_rolls_back_team_update(
+    host_client, contact_team, monkeypatch, delete_original
+):
     team = contact_team
     url = reverse(
         "tournament:team_edit",
@@ -554,20 +557,33 @@ def test_contact_form_race_rolls_back_team_update(host_client, contact_team, mon
         raise IntegrityError("contact race")
 
     monkeypatch.setattr(TeamContact, "save", fail_save)
-    response = host_client.post(
-        url,
-        {
-            "name": "Must not save",
-            "country": "SK",
-            "contacts-TOTAL_FORMS": "1",
-            "contacts-INITIAL_FORMS": "0",
-            "contacts-0-kind": "mentor",
-            "contacts-0-email": "new@example.test",
-        },
-    )
+    data = {
+        "name": "Must not save",
+        "country": "SK",
+        "contacts-TOTAL_FORMS": "1",
+        "contacts-INITIAL_FORMS": "0",
+        "contacts-0-kind": "mentor",
+        "contacts-0-email": "new@example.test",
+    }
+    if delete_original:
+        data.update(
+            {
+                "contacts-TOTAL_FORMS": "2",
+                "contacts-INITIAL_FORMS": "1",
+                "contacts-0-id": str(team.contacts.get().pk),
+                "contacts-0-email": team.contacts.get().email,
+                "contacts-0-DELETE": "on",
+                "contacts-1-kind": "mentor",
+                "contacts-1-email": "new@example.test",
+            }
+        )
+    response = host_client.post(url, data)
     assert response.status_code == 400
+    assert b"A team or contact with these details already exists." in response.content
+    assert b"contact race" not in response.content
     team.refresh_from_db()
     assert team.name != "Must not save"
+    assert team.contacts.count() == 1
 
 
 def test_account_upload_and_survey_reservation_redirects_never_reveal_token(
@@ -670,3 +686,107 @@ def test_private_recent_score_has_linked_team_first(user, league):
         reported_at=timezone.now(),
     )
     assert team_schedule(team, include_results=True)["past"][0].result == "3 : 12"
+
+
+def test_contact_form_existing_duplicate_has_readable_error(host_client, contact_team, user):
+    team = contact_team
+    original = team.contacts.get()
+    url = reverse(
+        "tournament:team_edit",
+        kwargs={"slug": team.league.tournament.slug, "abbrev": team.league.abbrev, "pk": team.pk},
+    )
+    response = host_client.post(
+        url,
+        {
+            "name": "Must not save",
+            "country": "SK",
+            "contacts-TOTAL_FORMS": "2",
+            "contacts-INITIAL_FORMS": "1",
+            "contacts-0-id": str(original.pk),
+            "contacts-0-kind": "mentor",
+            "contacts-0-email": user.email,
+            "contacts-1-kind": "member",
+            "contacts-1-email": user.email.upper(),
+        },
+    )
+    assert response.status_code == 400
+    assert b"Each contact email may appear only once per team." in response.content
+    assert b"core_teamcontact_email_ci_uniq" not in response.content
+    team.refresh_from_db()
+    assert team.name != "Must not save"
+    assert team.contacts.count() == 1
+
+
+@pytest.mark.parametrize("replace_existing", [False, True])
+def test_contact_form_can_replace_deleted_address(
+    host_client, contact_team, user, replace_existing
+):
+    team = contact_team
+    original = team.contacts.get()
+    replacement = team.contacts.create(email="replacement@example.test", kind="member")
+    url = reverse(
+        "tournament:team_edit",
+        kwargs={"slug": team.league.tournament.slug, "abbrev": team.league.abbrev, "pk": team.pk},
+    )
+    data = {
+        "name": team.name,
+        "country": "SK",
+        "contacts-TOTAL_FORMS": "2",
+        "contacts-INITIAL_FORMS": "1",
+        "contacts-0-id": str(original.pk),
+        "contacts-0-kind": "mentor",
+        "contacts-0-email": user.email,
+        "contacts-0-DELETE": "on",
+        "contacts-1-kind": "member",
+        "contacts-1-name": "Replacement contact",
+        "contacts-1-email": user.email.upper(),
+    }
+    if replace_existing:
+        # Save the edited replacement before the deleted row in form order.
+        data.update(
+            {
+                "contacts-INITIAL_FORMS": "2",
+                "contacts-0-id": str(replacement.pk),
+                "contacts-0-kind": "member",
+                "contacts-0-name": "Replacement contact",
+                "contacts-0-email": user.email.upper(),
+                "contacts-0-DELETE": "",
+                "contacts-1-id": str(original.pk),
+                "contacts-1-kind": "mentor",
+                "contacts-1-email": user.email,
+                "contacts-1-DELETE": "on",
+            }
+        )
+    else:
+        replacement.delete()
+    assert host_client.post(url, data).status_code == 302
+    assert not team.contacts.filter(pk=original.pk).exists()
+    assert list(team.contacts.values_list("email", "name", "kind")) == [
+        (user.email.lower(), "Replacement contact", "member")
+    ]
+
+
+def test_contact_formset_commit_false_defers_replacement(contact_team, user):
+    from core.forms.team import TeamContactFormSet
+
+    original = contact_team.contacts.get()
+    formset = TeamContactFormSet(
+        instance=contact_team,
+        prefix="contacts",
+        data={
+            "contacts-TOTAL_FORMS": "2",
+            "contacts-INITIAL_FORMS": "1",
+            "contacts-0-id": str(original.pk),
+            "contacts-0-kind": "mentor",
+            "contacts-0-email": user.email,
+            "contacts-0-DELETE": "on",
+            "contacts-1-kind": "member",
+            "contacts-1-email": user.email.upper(),
+        },
+    )
+    assert formset.is_valid()
+    instances = formset.save(commit=False)
+    assert len(instances) == 1
+    assert instances[0].pk is None
+    assert formset.deleted_objects == [original]
+    assert contact_team.contacts.get().pk == original.pk

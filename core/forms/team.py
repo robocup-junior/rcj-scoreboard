@@ -50,6 +50,16 @@ class TeamContactForm(forms.ModelForm):
     def clean_email(self):
         return self.cleaned_data["email"].strip().lower()
 
+    def validate_constraints(self):
+        # The formset checks the final addresses after excluding deleted rows.
+        # Checking email uniqueness here would reject valid replacements.
+        exclude = self._get_validation_exclusions()
+        exclude.add("email")
+        try:
+            self.instance.validate_constraints(exclude=exclude)
+        except forms.ValidationError as error:
+            self._update_errors(error)
+
 
 class ContactFormSet(forms.BaseInlineFormSet):
     def clean(self):
@@ -62,6 +72,21 @@ class ContactFormSet(forms.BaseInlineFormSet):
             if email in seen:
                 raise forms.ValidationError("Each contact email may appear only once per team.")
             seen.add(email)
+
+    def save(self, commit=True):
+        instances = super().save(commit=False)
+        if not commit:
+            return instances
+        # The view saves the team and contacts in one transaction. Delete all
+        # removed contacts first so an earlier row can reuse a later row's email.
+        for instance in self.deleted_objects:
+            self.delete_existing(instance, commit=True)
+        for instance in instances:
+            instance.save()
+        self.save_m2m()
+        return instances
+
+    save.alters_data = True
 
 
 TeamContactFormSet = forms.inlineformset_factory(
