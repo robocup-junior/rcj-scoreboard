@@ -481,6 +481,20 @@ def test_denied_grant_does_not_create_an_account(client, tournament, rl):
     assert not get_user_model().objects.filter(email="ghost@example.org").exists()
 
 
+def test_grant_to_a_deactivated_account_is_refused(client, tournament, rl):
+    UserFactory(email="gone@example.org", is_active=False)
+    client.force_login(UserFactory(is_superuser=True))
+
+    for assignment in ("host", "rescue.judge"):
+        response = client.post(
+            _panel(tournament),
+            {"action": "grant", "email": "Gone@Example.org", "assignment": assignment},
+        )
+        assert response.status_code == 400
+    assert not StaffGrant.objects.exists()
+    assert not TournamentMembership.objects.filter(tournament=tournament).exists()
+
+
 def test_tampered_pk_is_not_found_not_a_crash(client, tournament, rl):
     client.force_login(UserFactory(is_superuser=True))
 
@@ -556,6 +570,24 @@ def test_advanced_save_grants_and_revokes_roles(client, tournament, rl):
     assert all(g.granted_by == admin for g in roles)
 
 
+def test_advanced_save_adds_no_role_to_a_deactivated_account(client, tournament, rl):
+    person = UserFactory(is_active=False)
+    grant(person, tournament, "rescue.judge")
+    grant(person, tournament, "rescue.reviewer")
+    client.force_login(UserFactory(is_superuser=True))
+
+    _set_roles(client, tournament, person, ["rescue.judge", "soccer.scorekeeper"])
+    assert set(StaffGrant.objects.filter(user=person).values_list("role", flat=True)) == {
+        "rescue.judge",
+        "rescue.reviewer",
+    }
+
+    _set_roles(client, tournament, person, ["rescue.judge"])
+    assert set(StaffGrant.objects.filter(user=person).values_list("role", flat=True)) == {
+        "rescue.judge"
+    }
+
+
 def test_advanced_unchecking_everything_removes_the_person(client, tournament, rl):
     person = UserFactory()
     grant(person, tournament, "rescue.judge")
@@ -628,3 +660,51 @@ def test_advanced_save_for_someone_without_a_grant_here_is_404(client, tournamen
     response = client.post(_panel(tournament), {"action": "set_roles", "user": "abc"})
     assert response.status_code == 404
     assert not StaffGrant.objects.filter(user=outsider, tournament=tournament).exists()
+
+
+def _autosave(client, tournament, person, roles):
+    return client.post(
+        _panel(tournament),
+        {"action": "set_roles", "user": person.pk, "roles": roles},
+        headers={"X-Requested-With": "fetch"},
+    )
+
+
+def test_autosave_answers_json_and_reports_the_last_role_gone(client, tournament, rl):
+    person = UserFactory()
+    grant(person, tournament, "rescue.judge")
+    client.force_login(UserFactory(is_superuser=True))
+
+    response = _autosave(client, tournament, person, ["rescue.judge", "rescue.reviewer"])
+    assert response.status_code == 200
+    assert response.json() == {
+        "ok": True,
+        "message": f"Roles updated for {person.email}.",
+        "gone": False,
+    }
+
+    response = _autosave(client, tournament, person, [])
+    assert response.json()["gone"] is True
+    assert not StaffGrant.objects.filter(user=person, tournament=tournament).exists()
+
+
+def test_autosave_refusals_answer_json_and_change_nothing(client, tournament, rl, so):
+    chair = UserFactory()
+    grant(chair, tournament, "rescue.committee")
+    person = UserFactory()
+    grant(person, tournament, "soccer.scorekeeper")
+    gone = UserFactory(is_active=False)
+    grant(gone, tournament, "rescue.judge")
+    client.force_login(chair)
+
+    refused = _autosave(client, tournament, person, [])
+    deactivated = _autosave(client, tournament, gone, ["rescue.judge", "rescue.reviewer"])
+    outsider = _autosave(client, tournament, UserFactory(), ["rescue.judge"])
+
+    assert (refused.status_code, refused.json()["ok"]) == (403, False)
+    assert (deactivated.status_code, deactivated.json()["ok"]) == (400, False)
+    assert (outsider.status_code, outsider.json()["ok"]) == (404, False)
+    assert StaffGrant.objects.filter(user=person, role="soccer.scorekeeper").exists()
+    assert set(StaffGrant.objects.filter(user=gone).values_list("role", flat=True)) == {
+        "rescue.judge"
+    }

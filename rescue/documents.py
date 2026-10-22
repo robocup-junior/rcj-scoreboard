@@ -41,7 +41,6 @@ produced it.
 """
 
 import json
-import logging
 import secrets
 from uuid import uuid4
 
@@ -62,9 +61,8 @@ from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, TournamentSc
 from core.models import League, StaffGrant, Team
 from core.richtext import sanitize_answer_html
 from core.roles import REVIEWER_ROLE, Cap, Sport
+from core.storage import delete_storage_file_on_commit
 from rescue.portal import TeamPortalMixin, get_or_create_team_profile, team_portal_url
-
-logger = logging.getLogger(__name__)
 
 #: The 7 question types that apply to the team-facing form. ``run`` (an 8th
 #: source type) is review-only and deliberately not accepted here -- config
@@ -308,13 +306,10 @@ class RescueTeamDocument(models.Model):
     def team(self):
         return self.profile.team
 
-    def effective_deadline(self, config):
-        return self.deadline or config.default_deadline
-
     def is_editable(self, config, *, at=None):
         if not self.enabled:
             return False
-        deadline = self.effective_deadline(config)
+        deadline = self.deadline or config.default_deadline
         if not deadline:
             return True
         return deadline >= (at or timezone.now())
@@ -346,24 +341,8 @@ class RescueDocumentFile(models.Model):
 @receiver(post_delete, sender=RescueDocumentFile)
 def _delete_rescue_document_file(sender, instance, **kwargs):
     """Remove the storage object when a RescueDocumentFile row is deleted
-    (including the delete+recreate upsert on re-upload below). Mirrors
-    ``rescue.cabinet._delete_cabinet_file`` / ``soccer.models.
-    _delete_robot_photo_file`` exactly -- storage delete deferred to
-    ``transaction.on_commit`` so a rollback never orphans a file for a row
-    that ends up restored; storage errors are logged, not raised."""
-    if not instance.file:
-        return
-    storage, name = instance.file.storage, instance.file.name
-
-    def _delete_file():
-        try:
-            storage.delete(name)
-        except Exception:
-            logger.warning(
-                "Failed to delete rescue document file %r from storage", name, exc_info=True
-            )
-
-    transaction.on_commit(_delete_file)
+    (including the delete+recreate upsert on re-upload below)."""
+    delete_storage_file_on_commit(instance.file, "rescue document file")
 
 
 def rescue_document_answer_image_path(instance, filename):
@@ -419,20 +398,7 @@ class RescueDocumentAnswerImage(models.Model):
 
 @receiver(post_delete, sender=RescueDocumentAnswerImage)
 def _delete_rescue_document_answer_image(sender, instance, **kwargs):
-    """Mirrors ``_delete_rescue_document_file`` above exactly."""
-    if not instance.file:
-        return
-    storage, name = instance.file.storage, instance.file.name
-
-    def _delete_file():
-        try:
-            storage.delete(name)
-        except Exception:
-            logger.warning(
-                "Failed to delete rescue document answer image %r from storage", name, exc_info=True
-            )
-
-    transaction.on_commit(_delete_file)
+    delete_storage_file_on_commit(instance.file, "rescue document answer image")
 
 
 class RescueDocumentReviewer(models.Model):
@@ -443,9 +409,10 @@ class RescueDocumentReviewer(models.Model):
     ..., "INTERVIEW")``; ``routes/api/ranking.js:710-712`` reads the same
     role to decide who counts as an "authorized" reviewer for
     ``getDocumentScore``). Review assignments hang off this per-league row.
-    A ``core.StaffGrant`` reviewer role (all of rescue) is
-    mirrored into these rows by :func:`sync_reviewer_rows`; the per-league
-    Reviewers page writes them directly."""
+    A ``core.StaffGrant`` reviewer role (all of rescue) is mirrored into these rows
+    by :func:`sync_reviewer_rows`, the only place that creates them. Rows with
+    ``via_grant=False`` were added per league before that and stay until revoked
+    under Users & roles."""
 
     user = models.ForeignKey(
         "core.User", on_delete=models.CASCADE, related_name="rescue_document_reviewer_grants"
@@ -455,7 +422,7 @@ class RescueDocumentReviewer(models.Model):
     )
     granted_at = models.DateTimeField(auto_now_add=True)
     #: True for rows mirrored from a ``StaffGrant`` reviewer role by
-    #: :func:`sync_reviewer_rows`; False for rows added by hand.
+    #: :func:`sync_reviewer_rows`; False for older rows added per league by hand.
     via_grant = models.BooleanField(default=False)
 
     class Meta:
@@ -476,7 +443,7 @@ def sync_reviewer_rows(tournament, *, revoked=None) -> None:
     after a rescue league is created, and (with ``revoked``, already deleted) after a
     grant is removed. Rows created here carry ``via_grant=True``; on revoke only those
     rows (and their review assignments) are deleted, unless another reviewer grant of
-    the user remains. Rows added by hand on the Reviewers page are never touched.
+    the user remains. Older rows added by hand (``via_grant=False``) are never touched.
     """
     granted_users = set(
         StaffGrant.objects.filter(tournament=tournament, role=REVIEWER_ROLE).values_list(
@@ -773,8 +740,6 @@ class RescueTeamDocumentListView(CapabilityRequiredMixin, TemplateView):
         return render(request, self.template_name, self._context())
 
     def post(self, request, *args, **kwargs):
-        from rescue.forms import RescueTeamDocumentForm
-
         team = get_object_or_404(
             Team,
             pk=request.POST.get("team_pk"),
@@ -785,9 +750,7 @@ class RescueTeamDocumentListView(CapabilityRequiredMixin, TemplateView):
         # team's document access -- do not require pre-created profiles.
         profile = get_or_create_team_profile(team)
         document, _created = RescueTeamDocument.objects.get_or_create(profile=profile)
-        form = self._row_form(
-            RescueTeamDocumentForm, team, document, self.tournament, data=request.POST
-        )
+        form = self._row_form(team, document, data=request.POST)
         if form.is_valid():
             form.save()
             messages.success(request, f"Updated document access for {team.name}.")
@@ -808,12 +771,13 @@ class RescueTeamDocumentListView(CapabilityRequiredMixin, TemplateView):
         query = self.request.GET.urlencode()
         return f"{url}?{query}" if query else url
 
-    @staticmethod
-    def _row_form(form_class, team, document, tournament, data=None):
+    def _row_form(self, team, document, data=None):
+        from rescue.forms import RescueTeamDocumentForm
+
         # One form per row on a single page: per-row ids keep them unique
         # and let the "Not saved" summary link to the failing row's input.
-        form = form_class(
-            data, instance=document, tournament=tournament, auto_id=f"id_team{team.pk}_%s"
+        form = RescueTeamDocumentForm(
+            data, instance=document, tournament=self.tournament, auto_id=f"id_team{team.pk}_%s"
         )
         # HTML5 form="..." attribute lets each row's inputs live inside the
         # <table> while submitting to a same-named empty <form> placed
@@ -825,8 +789,6 @@ class RescueTeamDocumentListView(CapabilityRequiredMixin, TemplateView):
         return form
 
     def _context(self, error_team_pk=None, error_form=None):
-        from rescue.forms import RescueTeamDocumentForm
-
         leagues = list(
             self.tournament.leagues.filter(league_type=League.Type.RESCUE).order_by("order", "name")
         )
@@ -851,12 +813,7 @@ class RescueTeamDocumentListView(CapabilityRequiredMixin, TemplateView):
             if error_team_pk == team.pk:
                 form = error_form
             else:
-                form = self._row_form(
-                    RescueTeamDocumentForm,
-                    team,
-                    document or RescueTeamDocument(profile_id=None),
-                    self.tournament,
-                )
+                form = self._row_form(team, document or RescueTeamDocument(profile_id=None))
             rows.append(
                 {
                     "team": team,
@@ -1007,10 +964,7 @@ class RescueDocumentFormView(TeamPortalMixin, View):
     template_name = "rescue/document_portal.html"
 
     def _config(self):
-        try:
-            return RescueDocumentConfig.objects.get(league=self.team.league, enabled=True)
-        except RescueDocumentConfig.DoesNotExist:
-            raise Http404 from None
+        return get_object_or_404(RescueDocumentConfig, league=self.team.league, enabled=True)
 
     def _document(self):
         # Lazily create the RescueTeamDocument row itself (not just the

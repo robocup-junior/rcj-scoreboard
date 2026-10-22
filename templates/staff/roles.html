@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load static %}
 
 {% block tournament_content %}
 {% include "_back_link.html" %}
@@ -152,12 +153,12 @@
 {% else %}
 {% if people_rows %}
   <div class="table-wrap mb-4">
-  <table class="table table-sm align-middle text-center" data-testid="staff-people">
+  <table class="table table-sm align-middle text-center staff-people" data-testid="staff-people" data-staff-people>
     <thead>
       <tr>
         <th scope="col" rowspan="2" class="text-start align-bottom">Person</th>
         {% for group in role_groups %}<th scope="colgroup" colspan="{{ group.roles|length }}">{{ group.sport }} roles</th>{% endfor %}
-        <th scope="col" rowspan="2" class="align-bottom"><span class="visually-hidden">Save</span></th>
+        <th scope="col" rowspan="2" class="align-bottom" data-autosave-fallback><span class="visually-hidden">Save</span></th>
       </tr>
       <tr>
         {% for group in role_groups %}{% for role in group.roles %}<th scope="col" class="small fw-normal">{{ role.label }}</th>{% endfor %}{% endfor %}
@@ -165,7 +166,7 @@
     </thead>
     <tbody>
       {% for row in people_rows %}
-        <tr>
+        <tr data-person-row="{{ row.user.pk }}">
           <th scope="row" class="text-start fw-normal">{{ row.user.email }}</th>
           {% for cell in row.cells %}
             <td>
@@ -174,7 +175,7 @@
               {% if cell.disabled and cell.checked %}<input type="hidden" form="people-{{ row.user.pk }}" name="roles" value="{{ cell.role.key }}">{% endif %}
             </td>
           {% endfor %}
-          <td>
+          <td data-autosave-fallback>
             <form method="post" id="people-{{ row.user.pk }}">
               {% csrf_token %}
               <input type="hidden" name="action" value="set_roles">
@@ -187,7 +188,11 @@
     </tbody>
   </table>
   </div>
-  <p class="form-text">Unchecking every role removes the person from this table. Greyed-out roles are ones you cannot grant or revoke. Add new people with the form above.</p>
+  <p class="form-text">
+    <span data-autosave-note hidden>Changes save as soon as you tick or untick a box.</span>
+    Unchecking every role removes the person from this table. Greyed-out roles are ones you cannot grant or revoke. Add new people with the form above.
+  </p>
+  <script src="{% static 'js/staff_roles.js' %}" defer></script>
 {% else %}
   <p class="text-muted">No staff roles granted yet.</p>
 {% endif %}

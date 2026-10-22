@@ -12,7 +12,6 @@
 {% block tournament_heading %}Review assignments &middot; {{ league.abbrev }}{% endblock %}
 
 {% block tournament_actions %}
-  <a class="btn btn-outline-secondary" href="{% url 'rescue:document_reviewers' slug=tournament.slug abbrev=league.abbrev %}">Reviewers</a>
   <a class="btn btn-outline-secondary" href="{% url 'rescue:document_review_config' slug=tournament.slug abbrev=league.abbrev %}">Review config</a>
   <a class="btn btn-outline-secondary" href="{% url 'rescue:document_review_status' slug=tournament.slug abbrev=league.abbrev %}">Review status</a>
   <a class="btn btn-outline-secondary" href="{% url 'rescue:document_review_queue' slug=tournament.slug abbrev=league.abbrev %}">Review queue</a>
@@ -26,8 +25,8 @@
   </div>
 {% elif not reviewers %}
   <div class="alert alert-warning" id="assign-help">
-    No reviewers granted yet -- add some on the
-    <a href="{% url 'rescue:document_reviewers' slug=tournament.slug abbrev=league.abbrev %}">Reviewers</a> screen first.
+    No reviewers yet -- give someone the Document reviewer role under
+    <a href="{% url 'tournament:staff_roles' slug=tournament.slug %}">Users &amp; roles</a> first.
   </div>
 {% endif %}
 

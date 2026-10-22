@@ -29,6 +29,7 @@ Six roles exist; nothing narrower can be granted. Who holds which capability is 
 Behaviour the table does not show:
 
 - The Rescue judge holds **no capabilities**: the grant carries no pages of its own and the judge sees the same public navigation as any visitor. A "My runs" page is planned.
+- Users & roles is the only place to make someone a Document reviewer; there is no per-league Reviewers page.
 - The Rescue committee's cabinet shows only rescue folders; surveys must target rescue leagues or teams (untargeted or soccer-targeted surveys stay host-only); team-portal previews skip the deadline gates like a host's.
 - Referee management stays with the soccer committee and hosts. Removed roles: Field builder, Map designer (rescue) and Referee coordinator (soccer).
 - Host-only is a capability group, `TOURNAMENT_CAPS` (`tournament.*`): tournament settings and delete, league create/delete/reorder, fields and availability, CatiGoal refresh, map Save-As into another tournament, adding/removing hosts. No role holds them; hosts and admins hold every capability. Soccer cabinet folders and untargeted or soccer-targeted surveys also stay host-only.
@@ -42,7 +43,7 @@ Behaviour the table does not show:
 - A committee member grants the **non-committee** roles of their own sport and revokes them. Every grant covers its whole sport, leagues created later included; there are no league or sub-league scopes.
 - The grant form picks from accounts already working in this tournament or another tournament of its region, or takes any email ("Someone else"). One account can hold several roles (e.g. judge and document reviewer); its capabilities are the union.
 - A new email gets a passwordless account (`core.views.auth._get_or_create_user`) and a mail naming the role and linking the sign-in page. Login links stay bound to the browser that requested them, so the mail cannot sign them in directly.
-- The reviewer roster (Documents → Reviewers) also lists inherited site/region admins and rescue role holders, and links here to add a reviewer by email. A reviewer grant is mirrored into `RescueDocumentReviewer` rows (one per rescue league, `via_grant=True`) so review assignments keep a row to hang off; revoking the grant deletes only those rows, never a row a host added by hand.
+- A reviewer grant is mirrored into `RescueDocumentReviewer` rows (one per rescue league, `via_grant=True`) so review assignments keep a row to hang off; revoking the grant deletes only those rows. Older per-league rows added by hand (`via_grant=False`) are listed here and can be revoked, but no page adds new ones.
 - The panel also lists every grant and who granted it (people by email only), filterable by text, league (Rescue/Soccer: the role's sport) and role, and the role catalogue generated from `core/roles.py`.
 
 ## Private tournaments and navigation

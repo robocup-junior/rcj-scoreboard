@@ -47,12 +47,11 @@ class SiteAdminDenied(PermissionDenied):
 class TournamentScopedMixin:
     """Resolve ``self.tournament`` from the ``slug`` URL kwarg."""
 
-    tournament_url_kwarg = "slug"
     capability_sport: str | None = None  # sport whose caps the page's ``caps`` / guard read
 
     @cached_property
     def tournament(self) -> Tournament:
-        return get_object_or_404(Tournament, slug=self.kwargs.get(self.tournament_url_kwarg))
+        return get_object_or_404(Tournament, slug=self.kwargs.get("slug"))
 
     def ensure_visible(self, request) -> None:
         if not tournaments_visible_to(request.user).filter(pk=self.tournament.pk).exists():
@@ -95,11 +94,9 @@ class TournamentScopedMixin:
 class LeagueScopedMixin(TournamentScopedMixin):
     """Adds ``self.league`` from the ``abbrev`` URL kwarg (case-insensitive)."""
 
-    league_url_kwarg = "abbrev"
-
     @cached_property
     def league(self) -> League:
-        abbrev = self.kwargs.get(self.league_url_kwarg, "")
+        abbrev = self.kwargs.get("abbrev", "")
         return get_object_or_404(League, tournament=self.tournament, abbrev=abbrev.upper())
 
     def url_kwargs(self) -> dict:
@@ -112,13 +109,9 @@ class LeagueScopedMixin(TournamentScopedMixin):
 class StageScopedMixin(LeagueScopedMixin):
     """Adds ``self.stage`` from the ``pk`` URL kwarg, scoped to the league (tampering 404s)."""
 
-    stage_url_kwarg = "pk"
-
     @cached_property
     def stage(self) -> Stage:
-        return get_object_or_404(
-            Stage, pk=self.kwargs.get(self.stage_url_kwarg), league=self.league
-        )
+        return get_object_or_404(Stage, pk=self.kwargs.get("pk"), league=self.league)
 
     def url_kwargs(self) -> dict:
         return {**super().url_kwargs(), "pk": self.stage.pk}

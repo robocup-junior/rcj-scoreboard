@@ -4,7 +4,6 @@ import copy
 import csv
 import io
 import json
-import zoneinfo
 from datetime import datetime
 
 from django.contrib import messages
@@ -26,7 +25,7 @@ from core.mixins import (
     StageScopedMixin,
     role_denied_message,
 )
-from core.models import League, Stage
+from core.models import League, Stage, tournament_tz
 from core.roles import Cap, Sport
 from core.scopes import tournaments_editable_by
 from rescue.constants import (
@@ -68,15 +67,6 @@ from rescue.schedule_generator import generate_schedule
 _SESSION_PREVIEW_KEY = "rescue_schedule_preview"
 
 
-def _tournament_tz(tournament):
-    """The tournament's configured timezone, falling back to UTC for a
-    corrupted/invalid value -- mirrors soccer.views' fallback."""
-    try:
-        return zoneinfo.ZoneInfo(tournament.timezone)
-    except zoneinfo.ZoneInfoNotFoundError:
-        return zoneinfo.ZoneInfo("UTC")
-
-
 def _require_rescue_league(league):
     if league.league_type != League.Type.RESCUE:
         raise Http404
@@ -115,6 +105,13 @@ def _is_maze_stage(stage):
 
 def _is_technical_challenge_stage(stage):
     return stage.stage_type == RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE
+
+
+def _tournament_names(model, stage):
+    """Names of ``stage``'s tournament-wide rounds or fields (``model``)."""
+    return list(
+        model.objects.filter(tournament=stage.league.tournament_id).values_list("name", flat=True)
+    )
 
 
 class RescueTournamentLandingView(PublicOrMemberMixin, TemplateView):
@@ -505,15 +502,16 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
     def post(self, request, *args, **kwargs):
         stage = _require_map_stage(_require_rescue_stage(self.stage))
         map_ = self._get_map(stage)
+        back_to_editor = redirect(
+            "rescue:stage_map_editor",
+            slug=self.tournament.slug,
+            abbrev=stage.league.abbrev,
+            pk=stage.pk,
+            map_pk=map_.pk,
+        )
         if _map_has_locked_runs(map_):
             messages.error(request, "Maps cannot be edited after a run has started.")
-            return redirect(
-                "rescue:stage_map_editor",
-                slug=self.tournament.slug,
-                abbrev=stage.league.abbrev,
-                pk=stage.pk,
-                map_pk=map_.pk,
-            )
+            return back_to_editor
         form = self._form_class(stage)(request.POST, instance=map_)
         if form.is_valid():
             if request.POST.get("action") == "duplicate":
@@ -532,13 +530,7 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
                 )
             form.save()
             messages.success(request, "Map saved.")
-            return redirect(
-                "rescue:stage_map_editor",
-                slug=self.tournament.slug,
-                abbrev=stage.league.abbrev,
-                pk=stage.pk,
-                map_pk=map_.pk,
-            )
+            return back_to_editor
         return render(
             request, self._template_name(stage), self._context(stage, map_, form), status=400
         )
@@ -582,12 +574,11 @@ class RescueMapExportView(CapabilityRequiredMixin, StageScopedMixin, View):
             "duration": map_.duration_seconds,
             "finished": map_.is_finished,
         }
-        if _is_maze_stage(stage):
-            payload = normalize_maze_map_definition(map_.definition or {}, instance=map_)
-            payload.update(common)
-        else:
-            payload = normalize_line_map_definition(map_.definition or {}, instance=map_)
-            payload.update(common)
+        is_maze = _is_maze_stage(stage)
+        normalizer = normalize_maze_map_definition if is_maze else normalize_line_map_definition
+        payload = normalizer(map_.definition or {}, instance=map_)
+        payload.update(common)
+        if not is_maze:
             payload["victims"] = {"live": map_.live_victims, "dead": map_.dead_victims}
         response = HttpResponse(json.dumps(payload, indent=2), content_type="application/json")
         response["Content-Disposition"] = f'attachment; filename="{map_.name}.json"'
@@ -717,7 +708,7 @@ class RescueMapSaveAsView(CapabilityRequiredMixin, StageScopedMixin, View):
                 "(wrong map type, or it already has runs).",
             )
             return back_to_editor
-        new_map = RescueMap(
+        new_map = RescueMap.objects.create(
             stage=target_stage,
             name=_unique_map_name(target_stage, new_name),
             width=map_.width,
@@ -729,7 +720,6 @@ class RescueMapSaveAsView(CapabilityRequiredMixin, StageScopedMixin, View):
             dead_victims=map_.dead_victims,
             definition=copy.deepcopy(map_.definition),
         )
-        new_map.save()
         messages.success(request, f'Saved a copy as "{new_map.name}" in {target_stage}.')
         return redirect(
             "rescue:stage_map_editor",
@@ -798,6 +788,14 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
     def _session_key(self, stage):
         return f"{_SESSION_PREVIEW_KEY}:{stage.pk}"
 
+    def _schedule_redirect(self, stage):
+        return redirect(
+            "rescue:stage_schedule",
+            slug=self.tournament.slug,
+            abbrev=stage.league.abbrev,
+            pk=stage.pk,
+        )
+
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         stage = _require_run_stage(_require_rescue_stage(self.stage))
@@ -812,18 +810,9 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
                 or RescueScheduleGeneratorForm(stage=stage),
                 "csv_form": kwargs.get("csv_form") or RescueCsvImportForm(),
                 "preview": self.request.session.get(self._session_key(stage)),
-                "round_names": list(
-                    RescueRound.objects.filter(tournament=stage.league.tournament_id).values_list(
-                        "name", flat=True
-                    )
-                ),
-                "team_names": list(stage.league.teams.values_list("name", flat=True)),
+                "round_names": _tournament_names(RescueRound, stage),
                 "map_names": list(stage.rescue_maps.values_list("name", flat=True)),
-                "field_names": list(
-                    RescueField.objects.filter(tournament=stage.league.tournament_id).values_list(
-                        "name", flat=True
-                    )
-                ),
+                "field_names": _tournament_names(RescueField, stage),
             }
         )
         return ctx
@@ -877,12 +866,7 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
         ]
         request.session[self._session_key(stage)] = preview
         messages.info(request, f"Generated {len(preview)} runs. Review, then Execute to commit.")
-        return redirect(
-            "rescue:stage_schedule",
-            slug=self.tournament.slug,
-            abbrev=stage.league.abbrev,
-            pk=stage.pk,
-        )
+        return self._schedule_redirect(stage)
 
     def _import_csv(self, request, stage):
         form = RescueCsvImportForm(request.POST, request.FILES)
@@ -901,7 +885,7 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
             ctx = self.get_context_data(csv_form=form, tab="csv")
             return self.render_to_response(ctx, status=400)
 
-        tz = _tournament_tz(self.tournament)
+        tz = tournament_tz(self.tournament)
         preview = []
         errors = []
         for i, row in enumerate(reader, start=2):
@@ -930,24 +914,14 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
 
         request.session[self._session_key(stage)] = preview
         messages.info(request, f"Parsed {len(preview)} rows. Review, then Execute to commit.")
-        return redirect(
-            "rescue:stage_schedule",
-            slug=self.tournament.slug,
-            abbrev=stage.league.abbrev,
-            pk=stage.pk,
-        )
+        return self._schedule_redirect(stage)
 
     def _execute(self, request, stage):
         key = self._session_key(stage)
         preview = request.session.get(key)
         if not preview:
             messages.error(request, "Nothing to execute -- generate or import a schedule first.")
-            return redirect(
-                "rescue:stage_schedule",
-                slug=self.tournament.slug,
-                abbrev=stage.league.abbrev,
-                pk=stage.pk,
-            )
+            return self._schedule_redirect(stage)
 
         tournament_id = stage.league.tournament_id
         rounds_by_name = {
@@ -1054,16 +1028,8 @@ class RescueRunOverviewView(CapabilityRequiredMixin, StageScopedMixin, TemplateV
                 "runs": page.object_list,
                 "played_statuses": PLAYED_RUN_STATUSES,
                 "status_choices": RescueRun.Status.choices,
-                "round_names": list(
-                    RescueRound.objects.filter(tournament=stage.league.tournament_id).values_list(
-                        "name", flat=True
-                    )
-                ),
-                "field_names": list(
-                    RescueField.objects.filter(tournament=stage.league.tournament_id).values_list(
-                        "name", flat=True
-                    )
-                ),
+                "round_names": _tournament_names(RescueRound, stage),
+                "field_names": _tournament_names(RescueField, stage),
                 "selected_rounds": round_filter,
                 "selected_fields": field_filter,
                 "team_query": team_query,
@@ -1168,6 +1134,27 @@ def _can_view_ranking(staff, league, disclose):
     return disclose or Cap.RANKING_VIEW_UNDISCLOSED in staff.caps(league)
 
 
+def _ranking_context(staff, tournament, stage):
+    """Shared standings context for the ranking and print views; 404s when
+    ``staff`` may not see this stage's ranking (see ``_can_view_ranking``).
+    Returns ``(config, context)``."""
+    config = getattr(stage, "rescue_ranking_config", None)
+    disclose = config.disclose if config else False
+    if not _can_view_ranking(staff, stage.league, disclose):
+        raise Http404
+    rows, mode, best_n = compute_ranking(stage, config=config)
+    return config, {
+        "tournament": tournament,
+        "league": stage.league,
+        "stage": stage,
+        "rows": rows,
+        "mode": mode,
+        "mode_label": RescueRankingConfig.Mode(mode).label,
+        "best_n": best_n,
+        "disclose": disclose,
+    }
+
+
 class RescueRankingView(PublicOrMemberMixin, StageScopedMixin, TemplateView):
     """Team standings for a Rescue run stage. Host can configure
     mode/best-N/disclose inline; everyone else sees the computed table only
@@ -1177,29 +1164,13 @@ class RescueRankingView(PublicOrMemberMixin, StageScopedMixin, TemplateView):
 
     def get(self, request, *args, **kwargs):
         stage = _require_run_stage(_require_rescue_stage(self.stage))
-        config = getattr(stage, "rescue_ranking_config", None)
-        disclose = config.disclose if config else False
+        config, ctx = _ranking_context(self.staff, self.tournament, stage)
         caps = self.staff.caps(stage.league)
-        can_configure = Cap.LEAGUE_CONFIGURE in caps
-        if not _can_view_ranking(self.staff, stage.league, disclose):
-            raise Http404
-        rows, mode, best_n = compute_ranking(stage, config=config)
-        return render(
-            request,
-            self.template_name,
-            {
-                "tournament": self.tournament,
-                "league": stage.league,
-                "stage": stage,
-                "rows": rows,
-                "mode": mode,
-                "mode_label": RescueRankingConfig.Mode(mode).label,
-                "best_n": best_n,
-                "disclose": disclose,
-                "caps": caps,
-                "config_form": RescueRankingConfigForm(instance=config) if can_configure else None,
-            },
+        ctx["caps"] = caps
+        ctx["config_form"] = (
+            RescueRankingConfigForm(instance=config) if Cap.LEAGUE_CONFIGURE in caps else None
         )
+        return render(request, self.template_name, ctx)
 
     def post(self, request, *args, **kwargs):
         stage = _require_run_stage(_require_rescue_stage(self.stage))
@@ -1238,22 +1209,6 @@ class RescueRankingPrintView(PublicOrMemberMixin, StageScopedMixin, TemplateView
 
     def get(self, request, *args, **kwargs):
         stage = _require_run_stage(_require_rescue_stage(self.stage))
-        config = getattr(stage, "rescue_ranking_config", None)
-        disclose = config.disclose if config else False
-        if not _can_view_ranking(self.staff, stage.league, disclose):
-            raise Http404
-        rows, mode, best_n = compute_ranking(stage, config=config)
-        return render(
-            request,
-            self.template_name,
-            {
-                "tournament": self.tournament,
-                "league": stage.league,
-                "stage": stage,
-                "rows": rows,
-                "mode": mode,
-                "mode_label": RescueRankingConfig.Mode(mode).label,
-                "best_n": best_n,
-                "generated_at": timezone.now(),
-            },
-        )
+        _config, ctx = _ranking_context(self.staff, self.tournament, stage)
+        ctx["generated_at"] = timezone.now()
+        return render(request, self.template_name, ctx)

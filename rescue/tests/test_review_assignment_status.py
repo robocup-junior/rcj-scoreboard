@@ -10,8 +10,7 @@ Scope: everything the deleted RescueDocumentBlockReviewer-era
 test_document_review.py used to cover for the queue/form views, now
 reconstructed against the real rubric structure -- plus the
 assignment/status screens that never had tests before. Review config
-building (RescueReviewConfigView) and the reviewer roster
-(RescueDocumentReviewerListView) are covered elsewhere
+building (RescueReviewConfigView) is covered elsewhere
 (test_review_config_roster.py); the model/validate/sync layer is
 covered in test_review.py.
 """

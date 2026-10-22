@@ -24,11 +24,7 @@
   </div>
 {% endif %}
 
-{% if form_errors %}
-  <div class="alert alert-danger">
-    {% for error in form_errors %}{{ error }}<br>{% endfor %}
-  </div>
-{% endif %}
+{% include "_error_summary.html" with summary_errors=form_errors %}
 
 {% if answer_blocks is not None %}
 {# The team's submission, read-only -- mirrors document_portal.html's #}

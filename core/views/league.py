@@ -34,12 +34,6 @@ from soccer.views.advance import _advance_state
 #: How many upcoming matches the league-detail "Up next" panel shows.
 UPCOMING_MATCHES_LIMIT = 6
 
-_REPORTED_STATUSES = (
-    Match.Status.COMPLETED,
-    Match.Status.FORFEITED,
-    Match.Status.WITHDRAWN_FORFEIT,
-)
-
 
 @dataclass
 class _FixtureSummary:
@@ -100,7 +94,7 @@ def _summarise(stage, rows, stage_round_count) -> _FixtureSummary:
     return _FixtureSummary(
         match_count=len(rows),
         round_count=round_count,
-        reported_count=sum(row["status"] in _REPORTED_STATUSES for row in played),
+        reported_count=sum(row["status"] in Match.REPORTED_STATUSES for row in played),
         outstanding_count=sum(row["status"] == Match.Status.SCHEDULED for row in played),
     )
 

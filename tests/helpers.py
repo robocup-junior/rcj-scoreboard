@@ -28,6 +28,16 @@ def make_scorer(tournament, user=None):
     return user
 
 
+def assert_not_saved(response, field_id=None):
+    """Assert a failed save: status 400 and the "Not saved" summary, linking ``field_id`` if set."""
+    html = response.content.decode()
+    assert response.status_code == 400
+    assert "data-error-summary" in html
+    assert "Not saved" in html
+    if field_id:
+        assert f'<a href="#{field_id}" class="alert-link">' in html
+
+
 def make_caller(kind, tournament, *, match=None):
     """A principal of ``kind`` relative to ``tournament`` (see ``CALLER_KINDS``).
 

@@ -167,6 +167,12 @@ def _append_open_pixel(html_body: str, request, tracking_token: str) -> str:
     return html_body + f'\n<img src="{pixel_url}" width="1" height="1" alt="" style="display:none">'
 
 
+def _template_pool(tournament):
+    """Every template usable by ``tournament``: its own rows plus every
+    system (``tournament=None``) row."""
+    return MailTemplate.objects.filter(Q(tournament=tournament) | Q(tournament__isnull=True))
+
+
 def _report_compose_result(request, *, sent, errors, skipped, unsent) -> None:
     if sent:
         messages.success(request, f"Sent {sent} email(s).")
@@ -229,22 +235,21 @@ class MailComposeView(_MailScopeMixin, View):
 
     template_name = "mail/compose.html"
 
-    def _templates(self):
-        return MailTemplate.objects.filter(
-            Q(tournament=self.tournament) | Q(tournament__isnull=True)
-        ).order_by("-is_system", "name")
-
     def _initial(self, request):
         template_id = request.GET.get("template")
         if not template_id:
             return {}
-        template = self._templates().filter(pk=template_id).first()
+        template = _template_pool(self.tournament).filter(pk=template_id).first()
         if template is None:
             return {}
         return {"subject": template.subject, "html_body": template.html_body}
 
     def _context(self, form):
-        return {"tournament": self.tournament, "form": form, "templates": self._templates()}
+        return {
+            "tournament": self.tournament,
+            "form": form,
+            "templates": _template_pool(self.tournament),
+        }
 
     def get(self, request, *args, **kwargs):
         form = MailComposeForm(teams=self.mail_teams(), initial=self._initial(request))
@@ -333,7 +338,6 @@ class MailSentLogView(_MailScopeMixin, TemplateView):
             qs = qs.filter(subject__icontains=q)
         ctx.update(
             {
-                "tournament": self.tournament,
                 "emails": qs[:500],
                 "teams": self.mail_teams().order_by("name"),
                 "selected_team": team_id,
@@ -353,11 +357,6 @@ class MailDetailView(_MailScopeMixin, DetailView):
     def get_queryset(self):
         return self.mail_emails().select_related("team")
 
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx["tournament"] = self.tournament
-        return ctx
-
 
 # ---------------------------------------------------------------------------
 # Host: template manager
@@ -370,23 +369,12 @@ class _MailTemplatesMixin(CapabilityRequiredMixin):
     required_caps = Cap.MAIL_TEMPLATES_MANAGE
 
 
-def _template_pool(tournament):
-    """Every template usable by ``tournament``: its own rows plus every
-    system (``tournament=None``) row."""
-    return MailTemplate.objects.filter(Q(tournament=tournament) | Q(tournament__isnull=True))
-
-
 class MailTemplateListView(_MailTemplatesMixin, TemplateView):
     template_name = "mail/template_list.html"
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx.update(
-            {
-                "tournament": self.tournament,
-                "templates": _template_pool(self.tournament).order_by("-is_system", "name"),
-            }
-        )
+        ctx["templates"] = _template_pool(self.tournament)
         return ctx
 
 

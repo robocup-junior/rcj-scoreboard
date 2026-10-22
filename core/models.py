@@ -1,3 +1,4 @@
+import logging
 from dataclasses import dataclass
 from typing import ClassVar
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -17,12 +18,27 @@ from django_countries.fields import CountryField
 
 from core.roles import ROLES
 
+logger = logging.getLogger(__name__)
+
 
 def validate_timezone(value):
     try:
         ZoneInfo(value)
     except ZoneInfoNotFoundError, KeyError, ValueError:
         raise ValidationError(f"'{value}' is not a valid IANA timezone.") from None
+
+
+def tournament_tz(tournament) -> ZoneInfo:
+    """The tournament's zone; a corrupt stored value falls back to UTC with a warning."""
+    try:
+        return ZoneInfo(tournament.timezone)
+    except ZoneInfoNotFoundError:
+        logger.warning(
+            "Tournament %s has invalid timezone %r; falling back to UTC",
+            tournament.slug,
+            tournament.timezone,
+        )
+        return ZoneInfo("UTC")
 
 
 class UserManager(BaseUserManager):

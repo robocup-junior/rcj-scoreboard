@@ -41,6 +41,7 @@ def test_permission_matrix(kind, public, private):
     caller = make_caller(kind, private)
     assert set(scopes.tournaments_visible_to(caller)) == {by_name[n] for n in visible}
     assert set(scopes.tournaments_editable_by(caller)) == {by_name[n] for n in editable}
+
     assert scopes.can_create_tournament_in_region(caller, private.region) is can_create
 
 

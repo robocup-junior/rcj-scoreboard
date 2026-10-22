@@ -7,6 +7,7 @@ read view). Mirrors the source CMS's ``Team.document.token``, which is
 
 from django.http import Http404
 from django.shortcuts import get_object_or_404, render
+from django.urls import reverse
 from django.views.generic import View
 
 from core.mixins import CapabilityRequiredMixin
@@ -43,8 +44,6 @@ def get_or_create_team_profile(team):
 def team_portal_url(request, team):
     """Absolute portal-home URL for ``team``, for host-facing "copy link"
     buttons. Creates the profile on first use."""
-    from django.urls import reverse
-
     profile = get_or_create_team_profile(team)
     path = reverse(
         "rescue:team_portal_home",

@@ -181,7 +181,7 @@ class TestStorageCleanup:
 
         monkeypatch.setattr(FileSystemStorage, "delete", fail)
         with (
-            caplog.at_level(logging.WARNING, logger="soccer.models"),
+            caplog.at_level(logging.WARNING, logger="core.storage"),
             django_capture_on_commit_callbacks(execute=True),
         ):
             photo.delete()

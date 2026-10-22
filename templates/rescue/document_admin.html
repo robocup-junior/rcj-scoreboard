@@ -51,7 +51,6 @@
           </div>
           <div class="rescue-doc-action-line">
             <span class="rescue-doc-action-label">Review</span>
-            <a class="rescue-doc-btn" href="{% url 'rescue:document_reviewers' slug=tournament.slug abbrev=row.league.abbrev %}">Reviewers</a>
             <a class="rescue-doc-btn" href="{% url 'rescue:document_review_config' slug=tournament.slug abbrev=row.league.abbrev %}">Review config</a>
             <a class="rescue-doc-btn" href="{% url 'rescue:document_review_assignments' slug=tournament.slug abbrev=row.league.abbrev %}">Assignments</a>
             <a class="rescue-doc-btn" href="{% url 'rescue:document_review_status' slug=tournament.slug abbrev=row.league.abbrev %}">Status</a>

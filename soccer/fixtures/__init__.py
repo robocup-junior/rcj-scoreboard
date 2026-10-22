@@ -21,7 +21,7 @@ from soccer.models import (
 
 def predict_single_elim_specs(*, t, bracket_size, has_bronze):
     """Dry-run the SE planner (no DB) for the fixture-generation preview."""
-    return _bracket_plan(t=t, bracket_size=bracket_size, has_bronze=has_bronze, code_prefix="")
+    return _bracket_plan(t=t, bracket_size=bracket_size, has_bronze=has_bronze)
 
 
 def generate_fixtures(stage, *, actor=None):

@@ -68,8 +68,6 @@ qualifying full submission *unless* ``allow_reedit``, at which point the
 lock is permanently a no-op and every future submission stays writable.
 """
 
-import logging
-
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import models, transaction
@@ -82,10 +80,9 @@ from django.views.generic import TemplateView, View
 
 from core.models import League, Team
 from core.roles import Cap
+from core.storage import delete_storage_file_on_commit
 from rescue.documents import QUESTION_ID_MAX_LENGTH, UPLOAD_PATH_QUESTION_ID_CHARS
 from rescue.portal import TeamPortalMixin, TeamServicesRequiredMixin
-
-logger = logging.getLogger(__name__)
 
 #: Mirrors ``models/survey.js``'s ``QUESTION_TYPES``.
 SURVEY_QUESTION_TYPES = frozenset(
@@ -319,23 +316,8 @@ class SurveyFileAnswer(models.Model):
 def _delete_survey_file_answer(sender, instance, **kwargs):
     """Remove the storage object when a SurveyFileAnswer row is deleted
     (including the delete+recreate upsert on re-upload, and the host
-    "delete this team's answer" action). Mirrors
-    ``rescue.documents._delete_rescue_document_file`` exactly -- storage
-    delete deferred to ``transaction.on_commit``, errors logged not
-    raised."""
-    if not instance.file:
-        return
-    storage, name = instance.file.storage, instance.file.name
-
-    def _delete_file():
-        try:
-            storage.delete(name)
-        except Exception:
-            logger.warning(
-                "Failed to delete survey file answer %r from storage", name, exc_info=True
-            )
-
-    transaction.on_commit(_delete_file)
+    "delete this team's answer" action)."""
+    delete_storage_file_on_commit(instance.file, "survey file answer")
 
 
 # ---------------------------------------------------------------------------
@@ -491,7 +473,10 @@ class RescueSurveyAnswersView(RescueSurveyStaffMixin, TemplateView):
         survey = self._survey()
         team_pk = request.POST.get("delete_team_pk")
         if team_pk:
-            SurveyAnswer.objects.filter(survey=survey, team_id=team_pk).delete()
+            # Only current targets: a retargeted survey keeps answers of teams no longer shown.
+            SurveyAnswer.objects.filter(
+                survey=survey, team__in=survey.targeted_teams(), team_id=team_pk
+            ).delete()
             messages.success(request, "Answer deleted.")
         return redirect("rescue:survey_answers", slug=self.tournament.slug, pk=survey.pk)
 
@@ -553,12 +538,12 @@ class RescueSurveyFileServeView(RescueSurveyStaffMixin, View):
     another tournament (or another survey) 404s."""
 
     def get(self, request, *args, **kwargs):
-        self.manageable_survey(kwargs["pk"])
+        survey = self.manageable_survey(kwargs["pk"])
         file_answer = get_object_or_404(
             SurveyFileAnswer,
             pk=kwargs["file_pk"],
-            answer__survey_id=kwargs["pk"],
-            answer__survey__tournament=self.tournament,
+            answer__survey=survey,
+            answer__team__in=survey.targeted_teams(),
         )
         try:
             return FileResponse(
@@ -580,7 +565,7 @@ def _teamvote_candidates(survey, question, team):
     to ``teamvote_leagues`` if set, else every team in the tournament --
     excluding the answering team itself either way. See module docstring
     for why "unset" means "every team", not "no teams"."""
-    league_ids = question.get("teamvote_leagues") or None
+    league_ids = question.get("teamvote_leagues")
     qs = Team.objects.filter(league__tournament_id=survey.tournament_id)
     if league_ids:
         qs = qs.filter(league_id__in=league_ids)
@@ -719,6 +704,8 @@ class RescueSurveyFormView(TeamPortalMixin, View):
     def get(self, request, *args, **kwargs):
         survey = self._survey()
         answer = self._answer(survey)
+        # Team-services staff bypass the opens_at/deadline/fixed gates (see
+        # ``TeamPortalMixin.staff_can``).
         is_staff = self.staff_can(Cap.RESCUE_TEAM_SERVICES)
         if not is_staff and not survey.is_open():
             return self._render_not_open(request, survey)
@@ -736,10 +723,8 @@ class RescueSurveyFormView(TeamPortalMixin, View):
         if upload_qid:
             return self._handle_file_upload(request, survey, answer, upload_qid, is_staff)
 
-        if not is_staff and not survey.is_writable():
-            return HttpResponseForbidden("The submission deadline for this survey has passed.")
-        if not is_staff and answer.fixed and not survey.allow_reedit:
-            return HttpResponseForbidden("This survey does not allow more than one submission.")
+        if not is_staff and (forbidden := self._write_forbidden(survey, answer)):
+            return forbidden
 
         answers, errors = _validate_answers(survey, answer, self.team, request)
         if errors:
@@ -747,12 +732,11 @@ class RescueSurveyFormView(TeamPortalMixin, View):
                 request, survey, answer, editable=True, errors=errors, answers=answers, status=400
             )
 
-        with transaction.atomic():
-            answer.answers = answers
-            answer.submitted_at = timezone.now()
-            if not survey.allow_reedit:
-                answer.fixed = True
-            answer.save(update_fields=["answers", "submitted_at", "fixed"])
+        answer.answers = answers
+        answer.submitted_at = timezone.now()
+        if not survey.allow_reedit:
+            answer.fixed = True
+        answer.save(update_fields=["answers", "submitted_at", "fixed"])
 
         messages.success(request, "Your answers were saved.")
         return self._redirect(survey)
@@ -765,11 +749,8 @@ class RescueSurveyFormView(TeamPortalMixin, View):
         )
         if question is None:
             raise Http404
-        if not is_staff:
-            if not survey.is_writable():
-                return HttpResponseForbidden("The submission deadline for this survey has passed.")
-            if answer.fixed and not survey.allow_reedit:
-                return HttpResponseForbidden("This survey does not allow more than one submission.")
+        if not is_staff and (forbidden := self._write_forbidden(survey, answer)):
+            return forbidden
 
         form = SurveyFileUploadForm(files=request.FILES)
         if not form.is_valid():
@@ -784,6 +765,15 @@ class RescueSurveyFormView(TeamPortalMixin, View):
             )
         messages.success(request, "File uploaded.")
         return self._redirect(survey)
+
+    @staticmethod
+    def _write_forbidden(survey, answer):
+        """The team-facing write gates shared by answer submit and file upload."""
+        if not survey.is_writable():
+            return HttpResponseForbidden("The submission deadline for this survey has passed.")
+        if answer.fixed and not survey.allow_reedit:
+            return HttpResponseForbidden("This survey does not allow more than one submission.")
+        return None
 
     def _redirect(self, survey):
         return redirect(

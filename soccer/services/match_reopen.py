@@ -8,8 +8,7 @@ from dataclasses import dataclass
 from django.db import transaction
 from django.utils import timezone
 
-from core.models import PendingToast, User
-from soccer.inspection import tournament_tz
+from core.models import PendingToast, User, tournament_tz
 from soccer.models import Match
 from soccer.services.match_writes import (
     cleared_payload,
