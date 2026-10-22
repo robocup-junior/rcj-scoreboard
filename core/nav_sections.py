@@ -26,6 +26,7 @@ _REFEREES = Section("referees", "Referees", "tournament:referee_list")
 _MY_MATCHES = Section("my_matches", "My matches", "tournament:my_matches")
 _VOLUNTEERS = Section("volunteers", "Volunteers", "tournament:volunteer_list")
 _RESCUE = Section("rescue", "Rescue", "rescue:landing")
+_SOCCER = Section("soccer", "Soccer", "soccer:landing")
 _MY_REVIEWS = Section("my_reviews", "My reviews", "rescue:my_reviews")
 _STAFF = Section("staff", "Users & roles", "tournament:staff_roles")
 _MAIL = Section("mail", "Mail", "tournament:mail_sent_log")
@@ -47,6 +48,8 @@ _EXACT: dict[str, Section] = {
     "rescue:my_reviews": _MY_REVIEWS,
     "soccer:results_entry": _RESULTS,
     "soccer:dashboard_jump_to_match": _RESULTS,
+    "soccer:landing": _SOCCER,
+    "soccer:volunteers": _SOCCER,
 }
 
 # No prefix here is a prefix of another, so order does not matter.

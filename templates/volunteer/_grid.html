@@ -7,7 +7,7 @@
 {% endcomment %}
 <div class="table-wrap volunteer-grid-wrap">
   <table class="table table-sm align-middle volunteer-grid"
-         data-volunteer-table="{% url 'tournament:volunteer_inline_assign' slug=tournament.slug %}"
+         data-volunteer-table="{{ assign_url }}"
          data-volunteer-grid>
     <thead>
       <tr>

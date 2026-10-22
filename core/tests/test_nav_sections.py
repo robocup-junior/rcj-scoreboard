@@ -33,6 +33,9 @@ pytestmark = pytest.mark.django_db
         ("tournament:mail_template_edit", "mail"),
         ("rescue:landing", "rescue"),
         ("rescue:rounds", "rescue"),
+        ("rescue:volunteers", "rescue"),
+        ("soccer:landing", "soccer"),
+        ("soccer:volunteers", "soccer"),
         ("tournament:field_detail", "fields"),
         ("tournament:availability_create", "fields"),
         ("soccer:inspection_dashboard", "inspection"),
@@ -73,7 +76,9 @@ def _crumbs(response) -> str:
     return body[start : body.index("</nav>", start)]
 
 
-def test_a_nested_page_shows_its_section_and_highlights_the_sidebar(host_client, tournament):
+def test_a_nested_page_shows_its_section_and_highlights_the_sidebar(
+    host_client, tournament, league
+):
     referee = RefereeFactory(tournament=tournament)
     url = reverse("tournament:referee_detail", kwargs={"slug": tournament.slug, "pk": referee.pk})
     response = host_client.get(url)
@@ -83,7 +88,7 @@ def test_a_nested_page_shows_its_section_and_highlights_the_sidebar(host_client,
     assert reverse("tournament:referee_list", kwargs={"slug": tournament.slug}) in crumbs
     body = response.content.decode()
     marker = reverse("tournament:referee_list", kwargs={"slug": tournament.slug})
-    assert f'side-item active" href="{marker}"' in body
+    assert f'side-tool active" href="{marker}"' in body
 
 
 def test_a_section_landing_page_shows_its_name_unlinked(host_client, tournament):

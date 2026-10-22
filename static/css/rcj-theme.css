@@ -401,6 +401,76 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
 .side-item.nested-2 { padding-left: 48px; font-size: 12px; color: var(--mute); }
 .side-sep { height: 1px; background: var(--line); margin: 8px 12px; }
 
+/* Sidebar Leagues tree (core/nav_tree.py): sport groups fold, and leagues fold to stages.
+   nav.js drives the toggles; without it the toggles stay hidden and the server's state shows. */
+.side-group {
+  margin: 2px 8px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.side-group-head { display: flex; align-items: center; gap: 4px; padding: 5px 10px 5px 4px; }
+.side-group-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  padding: 3px 6px;
+  border-radius: 6px;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+a.side-group-link:hover { background: var(--surface-2); color: var(--ink); text-decoration: none; }
+.side-group-link.active { background: var(--accent-soft); }
+.side-group-link .icon {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 5px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11px;
+}
+.side-group-head .count { color: var(--mute); font-size: 11px; white-space: nowrap; }
+.side-group-body { border-top: 1px solid var(--line); padding: 4px 0 6px; }
+.side-group-body[hidden] { display: none; }
+.side-tools { display: flex; flex-wrap: wrap; gap: 2px 10px; padding: 4px 12px 6px 34px; font-size: 12px; }
+.side-tool {
+  color: var(--ink-2);
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 3px;
+}
+.side-tool:hover { color: var(--accent); text-decoration-color: var(--accent); }
+.side-tool.active { color: var(--accent); font-weight: 500; text-decoration-color: var(--accent); }
+.side-toggle {
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--mute);
+  cursor: pointer;
+  display: inline-grid;
+  place-items: center;
+}
+.side-toggle::before { content: "▾"; font-size: 11px; transition: transform 0.15s; }
+.side-toggle[aria-expanded="false"]::before { transform: rotate(-90deg); }
+.side-toggle:hover { background: var(--surface-2); color: var(--ink); }
+.app:not(.nav-ready) .side-toggle { visibility: hidden; }
+.side-toggle-spacer { flex: 0 0 20px; }
+.side-league-head { display: flex; align-items: center; padding-left: 12px; }
+.side-league-head .side-item.nested { flex: 1; min-width: 0; padding-left: 6px; }
+.side-league-body .side-item.nested-2 { padding-left: 52px; }
+
 /* Page head */
 .main-head {
   padding: 22px 28px 14px;

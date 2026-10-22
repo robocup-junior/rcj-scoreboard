@@ -172,6 +172,19 @@ Filter chip (on/off). Dashed border off, solid-on when active
 Sidebar primitives. Already baked into `_sidebar.html` — extend that
 partial rather than reaching for these directly.
 
+### `.side-group` / `.side-tools` / `.side-league` / `.side-toggle`
+The sidebar's Leagues tree (`core/nav_tree.py`, rendered by `_sidebar.html`).
+One `.side-group` per sport the tournament has (Rescue, Soccer, OnStage): its
+header links to the sport's overview (`rescue:landing`, `soccer:landing`), a
+`.side-tools` row holds the pages every league of the sport shares (Rescue:
+Rounds, Fields, Documents, Cabinet, Reservations, Surveys, Volunteers; Soccer:
+Referees, Volunteers), shown only to callers who may open them, then one
+`.side-league` per league with its stages. Each `.side-toggle` is a
+`<button aria-expanded>` that folds the node it controls; `static/js/nav.js`
+remembers the choice in `localStorage`, and the branch holding the current page
+(`data-nav-current`) always starts open. Add a sport-wide page to `_TOOLS` in
+`core/nav_tree.py`, not to the template.
+
 ---
 
 ## 4. Buttons

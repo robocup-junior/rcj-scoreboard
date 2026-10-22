@@ -53,3 +53,37 @@
   sidebar.addEventListener("click", function (e) { if (e.target.closest("a")) setOpen(false); });
   mobile.addEventListener("change", function (e) { if (!e.matches) setOpen(false); });
 })();
+
+// Sidebar Leagues tree (templates/_sidebar.html): each toggle folds the node it
+// controls. The choice is remembered per browser; the branch holding the current
+// page (data-nav-current) always starts open, as the server rendered it.
+(function () {
+  const sidebar = document.getElementById("app-sidebar");
+  if (!sidebar) return;
+  const PREFIX = "rcj.nav.";
+
+  function remembered(node) {
+    try { return window.localStorage.getItem(PREFIX + node); } catch (e) { return null; }
+  }
+  function remember(node, open) {
+    try { window.localStorage.setItem(PREFIX + node, open ? "1" : "0"); } catch (e) { /* private mode */ }
+  }
+  function setOpen(toggle, open) {
+    const body = document.getElementById(toggle.getAttribute("aria-controls"));
+    if (!body) return;
+    toggle.setAttribute("aria-expanded", open ? "true" : "false");
+    body.hidden = !open;
+  }
+
+  sidebar.querySelectorAll(".side-toggle").forEach(function (toggle) {
+    const node = toggle.closest("[data-nav-node]");
+    if (!node) return;
+    const saved = remembered(node.dataset.navNode);
+    if (saved !== null && !node.hasAttribute("data-nav-current")) setOpen(toggle, saved === "1");
+    toggle.addEventListener("click", function () {
+      const open = toggle.getAttribute("aria-expanded") !== "true";
+      setOpen(toggle, open);
+      remember(node.dataset.navNode, open);
+    });
+  });
+})();

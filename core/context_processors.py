@@ -8,12 +8,13 @@ from functools import lru_cache
 
 from django.contrib import messages
 from django.contrib.messages import constants as message_constants
-from django.db.models import Prefetch
+from django.db.models import Count, Prefetch
 from django.urls import reverse
 from django.utils import timezone
 
 from core.models import League, PendingToast, RegionAdmin, Stage, Team, TournamentMembership
 from core.nav_sections import resolve_section
+from core.nav_tree import sport_tree
 from core.roles import Cap
 from core.scopes import staff_snapshot, tournaments_visible_to
 
@@ -28,6 +29,8 @@ _EMPTY_NAV = {
     "display_name": None,
     "role_label": None,
     "nav_tournament_leagues": [],
+    # The Leagues tree: one core.nav_tree.NavSport per sport the tournament has.
+    "nav_sports": [],
     "nav_tournament_team_count": 0,
     "nav_can_enter_results": False,
     "nav_can_edit_tournament": False,
@@ -61,7 +64,7 @@ def _account_context(user, is_region_admin):
     }
 
 
-def _tournament_context(user, slug, is_region_admin):
+def _tournament_context(user, slug, is_region_admin, match, section_key):
     from rescue.models import RescueDocumentReviewer
     from soccer.models import Referee
 
@@ -74,6 +77,7 @@ def _tournament_context(user, slug, is_region_admin):
         League.objects.filter(tournament__slug=slug)
         .order_by("order", "name")
         .select_related("inspection_profile")
+        .annotate(nav_team_count=Count("teams"))
         .prefetch_related(
             Prefetch("stages", queryset=Stage.objects.order_by("order"), to_attr="nav_stages")
         )
@@ -112,6 +116,15 @@ def _tournament_context(user, slug, is_region_admin):
     any_caps = snapshot.caps()
     ctx = {
         "nav_tournament_leagues": leagues,
+        "nav_sports": sport_tree(
+            leagues,
+            slug=slug,
+            view_name=getattr(match, "view_name", None),
+            section_key=section_key,
+            abbrev=match.kwargs.get("abbrev"),
+            caps_for=lambda sport: snapshot.caps(sport=sport),
+            is_host=snapshot.everything,
+        ),
         "nav_tournament_team_count": Team.objects.filter(league__tournament__slug=slug).count(),
         # Sport-wide: a scorekeeper has the results desk before the first soccer league exists.
         "nav_can_enter_results": Cap.RESULTS_ENTER in snapshot.caps(sport=League.Type.SOCCER),
@@ -149,7 +162,7 @@ def nav(request):
     is_region_admin = RegionAdmin.objects.filter(user=user).exists()
     ctx.update(_account_context(user, is_region_admin))
     if slug is not None:
-        ctx.update(_tournament_context(user, slug, is_region_admin))
+        ctx.update(_tournament_context(user, slug, is_region_admin, match, ctx["nav_section_key"]))
     return ctx
 
 

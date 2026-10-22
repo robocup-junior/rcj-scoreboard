@@ -288,6 +288,65 @@ def test_tournament_sidebar_for_viewer_links_stages_to_standings(client, public_
     assert stage_link("soccer:stage_progress", stage) not in aside
 
 
+def _sport_groups(client, url):
+    return {group.key: group for group in client.get(url).context["nav_sports"]}
+
+
+def test_leagues_sit_under_their_sport_and_only_present_sports_get_a_group(host_client, tournament):
+    LeagueFactory(tournament=tournament, abbrev="SO", order=1)
+    LeagueFactory(tournament=tournament, abbrev="RL", order=2, league_type="rescue")
+    LeagueFactory(tournament=tournament, abbrev="RM", order=3, league_type="rescue")
+    groups = _sport_groups(host_client, dashboard(tournament))
+    assert [key for key in groups] == ["rescue", "soccer"], "rescue first, no OnStage group"
+    assert [league.abbrev for league in groups["rescue"].leagues] == ["RL", "RM"]
+    assert [league.abbrev for league in groups["soccer"].leagues] == ["SO"]
+    aside = sidebar_html(host_client, dashboard(tournament))
+    assert f'href="{reverse("rescue:landing", kwargs={"slug": tournament.slug})}"' in aside
+    assert f'href="{reverse("soccer:landing", kwargs={"slug": tournament.slug})}"' in aside
+
+
+def test_a_one_sport_tournament_shows_only_that_sport(host_client, tournament, league):
+    aside = sidebar_html(host_client, dashboard(tournament))
+    assert list(_sport_groups(host_client, dashboard(tournament))) == ["soccer"]
+    assert reverse("rescue:landing", kwargs={"slug": tournament.slug}) not in aside
+
+
+def test_the_current_leagues_stages_start_open_and_the_others_folded(host_client, tournament):
+    here = LeagueFactory(tournament=tournament, abbrev="IR")
+    other = LeagueFactory(tournament=tournament, abbrev="LW")
+    for league in (here, other):
+        StageFactory(league=league, stage_type="round_robin")
+    url = reverse("tournament:league_detail", kwargs={"slug": tournament.slug, "abbrev": "IR"})
+    aside = sidebar_html(host_client, url)
+    assert f'id="nav-league-{here.pk}">' in aside
+    assert f'id="nav-league-{other.pk}" hidden>' in aside
+    assert _sport_groups(host_client, url)["soccer"].current
+
+
+@pytest.mark.parametrize(
+    ("staff_role", "shown", "hidden"),
+    [
+        (None, {"Rounds", "Documents", "Referees", "Volunteers"}, set()),
+        ("rescue.committee", {"Rounds", "Documents", "Referees"}, {"Volunteers"}),
+        ("soccer.scorekeeper", {"Referees"}, {"Rounds", "Documents", "Volunteers"}),
+    ],
+)
+def test_sport_tools_follow_the_callers_roles(
+    client, public_tournament, host, staff_role, shown, hidden
+):
+    LeagueFactory(tournament=public_tournament, abbrev="SO")
+    LeagueFactory(tournament=public_tournament, abbrev="RL", league_type="rescue")
+    user = host
+    if staff_role:
+        user = UserFactory()
+        StaffGrant.objects.create(user=user, tournament=public_tournament, role=staff_role)
+    client.force_login(user)
+    groups = _sport_groups(client, dashboard(public_tournament))
+    tools = {tool.label for group in groups.values() for tool in group.tools}
+    assert shown <= tools
+    assert not hidden & tools
+
+
 TOPBAR_BUTTON = 'class="btn btn-sm btn-outline-primary topbar-enter-results"'
 
 

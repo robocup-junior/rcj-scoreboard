@@ -169,6 +169,52 @@ def test_the_league_type_filter_reads_the_hosts_pick(host_client, tour, vocabula
     assert listed(league_type="nonsense") == {soccer, rescue, unset}
 
 
+def _sport_url(sport, tour):
+    return reverse(f"{sport}:volunteers", kwargs={"slug": tour.slug})
+
+
+def test_a_sports_page_lists_only_that_sports_volunteers(host_client, tour, vocabulary):
+    soccer = VolunteerFactory(tournament=tour, last_name="Soccerly", league_type="soccer")
+    rescue = VolunteerFactory(tournament=tour, last_name="Rescuely", league_type="rescue")
+    VolunteerFactory(tournament=tour, last_name="Unset")
+
+    def listed(sport, **params):
+        return set(host_client.get(_sport_url(sport, tour), params).context["volunteers"])
+
+    assert listed("rescue") == {rescue}
+    assert listed("soccer") == {soccer}
+    assert listed("rescue", league_type="soccer") == {rescue}, "the sport is not a filter"
+
+
+def test_a_sports_page_counts_only_that_sport(host_client, tour, vocabulary):
+    judge = VolunteerFactory(tournament=tour, league_type="rescue")
+    VolunteerAssignmentFactory(volunteer=judge, role=vocabulary["maze"])
+    VolunteerFactory(tournament=tour, league_type="rescue")
+    keeper = VolunteerFactory(tournament=tour, league_type="soccer")
+    VolunteerAssignmentFactory(volunteer=keeper, role=vocabulary["timekeeper"])
+
+    ctx = host_client.get(_sport_url("rescue", tour)).context
+    assert ctx["stats_totals"]["volunteers"] == 2
+    assert ctx["stats_totals"]["without_role"] == 1
+    assert _role_counts(ctx["stats_groups"]) == {("RES · Rescue", "Maze Judge"): 1}
+
+
+@pytest.mark.parametrize("sport", ["rescue", "soccer"])
+def test_sport_pages_are_host_only(client_for, tour, sport):
+    assert_access(
+        client_for, _sport_url(sport, tour), anon="login", viewer=403, scorer=403, host=200
+    )
+
+
+def test_a_save_from_a_sports_page_returns_to_it(host_client, tour, vocabulary):
+    volunteer = VolunteerFactory(tournament=tour, league_type="rescue")
+    response = host_client.post(
+        f"{_url('volunteer_inline_assign', tour)}?sport=rescue",
+        {"row": [volunteer.pk], f"row_type_{volunteer.pk}": "rescue", "query": "q=ada"},
+    )
+    assert response["Location"] == f"{_sport_url('rescue', tour)}?q=ada"
+
+
 def test_the_list_shows_preferences_and_every_held_role(host_client, tour, vocabulary):
     volunteer = VolunteerFactory(
         tournament=tour, preferences="Maze judge, else referee", user=UserFactory()

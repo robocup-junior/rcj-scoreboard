@@ -1,0 +1,68 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block tournament_heading %}Soccer{% endblock %}
+
+{% block tournament_content %}
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">Shared by every soccer league</div>
+  </div>
+  <div class="leagues-list">
+    <a class="league-row" href="{% url 'tournament:referee_list' slug=tournament.slug %}">
+      <span class="lg-code">⚑</span>
+      <span class="league-name">Referees</span>
+      <span class="league-meta">Roster, league eligibility and availability</span>
+    </a>
+    {% if nav_can_enter_results %}
+      <a class="league-row" href="{% url 'soccer:results_entry' slug=tournament.slug %}">
+        <span class="lg-code">✎</span>
+        <span class="league-name">Enter results</span>
+        <span class="league-meta">The results desk for every soccer match</span>
+      </a>
+    {% endif %}
+    {% if "soccer.inspect" in caps %}
+      <a class="league-row" href="{% url 'soccer:inspection_modules' slug=tournament.slug %}">
+        <span class="lg-code">⚙</span>
+        <span class="league-name">Inspection modules</span>
+        <span class="league-meta">The module registry robots are inspected against</span>
+      </a>
+    {% endif %}
+    <a class="league-row" href="{% url 'soccer:next_matches' slug=tournament.slug %}">
+      <span class="lg-code">▤</span>
+      <span class="league-name">Next matches display</span>
+      <span class="league-meta">Big-screen view of upcoming matches</span>
+    </a>
+    {% if can_edit %}
+      <a class="league-row" href="{% url 'soccer:volunteers' slug=tournament.slug %}">
+        <span class="lg-code">☺</span>
+        <span class="league-name">Volunteers</span>
+        <span class="league-meta">Volunteers whose league is Soccer</span>
+      </a>
+    {% endif %}
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">Leagues <span class="muted">· {{ leagues|length }}</span></div>
+    {% if can_edit %}
+      <a class="btn btn-sm btn-primary"
+         href="{% url 'tournament:league_create' slug=tournament.slug %}">+ New league</a>
+    {% endif %}
+  </div>
+  {% if leagues %}
+    <div class="leagues-list">
+      {% for league in leagues %}
+        <a class="league-row"
+           href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">
+          <span class="lg-code">{{ league.abbrev }}</span>
+          <span class="league-name">{{ league.name }}</span>
+          <span class="league-meta">{{ league.team_count }} team{{ league.team_count|pluralize }} · {{ league.stage_count }} stage{{ league.stage_count|pluralize }}</span>
+        </a>
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="panel-empty">No soccer leagues yet.</div>
+  {% endif %}
+</div>
+{% endblock %}

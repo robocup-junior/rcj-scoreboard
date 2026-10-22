@@ -2,10 +2,13 @@
 
 from django.urls import include, path
 
+from core.models import League
+from core.views.volunteer import VolunteerListView
 from soccer.views import (
     advance,
     display,
     inspection,
+    landing,
     match_edit,
     progress,
     results_entry,
@@ -103,6 +106,12 @@ league_patterns = [
 ]
 
 urlpatterns = [
+    path("soccer/", landing.SoccerLandingView.as_view(), name="landing"),
+    path(
+        "soccer/volunteers/",
+        VolunteerListView.as_view(sport=League.Type.SOCCER),
+        name="volunteers",
+    ),
     path("display/", display.NextMatchesView.as_view(), name="next_matches"),
     path("matches/enter/", results_entry.MatchResultsEntryView.as_view(), name="results_entry"),
     path("matches/<str:code>/", include(match_patterns)),
