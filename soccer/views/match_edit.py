@@ -265,7 +265,10 @@ class _RefereeAssignmentView(MatchEditAccessMixin, View):
     def post(self, request, *args, **kwargs):
         match = self.get_match()
         if match.status == Match.Status.SCHEDULED:
-            self.change(request, match)
+            try:
+                self.change(request, match)
+            except AssignmentError as exc:
+                messages.error(request, str(exc))
         else:
             messages.error(
                 request, "Referee assignments can only be changed for scheduled matches."

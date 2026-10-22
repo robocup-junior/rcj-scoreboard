@@ -23,6 +23,7 @@ from soccer.models import (
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
     SUPPORTED_SE_BRACKET_SIZES,
+    LeagueScheduleOverrides,
     ScheduleTemplate,
     SoccerStageConfig,
     max_rounds_for,
@@ -177,6 +178,18 @@ class LeagueForm(forms.ModelForm):
         help_text="Soccer only: goals credited to the team that gets a bye.",
     )
     rescue_subleague = rescue_subleague_field()
+    match_duration_minutes = forms.IntegerField(
+        min_value=1,
+        required=False,
+        label="Match duration (minutes)",
+        help_text="Soccer only. Leave blank to use the tournament default.",
+    )
+    break_between_matches_minutes = forms.IntegerField(
+        min_value=0,
+        required=False,
+        label="Break between matches (minutes)",
+        help_text="Soccer only. Leave blank to use the tournament default. Shared fields use the longer of the adjacent leagues' breaks.",
+    )
 
     class Meta:
         model = League
@@ -192,6 +205,11 @@ class LeagueForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        for name in ("match_duration", "break_between_matches"):
+            value = getattr(getattr(self.instance, "schedule_overrides", None), name, None)
+            self.initial.setdefault(
+                f"{name}_minutes", None if value is None else round(value.total_seconds() / 60)
+            )
         if self.instance.pk:
             # Type and subleague are fixed at creation (see clean_league_type_scoring).
             self.fields["league_type"].disabled = True
@@ -205,6 +223,32 @@ class LeagueForm(forms.ModelForm):
         return clean_league_type_scoring(
             super().clean(), instance=self.instance, add_error=self.add_error
         )
+
+    def save(self, commit=True):
+        with transaction.atomic():
+            league = super().save(commit=commit)
+            if commit:
+                self.save_schedule_overrides(league)
+        return league
+
+    def save_schedule_overrides(self, league):
+        if league.league_type != League.Type.SOCCER:
+            return
+        values = {}
+        for name in ("match_duration", "break_between_matches"):
+            minutes = self.cleaned_data.get(f"{name}_minutes")
+            stored = getattr(getattr(league, "schedule_overrides", None), name, None)
+            values[name] = (
+                stored
+                if stored is not None and minutes == round(stored.total_seconds() / 60)
+                else None
+                if minutes is None
+                else datetime.timedelta(minutes=minutes)
+            )
+        if any(value is not None for value in values.values()):
+            LeagueScheduleOverrides.objects.update_or_create(league=league, defaults=values)
+        else:
+            LeagueScheduleOverrides.objects.filter(league=league).delete()
 
     def clean_abbrev(self):
         abbrev = self.cleaned_data["abbrev"].upper()
@@ -386,12 +430,13 @@ class ScheduleTemplateForm(forms.ModelForm):
         "default_period_duration_minutes",
         "default_half_time_duration_minutes",
         "break_between_matches_minutes",
+        "referees_per_match",
         "autoplace_enabled",
     ]
 
     class Meta:
         model = ScheduleTemplate
-        fields = ["autoplace_enabled"]
+        fields = ["referees_per_match", "autoplace_enabled"]
         help_texts = {
             "autoplace_enabled": (
                 "When on, auto-placement may schedule this tournament's "
@@ -401,6 +446,10 @@ class ScheduleTemplateForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        # Preserve settings when an older form omits the newly added referee count.
+        if self.is_bound and "referees_per_match" not in self.data:
+            self.data = self.data.copy()
+            self.data["referees_per_match"] = self.instance.referees_per_match
         for attr, name in self.DURATION_FIELDS.items():
             self.fields[name].initial = self._stored_minutes(attr)
 

@@ -7,6 +7,7 @@ from soccer.models import (
     Inspection,
     InspectionMeasurement,
     LeagueInspectionProfile,
+    LeagueScheduleOverrides,
     Match,
     MatchReferee,
     Module,
@@ -202,12 +203,22 @@ class ScheduleTemplateAdmin(FrozenOneToOneMixin, admin.ModelAdmin):
         "default_period_duration",
         "default_half_time_duration",
         "break_between_matches",
+        "referees_per_match",
         "autoplace_enabled",
     )
     list_filter = ("autoplace_enabled",)
     list_select_related = ("tournament",)
     search_fields = ("tournament__name",)
     autocomplete_fields = ("tournament",)
+
+
+@admin.register(LeagueScheduleOverrides)
+class LeagueScheduleOverridesAdmin(FrozenOneToOneMixin, admin.ModelAdmin):
+    frozen_field = "league"
+    list_display = ("league", "match_duration", "break_between_matches")
+    list_select_related = ("league__tournament",)
+    search_fields = ("league__name", "league__tournament__name")
+    autocomplete_fields = ("league",)
 
 
 @admin.register(LeagueInspectionProfile)

@@ -27,7 +27,8 @@ class Referee(models.Model):
         null=True,
         blank=True,
         validators=[MinValueValidator(1)],
-        help_text="Seniority ranking for display ordering (ties allowed).",
+        verbose_name="Priority",
+        help_text="Lower numbers come first when auto-place workloads are equal (ties allowed).",
     )
     notes = models.TextField(
         blank=True,
@@ -35,8 +36,8 @@ class Referee(models.Model):
         max_length=1000,
         validators=[MaxLengthValidator(1000)],
         help_text=(
-            "Operational notes only. Do NOT store passport numbers, "
-            "emergency contacts, or other sensitive personal data."
+            "Internal notes for hosts. Don't enter ID or passport numbers, "
+            "health or emergency-contact data."
         ),
     )
     created_at = models.DateTimeField(auto_now_add=True)

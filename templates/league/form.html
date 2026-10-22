@@ -15,6 +15,9 @@
     {% include "tournament/_form_field.html" with field=form.points_draw %}
     {% include "tournament/_form_field.html" with field=form.points_loss %}
     {% include "tournament/_form_field.html" with field=form.bye_home_goals %}
+    <h3>Soccer schedule</h3>
+    {% include "tournament/_form_field.html" with field=form.match_duration_minutes %}
+    {% include "tournament/_form_field.html" with field=form.break_between_matches_minutes %}
   </div>
 
   <div class="panel" data-league-type-rescue-config>

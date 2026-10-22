@@ -1,0 +1,35 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load static tz %}
+{% block tournament_heading %}Schedule · {{ league.abbrev }} · {{ stage.name }}{% endblock %}
+{% block tournament_actions %}<a class="btn" href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Stage progress</a>{% endblock %}
+{% block tournament_content %}
+<p>Times are in {{ tournament.timezone }}. Adjust one match below, or select several to shift them together.</p>
+{% if schedule_errors %}<div class="alert alert-danger" role="alert"><p>No matches were changed.</p><ul>{% for error in schedule_errors %}<li>{{ error }}</li>{% endfor %}</ul></div>{% endif %}
+<form id="batch-shift" method="post" class="panel mb-3">
+  {% csrf_token %}
+  {% include "tournament/_form_field.html" with field=batch_form.minutes %}
+  <button class="btn btn-primary" type="submit">Shift selected matches</button>
+</form>
+{% for row in rows %}{% with m=row.match %}
+<section class="panel mb-3">
+  <div class="panel-head">
+    <h2 class="h4">{{ m.code }} · {{ m.home_team|default:m.home_placeholder }} vs {{ m.away_team|default:m.away_placeholder }}</h2>
+    {% if m.status == "scheduled" %}
+    <label><input type="checkbox" name="matches" value="{{ m.pk }}" form="batch-shift"> Select {{ m.code }}</label>
+    <input type="hidden" name="version_{{ m.pk }}" value="{{ m.version }}" form="batch-shift">
+    {% endif %}
+  </div>
+  <p>{% timezone tournament.timezone %}{{ m.scheduled_start|date:"D j M H:i"|default:"No kickoff" }}{% endtimezone %} · {{ m.field.name|default:"No field" }} · {{ m.get_status_display }}</p>
+  {% if m.status == "scheduled" %}
+  <details>
+    <summary class="btn">Adjust {{ m.code }}</summary>
+    <form method="post" action="{{ row.url }}" data-schedule-form class="mt-3">
+      {% include "soccer/_schedule_form.html" with form=row.form schedule_url=row.url %}
+      <a class="btn" href="{{ row.url }}">Open full editor / resolve automatically</a>
+    </form>
+  </details>
+  {% endif %}
+</section>
+{% endwith %}{% empty %}<p>No matches in this stage.</p>{% endfor %}
+<script src="{% static 'js/schedule_preview.js' %}" defer></script>
+{% endblock %}

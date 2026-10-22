@@ -31,7 +31,7 @@ from soccer.models.referee import (
     RefereeTeamConflict,
 )
 from soccer.models.referee_app import MatchCapabilityToken, ResultSubmission
-from soccer.models.schedule import FieldAvailability, ScheduleTemplate
+from soccer.models.schedule import FieldAvailability, LeagueScheduleOverrides, ScheduleTemplate
 
 __all__ = [
     "SOCCER_LEAGUE_APP",
@@ -45,6 +45,7 @@ __all__ = [
     "Inspection",
     "InspectionMeasurement",
     "LeagueInspectionProfile",
+    "LeagueScheduleOverrides",
     "Match",
     "MatchCapabilityToken",
     "MatchReferee",
@@ -65,6 +66,7 @@ __all__ = [
 for model in (
     Match,
     ScheduleTemplate,
+    LeagueScheduleOverrides,
     LeagueInspectionProfile,
     Robot,
     Module,

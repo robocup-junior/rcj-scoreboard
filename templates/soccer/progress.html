@@ -16,6 +16,7 @@
 {% endblock %}
 
 {% block tournament_actions %}
+  {% if "schedule.edit" in caps %}<a class="btn" href="{% url 'soccer:stage_schedule' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Adjust schedule</a>{% endif %}
   {% if next_round_actionable %}
     <a class="btn btn-primary" href="{% url 'tournament:stage_next_round_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Generate next round</a>
   {% endif %}
@@ -80,6 +81,7 @@
                   {% if r.referee_initials %}<span class="mono">{{ r.referee_initials }}</span>{% else %}<span class="progress-missing">No refs</span>{% endif %}
                 </td>
                 <td class="progress-action" data-label="Action">
+                  {% if "schedule.edit" in caps and r.status == "scheduled" %}<a class="btn btn-sm" href="{% url 'soccer:match_schedule' slug=tournament.slug code=r.code %}">Schedule</a>{% endif %}
                   <a class="btn btn-sm" href="{% url 'soccer:match_edit' slug=tournament.slug code=r.code %}"
                      aria-label="Open {{ r.code }}: {{ r.home_label|default:'—' }} vs {{ r.away_label|default:'—' }}">Open</a>
                 </td>

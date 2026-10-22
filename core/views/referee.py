@@ -128,6 +128,7 @@ class _RefereeFormMixin(FormPageMixin, NextUrlMixin, CapabilityRequiredMixin):
         with transaction.atomic():
             self.object = form.save()
             form.sync_eligibility(self.object)
+            form.save_initial_availability(self.object)
         return redirect(self.get_success_url())
 
     def get_success_url(self):

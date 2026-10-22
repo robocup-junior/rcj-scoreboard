@@ -33,6 +33,8 @@ def test_league_type_precedes_the_optional_scoring_fields():
         "league_type",
         *SCORING,
         "rescue_subleague",
+        "match_duration_minutes",
+        "break_between_matches_minutes",
     ]
     assert not form.fields["points_win"].required
     assert not form.fields["bye_home_goals"].required

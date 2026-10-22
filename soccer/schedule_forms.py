@@ -1,0 +1,58 @@
+"""Small forms for kickoff/field/referee edits and atomic batch shifts."""
+
+import zoneinfo
+
+from django import forms
+from django.db.models import Q
+
+from core.forms.datetime import TournamentDateTimeField
+from soccer.models import Referee
+
+
+class MatchScheduleForm(forms.Form):
+    version = forms.IntegerField(min_value=0, widget=forms.HiddenInput)
+    scheduled_start = TournamentDateTimeField(label="Kickoff")
+    field = forms.ModelChoiceField(queryset=None)
+    referees = forms.ModelMultipleChoiceField(
+        queryset=Referee.objects.none(),
+        required=False,
+        widget=forms.CheckboxSelectMultiple,
+        help_text="Optional for manual scheduling. Selected referees must be available and eligible.",
+    )
+
+    def __init__(self, *args, match, can_manage_referees=False, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.match = match
+        tournament = match.stage.league.tournament
+        self.fields["scheduled_start"].tournament_timezone = zoneinfo.ZoneInfo(tournament.timezone)
+        self.fields["scheduled_start"].help_text = f"Local time in {tournament.timezone}."
+        self.fields["field"].queryset = (
+            tournament.fields.filter(Q(leagues__isnull=True) | Q(leagues=match.stage.league))
+            .distinct()
+            .order_by("name", "id")
+        )
+        self.fields["referees"].queryset = tournament.referees.all()
+        self.fields["referees"].disabled = not can_manage_referees
+        self.initial.update(
+            version=match.version,
+            scheduled_start=match.scheduled_start,
+            field=match.field_id,
+            referees=[assignment.referee_id for assignment in match.match_referees.all()],
+        )
+        # Prefixes make repeated quick editors accessible without duplicate input IDs.
+        self.auto_id = f"id_{match.pk}_%s"
+
+
+class BatchShiftForm(forms.Form):
+    minutes = forms.IntegerField(
+        min_value=-1440,
+        max_value=1440,
+        label="Shift selected matches by (minutes)",
+        help_text="Use a negative number to start earlier. All selected matches move together or none do.",
+    )
+
+    def clean_minutes(self):
+        value = self.cleaned_data["minutes"]
+        if not value:
+            raise forms.ValidationError("Enter a nonzero number of minutes.")
+        return value

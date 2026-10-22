@@ -1,0 +1,20 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load static tz %}
+{% block tournament_heading %}Schedule {{ match.code }}{% endblock %}
+{% block tournament_content %}
+<p><a href="{{ return_url }}">Back to stage schedule</a></p>
+<p>{{ match.home_team|default:match.home_placeholder }} vs {{ match.away_team|default:match.away_placeholder }}</p>
+{% if schedule_errors %}<div class="alert alert-danger" role="alert"><ul>{% for error in schedule_errors %}<li>{{ error }}</li>{% endfor %}</ul></div>{% endif %}
+{% if match.status == "scheduled" and not match.is_bye %}
+<form method="post" data-schedule-form action="{% url 'soccer:match_schedule' slug=tournament.slug code=match.code %}">
+  {% url 'soccer:match_schedule' slug=tournament.slug code=match.code as schedule_url %}
+  {% include "soccer/_schedule_form.html" %}
+</form>
+{% if can_manage_referees %}<form method="post" class="mt-3">
+  {% csrf_token %}<input type="hidden" name="version" value="{{ match.version }}">
+  <button class="btn" type="submit" name="action" value="resolve">Resolve automatically</button>
+  <p class="muted">Find a field, kickoff and referees using auto-place. Other matches stay in place.</p>
+</form>{% endif %}
+{% else %}<p>Only scheduled matches can be adjusted.</p>{% endif %}
+<script src="{% static 'js/schedule_preview.js' %}" defer></script>
+{% endblock %}

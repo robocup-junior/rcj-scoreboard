@@ -69,7 +69,7 @@ def _make_non_soccer(stage):
 @pytest.mark.parametrize(
     "breakage, kwargs, message",
     [
-        (None, {"n_referees_per_match": 0}, "n_referees_per_match must be >= 1"),
+        (None, {"n_referees_per_match": -1}, "n_referees_per_match must be between 0 and 3"),
         (_make_non_soccer, {}, r"stage\.league_app must be"),
         (_disable_autoplace, {}, "autoplace_enabled is False"),
         (_set_bad_timezone, {}, "invalid timezone"),
