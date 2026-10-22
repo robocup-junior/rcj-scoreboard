@@ -303,9 +303,12 @@ def test_account_services_keep_account_links_and_recheck_contacts(
     for url in urls:
         response = client.get(url)
         assert response.status_code == 200, (url, response.status_code)
-        if not response.streaming:
+        if response.streaming:
+            # The test client wraps iteration to close files without closing
+            # the PostgreSQL connection inside this test's transaction.
+            b"".join(response.streaming_content)
+        else:
             assert profile.access_token.encode() not in response.content
-        response.close()
     response = client.post(portal_url(team, "team_document"), {"q_text": "hello"})
     assert response.status_code == 302
     assert "/account/" in response.url
