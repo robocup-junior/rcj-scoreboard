@@ -28,7 +28,8 @@ from urllib.parse import quote, urlsplit
 
 import pytest
 from django.core.files.base import ContentFile
-from django.db import transaction
+from django.core.signals import request_finished
+from django.db import close_old_connections, transaction
 from django.test import Client
 from django.urls import URLPattern, URLResolver, get_resolver, reverse
 
@@ -710,7 +711,13 @@ def send(client: Client, method: str, url: str):
     with transaction.atomic():
         response = getattr(client, method)(url, {})
         if response.streaming:
-            response.close()
+            # As Django's test client does: closing fires request_finished, whose
+            # close_old_connections would close the connection mid-transaction.
+            request_finished.disconnect(close_old_connections)
+            try:
+                response.close()
+            finally:
+                request_finished.connect(close_old_connections)
         transaction.set_rollback(True)
     return response
 
