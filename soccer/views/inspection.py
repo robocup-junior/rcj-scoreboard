@@ -207,7 +207,11 @@ class _RobotScopedMixin(CapabilityRequiredMixin, LeagueScopedMixin):
         return redirect(self.url("soccer:robot_inspection", **kwargs))
 
     def robot_context(self, **kwargs):
-        others = [n for n in range(1, self.profile.robots_per_team + 1) if n != self.robot.number]
+        numbers = range(1, self.profile.robots_per_team + 1)
+        if self.tournament.is_archived:  # only rows that exist; the rest would 404
+            existing = _existing_robot_numbers([self.robot.team])
+            numbers = [n for n in numbers if (self.robot.team_id, n) in existing]
+        others = [n for n in numbers if n != self.robot.number]
         return self.get_context_data(
             robot=self.robot, team=self.robot.team, other_robots=others, **kwargs
         )
