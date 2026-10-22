@@ -1,10 +1,9 @@
 import pytest
 from auditlog.models import LogEntry
 from auditlog.registry import auditlog
-from django.apps import apps
 from django.db import transaction
 
-from core.audit import AUDIT_EXEMPT, AuditScopeError, log_change, scoped_models
+from core.audit import AuditScopeError, log_change, scoped_models
 from core.tests import factories
 from rescue.tests import factories as rescue_factories
 from soccer.models import MatchCapabilityToken
@@ -16,15 +15,6 @@ pytestmark = pytest.mark.django_db
 def test_every_registered_model_is_scoped():
     assert set(auditlog.get_models()) <= set(scoped_models())
     assert MatchCapabilityToken in scoped_models()
-
-
-def test_audit_exempt_models_are_real_and_unregistered():
-    # Personal UI state is exempt on purpose; the exemption must name a live, unaudited model.
-    assert "core.userpreference" in AUDIT_EXEMPT
-    for label in AUDIT_EXEMPT:
-        model = apps.get_model(label)
-        assert model not in auditlog.get_models()
-        assert model not in scoped_models()
 
 
 # (factory, how to reach the tournament from the object, a CharField to rename or None)

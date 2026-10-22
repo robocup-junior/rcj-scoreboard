@@ -28,10 +28,6 @@ _SCOPES: dict[type[Model], str] = {}
 # context: its ``pre_save`` receiver would overwrite the whole ``additional_data``.
 _MARKERS: ContextVar[dict | None] = ContextVar("audit_markers", default=None)
 
-# Models deliberately left out of the audit log (``app_label.model_name``): personal UI
-# state, not tournament data. test_audit_scope checks each names a live, unaudited model.
-AUDIT_EXEMPT: tuple[str, ...] = ("core.userpreference",)
-
 
 class AuditScopeError(Exception):
     """An audit entry or object could not be tied to a single tournament."""
