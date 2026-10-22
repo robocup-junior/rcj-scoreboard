@@ -18,6 +18,7 @@ from core.mixins import (
     StageScopedMixin,
 )
 from core.models import League, Stage, StageEntry
+from core.nav import NextUrlMixin
 from core.roles import Cap
 from core.views.league import _fixture_summaries, next_stage_ready
 from core.views.ordering import AppendOrderMixin, ReorderMixin
@@ -189,8 +190,15 @@ class StageCreateNextView(
 
 
 class StageUpdateView(
-    CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, _StageFormMixin, UpdateView
+    CapabilityRequiredMixin,
+    SoccerStageMixin,
+    StageScopedMixin,
+    NextUrlMixin,
+    _StageFormMixin,
+    UpdateView,
 ):
+    """Honours ``next`` so a precondition's "Edit stage settings" link returns to its page."""
+
     required_caps = Cap.LEAGUE_CONFIGURE
 
     def get_object(self, queryset=None):
@@ -198,6 +206,9 @@ class StageUpdateView(
 
     def get_form_title(self):
         return f"Edit stage: {self.object.name}"
+
+    def get_success_url(self):
+        return self.get_next_url() or super().get_success_url()
 
 
 class StageDeleteView(

@@ -43,17 +43,28 @@ def _lock_stage_for_write(stage):
 
 
 def _populate_gate(stage, *, can_configure):
-    """``(visible, source_stage)`` for the entries list's "Populate from source" button."""
-    config = getattr(stage, "soccer_config", None)
+    """``(source_stage, unavailable_reason)`` for the "Populate from source" button.
+
+    Only a league configurer on a single-elim stage with no fixtures could expect
+    the button, and only while it has no teams is a missing seed source worth
+    explaining; everyone else gets ``(None, None)``.
+    """
     if (
         not can_configure
         or stage.stage_type != STAGE_TYPE_SINGLE_ELIM
-        or config is None
-        or config.seed_source_stage_id is None
         or Match.objects.filter(stage=stage).exists()
     ):
-        return False, None
-    return True, config.seed_source_stage
+        return None, None
+    config = getattr(stage, "soccer_config", None)
+    if config is None or config.seed_source_stage_id is None:
+        if stage.entries.exists():
+            return None, None
+        return None, (
+            "this stage has no seed source stage. Only a stage created with "
+            "“Generate next stage” on the league page is seeded automatically; "
+            "add its teams manually instead."
+        )
+    return config.seed_source_stage, None
 
 
 class _EntryPageMixin(CapabilityRequiredMixin, StageScopedMixin):
@@ -91,7 +102,7 @@ class StageEntryListView(PublicOrMemberMixin, StageScopedMixin, ListView):
         ctx["fixture_count"] = len(matches)
         ctx["unplaced_count"] = unplaced_count(matches)
         ctx["pipeline_statuses"] = _PIPELINE_STATUSES
-        ctx["can_populate_from_source"], ctx["source_stage"] = _populate_gate(
+        ctx["source_stage"], ctx["populate_unavailable_reason"] = _populate_gate(
             self.stage, can_configure=can_configure
         )
         return ctx

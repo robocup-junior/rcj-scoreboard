@@ -89,6 +89,22 @@ def test_list_all_access_and_content(client_for, league):
     assert url in client_for("host").get(f"/t/{league.tournament.slug}/").content.decode()
 
 
+@pytest.mark.parametrize("abbrevs", [[], ["IR", "VIS"]])
+def test_list_all_empty_state_links_hosts_to_the_next_step(client_for, tournament, abbrevs):
+    url = reverse("tournament:team_list_all", kwargs={"slug": tournament.slug})
+    create_league = reverse("tournament:league_create", kwargs={"slug": tournament.slug})
+    # One "New <league> team" link per league, or "Create a league" when there are none.
+    targets = [
+        _url("team_create", LeagueFactory(tournament=tournament, abbrev=abbrev))
+        for abbrev in abbrevs
+    ] or [create_league]
+    body = client_for("host").get(url).content.decode()
+    assert all(f'href="{target}"' in body for target in targets)
+    assert (f'href="{create_league}"' in body) is not bool(abbrevs)
+    scorer_body = client_for("scorer").get(url).content.decode()
+    assert not any(f'href="{target}"' in scorer_body for target in targets)
+
+
 def test_list_all_public_anon_hides_member_fields(client_for, public_tournament, league, team):
     url = reverse("tournament:team_list_all", kwargs={"slug": public_tournament.slug})
     body = client_for("anon").get(url).content
@@ -117,8 +133,10 @@ def test_list_all_host_gets_league_chrome_and_hint(client_for, public_tournament
     assert _url("team_import", league) in body
     assert _url("team_edit", league, pk=team.pk) in body
     Team.objects.all().delete()
-    assert "Create a league first" in client_for("host").get(url).content.decode()
-    assert "Create a league first" not in client_for("scorer").get(url).content.decode()
+    # The empty roster names the league to add a team to (see the empty-state test).
+    hint = f'<a href="{_url("team_create", league)}">New {league.abbrev} team</a>'
+    assert hint in client_for("host").get(url).content.decode()
+    assert hint not in client_for("scorer").get(url).content.decode()
 
 
 @pytest.mark.parametrize("name", ["team_create", "team_edit", "team_delete"])

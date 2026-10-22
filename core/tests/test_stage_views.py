@@ -111,6 +111,21 @@ def test_edit_changes_type_and_swaps_config(host_client, stage):
     assert (config.rr_legs, config.swiss_rounds) == (None, 6)
 
 
+BACK = "/back/to/fixtures/"
+
+
+@pytest.mark.parametrize(("next_value", "back"), [(BACK, True), ("https://evil.com/", False)])
+def test_edit_round_trips_to_a_safe_next(host_client, stage, next_value, back):
+    SoccerStageConfig.objects.create(stage=stage, rr_legs=1)
+    url = _url("stage_edit", stage.league, stage)
+    page = host_client.get(url, {"next": next_value})
+    assert (f'name="next" value="{BACK}"' in page.content.decode()) is back
+    assert page.context["cancel_url"] == (BACK if back else _url("league_detail", stage.league))
+    data = {"name": "Renamed", "stage_type": STAGE_TYPE_ROUND_ROBIN, "rr_legs": 2}
+    response = host_client.post(url, {**data, "next": next_value})
+    assert response["Location"] == (BACK if back else _url("league_detail", stage.league))
+
+
 def test_delete_page_names_the_stage(host_client, stage):
     assert b"Round 1" in host_client.get(_url("stage_delete", stage.league, stage)).content
 

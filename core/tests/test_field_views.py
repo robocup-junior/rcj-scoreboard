@@ -324,6 +324,14 @@ def test_list_and_detail_links_carry_next(host_client, league, field):
     assert f"{add_window}?next={BACK}".encode() in response.content
 
 
+@pytest.mark.parametrize(("role", "linked"), [("host", True), ("scorer", False)])
+def test_detail_empty_state_links_hosts_to_add_a_window(client_for, league, field, role, linked):
+    body = client_for(role).get(_url("field_detail", league, field), {"next": BACK}).content
+    assert b"No availability yet." in body
+    add_window = f'<a href="{_url("availability_create", league, field)}?next={BACK}">'
+    assert (f"{add_window}Add at least one window</a>".encode() in body) is linked
+
+
 def test_form_pages_handle_next(host_client, league, field):
     response = host_client.get(_url("availability_create", league, field))
     assert b'value="None"' not in response.content
