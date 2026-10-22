@@ -3,7 +3,8 @@
 The production stack (issue #37, design spec §15) is
 `docker-compose.portainer.yml`: a `web` container (gunicorn, non-root,
 WhiteNoise-compressed static files) and a `db` container (Postgres 16),
-with named volumes for the database and for uploaded robot photos.
+with named volumes for the database and for uploaded files (robot photos,
+Rescue cabinet/document/survey uploads).
 House style matches `rcj-slot-manager`.
 
 ## One-time setup
@@ -16,6 +17,11 @@ House style matches `rcj-slot-manager`.
    Required: `DJANGO_SECRET_KEY`, `POSTGRES_PASSWORD`, `ALLOWED_HOSTS`,
    `CSRF_TRUSTED_ORIGINS`, plus the mail settings (magic-link login
    sends email; without a working SMTP host nobody can log in).
+   Optional `EMAIL_TIMEOUT` (seconds, default 10) bounds each SMTP
+   connect/send, and `MAIL_BATCH_SECONDS` (default 90) bounds a whole bulk
+   mail request: teams not reached in time are listed for a resend instead
+   of the gunicorn worker (120 s timeout) being killed mid-batch. Keep
+   `MAIL_BATCH_SECONDS + EMAIL_TIMEOUT` below 120.
    The settings module refuses to boot with `DEBUG=False` and dev-ish
    values (dev SECRET_KEY, loopback/`*` ALLOWED_HOSTS) — see the
    production-safety tripwires at the bottom of
@@ -40,11 +46,49 @@ House style matches `rcj-slot-manager`.
      traefik and Caddy do it by default). Rate limits identify clients
      by it — the stack defaults `TRUSTED_PROXY_HOPS=1` for exactly this
      one proxy; raise it only if you chain more proxies in front.
-   - **Cap the request body size**, e.g. nginx `client_max_body_size
-     12m`. Robot photo uploads are limited to 10 MB at the form layer,
-     but Django enforces that only after parsing the body to temp
-     storage — the proxy cap is the real guard against oversized
-     uploads.
+   - **Cap the request body size.** Django enforces the per-file limits
+     only after the body has been parsed to temp storage, so the proxy
+     cap is the real guard against oversized uploads. Keep a small
+     default and raise it only on the routes that accept large files:
+
+     | Route (under `/t/<slug>/`) | Largest file (form limit) | Proxy cap |
+     |---|---|---|
+     | everything else (robot photos 10 MB, answer images 5 MB) | 10 MB | `12m` |
+     | `rescue/team/<pk>/<token>/survey/<pk>/` (survey file) | 20 MB | `25m` |
+     | `rescue/cabinet/league/<abbrev>/`, `rescue/cabinet/team/<pk>/` (host Cabinet) | 100 MB | `105m` |
+     | `rescue/team/<pk>/<token>/document/` (document portal: picture 5, pdf 20, zip 50, movie 500 MB) | 500 MB | `520m` |
+
+     Each cap is the largest file on that route plus headroom for the
+     multipart encoding and the form's text fields. The document portal
+     posts every file question in one request, so a team uploading
+     several large files at once can exceed `520m`; they get an nginx
+     413 and should save the files one at a time (already uploaded files
+     are kept when a later save leaves that input empty). nginx example:
+
+     ```nginx
+     client_max_body_size 12m;
+
+     location ~ ^/t/[^/]+/rescue/team/\d+/[^/]+/document/$ {
+         client_max_body_size 520m;
+         proxy_pass http://127.0.0.1:8000;   # same proxy_* headers as below
+     }
+     location ~ ^/t/[^/]+/rescue/cabinet/(league/[^/]+|team/\d+)/$ {
+         client_max_body_size 105m;
+         proxy_pass http://127.0.0.1:8000;
+     }
+     location ~ ^/t/[^/]+/rescue/team/\d+/[^/]+/survey/\d+/$ {
+         client_max_body_size 25m;
+         proxy_pass http://127.0.0.1:8000;
+     }
+     location / {
+         proxy_pass http://127.0.0.1:8000;
+     }
+     ```
+
+     Leave nginx request buffering on (the default,
+     `proxy_request_buffering on`): the proxy receives the whole upload
+     before forwarding it, so a slow 500 MB upload does not hold one of
+     the sync gunicorn workers (`--timeout 120`) for its full duration.
 5. **Create the first site admin.** No account is granted admin rights
    automatically. Once the stack is up, open a console on the `web`
    container (Portainer → *Containers* → `web` → *Console*) and run
@@ -69,10 +113,11 @@ House style matches `rcj-slot-manager`.
 - **Logs** are structured JSON on stdout (`docker logs`-friendly;
   spec §15). `DJANGO_LOG_LEVEL` controls verbosity; `LOG_JSON=0`
   switches back to plain lines if needed.
-- **Uploaded photos** live in the `media_data` volume mounted at
-  `/data/media` (`MEDIA_ROOT`). They are private tournament content
-  served through an authorization-checked Django view — the proxy must
-  NOT serve `/media/` directly.
+- **Uploaded files** (robot photos, Rescue cabinet, document and survey
+  uploads) live in the `media_data` volume mounted at `/data/media`
+  (`MEDIA_ROOT`). They are private tournament content served through
+  authorization-checked Django views — the proxy must NOT serve `/media/`
+  directly.
 - **Database** lives in the `postgres_data` volume. Backups (nightly
   `pg_dump` + tournament-window hourly) are tracked separately in
   issue #39 and are not part of this stack yet.

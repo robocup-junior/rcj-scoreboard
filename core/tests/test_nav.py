@@ -8,7 +8,7 @@ from core.nav import append_next, safe_next_url
 @pytest.mark.parametrize(
     ("next_value", "expected"),
     [
-        ("/t/foo/leagues/IR/venues/", "/t/foo/leagues/IR/venues/"),
+        ("/t/foo/leagues/IR/fields/", "/t/foo/leagues/IR/fields/"),
         ("https://evil.com/phish", None),
         ("//evil.com/phish", None),
         ("", None),

@@ -3,7 +3,13 @@ import datetime as dt
 import pytest
 from django.urls import reverse
 
-from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, TournamentFactory
+from core.tests.factories import (
+    FieldFactory,
+    LeagueFactory,
+    StageFactory,
+    TeamFactory,
+    TournamentFactory,
+)
 from soccer.inspection import tournament_today
 from soccer.models import Inspection, Match
 from soccer.tests.factories import (
@@ -13,7 +19,7 @@ from soccer.tests.factories import (
     ModuleFactory,
     RobotFactory,
 )
-from soccer.tests.referee_api_helpers import mint_editor_token
+from soccer.tests.referee_api_helpers import mint_scorer_token
 
 pytestmark = pytest.mark.django_db
 
@@ -33,7 +39,7 @@ def stage():
 @pytest.fixture
 def get_detail(client):
     def get(match):
-        _token, raw, _ = mint_editor_token(match)
+        _token, raw, _ = mint_scorer_token(match)
         resp = client.get(reverse("soccer_api:match_detail"), HTTP_AUTHORIZATION=f"Bearer {raw}")
         assert resp.status_code == 200
         return resp.json()
@@ -84,7 +90,8 @@ def test_full_payload_without_inspection_profile(stage, get_detail):
         "away_inspection_status": "missing",
         "away_inspection_notes": [],
         "away_inspection_robots": [],
-        "venue": None,
+        "field": None,
+        "venue": None,  # deprecated alias read by soccer-referee-app
         "scheduled_start": None,
         "duration_seconds": 1500,
         "slot_duration_seconds": 1500,
@@ -211,3 +218,12 @@ def test_unresolved_side_reports_the_empty_shape(stage, get_detail):
     assert body["home_inspection_robots"] == []
     assert body["away_inspection_status"] == "ok"
     assert body["away_inspection_robots"] == [{"robot": 1, "status": "ok", "note": ""}]
+
+
+def test_field_short_name_is_also_sent_as_legacy_venue_key(stage, get_detail):
+    """soccer-referee-app still reads ``venue``; both keys carry the field's short name."""
+    match = _match(stage)
+    match.field = FieldFactory(tournament=stage.league.tournament, name="Field 3", short_name="F3")
+    match.save(update_fields=["field"])
+    body = get_detail(match)
+    assert body["field"] == body["venue"] == "F3"

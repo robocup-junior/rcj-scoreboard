@@ -1,4 +1,4 @@
-"""Bases for host stage actions: a precondition-checklist confirm page, then a POST."""
+"""Bases for stage actions (``schedule.edit``): a precondition-checklist confirm page, then a POST."""
 
 from dataclasses import asdict, dataclass, field
 from typing import NamedTuple
@@ -9,8 +9,9 @@ from django.urls import reverse
 from django.utils.html import format_html
 from django.views.generic import TemplateView
 
-from core.mixins import HostRequiredMixin, StageScopedMixin
+from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
 from core.nav import append_next
+from core.roles import Cap
 
 OK = "ok"
 WARN = "warn"
@@ -23,6 +24,7 @@ class Precondition(NamedTuple):
     detail: str = ""
     fix_url: str | None = None
     fix_label: str | None = None
+    host_only: bool = False  # the fix page is host-only; other callers get a hint, not a link
 
 
 class Checklist(list):
@@ -34,8 +36,8 @@ class Checklist(list):
     def warn(self, label, detail=""):
         self.append(Precondition(label, WARN, detail))
 
-    def fail(self, label, detail="", *, fix_url=None, fix_label=None):
-        self.append(Precondition(label, FAIL, detail, fix_url, fix_label))
+    def fail(self, label, detail="", *, fix_url=None, fix_label=None, host_only=False):
+        self.append(Precondition(label, FAIL, detail, fix_url, fix_label, host_only))
 
     def check(self, condition, label, ok_detail="", fail_detail="", **fail_kwargs):
         """Append an OK row when ``condition`` holds, otherwise a FAIL row."""
@@ -105,8 +107,10 @@ def match_count(n: int) -> str:
     return f"{n} match{pluralize(n, 'es')}"
 
 
-class StageActionView(HostRequiredMixin, StageScopedMixin, TemplateView):
+class StageActionView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, TemplateView):
     """GET renders the confirm page for ``build_plan()``; subclasses implement POST."""
+
+    required_caps = Cap.SCHEDULE_EDIT
 
     http_method_names = ["get", "post", "head", "options"]
     template_name = "stage/action_confirm.html"
@@ -132,6 +136,7 @@ class StageActionView(HostRequiredMixin, StageScopedMixin, TemplateView):
             submit_label=self.get_submit_label(plan),
             post_url=self.url(self.post_url_name),
             cancel_url=self.url(self.cancel_url_name),
+            is_host=self.staff.everything,
         )
         return ctx
 
@@ -166,8 +171,12 @@ class SessionReportMixin:
         return report_cls(**payload) if payload else None
 
 
-class StageReportView(HostRequiredMixin, StageScopedMixin, SessionReportMixin, TemplateView):
+class StageReportView(
+    CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, SessionReportMixin, TemplateView
+):
     """Renders (and consumes) the report a ``SessionReportMixin`` POST stashed."""
+
+    required_caps = Cap.SCHEDULE_EDIT
 
     report_class: type
 

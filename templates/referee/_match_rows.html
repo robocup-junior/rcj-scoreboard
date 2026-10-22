@@ -5,7 +5,7 @@
       <th scope="col">When</th>
       <th scope="col">Match</th>
       <th scope="col">League</th>
-      <th scope="col">Venue</th>
+      <th scope="col">Field</th>
       <th scope="col">Role</th>
       <th scope="col">Status</th>
     </tr>
@@ -24,7 +24,7 @@
           <span class="mono text-muted" style="margin-left:6px">{{ a.match.code }}</span>
         </td>
         <td><code>{{ a.match.stage.league.abbrev }}</code></td>
-        <td>{% if a.match.venue %}{{ a.match.venue.short_name|default:a.match.venue.name }}{% else %}—{% endif %}</td>
+        <td>{% if a.match.field %}{{ a.match.field.short_name|default:a.match.field.name }}{% else %}—{% endif %}</td>
         <td>{{ a.get_role_display }}</td>
         <td>{{ a.match.get_status_display }}</td>
       </tr>

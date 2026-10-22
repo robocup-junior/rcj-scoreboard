@@ -1,4 +1,4 @@
-"""Host fixture generation: confirm page with a per-stage-type plan, POST runs the generator."""
+"""Fixture generation (``schedule.edit``): confirm page with a per-stage-type plan, POST runs the generator."""
 
 from collections import Counter
 from dataclasses import dataclass

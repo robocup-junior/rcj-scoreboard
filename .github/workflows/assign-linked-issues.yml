@@ -1,0 +1,105 @@
+name: assign-linked-issues
+
+# People claim an issue by assigning themselves before they start (see
+# AGENTS.md). As a safety net, assign every issue a PR links to the PR's
+# author, so nothing being worked on stays unassigned. "Linked" means GitHub's
+# closing references (including manual links in the PR sidebar) plus
+# "Closes #N" and friends or "Refs #N" in the body.
+#
+# pull_request_target runs this file from the base branch with a token that
+# can write issues, also for PRs from forks. It never checks out or runs PR
+# code, which is what keeps that safe. It also runs on a GitHub-hosted runner,
+# not the persistent self-hosted one that executes PR code in ci.yml, so that
+# code can't wait around for this job's token.
+#
+# Linking an issue in the sidebar sends no event, so also rerun on every push
+# (synchronize); a sidebar link is picked up on the next push or edit.
+#
+# It only ever adds assignees: removing a link later does not unassign anyone.
+on:
+  pull_request_target:
+    types: [opened, reopened, ready_for_review, edited, synchronize]
+
+permissions:
+  issues: write
+  pull-requests: read
+
+jobs:
+  assign:
+    if: github.event.pull_request.user.type != 'Bot'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v9
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            const { owner, repo } = context.repo;
+
+            // Anyone can open a PR, so cap the lookups one PR can trigger
+            // against the repo's shared API budget.
+            const limit = 50;
+            const numbers = new Set();
+            let data;
+            try {
+              data = await github.graphql(
+                `query($owner: String!, $repo: String!, $number: Int!, $limit: Int!) {
+                  repository(owner: $owner, name: $repo) {
+                    pullRequest(number: $number) {
+                      closingIssuesReferences(first: $limit) {
+                        nodes { number repository { nameWithOwner } }
+                        pageInfo { hasNextPage }
+                      }
+                    }
+                  }
+                }`,
+                { owner, repo, number: pr.number, limit },
+              );
+            } catch (err) {
+              // A link to an issue the token can't read comes back as a null node
+              // plus an error, and github.graphql throws on any error. Keep the
+              // part GitHub did return; fail if there is none.
+              if (!err.data?.repository?.pullRequest?.closingIssuesReferences) throw err;
+              core.warning(`Some linked issues could not be read: ${err.message}`);
+              data = err.data;
+            }
+            const refs = data.repository.pullRequest.closingIssuesReferences;
+            for (const n of refs.nodes) {
+              if (n?.repository?.nameWithOwner === `${owner}/${repo}`) numbers.add(n.number);
+            }
+            // GitHub only turns "Closes #N" into a closing reference when the PR
+            // targets the default branch, so read those keywords from the body
+            // too; otherwise stacked PRs would assign nobody.
+            const keyword = /\b(?:refs?|close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#(\d+)/gi;
+            for (const m of (pr.body || '').matchAll(keyword)) {
+              const n = Number(m[1]);
+              if (Number.isSafeInteger(n) && n > 0) numbers.add(n);
+            }
+
+            if (numbers.size > limit || refs.pageInfo.hasNextPage) {
+              core.warning(`More than ${limit} linked issues, only the first ${limit} are handled`);
+            }
+            for (const number of [...numbers].slice(0, limit)) {
+              let issue;
+              try {
+                ({ data: issue } = await github.rest.issues.get({ owner, repo, issue_number: number }));
+              } catch (err) {
+                // A typo'd or deleted "Refs #N" shouldn't stop the other assignments.
+                if (err.status === 404 || err.status === 410) {
+                  core.warning(`#${number} not found, skipped`);
+                  continue;
+                }
+                throw err;
+              }
+              if (issue.pull_request || issue.state !== 'open') continue;
+              if (issue.assignees.some((a) => a.login === pr.user.login)) continue;
+              // GitHub silently skips users who cannot be assigned (e.g. no repo
+              // access), so check the result instead of assuming it worked.
+              const { data: updated } = await github.rest.issues.addAssignees({
+                owner, repo, issue_number: number, assignees: [pr.user.login],
+              });
+              if (updated.assignees.some((a) => a.login === pr.user.login)) {
+                core.info(`Assigned #${number} to ${pr.user.login}`);
+              } else {
+                core.warning(`GitHub did not assign #${number} to ${pr.user.login}; assign it by hand`);
+              }
+            }

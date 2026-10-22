@@ -33,12 +33,16 @@ INSTALLED_APPS = [
     "django.contrib.contenttypes",
     "django.contrib.sessions",
     "django.contrib.messages",
+    # Above staticfiles so runserver defers to WhiteNoise, which marks dev assets
+    # max-age=0: browsers revalidate on every load instead of running a stale script.
+    "whitenoise.runserver_nostatic",
     "django.contrib.staticfiles",
     "django.forms",  # FORM_RENDERER resolves form templates through app loading
     "django_countries",
     "auditlog",
     "core.apps.CoreConfig",
     "soccer.apps.SoccerConfig",
+    "rescue.apps.RescueConfig",
 ]
 
 MIDDLEWARE = [
@@ -144,7 +148,7 @@ LOG_LEVEL = env("DJANGO_LOG_LEVEL", default="INFO")
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
-    "filters": {"redact_referee_token": {"()": "core.logging_filters.RedactRefereeToken"}},
+    "filters": {"redact_path_tokens": {"()": "core.logging_filters.RedactPathTokens"}},
     "formatters": {
         "json": {
             "()": "pythonjsonlogger.json.JsonFormatter",
@@ -157,7 +161,7 @@ LOGGING = {
             "class": "logging.StreamHandler",
             "stream": "ext://sys.stdout",
             "formatter": "json" if LOG_JSON else "plain",
-            "filters": ["redact_referee_token"],
+            "filters": ["redact_path_tokens"],
         },
     },
     "root": {"handlers": ["stdout"], "level": LOG_LEVEL},
@@ -174,6 +178,12 @@ EMAIL_HOST_USER = env("EMAIL_HOST_USER", default="")
 EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
 EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=False)
 EMAIL_USE_SSL = env.bool("EMAIL_USE_SSL", default=False)
+# Seconds before a blocking SMTP connect/send gives up.
+EMAIL_TIMEOUT = env.int("EMAIL_TIMEOUT", default=10)
+# Wall-clock budget for one bulk mail request; teams not reached in time are
+# reported for a resend. Keep MAIL_BATCH_SECONDS + EMAIL_TIMEOUT below the
+# gunicorn worker timeout (120 s in scripts/start-web.sh).
+MAIL_BATCH_SECONDS = env.int("MAIL_BATCH_SECONDS", default=90)
 
 REFEREE_TOKEN_TTL = datetime.timedelta(hours=3)
 REFEREE_APP_STORE_URL = env(
@@ -228,6 +238,3 @@ if not DEBUG:
     )
     SECURE_HSTS_INCLUDE_SUBDOMAINS = env.bool("SECURE_HSTS_INCLUDE_SUBDOMAINS", default=False)
     SECURE_HSTS_PRELOAD = env.bool("SECURE_HSTS_PRELOAD", default=False)
-else:
-    SESSION_COOKIE_SECURE = False
-    CSRF_COOKIE_SECURE = False

@@ -44,7 +44,22 @@ class TestBergerPairings:
         """Pins the shipped orientation rule, which the invariants alone would not."""
         assert _berger(4) == [(0, 1, 4), (0, 3, 2), (1, 3, 1), (1, 2, 4), (2, 1, 2), (2, 4, 3)]
 
-    @pytest.mark.parametrize("n", [2, 3, 4, 5, 6, 7, 8])
+    def test_n5_exact_oracle(self):
+        """Odd n: round 0 matches the old layout (top seed sits out), then the bye rotates."""
+        assert _berger(5) == [
+            (0, 5, 2),
+            (0, 3, 4),
+            (1, 4, 1),
+            (1, 2, 3),
+            (2, 3, 5),
+            (2, 1, 2),
+            (3, 2, 4),
+            (3, 5, 1),
+            (4, 1, 3),
+            (4, 4, 5),
+        ]
+
+    @pytest.mark.parametrize("n", range(2, 13))
     @pytest.mark.parametrize("rr_legs", [1, 2])
     def test_every_pair_meets_once_per_leg_and_leg_two_mirrors_leg_one(self, n, rr_legs):
         pairs = _berger(n, rr_legs)
@@ -67,16 +82,25 @@ class TestBergerPairings:
             rounds_played.update([home, away])
         assert set(rounds_played.values()) == {4}
 
-    @pytest.mark.parametrize(
-        ("n", "max_skew"),
-        [
-            # n=6 is the smallest even n where the textbook (round + i) % 2 rule skews by 2.
-            (6, 1),
-            (5, 2),
-        ],
-    )
-    def test_home_away_balance(self, n, max_skew):
-        assert _home_away_skew(_berger(n)) <= max_skew
+    # n=6 is the smallest even n where the textbook (round + i) % 2 rule skews by 2.
+    # rr_legs=2 is balanced by the mirror alone, so only the single leg is checked here.
+    @pytest.mark.parametrize("n", range(3, 13))
+    def test_home_away_balance(self, n):
+        """Odd n plays an even n - 1 games each, so exact balance is reachable."""
+        assert _home_away_skew(_berger(n)) <= (1 if n % 2 == 0 else 0)
+
+    @pytest.mark.parametrize("n", [3, 5, 7, 9, 11])
+    @pytest.mark.parametrize("rr_legs", [1, 2])
+    def test_odd_n_every_team_alternates_home_and_away_within_each_leg(self, n, rr_legs):
+        """The mirror leg repeats one side at the leg boundary, so each leg is checked alone."""
+        pairs = _berger(n, rr_legs)
+        leg_size = len(pairs) // rr_legs
+        for leg in range(rr_legs):
+            fields = {}
+            for _, home, away in pairs[leg * leg_size : (leg + 1) * leg_size]:
+                fields.setdefault(home, []).append("H")
+                fields.setdefault(away, []).append("A")
+            assert all("HH" not in "".join(v) and "AA" not in "".join(v) for v in fields.values())
 
 
 @pytest.mark.django_db

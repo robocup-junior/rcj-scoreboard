@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+
+{% block title %}{{ team.name }} · Team Portal{% endblock %}
+
+{% block content %}
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">{{ team.name }}</div>
+    <span class="muted">{{ team.league.name }} &middot; {{ tournament.name }}</span>
+  </div>
+  <div class="panel-body">
+    <p class="muted">
+      This link is your team's private access to self-service tools for
+      {{ tournament.name }}. Do not share it publicly.
+    </p>
+  </div>
+</div>
+
+<div class="rescue-card-grid">
+  {% include "rescue/_portal_document_card.html" %}
+  {% include "rescue/_portal_survey_card.html" %}
+  {% include "rescue/_portal_cabinet_card.html" %}
+  {% include "rescue/_portal_reservation_card.html" %}
+</div>
+{% endblock %}

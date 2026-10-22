@@ -108,7 +108,7 @@ class TestConfirmPage:
         plan = resp.context["plan"]
         assert (plan.current_round_index, plan.target_round_index) == (1, 2)
         assert (plan.active_entry_count, plan.predicted_match_count) == (4, 2)
-        assert plan.can_run and plan.can_generate
+        assert plan.can_run
         assert plan.bye_recipient_name is None
         body = resp.content.decode()
         assert "Current round</dt><dd>1 of 3<" in body

@@ -1,0 +1,64 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <a href="{% url 'tournament:mail_sent_log' slug=tournament.slug %}">Mail</a>
+  <span class="sep">/</span>
+  <span class="cur">Templates</span>
+{% endblock %}
+
+{% block tournament_heading %}Mail templates{% endblock %}
+
+{% block tournament_actions %}
+  <a class="btn btn-outline-secondary" href="{% url 'tournament:mail_sent_log' slug=tournament.slug %}">Sent log</a>
+  <a class="btn btn-primary" href="{% url 'tournament:mail_template_create' slug=tournament.slug %}">New template</a>
+{% endblock %}
+
+{% block tournament_content %}
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">Templates <span class="muted">&middot; {{ templates|length }}</span></div>
+  </div>
+  {% if templates %}
+    <div class="table-wrap">
+      <table class="table table-sm table-borderless stack" aria-label="Mail templates">
+        <thead>
+          <tr><th>Name</th><th>Subject</th><th>Scope</th><th style="text-align:right">Actions</th></tr>
+        </thead>
+        <tbody>
+          {% for t in templates %}
+            <tr>
+              <td class="stack-title">{{ t.name }}</td>
+              <td>{{ t.subject }}</td>
+              <td>
+                {% if t.is_system %}
+                  <span class="pill mute">System (read-only)</span>
+                {% else %}
+                  <span class="pill accent">This tournament</span>
+                {% endif %}
+              </td>
+              <td class="stack-actions" style="text-align:right">
+                <a class="btn btn-sm btn-outline-secondary"
+                   href="{% url 'tournament:mail_compose' slug=tournament.slug %}?template={{ t.pk }}">Use</a>
+                {% if not t.is_system %}
+                  <a class="btn btn-sm btn-outline-secondary"
+                     href="{% url 'tournament:mail_template_edit' slug=tournament.slug pk=t.pk %}">Edit</a>
+                  <form method="post"
+                        action="{% url 'tournament:mail_template_delete' slug=tournament.slug pk=t.pk %}"
+                        class="d-inline"
+                        onsubmit="return confirm('Delete this template?');">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                  </form>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="panel-empty">No templates yet.</div>
+  {% endif %}
+</div>
+{% endblock %}

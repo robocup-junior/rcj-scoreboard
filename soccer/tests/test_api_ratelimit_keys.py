@@ -17,7 +17,7 @@ import datetime as dt
 import pytest
 from django.core.cache import cache
 from django.http import HttpResponse
-from django.test import RequestFactory, override_settings
+from django.test import override_settings
 from django_ratelimit.decorators import ratelimit
 
 from core.ratelimit import client_ip
@@ -27,11 +27,6 @@ from soccer.models import MatchCapabilityToken
 from soccer.tests.factories import MatchFactory
 
 pytestmark = pytest.mark.django_db
-
-
-@pytest.fixture
-def rf():
-    return RequestFactory()
 
 
 def _mint():
@@ -54,7 +49,7 @@ def test_buckets_by_token_selector(rf):
 
 @override_settings(TRUSTED_PROXY_HOPS=0)
 def test_two_tokens_from_one_nat_address_get_separate_buckets(rf):
-    """The failure this whole change exists to prevent: a venue behind
+    """The failure this whole change exists to prevent: a field behind
     one NAT/proxy address must not exhaust a shared allowance."""
     _, raw_a = _mint()
     _, raw_b = _mint()

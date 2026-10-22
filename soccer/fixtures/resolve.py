@@ -7,13 +7,10 @@ from django.db.models import Q
 
 from soccer.fixtures.common import actor_context
 from soccer.fixtures.errors import FixtureGenerationError
+from soccer.fixtures.single_elim import RUNNERUP_PREFIX, WINNER_PREFIX
 from soccer.models import Match
 
 logger = logging.getLogger(__name__)
-
-# Must match the placeholders emitted by single_elim._bracket_plan.
-_WINNER_PREFIX = "Winner of "
-_RUNNERUP_PREFIX = "Runner-up of "
 
 
 def resolve_downstream_placeholders(match, *, actor=None):
@@ -43,7 +40,7 @@ def resolve_downstream_placeholders(match, *, actor=None):
             "Match validation via a bulk-update path."
         )
 
-    slot_for = {f"{_WINNER_PREFIX}{match.code}": winner, f"{_RUNNERUP_PREFIX}{match.code}": loser}
+    slot_for = {f"{WINNER_PREFIX}{match.code}": winner, f"{RUNNERUP_PREFIX}{match.code}": loser}
 
     with actor_context(actor):
         deps = (

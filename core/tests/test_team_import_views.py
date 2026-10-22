@@ -45,12 +45,12 @@ def _flash(response):
 
 
 def test_upload_access(client_for, league):
-    assert_access(client_for, _url("team_import", league), anon=404, editor=403)
+    assert_access(client_for, _url("team_import", league), anon=404, scorer=403)
     assert b"CSV file" in client_for("host").get(_url("team_import", league)).content
 
 
 def test_confirm_is_host_only(client_for, public_tournament, league):
-    assert_access(client_for, _url("team_import_confirm", league), method="post", editor=403)
+    assert_access(client_for, _url("team_import_confirm", league), method="post", scorer=403)
 
 
 @pytest.mark.parametrize(
@@ -62,7 +62,7 @@ def test_confirm_is_host_only(client_for, public_tournament, league):
 )
 def test_upload_file_errors_rerender_form_without_stash(host_client, league, kwargs, expected):
     response = _upload(host_client, league, **kwargs)
-    assert response.status_code == 200
+    assert response.status_code == 400
     assert expected in response.content
     assert _stash_key(league) not in host_client.session
 

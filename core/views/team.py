@@ -1,4 +1,4 @@
-"""Team roster and CRUD views. Reads are public-or-member; mutations are host-only."""
+"""Team roster and CRUD views. Reads are public-or-member; mutations need ``league.configure``."""
 
 from django.db.models import Q
 from django.views.generic import ListView, TemplateView
@@ -6,34 +6,29 @@ from django.views.generic.edit import CreateView, UpdateView
 
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.team import TeamForm
-from core.mixins import HostRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
+from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
 from core.models import Team
-from core.scopes import can_enter_results
+from core.roles import Cap
 from soccer.models import Match
 
 
-class _RosterMixin:
+class TeamListView(PublicOrMemberMixin, LeagueScopedMixin, ListView):
     """``can_see_member_fields`` hides mentor / member names (minors' PII) from the public."""
 
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        user = self.request.user
-        ctx["can_see_member_fields"] = user.is_authenticated and can_enter_results(
-            user, self.tournament
-        )
-        return ctx
-
-
-class TeamListView(_RosterMixin, PublicOrMemberMixin, LeagueScopedMixin, ListView):
     template_name = "team/list.html"
     context_object_name = "teams"
 
     def get_queryset(self):
         return self.league.teams.all()
 
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["can_see_member_fields"] = Cap.TEAMS_PII_VIEW in self.staff.caps(self.league)
+        return ctx
 
-class TournamentTeamListView(_RosterMixin, PublicOrMemberMixin, TemplateView):
-    """Tournament-wide roster grouped by league."""
+
+class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
+    """Tournament-wide roster grouped by league; staff rights are per league."""
 
     template_name = "team/list_all.html"
 
@@ -47,14 +42,27 @@ class TournamentTeamListView(_RosterMixin, PublicOrMemberMixin, TemplateView):
         groups: dict = {}
         for team in teams:
             groups.setdefault(team.league, []).append(team)
-        ctx["teams_by_league"] = list(groups.items())
-        # Empty roster: name the leagues a host can add a team to (none: create one).
-        ctx["leagues"] = [] if groups else list(self.tournament.leagues.all())
+        ctx["teams_by_league"] = [
+            (league, league_teams, self.staff.caps(league))
+            for league, league_teams in groups.items()
+        ]
+        # Empty roster: the leagues this user can add a team to (none: create one).
+        ctx["leagues"] = (
+            []
+            if groups
+            else [
+                league
+                for league in self.tournament.leagues.all()
+                if Cap.LEAGUE_CONFIGURE in self.staff.caps(league)
+            ]
+        )
         ctx["total_count"] = len(teams)
         return ctx
 
 
-class _TeamMixin(HostRequiredMixin, LeagueScopedMixin):
+class _TeamMixin(CapabilityRequiredMixin, LeagueScopedMixin):
+    required_caps = Cap.LEAGUE_CONFIGURE
+
     def get_queryset(self):
         # Scoped to the URL league so a pk from another league 404s.
         return self.league.teams.all()

@@ -1,4 +1,4 @@
-"""Built-in, rules-derived inspection criteria templates per soccer category."""
+"""Built-in, rules-derived inspection criteria templates per league category."""
 
 from dataclasses import dataclass
 
@@ -34,7 +34,7 @@ class Criterion:
         return self.limit is None or float(value_number) <= self.limit
 
 
-_SHARED = (
+_SOCCER_SHARED = (
     Criterion("voltage_v", "Voltage (max)", NUMBER, "V", limit=48.0),
     Criterion("top_marker", "Top marker present", BOOL),
     Criterion("handle", "Handle present", BOOL),
@@ -43,19 +43,22 @@ _SHARED = (
 )
 
 # Dimensions and ball zone are gauge verdicts (pass/fail with the limit in the label).
+# Rescue and OnStage deliberately have no criteria: result, notes and photos only.
 TEMPLATES = {
     "vision": (
         Criterion("dimensions_ok", "Diameter & height ≤ 18 cm", BOOL),
         Criterion("ball_zone_ok", "Ball-capturing zone ≤ 1.5 cm", BOOL),
-        *_SHARED,
+        *_SOCCER_SHARED,
     ),
     "infrared": (
         Criterion("dimensions_ok", "Diameter & height ≤ 22 cm", BOOL),
         Criterion("weight_g", "Weight (max)", NUMBER, "g", limit=1500.0),
         Criterion("ball_zone_ok", "Ball-capturing zone ≤ 1.5 cm", BOOL),
         Criterion("no_ir_emission", "No IR-emitting components", BOOL),
-        *_SHARED,
+        *_SOCCER_SHARED,
     ),
+    "rescue": (),
+    "onstage": (),
 }
 
 

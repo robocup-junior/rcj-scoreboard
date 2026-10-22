@@ -2,6 +2,7 @@
 
 import pytest
 from django.contrib.auth import get_user_model
+from django.urls import reverse
 from django.utils import timezone
 
 from core.models import League, Stage, StageEntry, Team, Tournament, TournamentMembership
@@ -25,6 +26,7 @@ from soccer.models import (
     RefereeLeagueEligibility,
 )
 from soccer.tests.catigoal_fixtures import feed
+from soccer.tests.referee_api_helpers import mint_scorer_token
 
 pytestmark = pytest.mark.django_db
 
@@ -144,12 +146,99 @@ def test_unchanged_reimport_is_a_noop(actor):
     assert (Match.objects.count(), MatchReferee.objects.count()) == (matches, officials)
 
 
-def test_reimport_syncs_republished_fixture(actor):
+def _versions():
+    return dict(Match.objects.values_list("pk", "version"))
+
+
+def _republish_all(payload):
+    for row in payload["matches"]:
+        row["last_published"] = REPUBLISHED
+
+
+def _swap_teams(number):
+    """Re-publish feed row ``number`` with home and away swapped (an FK-only edit)."""
+
+    def edit(payload):
+        row = next(r for r in payload["matches"] if r["number"] == number)
+        row.update(team1=row["team2"], team2=row["team1"], last_published=REPUBLISHED)
+
+    return edit
+
+
+@pytest.mark.parametrize(
+    "edit, synced",
+    [
+        (
+            _republish(1, start="2099-01-01T09:00:00"),
+            lambda m: m.scheduled_start.year == 2099,
+        ),
+        (
+            _republish(1, pitch="Field 5 (1vs1 Standard Kit)"),
+            lambda m: m.field.name == "Field 5 (1vs1 Standard Kit)",
+        ),
+        (_swap_teams(1), lambda m: m.home_team.name == "No Name Penguins"),
+    ],
+    ids=["scalar", "field", "teams"],
+)
+def test_reimport_syncs_republished_fixture(actor, edit, synced):
     _import(actor, "RCJE26")
+    before = _versions()
+    result = _import(actor, "RCJE26", feed("RCJE26", edit_matches=edit))
+    assert result.updated["matches"] == 1
+    match = _match("rcje26", 1)
+    assert synced(match)
+    assert _versions() == {**before, match.pk: before[match.pk] + 1}
+
+
+@pytest.mark.parametrize("edit", [None, _republish_all])
+def test_refresh_without_fixture_changes_keeps_every_version(actor, edit):
+    """A re-published but otherwise identical feed must not 409 a referee app."""
+    _import(actor, "RCJE26", import_scores=True)
+    before = _versions()
+    result = _import(actor, "RCJE26", feed("RCJE26", edit_matches=edit), import_scores=True)
+    assert (result.updated["matches"], result.skipped["matches"]) == (0, 140)
+    assert _versions() == before
+    if edit is not None:
+        # The bookkeeping still lands, so the next refresh plans these rows as SKIP.
+        assert set(
+            Match.objects.values_list("external_ref__catigoal__last_published", flat=True)
+        ) == {REPUBLISHED}
+
+
+@pytest.mark.parametrize(
+    "edit, status", [(_republish_all, 200), (_swap_teams(1), 409)], ids=["republish", "teams"]
+)
+def test_referee_result_after_refresh(actor, client, edit, status):
+    """A referee app holding the pre-refresh version only 409s if the refresh changed its row."""
+    _import(actor, "RCJE26")
+    match = _match("rcje26", 1)
+    _, raw, _ = mint_scorer_token(match)
+    _import(actor, "RCJE26", feed("RCJE26", edit_matches=edit))
+    resp = client.post(
+        reverse("soccer_api:match_result"),
+        data={"home_goals": 2, "away_goals": 1, "version": match.version, "idempotency_key": "k1"},
+        content_type="application/json",
+        HTTP_AUTHORIZATION=f"Bearer {raw}",
+    )
+    assert resp.status_code == status
+
+
+def test_republished_row_played_here_keeps_its_version(actor):
+    _import(actor, "RCJE26")
+    played_here = _match("rcje26", 1)
+    played_here.status = Match.Status.COMPLETED
+    played_here.home_goals, played_here.away_goals = 7, 1
+    played_here.reported_by, played_here.reported_at = actor, timezone.now()
+    played_here.save()
+    version = played_here.version
+
     changed = feed("RCJE26", edit_matches=_republish(1, start="2099-01-01T09:00:00"))
     result = _import(actor, "RCJE26", changed)
-    assert result.updated["matches"] == 1
-    assert _match("rcje26", 1).scheduled_start.year == 2099
+    assert result.updated["matches"] == 0
+    played_here.refresh_from_db()
+    assert played_here.version == version
+    assert played_here.external_ref["catigoal"]["last_published"] == REPUBLISHED
+    assert played_here.scheduled_start.year != 2099
 
 
 def test_scores_land_on_unplayed_fixtures_only(actor):
@@ -327,6 +416,18 @@ class TestTournamentIdentity:
         seats = TournamentMembership.objects.filter(tournament__slug="rcje26")
         expected = [] if superuser else [(actor.pk, TournamentMembership.Role.HOST)]
         assert list(seats.values_list("user", "role")) == expected
+
+
+def test_reimport_refuses_a_non_soccer_league_with_the_same_abbrev(actor):
+    _import(actor, "RCJE26")
+    League.objects.filter(abbrev="1V1ST").update(
+        league_type=League.Type.RESCUE, points_win=None, points_draw=None, points_loss=None
+    )
+    with pytest.raises(ImportConflict):
+        _import(actor, "RCJE26")
+    league = League.objects.get(abbrev="1V1ST")
+    assert league.league_type == League.Type.RESCUE
+    assert league.points_win is None
 
 
 def test_snapshot_reads_only_catigoal_keyed_rows():

@@ -8,8 +8,15 @@ from auditlog.registry import auditlog
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 
+from core.models import League
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
-from soccer.inspection import ensure_robots, normalize_mac, team_inspection_status, tournament_today
+from soccer.inspection import (
+    mint_robots,
+    normalize_mac,
+    team_inspection_robots,
+    team_inspection_status,
+    tournament_today,
+)
 from soccer.inspection_criteria import BOOL, NUMBER, Criterion, template_for
 from soccer.inspection_forms import (
     LeagueInspectionProfileForm,
@@ -103,16 +110,15 @@ def test_measurement_str_keeps_falsy_values(kwargs, expected):
 
 @pytest.mark.django_db
 class TestRobotsAndStatus:
-    def test_ensure_robots_is_idempotent_and_never_deletes(self):
+    def test_mint_robots_is_idempotent_and_never_deletes(self):
         profile = LeagueInspectionProfileFactory(robots_per_team=3)
         team = TeamFactory(league=profile.league)
-        ensure_robots(team)
-        assert [r.number for r in ensure_robots(team)] == [1, 2, 3]
+        mint_robots([team], profile)
+        mint_robots([team], profile)
+        assert [r.number for r in team.robots.order_by("number")] == [1, 2, 3]
         profile.robots_per_team = 1
-        profile.save()
-        assert [r.number for r in ensure_robots(team)] == [1]
+        mint_robots([team], profile)
         assert team.robots.count() == 3
-        assert list(ensure_robots(TeamFactory())) == []  # league without a profile
 
     @pytest.mark.parametrize(
         "results, expected",
@@ -136,7 +142,8 @@ class TestRobotsAndStatus:
     def test_status_follows_profile_size(self):
         profile = LeagueInspectionProfileFactory(robots_per_team=2)
         team = TeamFactory(league=profile.league)
-        for robot in ensure_robots(team):
+        mint_robots([team], profile)
+        for robot in team.robots.all():
             InspectionFactory(robot=robot, inspection_date=DAY)
         assert team_inspection_status(team, DAY) == "ok"
         # Raising the profile flags the not-yet-minted robot 3 as uninspected ...
@@ -145,12 +152,47 @@ class TestRobotsAndStatus:
         team.refresh_from_db()
         assert team_inspection_status(team, DAY) == "missing"
         # ... and lowering it again stops the minted, uninspected surplus robot counting.
-        ensure_robots(team)
+        mint_robots([team], profile)
         profile.robots_per_team = 2
         profile.save()
         team.refresh_from_db()
         assert team_inspection_status(team, DAY) == "ok"
         assert team.robots.count() == 3
+
+    def test_robots_pending_per_slot_without_robots_or_inspections(self):
+        team = TeamFactory(league=LeagueInspectionProfileFactory(robots_per_team=2).league)
+        assert team_inspection_robots(team, DAY) == [
+            {"robot": 1, "status": "missing", "note": ""},
+            {"robot": 2, "status": "missing", "note": ""},
+        ]
+        assert not team.robots.exists()  # read-only: never mints Robot rows
+        assert team_inspection_robots(TeamFactory(), DAY) == []  # league without a profile
+
+    def test_robots_mix_cleared_failed_and_pending_on_the_date_only(self):
+        team = TeamFactory(league=LeagueInspectionProfileFactory(robots_per_team=3).league)
+        one, two, three = (RobotFactory(team=team, number=n) for n in (1, 2, 3))
+        InspectionFactory(robot=one, inspection_date=DAY, result="conditional", notes="loose")
+        InspectionFactory(robot=two, inspection_date=DAY, result="fail", notes="too heavy")
+        # Other days never leak in, whether the robot is pending or recorded on DAY.
+        InspectionFactory(robot=three, inspection_date=DAY - datetime.timedelta(days=1))
+        InspectionFactory(robot=one, inspection_date=DAY + datetime.timedelta(days=1), notes="x")
+        assert team_inspection_robots(team, DAY) == [
+            {"robot": 1, "status": "ok", "note": "loose"},
+            {"robot": 2, "status": "failed", "note": "too heavy"},
+            {"robot": 3, "status": "missing", "note": ""},
+        ]
+
+    def test_robots_exclude_surplus_robots(self):
+        profile = LeagueInspectionProfileFactory(robots_per_team=2)
+        team = TeamFactory(league=profile.league)
+        first, surplus = (RobotFactory(team=team, number=n) for n in (1, 2))
+        InspectionFactory(robot=first, inspection_date=DAY, result="pass")
+        InspectionFactory(robot=surplus, inspection_date=DAY, result="fail", notes="surplus")
+        InspectionFactory(robot=RobotFactory(team=team, number=5), inspection_date=DAY)
+        profile.robots_per_team = 1  # robot 2 becomes surplus; its history is kept
+        profile.save()
+        team.refresh_from_db()
+        assert team_inspection_robots(team, DAY) == [{"robot": 1, "status": "ok", "note": ""}]
 
     def test_tournament_today_uses_tournament_timezone(self):
         fixed = datetime.datetime(2026, 6, 10, 23, 0, tzinfo=datetime.UTC)
@@ -244,6 +286,23 @@ class TestForms:
     def test_profile_form_robots_per_team(self, robots, valid):
         form = LeagueInspectionProfileForm(data={"category": "vision", "robots_per_team": robots})
         assert form.is_valid() is valid
+
+    def test_soccer_profile_form_requires_category_from_soccer_choices(self):
+        form = LeagueInspectionProfileForm(
+            data={"robots_per_team": 2}, league=LeagueFactory(league_type=League.Type.SOCCER)
+        )
+        assert "category" in form.errors
+        assert {value for value, _ in form.fields["category"].choices if value} == {
+            "vision",
+            "infrared",
+        }
+
+    @pytest.mark.parametrize("league_type", [League.Type.RESCUE, League.Type.ONSTAGE])
+    def test_non_soccer_profile_form_uses_fixed_profile(self, league_type):
+        form = LeagueInspectionProfileForm(data={}, league=LeagueFactory(league_type=league_type))
+        assert form.is_valid(), form.errors
+        profile = form.save(commit=False)
+        assert (profile.category, profile.robots_per_team) == (league_type, 1)
 
     def test_photo_form_requires_image(self):
         assert "image" in RobotPhotoForm(data={"caption": "front"}, files={}).errors

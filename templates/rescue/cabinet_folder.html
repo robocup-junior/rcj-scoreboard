@@ -1,0 +1,72 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <a href="{% url 'rescue:landing' slug=tournament.slug %}">Rescue</a>
+  <span class="sep">/</span>
+  <a href="{% url 'rescue:cabinet_browse' slug=tournament.slug %}">Cabinet</a>
+  <span class="sep">/</span>
+  <span class="cur">{% if league %}{{ league.abbrev }}{% else %}{{ team.name }}{% endif %}</span>
+{% endblock %}
+
+{% block tournament_heading %}
+  Cabinet &middot; {% if league %}{{ league.abbrev }} &middot; {{ league.name }}{% else %}{{ team.name }}{% endif %}
+{% endblock %}
+
+{% block tournament_content %}
+{% include "_error_summary.html" %}
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">Upload file</div>
+  </div>
+  <form method="post" enctype="multipart/form-data" class="panel-body d-flex gap-2 align-items-end" novalidate>
+    {% csrf_token %}
+    <div class="flex-grow-1">
+      {% include "tournament/_form_field.html" with field=form.file %}
+    </div>
+    <button type="submit" class="btn btn-primary">Upload</button>
+  </form>
+</div>
+
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">Files <span class="muted">&middot; {{ files|length }}</span></div>
+  </div>
+  {% if files %}
+    <div class="table-wrap">
+      <table class="table table-sm table-borderless stack" aria-label="Cabinet files">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Size</th>
+            <th>Uploaded by</th>
+            <th>Date</th>
+            <th style="text-align:right">Operation</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for file in files %}
+            <tr>
+              <td class="stack-title">
+                <a href="{% url 'rescue:cabinet_file' slug=tournament.slug file_pk=file.pk %}">{{ file.original_name }}</a>
+              </td>
+              <td>{{ file.size|filesizeformat }}</td>
+              <td>{{ file.uploaded_by|default:"—" }}</td>
+              <td>{{ file.created_at|date:"Y-m-d H:i" }}</td>
+              <td class="stack-actions" style="text-align:right">
+                <form method="post" onsubmit="return confirm('Delete {{ file.original_name }}?');">
+                  {% csrf_token %}
+                  <input type="hidden" name="delete" value="{{ file.pk }}">
+                  <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                </form>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="panel-empty">No files yet.</div>
+  {% endif %}
+</div>
+{% endblock %}

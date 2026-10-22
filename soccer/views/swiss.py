@@ -1,4 +1,4 @@
-"""Host Swiss next-round action: confirm page, then ``generate_swiss_round`` on POST."""
+"""Swiss next-round action (``schedule.edit``): confirm page, then ``generate_swiss_round`` on POST."""
 
 import logging
 from dataclasses import dataclass, field
@@ -52,10 +52,6 @@ class NextRoundPlan(ActionPlan):
     predicted_match_count: int
     bye_recipient_name: str | None = None
     top_standings: list[_StandingsLine] = field(default_factory=list)
-
-    @property
-    def can_generate(self) -> bool:
-        return self.can_run
 
     @property
     def top_standings_has_results(self) -> bool:
@@ -222,7 +218,7 @@ class StageNextRoundView(StageActionView):
                 )
             return self.render_error(first_message_of(exc))
         except IntegrityError as exc:
-            # Never show raw DB errors to the host; they can leak schema details.
+            # Never show raw DB errors to the user; they can leak schema details.
             logger.error(
                 "IntegrityError generating Swiss round for stage %s (pk=%s): %r",
                 stage.name,

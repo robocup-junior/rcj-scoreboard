@@ -4,9 +4,19 @@ import re
 from django import forms
 from django.db import transaction
 
-from core.forms import TIMEZONE_CHOICES
-from core.models import League, Region, Stage, StageEntry, Team, Tournament
-from core.scopes import can_create_tournament_in_region
+from core.forms import TIMEZONE_CHOICES, RegionPickerMixin
+from core.forms.team import PinnedParentUniqueMixin
+from core.models import (
+    SOCCER_POINTS_DRAW_DEFAULT,
+    SOCCER_POINTS_LOSS_DEFAULT,
+    SOCCER_POINTS_WIN_DEFAULT,
+    League,
+    Stage,
+    StageEntry,
+    Team,
+    Tournament,
+)
+from rescue.models import RescueLeagueConfig
 from soccer.models import _SOCCER_TYPE_FIELD as _STAGE_TYPE_CONFIG_FIELD
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
@@ -19,7 +29,7 @@ from soccer.models import (
 )
 
 
-class TournamentCreateForm(forms.ModelForm):
+class TournamentCreateForm(RegionPickerMixin, forms.ModelForm):
     """``user`` scopes the region picker; ``clean_region`` re-checks a tampered choice."""
 
     class Meta:
@@ -33,24 +43,6 @@ class TournamentCreateForm(forms.ModelForm):
 
     timezone = forms.ChoiceField(choices=TIMEZONE_CHOICES)
 
-    def __init__(self, *args, user=None, **kwargs):
-        super().__init__(*args, **kwargs)
-        self._user = user
-        if user is None or not user.is_authenticated:
-            self.fields["region"].queryset = Region.objects.none()
-        elif user.is_superuser:
-            self.fields["region"].queryset = Region.objects.all().order_by("name")
-        else:
-            self.fields["region"].queryset = (
-                Region.objects.filter(admins__user=user).order_by("name").distinct()
-            )
-
-    def clean_region(self):
-        region = self.cleaned_data["region"]
-        if not can_create_tournament_in_region(self._user, region):
-            raise forms.ValidationError("You are not a region admin of the selected region.")
-        return region
-
 
 class TournamentUpdateForm(forms.ModelForm):
     """Edit form. `region` is not editable — transfers are site-admin only."""
@@ -63,9 +55,6 @@ class TournamentUpdateForm(forms.ModelForm):
             "start_date",
             "end_date",
             "timezone",
-            "points_win",
-            "points_draw",
-            "points_loss",
             "has_third_place_match",
             "is_public",
             "description",
@@ -86,6 +75,65 @@ class TournamentUpdateForm(forms.ModelForm):
     timezone = forms.ChoiceField(choices=TIMEZONE_CHOICES)
 
 
+_SOCCER_SCORING_DEFAULTS = {
+    "points_win": SOCCER_POINTS_WIN_DEFAULT,
+    "points_draw": SOCCER_POINTS_DRAW_DEFAULT,
+    "points_loss": SOCCER_POINTS_LOSS_DEFAULT,
+    "bye_home_goals": 10,
+}
+
+
+def clean_league_type_scoring(cleaned_data, *, instance=None, add_error=None):
+    """League-type/scoring contract shared by ``LeagueForm`` and the admin.
+
+    Soccer needs every scoring field (``add_error`` reports a gap, else defaults fill
+    it); Rescue/OnStage clear the points. ``league_type`` is fixed once the league
+    exists: it decides which app owns the league's stages, so a change would leave
+    stages owned by the wrong app (and Soccer scoring on a non-Soccer league).
+    On create, a Rescue league also needs ``rescue_subleague``.
+    """
+    existing = instance is not None and instance.pk is not None
+    if existing:
+        submitted = cleaned_data.get("league_type")
+        if submitted is not None and submitted != instance.league_type and add_error is not None:
+            add_error("league_type", "The league type cannot be changed after creation.")
+        cleaned_data["league_type"] = instance.league_type
+    league_type = cleaned_data.get("league_type")
+    if league_type == League.Type.SOCCER:
+        for field_name, default in _SOCCER_SCORING_DEFAULTS.items():
+            if cleaned_data.get(field_name) in (None, ""):
+                if add_error is not None:
+                    add_error(field_name, "This field is required for soccer leagues.")
+                else:
+                    cleaned_data[field_name] = default
+    elif league_type in {League.Type.RESCUE, League.Type.ONSTAGE}:
+        cleaned_data["points_win"] = None
+        cleaned_data["points_draw"] = None
+        cleaned_data["points_loss"] = None
+        if cleaned_data.get("bye_home_goals") in (None, ""):
+            current = getattr(instance, "bye_home_goals", None)
+            cleaned_data["bye_home_goals"] = current or _SOCCER_SCORING_DEFAULTS["bye_home_goals"]
+
+    if existing or league_type != League.Type.RESCUE:
+        cleaned_data.pop("rescue_subleague", None)
+    elif cleaned_data.get("rescue_subleague") in (None, "") and add_error is not None:
+        add_error("rescue_subleague", "Choose which Rescue league this competes in.")
+    return cleaned_data
+
+
+def rescue_subleague_field():
+    """Create-only form field; the choice is stored by ``rescue.league_provisioning``."""
+    return forms.ChoiceField(
+        choices=[("", "---------"), *RescueLeagueConfig.Subleague.choices],
+        required=False,
+        help_text=(
+            "Rescue only: which of the five source leagues this competes in. A Main "
+            "competition stage and a Technical Challenge stage are created automatically. "
+            "Cannot be changed later."
+        ),
+    )
+
+
 class LeagueForm(forms.ModelForm):
     """Create or edit a league; ``tournament`` and ``order`` are set by the view.
 
@@ -96,33 +144,67 @@ class LeagueForm(forms.ModelForm):
     """
 
     abbrev = forms.CharField(max_length=10)
-
-    # Optional so a minimal POST stays valid; blank points inherit the tournament's.
+    league_type = forms.ChoiceField(
+        choices=League.Type.choices,
+        initial=League.Type.SOCCER,
+        help_text=(
+            "Choose Soccer, Rescue, or OnStage before setting app-specific options. "
+            "Cannot be changed after the league is created."
+        ),
+    )
     points_win = forms.IntegerField(
-        required=False, min_value=0, help_text="Win points. Blank inherits the tournament's value."
-    )
-    points_draw = forms.IntegerField(
-        required=False, min_value=0, help_text="Draw points. Blank inherits the tournament's value."
-    )
-    points_loss = forms.IntegerField(
-        required=False, min_value=0, help_text="Loss points. Blank inherits the tournament's value."
-    )
-    bye_home_goals = forms.IntegerField(
+        initial=SOCCER_POINTS_WIN_DEFAULT,
         required=False,
         min_value=0,
-        help_text="Goals credited to the team that gets a bye (the other side gets 0).",
+        help_text="Soccer only: points awarded for a win.",
     )
+    points_draw = forms.IntegerField(
+        initial=SOCCER_POINTS_DRAW_DEFAULT,
+        required=False,
+        min_value=0,
+        help_text="Soccer only: points awarded for a draw.",
+    )
+    points_loss = forms.IntegerField(
+        initial=SOCCER_POINTS_LOSS_DEFAULT,
+        required=False,
+        min_value=0,
+        help_text="Soccer only: points awarded for a loss.",
+    )
+    bye_home_goals = forms.IntegerField(
+        initial=10,
+        required=False,
+        min_value=0,
+        help_text="Soccer only: goals credited to the team that gets a bye.",
+    )
+    rescue_subleague = rescue_subleague_field()
 
     class Meta:
         model = League
-        fields = ["name", "abbrev", "points_win", "points_draw", "points_loss", "bye_home_goals"]
+        fields = [
+            "name",
+            "abbrev",
+            "league_type",
+            "points_win",
+            "points_draw",
+            "points_loss",
+            "bye_home_goals",
+        ]
 
-    def clean_bye_home_goals(self):
-        # Non-null column: blank keeps the current value (or the model default).
-        value = self.cleaned_data.get("bye_home_goals")
-        if value is None:
-            return self.instance.bye_home_goals
-        return value
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance.pk:
+            # Type and subleague are fixed at creation (see clean_league_type_scoring).
+            self.fields["league_type"].disabled = True
+            del self.fields["rescue_subleague"]
+            if not self.is_bound and self.instance.league_type == League.Type.SOCCER:
+                for field_name, default in _SOCCER_SCORING_DEFAULTS.items():
+                    if getattr(self.instance, field_name) is None:
+                        self.initial.setdefault(field_name, default)
+
+    def clean(self):
+        return clean_league_type_scoring(
+            super().clean(), instance=self.instance, add_error=self.add_error
+        )
 
     def clean_abbrev(self):
         abbrev = self.cleaned_data["abbrev"].upper()
@@ -239,42 +321,27 @@ class StageForm(forms.ModelForm):
         SoccerStageConfig.objects.update_or_create(stage=stage, defaults=defaults)
 
 
-class StageEntryForm(forms.ModelForm):
+class StageEntryForm(PinnedParentUniqueMixin, forms.ModelForm):
     """One StageEntry on the required ``stage``; ``team`` is fixed once the entry exists."""
+
+    pinned_field = "stage"
 
     class Meta:
         model = StageEntry
         fields = ["team", "group", "seed"]
 
-    def __init__(self, *args, stage=None, **kwargs):
+    def __init__(self, *args, stage, **kwargs):
         super().__init__(*args, **kwargs)
-        if stage is None:
-            raise TypeError("StageEntryForm requires stage=")
-        self._stage = stage
         self.instance.stage = stage
-
-        qs = Team.objects.filter(league=stage.league)
-        if self.instance.pk is None:
-            qs = qs.exclude(stage_entries__stage=stage)
-        self.fields["team"].queryset = qs.order_by("name")
-
-        # Dropped (not disabled) so a tampered POST cannot swap the team.
         if self.instance.pk is not None:
-            self.fields.pop("team", None)
-
-    def validate_unique(self):
-        # ``stage`` is not a form field, so Django would skip the (stage, team)
-        # checks; put it back in scope so duplicates are form errors.
-        exclude = self._get_validation_exclusions()
-        exclude.discard("stage")
-        try:
-            self.instance.validate_unique(exclude=exclude)
-        except forms.ValidationError as e:
-            self._update_errors(e)
-        try:
-            self.instance.validate_constraints(exclude=exclude)
-        except forms.ValidationError as e:
-            self._update_errors(e)
+            # Dropped (not disabled) so a tampered POST cannot swap the team.
+            del self.fields["team"]
+        else:
+            self.fields["team"].queryset = (
+                Team.objects.filter(league=stage.league)
+                .exclude(stage_entries__stage=stage)
+                .order_by("name")
+            )
 
 
 class ScheduleTemplateForm(forms.ModelForm):
@@ -304,7 +371,7 @@ class ScheduleTemplateForm(forms.ModelForm):
     break_between_matches_minutes = forms.IntegerField(
         min_value=0,
         label="Break between matches (minutes)",
-        help_text="Gap the auto-placer leaves between matches on a venue.",
+        help_text="Gap the auto-placer leaves between matches on a field.",
     )
 
     DURATION_FIELDS = {

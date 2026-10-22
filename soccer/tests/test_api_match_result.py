@@ -22,7 +22,7 @@ from soccer.tests.factories import (
     ModuleFactory,
     RobotFactory,
 )
-from soccer.tests.referee_api_helpers import mint_editor_token
+from soccer.tests.referee_api_helpers import mint_scorer_token
 from soccer.views import match_edit
 
 pytestmark = pytest.mark.django_db
@@ -37,7 +37,7 @@ def match():
 
 @pytest.fixture
 def minted(match):
-    return mint_editor_token(match)
+    return mint_scorer_token(match)
 
 
 @pytest.fixture
@@ -46,7 +46,7 @@ def token(minted):
 
 
 @pytest.fixture
-def editor(minted):
+def scorer(minted):
     return minted[2]
 
 
@@ -135,7 +135,7 @@ def test_non_object_json_body_is_422(client, minted):
 # -- happy path and replays --------------------------------------------------------
 
 
-def test_happy_path_completes_consumes_and_audits(submit, match, token, editor):
+def test_happy_path_completes_consumes_and_audits(submit, match, token, scorer):
     resp = submit()
     assert resp.status_code == 200
     match.refresh_from_db()
@@ -152,12 +152,12 @@ def test_happy_path_completes_consumes_and_audits(submit, match, token, editor):
         "propagation_failed": False,
     }
     assert match.status == Match.Status.COMPLETED
-    assert match.reported_by_id == editor.pk
+    assert match.reported_by_id == scorer.pk
     assert (match.home_confirmed, match.away_confirmed) == (False, False)
     token.refresh_from_db()
     assert token.consumed_at is not None
     entry = LogEntry.objects.filter(object_pk=str(match.pk)).latest("id")
-    assert entry.actor_id == editor.pk
+    assert entry.actor_id == scorer.pk
 
 
 @pytest.mark.parametrize("home, away", [(True, True), (True, False)])
@@ -263,20 +263,17 @@ def test_record_consumes_once_and_replays_under_the_lock(token):
 # -- CAS misses and recovery -------------------------------------------------------
 
 
-def test_stale_version_accepted_after_bookkeeping_only_bump(submit, match, token, editor):
-    original = match.version
-    Match.objects.filter(pk=match.pk).update(version=original + 1)
-    resp = submit(home_goals=1, away_goals=0)
-    assert resp.status_code == 200
-    assert resp.json()["version"] == original + 2
+def test_stale_version_on_scheduled_row_is_409_conflict(submit, match, token):
+    """Result CAS is strict: no stale-version tolerance for a still-scheduled row (#148)."""
+    stale_version = match.version
+    Match.objects.filter(pk=match.pk).update(version=stale_version + 1)
+    resp = submit(version=stale_version)
+    assert resp.status_code == 409
+    assert resp.json()["reason"] == "conflict"
     match.refresh_from_db()
-    assert (match.status, match.home_goals, match.reported_by_id) == (
-        Match.Status.COMPLETED,
-        1,
-        editor.pk,
-    )
+    assert (match.status, match.version) == (Match.Status.SCHEDULED, stale_version + 1)
     token.refresh_from_db()
-    assert token.consumed_at is not None
+    assert token.consumed_at is None
 
 
 def test_stale_version_after_team_reassignment_is_409_conflict(submit, match):
@@ -310,9 +307,9 @@ def test_stale_version_after_team_reassignment_is_409_conflict(submit, match):
     ids=["other-result", "other-reporter", "confirmation-mismatch"],
 )
 def test_completed_elsewhere_is_409_terminal(
-    submit, match, token, editor, goals, own_write, stored_confirmed, request_confirmed
+    submit, match, token, scorer, goals, own_write, stored_confirmed, request_confirmed
 ):
-    reporter = editor if own_write else UserFactory()
+    reporter = scorer if own_write else UserFactory()
     Match.objects.filter(pk=match.pk).update(
         status=Match.Status.COMPLETED,
         home_goals=goals[0],
@@ -338,8 +335,8 @@ def test_completed_elsewhere_is_409_terminal(
     assert token.consumed_at is None
 
 
-def test_own_committed_but_unrecorded_write_is_recovered(submit, match, token, editor, monkeypatch):
-    _complete(match, editor, home_confirmed=True)
+def test_own_committed_but_unrecorded_write_is_recovered(submit, match, token, scorer, monkeypatch):
+    _complete(match, scorer, home_confirmed=True)
     monkeypatch.setattr(
         api_views, "resolve_downstream_placeholders_best_effort", lambda *a, **k: False
     )
@@ -394,10 +391,7 @@ def reasons(caplog):
     return collect
 
 
-@pytest.mark.parametrize("stale_version", [False, True])
-def test_reported_mac_updates_the_comm_module(submit, match, modules, reasons, stale_version):
-    if stale_version:
-        Match.objects.filter(pk=match.pk).update(version=F("version") + 1)
+def test_reported_mac_updates_the_comm_module(submit, match, modules, reasons):
     resp = submit(actual_modules=_modules_report())
     assert resp.status_code == 200
     modules[0].refresh_from_db()
@@ -498,7 +492,7 @@ def test_report_older_than_a_later_submitted_match_is_skipped(
         away_team=TeamFactory(league=match.stage.league),
         **later,
     )
-    _store(mint_editor_token(later_match)[0], "later-hash", key="later")
+    _store(mint_scorer_token(later_match)[0], "later-hash", key="later")
 
     resp = submit(actual_modules=_modules_report())
     assert resp.status_code == 200
@@ -618,9 +612,9 @@ def test_revocation_losing_the_commit_race_keeps_the_accepted_result(
 
 
 def test_recovery_refuses_a_revoked_token_before_propagating(
-    submit, match, token, editor, monkeypatch
+    submit, match, token, scorer, monkeypatch
 ):
-    _complete(match, editor)
+    _complete(match, scorer)
     real_replay = MatchResultAPIView._replay_response
     calls = []
 
