@@ -150,7 +150,7 @@ def test_judge_simulation_post_refused_when_run_was_signed_after_page_load(clien
 
 
 def test_judge_simulation_get_rejected_for_non_simulation_stage(client):
-    """_require_simulation_stage must 404 on a Line-typed stage."""
+    """The simulation judge view must 404 on a Line-typed stage."""
     from rescue.tests.test_views import _run_stage, _staff
 
     tournament = TournamentFactory(is_public=False)

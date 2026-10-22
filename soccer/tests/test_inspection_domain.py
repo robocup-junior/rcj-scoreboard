@@ -11,7 +11,7 @@ from django.db import IntegrityError, transaction
 from core.models import League
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 from soccer.inspection import (
-    ensure_robots,
+    mint_robots,
     team_inspection_robots,
     team_inspection_status,
     tournament_today,
@@ -51,21 +51,21 @@ def test_criterion_evaluate(criterion, kwargs, expected):
 
 @pytest.mark.django_db
 class TestRobotsAndStatus:
-    def test_ensure_robots_is_idempotent_and_never_deletes(self):
+    def test_mint_robots_is_idempotent_and_never_deletes(self):
         profile = LeagueInspectionProfileFactory(robots_per_team=3)
         team = TeamFactory(league=profile.league)
-        ensure_robots(team)
-        assert [r.number for r in ensure_robots(team)] == [1, 2, 3]
+        mint_robots([team], profile)
+        mint_robots([team], profile)
+        assert [r.number for r in team.robots.order_by("number")] == [1, 2, 3]
         profile.robots_per_team = 1
-        profile.save()
-        assert [r.number for r in ensure_robots(team)] == [1]
+        mint_robots([team], profile)
         assert team.robots.count() == 3
-        assert list(ensure_robots(TeamFactory())) == []  # league without a profile
 
     def test_status_follows_profile_size(self):
         profile = LeagueInspectionProfileFactory(robots_per_team=2)
         team = TeamFactory(league=profile.league)
-        for robot in ensure_robots(team):
+        mint_robots([team], profile)
+        for robot in team.robots.all():
             InspectionFactory(robot=robot, inspection_date=DAY)
         assert team_inspection_status(team, DAY) == "ok"
         # Raising the profile flags the not-yet-minted robot 3 as uninspected ...
@@ -74,7 +74,7 @@ class TestRobotsAndStatus:
         team.refresh_from_db()
         assert team_inspection_status(team, DAY) == "missing"
         # ... and lowering it again stops the minted, uninspected surplus robot counting.
-        ensure_robots(team)
+        mint_robots([team], profile)
         profile.robots_per_team = 2
         profile.save()
         team.refresh_from_db()
@@ -83,7 +83,7 @@ class TestRobotsAndStatus:
 
     def test_robots_mix_cleared_failed_and_pending_on_the_date_only(self):
         team = TeamFactory(league=LeagueInspectionProfileFactory(robots_per_team=3).league)
-        one, two, three = ensure_robots(team)
+        one, two, three = (RobotFactory(team=team, number=n) for n in (1, 2, 3))
         InspectionFactory(robot=one, inspection_date=DAY, result="conditional", notes="loose")
         InspectionFactory(robot=two, inspection_date=DAY, result="fail", notes="too heavy")
         # Other days never leak in, whether the robot is pending or recorded on DAY.

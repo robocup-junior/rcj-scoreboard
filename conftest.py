@@ -96,6 +96,12 @@ def viewer_client(client, user):
 
 
 @pytest.fixture
+def region_admin_client(client, region_admin):
+    client.force_login(region_admin)
+    return client
+
+
+@pytest.fixture
 def client_for(client, tournament):
     """``client_for("host")`` -> a fresh client logged in as that role on ``tournament``.
 

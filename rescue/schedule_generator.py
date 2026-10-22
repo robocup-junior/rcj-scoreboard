@@ -123,15 +123,12 @@ def generate_schedule(
         max_len = max((len(c) for c in columns), default=0)
 
         for slot in range(max_len):
-            slot_time = start
             for idx in range(num_fields):
                 column = shifted_columns[idx]
                 team_name = column[slot] if slot < len(column) else ""
                 if not team_name:
                     continue
 
-                round_name = rounds[r]
-                field_name = fields[idx]
                 if schedule_mode == SCHEDULE_MODE_FIXED_MAP:
                     norm_id = r + 1
                     map_name = maps[r] if maps else ""
@@ -141,11 +138,11 @@ def generate_schedule(
 
                 runs.append(
                     GeneratedRun(
-                        round_name=round_name,
+                        round_name=rounds[r],
                         team_name=team_name,
                         map_name=map_name,
-                        field_name=field_name,
-                        start_time=slot_time,
+                        field_name=fields[idx],
+                        start_time=start,
                         normalization_group=norm_id,
                     )
                 )

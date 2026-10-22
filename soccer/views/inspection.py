@@ -12,8 +12,8 @@ from django.utils import timezone
 from django.views.generic import FormView, TemplateView, View
 
 from core.crud import FormPageMixin
-from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, TournamentScopedMixin
-from core.models import Team
+from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
+from core.models import Team, tournament_tz
 from core.nav import safe_next_url
 from core.roles import Cap, Sport
 from soccer.inspection import (
@@ -25,7 +25,6 @@ from soccer.inspection import (
     normalize_mac,
     rollup_status,
     tournament_today,
-    tournament_tz,
 )
 from soccer.inspection_criteria import template_for
 from soccer.inspection_forms import (
@@ -369,7 +368,7 @@ class RobotModuleDetachView(_RobotScopedMixin, View):
         return self.redirect_to_robot()
 
 
-class _ModuleFormView(CapabilityRequiredMixin, TournamentScopedMixin, View):
+class _ModuleFormView(CapabilityRequiredMixin, View):
     """GET renders ``ModuleForm`` for ``module``; POST saves it, surfacing a duplicate MAC."""
 
     template_name = None
@@ -437,7 +436,7 @@ class ModuleEditView(FormPageMixin, _ModuleFormView):
         return super().get_context_data(next_url=safe_next_url(self.request), **kwargs)
 
 
-class ModuleDeleteView(CapabilityRequiredMixin, TournamentScopedMixin, View):
+class ModuleDeleteView(CapabilityRequiredMixin, View):
     required_caps = Cap.SOCCER_INSPECT
     capability_sport = Sport.SOCCER
 

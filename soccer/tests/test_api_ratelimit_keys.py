@@ -17,7 +17,7 @@ import datetime as dt
 import pytest
 from django.core.cache import cache
 from django.http import HttpResponse
-from django.test import RequestFactory, override_settings
+from django.test import override_settings
 from django_ratelimit.decorators import ratelimit
 
 from core.ratelimit import client_ip
@@ -27,11 +27,6 @@ from soccer.models import MatchCapabilityToken
 from soccer.tests.factories import MatchFactory
 
 pytestmark = pytest.mark.django_db
-
-
-@pytest.fixture
-def rf():
-    return RequestFactory()
 
 
 def _mint():

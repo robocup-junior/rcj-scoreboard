@@ -17,25 +17,19 @@ import pytest
 from django.core.exceptions import ValidationError
 from django.urls import reverse
 
-from core.tests.factories import StageFactory, TeamFactory, TournamentFactory
-from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_SIMULATION
+from core.tests.factories import TeamFactory, TournamentFactory
+from rescue.constants import RESCUE_STAGE_TYPE_SIMULATION
 from rescue.models import RescueMap, RescueRun
 from rescue.run_writes import run_version
 from rescue.schedule_generator import generate_schedule
 from rescue.tests.factories import RescueFieldFactory, RescueRoundFactory
-from rescue.tests.test_views import _rescue_league, _run_stage, _staff
+from rescue.tests.test_views import _run_stage, _staff
 
 pytestmark = pytest.mark.django_db
 
 
 def _sim_stage(tournament=None, **overrides):
-    league = overrides.pop("league", None) or _rescue_league(tournament or TournamentFactory())
-    return StageFactory(
-        league=league,
-        league_app=RESCUE_APP_LABEL,
-        stage_type=RESCUE_STAGE_TYPE_SIMULATION,
-        **overrides,
-    )
+    return _run_stage(tournament, stage_type=RESCUE_STAGE_TYPE_SIMULATION, **overrides)
 
 
 def _url(name, tournament, league, **kwargs):

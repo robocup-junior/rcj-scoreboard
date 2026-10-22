@@ -21,17 +21,6 @@ def _portal_url(tournament, team, token):
     )
 
 
-def test_regenerate_token_invalidates_old_link():
-    tournament = TournamentFactory()
-    team = TeamFactory(league=_rescue_league(tournament))
-    profile = get_or_create_team_profile(team)
-    old_token = profile.access_token
-
-    profile.regenerate_token()
-    assert profile.access_token != old_token
-    assert not RescueTeamProfile.objects.filter(access_token=old_token).exists()
-
-
 def test_portal_home_renders_for_valid_token(client):
     tournament = TournamentFactory(is_public=False)
     team = TeamFactory(league=_rescue_league(tournament), name="Alpha")

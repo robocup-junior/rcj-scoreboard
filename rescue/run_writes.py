@@ -6,8 +6,6 @@ re-reads the run with ``select_for_update()`` inside
 sign-off that lands between page load and save is never overwritten.
 """
 
-from __future__ import annotations
-
 from django.shortcuts import get_object_or_404
 
 from rescue.models import RescueRun

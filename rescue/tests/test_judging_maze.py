@@ -216,8 +216,7 @@ def test_judge_maze_get_locked_run_shows_readonly_notice(client):
 
 def test_judge_maze_get_rejected_for_line_stage():
     """RescueRunJudgeMazeView must 404 on a Line-typed stage -- confirms
-    _require_maze_stage actually gates the rescue_type, mirroring Line's
-    own _require_line_stage guard."""
+    JudgeRunViewBase's stage_type gate."""
     from django.test import Client
 
     from rescue.tests.factories import RescueMapFactory

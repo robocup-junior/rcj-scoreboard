@@ -177,9 +177,9 @@ class TestPresenter:
         assert ctx["summary"]["matches"]["create"] == 188
         assert ("Matches", ctx["summary"]["matches"]) in ctx["summary_rows"]
         assert (ctx["tournament_name"], ctx["tournament_action"]) == ("Salvador 2025", "create")
-        assert ctx["warning_count"] > 0
-        assert "country_unresolved" in {g["kind"] for g in ctx["needs_resolution"]}
-        dropped = next(g for g in ctx["cannot_import"] if g["kind"] == "placeholder_dropped")
+        sections = {css: groups for css, _title, groups in ctx["warning_sections"]}
+        assert "country_unresolved" in {g["kind"] for g in sections["warning"]}
+        dropped = next(g for g in sections["secondary"] if g["kind"] == "placeholder_dropped")
         assert dropped["label"] and any("154" in m for m in dropped["messages"])
 
     def test_timezone_shows_resolved_utc_offset(self):

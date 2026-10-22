@@ -122,12 +122,9 @@ def compute_ranking(stage, *, config=None):
         group_max = {}
         for run in runs:
             group = run.normalization_group
-            current = group_max.get(group, Decimal(0))
-            if effective[run.pk] > current:
-                group_max[group] = effective[run.pk]
+            group_max[group] = max(group_max.get(group, Decimal(0)), effective[run.pk])
         for run in runs:
-            group = run.normalization_group
-            max_in_group = group_max.get(group, Decimal(0))
+            max_in_group = group_max[run.normalization_group]
             normalized_score[run.pk] = (
                 (effective[run.pk] / max_in_group) if max_in_group else Decimal(0)
             )

@@ -4,21 +4,20 @@ from __future__ import annotations
 
 import datetime
 from contextlib import suppress
-from functools import cached_property
 from itertools import groupby
 from operator import attrgetter
 
 from django.contrib import messages
 from django.http import JsonResponse
-from django.shortcuts import get_object_or_404, redirect, render
-from django.utils import timezone
+from django.shortcuts import redirect, render
 from django.views.generic import View
 
 from core.mixins import CapabilityRequiredMixin
+from core.models import tournament_tz
 from core.nav import safe_next_url
 from core.roles import Cap, Sport
 from core.scopes import leagues_with
-from soccer.inspection import team_inspection_statuses, tournament_tz
+from soccer.inspection import day_bounds, team_inspection_statuses, tournament_today
 from soccer.models import LeagueInspectionProfile, Match
 from soccer.services.match_writes import (
     SCHEDULED_WITH_TEAMS,
@@ -32,6 +31,7 @@ from soccer.services.match_writes import (
     result_body,
     shadow_validate_match_payload,
 )
+from soccer.views.match_edit import MatchMixin
 
 
 class DashboardJumpToMatchView(CapabilityRequiredMixin, View):
@@ -127,9 +127,7 @@ class MatchResultsEntryView(CapabilityRequiredMixin, View):
         if field_id is not None:
             lookups["field_id"] = field_id
         if date is not None:
-            start = timezone.make_aware(datetime.datetime.combine(date, datetime.time.min), tz)
-            lookups["scheduled_start__gte"] = start
-            lookups["scheduled_start__lt"] = start + datetime.timedelta(days=1)
+            lookups["scheduled_start__gte"], lookups["scheduled_start__lt"] = day_bounds(date, tz)
         return {"league": league, "field_id": field_id, "date": date}, lookups
 
     def _annotate_rows(self, rows, tz):
@@ -142,7 +140,7 @@ class MatchResultsEntryView(CapabilityRequiredMixin, View):
             p.league_id: p
             for p in LeagueInspectionProfile.objects.filter(league__tournament=self.tournament)
         }
-        today = timezone.now().astimezone(tz).date()
+        today = tournament_today(self.tournament)
         pairs, profile_by_team = set(), {}
         for m in rows:
             m.is_submittable = bool(m.home_team_id and m.away_team_id)
@@ -171,26 +169,18 @@ class MatchResultsEntryView(CapabilityRequiredMixin, View):
         ]
 
 
-class MatchResultJSONView(CapabilityRequiredMixin, View):
+class MatchResultJSONView(MatchMixin, CapabilityRequiredMixin, View):
     """Per-row CAS endpoint completing a SCHEDULED match; other transitions stay on /edit/."""
 
     required_caps = Cap.RESULTS_ENTER
     capability_sport = Sport.SOCCER
 
-    @cached_property
-    def match(self) -> Match:
-        return get_object_or_404(
-            Match.objects.select_related("stage__league__tournament"),
-            stage__league__tournament=self.tournament,
-            code=self.kwargs["code"],
-        )
-
     def capability_league(self):
-        return self.match.stage.league
+        return self.get_match().stage.league
 
     def post(self, request, *args, **kwargs):
-        match = self.match
-        edit_url = self.url("soccer:match_edit", code=match.code)
+        match = self.get_match()
+        edit_url = self.edit_url(match)
         if match.status != Match.Status.SCHEDULED:
             return JsonResponse(
                 {"ok": False, "reason": "terminal", "edit_url": edit_url}, status=409

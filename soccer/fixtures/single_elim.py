@@ -17,6 +17,10 @@ from soccer.models import STAGE_TYPE_SINGLE_ELIM, SUPPORTED_SE_BRACKET_SIZES, Ma
 
 logger = logging.getLogger(__name__)
 
+# Placeholder prefixes; ``resolve`` matches dependents on these.
+WINNER_PREFIX = "Winner of "
+RUNNERUP_PREFIX = "Runner-up of "
+
 
 def round_bucket(label: str) -> str:
     """Round kind of an SE match label: ``QF3 -> QF``, ``R16:3 -> R16``, ``F -> F``."""
@@ -154,8 +158,8 @@ def _bracket_plan(*, t, bracket_size, has_bronze, code_prefix=""):
                 "3RD",
                 None,
                 None,
-                f"Runner-up of {sf_codes[0]}",
-                f"Runner-up of {sf_codes[1]}",
+                f"{RUNNERUP_PREFIX}{sf_codes[0]}",
+                f"{RUNNERUP_PREFIX}{sf_codes[1]}",
             )
         )
     return specs
@@ -164,7 +168,7 @@ def _bracket_plan(*, t, bracket_size, has_bronze, code_prefix=""):
 def _side(slot, code_prefix):
     """``(seed, placeholder)`` for a real slot."""
     if isinstance(slot, str):
-        return None, f"Winner of {code_prefix}{slot}"
+        return None, f"{WINNER_PREFIX}{code_prefix}{slot}"
     return slot, ""
 
 
