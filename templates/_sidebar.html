@@ -35,11 +35,6 @@
       <span class="icon">⚿</span><span>Users &amp; roles</span>
     </a>
   {% endif %}
-  {% if nav_can_enter_results %}
-    <a class="side-item{% if nav_section_key == 'results' %} active{% endif %}" href="{% url 'soccer:results_entry' slug=tournament.slug %}">
-      <span class="icon">✎</span><span>Enter results</span>
-    </a>
-  {% endif %}
   {% if nav_my_matches_url %}
     <a class="side-item{% if nav_section_key == 'my_matches' %} active{% endif %}" href="{{ nav_my_matches_url }}">
       <span class="icon">◷</span><span>My matches</span>
@@ -56,29 +51,30 @@
     <div class="side-section">Leagues</div>
     {# One group per sport: its overview, its shared tools, then its leagues and their stages. #}
     {# Groups and leagues fold; nav.js remembers the choice, the current page's branch stays open. #}
-    {% for sport in nav_sports %}
-      <div class="side-group" data-nav-node="sport-{{ sport.key }}"{% if sport.current %} data-nav-current{% endif %}>
+    {% for group in nav_sports %}
+      {% with sport=group.sport %}
+      <div class="side-group" data-nav-node="sport-{{ sport.key }}"{% if group.current %} data-nav-current{% endif %}>
         <div class="side-group-head">
           <button type="button" class="side-toggle" aria-expanded="true" aria-controls="nav-sport-{{ sport.key }}"
                   aria-label="{{ sport.label }}: show or hide its leagues"></button>
-          {% if sport.url %}
-            <a class="side-group-link{% if sport.active %} active{% endif %}" href="{{ sport.url }}">
+          {% if group.url %}
+            <a class="side-group-link{% if group.active %} active{% endif %}" href="{{ group.url }}">
               <span class="icon">{{ sport.icon }}</span><span>{{ sport.label }}</span>
             </a>
           {% else %}
             <span class="side-group-link"><span class="icon">{{ sport.icon }}</span><span>{{ sport.label }}</span></span>
           {% endif %}
-          <span class="count">{{ sport.leagues|length }} league{{ sport.leagues|length|pluralize }}</span>
+          <span class="count">{{ group.leagues|length }} league{{ group.leagues|length|pluralize }}</span>
         </div>
         <div class="side-group-body" id="nav-sport-{{ sport.key }}">
-          {% if sport.tools %}
+          {% if group.tools %}
             <div class="side-tools">
-              {% for tool in sport.tools %}
+              {% for tool in group.tools %}
                 <a class="side-tool{% if tool.active %} active{% endif %}" href="{{ tool.url }}">{{ tool.label }}</a>
               {% endfor %}
             </div>
           {% endif %}
-          {% for league in sport.leagues %}
+          {% for league in group.leagues %}
             <div class="side-league" data-nav-node="league-{{ league.pk }}"{% if league.nav_current %} data-nav-current{% endif %}>
               <div class="side-league-head">
                 {% if league.nav_stages or "soccer.inspect" in league.nav_caps and league.nav_inspectable %}
@@ -97,24 +93,15 @@
                   <a class="side-item nested-2{% if view_name == 'soccer:inspection_dashboard' and url_kwargs.abbrev == league.abbrev %} active{% endif %}"
                      href="{% url 'soccer:inspection_dashboard' slug=tournament.slug abbrev=league.abbrev %}">Inspection</a>
                 {% endif %}
-                {# Staff who see the schedule land on Progress (staff-only); viewers on Standings. #}
                 {% for stage in league.nav_stages %}
-                  {% if stage.league_app == "rescue" %}
-                    <a class="side-item nested-2{% if view_name == 'rescue:stage' and url_kwargs.pk == stage.pk %} active{% endif %}"
-                       href="{% url 'rescue:stage' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{{ stage.name }}</a>
-                  {% elif "schedule.view" in league.nav_caps %}
-                    <a class="side-item nested-2{% if view_name == 'soccer:stage_progress' and url_kwargs.pk == stage.pk %} active{% endif %}"
-                       href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{{ stage.name }}</a>
-                  {% else %}
-                    <a class="side-item nested-2{% if view_name == 'soccer:stage_standings' and url_kwargs.pk == stage.pk %} active{% endif %}"
-                       href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{{ stage.name }}</a>
-                  {% endif %}
+                  <a class="side-item nested-2{% if request.path == stage.nav_url %} active{% endif %}" href="{{ stage.nav_url }}">{{ stage.name }}</a>
                 {% endfor %}
               </div>
             </div>
           {% endfor %}
         </div>
       </div>
+      {% endwith %}
     {% endfor %}
   {% endif %}
 

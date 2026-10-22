@@ -14,9 +14,9 @@ from django.utils import timezone
 
 from core.models import League, PendingToast, RegionAdmin, Stage, Team, TournamentMembership
 from core.nav_sections import resolve_section
-from core.nav_tree import sport_tree
 from core.roles import Cap
 from core.scopes import staff_snapshot, tournaments_visible_to
+from core.sports import sport_tree
 
 logger = logging.getLogger(__name__)
 
@@ -29,7 +29,7 @@ _EMPTY_NAV = {
     "display_name": None,
     "role_label": None,
     "nav_tournament_leagues": [],
-    # The Leagues tree: one core.nav_tree.NavSport per sport the tournament has.
+    # The Leagues tree: one core.sports.NavSport per sport the tournament has.
     "nav_sports": [],
     "nav_tournament_team_count": 0,
     "nav_can_enter_results": False,
@@ -123,7 +123,6 @@ def _tournament_context(user, slug, is_region_admin, match, section_key):
             section_key=section_key,
             abbrev=match.kwargs.get("abbrev"),
             caps_for=lambda sport: snapshot.caps(sport=sport),
-            is_host=snapshot.everything,
         ),
         "nav_tournament_team_count": Team.objects.filter(league__tournament__slug=slug).count(),
         # Sport-wide: a scorekeeper has the results desk before the first soccer league exists.

@@ -34,6 +34,7 @@ class Cap(StrEnum):
     RANKING_VIEW_UNDISCLOSED = "ranking.view_undisclosed"
     REFEREES_MANAGE = "referees.manage"  # referee roster, availability, assignments
     STAFF_GRANT = "staff.grant"  # Users & roles panel: grant non-committee roles
+    VOLUNTEERS_MANAGE = "volunteers.manage"  # the sport's volunteers page and their roles
 
     # Rescue only.
     RESCUE_DOCS_CONFIGURE = "rescue.documents.configure"  # document + review setup
@@ -57,6 +58,7 @@ CAP_LABELS: dict[Cap, str] = {
     Cap.RANKING_VIEW_UNDISCLOSED: "See rankings before they are disclosed",
     Cap.REFEREES_MANAGE: "Manage referees and assign them",
     Cap.STAFF_GRANT: "Grant the sport's other roles",
+    Cap.VOLUNTEERS_MANAGE: "See and assign the sport's volunteers",
     Cap.RESCUE_DOCS_CONFIGURE: "Set up documents and reviews",
     Cap.RESCUE_DOCS_REVIEW: "Review assigned team documents",
     Cap.RESCUE_TEAM_SERVICES: "Manage cabinet, reservations and surveys",

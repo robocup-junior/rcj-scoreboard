@@ -40,10 +40,11 @@ from core.forms.volunteer import (
     VolunteerRoleCreateForm,
     VolunteerRoleForm,
 )
-from core.mixins import HostRequiredMixin
+from core.mixins import HostRequiredMixin, RoleRequiredMixin, role_denied_message
 from core.models import League, Volunteer, VolunteerEvent, VolunteerRole
 from core.nav import NextUrlMixin, safe_next_url
-from core.roles import ROLES
+from core.roles import ROLES, Cap
+from core.scopes import can_edit_tournament
 from core.views.team_import import failure_reason
 
 logger = logging.getLogger(__name__)
@@ -84,15 +85,47 @@ def _sport(value) -> str:
     return value if value in SPORT_LIST_URLS else ""
 
 
-class VolunteerListView(HostRequiredMixin, ListView):
-    template_name = "volunteer/list.html"
-    context_object_name = "volunteers"
-    # Set on a sport's own page: only volunteers of that league type, and its own stats.
+def editable_options(tournament, sport: str, *, is_host: bool) -> list:
+    """The roles a page may show and set: all of them, or on a sport's page that sport's
+    and the general ones. Committee roles stay with hosts, as on Users & roles."""
+    options = role_options(tournament)
+    if not sport:
+        return options
+    return [
+        option
+        for option in options
+        if option.league_type in ("", sport)
+        and (is_host or not (option.builtin and ROLES[option.token].committee))
+    ]
+
+
+class _VolunteerAccessMixin(RoleRequiredMixin):
+    """Hosts on every volunteer page; on a sport's page also whoever may manage that
+    sport's volunteers (its committee)."""
+
     sport = ""
 
     @cached_property
+    def is_host(self) -> bool:
+        return can_edit_tournament(self.request.user, self.tournament)
+
+    def has_required_role(self, user, tournament) -> bool:
+        if self.sport:
+            return Cap.VOLUNTEERS_MANAGE in self.staff.caps(sport=self.sport)
+        return self.is_host
+
+    def permission_denied_message(self) -> str:
+        who = f"the {League.Type(self.sport).label} committee and hosts" if self.sport else "hosts"
+        return role_denied_message(who, self.tournament)
+
+    @cached_property
     def options(self):
-        return role_options(self.tournament)
+        return editable_options(self.tournament, self.sport, is_host=self.is_host)
+
+
+class VolunteerListView(_VolunteerAccessMixin, ListView):
+    template_name = "volunteer/list.html"
+    context_object_name = "volunteers"
 
     @cached_property
     def filters(self) -> dict:
@@ -140,6 +173,7 @@ class VolunteerListView(HostRequiredMixin, ListView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
+        ctx["is_host"] = self.is_host
         ctx["sport"] = self.sport
         ctx["sport_label"] = League.Type(self.sport).label if self.sport else ""
         ctx["list_url"] = self.url(SPORT_LIST_URLS.get(self.sport, "tournament:volunteer_list"))
@@ -252,19 +286,30 @@ def assignment_stats(tournament, sport="") -> dict:
     }
 
 
-class VolunteerInlineAssignView(HostRequiredMixin, View):
+class VolunteerInlineAssignView(_VolunteerAccessMixin, View):
     """Save the per-row league type and roles straight from the table or the grid.
 
     The table autosaves: the browser posts one row at a time and wants JSON back, so a
     slow save never interrupts typing elsewhere. A form POST (no JS) still works and
     redirects, with a flash, to the list exactly as the host left it.
+
+    Posted from a sport's page (``?sport=`` on the action URL), it only touches the roles
+    that page shows: the volunteer keeps any other sport's roles. A non-host (the sport's
+    committee) only reaches volunteers of that sport.
     """
 
     http_method_names = ["post", "options"]
 
+    @cached_property
+    def sport(self) -> str:
+        return _sport(self.request.GET.get("sport", ""))
+
     def post(self, request, *args, **kwargs):
         row_pks = [pk for pk in request.POST.getlist("row") if pk.isdigit()]
-        volunteers = list(self.tournament.volunteers.filter(pk__in=row_pks))
+        rows = self.tournament.volunteers.filter(pk__in=row_pks)
+        if not self.is_host:
+            rows = rows.filter(league_type=self.sport)
+        volunteers = list(rows)
         if not volunteers:
             return self.respond(request, "Nothing to save.", ok=False)
 
@@ -276,7 +321,8 @@ class VolunteerInlineAssignView(HostRequiredMixin, View):
                     request, f"Unknown league type for {volunteer.full_name}.", ok=False
                 )
 
-        tokens = {option.token for option in role_options(self.tournament)}
+        editable = {option.token for option in self.options}
+        held = assigned_tokens(self.tournament, volunteers)
         granted = []
         try:
             with transaction.atomic():
@@ -285,11 +331,8 @@ class VolunteerInlineAssignView(HostRequiredMixin, View):
                         volunteer.league_type = types[volunteer.pk]
                         volunteer.save(update_fields=["league_type"])
                     # Absent means "no roles": clearing the last one must actually clear it.
-                    wanted = {
-                        token
-                        for token in request.POST.getlist(f"row_roles_{volunteer.pk}")
-                        if token in tokens
-                    }
+                    posted = set(request.POST.getlist(f"row_roles_{volunteer.pk}")) & editable
+                    wanted = (held[volunteer.pk] - editable) | posted
                     keys = assign_roles(volunteer, wanted, granted_by=request.user)
                     granted.append((volunteer, keys))
         except ValidationError as exc:
@@ -310,8 +353,7 @@ class VolunteerInlineAssignView(HostRequiredMixin, View):
         return self.respond(request, message, ok=True)
 
     def respond(self, request, message: str, *, ok: bool):
-        # Posted from a sport's page (``?sport=`` on the action URL): its counts, its list.
-        sport = _sport(request.GET.get("sport", ""))
+        sport = self.sport
         if request.headers.get("X-Requested-With") == "fetch":
             # The counts move with every save, so hand back fresh markup for them.
             stats = render_to_string(

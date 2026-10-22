@@ -268,7 +268,7 @@ def test_tournament_sidebar_for_host(client, tournament, league, stage):
     assert '<span class="count">3</span>' in aside  # teams
     assert reverse("tournament:referee_list", kwargs=slug) in aside
     assert reverse("soccer:results_entry", kwargs=slug) in aside
-    assert "<span>Enter results</span>" in aside
+    assert ">Enter results</a>" in aside  # a Soccer tool now
     assert reverse("soccer:dashboard_jump_to_match", kwargs=slug) not in aside
     detail = reverse("tournament:league_detail", kwargs={**slug, "abbrev": league.abbrev})
     assert detail in aside
@@ -289,7 +289,7 @@ def test_tournament_sidebar_for_viewer_links_stages_to_standings(client, public_
 
 
 def _sport_groups(client, url):
-    return {group.key: group for group in client.get(url).context["nav_sports"]}
+    return {group.sport.key: group for group in client.get(url).context["nav_sports"]}
 
 
 def test_leagues_sit_under_their_sport_and_only_present_sports_get_a_group(host_client, tournament):
@@ -326,9 +326,9 @@ def test_the_current_leagues_stages_start_open_and_the_others_folded(host_client
 @pytest.mark.parametrize(
     ("staff_role", "shown", "hidden"),
     [
-        (None, {"Rounds", "Documents", "Referees", "Volunteers"}, set()),
-        ("rescue.committee", {"Rounds", "Documents", "Referees"}, {"Volunteers"}),
-        ("soccer.scorekeeper", {"Referees"}, {"Rounds", "Documents", "Volunteers"}),
+        (None, {"Rounds", "Documents", "Referees", "Enter results", "Volunteers"}, set()),
+        ("rescue.committee", {"Rounds", "Documents", "Volunteers"}, {"Enter results"}),
+        ("soccer.scorekeeper", {"Referees", "Enter results"}, {"Rounds", "Volunteers"}),
     ],
 )
 def test_sport_tools_follow_the_callers_roles(

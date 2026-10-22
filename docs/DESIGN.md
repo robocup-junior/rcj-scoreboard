@@ -172,18 +172,27 @@ Filter chip (on/off). Dashed border off, solid-on when active
 Sidebar primitives. Already baked into `_sidebar.html` — extend that
 partial rather than reaching for these directly.
 
-### `.side-group` / `.side-tools` / `.side-league` / `.side-toggle`
-The sidebar's Leagues tree (`core/nav_tree.py`, rendered by `_sidebar.html`).
-One `.side-group` per sport the tournament has (Rescue, Soccer, OnStage): its
-header links to the sport's overview (`rescue:landing`, `soccer:landing`), a
-`.side-tools` row holds the pages every league of the sport shares (Rescue:
-Rounds, Fields, Documents, Cabinet, Reservations, Surveys, Volunteers; Soccer:
-Referees, Volunteers), shown only to callers who may open them, then one
-`.side-league` per league with its stages. Each `.side-toggle` is a
-`<button aria-expanded>` that folds the node it controls; `static/js/nav.js`
-remembers the choice in `localStorage`, and the branch holding the current page
-(`data-nav-current`) always starts open. Add a sport-wide page to `_TOOLS` in
-`core/nav_tree.py`, not to the template.
+### Sports: sidebar tree and overview page
+`core/sports.py` holds one entry per sport: its overview URL and the tools
+every league of the sport shares (Rescue: Rounds, Fields, Documents, Cabinet,
+Reservations, Surveys, Volunteers; Soccer: Enter results, Referees, Inspection
+modules, Volunteers), each gated on one `Cap`. Two consumers read it, so a new
+sport-wide page is one `Tool(...)` line, not template edits:
+
+- **Sidebar** (`_sidebar.html`): one `.side-group` per sport the tournament
+  has, its tools as a `.side-tools` row, then one `.side-league` per league
+  with its stages. Each `.side-toggle` is a `<button aria-expanded>`;
+  `static/js/nav.js` remembers folds in `localStorage`, and the branch holding
+  the current page (`data-nav-current`) always starts open.
+- **Overview page** (`core.views.sport.SportOverviewView`,
+  `templates/sport/overview.html`): the same view for `rescue:landing` and
+  `soccer:landing`. Tool cards (`.rescue-card-grid`), then one `.sport-league`
+  row per league with its stage pills.
+
+A sport's Volunteers page is the volunteer list fixed to that league type
+(`VolunteerListView(sport=…)`), open to hosts and to holders of
+`volunteers.manage` in that sport (its committee). It shows and saves only that
+sport's and the general roles; the volunteer keeps the rest.
 
 ---
 

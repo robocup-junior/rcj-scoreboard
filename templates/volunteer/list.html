@@ -2,12 +2,14 @@
 {% load nav_extras %}
 
 {% block tournament_actions %}
-  <a class="btn btn-primary btn-sm"
-     href="{% url 'tournament:volunteer_create' slug=tournament.slug %}">New volunteer</a>
-  <a class="btn btn-outline-secondary btn-sm ms-2"
-     href="{% url 'tournament:volunteer_import' slug=tournament.slug %}">Import CSV</a>
-  <a class="btn btn-outline-secondary btn-sm ms-2"
-     href="{% url 'tournament:volunteer_setup' slug=tournament.slug %}">Setup</a>
+  {% if is_host %}
+    <a class="btn btn-primary btn-sm"
+       href="{% url 'tournament:volunteer_create' slug=tournament.slug %}">New volunteer</a>
+    <a class="btn btn-outline-secondary btn-sm ms-2"
+       href="{% url 'tournament:volunteer_import' slug=tournament.slug %}">Import CSV</a>
+    <a class="btn btn-outline-secondary btn-sm ms-2"
+       href="{% url 'tournament:volunteer_setup' slug=tournament.slug %}">Setup</a>
+  {% endif %}
 {% endblock %}
 
 {% block topbar_crumbs_extra %}
@@ -109,7 +111,7 @@
         <td class="stack-title">
           {# Inside the cell: a bare input between <tr> and <td> is moved out of the table. #}
           <input type="hidden" name="row" value="{{ volunteer.pk }}">
-          <a href="{% url_with_return 'tournament:volunteer_detail' slug=tournament.slug pk=volunteer.pk %}">{{ volunteer.first_name }} {{ volunteer.last_name }}</a>
+          {% include "volunteer/_name.html" %}
         </td>
         <td data-label="Country">
           {{ volunteer.country.name }}
@@ -152,18 +154,20 @@
                   <span class="form-check-label">{{ role.label }}</span>
                 </label>
               {% empty %}
-                <span class="dropdown-item-text text-muted">No roles yet; add them under Setup.</span>
+                <span class="dropdown-item-text text-muted">No roles yet{% if is_host %}; add them under Setup{% endif %}.</span>
               {% endfor %}
             </div>
           </div>
         </td>
         <td class="text-end stack-actions" data-label="">
-          <span class="row-actions">
-            <a class="btn btn-sm btn-outline-secondary"
-               href="{% url_with_return 'tournament:volunteer_edit' slug=tournament.slug pk=volunteer.pk %}">Edit</a>
-            <a class="btn btn-sm btn-outline-danger"
-               href="{% url 'tournament:volunteer_delete' slug=tournament.slug pk=volunteer.pk %}">Delete</a>
-          </span>
+          {% if is_host %}
+            <span class="row-actions">
+              <a class="btn btn-sm btn-outline-secondary"
+                 href="{% url_with_return 'tournament:volunteer_edit' slug=tournament.slug pk=volunteer.pk %}">Edit</a>
+              <a class="btn btn-sm btn-outline-danger"
+                 href="{% url 'tournament:volunteer_delete' slug=tournament.slug pk=volunteer.pk %}">Delete</a>
+            </span>
+          {% endif %}
         </td>
       </tr>
       {% endfor %}
@@ -182,8 +186,8 @@
   <p class="text-muted">No volunteers match this filter.</p>
 {% elif sport %}
   <p class="text-muted">
-    No {{ sport_label }} volunteers yet. A volunteer shows here once their league is set to {{ sport_label }} on
-    <a href="{% url 'tournament:volunteer_list' slug=tournament.slug %}">the full list</a>.
+    No {{ sport_label }} volunteers yet. A volunteer shows here once their league is set to {{ sport_label }}{% if is_host %} on
+    <a href="{% url 'tournament:volunteer_list' slug=tournament.slug %}">the full list</a>{% endif %}.
   </p>
 {% else %}
   <p class="text-muted">

@@ -118,50 +118,6 @@ def _is_technical_challenge_stage(stage):
     return stage.stage_type == RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE
 
 
-class RescueTournamentLandingView(PublicOrMemberMixin, TemplateView):
-    """Tournament-level Rescue entry point: the "Common" (Teams / Rounds /
-    Fields) + "Leagues" card-grid dashboard from the CMS migration plan,
-    Phase 3a-A."""
-
-    capability_sport = Sport.RESCUE  # the Common cards' ``caps`` link to Rescue-only pages
-    template_name = "rescue/landing.html"
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        leagues = list(
-            self.tournament.leagues.filter(league_type=League.Type.RESCUE)
-            .order_by("order", "name")
-            .prefetch_related("stages")
-        )
-        for league in leagues:
-            league.rescue_can_configure = Cap.LEAGUE_CONFIGURE in self.staff.caps(league)
-            league.rescue_stage_cards = self._stage_cards(league)
-        ctx.update(
-            {
-                "tournament": self.tournament,
-                "leagues": leagues,
-            }
-        )
-        return ctx
-
-    def _stage_cards(self, league):
-        """One card row per Rescue stage: run-stages get a Runs pill (plus a
-        Maps pill when the stage type actually owns maps -- Simulation is a
-        run stage with no map concept, see ``MAP_STAGE_TYPES``), other stage
-        types get a single Open pill."""
-        cards = []
-        for stage in league.stages.filter(league_app=RESCUE_APP_LABEL).order_by("order", "name"):
-            cards.append(
-                {
-                    "stage": stage,
-                    "is_run_stage": _is_run_stage(stage),
-                    "has_maps": _is_map_stage(stage),
-                    "type_label": RESCUE_STAGE_TYPE_LABELS.get(stage.stage_type, stage.stage_type),
-                }
-            )
-        return cards
-
-
 class RescueRoundListView(CapabilityRequiredMixin, TemplateView):
     """Tournament-wide Round management (Common -> Rounds card target)."""
 

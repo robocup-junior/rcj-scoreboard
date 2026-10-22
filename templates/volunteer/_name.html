@@ -1,0 +1,1 @@
+{% load nav_extras %}{# The volunteer's name; a link to their page for hosts, who alone may open it. #}{% if is_host %}<a href="{% url_with_return 'tournament:volunteer_detail' slug=tournament.slug pk=volunteer.pk %}">{{ volunteer.first_name }} {{ volunteer.last_name }}</a>{% else %}{{ volunteer.first_name }} {{ volunteer.last_name }}{% endif %}

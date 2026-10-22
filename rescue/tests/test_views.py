@@ -182,8 +182,10 @@ def test_landing_shows_common_cards_and_league_hero_cards(client):
     assert "Rounds" in html
     assert "Fields" in html
     assert "LIN" in html
-    assert _maps_url(tournament, league, stage).encode() in resp.content
-    assert _runs_url(tournament, league, stage).encode() in resp.content
+    stage_page = reverse(
+        "rescue:stage", kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": stage.pk}
+    )
+    assert stage_page.encode() in resp.content
 
 
 def test_landing_shows_setup_link_for_league_without_stage(client):
