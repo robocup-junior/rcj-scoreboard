@@ -207,9 +207,7 @@ class LeagueForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         for name in ("match_duration", "break_between_matches"):
             value = getattr(getattr(self.instance, "schedule_overrides", None), name, None)
-            self.initial.setdefault(
-                f"{name}_minutes", None if value is None else round(value.total_seconds() / 60)
-            )
+            self.initial.setdefault(f"{name}_minutes", self._override_minutes(name, value))
         if self.instance.pk:
             # Type and subleague are fixed at creation (see clean_league_type_scoring).
             self.fields["league_type"].disabled = True
@@ -231,6 +229,13 @@ class LeagueForm(forms.ModelForm):
                 self.save_schedule_overrides(league)
         return league
 
+    @staticmethod
+    def _override_minutes(name, value):
+        if value is None:
+            return None
+        minutes = round(value.total_seconds() / 60)
+        return max(1, minutes) if name == "match_duration" else minutes
+
     def save_schedule_overrides(self, league):
         if league.league_type != League.Type.SOCCER:
             return
@@ -240,7 +245,7 @@ class LeagueForm(forms.ModelForm):
             stored = getattr(getattr(league, "schedule_overrides", None), name, None)
             values[name] = (
                 stored
-                if stored is not None and minutes == round(stored.total_seconds() / 60)
+                if stored is not None and minutes == self._override_minutes(name, stored)
                 else None
                 if minutes is None
                 else datetime.timedelta(minutes=minutes)

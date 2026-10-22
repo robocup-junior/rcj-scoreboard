@@ -9,7 +9,10 @@
       pending = new AbortController();
       output.textContent = 'Checking conflicts…';
       try {
-        const response = await fetch(`${form.action}?preview=1`, {
+        // Named form controls can shadow properties such as `action`.
+        const previewUrl = new URL(form.getAttribute('action'), window.location.href);
+        previewUrl.searchParams.set('preview', '1');
+        const response = await fetch(previewUrl, {
           method: 'POST', body: new FormData(form), signal: pending.signal,
           credentials: 'same-origin', headers: {'Accept': 'application/json'},
         });

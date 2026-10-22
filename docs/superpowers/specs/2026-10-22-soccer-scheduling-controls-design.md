@@ -68,8 +68,12 @@ local times fail form validation.
 
 Auto-place, manual edits, batch shifts and referee assignment changes
 first lock the tournament row. Schedule writers then lock tournament-wide
-stage and match rows in primary-key order. This serializes placements on
-fields shared across stages. Each submitted match carries its version.
+match and availability rows in primary-key order, with explicit lock targets
+that exclude joined stage and league rows. This serializes placements on
+fields shared across stages and avoids inverting fixture-generation locks.
+Fixture generation creates undated matches, so it does not need a stage lock
+shared with the scheduler. Match locks and the final version check protect
+against concurrent fixture deletion and result edits. Each submitted match carries its version.
 The final update also compares that version and scheduled status. A stale
 row returns 409 and rolls back the entire batch. Schedule changes bump
 the same version as result edits. An in-flight referee-app result must

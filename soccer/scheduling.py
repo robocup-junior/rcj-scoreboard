@@ -435,12 +435,13 @@ def _lock_tournament_rows(stage) -> None:
     # Every schedule mutation shares the tournament lock, including different stages.
     Tournament.objects.select_for_update().get(pk=tournament.pk)
     for rows in (
-        Stage.objects.filter(league__tournament=tournament),
         Match.objects.filter(stage__league__tournament=tournament),
         FieldAvailability.objects.filter(field__tournament=tournament),
         RefereeAvailability.objects.filter(referee__tournament=tournament),
     ):
-        list(rows.select_for_update().order_by("pk"))
+        # Joined filters must not lock Stage/League ancestors: fixture writers
+        # already hold those rows before reading the tournament configuration.
+        list(rows.select_for_update(of=("self",)).order_by("pk"))
 
 
 def _run(stage, n_referees_per_match, mode, persist, actor=None) -> AutoplaceReport:

@@ -363,3 +363,27 @@ def test_league_form_roundtrip_null_and_override(league):
     assert form.is_valid(), form.errors
     form.save()
     assert not LeagueScheduleOverrides.objects.filter(league=league).exists()
+
+
+@pytest.mark.parametrize("seconds", [20, 90])
+def test_league_form_preserves_short_stored_slots(league, seconds):
+    LeagueScheduleOverrides.objects.create(
+        league=league, match_duration=datetime.timedelta(seconds=seconds)
+    )
+    initial = LeagueForm(instance=league)
+    payload = {
+        "name": league.name,
+        "abbrev": league.abbrev,
+        "league_type": "soccer",
+        "points_win": 3,
+        "points_draw": 1,
+        "points_loss": 0,
+        "bye_home_goals": 10,
+        "match_duration_minutes": initial.initial["match_duration_minutes"],
+    }
+    form = LeagueForm(payload, instance=league)
+    assert form.is_valid(), form.errors
+    form.save()
+    assert LeagueScheduleOverrides.objects.get(league=league).match_duration == datetime.timedelta(
+        seconds=seconds
+    )
