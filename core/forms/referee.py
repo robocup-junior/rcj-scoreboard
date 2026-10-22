@@ -2,7 +2,6 @@ import datetime
 import zoneinfo
 
 from django import forms
-from django.contrib.auth import get_user_model
 from django.utils import timezone as dj_timezone
 
 from core.models import League
@@ -10,10 +9,11 @@ from soccer.models import Referee, RefereeAvailability, RefereeLeagueEligibility
 
 
 class RefereeForm(forms.ModelForm):
-    """A referee plus two proxy fields: ``leagues`` (eligibility rows) and ``email`` (login).
+    """Roster details of a referee, plus ``leagues`` (eligibility rows).
 
-    The view pins ``tournament`` and calls :meth:`sync_eligibility` after save,
-    inside its transaction.
+    Who is a referee, their name and their login account come from their volunteer
+    record (``core.builtin_roles``); this form only edits what the roster adds. The view
+    calls :meth:`sync_eligibility` after save, inside its transaction.
     """
 
     leagues = forms.ModelMultipleChoiceField(
@@ -22,56 +22,22 @@ class RefereeForm(forms.ModelForm):
         required=False,
         help_text="Leagues this referee may officiate.",
     )
-    email = forms.EmailField(
-        required=False,
-        label="Login email",
-        help_text=(
-            "Optional. Links this referee to a login account so they can "
-            "see their own schedule. Leave blank to keep them unlinked."
-        ),
-    )
 
     class Meta:
         model = Referee
-        fields = ["first_name", "last_name", "active", "position", "notes"]
+        fields = ["active", "position", "notes"]
         widgets = {"notes": forms.Textarea(attrs={"rows": 3})}
 
     def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, **kwargs)
-        self._tournament = tournament
-        self._linked_user = None
         self.fields["leagues"].queryset = tournament.leagues.order_by("order", "abbrev")
-        if self.instance.pk is None:
-            self.instance.tournament = tournament
-            return
         self.fields["leagues"].initial = list(self._eligible_league_ids())
-        if self.instance.user_id is not None:
-            self.fields["email"].initial = self.instance.user.email
 
     def _eligible_league_ids(self):
         return self.instance.league_eligibilities.values_list("league_id", flat=True)
 
-    def clean_email(self):
-        email = (self.cleaned_data.get("email") or "").strip().lower()
-        self._linked_user = None
-        if email:
-            self._linked_user = get_user_model().objects.filter(email__iexact=email).first()
-        if self._linked_user is not None:
-            clash = (
-                Referee.objects.filter(tournament=self._tournament, user=self._linked_user)
-                .exclude(pk=self.instance.pk or 0)
-                .exists()
-            )
-            if clash:
-                raise forms.ValidationError(
-                    "That account is already linked to another referee in this tournament."
-                )
-        return email
-
     def clean(self):
         cleaned = super().clean()
-        if self.instance.pk is None:
-            return cleaned
         # MatchReferee.clean() only checks eligibility / active at assignment
         # time, so dropping either here would strand the referee on scheduled
         # matches. self.instance still holds the stored values during clean().
@@ -103,20 +69,6 @@ class RefereeForm(forms.ModelForm):
                 "matches. Reassign those matches first.",
             )
         return cleaned
-
-    def save(self, commit=True):
-        email = self.cleaned_data.get("email", "")
-        if not email:
-            self.instance.user = None
-        else:
-            # Re-check: the address may have signed up since clean() ran.
-            users = get_user_model().objects
-            self.instance.user = (
-                self._linked_user
-                or users.filter(email__iexact=email).first()
-                or users.create_user(email=email)
-            )
-        return super().save(commit=commit)
 
     def sync_eligibility(self, referee):
         """Diff the selected leagues against the referee's eligibility rows."""

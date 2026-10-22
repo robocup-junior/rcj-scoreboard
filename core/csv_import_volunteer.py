@@ -23,6 +23,9 @@ from core.csv_import import (
     summarize,
 )
 from core.models import Volunteer
+from core.roles import BUILTIN_VOLUNTEER_ROLES, ROLES
+
+_BUILTIN_BY_LABEL = {role.label.lower(): role for role in BUILTIN_VOLUNTEER_ROLES.values()}
 
 # Documented order for the header row shown on the upload page.
 COLUMN_ORDER = (
@@ -35,7 +38,7 @@ COLUMN_ORDER = (
     "country",
     "english_proficiency",
     "experience",
-    "role_preferences",
+    "preferences",
     "assigned_roles",
     "notes",
 )
@@ -163,6 +166,14 @@ def _resolve_roles(entries, catalog, field_name, errors) -> list[dict]:
     """
     specs: list[dict] = []
     for entry in entries:
+        # The app's own roles: unqualified labels only, resolved to their built-in token.
+        own = _BUILTIN_BY_LABEL.get(entry.strip().lower())
+        if own is not None:
+            if any(other["builtin"] == own.key for other in specs):
+                errors.setdefault(field_name, f"Repeated role: {entry!r}.")
+            else:
+                specs.append({"pk": None, "builtin": own.key, "league_pk": None, "name": own.label})
+            continue
         league_name, role_name = _split_role(entry)
         if not role_name:
             errors.setdefault(field_name, f"Missing role name in {entry!r}.")
@@ -195,14 +206,26 @@ def _resolve_roles(entries, catalog, field_name, errors) -> list[dict]:
                 "write it as 'League · Role'.",
             )
             continue
+        # Built-in roles exist in every tournament, so this is "League · Rescue judge":
+        # creating that would be a custom role that looks the same and does nothing.
+        builtin = _BUILTIN_BY_LABEL.get(role_name.lower()) if existing is None else None
+        if builtin is not None:
+            errors.setdefault(
+                field_name, f"{builtin.label!r} is a built-in role: write it without a league."
+            )
+            continue
         if any(
             other["name"].lower() == role_name.lower() and other["league_pk"] == league_pk
             for other in specs
         ):
             errors.setdefault(field_name, f"Repeated role: {entry!r}.")
             continue
-        specs.append({"pk": existing, "league_pk": league_pk, "name": role_name})
+        specs.append({"pk": existing, "builtin": "", "league_pk": league_pk, "name": role_name})
     return specs
+
+
+def _gives_staff_role(specs) -> bool:
+    return any(spec["builtin"] in ROLES for spec in specs)
 
 
 def _parse_row(raw: dict, row_number: int, catalog: _Catalog) -> ParsedRow:
@@ -248,6 +271,8 @@ def _parse_row(raw: dict, row_number: int, catalog: _Catalog) -> ParsedRow:
 
     notes = cell("notes")
     _check_length(notes, "notes", 1000, errors)
+    preferences = cell("preferences")
+    _check_length(preferences, "preferences", 1000, errors)
 
     data = {
         "external_id": external_id,
@@ -261,6 +286,7 @@ def _parse_row(raw: dict, row_number: int, catalog: _Catalog) -> ParsedRow:
             cell("english_proficiency"), Volunteer.English, "english_proficiency", errors
         ),
         "notes": notes,
+        "preferences": preferences,
         "experience_pks": _resolve_list(
             _split_list(cell("experience")),
             catalog.events,
@@ -268,9 +294,6 @@ def _parse_row(raw: dict, row_number: int, catalog: _Catalog) -> ParsedRow:
             "event",
             errors,
             hint="Add it under Volunteers → Setup first.",
-        ),
-        "role_pref_specs": _resolve_roles(
-            _split_list(cell("role_preferences")), catalog, "role_preferences", errors
         ),
         "assigned_role_specs": _resolve_roles(
             _split_list(cell("assigned_roles")), catalog, "assigned_roles", errors
@@ -284,6 +307,17 @@ def _parse_row(raw: dict, row_number: int, catalog: _Catalog) -> ParsedRow:
         errors=errors,
     )
     _classify(row, catalog)
+    # Only new volunteers get assignments from a file (see the confirm view).
+    if (
+        row.action == "create"
+        and not data["email"]
+        and _gives_staff_role(data["assigned_role_specs"])
+    ):
+        row.action = "error"
+        row.errors.setdefault(
+            "assigned_roles",
+            "Staff roles are given to a login account, which needs an email address.",
+        )
     return row
 
 
@@ -367,8 +401,8 @@ def new_role_specs(rows) -> list[dict]:
         data = row.data if isinstance(row, ParsedRow) else row["data"]
         if action == "error":
             continue
-        for spec in (*data["role_pref_specs"], *data["assigned_role_specs"]):
-            if spec["pk"] is None:
+        for spec in data["assigned_role_specs"]:
+            if spec["pk"] is None and not spec["builtin"]:
                 seen.setdefault((spec["league_pk"], spec["name"].lower()), spec)
     return list(seen.values())
 
@@ -383,9 +417,7 @@ def csv_template(tournament) -> str:
     leagues = tournament.leagues.order_by("order", "name")[:2]
     names = list(dict.fromkeys(league.name for league in leagues))
     event = tournament.volunteer_events.first()
-    roles = [
-        f"{name} · {role}" for name, role in zip(names, ("Maze Judge", "Referee"), strict=False)
-    ]
+    roles = [f"{name} · Maze Judge" for name in names[:1]]
     example = {
         "id": "42",
         "first_name": "Ada",
@@ -396,7 +428,7 @@ def csv_template(tournament) -> str:
         "country": "GB",
         "english_proficiency": "fluent",
         "experience": str(event) if event else "",
-        "role_preferences": LIST_SEPARATOR.join(roles),
+        "preferences": "Maze judge first, otherwise referee",
         "assigned_roles": roles[0] if roles else "Registration Desk",
         "notes": "Available from Friday",
     }

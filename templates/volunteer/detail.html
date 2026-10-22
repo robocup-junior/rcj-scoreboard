@@ -18,7 +18,7 @@
   Age: {{ volunteer.age|default:"—" }}<br>
   Country: {{ volunteer.country.name }}<br>
   English: {{ volunteer.get_english_proficiency_display }}<br>
-  League: {% if volunteer.league_type %}{{ volunteer.get_league_type_display }}{% else %}{{ auto_label }}{% endif %}<br>
+  League: {% if volunteer.league_type %}{{ volunteer.get_league_type_display }}{% else %}—{% endif %}<br>
   Email: {{ volunteer.email }}<br>
   {% if volunteer.user %}Login account: <code>{{ volunteer.user.email }}</code>{% endif %}
 </p>
@@ -36,21 +36,17 @@
   <p class="text-muted">No experience recorded.</p>
 {% endif %}
 
-<h3 class="h5 mt-4 mb-2">Preferred roles</h3>
-{% if role_preferences %}
-  <ul class="list-unstyled mb-0">
-    {% for pref in role_preferences %}
-      <li><span class="pill mute">#{{ pref.rank }}</span> {{ pref.role.label }}</li>
-    {% endfor %}
-  </ul>
+<h3 class="h5 mt-4 mb-2">Preferences</h3>
+{% if volunteer.preferences %}
+  <p>{{ volunteer.preferences|linebreaksbr }}</p>
 {% else %}
   <p class="text-muted">None.</p>
 {% endif %}
 
 <h3 class="h5 mt-4 mb-2">Assigned roles</h3>
-{% if assignments %}
-  {% for assign in assignments %}
-    <span class="pill ok">{{ assign.role }}</span>
+{% if roles %}
+  {% for role in roles %}
+    <span class="pill ok">{{ role.label }}</span>
   {% endfor %}
 {% else %}
   <p class="text-muted">None.</p>

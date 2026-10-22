@@ -1,47 +1,6 @@
-// Volunteer form: the order roles are ticked in is the preference ranking. Each ticked
-// box shows its rank, and the hidden role_order field carries the order to the server.
-// Without JS the field keeps its rendered value and the server ranks any newly ticked
-// role after it, in page order.
-(function () {
-  "use strict";
-
-  var holder = document.querySelector("[data-role-ranking]");
-  var orderField = document.getElementById("id_role_order");
-  if (!holder || !orderField) return;
-  var boxes = holder.querySelectorAll('input[type="checkbox"][name="role_preferences"]');
-
-  var order = orderField.value.split(",").filter(function (pk) {
-    return holder.querySelector('input[name="role_preferences"][value="' + pk + '"]:checked');
-  });
-  // Ticked on render but missing from the order (a re-rendered invalid form): page order.
-  boxes.forEach(function (box) {
-    if (box.checked && order.indexOf(box.value) === -1) order.push(box.value);
-  });
-
-  function render() {
-    orderField.value = order.join(",");
-    boxes.forEach(function (box) {
-      var badge = box.closest("label").querySelector("[data-pref-rank]");
-      var rank = order.indexOf(box.value) + 1;
-      badge.textContent = rank ? String(rank) : "";
-      badge.hidden = !rank;
-    });
-  }
-
-  holder.addEventListener("change", function (event) {
-    var box = event.target;
-    if (box.name !== "role_preferences") return;
-    var at = order.indexOf(box.value);
-    if (box.checked && at === -1) order.push(box.value);
-    if (!box.checked && at !== -1) order.splice(at, 1);
-    render();
-  });
-  render();
-})();
-
 // Volunteer table and grid: autosave a row as soon as its league type or roles change.
 // The table's role picker shows general roles, the roles of the row's league type, and
-// anything already ticked; the grid shows every role to everyone. Without JS both post
+// anything already ticked (built-in roles carry their sport as their type); the grid shows every role to everyone. Without JS both post
 // through the "Save table" fallback button.
 (function () {
   "use strict";
@@ -56,16 +15,15 @@
     if (window.rcjToast) window.rcjToast(message, { level: level });
   }
 
-  // The host's pick, else what the first preferred role implies ("" when nothing does).
-  function effectiveType(row) {
+  // The row's league type ("" when not set: then every role is offered).
+  function rowType(row) {
     var select = row.querySelector("select[data-row-type]");
-    if (!select) return "";
-    return select.value || select.dataset.autoType || "";
+    return select ? select.value : "";
   }
 
   function syncRoles(row) {
     if (!isGrid) {
-      var type = effectiveType(row);
+      var type = rowType(row);
       row.querySelectorAll("[data-role-type]").forEach(function (box) {
         var roleType = box.dataset.roleType;
         var usable = !roleType || !type || roleType === type || box.checked;

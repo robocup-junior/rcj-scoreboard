@@ -13,46 +13,35 @@
   {% include "tournament/_form_field.html" with field=form.experience %}
 
   <h3 class="h6 mt-4">Preferences</h3>
-  {% with role_groups=form.role_pref_groups %}
-    {% if role_groups %}
-      <div class="mb-1">
-        <span class="form-label">{{ form.role_preferences.label }}</span>
-        <div class="form-text mt-0">{{ form.role_preferences.help_text }}</div>
-      </div>
-      {% if form.role_preferences.errors %}
-        <div class="alert alert-danger py-2">{{ form.role_preferences.errors }}</div>
-      {% endif %}
-      {# static/js/volunteer.js numbers the ticked boxes and fills role_order. #}
-      <div data-role-ranking>
-        {{ form.role_order }}
-        {% for group in role_groups %}
-          <fieldset class="mb-2">
-            <legend class="h6 mb-1">{{ group.label }}</legend>
-            <div class="row g-1">
-              {% for box in group.boxes %}
-                <div class="col-md-4">
-                  <label class="form-check">
-                    {{ box.tag }}
-                    <span class="form-check-label">{{ box.choice_label }}</span>
-                    <span class="pref-rank" data-pref-rank hidden></span>
-                  </label>
-                </div>
-              {% endfor %}
-            </div>
-          </fieldset>
-        {% endfor %}
-      </div>
-    {% else %}
-      <p class="text-muted">
-        This tournament has no volunteer roles yet, so there is nothing to prefer.
-        Add them under <a href="{% url 'tournament:volunteer_setup' slug=tournament.slug %}">Setup</a>.
-      </p>
-    {% endif %}
-  {% endwith %}
+  {% include "tournament/_form_field.html" with field=form.preferences %}
   {% include "tournament/_form_field.html" with field=form.league_type %}
 
   <h3 class="h6 mt-4">Assigned roles</h3>
-  {% include "tournament/_form_field.html" with field=form.assigned_roles %}
+  {% with role_groups=form.assigned_role_groups %}
+    {% if role_groups %}
+      <div class="mb-1">
+        <div class="form-text mt-0">{{ form.assigned_roles.help_text }}</div>
+      </div>
+      {% if form.assigned_roles.errors %}
+        <div class="alert alert-danger py-2">{{ form.assigned_roles.errors }}</div>
+      {% endif %}
+      {% for group in role_groups %}
+        <fieldset class="mb-2">
+          <legend class="h6 mb-1">{{ group.label }}</legend>
+          <div class="row g-1">
+            {% for box in group.boxes %}
+              <div class="col-md-4">
+                <label class="form-check">
+                  {{ box.tag }}
+                  <span class="form-check-label">{{ box.choice_label }}</span>
+                </label>
+              </div>
+            {% endfor %}
+          </div>
+        </fieldset>
+      {% endfor %}
+    {% endif %}
+  {% endwith %}
 
   <h3 class="h6 mt-4">Access</h3>
   {% include "tournament/_form_field.html" with field=form.link_account %}

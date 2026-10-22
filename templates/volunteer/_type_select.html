@@ -1,14 +1,12 @@
 {% comment %}
-  Per-row league type, shared by the table and the grid. The blank option is "Auto":
-  the league type of the first preferred role, shown in its label so the host sees what
-  Auto currently means. data-auto-type lets volunteer.js resolve it without a round trip.
-  Context: volunteer (annotated by VolunteerQuerySet.with_league_types), filter_league_types.
+  Per-row league type, shared by the table and the grid. The blank option means "not
+  set": the volunteer helps with no particular sport yet.
+  Context: volunteer, filter_league_types.
 {% endcomment %}
 <select class="form-select form-select-sm" data-row-type
         name="row_type_{{ volunteer.pk }}"
-        data-auto-type="{{ volunteer.auto_league_type|default_if_none:'' }}"
         aria-label="League type for {{ volunteer.full_name }}">
-  <option value="">{{ volunteer.auto_label }}</option>
+  <option value="">— not set —</option>
   {% for value, label in filter_league_types %}
     <option value="{{ value }}" {% if value == volunteer.league_type %}selected{% endif %}>{{ label }}</option>
   {% endfor %}

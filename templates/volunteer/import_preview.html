@@ -34,8 +34,8 @@
         <th scope="col">Country</th>
         <th scope="col">English</th>
         <th scope="col" class="text-end">Experience</th>
-        <th scope="col" class="text-end">Role prefs</th>
         <th scope="col" class="text-end">Assigned roles</th>
+        <th scope="col">Preferences</th>
         <th scope="col">Notes</th>
       </tr>
     </thead>
@@ -62,8 +62,8 @@
         <td>{{ r.data.country }}</td>
         <td>{{ r.data.english_proficiency }}</td>
         <td class="text-end">{{ r.data.experience_pks|length }}</td>
-        <td class="text-end">{{ r.data.role_pref_specs|length }}</td>
         <td class="text-end">{{ r.data.assigned_role_specs|length }}</td>
+        <td>{{ r.data.preferences|default:"—" }}</td>
         <td>{{ r.data.notes|default:"—" }}</td>
       </tr>
       {% if r.errors %}

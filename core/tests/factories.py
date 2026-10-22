@@ -139,16 +139,6 @@ class VolunteerFactory(factory.django.DjangoModelFactory):
     english_proficiency = "fluent"
 
 
-class VolunteerRolePreferenceFactory(factory.django.DjangoModelFactory):
-    class Meta:
-        model = "core.VolunteerRolePreference"
-
-    volunteer = factory.SubFactory(VolunteerFactory)
-    role = factory.LazyAttribute(lambda o: VolunteerRoleFactory(tournament=o.volunteer.tournament))
-    # Next free rank, so a test lists wishes in the order it creates them.
-    rank = factory.LazyAttribute(lambda o: o.volunteer.role_preferences.count() + 1)
-
-
 class VolunteerAssignmentFactory(factory.django.DjangoModelFactory):
     class Meta:
         model = "core.VolunteerAssignment"

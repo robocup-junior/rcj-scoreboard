@@ -27,10 +27,41 @@
 
 <h3 class="h5 mt-4 mb-2">Roles</h3>
 <p class="text-muted">
-  A role belongs to one league and is shown with its short name in front (e.g. “RMZ Judge”).
-  When creating a role you can tick several leagues at once. Roles without a league are
-  general roles: anyone can be given them, whatever their league.
+  <strong>Built-in roles</strong> are the app's own roles and every tournament has them:
+  a staff role (Rescue judge, Scorekeeper, …) gives the volunteer that role's access, the
+  same as granting it under
+  <a href="{% url 'tournament:staff_roles' slug=tournament.slug %}">Users &amp; roles</a>,
+  and Referee puts them on the
+  <a href="{% url 'tournament:referee_list' slug=tournament.slug %}">referee roster</a>.
+  They cover their whole sport.
+  <strong>Custom roles</strong> are only labels for staffing and have no effect: one belongs
+  to one league and is shown with its short name in front (e.g. “RMZ Judge”); without a
+  league it is a general role anyone can be given. A custom role that means a built-in
+  one can be merged into it from its Edit page.
 </p>
+<h4 class="h6 mt-3 mb-2">Built-in roles</h4>
+<div class="table-wrap">
+  <table class="table table-sm align-middle">
+    <thead>
+      <tr>
+        <th scope="col">Role</th>
+        <th scope="col">Sport</th>
+        <th scope="col">Effect</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for role in builtin_roles %}
+      <tr>
+        <td>{{ role.label }} <span class="pill ok">built-in</span></td>
+        <td>All of {{ role.sport.value|title }}</td>
+        <td class="text-muted">{{ role.summary }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<h4 class="h6 mt-3 mb-2">Custom roles</h4>
 {% if volunteer_roles %}
   <div class="table-wrap">
     <table class="table table-sm align-middle">
@@ -62,11 +93,11 @@
     </table>
   </div>
 {% else %}
-  <p class="text-muted">No roles defined.</p>
+  <p class="text-muted">No custom roles defined.</p>
 {% endif %}
 <div class="mt-2">
   <a class="btn btn-primary btn-sm"
-     href="{% url 'tournament:volunteer_role_create' slug=tournament.slug %}">New role</a>
+     href="{% url 'tournament:volunteer_role_create' slug=tournament.slug %}">New custom role</a>
 </div>
 
 <h3 class="h5 mt-4 mb-2">Past events</h3>

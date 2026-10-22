@@ -34,7 +34,7 @@ def vocabulary(tournament):
         "soccer": soccer,
         "maze": VolunteerRoleFactory(tournament=tournament, league=rescue, name="Maze Judge"),
         "line": VolunteerRoleFactory(tournament=tournament, league=rescue, name="Line Judge"),
-        "referee": VolunteerRoleFactory(tournament=tournament, league=soccer, name="Referee"),
+        "timekeeper": VolunteerRoleFactory(tournament=tournament, league=soccer, name="Timekeeper"),
         "desk": VolunteerRoleFactory(tournament=tournament, league=None, name="Desk"),
         "event": VolunteerEventFactory(tournament=tournament, name="RoboCup Bordeaux", year=2023),
     }
@@ -174,24 +174,79 @@ def test_two_rows_for_one_person_are_both_flagged(tournament):
     assert "row(s) 2" in parsed.rows[1].errors["first_name"]
 
 
-def test_list_order_becomes_rank_order(tournament, vocabulary):
+def test_preferences_are_kept_as_free_text(tournament, vocabulary):
     parsed = parse_volunteers_csv(
         _csv(
             {
                 "first_name": "Ada",
                 "last_name": "L",
-                "role_preferences": "Soccer · Referee;Rescue · Line Judge;Desk",
+                "preferences": "Maze judge, else any referee job",
             }
         ),
         tournament,
     )
-    data = parsed.rows[0].data
-    assert parsed.rows[0].action == "create"
-    assert [spec["pk"] for spec in data["role_pref_specs"]] == [
-        vocabulary["referee"].pk,
-        vocabulary["line"].pk,
-        vocabulary["desk"].pk,
+    row = parsed.rows[0]
+    assert row.action == "create"
+    assert row.data["preferences"] == "Maze judge, else any referee job"
+
+
+def test_overlong_preferences_are_a_row_error(tournament):
+    parsed = parse_volunteers_csv(
+        _csv({"first_name": "Ada", "last_name": "L", "preferences": "x" * 1001}), tournament
+    )
+    assert parsed.rows[0].action == "error"
+    assert "preferences" in parsed.rows[0].errors
+
+
+def test_the_old_role_preferences_column_is_no_longer_accepted(tournament):
+    parsed = parse_volunteers_csv(
+        _csv(header=HEADER.replace("preferences", "role_preferences")), tournament
+    )
+    assert parsed.file_errors
+
+
+def test_builtin_labels_resolve_to_builtin_tokens_case_insensitively(tournament, vocabulary):
+    parsed = parse_volunteers_csv(
+        _csv(
+            {
+                "first_name": "A",
+                "last_name": "B",
+                "email": "a@example.org",
+                "assigned_roles": "rescue JUDGE;Referee;Desk",
+            }
+        ),
+        tournament,
+    )
+    row = parsed.rows[0]
+    assert row.errors == {}
+    assert [spec["builtin"] for spec in row.data["assigned_role_specs"]] == [
+        "rescue.judge",
+        "soccer.referee",
+        "",
     ]
+    # Built-in roles exist everywhere, so the import never offers to create them.
+    assert parsed.summary["new_roles"] == 0
+
+
+def test_a_league_qualified_builtin_label_is_a_row_error(tournament, vocabulary):
+    parsed = parse_volunteers_csv(
+        _csv({"first_name": "A", "last_name": "B", "assigned_roles": "RES · Rescue judge"}),
+        tournament,
+    )
+    assert parsed.rows[0].action == "error"
+    assert "built-in" in parsed.rows[0].errors["assigned_roles"]
+
+
+def test_a_new_volunteer_given_a_staff_role_needs_an_email(tournament, vocabulary):
+    parsed = parse_volunteers_csv(
+        _csv(
+            {"first_name": "A", "last_name": "B", "assigned_roles": "Rescue judge"},
+            {"first_name": "C", "last_name": "D", "assigned_roles": "Referee"},
+        ),
+        tournament,
+    )
+    assert [row.action for row in parsed.rows] == ["error", "create"]
+    assert "email" in parsed.rows[0].errors["assigned_roles"]
 
 
 @pytest.mark.parametrize(
@@ -237,8 +292,7 @@ def test_an_unknown_role_is_queued_for_creation_not_rejected(tournament, vocabul
             {
                 "first_name": "A",
                 "last_name": "B",
-                "role_preferences": "Rescue · Ramp Judge",
-                "assigned_roles": "Runner",
+                "assigned_roles": "Rescue · Ramp Judge;Runner",
             }
         ),
         tournament,
@@ -246,11 +300,11 @@ def test_an_unknown_role_is_queued_for_creation_not_rejected(tournament, vocabul
     row = parsed.rows[0]
     assert row.action == "create"
     assert row.errors == {}
-    assert row.data["role_pref_specs"] == [
-        {"pk": None, "league_pk": vocabulary["rescue"].pk, "name": "Ramp Judge"}
+    assert row.data["assigned_role_specs"] == [
+        {"pk": None, "builtin": "", "league_pk": vocabulary["rescue"].pk, "name": "Ramp Judge"},
+        # No league qualifier means a general role.
+        {"pk": None, "builtin": "", "league_pk": None, "name": "Runner"},
     ]
-    # No league qualifier means a general role.
-    assert row.data["assigned_role_specs"] == [{"pk": None, "league_pk": None, "name": "Runner"}]
     assert parsed.summary["new_roles"] == 2
 
 
@@ -277,18 +331,18 @@ def test_a_new_role_under_an_unknown_league_is_still_an_error(tournament, vocabu
 def test_bare_role_name_shared_by_two_leagues_is_ambiguous(tournament, vocabulary):
     VolunteerRoleFactory(tournament=tournament, league=vocabulary["soccer"], name="Maze Judge")
     parsed = parse_volunteers_csv(
-        _csv({"first_name": "A", "last_name": "B", "role_preferences": "Maze Judge"}), tournament
+        _csv({"first_name": "A", "last_name": "B", "assigned_roles": "Maze Judge"}), tournament
     )
-    assert "Ambiguous role" in parsed.rows[0].errors["role_preferences"]
+    assert "Ambiguous role" in parsed.rows[0].errors["assigned_roles"]
     assert parsed.rows[0].action == "error"
 
 
 def test_repeated_entry_in_one_list_is_an_error(tournament, vocabulary):
     parsed = parse_volunteers_csv(
-        _csv({"first_name": "A", "last_name": "B", "role_preferences": "Desk;desk"}),
+        _csv({"first_name": "A", "last_name": "B", "assigned_roles": "Desk;desk"}),
         tournament,
     )
-    assert "Repeated role" in parsed.rows[0].errors["role_preferences"]
+    assert "Repeated role" in parsed.rows[0].errors["assigned_roles"]
 
 
 def test_event_matches_with_and_without_the_year(tournament, vocabulary):
@@ -363,9 +417,8 @@ def test_the_downloadable_template_parses_against_its_own_tournament(tournament,
     assert parsed.rows[0].errors == {}
     assert parsed.rows[0].action == "create"
     # The example row names this tournament's leagues, so its roles resolve as they are.
-    assert [spec["pk"] for spec in parsed.rows[0].data["role_pref_specs"]] == [
-        vocabulary["maze"].pk,
-        vocabulary["referee"].pk,
+    assert [spec["pk"] for spec in parsed.rows[0].data["assigned_role_specs"]] == [
+        vocabulary["maze"].pk
     ]
 
 

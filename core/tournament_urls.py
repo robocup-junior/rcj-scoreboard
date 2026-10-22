@@ -113,11 +113,9 @@ league_patterns = [
 
 referee_patterns = [
     path("", referee.RefereeListView.as_view(), name="referee_list"),
-    path("new/", referee.RefereeCreateView.as_view(), name="referee_create"),
     path("<int:pk>/", referee.RefereeDetailView.as_view(), name="referee_detail"),
     path("<int:pk>/matches/", referee.RefereeMatchesView.as_view(), name="referee_matches"),
     path("<int:pk>/edit/", referee.RefereeUpdateView.as_view(), name="referee_edit"),
-    path("<int:pk>/delete/", referee.RefereeDeleteView.as_view(), name="referee_delete"),
     path(
         "<int:pk>/availability/new/",
         referee.RefereeAvailabilityCreateView.as_view(),

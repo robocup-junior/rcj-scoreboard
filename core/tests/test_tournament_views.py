@@ -20,7 +20,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from soccer.models import ScheduleTemplate
-from soccer.tests.factories import MatchFactory
+from soccer.tests.factories import MatchFactory, RefereeFactory
 from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
@@ -162,10 +162,11 @@ class TestTournamentCreateView:
             RegionAdmin.objects.filter(user=region_admin).delete()
         league = LeagueFactory(tournament=created, abbrev="SIR")
         stage = StageFactory(league=league)
+        referee = RefereeFactory(tournament=created)
         kwargs = {"slug": created.slug, "abbrev": league.abbrev}
         urls = [
             reverse("tournament:field_create", kwargs=kwargs),
-            reverse("tournament:referee_create", kwargs={"slug": created.slug}),
+            reverse("tournament:referee_edit", kwargs={"slug": created.slug, "pk": referee.pk}),
             reverse("tournament:stage_autoplace_confirm", kwargs={**kwargs, "pk": stage.pk}),
         ]
         for url in urls:

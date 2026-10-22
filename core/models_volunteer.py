@@ -1,9 +1,10 @@
-"""Volunteer manager: host-configurable roles and past events, volunteer profiles,
-their ranked role preferences, and the roles they were actually assigned.
+"""Volunteer manager: host-configurable custom roles and past events, volunteer
+profiles with their wishes in their own words, and the custom roles they were assigned.
 
-Roles belong to the tournament's own ``core.League`` rows (or to none: general roles),
-so staffing and competition never drift apart. A volunteer never picks a league: their
-league family follows from their first league-bound role, unless a host overrides it.
+Custom roles belong to the tournament's own ``core.League`` rows (or to none: general
+roles) and are labels only. The app's own roles (staff roles and Referee) are not stored
+here: a volunteer holds them through their ``StaffGrant`` or referee record, written and
+read by ``core.builtin_roles``.
 
 Lives beside ``core.models`` (which imports it, so Django registers these under the
 ``core`` app label) only to keep that module readable. FKs are declared as strings so
@@ -18,8 +19,6 @@ from django.core.validators import (
     MinValueValidator,
 )
 from django.db import models
-from django.db.models import F, OuterRef, Subquery, Value
-from django.db.models.functions import Coalesce, NullIf
 from django.db.models.signals import m2m_changed
 from django.dispatch import receiver
 from django_countries.fields import CountryField
@@ -122,32 +121,11 @@ class VolunteerEvent(models.Model):
         return f"{self.name} ({self.year})"
 
 
-class VolunteerQuerySet(models.QuerySet):
-    def with_league_types(self):
-        """Annotate ``auto_league_type`` and ``effective_league_type``.
-
-        Auto is the league family of the best-ranked preferred role that has a league;
-        general roles say nothing about it, so they are skipped. A stored ``league_type``
-        (the host's override) wins. A subquery, because a join would multiply the rows.
-        """
-        return self.annotate(
-            auto_league_type=Subquery(
-                VolunteerRolePreference.objects.filter(
-                    volunteer=OuterRef("pk"), role__league__isnull=False
-                )
-                .order_by("rank")
-                .values("role__league__league_type")[:1]
-            )
-        ).annotate(
-            effective_league_type=Coalesce(NullIf(F("league_type"), Value("")), "auto_league_type")
-        )
-
-
 class Volunteer(models.Model):
     """A person offering to help at this tournament.
 
-    Holds personal data (gender, age, country): host-only in every view. ``notes`` is
-    free text and must not collect anything more sensitive.
+    Holds personal data (gender, age, country): host-only in every view. ``notes`` and
+    ``preferences`` are free text and must not collect anything more sensitive.
     """
 
     class Gender(models.TextChoices):
@@ -205,6 +183,13 @@ class Volunteer(models.Model):
             "emergency contacts, or other sensitive personal data."
         ),
     )
+    preferences = models.TextField(
+        blank=True,
+        default="",
+        max_length=1000,
+        validators=[MaxLengthValidator(1000)],
+        help_text="What they would like to do, in their words (e.g. 'Maze judge, else referee').",
+    )
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -218,14 +203,9 @@ class Volunteer(models.Model):
         choices=league_type_choices,
         blank=True,
         default="",
-        help_text=(
-            "Leave on Auto to follow the league of the first preferred role that has one; "
-            "pick a type to override it."
-        ),
+        help_text="The sport they help with; the volunteer list sorts and filters by it.",
     )
     created_at = models.DateTimeField(auto_now_add=True)
-
-    objects = VolunteerQuerySet.as_manager()
 
     class Meta:
         ordering = ["last_name", "first_name", "id"]
@@ -288,67 +268,12 @@ def next_external_id(tournament) -> str:
     return str(highest + 1)
 
 
-class _VolunteerRoleLink(models.Model):
-    """Volunteer-to-role row: a ranked wish or an actual assignment."""
-
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        abstract = True
-
-    def clean(self):
-        super().clean()
-        if self.volunteer_id is None or self.role_id is None:
-            return
-        if self.role.tournament_id != self.volunteer.tournament_id:
-            raise ValidationError({"role": "Role must belong to the volunteer's tournament."})
-
-
-class VolunteerRolePreference(_VolunteerRoleLink):
-    """A ranked role wish; 1 = first choice. The first league-bound one sets the league type."""
-
-    volunteer = models.ForeignKey(
-        Volunteer, on_delete=models.CASCADE, related_name="role_preferences"
-    )
-    role = models.ForeignKey(VolunteerRole, on_delete=models.CASCADE, related_name="preferences")
-    rank = models.PositiveSmallIntegerField(
-        validators=[MinValueValidator(1)], help_text="1 = first choice."
-    )
-
-    class Meta:
-        ordering = ["rank", "id"]
-        constraints = [
-            models.UniqueConstraint(
-                fields=["volunteer", "role"], name="core_volrolepref_volunteer_role_uniq"
-            ),
-            models.UniqueConstraint(
-                fields=["volunteer", "rank"], name="core_volrolepref_volunteer_rank_uniq"
-            ),
-        ]
-
-    def __str__(self):
-        return f"{self.volunteer} wants {self.role}"
-
-    @classmethod
-    def sync(cls, volunteer, wanted) -> None:
-        """Make ``volunteer``'s wishes exactly the role pks in ``wanted``, ranked in its order."""
-        wanted = list(dict.fromkeys(wanted))
-        rows = cls.objects.filter(volunteer=volunteer)
-        if wanted == list(rows.order_by("rank").values_list("role_id", flat=True)):
-            return
-        # Replaced wholesale: re-ranking in place would trip the unique rank index.
-        rows.delete()
-        cls.objects.bulk_create(
-            cls(volunteer=volunteer, role_id=pk, rank=rank)
-            for rank, pk in enumerate(wanted, start=1)
-        )
-
-
-class VolunteerAssignment(_VolunteerRoleLink):
-    """The role a volunteer actually got, independent of what they asked for."""
+class VolunteerAssignment(models.Model):
+    """A custom role a volunteer was given. Built-in roles live elsewhere (module docstring)."""
 
     volunteer = models.ForeignKey(Volunteer, on_delete=models.CASCADE, related_name="assignments")
     role = models.ForeignKey(VolunteerRole, on_delete=models.CASCADE, related_name="assignments")
+    created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["role", "id"]
@@ -370,6 +295,13 @@ class VolunteerAssignment(_VolunteerRoleLink):
             return
         cls.objects.filter(volunteer=volunteer, role_id__in=stored - wanted).delete()
         cls.objects.bulk_create(cls(volunteer=volunteer, role_id=pk) for pk in wanted - stored)
+
+    def clean(self):
+        super().clean()
+        if self.volunteer_id is None or self.role_id is None:
+            return
+        if self.role.tournament_id != self.volunteer.tournament_id:
+            raise ValidationError({"role": "Role must belong to the volunteer's tournament."})
 
 
 @receiver(m2m_changed, sender=Volunteer.experience.through)

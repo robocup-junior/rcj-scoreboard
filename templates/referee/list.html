@@ -1,15 +1,23 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load nav_extras %}
 {% block tournament_actions %}
-  {% if "referees.manage" in caps %}
+  {% if nav_can_edit_tournament %}
     <a class="btn btn-primary btn-sm"
-       href="{% url_with_next 'tournament:referee_create' slug=tournament.slug%}">New referee</a>
+       href="{% url 'tournament:volunteer_list' slug=tournament.slug %}">Add referees in Volunteers</a>
   {% endif %}
 {% endblock %}
 
 {% block tournament_content %}
 {% include "_back_link.html" %}
 <h2 class="h4 mb-3">Referees</h2>
+{% if "referees.manage" in caps %}
+  <p class="text-muted">
+    Everyone here is a volunteer holding the built-in Referee role: they are added and
+    removed{% if nav_can_edit_tournament %} under <a href="{% url 'tournament:volunteer_list' slug=tournament.slug %}">Volunteers</a>{% else %} by a host in the volunteer section{% endif %},
+    which also holds their name and login. Leagues, seniority, notes and availability
+    are kept here.
+  </p>
+{% endif %}
 
 {% if referees %}
   <div class="table-wrap">
@@ -39,8 +47,6 @@
               <span class="row-actions">
                 <a class="btn btn-sm btn-outline-secondary"
                    href="{% url_with_next 'tournament:referee_edit' slug=tournament.slug pk=referee.pk%}">Edit</a>
-                <a class="btn btn-sm btn-outline-danger"
-                   href="{% url 'tournament:referee_delete' slug=tournament.slug pk=referee.pk %}">Delete</a>
               </span>
             </td>
           {% endif %}
@@ -52,8 +58,9 @@
 {% else %}
   <p class="text-muted">
     No referees yet.
-    {% if "referees.manage" in caps %}
-      <a href="{% url_with_next 'tournament:referee_create' slug=tournament.slug%}">Add one.</a>
+    {% if nav_can_edit_tournament %}
+      Give volunteers the Referee role under
+      <a href="{% url 'tournament:volunteer_list' slug=tournament.slug %}">Volunteers</a>.
     {% endif %}
   </p>
 {% endif %}

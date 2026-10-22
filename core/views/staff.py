@@ -2,22 +2,21 @@
 
 Hosts (and site/region admins) grant any role, including tournament host; a committee
 member grants the non-committee roles of their own sport. The reviewer role is written to
-``rescue.RescueDocumentReviewer`` because review assignments hang off that row.
+``rescue.RescueDocumentReviewer`` because review assignments hang off that row. Grants go
+through ``core.builtin_roles`` so a linked volunteer's assignments follow.
 """
 
 import logging
-import smtplib
 from functools import cached_property
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
-from django.core.mail import send_mail
 from django.db import transaction
 from django.http import Http404, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
-from django.urls import reverse
 from django.views.generic import TemplateView
 
+from core.builtin_roles import add_grant, notify_grant, remove_grant
 from core.mixins import CapabilityRequiredMixin
 from core.models import RegionAdmin, StaffGrant, TournamentMembership
 from core.roles import CAP_LABELS, REVIEWER_ROLE, ROLES, Cap, Role, Sport
@@ -27,32 +26,6 @@ from core.views.auth import _get_or_create_user
 HOST_OPTION = "host"
 
 logger = logging.getLogger(__name__)
-
-
-def _notify(request, person, tournament, label: str) -> None:
-    """Tell a newly added person what they got and where to sign in.
-
-    Login links only work in the browser that requested them, so this mail points at
-    the sign-in page instead of carrying a link. A mail failure never undoes the grant.
-    """
-    sign_in = request.build_absolute_uri(reverse("accounts:login"))
-    dashboard = request.build_absolute_uri(
-        reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
-    )
-    try:
-        send_mail(
-            subject=f"You are now {label} at {tournament.name}",
-            message=(
-                f"{request.user.email} made you {label} at {tournament.name}.\n\n"
-                f"Sign in with this email address at {sign_in}\n"
-                f"then open {dashboard}\n"
-            ),
-            from_email=None,
-            recipient_list=[person.email],
-            fail_silently=False,
-        )
-    except (ValueError, smtplib.SMTPException, OSError) as exc:
-        logger.warning("send_mail failed for role notification: %s", exc)
 
 
 def _known_accounts(tournament) -> list:
@@ -89,30 +62,6 @@ def _known_accounts(tournament) -> list:
         .order_by("email")
         .only("email", "first_name", "last_name")
     )
-
-
-def _add_grant(tournament, person, role_key: str, granted_by):
-    """Give ``person`` a staff role; the reviewer role also mirrors per-league rows."""
-    from rescue.documents import sync_reviewer_rows
-
-    grant, created = StaffGrant.objects.get_or_create(
-        user=person,
-        tournament=tournament,
-        role=role_key,
-        defaults={"granted_by": granted_by},
-    )
-    if role_key == REVIEWER_ROLE:
-        sync_reviewer_rows(tournament)
-    return grant, created
-
-
-def _remove_grant(tournament, grant: StaffGrant) -> None:
-    from rescue.documents import sync_reviewer_rows
-
-    with transaction.atomic():
-        grant.delete()
-        if grant.role == REVIEWER_ROLE:
-            sync_reviewer_rows(tournament, revoked=grant)
 
 
 class StaffRolesView(CapabilityRequiredMixin, TemplateView):
@@ -291,15 +240,15 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
                 )
                 label = "a host"
             else:
-                _, created = _add_grant(tournament, person, role_key, request.user)
+                _, created = add_grant(tournament, person, role_key, request.user)
                 label = ROLES[role_key].label
         if role_key is None:
             messages.success(request, f"{person.email} is now a host.")
             if created:
-                _notify(request, person, tournament, label)
+                notify_grant(request, person, tournament, label)
         elif created:
             messages.success(request, f"{person.email} is now {label}.")
-            _notify(request, person, tournament, label)
+            notify_grant(request, person, tournament, label)
         else:
             messages.info(request, f"{person.email} already is {label}.")
         return redirect(self.url("tournament:staff_roles"))
@@ -318,7 +267,7 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
             grant = get_object_or_404(StaffGrant, pk=pk, tournament=tournament)
             if grant.role not in self.grantable:
                 raise PermissionDenied("You cannot revoke this role.")
-            _remove_grant(tournament, grant)
+            remove_grant(tournament, grant)
         elif kind == "reviewer":
             reviewer = get_object_or_404(
                 RescueDocumentReviewer, pk=pk, league__tournament=tournament, via_grant=False
@@ -373,13 +322,13 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
         newly_granted = []
         with transaction.atomic():
             for key in sorted(added):
-                _, created = _add_grant(tournament, person, key, request.user)
+                _, created = add_grant(tournament, person, key, request.user)
                 if created:
                     newly_granted.append(key)
             for key in sorted(removed):
-                _remove_grant(tournament, held[key])
+                remove_grant(tournament, held[key])
         for key in newly_granted:
-            _notify(request, person, tournament, ROLES[key].label)
+            notify_grant(request, person, tournament, ROLES[key].label)
         if not wanted:
             message = f"{person.email} holds no roles here any more."
         elif added or removed:

@@ -606,6 +606,5 @@ from core.models_volunteer import (  # noqa: E402, F401
     VolunteerAssignment,
     VolunteerEvent,
     VolunteerRole,
-    VolunteerRolePreference,
 )
 from core.shorturl import ShortLink  # noqa: E402, F401
