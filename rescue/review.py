@@ -435,7 +435,6 @@ class RescueReviewConfigView(CapabilityRequiredMixin, LeagueScopedMixin, Templat
 
 
 # ---------------------------------------------------------------------------
-
 # Host: block-level reviewer assignment (optionally team-scoped) + CSV import
 # ---------------------------------------------------------------------------
 
