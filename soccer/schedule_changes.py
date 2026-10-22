@@ -230,7 +230,12 @@ def resolve_match(match, *, version, actor=None):
             raise ScheduleChangeError(["Match changed. Reload before trying again."], stale=True)
         if match.status != Match.Status.SCHEDULED or match.is_bye:
             raise ScheduleChangeError(["Only scheduled, non-bye matches can be auto-resolved."])
-        count = match.stage.league.tournament.schedule_template.referees_per_match
+        template = match.stage.league.tournament.schedule_template
+        if not template.autoplace_enabled:
+            raise ScheduleChangeError(
+                ["Automatic placement is disabled in tournament schedule settings."]
+            )
+        count = template.referees_per_match
         try:
             _validate_inputs(match.stage, count)
         except ValueError as exc:

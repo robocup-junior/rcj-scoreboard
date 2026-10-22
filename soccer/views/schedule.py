@@ -88,6 +88,9 @@ class MatchScheduleView(MatchMixin, CapabilityRequiredMixin, View):
         errors = []
         stale = False
         if request.POST.get("action") == "resolve" and not preview:
+            # Resolve submits only its action/version, not the editing fields.
+            # Keep the persisted schedule visible if automatic placement fails.
+            form = self.get_form()
             version = parse_version(request.POST)
             if version is None:
                 errors = ["Reload this page before trying again."]

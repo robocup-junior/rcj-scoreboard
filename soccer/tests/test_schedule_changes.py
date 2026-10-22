@@ -1,6 +1,7 @@
 """Regression tests for manual scheduling, batch changes and shared timing rules."""
 
 import datetime
+import zoneinfo
 
 import pytest
 from auditlog.models import LogEntry
@@ -320,6 +321,27 @@ def test_ambiguous_local_time_rejected():
     form = MatchScheduleForm(data(match, field, scheduled_start="2026-10-25T02:30"), match=match)
     assert not form.is_valid()
     assert "scheduled_start" in form.errors
+
+
+def test_failed_resolve_keeps_persisted_schedule_in_form(host_client, stage):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = scheduled_match(stage, field=field)
+    template = tournament.schedule_template
+    template.autoplace_enabled = False
+    template.save()
+    before = (match.scheduled_start, match.field_id, match.version)
+
+    response = host_client.post(url(match), {"action": "resolve", "version": match.version})
+
+    assert response.status_code == 400
+    assert b"Automatic placement is disabled" in response.content
+    assert b"This field is required" not in response.content
+    assert response.context["form"]["field"].value() == field.pk
+    local_start = match.scheduled_start.astimezone(zoneinfo.ZoneInfo(tournament.timezone))
+    assert response.context["form"]["scheduled_start"].value() == local_start.replace(tzinfo=None)
+    match.refresh_from_db()
+    assert (match.scheduled_start, match.field_id, match.version) == before
 
 
 def test_resolve_changes_only_requested_match_and_obeys_setting(stage):
