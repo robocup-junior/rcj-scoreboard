@@ -2,7 +2,6 @@
 
 import contextlib
 import datetime
-from collections import defaultdict
 
 from .country import resolve_country
 from .plan import (
@@ -38,10 +37,6 @@ def _runs(stage_names):
 
 def plan_stages(feed):
     """PlannedStages with gap-free per-league order; SKIP/UNKNOWN stages are omitted."""
-    by_pair = defaultdict(list)
-    for m in feed.matches:
-        by_pair[(m.league_name, m.league_stage)].append(m)
-
     out = []
     for lg in feed.leagues:
         planned = []
@@ -60,8 +55,7 @@ def plan_stages(feed):
                 kind = ROUND_ROBIN
                 shape = dict(name="Group Phase", rr_legs=1, stage_round_indexes=rounds)
             elif kind == ROUND_ROBIN:
-                groups = {group_name_to_int(m.group_name) for m in by_pair[(lg.name, raws[0])]}
-                shape = dict(name=raws[0], rr_legs=1, n_groups=len(groups - {None}) or 1)
+                shape = dict(name=raws[0], rr_legs=1)
             elif kind == SINGLE_ELIM:
                 shape = dict(name=raws[0], se_bracket_size=2)
             else:
@@ -185,7 +179,7 @@ def plan_matches(feed, stages, params):
                 f"imported as scheduled (this app owns the result)."
             )
             warnings.append(("already_scored", message))
-        matches.append(PlannedMatch(is_bye=False, already_scored=scored, **base, **result))
+        matches.append(PlannedMatch(is_bye=False, **base, **result))
     return matches, warnings
 
 

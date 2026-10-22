@@ -1156,21 +1156,12 @@ def test_portal_home_shows_document_card_when_config_enabled(client):
     assert _team_document_url(tournament, team, profile.access_token).encode() in resp.content
 
 
-def test_portal_home_hides_document_card_when_config_disabled(client):
+@pytest.mark.parametrize("has_config", [True, False], ids=["config_disabled", "no_config"])
+def test_portal_home_hides_document_card_without_enabled_config(client, has_config):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
-    RescueDocumentConfigFactory(league=league, enabled=False, blocks=[])
-    team = TeamFactory(league=league)
-    profile = get_or_create_team_profile(team)
-
-    resp = client.get(_portal_home_url(tournament, team, profile.access_token))
-    assert resp.status_code == 200
-    assert b"Document Submission" not in resp.content
-
-
-def test_portal_home_hides_document_card_when_no_config(client):
-    tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    if has_config:
+        RescueDocumentConfigFactory(league=league, enabled=False, blocks=[])
     team = TeamFactory(league=league)
     profile = get_or_create_team_profile(team)
 

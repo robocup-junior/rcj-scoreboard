@@ -1,6 +1,5 @@
 """Public big-screen "next matches" display, tournament-wide or for one league."""
 
-from django.db.models import F
 from django.utils import timezone
 from django.views.generic import TemplateView
 
@@ -27,7 +26,7 @@ def upcoming_matches(tournament, league=None):
         "away_team",
         "field",
         "stage__league__tournament__schedule_template",
-    ).order_by(F("scheduled_start").asc(nulls_last=True), "stage__order", "sequence")
+    ).order_by("scheduled_start", "stage__order", "sequence")
 
 
 def partition_now_playing(matches, now):

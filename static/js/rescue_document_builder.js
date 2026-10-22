@@ -50,29 +50,41 @@
     return { block_id: uid(), title: "", weight: 1, questions: [] };
   }
 
+  function normalizeBlocks(raw) {
+    return raw.map((b) => ({
+      block_id: b.block_id || uid(),
+      title: b.title || "",
+      weight: b.weight === undefined || b.weight === null ? 1 : b.weight,
+      questions: Array.isArray(b.questions)
+        ? b.questions.map((q) => ({
+            question_id: q.question_id || uid(),
+            type: q.type || "input",
+            title: q.title || "",
+            required: !!q.required,
+            max_length: q.max_length ?? null,
+            scale: q.scale && typeof q.scale === "object" ? { ...q.scale } : undefined,
+            options: Array.isArray(q.options) ? q.options.map((o) => ({ ...o })) : undefined,
+          }))
+        : [],
+    }));
+  }
+
   let blocks = [];
   try {
     const seed = JSON.parse(document.getElementById("blocks-data").textContent);
     if (Array.isArray(seed) && seed.length) {
-      blocks = seed.map((b) => ({
-        block_id: b.block_id || uid(),
-        title: b.title || "",
-        weight: b.weight === undefined || b.weight === null ? 1 : b.weight,
-        questions: Array.isArray(b.questions)
-          ? b.questions.map((q) => ({
-              question_id: q.question_id || uid(),
-              type: q.type || "input",
-              title: q.title || "",
-              required: !!q.required,
-              max_length: q.max_length ?? null,
-              scale: q.scale && typeof q.scale === "object" ? { ...q.scale } : undefined,
-              options: Array.isArray(q.options) ? q.options.map((o) => ({ ...o })) : undefined,
-            }))
-          : [],
-      }));
+      blocks = normalizeBlocks(seed);
     }
   } catch (e) {
     /* malformed existing JSON -- start from an empty builder rather than crash */
+  }
+
+  // Swap arr[i] with its neighbour at i + delta (no-op at either end).
+  function moveItem(arr, i, delta) {
+    const j = i + delta;
+    if (j < 0 || j >= arr.length) return;
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+    render();
   }
 
   function renderOptions(question, optionsListEl) {
@@ -84,18 +96,8 @@
       labelInput.addEventListener("input", () => {
         option.label = labelInput.value;
       });
-      node.querySelector('[data-move-option="-1"]').addEventListener("click", () => {
-        if (oi === 0) return;
-        const arr = question.options;
-        [arr[oi - 1], arr[oi]] = [arr[oi], arr[oi - 1]];
-        render();
-      });
-      node.querySelector('[data-move-option="1"]').addEventListener("click", () => {
-        const arr = question.options;
-        if (oi === arr.length - 1) return;
-        [arr[oi], arr[oi + 1]] = [arr[oi + 1], arr[oi]];
-        render();
-      });
+      node.querySelector('[data-move-option="-1"]').addEventListener("click", () => moveItem(question.options, oi, -1));
+      node.querySelector('[data-move-option="1"]').addEventListener("click", () => moveItem(question.options, oi, 1));
       node.querySelector("[data-remove-option]").addEventListener("click", () => {
         question.options.splice(oi, 1);
         render();
@@ -128,18 +130,8 @@
     });
     if (question.type === "explanationOnly") requiredWrap.style.display = "none";
 
-    node.querySelector('[data-move-question="-1"]').addEventListener("click", () => {
-      if (qi === 0) return;
-      const arr = block.questions;
-      [arr[qi - 1], arr[qi]] = [arr[qi], arr[qi - 1]];
-      render();
-    });
-    node.querySelector('[data-move-question="1"]').addEventListener("click", () => {
-      const arr = block.questions;
-      if (qi === arr.length - 1) return;
-      [arr[qi], arr[qi + 1]] = [arr[qi + 1], arr[qi]];
-      render();
-    });
+    node.querySelector('[data-move-question="-1"]').addEventListener("click", () => moveItem(block.questions, qi, -1));
+    node.querySelector('[data-move-question="1"]').addEventListener("click", () => moveItem(block.questions, qi, 1));
     node.querySelector("[data-remove-question]").addEventListener("click", () => {
       block.questions.splice(qi, 1);
       render();
@@ -201,16 +193,8 @@
       block.weight = Number.isFinite(v) ? v : 1;
     });
 
-    node.querySelector('[data-move-block="-1"]').addEventListener("click", () => {
-      if (bi === 0) return;
-      [blocks[bi - 1], blocks[bi]] = [blocks[bi], blocks[bi - 1]];
-      render();
-    });
-    node.querySelector('[data-move-block="1"]').addEventListener("click", () => {
-      if (bi === blocks.length - 1) return;
-      [blocks[bi], blocks[bi + 1]] = [blocks[bi + 1], blocks[bi]];
-      render();
-    });
+    node.querySelector('[data-move-block="-1"]').addEventListener("click", () => moveItem(blocks, bi, -1));
+    node.querySelector('[data-move-block="1"]').addEventListener("click", () => moveItem(blocks, bi, 1));
     node.querySelector("[data-remove-block]").addEventListener("click", () => {
       if (!confirm("Remove this block and all its questions?")) return;
       blocks.splice(bi, 1);
@@ -298,22 +282,9 @@
         );
         return;
       }
-      blocks = parsed.map((b) => ({
-        block_id: b.block_id || uid(),
-        title: b.title || "",
-        weight: b.weight === undefined || b.weight === null ? 1 : b.weight,
-        questions: b.questions.map((q) => ({
-          question_id: q.question_id || uid(),
-          type: q.type || "input",
-          title: q.title || "",
-          required: !!q.required,
-          max_length: q.max_length ?? null,
-          scale: q.scale && typeof q.scale === "object" ? { ...q.scale } : undefined,
-          options: Array.isArray(q.options) ? q.options.map((o) => ({ ...o })) : undefined,
-        })),
-      }));
+      blocks = normalizeBlocks(parsed);
       blocksListEl.style.display = "";
-      root.querySelector("[data-add-block]").style.display = "";
+      addBlockBtn.style.display = "";
       jsonFallbackEl.style.display = "none";
       toggleBtn.textContent = "Edit as JSON";
       jsonModeActive = false;

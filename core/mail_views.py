@@ -49,7 +49,7 @@ from django.utils.html import strip_tags
 from django.views.generic import DetailView, TemplateView, View
 
 from core.forms.mail import MailComposeForm, MailTemplateForm
-from core.mixins import HostRequiredMixin, NotGrantableDenied, TournamentScopedMixin
+from core.mixins import HostRequiredMixin, NotGrantableDenied
 from core.models import MailTemplate, OutboundEmail, Team
 from core.richtext import sanitize_host_html
 
@@ -166,6 +166,12 @@ def _append_open_pixel(html_body: str, request, tracking_token: str) -> str:
     return html_body + f'\n<img src="{pixel_url}" width="1" height="1" alt="" style="display:none">'
 
 
+def _template_pool(tournament):
+    """Every template usable by ``tournament``: its own rows plus every
+    system (``tournament=None``) row."""
+    return MailTemplate.objects.filter(Q(tournament=tournament) | Q(tournament__isnull=True))
+
+
 def _report_compose_result(request, *, sent, errors, skipped, unsent) -> None:
     if sent:
         messages.success(request, f"Sent {sent} email(s).")
@@ -188,7 +194,7 @@ def _report_compose_result(request, *, sent, errors, skipped, unsent) -> None:
 # ---------------------------------------------------------------------------
 
 
-class MailComposeView(HostRequiredMixin, TournamentScopedMixin, View):
+class MailComposeView(HostRequiredMixin, View):
     """GET: team picker (plain multi-select checkboxes — Teams' filter-chip
     UI has not landed in ``templates/team/list_all.html`` yet, so there is
     no chip markup to reuse; this is the documented fallback) + template
@@ -204,22 +210,21 @@ class MailComposeView(HostRequiredMixin, TournamentScopedMixin, View):
 
     template_name = "mail/compose.html"
 
-    def _templates(self):
-        return MailTemplate.objects.filter(
-            Q(tournament=self.tournament) | Q(tournament__isnull=True)
-        ).order_by("-is_system", "name")
-
     def _initial(self, request):
         template_id = request.GET.get("template")
         if not template_id:
             return {}
-        template = self._templates().filter(pk=template_id).first()
+        template = _template_pool(self.tournament).filter(pk=template_id).first()
         if template is None:
             return {}
         return {"subject": template.subject, "html_body": template.html_body}
 
     def _context(self, form):
-        return {"tournament": self.tournament, "form": form, "templates": self._templates()}
+        return {
+            "tournament": self.tournament,
+            "form": form,
+            "templates": _template_pool(self.tournament),
+        }
 
     def get(self, request, *args, **kwargs):
         form = MailComposeForm(tournament=self.tournament, initial=self._initial(request))
@@ -290,7 +295,7 @@ class MailComposeView(HostRequiredMixin, TournamentScopedMixin, View):
 # ---------------------------------------------------------------------------
 
 
-class MailSentLogView(HostRequiredMixin, TournamentScopedMixin, TemplateView):
+class MailSentLogView(HostRequiredMixin, TemplateView):
     """Status-colored table of every ``OutboundEmail`` sent for this
     tournament, filterable by team (``?team=<pk>``) and subject
     (``?q=...``)."""
@@ -308,7 +313,6 @@ class MailSentLogView(HostRequiredMixin, TournamentScopedMixin, TemplateView):
             qs = qs.filter(subject__icontains=q)
         ctx.update(
             {
-                "tournament": self.tournament,
                 "emails": qs[:500],
                 "teams": Team.objects.filter(league__tournament=self.tournament).order_by("name"),
                 "selected_team": team_id,
@@ -318,7 +322,7 @@ class MailSentLogView(HostRequiredMixin, TournamentScopedMixin, TemplateView):
         return ctx
 
 
-class MailDetailView(HostRequiredMixin, TournamentScopedMixin, DetailView):
+class MailDetailView(HostRequiredMixin, DetailView):
     """One email's rendered ``html_body``/``plain_body`` + its event log."""
 
     model = OutboundEmail
@@ -328,38 +332,22 @@ class MailDetailView(HostRequiredMixin, TournamentScopedMixin, DetailView):
     def get_queryset(self):
         return OutboundEmail.objects.filter(tournament=self.tournament).select_related("team")
 
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx["tournament"] = self.tournament
-        return ctx
-
 
 # ---------------------------------------------------------------------------
 # Host: template manager
 # ---------------------------------------------------------------------------
 
 
-def _template_pool(tournament):
-    """Every template usable by ``tournament``: its own rows plus every
-    system (``tournament=None``) row."""
-    return MailTemplate.objects.filter(Q(tournament=tournament) | Q(tournament__isnull=True))
-
-
-class MailTemplateListView(HostRequiredMixin, TournamentScopedMixin, TemplateView):
+class MailTemplateListView(HostRequiredMixin, TemplateView):
     template_name = "mail/template_list.html"
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx.update(
-            {
-                "tournament": self.tournament,
-                "templates": _template_pool(self.tournament).order_by("-is_system", "name"),
-            }
-        )
+        ctx["templates"] = _template_pool(self.tournament)
         return ctx
 
 
-class MailTemplateCreateView(HostRequiredMixin, TournamentScopedMixin, View):
+class MailTemplateCreateView(HostRequiredMixin, View):
     template_name = "mail/template_form.html"
 
     def _context(self, form):
@@ -380,7 +368,7 @@ class MailTemplateCreateView(HostRequiredMixin, TournamentScopedMixin, View):
         return render(request, self.template_name, self._context(form), status=400)
 
 
-class MailTemplateEditView(HostRequiredMixin, TournamentScopedMixin, View):
+class MailTemplateEditView(HostRequiredMixin, View):
     """Edit a tournament-scoped template. System templates
     (``is_system=True``) are read-only by deliberate choice (see module
     docstring / ``core.mail_models.MailTemplate``) — no in-place edit, no
@@ -416,7 +404,7 @@ class MailTemplateEditView(HostRequiredMixin, TournamentScopedMixin, View):
         return render(request, self.template_name, self._context(template, form), status=400)
 
 
-class MailTemplateDeleteView(HostRequiredMixin, TournamentScopedMixin, View):
+class MailTemplateDeleteView(HostRequiredMixin, View):
     """POST-only one-click delete (mirrors ``StageEntryWithdrawView``'s
     action-button shape). System templates can never be deleted."""
 

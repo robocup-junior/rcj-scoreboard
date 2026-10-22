@@ -20,33 +20,14 @@ authoritative score via :func:`rescue.judging.calculate_line_score`
 
 from __future__ import annotations
 
-import json
-
 from django.contrib import messages
-from django.db import transaction
-from django.http import Http404
-from django.shortcuts import get_object_or_404, redirect, render
-from django.views.generic import View
 
-from core.mixins import CapabilityRequiredMixin, StageScopedMixin
-from core.roles import Cap
 from rescue.constants import RESCUE_STAGE_TYPE_LINE
 from rescue.forms import normalize_line_map_definition
 from rescue.judging import calculate_line_score
-from rescue.models import RescueLeagueConfig, RescueRun
-from rescue.run_writes import (
-    LOCKED_JUDGE_RUN_STATUSES,
-    InvalidJudgeLog,
-    JudgeRunLocked,
-    lock_run_for_judging,
-)
-from rescue.views import _require_rescue_stage, _require_run_stage
-
-
-def _require_line_stage(stage):
-    if stage.stage_type != RESCUE_STAGE_TYPE_LINE:
-        raise Http404
-    return stage
+from rescue.judging_views import JudgeRunViewBase, _map_count
+from rescue.models import RescueLeagueConfig
+from rescue.run_writes import InvalidJudgeLog
 
 
 def _tile_path_indices(tile):
@@ -55,13 +36,6 @@ def _tile_path_indices(tile):
         for index in (tile.get("index") or [])
         if isinstance(index, int) and not isinstance(index, bool) and index >= 0
     ]
-
-
-def _map_count(value):
-    try:
-        return max(int(value or 0), 0)
-    except TypeError, ValueError, OverflowError:
-        return 0
 
 
 def _tile_scorable_items(tile):
@@ -207,59 +181,19 @@ def _clean_rescue_order(raw, *, max_live, max_dead):
     return cleaned
 
 
-class RescueRunJudgeLineView(CapabilityRequiredMixin, StageScopedMixin, View):
-    """Tile-by-tile judge scoring for one Rescue Line run.
-
-    Same permission/scoping as :class:`rescue.views.RescueRunEditView`
-    (``Cap.RESULTS_ENTER`` + ``StageScopedMixin``, run looked up
-    scoped to the resolved stage) plus the ``LOCKED_JUDGE_RUN_STATUSES``
-    guard of :mod:`rescue.run_writes`, checked under a row lock on POST.
-    """
-
-    required_caps = Cap.RESULTS_ENTER
+class RescueRunJudgeLineView(JudgeRunViewBase):
+    """Tile-by-tile judge scoring for one Rescue Line run."""
 
     template_name = "rescue/judge_line.html"
-
-    def _get_stage(self):
-        return _require_line_stage(_require_run_stage(_require_rescue_stage(self.stage)))
-
-    def _get_run(self, stage):
-        return get_object_or_404(RescueRun, pk=self.kwargs["run_pk"], stage=stage)
-
-    def _judge_url_kwargs(self, stage, run):
-        return {
-            "slug": self.tournament.slug,
-            "abbrev": stage.league.abbrev,
-            "pk": stage.pk,
-            "run_pk": run.pk,
-        }
-
-    def get(self, request, *args, **kwargs):
-        stage = self._get_stage()
-        run = self._get_run(stage)
-        return render(request, self.template_name, self._context(stage, run))
-
-    def post(self, request, *args, **kwargs):
-        stage = self._get_stage()
-        try:
-            with transaction.atomic():
-                run = lock_run_for_judging(stage, self.kwargs["run_pk"])
-                return self._score(request, stage, run)
-        except JudgeRunLocked as locked:
-            messages.error(request, "This run is locked and can no longer be judged.")
-            return redirect(
-                "rescue:stage_run_judge_line", **self._judge_url_kwargs(stage, locked.run)
-            )
+    stage_type = RESCUE_STAGE_TYPE_LINE
+    judge_url_name = "rescue:stage_run_judge_line"
 
     def _score(self, request, stage, run):
         """Score ``run`` (row-locked by the caller) from the posted judge log."""
-        try:
-            payload = json.loads(request.POST.get("judge_log_json") or "{}")
-        except TypeError, ValueError:
-            payload = None
-        if not isinstance(payload, dict):
+        payload = self._load_payload(request)
+        if payload is None:
             messages.error(request, "Judge log was not valid JSON.")
-            return redirect("rescue:stage_run_judge_line", **self._judge_url_kwargs(stage, run))
+            return self._judge_redirect(stage, run)
 
         definition = normalize_line_map_definition(run.map.definition or {}, instance=run.map)
         path = build_line_path_tiles(definition, entry_rules=_is_line_entry(stage.league))
@@ -267,7 +201,7 @@ class RescueRunJudgeLineView(CapabilityRequiredMixin, StageScopedMixin, View):
             scored_by_index = _clean_scored_tiles(payload.get("tiles"), path)
         except InvalidJudgeLog:
             messages.error(request, "Judge log was not valid for this map.")
-            return redirect("rescue:stage_run_judge_line", **self._judge_url_kwargs(stage, run))
+            return self._judge_redirect(stage, run)
         checkpoint_count = _checkpoint_count(path)
         evac_index = int(definition.get("EvacuationAreaLoPIndex") or 0)
         lops_length = max(checkpoint_count + 1, evac_index + 1)
@@ -292,38 +226,31 @@ class RescueRunJudgeLineView(CapabilityRequiredMixin, StageScopedMixin, View):
             showed_up=showed_up,
         )
 
-        run.judge_log = {
-            "LoPs": lops,
-            "tiles": scored_by_index,
-            "rescueOrder": rescue_order,
-            "exitBonus": exit_bonus,
-            "showedUp": showed_up,
-        }
-        run.raw_score = result["raw_score"]
-        run.score = result["score"]
-        run.status = RescueRun.Status.SCORED
-        run.save(update_fields=["judge_log", "raw_score", "score", "status", "updated_at"])
-        messages.success(request, "Run scored.")
-        return redirect(
-            "rescue:stage_runs",
-            slug=self.tournament.slug,
-            abbrev=stage.league.abbrev,
-            pk=stage.pk,
+        return self._save_scored(
+            request,
+            stage,
+            run,
+            judge_log={
+                "LoPs": lops,
+                "tiles": scored_by_index,
+                "rescueOrder": rescue_order,
+                "exitBonus": exit_bonus,
+                "showedUp": showed_up,
+            },
+            raw_score=result["raw_score"],
+            score=result["score"],
         )
 
     def _context(self, stage, run):
         definition = normalize_line_map_definition(run.map.definition or {}, instance=run.map)
         path = build_line_path_tiles(definition, entry_rules=_is_line_entry(stage.league))
         victims = definition.get("victims") or {}
-        return {
-            "tournament": self.tournament,
-            "league": stage.league,
-            "stage": stage,
-            "run": run,
-            "path_tiles": path,
-            "judge_log": run.judge_log or {},
-            "checkpoint_count": _checkpoint_count(path),
-            "max_live_victims": int(victims.get("live") or 0),
-            "max_dead_victims": int(victims.get("dead") or 0),
-            "locked": run.status in LOCKED_JUDGE_RUN_STATUSES,
-        }
+        return self._run_context(
+            stage,
+            run,
+            path_tiles=path,
+            judge_log=run.judge_log or {},
+            checkpoint_count=_checkpoint_count(path),
+            max_live_victims=int(victims.get("live") or 0),
+            max_dead_victims=int(victims.get("dead") or 0),
+        )

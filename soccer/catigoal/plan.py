@@ -4,6 +4,9 @@ from collections import Counter
 from dataclasses import dataclass, field
 from enum import StrEnum
 
+# Per-row Plan lists counted by Plan.summary() (and shown as preview table rows).
+SUMMARY_ROWS = ("leagues", "stages", "teams", "fields", "matches", "referees")
+
 
 class Action(StrEnum):
     CREATE = "create"
@@ -39,7 +42,6 @@ class PlannedStage:
     swiss_rounds: int | None = None
     rr_legs: int | None = None
     se_bracket_size: int | None = None
-    n_groups: int = 1
     stage_round_indexes: list = field(default_factory=list)
     source_stages: list = field(default_factory=list)
 
@@ -93,8 +95,6 @@ class PlannedMatch:
     field_name: str | None = None
     stage_round_index: int | None = None
     group: int | None = None
-    code: str = ""
-    already_scored: bool = False
     referees: tuple = ()  # ordered (first_name, last_name); first = main official
 
 
@@ -130,7 +130,7 @@ class Plan:
 
     def summary(self):
         out = {}
-        for attr in ("leagues", "stages", "teams", "fields", "matches", "referees"):
+        for attr in SUMMARY_ROWS:
             c = Counter(row.action.value for row in getattr(self, attr))
             out[attr] = {"create": c["create"], "update": c["update"], "skip": c["skip"]}
         out["stage_entries"] = len(self.stage_entries)

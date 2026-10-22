@@ -122,14 +122,10 @@ def render_maze_map_png(map_):
             py = wall + ty * (tile_px + wall)
             cell = cell_at(gx, gy)
             tile = cell.get("tile") if cell else None
-            if tile and tile.get("black"):
-                color = _MAZE_CELL_COLORS["black"]
-            elif tile and tile.get("blue"):
-                color = _MAZE_CELL_COLORS["blue"]
-            elif tile and tile.get("red"):
-                color = _MAZE_CELL_COLORS["red"]
-            else:
-                color = _MAZE_EMPTY_COLOR
+            color = next(
+                (c for key, c in _MAZE_CELL_COLORS.items() if tile and tile.get(key)),
+                _MAZE_EMPTY_COLOR,
+            )
             draw.rectangle(
                 [px, py, px + tile_px, py + tile_px], fill=color, outline=_MAZE_BORDER_COLOR
             )
@@ -137,24 +133,15 @@ def render_maze_map_png(map_):
                 draw.text((px + 2, py + 1), "CP", fill=_TEXT_COLOR, font=font)
             if start["x"] == gx and start["y"] == gy and start["z"] == 0:
                 draw.text((px + 2, py + tile_px - 11), "S", fill=_TEXT_COLOR, font=font)
-            for dx, dy, side in (
-                (gx, gy - 1, "top"),
-                (gx + 1, gy, "right"),
-                (gx, gy + 1, "bottom"),
-                (gx - 1, gy, "left"),
+            for dx, dy, box in (
+                (gx, gy - 1, [px - wall, py - wall, px + tile_px + wall, py]),
+                (gx + 1, gy, [px + tile_px, py - wall, px + tile_px + wall, py + tile_px + wall]),
+                (gx, gy + 1, [px - wall, py + tile_px, px + tile_px + wall, py + tile_px + wall]),
+                (gx - 1, gy, [px - wall, py - wall, px, py + tile_px + wall]),
             ):
                 wall_cell = cell_at(dx, dy)
-                if not (wall_cell and wall_cell.get("isWall")):
-                    continue
-                if side == "top":
-                    box = [px - wall, py - wall, px + tile_px + wall, py]
-                elif side == "bottom":
-                    box = [px - wall, py + tile_px, px + tile_px + wall, py + tile_px + wall]
-                elif side == "left":
-                    box = [px - wall, py - wall, px, py + tile_px + wall]
-                else:
-                    box = [px + tile_px, py - wall, px + tile_px + wall, py + tile_px + wall]
-                draw.rectangle(box, fill=_MAZE_WALL_COLOR)
+                if wall_cell and wall_cell.get("isWall"):
+                    draw.rectangle(box, fill=_MAZE_WALL_COLOR)
     return img
 
 
