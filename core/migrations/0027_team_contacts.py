@@ -13,6 +13,7 @@ def migrate_contacts(apps, schema_editor):
     Team = apps.get_model("core", "Team")
     Contact = apps.get_model("core", "TeamContact")
     alias = schema_editor.connection.alias
+    max_length = Contact._meta.get_field("email").max_length
     pattern = re.compile(r"[\w.!#$%&'*+/=?^`{|}~-]+@[\w.-]+\.[a-zA-Z]{2,}")
     for team in Team.objects.using(alias).all().iterator():
         candidates = [(team.mentor_email, team.mentor_name, "mentor")]
@@ -20,7 +21,7 @@ def migrate_contacts(apps, schema_editor):
         seen = set()
         for email, name, kind in candidates:
             email = email.strip().lower()
-            if not email or email in seen:
+            if not email or len(email) > max_length or email in seen:
                 continue
             try:
                 validate_email(email)

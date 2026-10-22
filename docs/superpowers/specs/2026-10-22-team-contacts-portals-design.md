@@ -20,7 +20,9 @@ CSV retains its existing header contract and accepts an optional `contacts`
 column. Each line in a quoted cell is `kind | optional name | email`. A nonempty
 cell replaces the contact list, so preview shows every resulting address. A blank
 cell keeps contacts. When no contacts are supplied, valid addresses in the legacy
-mentor and Members cells are added or updated. The form can remove every contact.
+mentor and Members cells add missing addresses without changing existing contact
+names or kinds. Addresses longer than the contact email field allows stay only
+in the preserved legacy text. The form can remove every contact.
 
 Mail sends one separate message per contact per selected team. It deduplicates
 addresses within each team, and offers mentors only. A mentor registered for two

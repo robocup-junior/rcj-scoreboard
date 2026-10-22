@@ -16,7 +16,7 @@ from django.utils import timezone
 
 from core.csv_import import parse_teams_csv
 from core.models import OutboundEmail, StaffGrant, TeamContact
-from core.team_contacts import linked_teams, parse_contact_lines
+from core.team_contacts import legacy_contacts, linked_teams, parse_contact_lines
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, UserFactory
 from rescue.documents import RescueDocumentConfig, RescueTeamDocument
 from rescue.portal import get_or_create_team_profile
@@ -76,6 +76,24 @@ def test_contact_email_is_normalized_and_unique_per_team(contact_team, user):
     other = TeamFactory(league=contact_team.league)
     other.contacts.create(email=user.email)
     assert set(linked_teams(user)) == {contact_team, other}
+
+
+def test_legacy_contact_extraction_keeps_overlong_addresses_in_source_only(league):
+    from django.core.validators import validate_email
+
+    address = "a" * 64 + "@" + ".".join(["b" * 63, "c" * 63, "d" * 63, "test"])
+    validate_email(address)
+    assert len(address) > TeamContact._meta.get_field("email").max_length
+    members = f"Long address <{address}>; normal@example.test"
+    assert legacy_contacts("", members=members) == [
+        {"email": "normal@example.test", "name": "", "kind": "member"}
+    ]
+    team = TeamFactory(league=league, members=members)
+    migration = importlib.import_module("core.migrations.0027_team_contacts")
+    migration.migrate_contacts(apps, SimpleNamespace(connection=connection))
+    assert list(team.contacts.values_list("email", flat=True)) == ["normal@example.test"]
+    team.refresh_from_db()
+    assert address in team.members
 
 
 def test_contact_form_saves_and_deletes_with_team(host_client, contact_team, user):
@@ -172,6 +190,32 @@ def test_contact_csv_preview_and_confirm_replace_addresses(host_client, league):
         "pat@example.test",
         "alex@example.test",
     }
+
+
+@pytest.mark.parametrize("blank_contacts_column", [False, True])
+def test_legacy_csv_preserves_contact_names_and_mentor_kind(
+    host_client, contact_team, user, blank_contacts_column
+):
+    team = contact_team
+    text = io.StringIO()
+    writer = csv.writer(text)
+    header = ["name", "country", "seed", "start_number", "mentor_name", "mentor_email", "members"]
+    row = [team.name, "SK", "", "", "", "", f"{user.email}; new@example.test"]
+    writer.writerow(header + (["contacts"] if blank_contacts_column else []))
+    writer.writerow(row + ([""] if blank_contacts_column else []))
+    kwargs = {"slug": team.league.tournament.slug, "abbrev": team.league.abbrev}
+    response = host_client.post(
+        reverse("tournament:team_import", kwargs=kwargs),
+        {"csv_file": SimpleUploadedFile("teams.csv", text.getvalue().encode())},
+    )
+    assert response.status_code == 200
+    assert (
+        host_client.post(reverse("tournament:team_import_confirm", kwargs=kwargs)).status_code
+        == 302
+    )
+    current = team.contacts.get(email=user.email)
+    assert (current.name, current.kind) == ("Private mentor", "mentor")
+    assert team.contacts.get(email="new@example.test").kind == "member"
 
 
 @pytest.mark.parametrize(

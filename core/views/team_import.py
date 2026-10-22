@@ -159,7 +159,9 @@ class TeamImportConfirmView(CapabilityRequiredMixin, LeagueScopedMixin, View):
             )
         for contact in contacts:
             email = contact["email"]
-            team.contacts.update_or_create(email=email, defaults=contact)
+            # Legacy columns add addresses without overwriting contact details
+            # that a host already edited in the structured form.
+            team.contacts.get_or_create(email=email, defaults=contact)
 
     def fail(self, message):
         logger.warning(

@@ -16,9 +16,10 @@ def legacy_contacts(mentor_email, mentor_name="", members=""):
     candidates.extend((email, "", TeamContact.Kind.MEMBER) for email in _EMAIL_RE.findall(members))
     seen = set()
     contacts = []
+    max_length = TeamContact._meta.get_field("email").max_length
     for email, name, kind in candidates:
         email = email.lower()
-        if not email or email in seen:
+        if not email or len(email) > max_length or email in seen:
             continue
         try:
             validate_email(email)
