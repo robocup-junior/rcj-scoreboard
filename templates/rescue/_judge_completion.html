@@ -1,0 +1,8 @@
+<fieldset class="judge-completion">
+  <legend>Time and confirmation</legend>
+  {% include "_error_summary.html" with form=completion_form %}
+  {% include "tournament/_form_field.html" with field=completion_form.time_seconds %}
+  <p class="muted">Enter the stopwatch time. Save a score to review it, or confirm with the team and referee to sign the result.</p>
+  {% include "tournament/_form_field.html" with field=completion_form.team_confirmed %}
+  {% include "tournament/_form_field.html" with field=completion_form.referee_confirmed %}
+</fieldset>

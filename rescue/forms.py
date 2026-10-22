@@ -1,7 +1,7 @@
 """Forms for Rescue-specific tournament workflows."""
 
 import json
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 
 from django import forms
 from django.core.exceptions import ValidationError
@@ -40,6 +40,13 @@ from rescue.models import (
 from rescue.review import RescueReviewBlock
 from rescue.schedule_generator import SCHEDULE_MODE_FIXED_MAP, SCHEDULE_MODE_SCRAMBLED
 from rescue.surveys import Survey, validate_questions_shape
+from rescue.workflow import (
+    RunTimeField,
+    natural_name_key,
+    run_time_limit,
+    validate_run_time,
+    validate_tournament_date,
+)
 
 PICTURE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"})
 
@@ -131,6 +138,11 @@ class RescueRoundForm(_TournamentNamedForm):
     class Meta:
         model = RescueRound
         fields = ["name"]
+
+
+class RescueBulkNamedForm(forms.Form):
+    prefix = forms.CharField(max_length=60, initial="R")
+    count = forms.IntegerField(min_value=1, max_value=100, initial=8, label="Number to add")
 
 
 class RescueFieldForm(_TournamentNamedForm):
@@ -285,8 +297,23 @@ def normalize_line_map_definition(data, *, instance=None):
     return definition
 
 
+class MapStatusField(forms.BooleanField):
+    def __init__(self, **kwargs):
+        super().__init__(
+            required=False,
+            label="Status",
+            widget=forms.Select(choices=[("False", "Draft"), ("True", "Ready")]),
+            **kwargs,
+        )
+
+    def prepare_value(self, value):
+        return "True" if value in (True, "True", "on") else "False"
+
+
 class RescueMapEditorForm(forms.ModelForm):
     """Save CMS-compatible Line editor metadata and tile JSON."""
+
+    is_finished = MapStatusField()
 
     definition_json = forms.CharField(
         required=False, widget=forms.HiddenInput(attrs={"data-map-definition-input": "true"})
@@ -562,6 +589,8 @@ class RescueMazeMapEditorForm(forms.ModelForm):
     simply excluded here and stay at their unused model defaults.
     """
 
+    is_finished = MapStatusField()
+
     definition_json = forms.CharField(
         required=False, widget=forms.HiddenInput(attrs={"data-map-definition-input": "true"})
     )
@@ -675,6 +704,8 @@ class RescueRunForm(forms.ModelForm):
     #: Read and shown in the tournament's timezone (see ``__init__``).
     start_time = forms.DateTimeField(required=False)
 
+    time_seconds = RunTimeField(required=False)
+
     class Meta:
         model = RescueRun
         fields = [
@@ -697,6 +728,9 @@ class RescueRunForm(forms.ModelForm):
     def __init__(self, *args, stage, **kwargs):
         super().__init__(*args, **kwargs)
         self.stage = stage
+        limit = run_time_limit(stage, self.instance.map if self.instance.map_id else None)
+        self.fields["time_seconds"].help_text = f"Maximum {limit // 60:02d}:{limit % 60:02d}."
+        self.fields["adjustment"].label = "Score adjustment (%)"
         if stage.stage_type not in RUN_STAGE_TYPES:
             raise ValidationError("Runs are only available for Rescue Line/Maze/Simulation stages.")
         tournament = stage.league.tournament
@@ -710,8 +744,16 @@ class RescueRunForm(forms.ModelForm):
         self.fields["field"].queryset = RescueField.objects.filter(tournament=tournament).order_by(
             "name"
         )
+        for name in ("round", "field"):
+            field = self.fields[name]
+            field.choices = [
+                ("", "---------"),
+                *[(obj.pk, obj.name) for obj in sorted(field.queryset, key=natural_name_key)],
+            ]
         if stage.stage_type in MAP_STAGE_TYPES:
-            self.fields["map"].queryset = stage.rescue_maps.order_by("name")
+            self.fields["map"].queryset = stage.rescue_maps.filter(is_finished=True).order_by(
+                "name"
+            )
             self.fields["map"].required = True
         else:
             # Simulation has no map concept at all (source: models/simRun.js
@@ -721,6 +763,16 @@ class RescueRunForm(forms.ModelForm):
 
     def clean(self):
         cleaned = super().clean()
+        map_ = cleaned.get("map")
+        if "time_seconds" in cleaned:
+            try:
+                validate_run_time(cleaned["time_seconds"], self.stage, map_)
+            except ValidationError as exc:
+                self.add_error("time_seconds", exc)
+        try:
+            validate_tournament_date(cleaned.get("start_time"), self.stage.league.tournament)
+        except ValidationError as exc:
+            self.add_error("start_time", exc)
         status = cleaned.get("status")
         has_result = cleaned.get("score") or cleaned.get("time_seconds")
         if status in RescueRun.UNPLAYED_STATUSES and has_result:
@@ -792,7 +844,16 @@ class RescueScheduleGeneratorForm(forms.Form):
         self.fields["fields_"].queryset = RescueField.objects.filter(
             tournament=tournament
         ).order_by("name")
-        self.fields["maps"].queryset = stage.rescue_maps.order_by("name")
+        self.fields["maps"].queryset = stage.rescue_maps.filter(is_finished=True).order_by("name")
+        self.fields["start_time"].initial = timezone.make_aware(
+            datetime.combine(tournament.start_date, time(9)), tournament_tz(tournament)
+        )
+        for name in ("teams", "rounds", "fields_", "maps"):
+            field = self.fields[name]
+            field.widget = forms.CheckboxSelectMultiple()
+            field.choices = [
+                (obj.pk, obj.name) for obj in sorted(field.queryset, key=natural_name_key)
+            ]
         # Default ``label_from_instance`` renders ``RescueMap.__str__``
         # ("<stage name> (<league name>): <map name>") -- redundant and
         # too wide for this select's column here, since every option is
@@ -824,8 +885,13 @@ class RescueScheduleGeneratorForm(forms.Form):
                 if days is not None and days != expected_days:
                     self.add_error(
                         "days",
-                        f"Selected days ({days}) must equal rounds / fields ({expected_days}).",
+                        f"Selected days ({days}) must equal rounds / fields ({expected_days}). "
+                        "Each field hosts one map per day, so select that many tournament days.",
                     )
+        try:
+            validate_tournament_date(cleaned.get("start_time"), self.stage.league.tournament)
+        except ValidationError as exc:
+            self.add_error("start_time", exc)
         return cleaned
 
 

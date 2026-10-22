@@ -106,7 +106,7 @@ def test_judge_simulation_post_clamps_score_floor(client):
     assert run.score == -1000
 
 
-def test_judge_simulation_post_clamps_time_to_600_seconds(client):
+def test_judge_simulation_post_rejects_time_over_600_seconds(client):
     tournament = TournamentFactory(is_public=False)
     stage = _simulation_stage(tournament)
     run = _simulation_run(stage, status=RescueRun.Status.PENDING)
@@ -116,9 +116,11 @@ def test_judge_simulation_post_clamps_time_to_600_seconds(client):
         _judge_url(tournament, stage.league, stage, run),
         {"score": 50, "minutes": 70, "seconds": 0},  # a "70" typo, well past 10:00
     )
-    assert resp.status_code in (302, 303)
+    assert resp.status_code == 400
+    assert b"cannot exceed 10:00" in resp.content
     run.refresh_from_db()
-    assert run.time_seconds == 600
+    assert run.time_seconds == 0
+    assert run.status == RescueRun.Status.PENDING
 
 
 def test_judge_simulation_post_rejected_for_unaffiliated_user(client):

@@ -32,6 +32,17 @@
 </div>
 
 {% if is_run_stage %}
+  {% if "schedule.edit" in caps %}
+  <div class="panel-body">
+    <strong>Before scheduling</strong>
+    <ul>
+      {% if not round_count %}<li>Add tournament rounds.</li>{% endif %}
+      {% if not field_count %}<li>Add tournament fields.</li>{% endif %}
+      {% if has_maps and not ready_map_count %}<li>Create maps and set their Status to Ready.</li>{% endif %}
+      {% if round_count and field_count %}{% if not has_maps or ready_map_count %}<li>Rounds and fields are available{% if has_maps %}, with {{ ready_map_count }} Ready map(s){% endif %}. Choose them in Schedule.</li>{% endif %}{% endif %}
+    </ul>
+  </div>
+  {% endif %}
   <div class="rescue-card-grid">
     {% if has_maps and "league.configure" in caps %}
       <a class="rescue-common-card" href="{% url 'rescue:stage_maps' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
@@ -63,8 +74,10 @@
     {% endif %}
   </div>
   <div class="meta-row">
-    <span class="pill mute">{{ field_count }} tournament field(s)</span>
-    <span class="pill mute">{{ round_count }} tournament round(s)</span>
+    {% if "league.configure" in caps %}
+    <a class="pill mute" href="{% url 'rescue:fields' slug=tournament.slug %}">{{ field_count }} tournament field(s)</a>
+    <a class="pill mute" href="{% url 'rescue:rounds' slug=tournament.slug %}">{{ round_count }} tournament round(s)</a>
+    {% else %}<span>{{ field_count }} tournament field(s), {{ round_count }} tournament round(s)</span>{% endif %}
   </div>
 {% endif %}
 

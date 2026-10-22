@@ -1,0 +1,26 @@
+/* Rescue schedule choices and tablet judging controls. */
+.rescue-schedule-tabs { gap: 8px; }
+.rescue-schedule-tabs .nav-link { color: var(--ink-2); }
+.rescue-schedule-tabs .nav-link.active { color: var(--accent); border-bottom: 3px solid var(--accent); }
+[data-schedule-picker] { border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
+[data-schedule-picker] > div:last-child { max-height: 240px; overflow-y: auto; }
+[data-schedule-picker] label { display: flex; align-items: center; gap: 8px; min-height: 36px; }
+[data-schedule-picker] input[type="checkbox"] { width: 18px; height: 18px; flex-shrink: 0; }
+.judge-completion { margin: 1rem 0; }
+[data-line-judge] input, [data-maze-judge] input,
+[data-line-judge] select, [data-maze-judge] select { min-height: 44px; }
+[data-line-judge] input[type="checkbox"], [data-maze-judge] input[type="checkbox"] {
+  min-height: 28px; min-width: 28px;
+}
+[data-line-judge] button, [data-maze-judge] button { min-height: 44px; }
+@media (max-width: 1024px) {
+  [data-line-judge] table, [data-maze-judge] table { width: 100%; table-layout: fixed; }
+  [data-line-judge] .table-wrap .table:not(.stack) td,
+  [data-maze-judge] .table-wrap .table:not(.stack) td,
+  [data-line-judge] .table-wrap .table:not(.stack) th,
+  [data-maze-judge] .table-wrap .table:not(.stack) th {
+    overflow-wrap: anywhere; white-space: normal;
+  }
+  [data-line-judge] .table td:first-child { width: 48px; }
+  [data-maze-judge] .d-inline-flex { flex-wrap: wrap; }
+}

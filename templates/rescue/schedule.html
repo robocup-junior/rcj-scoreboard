@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load static %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
@@ -11,14 +12,16 @@
   <span class="cur">Schedule</span>
 {% endblock %}
 
-{% block tournament_heading %}{{ stage.name }} &middot; Bulk Registration{% endblock %}
+{% block tournament_heading %}{{ stage.name }} &middot; Schedule runs{% endblock %}
 
 {% block tournament_content %}
+<link rel="stylesheet" href="{% static 'css/rescue_workflow.css' %}">
+<p><a href="{% url 'rescue:stage_runs' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">View {{ existing_run_count }} existing runs</a>. A saved schedule adds more runs to this stage.</p>
 <div class="panel">
   <div class="panel-head">
-    <div class="panel-title">
-      <a href="?tab=csv" class="btn btn-sm {% if tab == 'csv' %}btn-primary{% endif %}">CSV Import</a>
-      <a href="?tab=generator" class="btn btn-sm {% if tab != 'csv' %}btn-primary{% endif %}">Generator</a>
+    <div class="panel-title nav nav-tabs rescue-schedule-tabs" aria-label="Schedule source">
+      <a href="?tab=csv" class="nav-link {% if tab == 'csv' %}active{% endif %}" {% if tab == 'csv' %}aria-current="page"{% endif %}>CSV import</a>
+      <a href="?tab=generator" class="nav-link {% if tab != 'csv' %}active{% endif %}" {% if tab != 'csv' %}aria-current="page"{% endif %}>Generator</a>
     </div>
   </div>
 
@@ -64,20 +67,32 @@
         <div class="row g-3">
           <div class="col-md-6">
             <label class="form-label">Teams</label>
-            {{ generator_form.teams }}
+            <div data-schedule-picker>
+              <div class="d-flex gap-2"><button type="button" class="btn btn-sm" data-select="all">Select all</button><button type="button" class="btn btn-sm" data-select="none">Select none</button></div>
+              {{ generator_form.teams }}
+            </div>
           </div>
           <div class="col-md-2">
             <label class="form-label">Rounds</label>
-            {{ generator_form.rounds }}
+            <div data-schedule-picker>
+              <div class="d-flex gap-2"><button type="button" class="btn btn-sm" data-select="all">Select all</button><button type="button" class="btn btn-sm" data-select="none">Select none</button></div>
+              {{ generator_form.rounds }}
+            </div>
           </div>
           <div class="col-md-2">
             <label class="form-label">Fields</label>
-            {{ generator_form.fields_ }}
+            <div data-schedule-picker>
+              <div class="d-flex gap-2"><button type="button" class="btn btn-sm" data-select="all">Select all</button><button type="button" class="btn btn-sm" data-select="none">Select none</button></div>
+              {{ generator_form.fields_ }}
+            </div>
           </div>
           {% if has_maps %}
             <div class="col-md-2">
               <label class="form-label">Maps</label>
+              <div data-schedule-picker>
+              <div class="d-flex gap-2"><button type="button" class="btn btn-sm" data-select="all">Select all</button><button type="button" class="btn btn-sm" data-select="none">Select none</button></div>
               {{ generator_form.maps }}
+            </div>
             </div>
           {% endif %}
         </div>
@@ -85,6 +100,7 @@
           <div class="col-md-1">
             <label class="form-label">Days</label>
             {{ generator_form.days }}
+            <div class="form-text">Days = rounds ÷ fields. Each field hosts one map per day.</div>
           </div>
           <div class="col-md-2">
             <label class="form-label">Slot minutes</label>
@@ -138,14 +154,15 @@
     </div>
     <div class="panel-body">
       <div class="alert alert-warning">
-        Review teams/maps/fields/timing above before committing -- this writes runs into the stage.
+        Review teams, Ready maps, fields and tournament dates. Save adds these runs to the stage.
       </div>
       <form method="post" style="display:inline">
         {% csrf_token %}
         <input type="hidden" name="action" value="execute">
-        <button type="submit" class="btn btn-primary">Execute</button>
+        <button type="submit" class="btn btn-primary">Save {{ preview|length }} runs</button>
       </form>
     </div>
   </div>
 {% endif %}
+<script src="{% static 'js/rescue_schedule.js' %}"></script>
 {% endblock %}

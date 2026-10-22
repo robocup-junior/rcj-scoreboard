@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load static %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
@@ -27,6 +28,8 @@
   </div>
 </div>
 
+<link rel="stylesheet" href="{% static 'css/rescue_workflow.css' %}">
+{% if draft_map %}<div class="alert alert-warning">This map is Draft. Mark it Ready before judging. Existing result: {{ run.score }} points, {{ run.time_display }}.</div>{% endif %}
 {% if locked %}
   <div class="alert alert-warning">
     This run is <strong>{{ run.get_status_display }}</strong> and can no longer be scored from the
