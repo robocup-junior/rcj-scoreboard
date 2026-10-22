@@ -10,7 +10,7 @@
 
 {# The active filters stay in the heading so a printed copy says what it covers. #}
 {% block tournament_heading %}
-  Schedule
+  {{ tournament.name }} · Schedule
   {% if filter_league %}<span class="lg-code">{{ filter_league }}</span>{% endif %}
   {% if filter_date %}<span class="text-muted">{{ filter_date|date:"D j M" }}</span>{% endif %}
   {% for f in fields %}{% if f.pk == filter_field %}<span class="text-muted">{{ f.name }}</span>{% endif %}{% endfor %}

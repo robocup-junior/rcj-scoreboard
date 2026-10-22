@@ -315,5 +315,5 @@ def test_heading_names_the_active_filters_for_print(client, auckland, stage):
     MatchFactory(stage=stage, scheduled_start=local(12, 9), field=field)
     url = schedule_url(auckland, league="IR", date="2026-06-12", field=field.pk)
     heading = re.search(r"<h1>(.*?)</h1>", get_html(client, url), re.DOTALL).group(1)
-    for text in ("IR", "Fri 12 Jun", "Field 05"):
+    for text in (auckland.name, "IR", "Fri 12 Jun", "Field 05"):
         assert text in heading

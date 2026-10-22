@@ -1,12 +1,13 @@
 """Public tournament-wide schedule, filterable by league / day / field and grouped by local day."""
 
+from itertools import groupby
+
 from django.db.models import Case, F, Prefetch, Value, When
 from django.views.generic import TemplateView
 
 from core.mixins import PublicOrMemberMixin
 from core.models import tournament_tz
 from soccer.models import Match, MatchReferee
-from soccer.views.progress import _group_by
 from soccer.views.results_entry import parse_match_filters
 
 # Who officiates first, then who is on standby: the choices' declaration order.
@@ -16,12 +17,15 @@ ROLE_RANK = Case(
 
 
 def group_by_day(matches, tz):
-    """``(local date or None, matches)`` in input order; start-ordered input keeps ``None`` last."""
+    """``(local date or None, matches)`` runs of consecutive same-day matches.
+
+    Expects start-ordered input with unscheduled matches last, so each day is one run.
+    """
 
     def day(match):
         return match.scheduled_start.astimezone(tz).date() if match.scheduled_start else None
 
-    return list(_group_by(matches, day).items())
+    return [(key, list(group)) for key, group in groupby(matches, key=day)]
 
 
 class ScheduleView(PublicOrMemberMixin, TemplateView):

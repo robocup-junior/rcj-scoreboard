@@ -37,22 +37,21 @@ from soccer.views.match_edit import MatchMixin
 def parse_match_filters(params, tz):
     """``(values, queryset lookups)`` for league / field / date; junk dates mean all dates.
 
-    A date at the edge of the calendar (``9999-12-31``) counts as junk: its day window
+    The first and last calendar days (``0001-01-01``, ``9999-12-31``) count as junk: in
+    some timezones their day window, or its UTC conversion in the database layer,
     overflows ``datetime``.
     """
     league = params.get("league") or ""
     field_raw = params.get("field") or ""
     field_id = int(field_raw) if field_raw.isdecimal() else None
     date = None
+    with suppress(ValueError):
+        date = datetime.date.fromisoformat(params.get("date") or "")
+    if date in (datetime.date.min, datetime.date.max):
+        date = None
     lookups = {}
-    with suppress(ValueError, OverflowError):
-        day = datetime.date.fromisoformat(params.get("date") or "")
-        window = day_bounds(day, tz)
-        # Both bounds must survive the UTC conversion the database layer does.
-        for bound in window:
-            bound.astimezone(datetime.UTC)
-        date = day
-        lookups["scheduled_start__gte"], lookups["scheduled_start__lt"] = window
+    if date is not None:
+        lookups["scheduled_start__gte"], lookups["scheduled_start__lt"] = day_bounds(date, tz)
     if league:
         lookups["stage__league__abbrev"] = league
     if field_id is not None:
