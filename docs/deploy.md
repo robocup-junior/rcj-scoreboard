@@ -183,7 +183,6 @@ credentials. `ls /backups/*/` lists the available dumps.
 ### Verify a dump (do this once a quarter)
 
 ```sh
-pg_restore --list /backups/daily/rcj_scoreboard-<stamp>.dump | head  # archive readable?
 restore.sh verify /backups/daily/rcj_scoreboard-<stamp>.dump
 ```
 

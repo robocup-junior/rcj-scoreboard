@@ -287,3 +287,16 @@ def test_invalid_keep_count_stops_the_scheduler(stubs, tmp_path, args):
     assert "BACKUP_KEEP_HOURLY" in result.stderr
     assert dumps(tmp_path, "daily") == []
     assert dumps(tmp_path, "hourly") == []
+
+
+@pytest.mark.parametrize(
+    ("setting", "value"), [("BACKUP_HOURLY", "yes"), ("BACKUP_WINDOW_DAYS", "one")]
+)
+def test_invalid_hourly_setting_stops_the_loop(stubs, tmp_path, setting, value):
+    # A database that never comes up: `loop` must fail before waiting for it.
+    (stubs / "pg_isready").write_text("#!/bin/sh\nexit 1\n")
+    (stubs / "pg_isready").chmod(0o755)
+    result = run(stubs, tmp_path, "loop", **{"BACKUP_HOURLY": "auto", setting: value})
+    assert result.returncode != 0
+    assert setting in result.stderr
+    assert dumps(tmp_path, "daily") == []

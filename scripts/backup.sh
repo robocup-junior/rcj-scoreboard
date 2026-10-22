@@ -150,6 +150,24 @@ check_nightly_hour() {
   return 1
 }
 
+# hourly_enabled rejects these too, but only logs once an hour while the
+# service stays healthy; at startup a typo stops it with a clear error.
+check_hourly_settings() {
+  case "$BACKUP_HOURLY" in
+    on | off | auto) ;;
+    *)
+      log "BACKUP_HOURLY must be on, off or auto (got '$BACKUP_HOURLY')"
+      return 1
+      ;;
+  esac
+  case "$BACKUP_WINDOW_DAYS" in
+    '' | *[!0-9]*)
+      log "BACKUP_WINDOW_DAYS must be a whole number of days (got '$BACKUP_WINDOW_DAYS')"
+      return 1
+      ;;
+  esac
+}
+
 # No daily dump in the last 24 hours (a failed nightly, or a fresh volume).
 daily_overdue() {
   [ -z "$(find "$BACKUP_DIR/daily" -name '*.dump' -mmin -1440 2>/dev/null)" ]
@@ -171,6 +189,7 @@ loop() {
   trap 'exit 0' TERM INT
   check_nightly_hour
   check_keep_counts
+  check_hourly_settings
   log "waiting for the database"
   until pg_isready -q; do
     sleep 2 &
