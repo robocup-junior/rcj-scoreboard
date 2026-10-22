@@ -172,6 +172,16 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
             inspection_choices=list(INSPECTION_LABELS.items()),
             show_inspection=show_inspection,
             count_label=count_label(len(teams), total, "team", filtered=bool(values)),
+            # Empty roster: the leagues this user can add a team to (none: create one).
+            addable_leagues=(
+                []
+                if total
+                else [
+                    league
+                    for league in self.tournament.leagues.all()
+                    if Cap.LEAGUE_CONFIGURE in self.staff.caps(league)
+                ]
+            ),
         )
         return ctx
 

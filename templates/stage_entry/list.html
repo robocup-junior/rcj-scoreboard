@@ -50,8 +50,14 @@
   </div>
 {% endif %}
 
+{% if populate_unavailable_reason %}
+  <div class="alert alert-info" role="status" style="margin:0 28px 14px">
+    <strong>Populate from source unavailable:</strong> {{ populate_unavailable_reason }}
+  </div>
+{% endif %}
+
 <div class="meta-row">
-  {% if can_populate_from_source %}
+  {% if source_stage %}
     <form method="post"
           action="{% url 'tournament:entry_populate_from_source' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}"
           style="margin:0">

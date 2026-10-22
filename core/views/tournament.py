@@ -19,6 +19,7 @@ from core.forms.tournament import (
 )
 from core.mixins import HostRequiredMixin, PublicOrMemberMixin, RegionAdminRequiredMixin
 from core.models import TournamentMembership
+from core.nav import NextUrlMixin
 from core.schedule import partition_assignments, referee_assignments_qs
 from core.scopes import tournaments_visible_to
 
@@ -103,7 +104,9 @@ class TournamentUpdateView(HostRequiredMixin, FormPageMixin, UniqueRaceMixin, Up
         return self.url("tournament:dashboard")
 
 
-class ScheduleSettingsView(HostRequiredMixin, FormPageMixin, UpdateView):
+class ScheduleSettingsView(HostRequiredMixin, NextUrlMixin, FormPageMixin, UpdateView):
+    """Honours ``next`` so auto-place's "Auto-placement enabled" fix link returns there."""
+
     form_class = ScheduleTemplateForm
     submit_label = "Save changes"
 
@@ -114,7 +117,7 @@ class ScheduleSettingsView(HostRequiredMixin, FormPageMixin, UpdateView):
         return "Schedule settings"
 
     def get_success_url(self):
-        return self.url("tournament:dashboard")
+        return self.get_next_url() or self.url("tournament:dashboard")
 
 
 class TournamentDeleteView(HostRequiredMixin, ConfirmDeleteView):
