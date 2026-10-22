@@ -92,13 +92,14 @@ run() {
   [ -z "$MEDIA_DIR" ] || archive_media "$stamp"
 }
 
-# Robot photos are already-compressed JPEGs, so a plain tar is enough.
+# Uploads (photos, PDFs, zips, videos) are mostly compressed already, so a
+# plain tar is enough.
 archive_media() {
   local dir="$BACKUP_DIR/media" name="media-$1.tar"
   mkdir -p "$dir"
   local rc=0
   tar --numeric-owner -cf "$dir/$name.partial" -C "$MEDIA_DIR" . || rc=$?
-  # GNU tar exits 1 when a file changed while it was read (a photo uploaded
+  # GNU tar exits 1 when a file changed while it was read (a file uploaded
   # mid-archive); only that file may be inconsistent, so keep the archive.
   if [ "$rc" -gt 1 ]; then
     rm -f "$dir/$name.partial"

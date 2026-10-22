@@ -142,7 +142,7 @@ volume:
 | `daily/`   | `pg_dump -Fc` at `BACKUP_NIGHTLY_HOUR` (UTC, default 3)  | 30 (`BACKUP_KEEP_DAILY`)    |
 | `monthly/` | the first daily dump of each month (a hard link)         | 12 (`BACKUP_KEEP_MONTHLY`)  |
 | `hourly/`  | `pg_dump -Fc` on the hour while hourly mode is on        | 72 (`BACKUP_KEEP_HOURLY`)   |
-| `media/`   | `tar` of `/data/media` (robot photos), with each daily   | 7 (`BACKUP_KEEP_MEDIA`)     |
+| `media/`   | `tar` of `/data/media` (uploaded files), with each daily | 7 (`BACKUP_KEEP_MEDIA`)     |
 
 - Each `BACKUP_KEEP_*` count must be a whole number of at least 1
   (no leading zeros); otherwise the service logs which one is wrong and
@@ -158,10 +158,12 @@ volume:
   dump is over 25 hours old — watch for that in Portainer.
 - Dumps are written as `*.partial` and renamed when complete, so a
   `*.dump` file is never truncated.
-- **Media** is covered by the nightly tar only (not hourly): photos
-  uploaded since the last night are lost if the host's disk is. Photos
-  are already JPEG-compressed, so the tar is uncompressed; mind the
-  volume size with large photo sets and lower `BACKUP_KEEP_MEDIA` if needed.
+- **Media** is covered by the nightly tar only (not hourly): files
+  uploaded since the last night are lost if the host's disk is. The
+  uploads are mostly compressed already (JPEG photos, PDFs, zips,
+  videos), so the tar is uncompressed. Each archive holds every upload,
+  Rescue documents of up to 500 MB included, so mind the volume size
+  and lower `BACKUP_KEEP_MEDIA` if needed.
 
 ### Off-host copy (operator step, required)
 
@@ -214,9 +216,9 @@ database is not touched. CI runs the same round trip on every push
 3. **Start `web`** again. `start-web.sh` runs `migrate`, so an older
    dump is brought up to the deployed schema.
 
-### Restore photos
+### Restore uploaded files
 
-The `backup` container mounts the photos read-only; extract with a
+The `backup` container mounts the uploaded files read-only; extract with a
 one-off container from the Docker host instead (stack name prefix as
 above):
 
