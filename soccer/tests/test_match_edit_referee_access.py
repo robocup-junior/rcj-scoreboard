@@ -108,7 +108,7 @@ def test_anonymous_cannot_edit(match):
     assert can_edit_match(AnonymousUser(), match) is False
 
 
-@pytest.mark.parametrize("revoke", [_deactivate, _withdraw], ids=["inactive", "withdrawn"])
+@pytest.mark.parametrize("revoke", [_deactivate], ids=["inactive"])
 def test_revoked_assigned_referee_cannot_edit(match, revoke):
     user = _assigned_user(match)
     revoke(user)

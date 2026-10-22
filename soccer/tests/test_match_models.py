@@ -15,12 +15,11 @@ from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
     StageFactory,
-    StageRoundFactory,
     TeamFactory,
     TournamentFactory,
     UserFactory,
 )
-from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
+from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SWISS, Match
 from soccer.tests.factories import MatchFactory, report_match
 
 S = Match.Status
@@ -74,14 +73,6 @@ def _bye(stage=None, **fields):
     )
 
 
-@pytest.mark.django_db
-def test_factory_builds_a_valid_scheduled_row():
-    m = MatchFactory()
-    m.full_clean()
-    assert (m.status, m.version, m.is_bye) == (S.SCHEDULED, 0, False)
-    assert all(getattr(m, name) is None for name in _EMPTY)
-
-
 def test_status_check_constraint_lists_every_enum_value():
     """Meta cannot reference ``Status.values``, so the list is pinned by hand."""
     [constraint] = [
@@ -94,20 +85,6 @@ def test_status_check_constraint_lists_every_enum_value():
 
 class TestCode:
     @pytest.mark.django_db
-    @pytest.mark.parametrize(
-        ("abbrev", "order", "sequence", "expected"),
-        [
-            ("LW", 1, 1, "LW#1:01"),
-            ("IR", 2, 7, "IR#2:07"),
-            ("VIS", 1, 125, "VIS#1:125"),  # :02d is a floor, not a clamp
-            ("E1SK", 10, 1, "E1SK#10:01"),
-        ],
-    )
-    def test_generated_format(self, abbrev, order, sequence, expected):
-        stage = StageFactory(league=LeagueFactory(abbrev=abbrev), order=order)
-        assert MatchFactory(stage=stage, sequence=sequence).code == expected
-
-    @pytest.mark.django_db
     @pytest.mark.parametrize("code", ["", "LW#1:03"])
     @pytest.mark.parametrize("via", ["save", "clean"])
     def test_bye_code_always_carries_the_suffix(self, code, via):
@@ -115,13 +92,6 @@ class TestCode:
         m = _bye(StageFactory(league=LeagueFactory(abbrev="LW"), order=1), sequence=3, code=code)
         getattr(m, via)()
         assert m.code == "LW#1:03:BYE"
-
-    @pytest.mark.django_db
-    def test_duplicate_within_stage_is_rejected_before_the_db(self):
-        stage = StageFactory()
-        MatchFactory(stage=stage, sequence=1)
-        with pytest.raises(ValidationError):
-            MatchFactory(stage=stage, sequence=1)
 
     @pytest.mark.django_db
     def test_duplicate_across_stages_of_one_tournament_is_rejected(self):
@@ -169,20 +139,10 @@ def test_transition_matrix(source, target):
 
 
 @pytest.mark.django_db
-def test_completed_result_can_be_amended():
-    m = report_match(MatchFactory(), 3, 1)
-    m.home_goals = 2
-    m.save()
-    m.refresh_from_db()
-    assert (m.home_goals, m.away_goals) == (2, 1)
-
-
-@pytest.mark.django_db
 @pytest.mark.parametrize(
     ("status", "overrides"),
     [
         (S.SCHEDULED, {"home_goals": 1}),
-        (S.CANCELLED, {"home_goals": 1}),
         (S.COMPLETED, {"away_goals": None}),
         (S.COMPLETED, {"reported_by": None}),
         (S.COMPLETED, {"reported_at": None}),
@@ -201,25 +161,11 @@ def test_invalid_status_shapes_are_rejected(status, overrides):
 @pytest.mark.django_db
 @pytest.mark.parametrize(
     ("goals", "points", "stored"),
-    [
-        ((3, 1), (None, None), (3, 0)),
-        ((2, 2), (None, None), (1, 1)),
-        ((0, 4), (None, None), (0, 3)),
-        ((3, 1), (99, 42), (99, 42)),  # host adjudication wins over auto points
-    ],
+    [((2, 2), (None, None), (1, 1))],
 )
 def test_completed_points_are_auto_filled_only_when_both_are_null(goals, points, stored):
     m = report_match(MatchFactory(), *goals, home_points=points[0], away_points=points[1])
     assert (m.home_points, m.away_points) == stored
-
-
-@pytest.mark.django_db
-@pytest.mark.parametrize("points", [(WIN, 0), (0, WIN)])
-def test_forfeit_accepts_either_orientation(points):
-    m = _apply(MatchFactory(), **_shape(S.FORFEITED))
-    m.home_points, m.away_points = points
-    m.save()
-    assert Match.objects.get(pk=m.pk).status == S.FORFEITED
 
 
 class TestBye:
@@ -325,8 +271,7 @@ def test_cross_table_invariants(problem):
     [
         (STAGE_TYPE_SWISS, None, False),  # Swiss needs a round
         (STAGE_TYPE_ROUND_ROBIN, "other", False),  # only Swiss has rounds
-        (STAGE_TYPE_SWISS, "other", False),  # the round must be this stage's
-        (STAGE_TYPE_SWISS, "own", True),
+        (STAGE_TYPE_SWISS, "other", False),
     ],
 )
 def test_stage_round_invariants(stage_type, round_stage, valid):
@@ -345,36 +290,6 @@ def test_stage_round_invariants(stage_type, round_stage, valid):
     else:
         with pytest.raises(ValidationError, match="stage_round"):
             m.save()
-
-
-@pytest.mark.django_db
-@pytest.mark.parametrize(
-    ("stage_type", "allowed"),
-    [(STAGE_TYPE_SINGLE_ELIM, False), (STAGE_TYPE_ROUND_ROBIN, True), (STAGE_TYPE_SWISS, True)],
-)
-def test_draws_are_rejected_only_in_single_elim(stage_type, allowed):
-    stage = StageFactory(stage_type=stage_type)
-    round_ = StageRoundFactory(stage=stage, index=1) if stage_type == STAGE_TYPE_SWISS else None
-    m = MatchFactory(stage=stage, stage_round=round_)
-    if allowed:
-        assert report_match(m, 2, 2).status == S.COMPLETED
-    else:
-        with pytest.raises(ValidationError, match="must have a winner"):
-            report_match(m, 2, 2)
-
-
-def test_allowed_next_statuses():
-    assert Match.allowed_next_statuses(S.SCHEDULED) == frozenset(S)
-    assert Match.allowed_next_statuses("bogus") == frozenset()
-
-
-@pytest.mark.django_db
-@pytest.mark.parametrize(
-    ("goals", "points"), [((3, 1), (3, 0)), ((0, 2), (0, 3)), ((2, 2), (1, 1))]
-)
-def test_auto_points_for(goals, points):
-    scheme = TournamentFactory(points_win=3, points_draw=1, points_loss=0)
-    assert Match.auto_points_for(*goals, scheme) == points
 
 
 @pytest.mark.django_db

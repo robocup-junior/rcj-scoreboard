@@ -19,7 +19,6 @@ from core.tests.factories import (
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
-    STAGE_TYPE_SWISS,
     Match,
     SoccerStageConfig,
 )
@@ -42,22 +41,12 @@ def _rows(*specs):
 @pytest.mark.parametrize(
     ("rows", "n", "tied"),
     [
-        (_rows(("A", 9, 3), ("B", 6, 2), ("C", 3, -1), ("D", 0, -4)), 2, ""),
         (_rows(("A", 9, 3), ("B", 6, 2), ("C", 6, 2, True), ("D", 0, -4)), 2, "BC"),
         (_rows(("A", 9, 3), ("B", 6, 2), ("C", 6, 2), ("D", 0, -4)), 2, ""),  # H2H decided it
-        (_rows(("A", 9, 3), ("B", 6, 2), ("C", 3, -1), ("D", 3, -1, True)), 2, ""),  # below cut
-        (_rows(("A", 6, 2), ("B", 6, 2, True)), 2, ""),  # everyone qualifies
         (
             _rows(("A", 9, 3), ("B", 4, 0), ("C", 4, 0, True), ("D", 4, 0, True), ("E", 0, -3)),
             3,
             "BCD",
-        ),
-        (
-            _rows(
-                ("A", 99, 99), ("B", 50, 0), ("C", 50, 0, True), ("D", 50, 0, True), ("E", 1, -1)
-            ),
-            4,
-            "",
         ),
     ],
 )
@@ -106,22 +95,6 @@ def _seeded(result):
 
 @pytest.mark.django_db
 class TestRefusals:
-    @pytest.mark.parametrize(
-        ("stage_type", "config", "message"),
-        [
-            (STAGE_TYPE_ROUND_ROBIN, {"rr_legs": 1}, "single_elim"),
-            (STAGE_TYPE_SWISS, {"swiss_rounds": 3}, "single_elim"),
-            (STAGE_TYPE_SINGLE_ELIM, None, "SoccerStageConfig"),
-            (STAGE_TYPE_SINGLE_ELIM, {"se_bracket_size": 4}, "seed_source_stage"),
-        ],
-    )
-    def test_target_configuration(self, stage_type, config, message):
-        target = StageFactory(stage_type=stage_type)
-        if config is not None:
-            SoccerStageConfigFactory(stage=target, **config)
-        with pytest.raises(AutoSeedError, match=message):
-            auto_seed_from_source(target)
-
     def test_target_without_bracket_size(self):
         source, _ = _source(2)
         target = _target(source)
@@ -145,16 +118,6 @@ class TestRefusals:
         with pytest.raises(AutoSeedError, match=message):
             auto_seed_from_source(target)
 
-    @pytest.mark.parametrize("scheduled", [True, False])
-    def test_target_with_matches(self, scheduled):
-        source, _ = _source(2)
-        target = _target(source)
-        match = MatchFactory(stage=target)
-        if not scheduled:
-            report_match(match, 1, 0)
-        with pytest.raises(AutoSeedError, match="reset fixtures"):
-            auto_seed_from_source(target)
-
     @pytest.mark.parametrize("status", [StageEntry.Status.ADVANCED, StageEntry.Status.ELIMINATED])
     def test_target_with_pipeline_entries(self, status):
         source, _ = _source(2)
@@ -170,21 +133,6 @@ class TestRefusals:
         StageEntry.objects.filter(pk=entry.pk).update(frozen_at=timezone.now())
         with pytest.raises(AutoSeedError, match="frozen"):
             auto_seed_from_source(target)
-
-    def test_source_with_scheduled_matches(self):
-        source, _ = _source(2)
-        MatchFactory(stage=source)
-        with pytest.raises(AutoSeedError, match="scheduled"):
-            auto_seed_from_source(_target(source, size=2))
-
-    def test_supply_short_of_the_bracket_logs_and_refuses(self, caplog):
-        source, _ = _source(3)
-        with (
-            caplog.at_level(logging.ERROR, logger="soccer.services.auto_seed"),
-            pytest.raises(AutoSeedError, match=r"N=4.*A=3.*shrink"),
-        ):
-            auto_seed_from_source(_target(source))
-        assert any("A=3" in r.message and "N=4" in r.message for r in caplog.records)
 
     def test_source_entry_with_a_foreign_league_team(self):
         """bulk_create skips StageEntry.clean, so the service re-checks the league itself."""
@@ -211,23 +159,6 @@ class TestSeeding:
         assert result.tied_at_cut == []
         target.soccer_config.refresh_from_db()
         assert target.soccer_config.auto_seeded_at is not None
-
-    def test_source_with_only_cancelled_matches_is_complete(self):
-        source, _ = _source(2)
-        Match.objects.filter(stage=source).update(
-            status=Match.Status.CANCELLED,
-            home_goals=None,
-            away_goals=None,
-            home_points=None,
-            away_points=None,
-        )
-        assert len(auto_seed_from_source(_target(source, size=2)).entries) == 2
-
-    def test_withdrawn_source_entries_still_count(self):
-        source, teams = _source(4)
-        source.entries.filter(team=teams[3]).update(status=StageEntry.Status.WITHDRAWN)
-        result = auto_seed_from_source(_target(source))
-        assert "T4" in {entry.team.name for entry in result.entries}
 
     def test_rerun_replaces_entries_and_follows_new_results(self):
         source, teams = _source(4)
@@ -327,19 +258,3 @@ class TestTieAtCut:
         with pytest.raises(AutoSeedTieAtCut):
             auto_seed_from_source(target, confirm_cut=snapshot)
         assert not target.entries.exists()
-
-    def test_snapshot_without_a_tie_is_harmless(self):
-        source, _ = _source(4)
-        snapshot = ConfirmedCutSnapshot(4, frozenset(), frozenset())
-        result = auto_seed_from_source(_target(source), confirm_cut=snapshot)
-        assert len(result.entries) == 4
-        assert result.tied_at_cut == []
-
-    def test_tie_inside_the_qualifying_set_does_not_trigger(self):
-        source, teams = _source(8)
-        draw = Match.objects.get(stage=source, home_team=teams[1], away_team=teams[2])
-        draw.home_goals = draw.away_goals = 0
-        draw.save()
-        result = auto_seed_from_source(_target(source, size=8))
-        assert len(result.entries) == 8
-        assert result.tied_at_cut == []

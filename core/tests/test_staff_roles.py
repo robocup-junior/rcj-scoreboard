@@ -36,11 +36,6 @@ def rl(tournament):
 
 
 @pytest.fixture
-def rm(tournament):
-    return LeagueFactory(tournament=tournament, abbrev="RM", league_type=League.Type.RESCUE)
-
-
-@pytest.fixture
 def so(tournament):
     return LeagueFactory(tournament=tournament, abbrev="SO", league_type=League.Type.SOCCER)
 

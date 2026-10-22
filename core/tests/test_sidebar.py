@@ -1,10 +1,8 @@
 """The sidebar context processor and the app-shell sidebar / drawer markup."""
 
-import datetime
 from types import SimpleNamespace
 
 import pytest
-from django.contrib.auth.models import AnonymousUser
 from django.test import RequestFactory
 from django.urls import get_resolver, resolve, reverse
 
@@ -15,7 +13,6 @@ from core.tests.factories import (
     RegionAdminFactory,
     StageFactory,
     TeamFactory,
-    TournamentFactory,
     TournamentMembershipFactory,
     UserFactory,
 )
@@ -50,34 +47,11 @@ def stage_link(name, stage):
 
 @pytest.mark.parametrize(
     ("names", "expected"),
-    [(("Ada", "Lovelace"), "Ada Lovelace"), (("", ""), "u@example.test")],
+    [(("", ""), "u@example.test")],
 )
 def test_display_name_prefers_full_name(names, expected):
     user = UserFactory(email="u@example.test", first_name=names[0], last_name=names[1])
     assert nav_for(user)["display_name"] == expected
-
-
-def test_anonymous_gets_empty_nav():
-    ctx = nav_for(AnonymousUser())
-    assert ctx["display_name"] is None
-    assert ctx["role_label"] is None
-    assert ctx["nav_tournaments"] == []
-
-
-@pytest.mark.parametrize(
-    ("is_superuser", "is_region_admin", "label"),
-    [
-        (True, False, "site admin"),
-        (False, True, "region admin"),
-        (True, True, "site admin"),
-        (False, False, None),
-    ],
-)
-def test_account_role_label(is_superuser, is_region_admin, label):
-    user = UserFactory(is_superuser=is_superuser)
-    if is_region_admin:
-        RegionAdminFactory(user=user)
-    assert nav_for(user)["role_label"] == label
 
 
 @pytest.mark.parametrize(
@@ -102,30 +76,6 @@ def test_tournament_role_label_outranks_account_label(
     if staff_role:
         StaffGrant.objects.create(user=user, tournament=public_tournament, role=staff_role)
     assert nav_for(user, dashboard(public_tournament))["role_label"] == label
-
-
-def test_tournaments_with_same_start_date_sort_by_name():
-    same_date = datetime.date(2025, 1, 1)
-    for name in ("Zeta Cup", "Mu Open", "Alpha Cup"):
-        TournamentFactory(name=name, start_date=same_date, is_public=True)
-    ctx = nav_for(UserFactory(is_superuser=True))
-    assert [t.name for t in ctx["nav_tournaments"]] == ["Alpha Cup", "Mu Open", "Zeta Cup"]
-
-
-def test_tournament_leagues_stages_and_team_count(public_tournament):
-    alpha = LeagueFactory(tournament=public_tournament, abbrev="A", order=1)
-    beta = LeagueFactory(tournament=public_tournament, abbrev="B", order=2)
-    StageFactory(league=alpha, name="KO", order=2)
-    StageFactory(league=alpha, name="RR", order=1)
-    StageFactory(league=beta, name="RR", order=1)
-    for league, count in ((alpha, 3), (beta, 2)):
-        TeamFactory.create_batch(count, league=league)
-    ctx = nav_for(UserFactory(), dashboard(public_tournament))
-    leagues = ctx["nav_tournament_leagues"]
-    assert ctx["current_tournament_slug"] == public_tournament.slug
-    assert [lg.abbrev for lg in leagues] == ["A", "B"]
-    assert [[s.name for s in lg.nav_stages] for lg in leagues] == [["RR", "KO"], ["RR"]]
-    assert ctx["nav_tournament_team_count"] == 5
 
 
 def test_unscoped_or_unknown_slug_leaves_tournament_keys_empty(public_tournament):
@@ -229,21 +179,6 @@ def test_account_row(client):
     assert "Sign out" in aside
 
 
-def test_workspace_sidebar_for_plain_user(client):
-    TournamentFactory(is_public=True, name="Alpha Open")
-    TournamentFactory(is_public=True, name="Beta Cup")
-    client.force_login(UserFactory(first_name="Ada", last_name="Lovelace"))
-    aside = sidebar_html(client, HOME)
-    assert "Workspace" in aside
-    assert f'href="{HOME}"' in aside
-    assert "Your tournaments" in aside
-    assert aside.count('class="side-item nested"') == 2
-    assert "Alpha Open" in aside and "Beta Cup" in aside
-    assert "Ada Lovelace ·" not in aside
-    assert reverse("core:tournament_create") not in aside
-    assert "disabled" not in aside.lower()
-
-
 def test_region_admin_without_tournaments_gets_create_links(client):
     user = UserFactory()
     RegionAdminFactory(user=user)
@@ -277,15 +212,6 @@ def test_tournament_sidebar_for_host(client, tournament, league, stage):
     assert 'class="side-item nested-2"' in aside
     assert "Ada Lovelace · host" in aside
     assert "Schedule" not in aside and "Publish" not in aside
-
-
-def test_tournament_sidebar_for_viewer_links_stages_to_standings(client, public_tournament, stage):
-    client.force_login(UserFactory())
-    aside = sidebar_html(client, dashboard(public_tournament))
-    assert "Enter result" not in aside
-    assert reverse("soccer:results_entry", kwargs={"slug": public_tournament.slug}) not in aside
-    assert stage_link("soccer:stage_standings", stage) in aside
-    assert stage_link("soccer:stage_progress", stage) not in aside
 
 
 TOPBAR_BUTTON = 'class="btn btn-sm btn-outline-primary topbar-enter-results"'

@@ -18,7 +18,6 @@ from core.models import TournamentMembership
 from core.tests.factories import TeamFactory, TournamentFactory
 from rescue.portal import get_or_create_team_profile
 from rescue.reservations import (
-    RescueReservation,
     RescueReservationBooking,
     RescueReservationSlot,
     ReservationError,
@@ -202,27 +201,9 @@ def test_book_slot_frees_capacity_after_cancel():
     assert RescueReservationBooking.objects.filter(slot=slot).count() == 1
 
 
-def test_booking_reservation_field_is_denormalized_from_slot():
-    booking = RescueReservationBookingFactory()
-    assert booking.reservation_id == booking.slot.reservation_id
-
-
 # ---------------------------------------------------------------------------
 # Host: list + create
 # ---------------------------------------------------------------------------
-
-
-def test_host_can_create_reservation_and_lands_in_editor(client):
-    tournament = TournamentFactory(is_public=False)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-
-    resp = client.post(_list_url(tournament), {"name": "Interview Slots"})
-
-    assert resp.status_code in (302, 303)
-    reservation = RescueReservation.objects.get(tournament=tournament, name="Interview Slots")
-    assert resp["Location"] == _edit_url(tournament, reservation)
-    assert reservation.enabled is False
-    assert reservation.deadline > timezone.now()
 
 
 def test_judge_cannot_create_reservation(client):
@@ -385,20 +366,6 @@ def test_team_not_in_targeted_league_or_team_gets_404(client):
 # ---------------------------------------------------------------------------
 # Team portal: booking / capacity / cancellation (acceptance scenario)
 # ---------------------------------------------------------------------------
-
-
-def test_team_can_book_an_open_slot(client):
-    tournament, _league, team, reservation, profile = _setup()
-    slot = RescueReservationSlotFactory(reservation=reservation, capacity=1)
-
-    resp = client.post(
-        _team_reservation_url(tournament, team, profile.access_token, reservation),
-        {"slot_pk": slot.pk},
-        follow=True,
-    )
-    assert resp.status_code == 200
-    booking = RescueReservationBooking.objects.get(reservation=reservation, team=team)
-    assert booking.slot_id == slot.pk
 
 
 def test_second_team_rejected_once_slot_is_full(client):

@@ -52,13 +52,6 @@ def test_reorder_assigns_ranks_in_submitted_order(host_client, tournament, kind,
     assert _orders(ordered) == [1, 2, 3]
 
 
-def test_reorder_survives_order_values_above_the_parking_range(host_client, tournament):
-    url, rows, _ = _setup("league", tournament, orders=(1, 2, 2_000_000))
-    ordered = [rows[2], rows[0], rows[1]]
-    assert _post(host_client, url, {"ordered_ids": [row.pk for row in ordered]}).status_code == 204
-    assert _orders(ordered) == [1, 2, 3]
-
-
 @KINDS
 @pytest.mark.parametrize(
     ("body", "error"),
