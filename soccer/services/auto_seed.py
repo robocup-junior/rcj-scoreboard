@@ -26,13 +26,19 @@ class AutoSeedError(Exception):
 class AutoSeedTieAtCut(AutoSeedError):
     """The fallback decided qualification at the cut; the host must confirm."""
 
-    def __init__(self, tied_teams: list[Team], cut_position: int, source_rows: list[standings.Row]):
+    def __init__(
+        self,
+        tied_teams: list[Team],
+        source_rows: list[standings.Row],
+        snapshot: ConfirmedCutSnapshot,
+    ):
         self.tied_teams = tied_teams
-        self.cut_position = cut_position
         self.source_rows = source_rows
+        self.snapshot = snapshot
+        self.cut_position = snapshot.cut_position
         names = ", ".join(t.name for t in tied_teams)
         super().__init__(
-            f"Tie at qualification cut ({cut_position}): {names}. "
+            f"Tie at qualification cut ({self.cut_position}): {names}. "
             f"Host must confirm before fixtures are seeded."
         )
 
@@ -126,7 +132,7 @@ def auto_seed_from_source(
                 qualifying_ids=frozenset(r.team.pk for r in rows[:n]),
             )
             if confirm_cut != live:
-                raise AutoSeedTieAtCut(tied_teams=tied_run, cut_position=n, source_rows=rows)
+                raise AutoSeedTieAtCut(tied_teams=tied_run, source_rows=rows, snapshot=live)
 
         entries = _replace_target_entries(target, rows[:n])
         SoccerStageConfig.objects.filter(pk=config.pk).update(auto_seeded_at=timezone.now())

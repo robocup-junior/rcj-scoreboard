@@ -127,9 +127,9 @@ class SchedulingState:
             self.ref_occupancy.setdefault(ref.id, []).append(span)
 
 
-def _overlaps(start, end, intervals, pad=datetime.timedelta(0)):
-    """True if ``[start, end)`` collides with any interval once ``pad`` is added on both sides."""
-    return any(not (end + pad <= s or start >= e + pad) for s, e in intervals)
+def _overlaps(start, end, intervals):
+    """True if ``[start, end)`` collides with any interval."""
+    return any(not (end <= s or start >= e) for s, e in intervals)
 
 
 def _ref_eligible_for_slot(ref: Referee, match: Match, start, duration, state) -> bool:

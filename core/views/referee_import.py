@@ -1,4 +1,7 @@
-"""Bulk referee CSV / JSON import: upload + preview, then a transactional confirm. Host-only."""
+"""Bulk referee CSV / JSON import: upload + preview, then a transactional confirm.
+
+Gated like the rest of the referee roster: ``referees.manage`` in soccer.
+"""
 
 import csv
 import datetime
@@ -17,7 +20,7 @@ from django.views.generic.edit import FormView
 
 from core.crud import FormPageMixin
 from core.forms.referee import RefereeImportUploadForm
-from core.mixins import HostRequiredMixin, TournamentScopedMixin
+from core.mixins import CapabilityRequiredMixin
 from core.models import League, Team, Tournament
 from core.referee_import import (
     COLUMNS,
@@ -27,6 +30,7 @@ from core.referee_import import (
     normalize_name,
     parse_referee_file,
 )
+from core.roles import Cap, Sport
 from soccer.models import (
     Referee,
     RefereeAvailability,
@@ -137,7 +141,12 @@ def template_rows(tournament) -> list[list[str]]:
     ]
 
 
-class RefereeImportTemplateView(HostRequiredMixin, TournamentScopedMixin, View):
+class _RefereeImportAccessMixin(CapabilityRequiredMixin):
+    required_caps = Cap.REFEREES_MANAGE
+    capability_sport = Sport.SOCCER
+
+
+class RefereeImportTemplateView(_RefereeImportAccessMixin, View):
     """The ready-made template, written for this tournament so it uploads unchanged."""
 
     http_method_names = ["get", "head", "options"]
@@ -154,7 +163,7 @@ class RefereeImportTemplateView(HostRequiredMixin, TournamentScopedMixin, View):
         return response
 
 
-class RefereeImportUploadView(FormPageMixin, HostRequiredMixin, TournamentScopedMixin, FormView):
+class RefereeImportUploadView(FormPageMixin, _RefereeImportAccessMixin, FormView):
     """Whole-file errors re-render the upload form; otherwise show the preview.
 
     Only a preview without row errors is stashed in the session for confirm.
@@ -174,8 +183,9 @@ class RefereeImportUploadView(FormPageMixin, HostRequiredMixin, TournamentScoped
         upload = form.cleaned_data["file"]
         parsed = parse_referee_file(upload, upload.name, self.tournament)
         if parsed.file_errors:
+            # 400 like a failed form save (``FailedSaveStatusMixin``) and the team import.
             return self.render_to_response(
-                self.get_context_data(form=form, file_errors=parsed.file_errors)
+                self.get_context_data(form=form, file_errors=parsed.file_errors), status=400
             )
 
         display_rows = _display_rows(parsed.rows, self.tournament)
@@ -206,7 +216,7 @@ class _ImportAborted(Exception):
     """Raised inside the transaction to roll back with a user-facing reason."""
 
 
-class RefereeImportConfirmView(HostRequiredMixin, TournamentScopedMixin, View):
+class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
     """Apply the stashed rows atomically; overwrites need an explicit tick."""
 
     http_method_names = ["post", "options"]

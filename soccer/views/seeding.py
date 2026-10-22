@@ -5,8 +5,9 @@ from django.core import signing
 from django.shortcuts import redirect, render
 from django.views import View
 
-from core.mixins import HostRequiredMixin, StageScopedMixin
+from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
 from core.models import StageEntry
+from core.roles import Cap
 from soccer.services import (
     AutoSeedError,
     AutoSeedTieAtCut,
@@ -54,9 +55,13 @@ def _deserialize_cut_snapshot(token):
     )
 
 
-class StageEntryPopulateFromSourceView(HostRequiredMixin, StageScopedMixin, View):
+class StageEntryPopulateFromSourceView(
+    CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, View
+):
     """A tie at the cut renders a confirm page; its signed token lets the re-POST commit
     only if the cut, tied and qualifying teams are unchanged."""
+
+    required_caps = Cap.LEAGUE_CONFIGURE
 
     http_method_names = ["post", "options"]
 
@@ -89,13 +94,8 @@ class StageEntryPopulateFromSourceView(HostRequiredMixin, StageScopedMixin, View
                 "team_id", flat=True
             )
         )
-        tied_ids = frozenset(team.pk for team in exc.tied_teams)
+        tied_ids = exc.snapshot.tied_ids
         cut = exc.cut_position
-        snapshot = ConfirmedCutSnapshot(
-            cut_position=cut,
-            tied_ids=tied_ids,
-            qualifying_ids=frozenset(r.team.pk for r in exc.source_rows if r.rank <= cut),
-        )
         return {
             **self.scope_context(),
             "source_stage": source_stage,
@@ -114,5 +114,5 @@ class StageEntryPopulateFromSourceView(HostRequiredMixin, StageScopedMixin, View
                 for r in exc.source_rows
                 if r.team.pk in tied_ids
             ],
-            "confirmed_cut_token": _serialize_cut_snapshot(snapshot),
+            "confirmed_cut_token": _serialize_cut_snapshot(exc.snapshot),
         }

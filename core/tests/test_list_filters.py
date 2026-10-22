@@ -3,11 +3,12 @@
 import zoneinfo
 
 import pytest
+from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import UserPreference
-from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
+from core.models import StaffGrant, UserPreference
+from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from soccer.models import LeagueInspectionProfile
 from soccer.tests.factories import (
     InspectionFactory,
@@ -26,6 +27,22 @@ def tournament(db):
     return TournamentFactory(is_public=True)
 
 
+@pytest.fixture
+def client_as(client_for, tournament):
+    """``client_for`` plus ``"inspector"``: a soccer Robot inspector grant."""
+
+    def make(role):
+        if role != "inspector":
+            return client_for(role)
+        user = UserFactory()
+        StaffGrant.objects.create(user=user, tournament=tournament, role="soccer.inspector")
+        new_client = Client()
+        new_client.force_login(user)
+        return new_client
+
+    return make
+
+
 def referees_url(tournament):
     return reverse("tournament:referee_list", kwargs={"slug": tournament.slug})
 
@@ -39,7 +56,7 @@ def referee_names(response):
 
 
 def team_names(response):
-    return [t.name for _, teams in response.context["teams_by_league"] for t in teams]
+    return [t.name for _, teams, _caps in response.context["teams_by_league"] for t in teams]
 
 
 @pytest.fixture
@@ -110,7 +127,7 @@ def test_team_filters_narrow_list(client_for, tournament, league):
     both = client.get(url, {"country": "DE", "league": league.pk})
     assert team_names(both) == ["Beta Bots"]
     # Only the league panels that still have teams are rendered.
-    assert [lg.abbrev for lg, _ in both.context["teams_by_league"]] == ["IR"]
+    assert [lg.abbrev for lg, _, _caps in both.context["teams_by_league"]] == ["IR"]
 
 
 def test_team_country_choices_are_those_present(client_for, tournament, league):
@@ -151,10 +168,10 @@ def inspected(tournament, league):
         ("not_ok", ["Failed", "Missing", "Untouched"]),
     ],
 )
-def test_inspection_filter_narrows_for_editors(
-    client_for, tournament, league, inspected, value, expected
+def test_inspection_filter_narrows_for_inspectors(
+    client_as, tournament, league, inspected, value, expected
 ):
-    response = client_for("editor").get(
+    response = client_as("inspector").get(
         teams_url(tournament), {"league": league.pk, "inspection": value}
     )
     assert response.context["show_inspection"] is True
@@ -162,8 +179,8 @@ def test_inspection_filter_narrows_for_editors(
     assert 'name="inspection"' in response.content.decode()
 
 
-def test_inspection_filter_only_for_editors_on_inspected_soccer_league(
-    client_for, tournament, league, inspected
+def test_inspection_filter_only_for_inspectors_on_inspected_soccer_league(
+    client_as, tournament, league, inspected
 ):
     plain = LeagueFactory(tournament=tournament, abbrev="VS", name="Vision")  # no profile
     rescue = LeagueFactory(tournament=tournament, abbrev="RS", name="Rescue", league_type="rescue")
@@ -173,31 +190,32 @@ def test_inspection_filter_only_for_editors_on_inspected_soccer_league(
     url = teams_url(tournament)
 
     def control_shown(role, **params):
-        response = client_for(role).get(url, {"inspection": "failed", **params})
+        response = client_as(role).get(url, {"inspection": "failed", **params})
         shown = 'name="inspection"' in response.content.decode()
         assert shown == response.context["show_inspection"]
         return shown, team_names(response)
 
-    editor_shown, editor_teams = control_shown("editor", league=league.pk)
-    assert editor_shown is True
-    assert editor_teams == ["Failed"]
+    inspector_shown, inspector_teams = control_shown("inspector", league=league.pk)
+    assert inspector_shown is True
+    assert inspector_teams == ["Failed"]
     # not_ok = failed + missing is covered by the parametrized test; hidden cases below.
-    for role in ("anon", "viewer"):
+    # A scorer (what an EDITOR became) holds no soccer.inspect, so no filter either.
+    for role in ("anon", "viewer", "scorer"):
         shown, names = control_shown(role, league=league.pk)
         assert shown is False
         assert len(names) == 4  # the inspection value is ignored, not applied
-    assert control_shown("editor")[0] is False  # all leagues
-    shown, names = control_shown("editor", league=plain.pk)
+    assert control_shown("inspector")[0] is False  # all leagues
+    shown, names = control_shown("inspector", league=plain.pk)
     assert (shown, names) == (False, ["Plain"])
-    shown, names = control_shown("editor", league=rescue.pk)
+    shown, names = control_shown("inspector", league=rescue.pk)
     assert (shown, names) == (False, ["Rescuer"])
 
 
-def test_rescue_league_with_inspection_profile_gets_no_inspection_filter(client_for, tournament):
+def test_rescue_league_with_inspection_profile_gets_no_inspection_filter(client_as, tournament):
     rescue = LeagueFactory(tournament=tournament, abbrev="RS", name="Rescue", league_type="rescue")
     LeagueInspectionProfileFactory(league=rescue, category="rescue", robots_per_team=1)
     TeamFactory(league=rescue, name="Rescuer")
-    response = client_for("editor").get(
+    response = client_as("inspector").get(
         teams_url(tournament), {"league": rescue.pk, "inspection": "failed"}
     )
     html = response.content.decode()
@@ -208,13 +226,13 @@ def test_rescue_league_with_inspection_profile_gets_no_inspection_filter(client_
 
 
 def test_inspection_status_uses_todays_date_in_tournament_zone(
-    client_for, tournament, league, inspected
+    client_as, tournament, league, inspected
 ):
     import datetime
 
     robot = inspected["Ok"].robots.get()
     robot.inspections.update(inspection_date=datetime.date(2001, 1, 1))
-    response = client_for("editor").get(
+    response = client_as("inspector").get(
         teams_url(tournament), {"league": league.pk, "inspection": "ok"}
     )
     assert team_names(response) == []  # a pass on another day is not "ok today"

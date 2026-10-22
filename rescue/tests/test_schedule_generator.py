@@ -1,7 +1,9 @@
 """Unit tests for rescue.schedule_generator (pure, no DB)."""
 
 import random
-from datetime import datetime
+from datetime import UTC, datetime
+from itertools import pairwise
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -114,3 +116,61 @@ def test_generate_schedule_is_deterministic_with_fixed_rng_seed():
     runs_a = generate_schedule(**_base_kwargs(rng=random.Random(7)))
     runs_b = generate_schedule(**_base_kwargs(rng=random.Random(7)))
     assert [r.team_name for r in runs_a] == [r.team_name for r in runs_b]
+
+
+@pytest.mark.parametrize(
+    "start",
+    [
+        # Spring forward: wall-clock stepping repeated 01:00 UTC.
+        datetime(2027, 3, 28, 1, 30, tzinfo=ZoneInfo("Europe/Berlin")),
+        # Fall back: wall-clock stepping skipped the repeated hour.
+        datetime(2026, 10, 25, 2, 0, tzinfo=ZoneInfo("Europe/Berlin")),
+    ],
+)
+def test_generate_schedule_keeps_slot_length_across_dst_change(start):
+    runs = generate_schedule(
+        **_base_kwargs(
+            teams=[f"T{i}" for i in range(8)],
+            rounds=["R1"],
+            fields=["F1"],
+            maps=["M1"],
+            days=1,
+            slot_minutes=30,
+            start_time=start,
+        )
+    )
+    instants = sorted(r.start_time.astimezone(UTC) for r in runs)
+    gaps = {(b - a).total_seconds() / 60 for a, b in pairwise(instants)}
+    assert gaps == {30}
+
+
+@pytest.mark.parametrize(
+    ("first_day_start", "expected_day_two"),
+    [
+        # 01:30 + 1h lands on 02:30, which Berlin skips: move to 03:30.
+        ((1, 30), (3, 30)),
+        # 02:30 + 1h is 03:30, a real time: keep it.
+        ((2, 30), (3, 30)),
+    ],
+)
+def test_generate_schedule_next_day_start_is_a_real_local_time_across_dst_gap(
+    first_day_start, expected_day_two
+):
+    """Day two starts one hour after day one's clock time. On the
+    spring-forward day that target can be skipped; the preview
+    (``isoformat``) and the stored instant must agree on the local time."""
+    berlin = ZoneInfo("Europe/Berlin")
+    runs = generate_schedule(
+        **_base_kwargs(
+            teams=["A"],
+            rounds=["R1", "R2"],
+            fields=["F1"],
+            maps=["M1", "M2"],
+            days=2,
+            start_time=datetime(2027, 3, 27, *first_day_start, tzinfo=berlin),
+        )
+    )
+    day_two = next(r.start_time for r in runs if r.round_name == "R2")
+    stored = datetime.fromisoformat(day_two.isoformat()).astimezone(berlin)
+    assert stored.replace(tzinfo=None) == day_two.replace(tzinfo=None)
+    assert (stored.hour, stored.minute) == expected_day_two

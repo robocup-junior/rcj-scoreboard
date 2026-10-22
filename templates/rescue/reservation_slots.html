@@ -15,6 +15,11 @@
 {% block tournament_heading %}Slots &middot; {{ reservation.name }}{% endblock %}
 
 {% block tournament_content %}
+{% if edit_form.errors %}
+  {% include "_error_summary.html" with form=edit_form %}
+{% else %}
+  {% include "_error_summary.html" with form=create_form %}
+{% endif %}
 <div class="panel">
   <div class="panel-head">
     <div class="panel-title">Add a slot</div>

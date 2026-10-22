@@ -76,10 +76,6 @@ class RescueTeamProfile(models.Model):
     def __str__(self):
         return f"{self.team} portal"
 
-    def regenerate_token(self):
-        self.access_token = _generate_access_token()
-        self.save(update_fields=["access_token"])
-
 
 class RescueLeagueConfig(models.Model):
     """Rescue-only settings for one ``core.League`` (league_type=RESCUE),

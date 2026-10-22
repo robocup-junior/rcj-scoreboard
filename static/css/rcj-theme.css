@@ -200,6 +200,21 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   min-width: 0;
   overflow: hidden;
 }
+/* Wide bars also carry the email (below). Keep the trail on one line there; if it
+   still does not fit, clip its start so the current page shows. Narrower bars wrap
+   the trail as before. */
+@media (min-width: 1200px) {
+  .crumbs {
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+    margin-right: 12px;
+    white-space: nowrap;
+  }
+}
+/* Laptop-width bars carry the shortcut hint; keep the jump box whole beside it. */
+@media (min-width: 1024px) {
+  .kbar { flex: none; }
+}
 .crumbs a { color: var(--mute); }
 .crumbs a:hover { color: var(--ink); text-decoration: underline; }
 .crumbs .sep { color: var(--line-2); }
@@ -258,6 +273,13 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   outline: none;
 }
 .kbar input::placeholder { color: var(--mute); }
+/* Shortcut hint; kbar.js unhides it with the platform's keys. Styled by the kbd rule. */
+.kbar .kbar-hint {
+  align-self: center;
+  margin-right: 6px;
+  white-space: nowrap;
+}
+.kbar:focus-within .kbar-hint { visibility: hidden; }
 .kbar button {
   appearance: none;
   border: 0;
@@ -269,12 +291,40 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   cursor: pointer;
 }
 .kbar button:hover { color: var(--ink); }
+.topbar-account { display: flex; align-items: center; gap: 8px; margin-left: 12px; min-width: 26px; }
+/* On a full wide bar the email gives way first (shrink 1000 vs the default 1), so the
+   crumbs and the jump box stay on one line; it truncates and the title names it.
+   Once fewer than 10 characters would fit, the email wraps to a second line that the
+   one-line, overflow-hidden box clips, leaving the avatar instead of a lone letter. */
+@media (min-width: 1200px) {
+  .topbar-account { flex: 0 1000 auto; flex-wrap: wrap; height: 26px; overflow: hidden; }
+}
+.topbar-account-email {
+  /* Wraps (and so hides) only when not even 10 characters fit; otherwise grows. */
+  flex: 1 1 10ch;
+  min-width: 10ch;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+/* Below 1200px the bar has no room for the email; the avatar stays and its title
+   names the account. */
+@media (max-width: 1199.98px) {
+  .topbar-account-email { display: none; }
+}
+/* Below laptop width the jump box itself is squeezed, so drop the shortcut hint. */
+@media (max-width: 1023.98px) {
+  .kbar .kbar-hint { display: none; }
+}
 .avatar {
+  flex: none;
   width: 26px;
   height: 26px;
   border-radius: 50%;
   background: linear-gradient(135deg, var(--accent), #f47d47);
-  margin-left: 12px;
   color: #fff;
   font-size: 11px;
   display: grid;
@@ -392,6 +442,39 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
 .messages-wrap { padding: 14px 28px 0; display: flex; flex-direction: column; gap: 8px; }
 .messages-wrap .alert { margin: 0; }
 
+/* Display utilities (d-flex, form-check) outrank the UA rule for [hidden], so scripts
+   that hide a node would otherwise still show it. */
+[hidden] { display: none !important; }
+
+/* Transient messages (window.rcjToast), bottom-right above everything else */
+.toast-stack {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 1080;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: min(420px, calc(100vw - 32px));
+  pointer-events: none;
+}
+.toast-stack .toast-item {
+  margin: 0;
+  cursor: pointer;
+  pointer-events: auto;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 18%);
+  opacity: 1;
+  transform: translateY(0);
+  transition: opacity .2s ease, transform .2s ease;
+}
+.toast-stack .toast-leaving { opacity: 0; transform: translateY(6px); }
+@media (prefers-reduced-motion: reduce) {
+  .toast-stack .toast-item { transition: none; }
+}
+
+/* Users & roles advanced view: a row dims while its autosave is in flight. */
+.staff-people tr.row-saving > * { opacity: .6; }
+
 /* Pills and identifier badges */
 .pill {
   display: inline-flex;
@@ -463,6 +546,8 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
 }
 .btn-sm { padding: 4px 9px; font-size: 11.5px; }
 .btn-lg { padding: 9px 16px; font-size: 14px; }
+/* A submit button sitting in a row of inputs: same height as .form-control/.form-select. */
+.btn-field { justify-content: center; font-size: 13.5px; padding: 7px 10px; line-height: 1.5; }
 .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .btn-primary:hover, .btn-primary:focus { background: var(--accent-h); border-color: var(--accent-h); color: #fff; }
 /* Bootstrap's .btn:disabled would paint it blue; keep the accent, faded by its opacity. */

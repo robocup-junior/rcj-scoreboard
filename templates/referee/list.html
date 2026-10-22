@@ -1,7 +1,7 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load nav_extras %}
 {% block tournament_actions %}
-  {% if can_edit %}
+  {% if "referees.manage" in caps %}
     <a class="btn btn-outline-secondary btn-sm"
        href="{% url 'tournament:referee_import' slug=tournament.slug %}">Import CSV</a>
     <a class="btn btn-primary btn-sm"
@@ -23,8 +23,8 @@
         <th scope="col">Name</th>
         <th scope="col">Active</th>
         <th scope="col">Eligible leagues</th>
-        {% if can_enter_results %}<th scope="col" class="text-end">Windows</th>{% endif %}
-        {% if can_edit %}<th scope="col" class="text-end">Actions</th>{% endif %}
+        {% if "referees.manage" in caps %}<th scope="col" class="text-end">Windows</th>{% endif %}
+        {% if "referees.manage" in caps %}<th scope="col" class="text-end">Actions</th>{% endif %}
       </tr>
     </thead>
     <tbody>
@@ -37,8 +37,8 @@
           <td data-label="Eligible leagues">
             {% for elig in referee.league_eligibilities.all %}<code>{{ elig.league.abbrev }}</code>{% if not forloop.last %} {% endif %}{% empty %}<span class="text-muted">—</span>{% endfor %}
           </td>
-          {% if can_enter_results %}<td class="text-end" data-label="Windows">{{ referee.availability_count }}</td>{% endif %}
-          {% if can_edit %}
+          {% if "referees.manage" in caps %}<td class="text-end" data-label="Windows">{{ referee.availability_count }}</td>{% endif %}
+          {% if "referees.manage" in caps %}
             <td class="text-end stack-actions" data-label="">
               <span class="row-actions">
                 <a class="btn btn-sm btn-outline-secondary"
@@ -58,7 +58,7 @@
 {% else %}
   <p class="text-muted">
     No referees yet.
-    {% if can_edit %}
+    {% if "referees.manage" in caps %}
       <a href="{% url_with_next 'tournament:referee_create' slug=tournament.slug%}">Add one.</a>
     {% endif %}
   </p>

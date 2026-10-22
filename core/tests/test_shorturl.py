@@ -144,7 +144,7 @@ def test_create_duplicate_code_rejected_with_form_error_not_500(client):
         _create_url(),
         {"name": "Second", "code": "dup", "target_url": "https://example.test/second"},
     )
-    assert resp.status_code == 200
+    assert resp.status_code == 400
     assert "code" in resp.context["form"].errors
     assert ShortLink.objects.filter(code="dup").count() == 1
 
@@ -155,7 +155,7 @@ def test_create_invalid_code_rejected_with_form_error(client):
         _create_url(),
         {"name": "Bad", "code": "not a slug!", "target_url": "https://example.test"},
     )
-    assert resp.status_code == 200
+    assert resp.status_code == 400
     assert "code" in resp.context["form"].errors
     assert not ShortLink.objects.filter(name="Bad").exists()
 
@@ -194,7 +194,7 @@ def test_edit_post_duplicate_code_rejected(client):
         _edit_url(other),
         {"name": other.name, "code": "taken", "target_url": other.target_url},
     )
-    assert resp.status_code == 200
+    assert resp.status_code == 400
     assert "code" in resp.context["form"].errors
     other.refresh_from_db()
     assert other.code == "mine"

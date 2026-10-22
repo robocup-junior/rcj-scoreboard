@@ -22,7 +22,7 @@ from soccer.tests.factories import (
     ModuleFactory,
     RobotFactory,
 )
-from soccer.tests.referee_api_helpers import mint_editor_token
+from soccer.tests.referee_api_helpers import mint_scorer_token
 from soccer.views import match_edit
 
 pytestmark = pytest.mark.django_db
@@ -37,7 +37,7 @@ def match():
 
 @pytest.fixture
 def minted(match):
-    return mint_editor_token(match)
+    return mint_scorer_token(match)
 
 
 @pytest.fixture
@@ -46,7 +46,7 @@ def token(minted):
 
 
 @pytest.fixture
-def editor(minted):
+def scorer(minted):
     return minted[2]
 
 
@@ -135,7 +135,7 @@ def test_non_object_json_body_is_422(client, minted):
 # -- happy path and replays --------------------------------------------------------
 
 
-def test_happy_path_completes_consumes_and_audits(submit, match, token, editor):
+def test_happy_path_completes_consumes_and_audits(submit, match, token, scorer):
     resp = submit()
     assert resp.status_code == 200
     match.refresh_from_db()
@@ -152,17 +152,17 @@ def test_happy_path_completes_consumes_and_audits(submit, match, token, editor):
         "propagation_failed": False,
     }
     assert match.status == Match.Status.COMPLETED
-    assert match.reported_by_id == editor.pk
+    assert match.reported_by_id == scorer.pk
     assert (match.home_confirmed, match.away_confirmed) == (False, False)
     token.refresh_from_db()
     assert token.consumed_at is not None
     entry = LogEntry.objects.get_for_object(match).latest("id")
-    _assert_from_the_referee_app(entry, token, match, editor)
+    _assert_from_the_referee_app(entry, token, match, scorer)
 
 
-def _assert_from_the_referee_app(entry, token, match, editor):
+def _assert_from_the_referee_app(entry, token, match, scorer):
     """The marker, actor and address every write of a submission carries."""
-    assert entry.actor_id == editor.pk
+    assert entry.actor_id == scorer.pk
     assert entry.remote_addr == "127.0.0.1"
     assert entry.additional_data == {
         "via_token": {"id": token.pk, "match": match.code},
@@ -171,7 +171,7 @@ def _assert_from_the_referee_app(entry, token, match, editor):
 
 
 def test_propagated_placeholder_is_audited_as_coming_from_the_referee_app(
-    submit, match, token, editor
+    submit, match, token, scorer
 ):
     dependent = MatchFactory(
         stage=match.stage,
@@ -184,7 +184,7 @@ def test_propagated_placeholder_is_audited_as_coming_from_the_referee_app(
     entry = LogEntry.objects.get_for_object(dependent).latest("id")
     assert "home_team" in entry.changes_dict
     # The marker names the submitted match, not the dependent one.
-    _assert_from_the_referee_app(entry, token, match, editor)
+    _assert_from_the_referee_app(entry, token, match, scorer)
 
 
 @pytest.mark.parametrize("home, away", [(True, True), (True, False)])
@@ -334,9 +334,9 @@ def test_stale_version_after_team_reassignment_is_409_conflict(submit, match):
     ids=["other-result", "other-reporter", "confirmation-mismatch"],
 )
 def test_completed_elsewhere_is_409_terminal(
-    submit, match, token, editor, goals, own_write, stored_confirmed, request_confirmed
+    submit, match, token, scorer, goals, own_write, stored_confirmed, request_confirmed
 ):
-    reporter = editor if own_write else UserFactory()
+    reporter = scorer if own_write else UserFactory()
     Match.objects.filter(pk=match.pk).update(
         status=Match.Status.COMPLETED,
         home_goals=goals[0],
@@ -362,8 +362,8 @@ def test_completed_elsewhere_is_409_terminal(
     assert token.consumed_at is None
 
 
-def test_own_committed_but_unrecorded_write_is_recovered(submit, match, token, editor, monkeypatch):
-    _complete(match, editor, home_confirmed=True)
+def test_own_committed_but_unrecorded_write_is_recovered(submit, match, token, scorer, monkeypatch):
+    _complete(match, scorer, home_confirmed=True)
     monkeypatch.setattr(
         api_views, "resolve_downstream_placeholders_best_effort", lambda *a, **k: False
     )
@@ -427,12 +427,12 @@ def test_reported_mac_updates_the_comm_module(submit, match, modules, reasons):
 
 
 def test_reconciled_mac_is_audited_as_coming_from_the_referee_app(
-    submit, match, modules, token, editor
+    submit, match, modules, token, scorer
 ):
     assert submit(actual_modules=_modules_report()).status_code == 200
     entry = LogEntry.objects.get_for_object(modules[0]).latest("id")
     assert entry.changes_dict["mac_address"] == [OLD_MAC, NEW_MAC]
-    _assert_from_the_referee_app(entry, token, match, editor)
+    _assert_from_the_referee_app(entry, token, match, scorer)
 
 
 @pytest.mark.parametrize(
@@ -528,7 +528,7 @@ def test_report_older_than_a_later_submitted_match_is_skipped(
         away_team=TeamFactory(league=match.stage.league),
         **later,
     )
-    _store(mint_editor_token(later_match)[0], "later-hash", key="later")
+    _store(mint_scorer_token(later_match)[0], "later-hash", key="later")
 
     resp = submit(actual_modules=_modules_report())
     assert resp.status_code == 200
@@ -648,9 +648,9 @@ def test_revocation_losing_the_commit_race_keeps_the_accepted_result(
 
 
 def test_recovery_refuses_a_revoked_token_before_propagating(
-    submit, match, token, editor, monkeypatch
+    submit, match, token, scorer, monkeypatch
 ):
-    _complete(match, editor)
+    _complete(match, scorer)
     real_replay = MatchResultAPIView._replay_response
     calls = []
 

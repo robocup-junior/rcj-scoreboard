@@ -36,6 +36,7 @@ urlpatterns = [
         documents.RescueDocumentAdminHubView.as_view(),
         name="document_admin",
     ),
+    path("rescue/my-reviews/", review.RescueMyReviewsView.as_view(), name="my_reviews"),
     path(
         "rescue/document-config/teams/",
         documents.RescueTeamDocumentListView.as_view(),
@@ -225,11 +226,6 @@ urlpatterns = [
         "rescue/team/<int:team_pk>/<str:token>/reservation/<int:reservation_pk>/",
         reservations.RescueReservationPortalDetailView.as_view(),
         name="team_reservation",
-    ),
-    path(
-        "leagues/<str:abbrev>/rescue/document-config/reviewers/",
-        review.RescueDocumentReviewerListView.as_view(),
-        name="document_reviewers",
     ),
     path(
         "leagues/<str:abbrev>/rescue/document-config/review-config/",

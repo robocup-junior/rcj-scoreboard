@@ -1,4 +1,4 @@
-"""Team roster and CRUD views. Reads are public-or-member; mutations are host-only."""
+"""Team roster and CRUD views. Reads are public-or-member; mutations need ``league.configure``."""
 
 import zoneinfo
 from functools import cached_property
@@ -11,8 +11,9 @@ from django_countries import countries
 
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.team import TeamForm
-from core.mixins import HostRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
+from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
 from core.models import League, Team
+from core.roles import Cap
 from core.saved_filters import (
     FilterSpec,
     clean_text,
@@ -21,29 +22,23 @@ from core.saved_filters import (
     league_cleaner,
     resolve_filters,
 )
-from core.scopes import can_enter_results
 from soccer.inspection import team_inspection_statuses
 from soccer.models import Match
 
 
-class _RosterMixin:
+class TeamListView(PublicOrMemberMixin, LeagueScopedMixin, ListView):
     """``can_see_member_fields`` hides mentor / member names (minors' PII) from the public."""
 
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        user = self.request.user
-        ctx["can_see_member_fields"] = user.is_authenticated and can_enter_results(
-            user, self.tournament
-        )
-        return ctx
-
-
-class TeamListView(_RosterMixin, PublicOrMemberMixin, LeagueScopedMixin, ListView):
     template_name = "team/list.html"
     context_object_name = "teams"
 
     def get_queryset(self):
         return self.league.teams.all()
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["can_see_member_fields"] = Cap.TEAMS_PII_VIEW in self.staff.caps(self.league)
+        return ctx
 
 
 INSPECTION_LABELS = {
@@ -54,8 +49,11 @@ INSPECTION_LABELS = {
 }
 
 
-class TournamentTeamListView(_RosterMixin, PublicOrMemberMixin, TemplateView):
-    """Tournament-wide roster grouped by league, narrowed by the saved filter bar."""
+class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
+    """Tournament-wide roster grouped by league, narrowed by the saved filter bar.
+
+    Staff rights are per league.
+    """
 
     template_name = "team/list_all.html"
 
@@ -71,12 +69,12 @@ class TournamentTeamListView(_RosterMixin, PublicOrMemberMixin, TemplateView):
         )
 
     def inspection_applies(self, league) -> bool:
-        """The inspection filter is for editors, on one soccer league that has an inspection profile."""
+        """The inspection filter is for inspectors, on one soccer league with an inspection profile."""
         return (
             league is not None
             and league.league_type == League.Type.SOCCER
             and hasattr(league, "inspection_profile")
-            and can_enter_results(self.request.user, self.tournament)
+            and Cap.SOCCER_INSPECT in self.staff.caps(league)
         )
 
     @cached_property
@@ -162,7 +160,10 @@ class TournamentTeamListView(_RosterMixin, PublicOrMemberMixin, TemplateView):
             )
         total = all_teams.count()
         ctx.update(
-            teams_by_league=list(groups.items()),
+            teams_by_league=[
+                (league, league_teams, self.staff.caps(league))
+                for league, league_teams in groups.items()
+            ],
             total_count=total,
             state=state,
             chips=filter_chips(self.filter_spec, active),
@@ -175,7 +176,9 @@ class TournamentTeamListView(_RosterMixin, PublicOrMemberMixin, TemplateView):
         return ctx
 
 
-class _TeamMixin(HostRequiredMixin, LeagueScopedMixin):
+class _TeamMixin(CapabilityRequiredMixin, LeagueScopedMixin):
+    required_caps = Cap.LEAGUE_CONFIGURE
+
     def get_queryset(self):
         # Scoped to the URL league so a pk from another league 404s.
         return self.league.teams.all()

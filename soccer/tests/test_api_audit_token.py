@@ -3,14 +3,14 @@ from auditlog.models import LogEntry
 from django.urls import reverse
 
 from soccer.tests.factories import MatchFactory
-from soccer.tests.referee_api_helpers import mint_editor_token
+from soccer.tests.referee_api_helpers import mint_scorer_token
 
 pytestmark = pytest.mark.django_db
 
 
 def test_token_submission_stamps_via_token(client):
     match = MatchFactory()
-    token, raw, editor = mint_editor_token(match)
+    token, raw, scorer = mint_scorer_token(match)
 
     response = client.post(
         reverse("soccer_api:match_result"),
@@ -28,4 +28,4 @@ def test_token_submission_stamps_via_token(client):
     entry = LogEntry.objects.filter(object_pk=str(match.pk)).latest("id")
     assert entry.additional_data["via_token"] == {"id": token.pk, "match": match.code}
     assert entry.additional_data["tournament_id"] == match.stage.league.tournament_id
-    assert entry.actor == token.created_by == editor
+    assert entry.actor == token.created_by == scorer

@@ -75,11 +75,14 @@ def test_host_sees_only_own_tournament(host_client, tournament, team):
 def test_access_matrix(client_for, public_tournament):
     for name in ("activity", "activity_csv"):
         url = activity_url(public_tournament, name)
-        assert_access(client_for, url, host=200, editor=403, viewer=403, anon="login")
+        assert_access(client_for, url, host=200, scorer=403, viewer=403, anon="login")
 
 
-def test_private_tournament_hides_the_page_from_non_members(client_for, tournament):
-    assert_access(client_for, activity_url(tournament), host=200, viewer=404, anon=404)
+def test_private_tournament_hides_the_page_from_anonymous_and_refuses_viewers(
+    client_for, tournament
+):
+    # Private means "login required": a signed-in account without a role gets the 403.
+    assert_access(client_for, activity_url(tournament), host=200, viewer=403, anon=404)
 
 
 def test_filters_by_actor_kind_and_dates(host_client, tournament, team, host):
@@ -246,7 +249,7 @@ def test_pre_launch_entries_hidden(host_client, tournament, team):
 def test_sidebar_link_only_for_hosts(client_for, tournament):
     url = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
     assert activity_url(tournament) in client_for("host").get(url).content.decode()
-    assert activity_url(tournament) not in client_for("editor").get(url).content.decode()
+    assert activity_url(tournament) not in client_for("scorer").get(url).content.decode()
 
 
 def test_download_link_keeps_the_filters(host_client, tournament, team):

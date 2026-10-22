@@ -36,7 +36,7 @@ class Migration(migrations.Migration):
     atomic = False
 
     dependencies = [
-        ("core", "0024_rename_venue_to_field"),
+        ("core", "0026_remove_editor_membership"),
         ("auditlog", "0017_add_actor_email"),
     ]
 

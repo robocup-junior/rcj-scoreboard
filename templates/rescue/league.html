@@ -13,7 +13,7 @@
 {% endblock %}
 
 {% block tournament_actions %}
-  {% if can_edit %}
+  {% if "league.configure" in caps %}
     <a class="btn btn-outline-secondary" href="{% url 'rescue:document_config' slug=tournament.slug abbrev=league.abbrev %}">Document submission</a>
     <a class="btn btn-outline-secondary" href="{% url 'rescue:survey_list' slug=tournament.slug %}">Surveys</a>
     <a class="btn btn-primary" href="{% url 'rescue:stage_create' slug=tournament.slug abbrev=league.abbrev %}">+ New Rescue stage</a>
@@ -48,7 +48,7 @@
   {% else %}
     <div class="panel-empty">
       No Rescue stages yet.
-      {% if can_edit %}
+      {% if "league.configure" in caps %}
         <a href="{% url 'rescue:stage_create' slug=tournament.slug abbrev=league.abbrev %}">Create one</a>.
       {% endif %}
     </div>

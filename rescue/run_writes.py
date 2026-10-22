@@ -1,12 +1,10 @@
 """Shared write-side guards for Rescue runs.
 
-Every write to a run (the host/editor edit form and the three judge POSTs)
+Every write to a run (the run edit form and the three judge POSTs)
 re-reads the run with ``select_for_update()`` inside
 ``transaction.atomic()`` and checks its status again under that lock, so a
 sign-off that lands between page load and save is never overwritten.
 """
-
-from __future__ import annotations
 
 from django.shortcuts import get_object_or_404
 

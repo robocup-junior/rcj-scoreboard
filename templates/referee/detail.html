@@ -2,7 +2,7 @@
 {% load nav_extras %}{% load tz %}
 
 {% block tournament_actions %}
-  {% if can_edit %}
+  {% if "referees.manage" in caps %}
     <a class="btn btn-outline-primary btn-sm me-2"
        href="{% url_with_next 'tournament:referee_edit' slug=tournament.slug pk=referee.pk%}">Edit</a>
     <a class="btn btn-outline-danger btn-sm"
@@ -22,8 +22,8 @@
   Eligible leagues:
   {% for league in eligible_leagues %}<code>{{ league.abbrev }}</code>{% if not forloop.last %} {% endif %}{% empty %}<span>none yet</span>{% endfor %}
 </p>
-{% if can_edit and referee.user %}<p class="text-muted">Login account: <code>{{ referee.user.email }}</code></p>{% endif %}
-{% if can_edit and referee.notes %}<p>{{ referee.notes|linebreaksbr }}</p>{% endif %}
+{% if "referees.manage" in caps and referee.user %}<p class="text-muted">Login account: <code>{{ referee.user.email }}</code></p>{% endif %}
+{% if "referees.manage" in caps and referee.notes %}<p>{{ referee.notes|linebreaksbr }}</p>{% endif %}
 
 {% if can_see_availability %}
 <h3 class="h5 mt-4 mb-2">Availability</h3>
@@ -35,7 +35,7 @@
         <th scope="col">Date</th>
         <th scope="col">Starts</th>
         <th scope="col">Ends</th>
-        {% if can_edit %}<th scope="col" class="text-end">Actions</th>{% endif %}
+        {% if "referees.manage" in caps %}<th scope="col" class="text-end">Actions</th>{% endif %}
       </tr>
     </thead>
     <tbody>
@@ -47,7 +47,7 @@
           <td>
             {{ window.ends_at|time:"H:i" }}{% if window.ends_at|date:"Y-m-d" != window.starts_at|date:"Y-m-d" %} <span class="text-muted">({{ window.ends_at|date:"M j" }})</span>{% endif %}
           </td>
-          {% if can_edit %}
+          {% if "referees.manage" in caps %}
             <td class="text-end">
               <span class="btn-group btn-group-sm">
                 <a class="btn btn-outline-secondary"
@@ -68,7 +68,7 @@
 {% endif %}
 {% endif %}
 
-{% if can_edit %}
+{% if "referees.manage" in caps %}
   <div class="card mt-3">
     <div class="card-body">
       <h4 class="h6 mb-3">Add a window</h4>

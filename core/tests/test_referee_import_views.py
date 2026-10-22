@@ -9,8 +9,10 @@ import zoneinfo
 import pytest
 from auditlog.models import LogEntry
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import Client
 from django.urls import reverse
 
+from core.models import StaffGrant
 from core.referee_import import COLUMNS
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
 from soccer.models import Referee, RefereeAvailability
@@ -132,7 +134,7 @@ def test_json_upload_creates(host_client, tournament, league):
 )
 def test_upload_file_errors_rerender_form(host_client, tournament, kwargs, expected):
     response = _upload(host_client, tournament, **kwargs)
-    assert response.status_code == 200
+    assert response.status_code == 400
     assert expected in response.content
     assert _stash_key(tournament) not in host_client.session
 
@@ -281,9 +283,41 @@ def test_confirm_rechecks_windows_against_current_tournament_dates(host_client, 
     assert _stash_key(tournament) not in host_client.session
 
 
-def test_host_only(client_for, tournament):
-    assert_access(client_for, _url("referee_import", tournament), anon=404, editor=403, host=200)
-    assert_access(client_for, _url("referee_import_confirm", tournament), method="post", editor=403)
+@pytest.fixture
+def client_as(client_for, tournament):
+    """``client_for`` plus staff role keys (``"soccer.committee"``) as granted roles."""
+
+    def make(role):
+        if "." not in role:
+            return client_for(role)
+        user = UserFactory()
+        StaffGrant.objects.create(user=user, tournament=tournament, role=role)
+        new_client = Client()
+        new_client.force_login(user)
+        return new_client
+
+    return make
+
+
+# Same gate as the referee roster: ``referees.manage`` in soccer.
+_IMPORT_ACCESS = {
+    "anon": 404,
+    "scorer": 403,
+    "rescue.committee": 403,
+    "soccer.committee": 200,
+    "host": 200,
+}
+
+
+def test_needs_referees_manage(client_as, tournament):
+    assert_access(client_as, _url("referee_import", tournament), **_IMPORT_ACCESS)
+    assert_access(
+        client_as,
+        _url("referee_import_confirm", tournament),
+        method="post",
+        scorer=403,
+        **{"rescue.committee": 403},
+    )
 
 
 def test_import_is_audited(host_client, tournament, league):
@@ -298,10 +332,12 @@ def test_import_is_audited(host_client, tournament, league):
     assert {e.additional_data["tournament_id"] for e in eligibility} == {tournament.pk}
 
 
-def test_list_shows_import_button_to_hosts_only(client_for, tournament):
+def test_list_shows_import_button_to_referee_managers_only(client_as, tournament):
     url = _url("referee_list", tournament)
-    assert b"Import CSV" in client_for("host").get(url).content
-    assert b"Import CSV" not in client_for("editor").get(url).content
+    for role in ("host", "soccer.committee"):
+        assert b"Import CSV" in client_as(role).get(url).content, role
+    for role in ("scorer", "rescue.committee"):
+        assert b"Import CSV" not in client_as(role).get(url).content, role
 
 
 def test_template_download_uses_this_tournaments_leagues_and_dates(host_client, tournament, vis):
@@ -336,10 +372,8 @@ def test_template_without_leagues_still_previews(host_client, tournament):
     assert host_client.session[_stash_key(tournament)]["summary"]["error"] == 0
 
 
-def test_template_is_host_only(client_for, tournament):
-    assert_access(
-        client_for, _url("referee_import_template", tournament), anon=404, editor=403, host=200
-    )
+def test_template_needs_referees_manage(client_as, tournament):
+    assert_access(client_as, _url("referee_import_template", tournament), **_IMPORT_ACCESS)
 
 
 def test_upload_page_links_to_the_tournament_template(host_client, tournament):
@@ -357,7 +391,7 @@ def test_upload_guide_example_is_accepted(host_client, tournament, league, vis):
 
 def test_header_only_file_shows_a_file_error(host_client, tournament):
     response = _upload(host_client, tournament)
-    assert response.status_code == 200
+    assert response.status_code == 400
     assert b"The file has no referee rows." in response.content
     assert _stash_key(tournament) not in host_client.session
 

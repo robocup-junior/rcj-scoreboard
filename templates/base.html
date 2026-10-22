@@ -62,12 +62,19 @@
                 {% endif %}
                 <span class="kbar-prefix" aria-hidden="true">Jump to</span>
                 <input name="code" type="text" autocomplete="off" placeholder="match code"
-                       aria-label="Match code" required>
+                       aria-label="Match code" required data-kbar-input>
+                {# kbar.js fills in the platform's shortcut (Ctrl K or ⌘K) and shows it. #}
+                <kbd class="kbar-hint" data-kbar-hint hidden></kbd>
                 <button type="submit">Go</button>
               </form>
             {% endif %}
           {% endblock %}
-          <div class="avatar" title="{{ request.user.email }}">{{ request.user.email.0|upper }}</div>
+          {# The full email, so a shared device shows which account is signed in (#243). #}
+          {# The title names the account when the email is truncated or hidden (narrow bar). #}
+          <div class="topbar-account" title="{{ request.user.email }}">
+            <span class="avatar" aria-hidden="true">{{ request.user.email.0|upper }}</span>
+            <span class="topbar-account-email">{{ request.user.email }}</span>
+          </div>
           <div class="topbar-actions">
             <form method="post" action="{% url 'accounts:logout' %}" class="logout-form">
               {% csrf_token %}
@@ -124,7 +131,10 @@
     <script src="{% static 'vendor/sortablejs/Sortable.min.js' %}" defer></script>
     <script src="{% static 'js/reorder.js' %}" defer></script>
     <script src="{% static 'js/nav.js' %}" defer></script>
+    <script src="{% static 'js/kbar.js' %}" defer></script>
     <script src="{% static 'js/row-link.js' %}" defer></script>
+    <script src="{% static 'js/error_summary.js' %}" defer></script>
+    <script src="{% static 'js/toasts.js' %}" defer></script>
     <script src="{% static 'js/saved_filters.js' %}" defer></script>
   </body>
 </html>

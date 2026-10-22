@@ -22,7 +22,7 @@
   <a class="side-item{% if view_name == 'tournament:team_list_all' %} active{% endif %}" href="{% url 'tournament:team_list_all' slug=tournament.slug %}">
     <span class="icon">◍</span><span>Teams</span><span class="count">{{ nav_tournament_team_count }}</span>{% if "teams" in nav_filtered_lists %}<span class="dot" title="You have a filter on this list"></span>{% endif %}
   </a>
-  <a class="side-item{% if request.resolver_match.namespace == 'rescue' %} active{% endif %}" href="{% url 'rescue:landing' slug=tournament.slug %}">
+  <a class="side-item{% if request.resolver_match.namespace == 'rescue' and view_name != 'rescue:my_reviews' %} active{% endif %}" href="{% url 'rescue:landing' slug=tournament.slug %}">
     <span class="icon">△</span><span>Rescue</span>
   </a>
   <a class="side-item{% if view_name == 'tournament:referee_list' %} active{% endif %}" href="{% url 'tournament:referee_list' slug=tournament.slug %}">
@@ -39,6 +39,11 @@
       <span class="icon">☰</span><span>Activity</span>
     </a>
   {% endif %}
+  {% if nav_can_manage_staff %}
+    <a class="side-item{% if view_name == 'tournament:staff_roles' %} active{% endif %}" href="{% url 'tournament:staff_roles' slug=tournament.slug %}">
+      <span class="icon">⚿</span><span>Users &amp; roles</span>
+    </a>
+  {% endif %}
   {% if nav_can_enter_results %}
     <a class="side-item{% if view_name == 'soccer:results_entry' %} active{% endif %}" href="{% url 'soccer:results_entry' slug=tournament.slug %}">
       <span class="icon">✎</span><span>Enter results</span>
@@ -49,29 +54,32 @@
       <span class="icon">◷</span><span>My matches</span>
     </a>
   {% endif %}
+  {% if nav_my_reviews_url %}
+    <a class="side-item{% if view_name == 'rescue:my_reviews' %} active{% endif %}" href="{{ nav_my_reviews_url }}">
+      <span class="icon">✓</span><span>My reviews</span>
+    </a>
+  {% endif %}
 
   {% if nav_tournament_leagues %}
     <div class="side-section">Leagues</div>
     {% for league in nav_tournament_leagues %}
       <a class="side-item nested{% if view_name == 'tournament:league_detail' and url_kwargs.abbrev == league.abbrev %} active{% endif %}"
          href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">▸ {{ league.abbrev }} · {{ league.name }}</a>
-      {% if nav_can_enter_results and league.nav_inspectable %}
+      {% if "soccer.inspect" in league.nav_caps and league.nav_inspectable %}
         <a class="side-item nested-2{% if view_name == 'soccer:inspection_dashboard' and url_kwargs.abbrev == league.abbrev %} active{% endif %}"
            href="{% url 'soccer:inspection_dashboard' slug=tournament.slug abbrev=league.abbrev %}">Inspection</a>
       {% endif %}
-      {# Editors land on Progress (editor-only); viewers on Standings. #}
+      {# Staff who see the schedule land on Progress (staff-only); viewers on Standings. #}
       {% for stage in league.nav_stages %}
         {% if stage.league_app == "rescue" %}
           <a class="side-item nested-2{% if view_name == 'rescue:stage' and url_kwargs.pk == stage.pk %} active{% endif %}"
              href="{% url 'rescue:stage' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{{ stage.name }}</a>
+        {% elif "schedule.view" in league.nav_caps %}
+          <a class="side-item nested-2{% if view_name == 'soccer:stage_progress' and url_kwargs.pk == stage.pk %} active{% endif %}"
+             href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{{ stage.name }}</a>
         {% else %}
-          {% if nav_can_enter_results %}
-            <a class="side-item nested-2{% if view_name == 'soccer:stage_progress' and url_kwargs.pk == stage.pk %} active{% endif %}"
-               href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{{ stage.name }}</a>
-          {% else %}
-            <a class="side-item nested-2{% if view_name == 'soccer:stage_standings' and url_kwargs.pk == stage.pk %} active{% endif %}"
-               href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{{ stage.name }}</a>
-          {% endif %}
+          <a class="side-item nested-2{% if view_name == 'soccer:stage_standings' and url_kwargs.pk == stage.pk %} active{% endif %}"
+             href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{{ stage.name }}</a>
         {% endif %}
       {% endfor %}
     {% endfor %}

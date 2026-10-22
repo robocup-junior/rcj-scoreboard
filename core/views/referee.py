@@ -1,4 +1,4 @@
-"""Referee + RefereeAvailability views (tournament-scoped). Mutations are host-only."""
+"""Referee + RefereeAvailability views (tournament-scoped). Mutations need ``referees.manage``."""
 
 import zoneinfo
 from functools import cached_property
@@ -13,12 +13,13 @@ from django.views.generic.edit import CreateView, UpdateView
 from core.crud import ConfirmDeleteView, FormPageMixin
 from core.forms.referee import RefereeAvailabilityForm, RefereeForm
 from core.mixins import (
-    HostRequiredMixin,
+    CapabilityRequiredMixin,
     LoginRequiredVisibleMixin,
     PublicOrMemberMixin,
     TournamentScopedMixin,
 )
 from core.nav import NextUrlMixin, safe_next_url
+from core.roles import Cap, Sport
 from core.saved_filters import (
     FilterSpec,
     clean_text,
@@ -28,7 +29,6 @@ from core.saved_filters import (
     resolve_filters,
 )
 from core.schedule import partition_assignments, referee_assignments_qs
-from core.scopes import can_enter_results
 from soccer.models import Referee
 
 
@@ -37,6 +37,8 @@ def _full_name(referee) -> str:
 
 
 class _RefereeScopedMixin(TournamentScopedMixin):
+    capability_sport = Sport.SOCCER
+
     @cached_property
     def referee(self) -> Referee:
         # Scoped to the URL tournament so a foreign referee pk 404s.
@@ -50,6 +52,7 @@ STATUS_LABELS = {"active": "Active", "inactive": "Inactive"}
 
 
 class RefereeListView(NextUrlMixin, PublicOrMemberMixin, ListView):
+    capability_sport = Sport.SOCCER
     template_name = "referee/list.html"
     context_object_name = "referees"
 
@@ -127,14 +130,14 @@ class RefereeDetailView(NextUrlMixin, PublicOrMemberMixin, _RefereeScopedMixin, 
         ctx["eligible_leagues"] = [
             elig.league for elig in referee.league_eligibilities.select_related("league")
         ]
-        # Availability is private: members and the referee themself only (#198).
-        user = self.request.user
-        ctx["can_see_availability"] = user.is_authenticated and (
-            referee.user_id == user.pk or can_enter_results(user, self.tournament)
+        # Availability is private: roster managers and the referee themself only (#198).
+        manages = Cap.REFEREES_MANAGE in self.staff.caps(None, Sport.SOCCER)
+        ctx["can_see_availability"] = manages or (
+            self.request.user.is_authenticated and referee.user_id == self.request.user.pk
         )
         if ctx["can_see_availability"]:
             ctx["availability"] = referee.availability.order_by("starts_at")
-        if ctx["can_edit"]:
+        if manages:
             # Inline "add window" form; errors re-render the dedicated create page.
             ctx["availability_form"] = RefereeAvailabilityForm(referee=referee)
         return ctx
@@ -178,8 +181,10 @@ class MyMatchesView(_ScheduleMixin, LoginRequiredVisibleMixin, TemplateView):
         return referee
 
 
-class _RefereeFormMixin(FormPageMixin, NextUrlMixin, HostRequiredMixin):
+class _RefereeFormMixin(FormPageMixin, NextUrlMixin, CapabilityRequiredMixin):
     form_class = RefereeForm
+    required_caps = Cap.REFEREES_MANAGE
+    capability_sport = Sport.SOCCER
 
     def get_form_kwargs(self):
         return {**super().get_form_kwargs(), "tournament": self.tournament}
@@ -213,7 +218,9 @@ class RefereeUpdateView(_RefereeFormMixin, _RefereeScopedMixin, UpdateView):
         return f"Edit referee: {_full_name(self.object)}"
 
 
-class RefereeDeleteView(HostRequiredMixin, _RefereeScopedMixin, ConfirmDeleteView):
+class RefereeDeleteView(CapabilityRequiredMixin, _RefereeScopedMixin, ConfirmDeleteView):
+    required_caps = Cap.REFEREES_MANAGE
+    capability_sport = Sport.SOCCER
     protected_message = (
         "This referee cannot be deleted because they are assigned to one or more "
         "matches. Remove those assignments first."
@@ -243,7 +250,9 @@ class RefereeDeleteView(HostRequiredMixin, _RefereeScopedMixin, ConfirmDeleteVie
         return ctx
 
 
-class _RefereeAvailabilityMixin(HostRequiredMixin, _RefereeScopedMixin):
+class _RefereeAvailabilityMixin(CapabilityRequiredMixin, _RefereeScopedMixin):
+    required_caps = Cap.REFEREES_MANAGE
+    capability_sport = Sport.SOCCER
     pk_url_kwarg = "aid"
     context_object_name = "window"
 

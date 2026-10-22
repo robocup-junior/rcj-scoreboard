@@ -1,4 +1,5 @@
-{# Shared by match_edit.html and match_edit_conflict.html. #}
+{# Shared by match_edit.html and match_edit_conflict.html. Non-field errors show in #}
+{# match_edit.html's "Not saved" summary; the conflict page's form is never bound. #}
 <div class="row row-cols-1 row-cols-md-2 g-3">
   {% include "soccer/_match_edit_side.html" with label="Home" side="home" team_name=match.home_team.name|default:match.home_placeholder confirmed=match.home_confirmed field=form.home_goals %}
   {% include "soccer/_match_edit_side.html" with label="Away" side="away" team_name=match.away_team.name|default:match.away_placeholder confirmed=match.away_confirmed field=form.away_goals %}
@@ -21,7 +22,3 @@
   {{ form.comment }}
   {% if form.comment.errors %}<div class="invalid-feedback d-block">{{ form.comment.errors.0 }}</div>{% endif %}
 </div>
-
-{% for err in form.non_field_errors %}
-  <div class="alert alert-danger mt-3">{{ err }}</div>
-{% endfor %}

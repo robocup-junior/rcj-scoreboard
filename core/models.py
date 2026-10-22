@@ -1,3 +1,4 @@
+import logging
 from dataclasses import dataclass
 from typing import ClassVar
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -15,6 +16,9 @@ from django.utils.timezone import now
 from django_countries.fields import CountryField
 
 from core.audit import audit_register
+from core.roles import ROLES
+
+logger = logging.getLogger(__name__)
 
 
 def validate_timezone(value):
@@ -22,6 +26,19 @@ def validate_timezone(value):
         ZoneInfo(value)
     except ZoneInfoNotFoundError, KeyError, ValueError:
         raise ValidationError(f"'{value}' is not a valid IANA timezone.") from None
+
+
+def tournament_tz(tournament) -> ZoneInfo:
+    """The tournament's zone; a corrupt stored value falls back to UTC with a warning."""
+    try:
+        return ZoneInfo(tournament.timezone)
+    except ZoneInfoNotFoundError:
+        logger.warning(
+            "Tournament %s has invalid timezone %r; falling back to UTC",
+            tournament.slug,
+            tournament.timezone,
+        )
+        return ZoneInfo("UTC")
 
 
 class UserManager(BaseUserManager):
@@ -198,9 +215,10 @@ class Tournament(models.Model):
 
 
 class TournamentMembership(models.Model):
+    """A tournament host. Every narrower right is a ``StaffGrant`` role."""
+
     class Role(models.TextChoices):
         HOST = "host", "Host"
-        EDITOR = "editor", "Editor"
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="tournament_memberships")
     tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="memberships")
@@ -213,13 +231,46 @@ class TournamentMembership(models.Model):
                 fields=["user", "tournament"], name="core_tournamentmembership_user_tournament_uniq"
             ),
             models.CheckConstraint(
-                condition=models.Q(role__in=["host", "editor"]),
+                condition=models.Q(role="host"),
                 name="core_tournamentmembership_role_valid",
             ),
         ]
 
     def __str__(self):
         return f"{self.user} — {self.tournament} ({self.get_role_display()})"
+
+
+class StaffGrant(models.Model):
+    """One hardcoded staff role (``core.roles.ROLES``), covering the role's whole sport.
+
+    Hosts grant any role; committee members grant the non-committee roles of their own
+    sport.
+    """
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="staff_grants")
+    tournament = models.ForeignKey(
+        Tournament, on_delete=models.CASCADE, related_name="staff_grants"
+    )
+    role = models.CharField(max_length=40)
+    granted_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "tournament", "role"],
+                name="core_staffgrant_user_tournament_role_uniq",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.user} — {self.role}"
+
+    def clean(self):
+        if self.role not in ROLES:
+            raise ValidationError({"role": "Unknown role."})
 
 
 @dataclass(frozen=True)
@@ -588,6 +639,7 @@ for _model, _path in (
     (Team, "league__tournament"),
     (StageEntry, "stage__league__tournament"),
     (StageRound, "stage__league__tournament"),
+    (StaffGrant, "tournament"),
 ):
     audit_register(_model, tournament=_path)
 audit_register(Field, tournament="tournament", m2m_fields={"leagues"})

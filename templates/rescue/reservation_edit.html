@@ -24,6 +24,7 @@
   </div>
   <form method="post" class="panel-body" novalidate>
     {% csrf_token %}
+    {% include "_error_summary.html" %}
     {% for field in form %}
       {% include "tournament/_form_field.html" with field=field %}
     {% endfor %}
