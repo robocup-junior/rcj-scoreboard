@@ -134,34 +134,67 @@ class SoccerStageMixin:
         return stage
 
 
-class PublicOrMemberMixin(TournamentScopedMixin):
-    """Anyone who can see the tournament."""
-
-    def dispatch(self, request, *args, **kwargs):
-        self.ensure_visible(request)
-        return super().dispatch(request, *args, **kwargs)
-
-
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 
-def archived_response(request, tournament):
+def archived_response(request, tournament, back_url=None):
     """423 Locked for a write to an archived tournament: JSON for fetch callers, else a page."""
     wants_json = request.content_type == "application/json" or "application/json" in (
         request.headers.get("Accept", "")
     )
     if wants_json:
         return JsonResponse({"ok": False, "reason": "archived"}, status=423)
-    ctx = {"tournament": tournament, "can_edit": can_edit_tournament(request.user, tournament)}
+    ctx = {
+        "tournament": tournament,
+        "can_edit": can_edit_tournament(request.user, tournament),
+        "back_url": back_url or reverse("tournament:dashboard", kwargs={"slug": tournament.slug}),
+    }
     return render(request, "tournament/archived.html", ctx, status=423)
+
+
+def archive_lock(view, request, tournament, back_url=None):
+    """The 423 for a write through ``view`` to an archived ``tournament``, else ``None``.
+
+    Only a method ``view`` handles counts: anything else stays Django's 405. Mirrors the
+    routing of ``View.dispatch`` on purpose, so an unsupported method on an archived
+    tournament is not masked as 423. ``allow_when_archived`` opts a view out (see
+    ``RoleRequiredMixin``).
+    """
+    method = request.method.lower()
+    if (
+        request.method not in _SAFE_METHODS
+        and method in view.http_method_names
+        and hasattr(view, method)
+        and tournament.is_archived
+        and not getattr(view, "allow_when_archived", False)
+    ):
+        return archived_response(request, tournament, back_url)
+    return None
+
+
+class PublicOrMemberMixin(TournamentScopedMixin):
+    """Anyone who can see the tournament.
+
+    A write here is gated inside the view, so the archive lock answers 423 right after
+    the visibility check, before that in-view role check.
+    """
+
+    def dispatch(self, request, *args, **kwargs):
+        self.ensure_visible(request)
+        if locked := archive_lock(self, request, self.tournament):
+            return locked
+        return super().dispatch(request, *args, **kwargs)
 
 
 class RoleRequiredMixin(TournamentScopedMixin):
     """Subclasses supply ``has_required_role``; ``required_role`` names it on the 403 page.
 
-    Also the archive write lock: every tournament-scoped POST passes through here, so
-    an archived tournament refuses writes after the role check (outsiders still get
-    404/403). Only a POST that writes nothing may set ``allow_when_archived``.
+    Also the archive write lock (``archive_lock``): a tournament-scoped write passes
+    through here (or ``PublicOrMemberMixin`` / the rescue ``TeamPortalMixin``), so an
+    archived tournament refuses it after the role check (outsiders still get
+    404/403). Only two kinds of view may set ``allow_when_archived``: one whose POST
+    writes nothing, and ``TournamentArchiveView``, whose POST is the archive toggle
+    itself (it must be able to unarchive).
     """
 
     required_role = ""
@@ -181,19 +214,9 @@ class RoleRequiredMixin(TournamentScopedMixin):
             return redirect_to_login(request.get_full_path())
         if not self.has_required_role(request.user, self.tournament):
             raise PermissionDenied(self.permission_denied_message())
-        if (
-            self._handles(request.method)
-            and request.method not in _SAFE_METHODS
-            and self.tournament.is_archived
-            and not self.allow_when_archived
-        ):
-            return archived_response(request, self.tournament)
+        if locked := archive_lock(self, request, self.tournament):
+            return locked
         return super().dispatch(request, *args, **kwargs)
-
-    def _handles(self, method) -> bool:
-        """Whether View.dispatch would route ``method`` to a handler (else it is a 405)."""
-        method = method.lower()
-        return method in self.http_method_names and hasattr(self, method)
 
 
 class LoginRequiredVisibleMixin(RoleRequiredMixin):

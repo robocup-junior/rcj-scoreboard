@@ -10,7 +10,7 @@ from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
 from django.views.generic import View
 
-from core.mixins import CapabilityRequiredMixin
+from core.mixins import CapabilityRequiredMixin, archive_lock
 from core.models import Team, Tournament
 from core.roles import Cap, Sport
 from core.scopes import can
@@ -77,6 +77,17 @@ class TeamPortalMixin:
             )
         except RescueTeamProfile.DoesNotExist:
             raise Http404 from None
+        # The token is the role check here, so the archive lock comes right after it.
+        home = reverse(
+            "rescue:team_portal_home",
+            kwargs={
+                "slug": self.tournament.slug,
+                "team_pk": self.team.pk,
+                "token": kwargs["token"],
+            },
+        )
+        if locked := archive_lock(self, request, self.tournament, back_url=home):
+            return locked
         return super().dispatch(request, *args, **kwargs)
 
     def staff_can(self, cap):

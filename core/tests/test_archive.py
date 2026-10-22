@@ -5,12 +5,16 @@ from auditlog.models import LogEntry
 from django.urls import URLPattern, URLResolver, get_resolver, reverse
 
 from core.models import Tournament
+from core.tests.factories import TeamFactory
+from rescue.tests.factories import RescueTeamProfileFactory
 from soccer.tests.factories import MatchFactory
 from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
-# POST handlers that write nothing, so they stay open on an archived tournament.
+# Views that set ``allow_when_archived`` (see ``RoleRequiredMixin``): a POST that
+# writes nothing (the jump-to-match lookup) and the archive toggle itself, whose
+# POST writes ``is_archived`` but must stay reachable so a host can unarchive.
 EXEMPT = {"soccer:dashboard_jump_to_match", "tournament:archive"}
 
 
@@ -45,38 +49,57 @@ def match(stage):
     return MatchFactory(stage=stage)
 
 
+@pytest.fixture
+def portal(league):
+    """A rescue team-portal profile: its token is the role check for portal writes."""
+    return RescueTeamProfileFactory(team=TeamFactory(league=league))
+
+
 def _archive(tournament):
     tournament.is_archived = True
     tournament.save()
 
 
-def _url(name, kwarg_names, tournament, match):
+def _url(name, kwarg_names, tournament, match, portal):
     # Object ids are dummies on purpose: the lock must fire before any lookup but the
-    # tournament (and the match, whose referees get their own access check).
-    values = {"slug": tournament.slug, "abbrev": match.stage.league.abbrev, "code": match.code}
+    # tournament (and the match, whose referees get their own access check, and the
+    # team portal token, which is the portal's role check).
+    values = {
+        "slug": tournament.slug,
+        "abbrev": match.stage.league.abbrev,
+        "code": match.code,
+        "team_pk": portal.team_id,
+        "token": portal.access_token,
+    }
     return reverse(name, kwargs={k: values.get(k, 999999) for k in kwarg_names})
 
 
 def test_route_discovery_sees_the_write_surface():
     names = {name for name, _ in POST_ROUTES}
-    assert {"tournament:team_create", "soccer:match_result_json", "tournament:delete"} <= names
+    assert {
+        "tournament:team_create",
+        "soccer:match_result_json",
+        "tournament:delete",
+        "rescue:stage_ranking",  # PublicOrMemberMixin, role checked inside the view
+        "rescue:team_survey",  # TeamPortalMixin, token-gated
+    } <= names
     assert names >= EXEMPT
 
 
 @pytest.mark.parametrize("role", ["host", "superuser"])
 @pytest.mark.parametrize(("name", "kwarg_names"), LOCKED_ROUTES)
 def test_archived_tournament_refuses_every_write(
-    client_for, tournament, match, role, name, kwarg_names
+    client_for, tournament, match, portal, role, name, kwarg_names
 ):
     _archive(tournament)
-    response = client_for(role).post(_url(name, kwarg_names, tournament, match))
+    response = client_for(role).post(_url(name, kwarg_names, tournament, match, portal))
     assert response.status_code == 423, name
     assert b"archived" in response.content
 
 
 @pytest.mark.parametrize(("name", "kwarg_names"), LOCKED_ROUTES)
-def test_live_tournament_is_not_locked(client_for, tournament, match, name, kwarg_names):
-    response = client_for("host").post(_url(name, kwarg_names, tournament, match))
+def test_live_tournament_is_not_locked(client_for, tournament, match, portal, name, kwarg_names):
+    response = client_for("host").post(_url(name, kwarg_names, tournament, match, portal))
     assert response.status_code != 423, name
 
 
@@ -93,6 +116,14 @@ def test_unsupported_method_is_still_405(client_for, tournament, stage):
         "soccer:stage_progress", kwargs={"slug": tournament.slug, "abbrev": "IR", "pk": stage.pk}
     )
     assert client_for("host").post(url).status_code == 405
+
+
+def test_portal_lock_links_back_to_the_portal(client, tournament, portal):
+    _archive(tournament)
+    kwargs = {"slug": tournament.slug, "team_pk": portal.team_id, "token": portal.access_token}
+    response = client.post(reverse("rescue:team_document", kwargs=kwargs))
+    assert response.status_code == 423
+    assert reverse("rescue:team_portal_home", kwargs=kwargs).encode() in response.content
 
 
 def test_reads_still_work_when_archived(host_client, tournament, league):
