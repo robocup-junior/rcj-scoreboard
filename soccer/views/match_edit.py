@@ -105,15 +105,6 @@ class MatchEditView(MatchEditAccessMixin, View):
                 revoked_at__isnull=True, expires_at__gt=timezone.now()
             ).exists()
         )
-        return context
-
-    def get(self, request, *args, **kwargs):
-        match = self.get_match()
-        if match.status in TERMINAL_STATUSES:
-            return render(
-                request, "soccer/match_edit_terminal.html", self.get_context_data(match=match)
-            )
-        context = self.get_context_data(match=match, form=MatchResultForm(instance=match))
         if Cap.REFEREES_MANAGE in context["caps"] and match.is_assignable:
             assignees = match.match_referees.select_related("referee").order_by(
                 "assigned_at", "referee__last_name", "referee__first_name"
@@ -126,6 +117,15 @@ class MatchEditView(MatchEditAccessMixin, View):
                 "assignable": assignable_referees(match),
                 "roles": MatchReferee.Role.choices,
             }
+        return context
+
+    def get(self, request, *args, **kwargs):
+        match = self.get_match()
+        if match.status in TERMINAL_STATUSES:
+            return render(
+                request, "soccer/match_edit_terminal.html", self.get_context_data(match=match)
+            )
+        context = self.get_context_data(match=match, form=MatchResultForm(instance=match))
         return render(request, "soccer/match_edit.html", context)
 
     def post(self, request, *args, **kwargs):
