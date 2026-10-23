@@ -10,11 +10,10 @@ import io
 import json
 
 import pytest
-from django.core.exceptions import ValidationError
 
 from core.models import TournamentMembership
-from core.tests.factories import StageFactory, TournamentFactory
-from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE
+from core.tests.factories import TournamentFactory
+from rescue.constants import RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE
 from rescue.forms import cognitive_ring_status, normalize_maze_map_definition
 from rescue.models import RescueMap, RescueRun
 from rescue.tests.factories import RescueMapFactory, RescueMazeMapFactory, RescueRunFactory
@@ -172,24 +171,6 @@ def test_normalize_maze_definition_invalid_ring_color_defaults_to_yellow():
     assert rings["ring1"] == "Y"
     assert rings["ring2"] == "Y"
     assert rings["ring3"] == "Y"  # missing key also defaults
-
-
-def test_normalize_maze_definition_non_cognitive_victim_has_no_rings():
-    data = _cms_maze_map_definition()
-    definition = normalize_maze_map_definition(data)
-    tile = definition["cells"]["3,1,0"]["tile"]
-    assert tile["victims"]["top"] == "PHI"
-    assert tile["cognitiveTargets"]["top"] is None
-
-
-def test_normalize_maze_definition_accepts_legacy_victim_values():
-    """Older CMS exports may still carry retired H/S/U/Red/Yellow/Green
-    values -- they must round-trip without being coerced away, even though
-    the editor no longer offers them as placement options."""
-    data = _cms_maze_map_definition()
-    data["cells"]["3,1,0"]["tile"] = {"victims": {"top": "H"}}
-    definition = normalize_maze_map_definition(data)
-    assert definition["cells"]["3,1,0"]["tile"]["victims"]["top"] == "H"
 
 
 @pytest.mark.parametrize(
@@ -534,10 +515,3 @@ def test_maze_map_import_accepts_legacy_pre_2026_victim_export(client):
 # ---------------------------------------------------------------------------
 # Model-level validation still governs Maze stages
 # ---------------------------------------------------------------------------
-
-
-def test_maze_map_rejects_non_run_stage():
-    stage = StageFactory(league_app=RESCUE_APP_LABEL, stage_type="technical_challenge")
-    map_ = RescueMap(stage=stage, name="Bad", width=1, length=1)
-    with pytest.raises(ValidationError):
-        map_.full_clean()

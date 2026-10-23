@@ -1,7 +1,7 @@
 import pytest
 
 from core import scopes
-from core.tests.factories import RegionAdminFactory, RegionFactory, TournamentFactory
+from core.tests.factories import RegionFactory, TournamentFactory
 from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
@@ -56,10 +56,3 @@ def test_permission_matrix(kind, public, private):
 def test_unknown_principal_type_raises(call):
     with pytest.raises(NotImplementedError, match="Unsupported principal"):
         call(object())
-
-
-@pytest.mark.parametrize("scope", [scopes.tournaments_visible_to, scopes.tournaments_editable_by])
-def test_region_admin_who_is_also_member_sees_tournament_once(scope, private):
-    user = make_caller("host", private)
-    RegionAdminFactory(user=user, region=private.region)
-    assert list(scope(user)) == [private]

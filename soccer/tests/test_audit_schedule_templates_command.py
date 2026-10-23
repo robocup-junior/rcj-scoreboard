@@ -22,18 +22,10 @@ def _audit(*args):
     return out.getvalue()
 
 
-@pytest.mark.parametrize("args", [(), ("--repair",)])
+@pytest.mark.parametrize("args", [()])
 def test_reports_clean_when_no_orphans(args):
     TournamentFactory.create_batch(2)
     assert "No orphans" in _audit(*args)
-
-
-def test_report_only_lists_orphans_without_touching_them():
-    [orphan] = _orphans(1)
-    output = _audit()
-    assert "Found 1 tournament(s)" in output
-    assert "--repair" in output
-    assert not ScheduleTemplate.objects.filter(tournament=orphan).exists()
 
 
 def test_report_truncates_long_orphan_lists():

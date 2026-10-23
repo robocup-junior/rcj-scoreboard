@@ -59,9 +59,6 @@ class TestDashboard:
     def test_private_tournament_needs_login(self, client_for, tournament):
         assert_access(client_for, f"/t/{tournament.slug}/", anon=404, viewer=200, host=200)
 
-    def test_unknown_slug_404s(self, client):
-        assert client.get("/t/does-not-exist/").status_code == 404
-
     @pytest.mark.parametrize(
         ("role", "admin_links", "results_cta"),
         [

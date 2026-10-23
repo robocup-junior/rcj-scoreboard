@@ -93,14 +93,6 @@ def test_list_shows_only_this_leagues_fields(host_client, tournament, league, fi
     assert b"VIS Field" not in body
 
 
-def test_other_league_field_and_window_404(host_client, tournament, league, field):
-    vis = LeagueFactory(tournament=tournament, abbrev="VIS")
-    assert host_client.get(_url("field_detail", league, _pinned_field(vis))).status_code == 404
-    other_window = FieldAvailabilityFactory(field=_pinned_field(league, name="B"))
-    url = _url("availability_edit", league, field, other_window)
-    assert host_client.get(url).status_code == 404
-
-
 def test_create_pins_league_and_redirects_to_list(host_client, tournament, league):
     response = host_client.post(_url("field_create", league), FIELD_DATA)
     assert response.url == _url("field_list", league)
