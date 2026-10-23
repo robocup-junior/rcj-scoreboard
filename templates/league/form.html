@@ -12,7 +12,7 @@
     <legend>League details</legend>
     <div class="setup-grid">
       {% include "soccer/_setup_field.html" with field=form.name %}
-      {% include "soccer/_setup_field.html" with field=form.abbrev label="Short code" %}
+      {% include "soccer/_setup_field.html" with field=form.abbrev %}
     </div>
     {% include "soccer/_setup_field.html" with field=form.league_type %}
   </fieldset>
@@ -28,10 +28,10 @@
     <fieldset class="setup-section">
       <legend>Soccer scoring</legend>
       <div class="setup-grid">
-        {% include "soccer/_setup_field.html" with field=form.points_win label="Win points" %}
-        {% include "soccer/_setup_field.html" with field=form.points_draw label="Draw points" %}
-        {% include "soccer/_setup_field.html" with field=form.points_loss label="Loss points" %}
-        {% include "soccer/_setup_field.html" with field=form.bye_home_goals label="Bye score" %}
+        {% include "soccer/_setup_field.html" with field=form.points_win %}
+        {% include "soccer/_setup_field.html" with field=form.points_draw %}
+        {% include "soccer/_setup_field.html" with field=form.points_loss %}
+        {% include "soccer/_setup_field.html" with field=form.bye_home_goals %}
       </div>
     </fieldset>
   </div>

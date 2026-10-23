@@ -144,7 +144,7 @@ class LeagueForm(forms.ModelForm):
     ``Upper(abbrev)`` unique index.
     """
 
-    abbrev = forms.CharField(max_length=10)
+    abbrev = forms.CharField(max_length=10, label="Short code")
     league_type = forms.ChoiceField(
         choices=League.Type.choices,
         initial=League.Type.SOCCER,
@@ -154,24 +154,28 @@ class LeagueForm(forms.ModelForm):
         ),
     )
     points_win = forms.IntegerField(
+        label="Win points",
         initial=SOCCER_POINTS_WIN_DEFAULT,
         required=False,
         min_value=0,
         help_text="Soccer only: points awarded for a win.",
     )
     points_draw = forms.IntegerField(
+        label="Draw points",
         initial=SOCCER_POINTS_DRAW_DEFAULT,
         required=False,
         min_value=0,
         help_text="Soccer only: points awarded for a draw.",
     )
     points_loss = forms.IntegerField(
+        label="Loss points",
         initial=SOCCER_POINTS_LOSS_DEFAULT,
         required=False,
         min_value=0,
         help_text="Soccer only: points awarded for a loss.",
     )
     bye_home_goals = forms.IntegerField(
+        label="Bye score",
         initial=10,
         required=False,
         min_value=0,
