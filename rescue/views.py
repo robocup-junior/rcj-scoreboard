@@ -20,7 +20,6 @@ from django.views.generic.edit import CreateView
 from core.crud import FailedSaveStatusMixin
 from core.mixins import (
     CapabilityRequiredMixin,
-    HostRequiredMixin,
     LeagueScopedMixin,
     PublicOrMemberMixin,
     StageScopedMixin,
@@ -28,7 +27,7 @@ from core.mixins import (
 )
 from core.models import League, Stage, tournament_tz
 from core.roles import Cap, Sport
-from core.scopes import can_edit_tournament, tournaments_editable_by
+from core.scopes import tournaments_editable_by
 from rescue.constants import (
     RESCUE_APP_LABEL,
     RESCUE_STAGE_TYPE_LABELS,
@@ -540,7 +539,7 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
         is_maze = _is_maze_stage(stage)
         normalizer = normalize_maze_map_definition if is_maze else normalize_line_map_definition
         import_form_class = RescueMazeMapImportForm if is_maze else RescueMapImportForm
-        can_save_as = can_edit_tournament(self.request.user, self.tournament)
+        caps = self.staff.caps(stage.league)
         return {
             "tournament": self.tournament,
             "league": stage.league,
@@ -549,10 +548,10 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
             "form": form,
             "map_definition": normalizer(map_.definition or {}, instance=map_),
             "import_form": import_form_class(instance=map_),
-            "can_save_as": can_save_as,
+            "caps": caps,
             "save_as_stages": (
                 _eligible_save_as_stages(self.request.user, stage.stage_type)
-                if can_save_as
+                if Cap.TOURNAMENT_MAPS_COPY in caps
                 else Stage.objects.none()
             ),
         }
@@ -643,7 +642,7 @@ class RescueMapImportView(CapabilityRequiredMixin, StageScopedMixin, View):
         )
 
 
-class RescueMapSaveAsView(HostRequiredMixin, StageScopedMixin, View):
+class RescueMapSaveAsView(CapabilityRequiredMixin, StageScopedMixin, View):
     """ "Save As" toolbar action: deep-copies a map's full JSON definition
     into a brand-new ``RescueMap`` row, optionally in a different
     tournament's stage that the caller also administers.
@@ -655,12 +654,14 @@ class RescueMapSaveAsView(HostRequiredMixin, StageScopedMixin, View):
     one Tournament, so the equivalent flat picker here is a target
     *Stage* (see ``_eligible_save_as_stages``).
 
-    Gated by ``HostRequiredMixin`` on the *source* tournament (matches the
+    Gated by ``Cap.TOURNAMENT_MAPS_COPY`` on the *source* tournament (matches the
     CMS's host-only mapEditor route). The *target* tournament additionally
     needs its own edit-rights check below -- Save As can cross tournament
     boundaries, and a host of tournament A must not be able to drop maps
     into tournament B merely because A is unlocked.
     """
+
+    required_caps = Cap.TOURNAMENT_MAPS_COPY
 
     def post(self, request, *args, **kwargs):
         stage = _require_map_stage(_require_rescue_stage(self.stage))
@@ -1164,9 +1165,11 @@ class RescueRankingView(PublicOrMemberMixin, StageScopedMixin, TemplateView):
     def get(self, request, *args, **kwargs):
         stage = _require_run_stage(_require_rescue_stage(self.stage))
         config, ctx = _ranking_context(self.staff, self.tournament, stage)
-        can_edit = Cap.LEAGUE_CONFIGURE in self.staff.caps(stage.league)
-        ctx["can_edit"] = can_edit
-        ctx["config_form"] = RescueRankingConfigForm(instance=config) if can_edit else None
+        caps = self.staff.caps(stage.league)
+        ctx["caps"] = caps
+        ctx["config_form"] = (
+            RescueRankingConfigForm(instance=config) if Cap.LEAGUE_CONFIGURE in caps else None
+        )
         return render(request, self.template_name, ctx)
 
     def post(self, request, *args, **kwargs):

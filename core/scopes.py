@@ -63,18 +63,6 @@ def _is_admin_of(user: User, region_id) -> bool:
     return user.is_superuser or RegionAdmin.objects.filter(user=user, region_id=region_id).exists()
 
 
-def can_edit_tournament(user_or_token, tournament: Tournament) -> bool:
-    """Site admin, region admin or host."""
-    user = _resolve_principal(user_or_token)
-    if user is None:
-        return False
-    # region_id avoids the lazy FK fetch; this runs on every request.
-    return (
-        _is_admin_of(user, tournament.region_id)
-        or TournamentMembership.objects.filter(user=user, tournament=tournament).exists()
-    )
-
-
 def can_create_tournament_in_region(user_or_token, region: Region) -> bool:
     user = _resolve_principal(user_or_token)
     return user is not None and _is_admin_of(user, region.pk)

@@ -13,18 +13,13 @@ from soccer.models import Match
 
 
 class TeamListView(PublicOrMemberMixin, LeagueScopedMixin, ListView):
-    """``can_see_member_fields`` hides mentor / member names (minors' PII) from the public."""
+    """The template hides mentor / member names (minors' PII) unless ``teams.pii.view`` is held."""
 
     template_name = "team/list.html"
     context_object_name = "teams"
 
     def get_queryset(self):
         return self.league.teams.all()
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx["can_see_member_fields"] = Cap.TEAMS_PII_VIEW in self.staff.caps(self.league)
-        return ctx
 
 
 class TournamentTeamListView(PublicOrMemberMixin, TemplateView):

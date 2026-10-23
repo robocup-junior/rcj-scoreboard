@@ -21,6 +21,7 @@ from core.actions import (
     stage_url,
 )
 from core.nav import append_next
+from core.roles import Cap
 from soccer.models import Match, Referee, ScheduleTemplate
 from soccer.scheduling import UnplacedReason, autoplace_stage, predict_autoplace
 
@@ -185,7 +186,7 @@ def build_plan(stage) -> AutoplacePlan:
                 autoplace_url,
             ),
             fix_label="Edit schedule settings",
-            host_only=True,
+            fix_cap=Cap.TOURNAMENT_SETTINGS,
         )
     try:
         zoneinfo.ZoneInfo(tournament.timezone)
@@ -196,7 +197,7 @@ def build_plan(stage) -> AutoplacePlan:
             f"Tournament timezone {tournament.timezone!r} is not recognised.",
             fix_url=reverse("tournament:edit", kwargs={"slug": tournament.slug}),
             fix_label="Edit tournament settings",
-            host_only=True,
+            fix_cap=Cap.TOURNAMENT_SETTINGS,
         )
     checks.check(
         windows > 0,
@@ -205,7 +206,7 @@ def build_plan(stage) -> AutoplacePlan:
         "No field windows in the stage's date range; add availability rows.",
         fix_url=append_next(reverse("tournament:field_list", kwargs=scope), autoplace_url),
         fix_label="Add field availability",
-        host_only=True,
+        fix_cap=Cap.TOURNAMENT_FIELDS_MANAGE,
     )
     checks.check(
         referees > 0,
