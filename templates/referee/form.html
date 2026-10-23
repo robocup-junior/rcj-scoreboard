@@ -1,0 +1,61 @@
+{% extends "crud/form.html" %}
+{% load static form_extras %}
+
+{% block tournament_content %}
+<link rel="stylesheet" href="{% static 'css/soccer_setup_forms.css' %}">
+<div class="soccer-setup">{{ block.super }}</div>
+{% endblock %}
+
+{% block form_fields %}
+  {% for field in form.hidden_fields %}{{ field }}{% endfor %}
+  <div class="referee-setup-grid">
+  <div>
+  <fieldset class="setup-section">
+    <legend>Referee details</legend>
+    <div class="setup-grid">
+      {% include "soccer/_setup_field.html" with field=form.first_name %}
+      {% include "soccer/_setup_field.html" with field=form.last_name %}
+    </div>
+    {% include "soccer/_setup_field.html" with field=form.email %}
+    <div class="setup-choice">
+      {{ form.active|render_with_error_aria }}
+      <label for="{{ form.active.id_for_label }}">Active referee</label>
+    </div>
+    {% if form.active.errors %}<div id="{{ form.active.id_for_label }}_errors" class="invalid-feedback d-block">{{ form.active.errors }}</div>{% endif %}
+  </fieldset>
+  <fieldset class="setup-section" aria-describedby="referee-leagues-help{% if form.leagues.errors %} referee-leagues-errors{% endif %}">
+    <legend>Eligible leagues</legend>
+    <p id="referee-leagues-help" class="setup-intro">Choose the leagues this referee may officiate.</p>
+    <div class="setup-leagues">{{ form.leagues }}</div>
+    {% if not form.leagues.field.queryset %}<p class="setup-note">This tournament has no leagues yet. Eligibility can be added later.</p>{% endif %}
+    {% if form.leagues.errors %}<div id="referee-leagues-errors" class="invalid-feedback d-block">{{ form.leagues.errors }}</div>{% endif %}
+  </fieldset>
+  </div>
+  <div>
+  {% if form.add_initial_availability %}
+  <fieldset class="setup-section" data-referee-availability>
+    <legend>First availability</legend>
+    <p class="setup-intro" id="{{ form.add_initial_availability.auto_id }}_helptext">Set the hours this referee can work. You can add more windows from their referee page.</p>
+    <div class="setup-choice">
+      {{ form.add_initial_availability|render_with_error_aria }}
+      <label for="{{ form.add_initial_availability.id_for_label }}">{{ form.add_initial_availability.label }}</label>
+    </div>
+    <div id="referee-first-window" class="setup-grid setup-window" data-availability-fields>
+      {% include "soccer/_setup_field.html" with field=form.availability_start %}
+      {% include "soccer/_setup_field.html" with field=form.availability_end %}
+      <p class="setup-note">The initial dates cover the whole event. Adjust the hours before saving.</p>
+    </div>
+  </fieldset>
+  {% endif %}
+  <fieldset class="setup-section">
+    <legend>Assignment preferences</legend>
+    <div class="setup-priority">{% include "soccer/_setup_field.html" with field=form.position %}</div>
+    {% include "soccer/_setup_field.html" with field=form.notes %}
+  </fieldset>
+  </div>
+  </div>
+{% endblock %}
+
+{% block form_after %}
+<script src="{% static 'js/referee_setup.js' %}" defer></script>
+{% endblock %}

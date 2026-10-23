@@ -117,6 +117,7 @@ class MyMatchesView(_ScheduleMixin, LoginRequiredVisibleMixin, TemplateView):
 
 
 class _RefereeFormMixin(FormPageMixin, NextUrlMixin, CapabilityRequiredMixin):
+    template_name = "referee/form.html"
     form_class = RefereeForm
     required_caps = Cap.REFEREES_MANAGE
     capability_sport = Sport.SOCCER

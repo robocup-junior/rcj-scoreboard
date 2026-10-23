@@ -50,6 +50,7 @@ class RefereeForm(forms.ModelForm):
         self._tournament = tournament
         self._linked_user = None
         self.fields["leagues"].queryset = tournament.leagues.order_by("order", "abbrev")
+        self.fields["leagues"].label_from_instance = lambda league: league.name
         if self.instance.pk is None:
             self.instance.tournament = tournament
             tz = zoneinfo.ZoneInfo(tournament.timezone)
