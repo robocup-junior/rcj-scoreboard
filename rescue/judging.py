@@ -142,7 +142,6 @@ def calculate_simulation_score(
     score: int,
     minutes: int,
     seconds: int,
-    max_time_seconds: int = SIMULATION_MAX_TIME_SECONDS,
 ) -> dict:
     """Port of Rescue Simulation's scoring path.
 
@@ -179,8 +178,6 @@ def calculate_simulation_score(
         score: Judge-entered raw point total.
         minutes: Judge-entered/timer-derived elapsed minutes.
         seconds: Judge-entered/timer-derived elapsed seconds.
-        max_time_seconds: Cap on the derived ``time_seconds``; defaults
-            to the source's 600s.
 
     Returns:
         ``{"raw_score": int, "score": int, "time_seconds": int}``.
@@ -191,8 +188,7 @@ def calculate_simulation_score(
         Line/Maze.
     """
     clamped_score = max(int(score), -1000)
-    total_seconds = max(int(minutes) * 60 + int(seconds), 0)
-    total_seconds = min(total_seconds, max(int(max_time_seconds), 0))
+    total_seconds = min(max(int(minutes) * 60 + int(seconds), 0), SIMULATION_MAX_TIME_SECONDS)
     return {"raw_score": clamped_score, "score": clamped_score, "time_seconds": total_seconds}
 
 

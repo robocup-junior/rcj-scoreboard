@@ -17,8 +17,10 @@ from core.forms.tournament import (
     TournamentCreateForm,
     TournamentUpdateForm,
 )
-from core.mixins import HostRequiredMixin, PublicOrMemberMixin, RegionAdminRequiredMixin
-from core.models import RegionAdmin, TournamentMembership
+from core.mixins import CapabilityRequiredMixin, PublicOrMemberMixin, RegionAdminRequiredMixin
+from core.models import TournamentMembership
+from core.nav import NextUrlMixin
+from core.roles import Cap
 from core.schedule import partition_assignments, referee_assignments_qs
 from core.scopes import tournaments_visible_to
 
@@ -32,10 +34,6 @@ class HomeView(TemplateView):
         ctx = super().get_context_data(**kwargs)
         user = self.request.user
         ctx["visible_tournaments"] = tournaments_visible_to(user).order_by("-start_date")[:20]
-        ctx["can_create_tournament"] = bool(
-            user.is_authenticated
-            and (user.is_superuser or RegionAdmin.objects.filter(user=user).exists())
-        )
         ctx["my_upcoming"] = []
         if user.is_authenticated:
             referee_ids = list(user.referee_records.values_list("pk", flat=True))
@@ -88,7 +86,8 @@ class TournamentCreateView(RegionAdminRequiredMixin, FailedSaveStatusMixin, Form
         return redirect("tournament:dashboard", slug=tournament.slug)
 
 
-class TournamentUpdateView(HostRequiredMixin, FormPageMixin, UniqueRaceMixin, UpdateView):
+class TournamentUpdateView(CapabilityRequiredMixin, FormPageMixin, UniqueRaceMixin, UpdateView):
+    required_caps = Cap.TOURNAMENT_SETTINGS
     form_class = TournamentUpdateForm
     submit_label = "Save changes"
     integrity_error_field = "slug"
@@ -107,7 +106,10 @@ class TournamentUpdateView(HostRequiredMixin, FormPageMixin, UniqueRaceMixin, Up
         return self.url("tournament:dashboard")
 
 
-class ScheduleSettingsView(HostRequiredMixin, FormPageMixin, UpdateView):
+class ScheduleSettingsView(CapabilityRequiredMixin, NextUrlMixin, FormPageMixin, UpdateView):
+    """Honours ``next`` so auto-place's "Auto-placement enabled" fix link returns there."""
+
+    required_caps = Cap.TOURNAMENT_SETTINGS
     form_class = ScheduleTemplateForm
     submit_label = "Save changes"
 
@@ -118,10 +120,11 @@ class ScheduleSettingsView(HostRequiredMixin, FormPageMixin, UpdateView):
         return "Schedule settings"
 
     def get_success_url(self):
-        return self.url("tournament:dashboard")
+        return self.get_next_url() or self.url("tournament:dashboard")
 
 
-class TournamentDeleteView(HostRequiredMixin, ConfirmDeleteView):
+class TournamentDeleteView(CapabilityRequiredMixin, ConfirmDeleteView):
+    required_caps = Cap.TOURNAMENT_SETTINGS
     confirm_field = "confirm_slug"
     submit_label = "Confirm delete"
     success_url = "/"

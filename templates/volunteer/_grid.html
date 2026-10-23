@@ -1,8 +1,8 @@
 {% load nav_extras %}
 {% comment %}
   Assignment grid: one row per volunteer, the league type, then one checkbox column per
-  role, grouped by league. Posts the same row_type_<pk> / row_roles_<pk> fields as the
-  table layout, so the inline-assign endpoint and the autosave in volunteer.js serve both.
+  role, grouped by league. Posts the same row_type_<pk> / row_roles_<pk> / shown_<pk> fields as
+  the table layout, so the inline-assign endpoint and the autosave in volunteer.js serve both.
   Context: volunteers (with grid_cells), grid_groups (core.views.volunteer).
 {% endcomment %}
 <div class="table-wrap volunteer-grid-wrap">
@@ -34,6 +34,8 @@
         <th scope="row" class="grid-name">
           {# Inside the cell: a bare input between <tr> and <td> is moved out of the table. #}
           <input type="hidden" name="row" value="{{ volunteer.pk }}">
+          {# The staff roles this row shows ticked; the save only changes against these (volunteer.js keeps them current). #}
+          {% for key in volunteer.shown_staff %}<input type="hidden" name="shown_{{ volunteer.pk }}" value="{{ key }}" data-shown-staff>{% endfor %}
           {% include "volunteer/_name.html" %}
         </th>
         <td class="grid-type">{% include "volunteer/_type_select.html" %}</td>

@@ -4,7 +4,7 @@ from django.urls import include, path
 
 from core.models import League
 from core.views.sport import SportOverviewView
-from core.views.volunteer import VolunteerListView
+from core.views.volunteer import SoccerVolunteerListView
 from soccer.views import (
     advance,
     display,
@@ -109,7 +109,7 @@ urlpatterns = [
     path("soccer/", SportOverviewView.as_view(sport=League.Type.SOCCER), name="landing"),
     path(
         "soccer/volunteers/",
-        VolunteerListView.as_view(sport=League.Type.SOCCER),
+        SoccerVolunteerListView.as_view(),
         name="volunteers",
     ),
     path("display/", display.NextMatchesView.as_view(), name="next_matches"),

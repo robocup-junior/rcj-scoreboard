@@ -9,7 +9,7 @@
 {% block tournament_actions %}
   {% if "league.configure" in caps %}
     <a class="btn" href="{% url 'tournament:league_edit' slug=tournament.slug abbrev=league.abbrev %}">Edit</a>
-    {% if can_edit %}
+    {% if "tournament.leagues.manage" in caps %}
       <a class="btn btn-outline-danger"
          href="{% url 'tournament:league_delete' slug=tournament.slug abbrev=league.abbrev %}">Delete</a>
     {% endif %}
@@ -197,7 +197,7 @@
           <li class="upnext-dayhead">{% if m.scheduled_start %}{{ m.scheduled_start|date:"l j M" }}{% else %}Time to be scheduled{% endif %}</li>
         {% endifchanged %}
         <li class="upnext-row">
-          {% if nav_can_enter_results %}<a class="upnext-link" href="{% url 'soccer:match_edit' slug=tournament.slug code=m.code %}">{% else %}<div class="upnext-link">{% endif %}
+          {% if "results.enter" in caps %}<a class="upnext-link" href="{% url 'soccer:match_edit' slug=tournament.slug code=m.code %}">{% else %}<div class="upnext-link">{% endif %}
             <span class="upnext-time{% if not m.scheduled_start %} upnext-tbd{% endif %}">{% if m.scheduled_start %}{{ m.scheduled_start|date:"H:i" }}{% else %}TBD{% endif %}</span>
             <span class="upnext-match">
               <span class="upnext-team">{{ m.home_team.name|default:m.home_placeholder|default:"—" }}</span>
@@ -208,7 +208,7 @@
               {% if upcoming_multistage %}<span class="pill mute">{{ m.stage.name }}</span>{% endif %}
               {% if m.field_id %}<span class="upnext-field">{{ m.field.short_name|default:m.field.name }}</span>{% endif %}
             </span>
-          {% if nav_can_enter_results %}</a>{% else %}</div>{% endif %}
+          {% if "results.enter" in caps %}</a>{% else %}</div>{% endif %}
         </li>
       {% endfor %}
       {% endtimezone %}

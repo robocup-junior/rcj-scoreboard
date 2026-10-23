@@ -14,13 +14,10 @@ def url_with_next(context, viewname, **kwargs):
 
 
 @register.simple_tag(takes_context=True)
-def url_with_return(context, viewname, **kwargs):
-    """``reverse()`` plus ``?next=`` pointing back at *this* page, query string included.
+def url_back_here(context, viewname, **kwargs):
+    """``reverse()`` plus ``?next=`` pointing at the current page, to start a round-trip.
 
-    ``url_with_next`` forwards where the host came from; this sends them back to the
-    page holding the link, so saving an edit returns to the filtered list they were on.
+    The target must still gate ``next`` through ``core.nav.safe_next_url``.
     """
     url = reverse(viewname, kwargs=kwargs)
-    request = context.get("request")
-    here = request.get_full_path() if request is not None else ""
-    return f"{url}?next={urlencode(here)}" if here else url
+    return f"{url}?next={urlencode(context['request'].get_full_path())}"

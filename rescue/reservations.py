@@ -263,9 +263,6 @@ class RescueReservationBuilderForm(forms.ModelForm):
         fields = ["name", "description", "enabled", "deadline", "leagues", "teams"]
         widgets = {
             "description": forms.Textarea(attrs={"rows": 3}),
-            "deadline": forms.DateTimeInput(
-                attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"
-            ),
         }
 
     def __init__(self, *args, tournament, **kwargs):
@@ -305,9 +302,6 @@ class RescueReservationSlotForm(forms.ModelForm):
     class Meta:
         model = RescueReservationSlot
         fields = ["start", "duration_minutes", "capacity"]
-        widgets = {
-            "start": forms.DateTimeInput(attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"),
-        }
 
     def __init__(self, *args, tournament, **kwargs):
         from rescue.forms import localize_datetime_fields
@@ -420,7 +414,7 @@ class RescueReservationSlotsView(TeamServicesRequiredMixin, TemplateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         reservation = self._reservation()
-        slots = list(reservation.slots.annotate(booked_count=Count("bookings")))
+        slots = list(reservation.slots.annotate(booked_count=Count("bookings")).order_by("start"))
         editing_pk = kwargs.get("editing_pk") or self.request.GET.get("edit_slot")
         editing_slot = (
             next((s for s in slots if str(s.pk) == str(editing_pk)), None) if editing_pk else None
@@ -556,6 +550,8 @@ class RescueReservationPortalDetailView(TeamPortalMixin, View):
 
     def post(self, request, *args, **kwargs):
         reservation = self._reservation()
+        # The staff bypass relaxes only the deadline gate below, not the
+        # enabled/targeting 404s in ``_reservation()`` (same as Survey).
         if not self.staff_can(Cap.RESCUE_TEAM_SERVICES) and reservation.deadline_passed():
             return HttpResponseForbidden("The booking deadline for this reservation has passed.")
 

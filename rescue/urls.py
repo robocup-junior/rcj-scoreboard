@@ -8,7 +8,7 @@ from django.urls import path
 
 from core.models import League
 from core.views.sport import SportOverviewView
-from core.views.volunteer import VolunteerListView
+from core.views.volunteer import RescueVolunteerListView
 from rescue import (
     cabinet,
     documents,
@@ -30,7 +30,7 @@ urlpatterns = [
     path("rescue/rounds/", views.RescueRoundListView.as_view(), name="rounds"),
     path(
         "rescue/volunteers/",
-        VolunteerListView.as_view(sport=League.Type.RESCUE),
+        RescueVolunteerListView.as_view(),
         name="volunteers",
     ),
     path(

@@ -12,7 +12,7 @@
 {% endblock %}
 
 {% block tournament_content %}
-{% if can_edit %}
+{% if "league.configure" in caps %}
 <div class="panel">
   <div class="panel-head"><div class="panel-title">Ranking settings</div></div>
   <form method="post" class="panel-body d-flex gap-3 align-items-end flex-wrap">

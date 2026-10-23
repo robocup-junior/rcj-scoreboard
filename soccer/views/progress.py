@@ -110,7 +110,7 @@ class StageProgressView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
             next_round_actionable=(
                 can_schedule
                 and stage.stage_type == STAGE_TYPE_SWISS
-                and build_next_round_plan(stage).can_generate
+                and build_next_round_plan(stage).can_run
             ),
             **kwargs,
         )

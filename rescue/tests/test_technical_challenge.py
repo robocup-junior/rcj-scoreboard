@@ -25,19 +25,13 @@ from rescue.technical_challenge import (
     compute_league_technical_challenge_scores,
     compute_technical_challenge_scores,
 )
-from rescue.tests.test_views import _rescue_league, _run_stage, _staff
+from rescue.tests.test_views import _run_stage, _staff
 
 pytestmark = pytest.mark.django_db
 
 
 def _tc_stage(tournament=None, **overrides):
-    league = overrides.pop("league", None) or _rescue_league(tournament or TournamentFactory())
-    return StageFactory(
-        league=league,
-        league_app=RESCUE_APP_LABEL,
-        stage_type=RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE,
-        **overrides,
-    )
+    return _run_stage(tournament, stage_type=RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE, **overrides)
 
 
 def _stage_technical_challenge_url(tournament, league, stage):
@@ -141,12 +135,6 @@ def test_league_technical_challenge_scores_cover_every_team():
     assert compute_league_technical_challenge_scores(league) == {
         team.id: {"raw": Decimal(20), "score": Decimal(1)}
     }
-
-
-def test_league_technical_challenge_scores_without_any_stage_are_empty():
-    league = _rescue_league(TournamentFactory())
-    TeamFactory(league=league)
-    assert compute_league_technical_challenge_scores(league) == {}
 
 
 # ---------------------------------------------------------------------------

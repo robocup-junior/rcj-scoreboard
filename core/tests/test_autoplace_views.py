@@ -205,7 +205,12 @@ _GENERATE = ("tournament:stage_generate_fixtures_confirm", ("slug", "abbrev", "p
     [
         ("Stage frozen", _unfreeze, _GENERATE, False),
         ("Stage has matches", _delete_matches, _GENERATE, False),
-        ("Auto-placement enabled", _disable_autoplace, None, False),
+        (
+            "Auto-placement enabled",
+            _disable_autoplace,
+            ("tournament:schedule_settings", ("slug",)),
+            True,
+        ),
         ("Timezone valid", _break_timezone, ("tournament:edit", ("slug",)), False),
         (
             "Field availability present",
@@ -230,9 +235,6 @@ def test_failing_precondition_blocks_run_and_skips_preview(
     assert failing.label == label
     assert not plan.can_run
     assert plan.proposed_placed == plan.proposed_unplaced == []
-    if fix is None:
-        assert failing.fix_url is None
-        return
     url_name, keys = fix
     scope = {
         "slug": ready_stage.league.tournament.slug,

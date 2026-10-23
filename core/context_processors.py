@@ -35,10 +35,9 @@ _EMPTY_NAV = {
     # The current page sits in one of nav_sports' branches, which marks it there.
     "nav_in_sport_tree": False,
     "nav_tournament_team_count": 0,
-    "nav_can_enter_results": False,
-    "nav_can_edit_tournament": False,
+    "nav_caps": frozenset(),
+    "nav_soccer_caps": frozenset(),
     "nav_my_matches_url": None,
-    "nav_can_manage_staff": False,
     "nav_my_reviews_url": None,
     # Which sidebar section the current page belongs to (core.nav_sections).
     "nav_section_key": None,
@@ -90,7 +89,7 @@ def _tournament_context(user, slug, is_region_admin, match, section_key):
         league.nav_inspectable = getattr(league, "inspection_profile", None) is not None
 
     # Derived from rows already fetched; only a region admin costs an extra query.
-    # Mirrors core.scopes.can_edit_tournament (site/region admin or HOST).
+    # Mirrors the site/region-admin branch of ``core.scopes.staff_snapshot``.
     is_tournament_region_admin = (
         is_region_admin
         and RegionAdmin.objects.filter(user=user, region__tournaments__slug=slug).exists()
@@ -117,7 +116,6 @@ def _tournament_context(user, slug, is_region_admin, match, section_key):
     else:
         is_reviewer = bool(snapshot.reviewed)
 
-    any_caps = snapshot.caps()
     ctx = {
         "nav_tournament_leagues": leagues,
         "nav_sports": sport_tree(
@@ -130,10 +128,10 @@ def _tournament_context(user, slug, is_region_admin, match, section_key):
             order=user.nav_sport_order,
         ),
         "nav_tournament_team_count": Team.objects.filter(league__tournament__slug=slug).count(),
+        # Tournament-wide caps for the shell (sidebar, topbar): ``"mail.send" in nav_caps``.
+        "nav_caps": snapshot.caps(),
         # Sport-wide: a scorekeeper has the results desk before the first soccer league exists.
-        "nav_can_enter_results": Cap.RESULTS_ENTER in snapshot.caps(sport=League.Type.SOCCER),
-        "nav_can_edit_tournament": snapshot.everything,
-        "nav_can_manage_staff": Cap.STAFF_GRANT in any_caps,
+        "nav_soccer_caps": snapshot.caps(sport=League.Type.SOCCER),
         "nav_my_matches_url": (
             reverse("tournament:my_matches", kwargs={"slug": slug}) if is_referee else None
         ),
@@ -174,7 +172,9 @@ def nav(request):
         league = crumbs.find_league(match, leagues)
         ctx["nav_crumbs"] = crumbs.trail(match, section, request.path, league, league_caps)
         sport = crumbs.page_sport(league, section)
-        ctx["nav_show_results_desk"] = ctx["nav_can_enter_results"] and sport != League.Type.RESCUE
+        ctx["nav_show_results_desk"] = (
+            Cap.RESULTS_ENTER in ctx["nav_soccer_caps"] and sport != League.Type.RESCUE
+        )
     ctx.pop("_league_caps", None)
     return ctx
 

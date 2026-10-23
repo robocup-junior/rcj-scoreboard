@@ -107,6 +107,8 @@
         <td class="stack-title">
           {# Inside the cell: a bare input between <tr> and <td> is moved out of the table. #}
           <input type="hidden" name="row" value="{{ volunteer.pk }}">
+          {# The staff roles this row shows ticked; the save only changes against these (volunteer.js keeps them current). #}
+          {% for key in volunteer.shown_staff %}<input type="hidden" name="shown_{{ volunteer.pk }}" value="{{ key }}" data-shown-staff>{% endfor %}
           {% include "volunteer/_name.html" %}
         </td>
         <td data-label="Country">
@@ -159,7 +161,7 @@
           {% if is_host %}
             <span class="row-actions">
               <a class="btn btn-sm btn-outline-secondary"
-                 href="{% url_with_return 'tournament:volunteer_edit' slug=tournament.slug pk=volunteer.pk %}">Edit</a>
+                 href="{% url_back_here 'tournament:volunteer_edit' slug=tournament.slug pk=volunteer.pk %}">Edit</a>
               <a class="btn btn-sm btn-outline-danger"
                  href="{% url 'tournament:volunteer_delete' slug=tournament.slug pk=volunteer.pk %}">Delete</a>
             </span>

@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static %}
+{% load nav_extras static %}
 
 {% block tournament_heading %}
   Modules <span class="muted">· {{ modules|length }}</span>
@@ -61,7 +61,7 @@
           <td class="text-end">
             <span class="row-actions">
               <a class="btn btn-outline-secondary btn-sm"
-                 href="{% url 'soccer:inspection_module_edit' slug=tournament.slug pk=module.pk %}?next={{ request.path|urlencode }}">Edit</a>
+                 href="{% url_back_here 'soccer:inspection_module_edit' slug=tournament.slug pk=module.pk %}">Edit</a>
               <form method="post"
                     action="{% url 'soccer:inspection_module_delete' slug=tournament.slug pk=module.pk %}">
                 {% csrf_token %}

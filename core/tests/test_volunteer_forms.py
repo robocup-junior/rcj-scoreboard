@@ -177,6 +177,29 @@ def test_unchecking_link_account_unlinks(tournament):
     assert form.save().user is None
 
 
+def test_editing_a_linked_volunteers_email_keeps_their_account_and_grants(tournament):
+    account = UserFactory(email="ada@example.org")
+    volunteer = VolunteerFactory(tournament=tournament, email="ada@example.org", user=account)
+    StaffGrant.objects.create(user=account, tournament=tournament, role="rescue.judge")
+
+    form = VolunteerForm(
+        _payload(
+            email="ada.lovelace@example.org", link_account="on", assigned_roles=["rescue.judge"]
+        ),
+        tournament=tournament,
+        instance=volunteer,
+    )
+    assert form.is_valid(), form.errors
+    saved = _save(form)
+
+    assert saved.email == "ada.lovelace@example.org"
+    assert saved.user == account
+    assert not User.objects.filter(email="ada.lovelace@example.org").exists()
+    assert StaffGrant.objects.filter(
+        tournament=tournament, user=account, role="rescue.judge"
+    ).exists()
+
+
 def test_one_account_cannot_back_two_volunteers_in_one_tournament(tournament):
     account = UserFactory(email="ada@example.org")
     VolunteerFactory(tournament=tournament, email="other@example.org", user=account)

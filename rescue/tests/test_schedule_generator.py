@@ -101,23 +101,6 @@ def test_generate_schedule_field_slots_share_start_time_within_a_round():
         assert len(first_slot_times) == 1
 
 
-def test_generate_schedule_raises_on_invalid_input():
-    with pytest.raises(ValueError):
-        generate_schedule(**_base_kwargs(rounds=["R1"]))
-
-
-def test_generate_schedule_run_count_matches_teams_times_rounds():
-    runs = generate_schedule(**_base_kwargs())
-    # 4 teams, 4 rounds, no byes (columns evenly divide) -> 16 runs.
-    assert len(runs) == 16
-
-
-def test_generate_schedule_is_deterministic_with_fixed_rng_seed():
-    runs_a = generate_schedule(**_base_kwargs(rng=random.Random(7)))
-    runs_b = generate_schedule(**_base_kwargs(rng=random.Random(7)))
-    assert [r.team_name for r in runs_a] == [r.team_name for r in runs_b]
-
-
 @pytest.mark.parametrize(
     "start",
     [

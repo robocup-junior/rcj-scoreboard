@@ -2,7 +2,6 @@
 
 import logging
 from collections import Counter
-from datetime import UTC, datetime
 from functools import cached_property
 
 from django.contrib import messages
@@ -40,16 +39,19 @@ from core.forms.volunteer import (
     VolunteerRoleCreateForm,
     VolunteerRoleForm,
 )
-from core.mixins import HostRequiredMixin, RoleRequiredMixin, role_denied_message
+from core.mixins import CapabilityRequiredMixin
 from core.models import League, Volunteer, VolunteerEvent, VolunteerRole
 from core.nav import NextUrlMixin, safe_next_url
 from core.roles import ROLES, Cap
-from core.scopes import can_edit_tournament
 from core.views.team_import import failure_reason
 
 logger = logging.getLogger(__name__)
 
 DUPLICATE_REASON = "a duplicate email or another constraint collision"
+
+
+class _VolunteerManagerMixin(CapabilityRequiredMixin):
+    required_caps = Cap.TOURNAMENT_VOLUNTEERS_MANAGE
 
 
 def _session_key_for(tournament) -> str:
@@ -63,7 +65,7 @@ def _notify(request, granted) -> None:
             notify_grant(request, volunteer.user, volunteer.tournament, ROLES[key].label)
 
 
-class _VolunteerScopedMixin(HostRequiredMixin):
+class _VolunteerScopedMixin(_VolunteerManagerMixin):
     @cached_property
     def volunteer(self) -> Volunteer:
         # Scoped to the URL tournament so a foreign volunteer pk 404s.
@@ -99,24 +101,23 @@ def editable_options(tournament, sport: str, *, is_host: bool) -> list:
     ]
 
 
-class _VolunteerAccessMixin(RoleRequiredMixin):
-    """Hosts on every volunteer page; on a sport's page also whoever may manage that
-    sport's volunteers (its committee)."""
+class _VolunteerAccessMixin(_VolunteerManagerMixin):
+    """The volunteer manager's capability on every volunteer page; on a sport's page
+    ``volunteers.manage`` in that sport instead (its committee, besides hosts)."""
 
     sport = ""
 
+    def setup(self, request, *args, **kwargs):
+        super().setup(request, *args, **kwargs)
+        self.capability_sport = self.sport or None
+
+    def required_cap(self, method: str) -> Cap:
+        return Cap.VOLUNTEERS_MANAGE if self.sport else super().required_cap(method)
+
     @cached_property
     def is_host(self) -> bool:
-        return can_edit_tournament(self.request.user, self.tournament)
-
-    def has_required_role(self, user, tournament) -> bool:
-        if self.sport:
-            return Cap.VOLUNTEERS_MANAGE in self.staff.caps(sport=self.sport)
-        return self.is_host
-
-    def permission_denied_message(self) -> str:
-        who = f"the {League.Type(self.sport).label} committee and hosts" if self.sport else "hosts"
-        return role_denied_message(who, self.tournament)
+        # Only hosts and admins hold the tournament-wide capabilities.
+        return Cap.TOURNAMENT_VOLUNTEERS_MANAGE in self.staff.caps()
 
     @cached_property
     def options(self):
@@ -140,7 +141,7 @@ class VolunteerListView(_VolunteerAccessMixin, ListView):
 
     def get_queryset(self):
         filters = self.filters
-        qs = self.tournament.volunteers.prefetch_related("assignments__role__league").annotate(
+        qs = self.tournament.volunteers.annotate(
             experience_count=Count("experience", distinct=True)
         )
         if filters["q"]:
@@ -189,6 +190,9 @@ class VolunteerListView(_VolunteerAccessMixin, ListView):
         for volunteer in ctx["volunteers"]:
             # Read off one query per source so the inline checkboxes can tick themselves.
             volunteer.assigned_tokens = tokens[volunteer.pk]
+            # The staff roles this row is rendered with: posted back so a save only
+            # changes what the host saw (see VolunteerInlineAssignView).
+            volunteer.shown_staff = sorted(volunteer.assigned_tokens & ROLES.keys())
             volunteer.role_summary = [
                 option.label for option in self.options if option.token in volunteer.assigned_tokens
             ]
@@ -214,6 +218,21 @@ class VolunteerListView(_VolunteerAccessMixin, ListView):
                 params["view"] = "grid"
             queries[layout] = params.urlencode()
         return queries
+
+
+class _SportVolunteerListView(VolunteerListView):
+    """A sport's volunteers page: ``volunteers.manage`` in that sport, declared on the class
+    so the route's gate is visible without a request."""
+
+    required_caps = Cap.VOLUNTEERS_MANAGE
+
+
+class RescueVolunteerListView(_SportVolunteerListView):
+    sport = capability_sport = League.Type.RESCUE
+
+
+class SoccerVolunteerListView(_SportVolunteerListView):
+    sport = capability_sport = League.Type.SOCCER
 
 
 def grid_groups(leagues, options, *, league_type="", volunteers=()) -> list:
@@ -333,10 +352,23 @@ class VolunteerInlineAssignView(_VolunteerAccessMixin, View):
                     # Absent means "no roles": clearing the last one must actually clear it.
                     posted = set(request.POST.getlist(f"row_roles_{volunteer.pk}")) & editable
                     wanted = (held[volunteer.pk] - editable) | posted
-                    keys = assign_roles(volunteer, wanted, granted_by=request.user)
+                    # The staff roles this row displayed: only a change against those is
+                    # meant, so a stale page never revokes what another tab granted since.
+                    shown = {
+                        token
+                        for token in request.POST.getlist(f"shown_{volunteer.pk}")
+                        if token in ROLES
+                    }
+                    keys = assign_roles(volunteer, wanted, granted_by=request.user, shown=shown)
                     granted.append((volunteer, keys))
         except ValidationError as exc:
             return self.respond(request, " ".join(exc.messages), ok=False)
+        except IntegrityError:
+            return self.respond(
+                request,
+                "Could not save: a role or volunteer changed in the meantime. Reload the page.",
+                ok=False,
+            )
         _notify(request, granted)
         logger.info(
             "volunteer_inline_assign",
@@ -383,7 +415,7 @@ class VolunteerDetailView(NextUrlMixin, _VolunteerScopedMixin, TemplateView):
         return ctx
 
 
-class _VolunteerFormMixin(FormPageMixin, NextUrlMixin, HostRequiredMixin):
+class _VolunteerFormMixin(FormPageMixin, NextUrlMixin, _VolunteerManagerMixin):
     form_class = VolunteerForm
     template_name = "volunteer/form.html"
 
@@ -438,7 +470,7 @@ class VolunteerDeleteView(_VolunteerScopedMixin, ConfirmDeleteView):
         )
 
 
-class VolunteerImportTemplateView(HostRequiredMixin, View):
+class VolunteerImportTemplateView(_VolunteerManagerMixin, View):
     """The exact file the upload page expects, with one filled-in example row."""
 
     http_method_names = ["get", "head", "options"]
@@ -449,7 +481,7 @@ class VolunteerImportTemplateView(HostRequiredMixin, View):
         return response
 
 
-class VolunteerImportUploadView(FormPageMixin, HostRequiredMixin, FormView):
+class VolunteerImportUploadView(FormPageMixin, _VolunteerManagerMixin, FormView):
     """Whole-file errors re-render the upload form; otherwise show the preview.
 
     Only a preview without row errors is stashed in the session for confirm.
@@ -469,6 +501,9 @@ class VolunteerImportUploadView(FormPageMixin, HostRequiredMixin, FormView):
         return {**super().get_context_data(**kwargs), "csv_header": CSV_TEMPLATE_HEADER}
 
     def form_valid(self, form):
+        # A stash from an earlier upload must never outlive a newer, failing one: the old
+        # Confirm button would import the old file.
+        self.request.session.pop(_session_key_for(self.tournament), None)
         parsed = parse_volunteers_csv(form.cleaned_data["csv_file"], self.tournament)
         if parsed.file_errors:
             return self.render_to_response(
@@ -479,7 +514,6 @@ class VolunteerImportUploadView(FormPageMixin, HostRequiredMixin, FormView):
         if not has_errors:
             self.request.session[_session_key_for(self.tournament)] = {
                 "tournament_pk": self.tournament.pk,
-                "uploaded_at": datetime.now(UTC).isoformat(),
                 "rows": [
                     {
                         "row_number": row.row_number,
@@ -510,7 +544,7 @@ def _where(row) -> str:
     return f" at row {row['row_number']} ({name!r})"
 
 
-class VolunteerImportConfirmView(HostRequiredMixin, View):
+class VolunteerImportConfirmView(_VolunteerManagerMixin, View):
     """Apply the stashed creates + sparse updates atomically; any failure rolls back."""
 
     http_method_names = ["post", "options"]
@@ -630,7 +664,7 @@ class VolunteerImportConfirmView(HostRequiredMixin, View):
         return redirect(self.url("tournament:volunteer_import"))
 
 
-class VolunteerSetupView(HostRequiredMixin, TemplateView):
+class VolunteerSetupView(_VolunteerManagerMixin, TemplateView):
     """The host-configurable vocabulary every volunteer form and import resolves against."""
 
     template_name = "volunteer/setup.html"
@@ -645,7 +679,7 @@ class VolunteerSetupView(HostRequiredMixin, TemplateView):
         return ctx
 
 
-class _SetupObjectMixin(HostRequiredMixin):
+class _SetupObjectMixin(_VolunteerManagerMixin):
     """Roles and past events: tournament-scoped rows that all return to the setup page."""
 
     model = None

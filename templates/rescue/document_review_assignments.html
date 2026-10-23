@@ -15,12 +15,12 @@
 
 {% block tournament_content %}
 {% if not blocks %}
-  <div class="alert alert-warning">
+  <div class="alert alert-warning" id="assign-help">
     No review blocks configured yet -- create some on the
     <a href="{% url 'rescue:document_review_config' slug=tournament.slug abbrev=league.abbrev %}">Review config</a> screen first.
   </div>
 {% elif not reviewers %}
-  <div class="alert alert-warning">
+  <div class="alert alert-warning" id="assign-help">
     No reviewers yet -- give someone the Document reviewer role under
     <a href="{% url 'tournament:staff_roles' slug=tournament.slug %}">Users &amp; roles</a> first.
   </div>
@@ -47,7 +47,8 @@
         {{ add_form.team }}
       </div>
       <div class="col-md-2">
-        <button type="submit" class="btn btn-primary" {% if not blocks or not reviewers %}disabled{% endif %}>Assign</button>
+        <button type="submit" class="btn btn-primary"
+                {% if not blocks or not reviewers %}disabled aria-disabled="true" aria-describedby="assign-help"{% endif %}>Assign</button>
       </div>
     </form>
 

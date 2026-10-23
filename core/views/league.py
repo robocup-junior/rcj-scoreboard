@@ -15,7 +15,6 @@ from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.tournament import LeagueForm
 from core.mixins import (
     CapabilityRequiredMixin,
-    HostRequiredMixin,
     LeagueScopedMixin,
     PublicOrMemberMixin,
 )
@@ -34,12 +33,6 @@ from soccer.views.advance import _advance_state
 
 #: How many upcoming matches the league-detail "Up next" panel shows.
 UPCOMING_MATCHES_LIMIT = 6
-
-_REPORTED_STATUSES = (
-    Match.Status.COMPLETED,
-    Match.Status.FORFEITED,
-    Match.Status.WITHDRAWN_FORFEIT,
-)
 
 
 @dataclass
@@ -101,7 +94,7 @@ def _summarise(stage, rows, stage_round_count) -> _FixtureSummary:
     return _FixtureSummary(
         match_count=len(rows),
         round_count=round_count,
-        reported_count=sum(row["status"] in _REPORTED_STATUSES for row in played),
+        reported_count=sum(row["status"] in Match.REPORTED_STATUSES for row in played),
         outstanding_count=sum(row["status"] == Match.Status.SCHEDULED for row in played),
     )
 
@@ -160,8 +153,9 @@ class _LeagueFormMixin(FormPageMixin, UniqueRaceMixin):
 
 
 class LeagueCreateView(
-    HostRequiredMixin, _LeagueOrderMixin, AppendOrderMixin, _LeagueFormMixin, CreateView
+    CapabilityRequiredMixin, _LeagueOrderMixin, AppendOrderMixin, _LeagueFormMixin, CreateView
 ):
+    required_caps = Cap.TOURNAMENT_LEAGUES_MANAGE
     submit_label = "Create"
 
     def get_form_title(self):
@@ -243,7 +237,8 @@ class LeagueUpdateView(CapabilityRequiredMixin, LeagueScopedMixin, _LeagueFormMi
         return f"Edit {self.object.abbrev}"
 
 
-class LeagueDeleteView(HostRequiredMixin, LeagueScopedMixin, ConfirmDeleteView):
+class LeagueDeleteView(CapabilityRequiredMixin, LeagueScopedMixin, ConfirmDeleteView):
+    required_caps = Cap.TOURNAMENT_LEAGUES_MANAGE
     confirm_field = "confirm_abbrev"
     submit_label = "Delete league"
 
@@ -283,5 +278,5 @@ class LeagueDeleteView(HostRequiredMixin, LeagueScopedMixin, ConfirmDeleteView):
         return self.url("tournament:league_detail")
 
 
-class LeagueReorderView(HostRequiredMixin, _LeagueOrderMixin, ReorderMixin, View):
-    pass
+class LeagueReorderView(CapabilityRequiredMixin, _LeagueOrderMixin, ReorderMixin, View):
+    required_caps = Cap.TOURNAMENT_LEAGUES_MANAGE

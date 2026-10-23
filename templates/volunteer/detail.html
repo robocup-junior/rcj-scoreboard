@@ -3,7 +3,7 @@
 
 {% block tournament_actions %}
   <a class="btn btn-outline-primary btn-sm me-2"
-     href="{% url_with_return 'tournament:volunteer_edit' slug=tournament.slug pk=volunteer.pk %}">Edit</a>
+     href="{% url_back_here 'tournament:volunteer_edit' slug=tournament.slug pk=volunteer.pk %}">Edit</a>
   <a class="btn btn-outline-danger btn-sm"
      href="{% url 'tournament:volunteer_delete' slug=tournament.slug pk=volunteer.pk %}">Delete</a>
 {% endblock %}

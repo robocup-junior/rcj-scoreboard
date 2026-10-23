@@ -1,14 +1,13 @@
 """Domain helpers for soccer robot inspection: MAC normalisation, robot rows, day statuses."""
 
 import datetime
-import logging
 import re
 import zoneinfo
 
 from django.db.models import Q
 from django.utils import timezone
 
-logger = logging.getLogger(__name__)
+from core.models import tournament_tz
 
 _MAC_SEPARATOR_RE = re.compile(r"[:\-.\s]")
 MAC_PATTERN = r"^([0-9A-F]{2}:){5}[0-9A-F]{2}$"
@@ -24,21 +23,6 @@ def normalize_mac(raw: str) -> str:
     if re.fullmatch(r"[0-9A-F]{12}", candidate):
         return ":".join(candidate[i : i + 2] for i in range(0, 12, 2))
     return stripped
-
-
-def ensure_robots(team):
-    """Idempotently create Robot rows 1..robots_per_team and return the fielded ones.
-
-    Never deletes: lowering the profile keeps surplus rows (and their history) but
-    they stop being returned or counted.
-    """
-    from soccer.models import Robot
-
-    profile = getattr(team.league, "inspection_profile", None)
-    if profile is None:
-        return Robot.objects.none()
-    mint_robots([team], profile)
-    return team.robots.filter(number__lte=profile.robots_per_team).order_by("number")
 
 
 def mint_robots(teams, profile) -> None:
@@ -57,19 +41,6 @@ def mint_robots(teams, profile) -> None:
         for number in range(1, profile.robots_per_team + 1):
             if (team.pk, number) not in existing:
                 Robot.objects.get_or_create(team=team, number=number)
-
-
-def tournament_tz(tournament) -> zoneinfo.ZoneInfo:
-    """The tournament's zone; a corrupt stored value falls back to UTC with a warning."""
-    try:
-        return zoneinfo.ZoneInfo(tournament.timezone)
-    except zoneinfo.ZoneInfoNotFoundError:
-        logger.warning(
-            "Tournament %s has invalid timezone %r; falling back to UTC",
-            tournament.slug,
-            tournament.timezone,
-        )
-        return zoneinfo.ZoneInfo("UTC")
 
 
 def tournament_today(tournament) -> datetime.date:

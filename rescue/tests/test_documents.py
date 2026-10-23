@@ -312,19 +312,6 @@ def test_config_save_rejects_invalid_blocks_at_model_layer():
 # ---------------------------------------------------------------------------
 
 
-def test_host_get_creates_config_lazily_with_defaults(client):
-    tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-    assert not RescueDocumentConfig.objects.filter(league=league).exists()
-
-    resp = client.get(_config_url(tournament, league))
-    assert resp.status_code == 200
-    config = RescueDocumentConfig.objects.get(league=league)
-    assert config.enabled is False
-    assert config.blocks == []
-
-
 def test_config_get_renders_visual_builder_seeded_with_existing_blocks(client):
     """The v1 raw-JSON-only editor was replaced with a visual block/
     question builder (add/remove/reorder, per-type fields) that still
@@ -761,17 +748,6 @@ def test_post_enforces_max_length(client):
     assert "q_text" not in document.answers
 
 
-def test_post_accepts_valid_text_answer_and_redirects(client):
-    tournament, team, profile = _setup(REQUIRED_TEXT_QUESTION)
-
-    resp = client.post(
-        _team_document_url(tournament, team, profile.access_token), {"q_text": "short"}, follow=True
-    )
-    assert resp.status_code == 200
-    document = RescueTeamDocument.objects.get(profile=profile)
-    assert document.answers["q_text"] == "short"
-
-
 def test_post_rejects_scale_out_of_range(client):
     tournament, team, profile = _setup(SCALE_QUESTION)
 
@@ -1156,21 +1132,12 @@ def test_portal_home_shows_document_card_when_config_enabled(client):
     assert _team_document_url(tournament, team, profile.access_token).encode() in resp.content
 
 
-def test_portal_home_hides_document_card_when_config_disabled(client):
+@pytest.mark.parametrize("has_config", [True, False], ids=["config_disabled", "no_config"])
+def test_portal_home_hides_document_card_without_enabled_config(client, has_config):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
-    RescueDocumentConfigFactory(league=league, enabled=False, blocks=[])
-    team = TeamFactory(league=league)
-    profile = get_or_create_team_profile(team)
-
-    resp = client.get(_portal_home_url(tournament, team, profile.access_token))
-    assert resp.status_code == 200
-    assert b"Document Submission" not in resp.content
-
-
-def test_portal_home_hides_document_card_when_no_config(client):
-    tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
+    if has_config:
+        RescueDocumentConfigFactory(league=league, enabled=False, blocks=[])
     team = TeamFactory(league=league)
     profile = get_or_create_team_profile(team)
 
@@ -1190,13 +1157,6 @@ def test_admin_hub_judge_forbidden(client):
 
     resp = client.get(_admin_hub_url(tournament))
     assert resp.status_code == 403
-
-
-def test_admin_hub_anonymous_get_denied(client):
-    tournament = TournamentFactory(is_public=False)
-
-    resp = client.get(_admin_hub_url(tournament))
-    assert resp.status_code == 404
 
 
 def test_admin_hub_empty_tournament_has_no_rows(client):

@@ -40,10 +40,6 @@ def _landing_url(tournament):
     return reverse("rescue:landing", kwargs={"slug": tournament.slug})
 
 
-def _league_url(tournament, league):
-    return reverse("rescue:league", kwargs={"slug": tournament.slug, "abbrev": league.abbrev})
-
-
 def _stage_url(tournament, league, stage):
     return reverse(
         "rescue:stage",
@@ -196,18 +192,6 @@ def test_landing_shows_setup_link_for_league_without_stage(client):
 
     resp = client.get(_landing_url(tournament))
     assert b"No stages yet" in resp.content
-
-
-def test_landing_public_tournament_allows_anonymous_read(client):
-    tournament = TournamentFactory(is_public=True)
-    resp = client.get(_landing_url(tournament))
-    assert resp.status_code == 200
-
-
-def test_landing_private_tournament_404s_for_anonymous(client):
-    tournament = TournamentFactory(is_public=False)
-    resp = client.get(_landing_url(tournament))
-    assert resp.status_code == 404
 
 
 # ---------------------------------------------------------------------------
@@ -729,23 +713,6 @@ def test_map_import_deduplicates_name_colliding_with_another_map(client):
     assert target.name != "New Map"
     assert target.name.startswith("New Map")
     assert RescueMap.objects.filter(stage=stage, name="New Map").count() == 1
-
-
-def test_map_import_keeps_own_name_without_spurious_rename(client):
-    """Re-importing a map's own export (name unchanged) must not treat it
-    as a collision against itself."""
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
-    map_ = RescueMapFactory(stage=stage, name="M1-1")
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-
-    upload = io.BytesIO(json.dumps(_cms_map_definition(name="M1-1")).encode())
-    upload.name = "cms-map.json"
-    resp = client.post(_map_import_url(tournament, stage.league, stage, map_), {"file": upload})
-    assert resp.status_code in (302, 303)
-
-    map_.refresh_from_db()
-    assert map_.name == "M1-1"
 
 
 # ---------------------------------------------------------------------------

@@ -47,15 +47,69 @@
     if (toggle) toggle.title = names.join(", ");
   }
 
+  // Staff roles are the tokens that are not a custom role's numeric pk.
+  function isStaff(box) {
+    return !/^\d+$/.test(box.value);
+  }
+
+  // The staff roles the server last confirmed this row shows. A save only changes staff
+  // roles against these, so a page left open never revokes a role granted elsewhere.
+  function shownStaff(row) {
+    return Array.prototype.map.call(row.querySelectorAll("input[data-shown-staff]"), function (input) {
+      return input.value;
+    });
+  }
+
+  function setShownStaff(row, keys) {
+    var pk = row.dataset.volunteerRow;
+    var anchor = row.querySelector('input[type="hidden"][name="row"]');
+    row.querySelectorAll("input[data-shown-staff]").forEach(function (input) { input.remove(); });
+    keys.forEach(function (key) {
+      var input = document.createElement("input");
+      input.type = "hidden";
+      input.name = "shown_" + pk;
+      input.value = key;
+      input.setAttribute("data-shown-staff", "");
+      anchor.after(input);
+    });
+  }
+
+  function readJson(response) {
+    var type = response.headers.get("content-type") || "";
+    if (type.indexOf("application/json") === -1) {
+      throw new Error("Save failed (HTTP " + response.status + "). Reload the page.");
+    }
+    return response.json().then(function (data) {
+      if (!response.ok || !data.ok) {
+        throw new Error((data.message || "Save failed.") + " Reload the page and try again.");
+      }
+      return data;
+    });
+  }
+
+  // One save in flight per row. Changes made meanwhile collapse into one follow-up save of
+  // the row's latest state, so saves reach the server in order and none overwrites a newer one.
+  var inFlight = {};
+  var queued = {};
+
   function save(row) {
     var pk = row.dataset.volunteerRow;
+    if (inFlight[pk]) {
+      queued[pk] = true;
+      return;
+    }
+    inFlight[pk] = true;
+
     var body = new FormData();
     body.append("row", pk);
     var select = row.querySelector("select[data-row-type]");
     body.append("row_type_" + pk, select ? select.value : "");
+    var sentStaff = [];
     row.querySelectorAll("[data-role-type]:checked").forEach(function (box) {
       body.append("row_roles_" + pk, box.value);
+      if (isStaff(box)) sentStaff.push(box.value);
     });
+    shownStaff(row).forEach(function (key) { body.append("shown_" + pk, key); });
 
     row.classList.add("row-saving");
     fetch(url, {
@@ -64,23 +118,26 @@
       credentials: "same-origin",
       headers: { "X-CSRFToken": csrf ? csrf.content : "", "X-Requested-With": "fetch" },
     })
-      .then(function (response) {
-        return response.json().then(function (data) {
-          if (!response.ok || !data.ok) throw new Error(data.message || "Save failed.");
-          return data;
-        });
-      })
+      .then(readJson)
       .then(function (data) {
+        setShownStaff(row, sentStaff);
         note(data.message, "success");
         // The counts belong to the whole tournament, so they move with every save.
         var stats = document.querySelector("[data-volunteer-stats]");
         if (stats && data.stats) stats.innerHTML = data.stats;
       })
       .catch(function (error) {
-        note(error.message + " Reload the page and try again.", "error");
+        var network = error instanceof TypeError;
+        note(network ? "Save failed (network error). Reload the page." : error.message, "error");
       })
       .finally(function () {
-        row.classList.remove("row-saving");
+        delete inFlight[pk];
+        if (queued[pk]) {
+          delete queued[pk];
+          save(row);
+        } else {
+          row.classList.remove("row-saving");
+        }
       });
   }
 

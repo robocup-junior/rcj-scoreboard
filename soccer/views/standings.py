@@ -4,7 +4,7 @@ from django.db.models import Count, Max, Q
 from django.shortcuts import redirect
 from django.views.generic import TemplateView
 
-from core.mixins import LeagueScopedMixin, PublicOrMemberMixin, StageScopedMixin
+from core.mixins import LeagueScopedMixin, PublicOrMemberMixin, SoccerStageMixin, StageScopedMixin
 from core.models import Stage
 from soccer import run_state
 from soccer.models import Match
@@ -53,7 +53,7 @@ class LeagueStandingsRedirectView(PublicOrMemberMixin, LeagueScopedMixin, Templa
         return super().get_context_data(**_standings_context(self.league, None), **kwargs)
 
 
-class StageStandingsView(PublicOrMemberMixin, StageScopedMixin, TemplateView):
+class StageStandingsView(PublicOrMemberMixin, SoccerStageMixin, StageScopedMixin, TemplateView):
     template_name = "soccer/standings/host.html"
 
     def get_context_data(self, **kwargs):

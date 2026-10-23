@@ -10,7 +10,9 @@ import csv
 import io
 from typing import IO
 
+from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
+from django.db.models.functions import Lower
 
 from core.csv_import import (
     _COUNTRY_CODES,
@@ -22,7 +24,7 @@ from core.csv_import import (
     read_csv,
     summarize,
 )
-from core.models import Volunteer
+from core.models import StaffGrant, Volunteer
 from core.roles import ROLES
 
 _BUILTIN_BY_LABEL = {role.label.lower(): role for role in ROLES.values()}
@@ -80,7 +82,7 @@ def _role_key(league: str, name: str) -> str:
 class _Catalog:
     """Every name a row may reference, loaded once instead of per row."""
 
-    def __init__(self, tournament):
+    def __init__(self, tournament, emails=()):
         self.events: dict[str, object] = {}
         for event in tournament.volunteer_events.all():
             _put(self.events, f"{event.name} ({event.year})", event.pk)
@@ -110,17 +112,47 @@ class _Catalog:
                 )
             _put(self.roles, role.name, role.pk)
 
-        self.by_external_id: dict[str, int] = {}
+        self.by_external_id: dict[str, object] = {}
         self.by_email: dict[str, int] = {}
         self.by_name: dict[str, object] = {}
         for pk, first, last, email, external_id in tournament.volunteers.values_list(
             "pk", "first_name", "last_name", "email", "external_id"
         ):
             if external_id:
-                self.by_external_id[external_id.strip().lower()] = pk
+                # The DB tells "AB" from "ab"; the file's id match does not.
+                _put(self.by_external_id, external_id, pk)
             if email:
                 self.by_email[email.strip().lower()] = pk
             _put(self.by_name, _name_key(first, last), pk)
+
+        # Login accounts a new staff-role row would be linked to, as ``link_account`` finds them.
+        self.accounts: dict[str, tuple[int, bool]] = {}
+        if emails:
+            users = get_user_model().objects.annotate(email_lower=Lower("email"))
+            for pk, email, is_active in (
+                users.filter(email_lower__in=emails)
+                .order_by("pk")
+                .values_list("pk", "email_lower", "is_active")
+            ):
+                self.accounts.setdefault(email, (pk, is_active))
+        self.linked_users = set(
+            tournament.volunteers.exclude(user=None).values_list("user_id", flat=True)
+        )
+        self.staff_grants = set(
+            StaffGrant.objects.filter(tournament=tournament).values_list("user_id", "role")
+        )
+
+    def staff_account_problem(self, email: str, role_keys) -> str:
+        """Why ``builtin_roles._grant_staff`` would refuse this new volunteer, or ``""``."""
+        account = self.accounts.get(email)
+        if account is None:
+            return ""
+        pk, is_active = account
+        if pk in self.linked_users:
+            return f"{email}'s login account is already linked to another volunteer here."
+        if not is_active and any((pk, key) not in self.staff_grants for key in role_keys):
+            return f"{email} is deactivated, so they cannot be given staff roles."
+        return ""
 
 
 def _match_choice(value: str, choices, field_name: str, errors: dict) -> str:
@@ -304,16 +336,19 @@ def _parse_row(raw: dict, row_number: int, catalog: _Catalog) -> ParsedRow:
     )
     _classify(row, catalog)
     # Only new volunteers get assignments from a file (see the confirm view).
-    if (
-        row.action == "create"
-        and not data["email"]
-        and any(spec["builtin"] for spec in data["assigned_role_specs"])
-    ):
-        row.action = "error"
-        row.errors.setdefault(
-            "assigned_roles",
-            "Staff roles are given to a login account, which needs an email address.",
-        )
+    if row.action == "create" and data["assigned_role_specs"]:
+        staff_keys = [spec["builtin"] for spec in data["assigned_role_specs"] if spec["builtin"]]
+        if staff_keys and not data["email"]:
+            row.action = "error"
+            row.errors.setdefault(
+                "assigned_roles",
+                "Staff roles are given to a login account, which needs an email address.",
+            )
+        elif staff_keys:
+            problem = catalog.staff_account_problem(data["email"], staff_keys)
+            if problem:
+                row.action = "error"
+                row.errors.setdefault("assigned_roles", problem)
     return row
 
 
@@ -326,7 +361,16 @@ def _classify(row: ParsedRow, catalog: _Catalog) -> None:
     """
     data = row.data
     if data["external_id"]:
-        row.existing_pk = catalog.by_external_id.get(data["external_id"].lower())
+        found = catalog.by_external_id.get(data["external_id"].lower())
+        if found is _AMBIGUOUS:
+            row.action = "error"
+            row.errors.setdefault(
+                "id",
+                "Several volunteers already have this id apart from letter case; "
+                "fix their ids first.",
+            )
+            return
+        row.existing_pk = found
     elif data["email"]:
         row.existing_pk = catalog.by_email.get(data["email"])
     elif data["first_name"] and data["last_name"]:
@@ -350,19 +394,48 @@ def _classify(row: ParsedRow, catalog: _Catalog) -> None:
         row.action = "update"
 
 
+def _identity_keys(row: ParsedRow) -> list[tuple]:
+    """Everything that makes two rows the same volunteer: a shared key is a collision.
+
+    The name only counts for a row with neither id nor email, as in ``_classify``.
+    """
+    data = row.data
+    keys: list[tuple] = []
+    if row.existing_pk is not None:
+        keys.append(("pk", row.existing_pk))
+    if data["external_id"]:
+        keys.append(("id", data["external_id"].lower()))
+    if data["email"]:
+        keys.append(("email", data["email"]))
+    if not data["external_id"] and not data["email"]:
+        keys.append(("name", _name_key(data["first_name"], data["last_name"])))
+    return keys
+
+
 def _flag_file_duplicates(rows: list[ParsedRow]) -> None:
-    """Two rows for one person would silently overwrite each other on confirm."""
-    groups: dict[str, list[ParsedRow]] = {}
-    for row in rows:
-        if row.action == "error":
-            continue
-        data = row.data
-        key = (
-            data["external_id"].lower()
-            or data["email"]
-            or _name_key(data["first_name"], data["last_name"])
-        )
-        groups.setdefault(key, []).append(row)
+    """Two rows for one person would silently overwrite each other on confirm.
+
+    Rows are linked through any shared identity (existing volunteer, id, email), so a
+    row with an id and a row with only that person's email land in one group.
+    """
+    candidates = [row for row in rows if row.action != "error"]
+    parent = list(range(len(candidates)))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    first_with: dict[tuple, int] = {}
+    for index, row in enumerate(candidates):
+        for key in _identity_keys(row):
+            owner = first_with.setdefault(key, index)
+            parent[find(index)] = find(owner)
+
+    groups: dict[int, list[ParsedRow]] = {}
+    for index, row in enumerate(candidates):
+        groups.setdefault(find(index), []).append(row)
     for dup_rows in groups.values():
         if len(dup_rows) < 2:
             continue
@@ -377,7 +450,8 @@ def parse_volunteers_csv(file_like: IO[bytes], tournament) -> ParsedImport:
     if isinstance(data_rows, ParsedImport):
         return data_rows
 
-    catalog = _Catalog(tournament)
+    emails = {(raw.get("email") or "").strip().lower() for raw in data_rows} - {""}
+    catalog = _Catalog(tournament, emails)
     rows = [_parse_row(raw, idx, catalog) for idx, raw in enumerate(data_rows, start=2)]
     _flag_file_duplicates(rows)
     summary = summarize(rows)

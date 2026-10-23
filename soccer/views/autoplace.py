@@ -15,10 +15,13 @@ from core.actions import (
     SessionReportMixin,
     StageActionView,
     StageReportView,
+    fix_link,
     match_count,
     stage_type_label,
+    stage_url,
 )
 from core.nav import append_next
+from core.roles import Cap
 from soccer.models import Match, Referee, ScheduleTemplate
 from soccer.scheduling import UnplacedReason, autoplace_stage, predict_autoplace
 
@@ -146,15 +149,10 @@ def build_plan(stage) -> AutoplacePlan:
     )
     checks = plan.preconditions
     scope = {"slug": tournament.slug, "abbrev": stage.league.abbrev}
-    autoplace_url = reverse("tournament:stage_autoplace_confirm", kwargs={**scope, "pk": stage.pk})
-    # Only the field/referee pages honour ``next`` (validated in core.nav), so only
-    # their fix links promise a round-trip back here.
-    generate = {
-        "fix_url": reverse(
-            "tournament:stage_generate_fixtures_confirm", kwargs={**scope, "pk": stage.pk}
-        ),
-        "fix_label": "Generate fixtures",
-    }
+    autoplace_url = stage_url(stage, "tournament:stage_autoplace_confirm")
+    # Only the field/referee/schedule-settings pages honour ``next`` (validated in
+    # core.nav), so only their fix links promise a round-trip back here.
+    generate = fix_link(stage, "tournament:stage_generate_fixtures_confirm", "Generate fixtures")
 
     checks.check(
         stage.entries.filter(frozen_at__isnull=False).exists(),
@@ -183,6 +181,12 @@ def build_plan(stage) -> AutoplacePlan:
             template.autoplace_enabled,
             "Auto-placement enabled",
             fail_detail="Enable auto-placement on the tournament's schedule template.",
+            fix_url=append_next(
+                reverse("tournament:schedule_settings", kwargs={"slug": tournament.slug}),
+                autoplace_url,
+            ),
+            fix_label="Edit schedule settings",
+            fix_cap=Cap.TOURNAMENT_SETTINGS,
         )
     try:
         zoneinfo.ZoneInfo(tournament.timezone)
@@ -193,7 +197,7 @@ def build_plan(stage) -> AutoplacePlan:
             f"Tournament timezone {tournament.timezone!r} is not recognised.",
             fix_url=reverse("tournament:edit", kwargs={"slug": tournament.slug}),
             fix_label="Edit tournament settings",
-            host_only=True,
+            fix_cap=Cap.TOURNAMENT_SETTINGS,
         )
     checks.check(
         windows > 0,
@@ -202,7 +206,7 @@ def build_plan(stage) -> AutoplacePlan:
         "No field windows in the stage's date range; add availability rows.",
         fix_url=append_next(reverse("tournament:field_list", kwargs=scope), autoplace_url),
         fix_label="Add field availability",
-        host_only=True,
+        fix_cap=Cap.TOURNAMENT_FIELDS_MANAGE,
     )
     checks.check(
         referees > 0,

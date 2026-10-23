@@ -150,3 +150,13 @@ def test_results_desk_sits_under_soccer_and_leaves_rescue_pages(host_client, tou
     assert "topbar-enter-results" not in rescue_page.content.decode()
     soccer_page = host_client.get(reverse("soccer:landing", kwargs={"slug": tournament.slug}))
     assert "topbar-enter-results" in soccer_page.content.decode()
+
+
+@pytest.mark.parametrize(
+    ("view_name", "label"),
+    [("tournament:mail_compose", "Mail"), ("rescue:fields", "Rescue")],
+)
+def test_the_section_label_appears_once_in_the_crumbs(host_client, tournament, view_name, label):
+    """The base template emits the section crumb; pages must not repeat it."""
+    crumbs = _crumbs(host_client.get(reverse(view_name, kwargs={"slug": tournament.slug})))
+    assert crumbs.count(f">{label}</") == 1

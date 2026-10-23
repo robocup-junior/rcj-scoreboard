@@ -37,7 +37,7 @@
           <button type="button" class="btn btn-sm" data-maze-maxscore>Max score</button>
           <button type="button" class="btn btn-sm" data-maze-png>PNG</button>
           <button type="submit" class="btn btn-sm" name="action" value="duplicate">Duplicate</button>
-          {% if can_save_as %}<button type="button" class="btn btn-sm" data-open-save-as>Save As</button>{% endif %}
+          {% if "tournament.maps.copy" in caps %}<button type="button" class="btn btn-sm" data-open-save-as>Save As</button>{% endif %}
           <button type="submit" class="btn btn-primary btn-sm" name="action" value="save">Save map</button>
         </div>
       </div>
@@ -88,6 +88,6 @@
   </form>
 </div>
 
-{% if can_save_as %}{% include "rescue/_map_save_as_modal.html" %}{% endif %}
+{% if "tournament.maps.copy" in caps %}{% include "rescue/_map_save_as_modal.html" %}{% endif %}
 <script src="{% static 'js/rescue_maze_map_editor.js' %}"></script>
 {% endblock %}

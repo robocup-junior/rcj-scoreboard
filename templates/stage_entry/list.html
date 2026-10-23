@@ -13,15 +13,24 @@
 {% endblock %}
 
 {% block tournament_actions %}
-  {% if "league.configure" in caps and not is_frozen %}
-    <a class="btn btn-primary"
-       href="{% url 'tournament:entry_create' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">+ Add team</a>
+  {% if "league.configure" in caps %}
+    {% if is_frozen %}
+      <span class="btn btn-primary disabled" aria-disabled="true" aria-describedby="frozen-help">+ Add team</span>
+    {% else %}
+      <a class="btn btn-primary"
+         href="{% url 'tournament:entry_create' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">+ Add team</a>
+    {% endif %}
   {% endif %}
-  {% if stage.league_app == "soccer" and "schedule.edit" in caps and not is_frozen and entries %}
-    <a class="btn btn-primary"
-       href="{% url 'tournament:stage_generate_fixtures_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
-      Generate fixtures
-    </a>
+  {% if stage.league_app == "soccer" and "schedule.edit" in caps and not is_frozen %}
+    {% if entries %}
+      <a class="btn btn-primary"
+         href="{% url 'tournament:stage_generate_fixtures_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
+        Generate fixtures
+      </a>
+    {% else %}
+      <span class="btn btn-primary disabled" aria-disabled="true" aria-describedby="generate-help">Generate fixtures</span>
+      <span id="generate-help" class="form-actions-help">Add at least one team to generate fixtures.</span>
+    {% endif %}
   {% endif %}
   {% if "league.configure" in caps and is_frozen %}
     <a class="btn btn-outline-warning"
@@ -38,7 +47,7 @@
 {% block tournament_content %}
 
 {% if is_frozen %}
-  <div class="alert alert-warning" role="alert" style="margin:0 0 14px">
+  <div class="alert alert-warning" role="alert" id="frozen-help" style="margin:0 0 14px">
     <strong>Stage is frozen.</strong>
     Fixtures have been generated. Use <em>Withdraw</em> on individual
     entries; <em>Add</em> and hard-delete are unavailable until you
@@ -46,21 +55,32 @@
   </div>
 {% endif %}
 
+{% if populate_unavailable_reason %}
+  <div class="alert alert-info" role="status" style="margin:0 28px 14px">
+    <strong>Populate from source unavailable:</strong> {{ populate_unavailable_reason }}
+  </div>
+{% endif %}
+
 <div class="meta-row">
-  {% if can_populate_from_source %}
+  {% if source_stage %}
     <form method="post"
           action="{% url 'tournament:entry_populate_from_source' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}"
           style="margin:0">
       {% csrf_token %}
-      <button type="submit" class="btn">Populate from {{ source_stage.name }} standings</button>
+      <button type="submit" class="btn"
+              {% if has_matches %}disabled aria-disabled="true" aria-describedby="populate-help"{% endif %}>Populate from {{ source_stage.name }} standings</button>
+      {% if has_matches %}
+        <span id="populate-help" class="form-actions-help">Fixtures already exist for this stage, so its entries can no longer be repopulated.</span>
+      {% endif %}
     </form>
   {% endif %}
-  {% if "league.configure" in caps and not is_frozen %}
+  {% if "league.configure" in caps %}
     <form method="post"
           action="{% url 'tournament:entry_copy_from_league' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}"
           style="margin:0">
       {% csrf_token %}
-      <button type="submit" class="btn">Copy all teams from {{ league.abbrev }}</button>
+      <button type="submit" class="btn"
+              {% if is_frozen %}disabled aria-disabled="true" aria-describedby="frozen-help"{% endif %}>Copy all teams from {{ league.abbrev }}</button>
     </form>
   {% endif %}
   <span class="pill mute">{{ entries|length }} teams</span>
