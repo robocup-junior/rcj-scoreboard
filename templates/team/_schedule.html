@@ -1,25 +1,7 @@
-{% load tz %}
-<div class="panel">
-  <div class="panel-head"><div class="panel-title">Your schedule</div><span class="muted">{{ tournament.timezone }}</span></div>
-  <div class="panel-body">
-    {% if not schedule.upcoming and not schedule.unscheduled and not schedule.past %}<p class="muted">No runs or matches scheduled yet.</p>{% endif %}
-    {% for row in schedule.upcoming %}
-      <div class="mb-3">
-        {% if forloop.first %}<span class="pill accent">Next</span>{% endif %}
-        <strong>{% timezone tournament.timezone %}{{ row.when|date:"D j M, H:i" }}{% endtimezone %}</strong>
-        {{ row.title }} · {{ row.venue }}<br>
-        <span class="muted">{{ row.stage }}{% if row.round %} · {{ row.round }}{% endif %}{% if row.status %} · {{ row.status }}{% endif %}</span>
-      </div>
-    {% endfor %}
-    {% if schedule.unscheduled %}<h3 class="h5">Time to be confirmed</h3>{% endif %}
-    {% for row in schedule.unscheduled %}<p>{{ row.title }} · {{ row.venue }} · {{ row.stage }} · {{ row.round }}</p>{% endfor %}
-    {% if schedule.past %}
-      <details><summary>Recent activity</summary>
-      {% for row in schedule.past %}
-        <p>{% timezone tournament.timezone %}{{ row.when|date:"D j M, H:i"|default:"Time not set" }}{% endtimezone %}
-        {{ row.title }} · {{ row.venue }} · {{ row.stage }} · {{ row.round }}{% if row.status %} · {{ row.status }}{% endif %}{% if row.result %} · {{ row.result }}{% endif %}</p>
-      {% endfor %}
-      </details>
-    {% endif %}
-  </div>
-</div>
+<section class="team-schedule" aria-label="Team schedule">
+  <div class="team-schedule-heading"><h2>Your schedule</h2><span>All times {{ tournament.timezone }}</span></div>
+  {% if not schedule.upcoming and not schedule.unscheduled and not schedule.past %}<div class="team-schedule-empty"><h3>No runs or matches scheduled yet</h3><p>Your appointments will appear here when the host publishes the schedule.</p></div>{% endif %}
+  {% if schedule.upcoming %}<div class="team-timeline">{% for row in schedule.upcoming %}{% include "team/_appointment.html" with next=forloop.first %}{% endfor %}</div>{% endif %}
+  {% if schedule.unscheduled %}<div class="team-unscheduled"><h3>Time to be confirmed</h3>{% for row in schedule.unscheduled %}<div><strong>{{ row.title }}</strong><p>{{ row.venue }} · {{ row.stage }}{% if row.round %} · {{ row.round }}{% endif %}</p></div>{% endfor %}</div>{% endif %}
+  {% if schedule.past %}<details class="team-recent"><summary>Recent activity <span>{{ schedule.past|length }}</span></summary>{% for row in schedule.past %}{% include "team/_appointment.html" with next=False %}{% endfor %}</details>{% endif %}
+</section>

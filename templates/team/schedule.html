@@ -1,3 +1,6 @@
 {% extends "tournament/_base_tournament.html" %}
-{% block tournament_heading %}{{ team.name }}{% endblock %}
-{% block tournament_content %}{% include "team/_schedule.html" %}{% endblock %}
+{% load static %}
+{% block content %}
+<link rel="stylesheet" href="{% static 'css/team-workspace.css' %}">
+<div class="team-ui team-workspace team-public-schedule"><header class="team-page-heading"><p class="team-event-name">{{ tournament.name }}</p><h1>{{ team.name }}</h1><p>{{ team.league.name }}</p></header>{% include "team/_schedule.html" %}</div>
+{% endblock %}

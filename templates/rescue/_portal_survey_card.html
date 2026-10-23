@@ -1,21 +1,5 @@
-{% load survey_tags tz %}
-{% for card in team|targeted_surveys:portal_token %}
-  {% if card.state == "not_open" %}
-    <div class="rescue-common-card" style="cursor:default">
-      <div class="rescue-common-card-icon">&#128203;</div>
-      <div class="rescue-common-card-title">{{ card.survey.name }}</div>
-      <div class="rescue-common-card-desc">Opens on {% timezone tournament.timezone %}{{ card.survey.opens_at|date:"Y-m-d H:i" }}{% endtimezone %} ({{ tournament.timezone }}).</div>
-    </div>
-  {% else %}
-    <a class="rescue-common-card" href="{{ card.url }}">
-      <div class="rescue-common-card-icon">&#128203;</div>
-      <div class="rescue-common-card-title">
-        {{ card.survey.name }}
-        {% if card.state == "answered" %}<span class="pill ok">Answered</span>
-        {% elif card.state == "closed" %}<span class="pill mute">Closed</span>
-        {% else %}<span class="pill accent">Open</span>{% endif %}
-      </div>
-      <div class="rescue-common-card-desc">Deadline {% timezone tournament.timezone %}{{ card.survey.deadline|date:"Y-m-d H:i" }}{% endtimezone %} ({{ tournament.timezone }}).</div>
-    </a>
-  {% endif %}
+{% load tz %}
+{% for card in surveys %}
+  {% if card.state == 'not_open' %}<div class="team-task is-unavailable"><div><h3>{{ card.survey.name }}</h3><p>Opens {% timezone tournament.timezone %}{{ card.survey.opens_at|date:"Y-m-d H:i" }}{% endtimezone %} ({{ tournament.timezone }}).</p></div><span class="team-task-state">Not open yet</span></div>
+  {% else %}<a class="team-task" href="{{ card.url }}"><div><h3>{{ card.survey.name }}</h3><p>Deadline {% timezone tournament.timezone %}{{ card.survey.deadline|date:"Y-m-d H:i" }}{% endtimezone %} ({{ tournament.timezone }}).</p>{% if card.state == 'answered' %}<span class="team-task-state is-complete">Answered</span>{% elif card.state == 'closed' %}<span class="team-task-state">Closed</span>{% else %}<span class="team-task-state is-open">Open · To do</span>{% endif %}</div><span class="team-task-action">{% if card.state == 'answered' or card.state == 'closed' %}View answers{% else %}Answer survey{% endif %} <span aria-hidden="true">›</span></span></a>{% endif %}
 {% endfor %}

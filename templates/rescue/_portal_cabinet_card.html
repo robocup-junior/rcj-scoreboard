@@ -1,7 +1,1 @@
-{% if team.cabinet_files.exists or team.league.cabinet_files.exists %}
-  <a class="rescue-common-card" href="{% url 'rescue:team_cabinet' slug=tournament.slug team_pk=team.pk token=portal_token %}">
-    <div class="rescue-common-card-icon">&#128193;</div>
-    <div class="rescue-common-card-title">Cabinet</div>
-    <div class="rescue-common-card-desc">Download files shared with your team or league.</div>
-  </a>
-{% endif %}
+{% if team.cabinet_files.exists or team.league.cabinet_files.exists %}<div class="team-shared-files"><h3>Shared files</h3><p>Handouts and files from the host, shared with your team or league.</p><a class="btn btn-outline-secondary" href="{% url 'rescue:team_cabinet' slug=tournament.slug team_pk=team.pk token=portal_token %}">Open Cabinet</a></div>{% endif %}
