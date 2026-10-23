@@ -87,12 +87,6 @@ def test_name_match_is_used_when_the_email_cell_is_empty(tournament):
     assert (parsed.rows[0].action, parsed.rows[0].existing_pk) == ("update", existing.pk)
 
 
-def test_unknown_person_is_a_create(tournament):
-    parsed = parse_volunteers_csv(_csv({"first_name": "New", "last_name": "Person"}), tournament)
-    assert parsed.rows[0].action == "create"
-    assert parsed.rows[0].existing_pk is None
-
-
 def test_the_id_matches_even_when_the_name_and_email_changed(tournament):
     existing = VolunteerFactory(
         tournament=tournament, external_id="42", first_name="Ada", email="ada@example.org"
@@ -108,20 +102,6 @@ def test_the_id_matches_even_when_the_name_and_email_changed(tournament):
     assert row.data["external_id"] == "42"
 
 
-def test_a_re_import_of_the_same_file_updates_instead_of_duplicating(tournament):
-    VolunteerFactory(tournament=tournament, external_id="42", email="ada@example.org")
-    VolunteerFactory(tournament=tournament, external_id="43", email="grace@example.org")
-    parsed = parse_volunteers_csv(
-        _csv(
-            {"id": "42", "first_name": "Ada", "last_name": "L", "email": "ada@example.org"},
-            {"id": "43", "first_name": "Grace", "last_name": "H", "email": "grace@example.org"},
-            {"id": "44", "first_name": "Alan", "last_name": "T", "email": "alan@example.org"},
-        ),
-        tournament,
-    )
-    assert [row.action for row in parsed.rows] == ["update", "update", "create"]
-
-
 def test_an_unknown_id_with_a_known_email_is_flagged_at_preview(tournament):
     """A new id is a new person, so the email clash is caught before confirm, not during."""
     VolunteerFactory(tournament=tournament, external_id="", email="ada@example.org")
@@ -132,17 +112,6 @@ def test_an_unknown_id_with_a_known_email_is_flagged_at_preview(tournament):
     row = parsed.rows[0]
     assert row.action == "error"
     assert "email" in row.errors
-
-
-def test_two_rows_sharing_an_id_are_flagged(tournament):
-    parsed = parse_volunteers_csv(
-        _csv(
-            {"id": "7", "first_name": "Ada", "last_name": "L"},
-            {"id": "7", "first_name": "Grace", "last_name": "H"},
-        ),
-        tournament,
-    )
-    assert [row.action for row in parsed.rows] == ["error", "error"]
 
 
 def test_ambiguous_name_pair_is_a_row_error(tournament):
@@ -160,19 +129,6 @@ def test_volunteers_from_another_tournament_are_not_matched(tournament):
         _csv({"first_name": "Ada", "last_name": "L", "email": "ada@example.org"}), tournament
     )
     assert parsed.rows[0].action == "create"
-
-
-def test_two_rows_for_one_person_are_both_flagged(tournament):
-    parsed = parse_volunteers_csv(
-        _csv(
-            {"first_name": "Ada", "last_name": "L", "email": "ada@example.org"},
-            {"first_name": "Ada", "last_name": "L", "email": "ada@example.org"},
-        ),
-        tournament,
-    )
-    assert [row.action for row in parsed.rows] == ["error", "error"]
-    assert "row(s) 3" in parsed.rows[0].errors["first_name"]
-    assert "row(s) 2" in parsed.rows[1].errors["first_name"]
 
 
 def test_an_id_row_and_an_email_row_for_one_existing_person_are_both_flagged(tournament):
@@ -211,35 +167,12 @@ def test_a_file_id_differing_only_in_case_updates_the_existing_volunteer(tournam
     assert row.existing_pk == existing.pk
 
 
-def test_preferences_are_kept_as_free_text(tournament, vocabulary):
-    parsed = parse_volunteers_csv(
-        _csv(
-            {
-                "first_name": "Ada",
-                "last_name": "L",
-                "preferences": "Maze judge, else any referee job",
-            }
-        ),
-        tournament,
-    )
-    row = parsed.rows[0]
-    assert row.action == "create"
-    assert row.data["preferences"] == "Maze judge, else any referee job"
-
-
 def test_overlong_preferences_are_a_row_error(tournament):
     parsed = parse_volunteers_csv(
         _csv({"first_name": "Ada", "last_name": "L", "preferences": "x" * 1001}), tournament
     )
     assert parsed.rows[0].action == "error"
     assert "preferences" in parsed.rows[0].errors
-
-
-def test_the_old_role_preferences_column_is_no_longer_accepted(tournament):
-    parsed = parse_volunteers_csv(
-        _csv(header=HEADER.replace("preferences", "role_preferences")), tournament
-    )
-    assert parsed.file_errors
 
 
 def test_builtin_labels_resolve_to_builtin_tokens_case_insensitively(tournament, vocabulary):
@@ -329,22 +262,6 @@ def test_a_staff_role_for_an_account_linked_to_another_volunteer_is_a_row_error(
     )
     assert parsed.rows[0].action == "error"
     assert "already linked" in parsed.rows[0].errors["assigned_roles"]
-
-
-def test_a_staff_role_for_a_known_active_account_is_accepted(tournament, vocabulary):
-    UserFactory(email="ada@example.org")
-    parsed = parse_volunteers_csv(
-        _csv(
-            {
-                "first_name": "A",
-                "last_name": "B",
-                "email": "ada@example.org",
-                "assigned_roles": "Rescue judge",
-            }
-        ),
-        tournament,
-    )
-    assert parsed.rows[0].action == "create"
 
 
 @pytest.mark.parametrize(

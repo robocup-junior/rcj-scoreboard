@@ -11,6 +11,7 @@ from django import forms
 from django.contrib.auth import get_user_model
 
 from core.builtin_roles import (
+    BUILTIN_BY_LABEL,
     account_for_email,
     assign_roles,
     assigned_tokens,
@@ -80,10 +81,10 @@ class VolunteerRoleForm(_TournamentPinnedForm):
 
 def _custom_name(name: str) -> str:
     """A custom role may not pose as a built-in one: it would look the same and do nothing."""
-    taken = {role.label.lower(): role.label for role in ROLES.values()}
-    if name and name.strip().lower() in taken:
+    builtin = BUILTIN_BY_LABEL.get(name.strip().lower())
+    if builtin is not None:
         raise forms.ValidationError(
-            f"{taken[name.strip().lower()]!r} is a built-in role, which every tournament "
+            f"{builtin.label!r} is a built-in role, which every tournament "
             "already has: assign that one, so it has its effect."
         )
     return name

@@ -30,6 +30,9 @@ logger = logging.getLogger(__name__)
 
 BUILTIN_GROUP_LABEL = "Built-in roles"
 GENERAL_GROUP_LABEL = "General roles"
+BUILTIN_BY_LABEL = {role.label.lower(): role for role in ROLES.values()}
+LINKED_ELSEWHERE = "{email}'s login account is already linked to another volunteer here."
+DEACTIVATED = "{email} is deactivated, so they cannot be given staff roles."
 
 
 # -- the roles a volunteer page offers ------------------------------------------
@@ -75,15 +78,14 @@ def league_label(league) -> str:
     return f"{league.abbrev} · {league.name}"
 
 
-def custom_option(role) -> RoleOption:
-    return RoleOption(str(role.pk), role.label, role.name, league=role.league)
-
-
 def role_options(tournament) -> list[RoleOption]:
     """The built-in roles, then the tournament's custom roles in their order."""
     return [
         *(RoleOption(r.key, r.label, r.label) for r in ROLES.values()),
-        *(custom_option(r) for r in tournament.volunteer_roles.select_related("league")),
+        *(
+            RoleOption(str(r.pk), r.label, r.name, league=r.league)
+            for r in tournament.volunteer_roles.select_related("league")
+        ),
     ]
 
 
@@ -238,9 +240,7 @@ def link_account(volunteer):
         .exclude(pk=volunteer.pk)
         .exists()
     ):
-        raise ValidationError(
-            f"{email}'s login account is already linked to another volunteer here."
-        )
+        raise ValidationError(LINKED_ELSEWHERE.format(email=email))
     volunteer.user = user
     volunteer.save(update_fields=["user"])
     return user
@@ -257,9 +257,7 @@ def _grant_staff(volunteer, key: str, granted_by) -> bool:
     ).exists():
         return False
     if not person.is_active:
-        raise ValidationError(
-            f"{person.email} is deactivated, so they cannot be given staff roles."
-        )
+        raise ValidationError(DEACTIVATED.format(email=person.email))
     add_grant(volunteer.tournament, person, key, granted_by)
     return True
 

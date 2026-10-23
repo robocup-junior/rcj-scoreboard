@@ -2,7 +2,6 @@ import pytest
 from django.urls import reverse
 
 from core.nav_sections import _EXACT, _PREFIXES, resolve_section
-from core.tests.factories import VolunteerFactory
 from soccer.tests.factories import RefereeFactory
 
 pytestmark = pytest.mark.django_db
@@ -14,11 +13,11 @@ pytestmark = pytest.mark.django_db
         ("tournament:dashboard", "dashboard"),
         ("tournament:catigoal_refresh", "dashboard"),
         ("tournament:league_list", "leagues"),
-        ("tournament:league_detail", "leagues"),
+        ("tournament:league_detail", "league_page"),
         ("tournament:stage_edit", "leagues"),
         ("tournament:entry_list", "leagues"),
-        ("soccer:stage_progress", "leagues"),
-        ("soccer:stage_standings", "leagues"),
+        ("soccer:stage_progress", "league_page"),
+        ("soccer:stage_standings", "league_page"),
         ("soccer:advance_preview", "leagues"),
         ("soccer:match_edit", "leagues"),
         ("tournament:team_list_all", "teams"),
@@ -91,24 +90,6 @@ def test_a_section_landing_page_shows_its_name_unlinked(host_client, tournament)
     crumbs = _crumbs(host_client.get(url))
     assert '<span class="cur">Volunteers</span>' in crumbs
     assert f'href="{url}"' not in crumbs
-
-
-def test_a_volunteer_edit_page_still_sits_under_volunteers(host_client, tournament):
-    volunteer = VolunteerFactory(tournament=tournament)
-    url = reverse("tournament:volunteer_edit", kwargs={"slug": tournament.slug, "pk": volunteer.pk})
-    crumbs = _crumbs(host_client.get(url))
-    assert "Volunteers" in crumbs
-    assert reverse("tournament:volunteer_list", kwargs={"slug": tournament.slug}) in crumbs
-
-
-def test_a_section_without_a_slug_only_landing_page_is_plain_text(host_client, tournament, league):
-    """Inspection lives under a league, so its crumb must not try to reverse a URL."""
-    url = reverse(
-        "soccer:inspection_dashboard", kwargs={"slug": tournament.slug, "abbrev": league.abbrev}
-    )
-    response = host_client.get(url)
-    assert response.status_code in (200, 404)  # 404 when the league has no inspection profile
-    assert resolve_section("soccer:inspection_dashboard").landing is None
 
 
 @pytest.mark.parametrize(

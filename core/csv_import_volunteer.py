@@ -14,6 +14,7 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db.models.functions import Lower
 
+from core.builtin_roles import BUILTIN_BY_LABEL, DEACTIVATED, LINKED_ELSEWHERE
 from core.csv_import import (
     _COUNTRY_CODES,
     _EXTRA_CELLS_KEY,
@@ -25,9 +26,6 @@ from core.csv_import import (
     summarize,
 )
 from core.models import StaffGrant, Volunteer
-from core.roles import ROLES
-
-_BUILTIN_BY_LABEL = {role.label.lower(): role for role in ROLES.values()}
 
 # Documented order for the header row shown on the upload page.
 COLUMN_ORDER = (
@@ -148,9 +146,9 @@ class _Catalog:
             return ""
         pk, is_active = account
         if pk in self.linked_users:
-            return f"{email}'s login account is already linked to another volunteer here."
+            return LINKED_ELSEWHERE.format(email=email)
         if not is_active and any((pk, key) not in self.staff_grants for key in role_keys):
-            return f"{email} is deactivated, so they cannot be given staff roles."
+            return DEACTIVATED.format(email=email)
         return ""
 
 
@@ -198,7 +196,7 @@ def _resolve_roles(entries, catalog, field_name, errors) -> list[dict]:
     specs: list[dict] = []
     for entry in entries:
         # The app's own roles: unqualified labels only, resolved to their built-in token.
-        own = _BUILTIN_BY_LABEL.get(entry.strip().lower())
+        own = BUILTIN_BY_LABEL.get(entry.strip().lower())
         if own is not None:
             if any(other["builtin"] == own.key for other in specs):
                 errors.setdefault(field_name, f"Repeated role: {entry!r}.")
@@ -239,7 +237,7 @@ def _resolve_roles(entries, catalog, field_name, errors) -> list[dict]:
             continue
         # Built-in roles exist in every tournament, so this is "League · Rescue judge":
         # creating that would be a custom role that looks the same and does nothing.
-        builtin = _BUILTIN_BY_LABEL.get(role_name.lower()) if existing is None else None
+        builtin = BUILTIN_BY_LABEL.get(role_name.lower()) if existing is None else None
         if builtin is not None:
             errors.setdefault(
                 field_name, f"{builtin.label!r} is a built-in role: write it without a league."
@@ -335,19 +333,16 @@ def _parse_row(raw: dict, row_number: int, catalog: _Catalog) -> ParsedRow:
     )
     _classify(row, catalog)
     # Only new volunteers get assignments from a file (see the confirm view).
-    if row.action == "create" and data["assigned_role_specs"]:
-        staff_keys = [spec["builtin"] for spec in data["assigned_role_specs"] if spec["builtin"]]
-        if staff_keys and not data["email"]:
+    staff_keys = [spec["builtin"] for spec in data["assigned_role_specs"] if spec["builtin"]]
+    if row.action == "create" and staff_keys:
+        problem = (
+            catalog.staff_account_problem(data["email"], staff_keys)
+            if data["email"]
+            else "Staff roles are given to a login account, which needs an email address."
+        )
+        if problem:
             row.action = "error"
-            row.errors.setdefault(
-                "assigned_roles",
-                "Staff roles are given to a login account, which needs an email address.",
-            )
-        elif staff_keys:
-            problem = catalog.staff_account_problem(data["email"], staff_keys)
-            if problem:
-                row.action = "error"
-                row.errors.setdefault("assigned_roles", problem)
+            row.errors["assigned_roles"] = problem
     return row
 
 
@@ -474,10 +469,8 @@ def csv_template(tournament) -> str:
     cells whose vocabulary this tournament does not have yet are left empty rather than
     filled with a name the parser would reject.
     """
-    leagues = tournament.leagues.order_by("order", "name")[:2]
-    names = list(dict.fromkeys(league.name for league in leagues))
+    league = tournament.leagues.order_by("order", "name").first()
     event = tournament.volunteer_events.first()
-    roles = [f"{name} · Maze Judge" for name in names[:1]]
     example = {
         "id": "42",
         "first_name": "Ada",
@@ -489,7 +482,7 @@ def csv_template(tournament) -> str:
         "english_proficiency": "fluent",
         "experience": str(event) if event else "",
         "preferences": "Maze judge first, otherwise referee",
-        "assigned_roles": roles[0] if roles else "Registration Desk",
+        "assigned_roles": f"{league.name} · Maze Judge" if league else "Registration Desk",
         "notes": "Available from Friday",
     }
     buffer = io.StringIO()

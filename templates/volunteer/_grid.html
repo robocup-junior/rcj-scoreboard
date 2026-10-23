@@ -1,4 +1,3 @@
-{% load nav_extras %}
 {% comment %}
   Assignment grid: one row per volunteer, the league type, then one checkbox column per
   role, grouped by league. Posts the same row_type_<pk> / row_roles_<pk> / shown_<pk> fields as
@@ -32,11 +31,7 @@
       {% for volunteer in volunteers %}
       <tr data-volunteer-row="{{ volunteer.pk }}">
         <th scope="row" class="grid-name">
-          {# Inside the cell: a bare input between <tr> and <td> is moved out of the table. #}
-          <input type="hidden" name="row" value="{{ volunteer.pk }}">
-          {# The staff roles this row shows ticked; the save only changes against these (volunteer.js keeps them current). #}
-          {% for key in volunteer.shown_staff %}<input type="hidden" name="shown_{{ volunteer.pk }}" value="{{ key }}" data-shown-staff>{% endfor %}
-          <a href="{% url_back_here 'tournament:volunteer_detail' slug=tournament.slug pk=volunteer.pk %}">{{ volunteer.first_name }} {{ volunteer.last_name }}</a>
+          {% include "volunteer/_row_name.html" %}
         </th>
         <td class="grid-type">{% include "volunteer/_type_select.html" %}</td>
         {% for cell in volunteer.grid_cells %}

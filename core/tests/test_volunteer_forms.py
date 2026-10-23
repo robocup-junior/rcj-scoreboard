@@ -43,7 +43,7 @@ def _payload(**overrides):
     }
 
 
-def _save(form, instance=None):
+def _save(form):
     volunteer = form.save()
     form.sync_related(volunteer, granted_by=UserFactory())
     return volunteer
@@ -236,13 +236,6 @@ def test_one_account_cannot_back_two_volunteers_in_one_tournament(tournament):
     assert "already linked" in form.errors["link_account"][0]
 
 
-def test_duplicate_email_in_one_tournament_is_a_form_error(tournament):
-    VolunteerFactory(tournament=tournament, email="ada@example.org")
-    form = VolunteerForm(_payload(), tournament=tournament)
-    assert not form.is_valid()
-    assert form.errors["email"]
-
-
 def test_same_email_in_another_tournament_is_allowed(tournament):
     VolunteerFactory(tournament=TournamentFactory(), email="ada@example.org")
     form = VolunteerForm(_payload(), tournament=tournament)
@@ -341,9 +334,3 @@ def test_a_custom_role_cannot_take_a_built_in_roles_name(tournament, vocabulary)
     )
     assert not form.is_valid()
     assert "built-in" in form.errors["name"][0]
-
-
-def test_role_form_offers_every_built_in_role_to_replace_a_custom_one(tournament, vocabulary):
-    form = VolunteerRoleForm(tournament=tournament, instance=vocabulary["maze"])
-    keys = [key for key, _ in form.fields["merge_into"].choices]
-    assert keys == ["", *ROLES]

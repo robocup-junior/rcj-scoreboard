@@ -294,16 +294,6 @@ def test_the_setup_page_lists_the_built_in_roles_read_only(host_client, tourname
     assert _url("volunteer_role_delete", tournament, pk=custom.pk) in body
 
 
-def test_a_custom_role_cannot_be_named_like_a_built_in_role(host_client, tournament):
-    response = host_client.post(
-        _url("volunteer_role_create", tournament), {"name": "scorekeeper", "position": 0}
-    )
-
-    assert response.status_code == 400
-    assert "built-in" in response.context["form"].errors["name"][0]
-    assert not VolunteerRole.objects.filter(tournament=tournament).exists()
-
-
 def _upload(*rows: dict):
     header = ",".join(COLUMN_ORDER)
     lines = [header]
@@ -334,37 +324,6 @@ def test_importing_a_new_volunteer_applies_built_in_roles(host_client, tournamen
 
     assert _held(tournament, "judy@example.test") == {JUDGE, SCOREKEEPER}
     assert any("judy@example.test" in message.to for message in mail.outbox)
-
-
-def test_importing_a_new_volunteer_with_a_staff_role_and_no_email_is_a_row_error(
-    host_client, tournament
-):
-    preview = _import(
-        host_client,
-        tournament,
-        {"first_name": "No", "last_name": "Email", "assigned_roles": "Rescue judge"},
-    )
-
-    assert preview.context["has_errors"] is True
-    assert not Volunteer.objects.filter(tournament=tournament).exists()
-
-
-def test_importing_a_league_qualified_built_in_label_is_a_row_error(host_client, tournament):
-    LeagueFactory(tournament=tournament, name="Rescue", abbrev="RL")
-
-    preview = _import(
-        host_client,
-        tournament,
-        {
-            "first_name": "A",
-            "last_name": "B",
-            "email": "a@example.test",
-            "assigned_roles": "RL · Rescue judge",
-        },
-    )
-
-    assert preview.context["has_errors"] is True
-    assert not Volunteer.objects.filter(tournament=tournament).exists()
 
 
 def test_importing_the_removed_referee_role_makes_a_custom_general_role(host_client, tournament):

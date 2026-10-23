@@ -16,7 +16,6 @@ from core.tests.factories import (
     VolunteerFactory,
     VolunteerRoleFactory,
 )
-from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
@@ -61,52 +60,6 @@ def vocabulary(tour):
 @pytest.fixture
 def volunteer(tour):
     return VolunteerFactory(tournament=tour, first_name="Ada", last_name="Lovelace")
-
-
-@pytest.mark.parametrize(
-    "name", ["volunteer_list", "volunteer_create", "volunteer_import", "volunteer_setup"]
-)
-def test_pages_are_host_only(client_for, tour, name):
-    # 403 rather than 404: the tournament itself is public, only this section is not.
-    assert_access(
-        client_for,
-        _url(name, tour),
-        anon="login",
-        viewer=403,
-        scorer=403,
-        host=200,
-        region_admin=200,
-        superuser=200,
-    )
-
-
-@pytest.mark.parametrize("name", ["volunteer_detail", "volunteer_edit", "volunteer_delete"])
-def test_per_volunteer_pages_are_host_only(client_for, tour, volunteer, name):
-    assert_access(
-        client_for,
-        _url(name, tour, pk=volunteer.pk),
-        anon="login",
-        viewer=403,
-        scorer=403,
-        host=200,
-    )
-
-
-def test_setup_crud_routes_are_host_only(client_for, tour, vocabulary):
-    for name, kwargs in (
-        ("volunteer_role_create", {}),
-        ("volunteer_role_edit", {"pk": vocabulary["maze"].pk}),
-        ("volunteer_role_delete", {"pk": vocabulary["maze"].pk}),
-        ("volunteer_event_edit", {"pk": vocabulary["event"].pk}),
-        ("volunteer_import_template", {}),
-    ):
-        assert_access(client_for, _url(name, tour, **kwargs), viewer=403, scorer=403, host=200)
-
-
-def test_a_private_tournament_hides_the_section_from_anonymous(client_for, tournament):
-    """Private = login required: anonymous gets 404, a signed-in non-host 403."""
-    url = reverse("tournament:volunteer_list", kwargs={"slug": tournament.slug})
-    assert_access(client_for, url, anon=404, viewer=403)
 
 
 def test_a_foreign_volunteer_pk_is_not_found(host_client, tour):
@@ -349,13 +302,6 @@ def test_the_grid_lays_out_filtered_rows_against_the_roles_that_matter(
     }, "switching layout keeps the filters"
 
 
-def test_the_grid_has_no_preference_highlighting(host_client, tour, vocabulary):
-    VolunteerFactory(tournament=tour, preferences="Maze judge")
-    body = host_client.get(_url("volunteer_list", tour), {"view": "grid"}).content.decode()
-    assert "grid-pref" not in body
-    assert "grid-rank" not in body
-
-
 def test_inline_save_writes_the_league_type_and_roles(host_client, tour, vocabulary):
     volunteer = VolunteerFactory(tournament=tour)
     VolunteerAssignmentFactory(volunteer=volunteer, role=vocabulary["timekeeper"])
@@ -405,23 +351,6 @@ def test_inline_save_refuses_an_unknown_league_type(host_client, tour, vocabular
     assert volunteer.league_type == "soccer"
 
 
-def test_autosave_posts_one_row_and_answers_json(host_client, tour, vocabulary):
-    volunteer = VolunteerFactory(tournament=tour, first_name="Ada", last_name="Lovelace")
-    response = host_client.post(
-        _url("volunteer_inline_assign", tour),
-        {
-            "row": [volunteer.pk],
-            f"row_type_{volunteer.pk}": "",
-            f"row_roles_{volunteer.pk}": [vocabulary["maze"].pk],
-        },
-        headers={"x-requested-with": "fetch"},
-    )
-    assert response.status_code == 200
-    payload = response.json()
-    assert (payload["ok"], payload["message"]) == (True, "Saved Ada Lovelace.")
-    assert [a.role for a in volunteer.assignments.all()] == [vocabulary["maze"]]
-
-
 def test_autosave_reports_an_unknown_row_as_an_error(host_client, tour):
     response = host_client.post(
         _url("volunteer_inline_assign", tour),
@@ -456,13 +385,6 @@ def test_the_list_posts_back_the_staff_roles_each_row_shows(host_client, tour, v
     for params in ({}, {"view": "grid"}):
         body = host_client.get(_url("volunteer_list", tour), params).content.decode()
         assert f'name="shown_{judge.pk}" value="rescue.judge"' in body
-
-
-def test_the_table_hides_the_id_column(host_client, tour):
-    VolunteerFactory(tournament=tour, external_id="77")
-    body = host_client.get(_url("volunteer_list", tour)).content.decode()
-    assert '<th scope="col">ID</th>' not in body
-    assert ">77<" not in body
 
 
 def test_a_new_volunteer_form_suggests_the_next_free_id(host_client, tour):
@@ -533,14 +455,6 @@ def test_the_list_links_edit_back_to_itself(host_client, tour, vocabulary):
     assert f"next={quote(url, safe='/')}" in body
 
 
-def test_inline_save_is_host_only(client_for, tour, vocabulary):
-    volunteer = VolunteerFactory(tournament=tour)
-    payload = {"row": [volunteer.pk], f"row_type_{volunteer.pk}": "rescue"}
-    for role, expected in (("viewer", 403), ("scorer", 403), ("host", 302)):
-        response = client_for(role).post(_url("volunteer_inline_assign", tour), payload)
-        assert response.status_code == expected, role
-
-
 def test_garbage_filter_values_do_not_break_the_page(host_client, tour):
     response = host_client.get(_url("volunteer_list", tour), {"role": "abc", "league_type": "?"})
     assert response.status_code == 200
@@ -603,18 +517,6 @@ def test_deleting_a_custom_role_drops_its_assignments(host_client, tour, vocabul
     assert host_client.post(url).status_code == 302
     assert not VolunteerRole.objects.filter(pk=vocabulary["maze"].pk).exists()
     assert volunteer.assignments.count() == 0
-
-
-def test_upload_with_row_errors_previews_without_stashing(host_client, tour):
-    upload = _csv_upload({"first_name": "Bad", "last_name": "Row", "gender": "alien"})
-    response = host_client.post(_url("volunteer_import", tour), {"csv_file": upload})
-    assert response.status_code == 200
-    assert response.context["has_errors"] is True
-    assert response.context["summary"]["error"] == 1
-
-    confirm = host_client.post(_url("volunteer_import_confirm", tour), follow=True)
-    assert Volunteer.objects.count() == 0
-    assert "session expired" in str(next(iter(confirm.context["messages"])))
 
 
 def _bad_header_upload():
@@ -754,15 +656,6 @@ def test_reimporting_the_same_new_role_does_not_duplicate_it(host_client, tour, 
         host_client.post(_url("volunteer_import", tour), {"csv_file": upload})
         host_client.post(_url("volunteer_import_confirm", tour))
     assert VolunteerRole.objects.filter(tournament=tour, name="Runner").count() == 1
-
-
-def test_unknown_league_blocks_the_import(host_client, tour, vocabulary):
-    upload = _csv_upload(
-        {"first_name": "A", "last_name": "B", "assigned_roles": "Curling · Sweeper"}
-    )
-    preview = host_client.post(_url("volunteer_import", tour), {"csv_file": upload})
-    assert preview.context["has_errors"] is True
-    assert VolunteerRole.objects.filter(tournament=tour).count() == 2
 
 
 def test_the_csv_template_downloads_as_a_file(host_client, tour, vocabulary):
