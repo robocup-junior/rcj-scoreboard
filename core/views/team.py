@@ -41,6 +41,16 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
             (league, league_teams, self.staff.caps(league))
             for league, league_teams in groups.items()
         ]
+        # Empty roster: the leagues this user can add a team to (none: create one).
+        ctx["leagues"] = (
+            []
+            if groups
+            else [
+                league
+                for league in self.tournament.leagues.all()
+                if Cap.LEAGUE_CONFIGURE in self.staff.caps(league)
+            ]
+        )
         ctx["total_count"] = len(teams)
         return ctx
 

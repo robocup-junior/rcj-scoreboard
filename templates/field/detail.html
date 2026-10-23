@@ -54,7 +54,10 @@
 {% else %}
   <p class="text-muted">
     No availability yet.
-    {% if "tournament.fields.manage" in caps %}Add at least one window before the schedule runs.{% endif %}
+    {% if "tournament.fields.manage" in caps %}
+      <a href="{% url_with_next 'tournament:availability_create' slug=tournament.slug abbrev=league.abbrev pk=field.pk%}">Add at least one window</a>
+      before the schedule runs.
+    {% endif %}
   </p>
 {% endif %}
 {% endblock %}

@@ -41,16 +41,26 @@ def _lock_stage_for_write(stage):
     Stage.objects.select_for_update().filter(pk=stage.pk).get()
 
 
-def _populate_source(stage):
-    """The stage whose standings "Populate from source" copies, or None when the stage has none."""
+def _populate_gate(stage, *, can_configure):
+    """``(source_stage, unavailable_reason)`` for the "Populate from source" button.
+
+    Only a league configurer on a single-elim stage could expect the button (the
+    template disables it once fixtures exist), and only while the stage has no
+    teams and no fixtures is a missing seed source worth explaining; everyone else
+    gets ``(None, None)``.
+    """
+    if not can_configure or stage.stage_type != STAGE_TYPE_SINGLE_ELIM:
+        return None, None
     config = getattr(stage, "soccer_config", None)
-    if (
-        stage.stage_type != STAGE_TYPE_SINGLE_ELIM
-        or config is None
-        or config.seed_source_stage_id is None
-    ):
-        return None
-    return config.seed_source_stage
+    if config is None or config.seed_source_stage_id is None:
+        if stage.entries.exists() or Match.objects.filter(stage=stage).exists():
+            return None, None
+        return None, (
+            "this stage has no seed source stage. Only a stage created with "
+            "“Generate next stage” on the league page is seeded automatically; "
+            "add its teams manually instead."
+        )
+    return config.seed_source_stage, None
 
 
 class _EntryPageMixin(CapabilityRequiredMixin, StageScopedMixin):
@@ -84,7 +94,9 @@ class StageEntryListView(PublicOrMemberMixin, StageScopedMixin, ListView):
         ctx["is_frozen"] = _stage_has_frozen_entries(self.stage)
         ctx["has_matches"] = Match.objects.filter(stage=self.stage).exists()
         ctx["pipeline_statuses"] = _PIPELINE_STATUSES
-        ctx["populate_source"] = _populate_source(self.stage)
+        ctx["source_stage"], ctx["populate_unavailable_reason"] = _populate_gate(
+            self.stage, can_configure=Cap.LEAGUE_CONFIGURE in self.staff.caps(self.league)
+        )
         return ctx
 
 

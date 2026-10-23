@@ -19,6 +19,7 @@ from core.forms.tournament import (
 )
 from core.mixins import CapabilityRequiredMixin, PublicOrMemberMixin, RegionAdminRequiredMixin
 from core.models import TournamentMembership
+from core.nav import NextUrlMixin
 from core.roles import Cap
 from core.schedule import partition_assignments, referee_assignments_qs
 from core.scopes import tournaments_visible_to
@@ -105,7 +106,9 @@ class TournamentUpdateView(CapabilityRequiredMixin, FormPageMixin, UniqueRaceMix
         return self.url("tournament:dashboard")
 
 
-class ScheduleSettingsView(CapabilityRequiredMixin, FormPageMixin, UpdateView):
+class ScheduleSettingsView(CapabilityRequiredMixin, NextUrlMixin, FormPageMixin, UpdateView):
+    """Honours ``next`` so auto-place's "Auto-placement enabled" fix link returns there."""
+
     required_caps = Cap.TOURNAMENT_SETTINGS
     form_class = ScheduleTemplateForm
     submit_label = "Save changes"
@@ -117,7 +120,7 @@ class ScheduleSettingsView(CapabilityRequiredMixin, FormPageMixin, UpdateView):
         return "Schedule settings"
 
     def get_success_url(self):
-        return self.url("tournament:dashboard")
+        return self.get_next_url() or self.url("tournament:dashboard")
 
 
 class TournamentDeleteView(CapabilityRequiredMixin, ConfirmDeleteView):

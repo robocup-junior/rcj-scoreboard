@@ -1,5 +1,5 @@
 {% extends "soccer/inspection/_robot_base.html" %}
-{% load static %}
+{% load nav_extras static %}
 
 {% block robot_actions %}<span class="muted">{{ today }}</span>{% endblock %}
 
@@ -45,7 +45,7 @@
               <td class="text-end">
                 <span class="row-actions">
                   <a class="btn btn-sm btn-outline-secondary"
-                     href="{% url 'soccer:inspection_module_edit' slug=tournament.slug pk=module.pk %}?next={{ request.path|urlencode }}">Edit</a>
+                     href="{% url_back_here 'soccer:inspection_module_edit' slug=tournament.slug pk=module.pk %}">Edit</a>
                   <form method="post"
                         action="{% url 'soccer:robot_module_detach' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number module_pk=module.pk %}">
                     {% csrf_token %}

@@ -5,10 +5,12 @@ from typing import NamedTuple
 
 from django.contrib import messages
 from django.template.defaultfilters import pluralize
+from django.urls import reverse
 from django.utils.html import format_html
 from django.views.generic import TemplateView
 
 from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
+from core.nav import append_next
 from core.roles import Cap
 
 OK = "ok"
@@ -63,6 +65,38 @@ class ActionPlan:
     @property
     def summary(self) -> list[tuple[str, object]]:
         return []
+
+
+def stage_url(stage, name: str) -> str:
+    """``reverse(name)`` for a stage-scoped route, from a bare ``stage`` (no view needed)."""
+    league = stage.league
+    return reverse(
+        name, kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk}
+    )
+
+
+def fix_link(stage, name: str, label: str, *, back_to: str | None = None) -> dict:
+    """``Checklist.fail()`` kwargs linking to a stage route.
+
+    Pass ``back_to`` only when the destination honours ``next`` (core.nav), so the
+    link never promises a round-trip it can't keep.
+    """
+    return {"fix_url": append_next(stage_url(stage, name), back_to), "fix_label": label}
+
+
+def edit_stage_fix(stage, back_to_name: str) -> dict:
+    """Fix link to the stage form; it honours ``next``, so saving returns to ``back_to_name``."""
+    return fix_link(
+        stage,
+        "tournament:stage_edit",
+        "Edit stage settings",
+        back_to=stage_url(stage, back_to_name),
+    )
+
+
+def manage_teams_fix(stage) -> dict:
+    """Fix link to the stage's Teams & fixtures page (no round-trip: it has its own actions)."""
+    return fix_link(stage, "tournament:entry_list", "Manage teams")
 
 
 def stage_type_label(stage) -> str:
