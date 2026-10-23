@@ -167,6 +167,42 @@ def test_a_file_id_differing_only_in_case_updates_the_existing_volunteer(tournam
     assert row.existing_pk == existing.pk
 
 
+def test_two_rows_sharing_an_id_are_flagged(tournament):
+    parsed = parse_volunteers_csv(
+        _csv(
+            {"id": "7", "first_name": "Ada", "last_name": "L"},
+            {"id": "7", "first_name": "Grace", "last_name": "H"},
+        ),
+        tournament,
+    )
+    assert [row.action for row in parsed.rows] == ["error", "error"]
+
+
+def test_two_rows_for_one_person_without_id_or_email_are_both_flagged(tournament):
+    parsed = parse_volunteers_csv(
+        _csv({"first_name": "Ada", "last_name": "L"}, {"first_name": "ada", "last_name": "l"}),
+        tournament,
+    )
+    assert [row.action for row in parsed.rows] == ["error", "error"]
+    assert "row(s) 3" in parsed.rows[0].errors["first_name"]
+
+
+def test_a_staff_role_for_a_known_active_account_is_accepted(tournament, vocabulary):
+    UserFactory(email="ada@example.org")
+    parsed = parse_volunteers_csv(
+        _csv(
+            {
+                "first_name": "A",
+                "last_name": "B",
+                "email": "ada@example.org",
+                "assigned_roles": "Rescue judge",
+            }
+        ),
+        tournament,
+    )
+    assert parsed.rows[0].action == "create"
+
+
 def test_overlong_preferences_are_a_row_error(tournament):
     parsed = parse_volunteers_csv(
         _csv({"first_name": "Ada", "last_name": "L", "preferences": "x" * 1001}), tournament
