@@ -160,6 +160,17 @@ class TestSeeding:
         target.soccer_config.refresh_from_db()
         assert target.soccer_config.auto_seeded_at is not None
 
+    def test_source_with_only_cancelled_matches_is_complete(self):
+        source, _ = _source(2)
+        Match.objects.filter(stage=source).update(
+            status=Match.Status.CANCELLED,
+            home_goals=None,
+            away_goals=None,
+            home_points=None,
+            away_points=None,
+        )
+        assert len(auto_seed_from_source(_target(source, size=2)).entries) == 2
+
     def test_rerun_replaces_entries_and_follows_new_results(self):
         source, teams = _source(4)
         target = _target(source)
