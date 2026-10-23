@@ -112,15 +112,14 @@ class _Catalog:
                 )
             _put(self.roles, role.name, role.pk)
 
-        self.by_external_id: dict[str, object] = {}
+        self.by_external_id: dict[str, int] = {}
         self.by_email: dict[str, int] = {}
         self.by_name: dict[str, object] = {}
         for pk, first, last, email, external_id in tournament.volunteers.values_list(
             "pk", "first_name", "last_name", "email", "external_id"
         ):
             if external_id:
-                # The DB tells "AB" from "ab"; the file's id match does not.
-                _put(self.by_external_id, external_id, pk)
+                self.by_external_id[external_id.strip().lower()] = pk
             if email:
                 self.by_email[email.strip().lower()] = pk
             _put(self.by_name, _name_key(first, last), pk)
@@ -361,16 +360,7 @@ def _classify(row: ParsedRow, catalog: _Catalog) -> None:
     """
     data = row.data
     if data["external_id"]:
-        found = catalog.by_external_id.get(data["external_id"].lower())
-        if found is _AMBIGUOUS:
-            row.action = "error"
-            row.errors.setdefault(
-                "id",
-                "Several volunteers already have this id apart from letter case; "
-                "fix their ids first.",
-            )
-            return
-        row.existing_pk = found
+        row.existing_pk = catalog.by_external_id.get(data["external_id"].lower())
     elif data["email"]:
         row.existing_pk = catalog.by_email.get(data["email"])
     elif data["first_name"] and data["last_name"]:

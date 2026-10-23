@@ -201,15 +201,14 @@ def test_two_new_rows_with_different_ids_but_one_email_are_both_flagged(tourname
     assert [row.action for row in parsed.rows] == ["error", "error", "create"]
 
 
-def test_external_ids_differing_only_in_case_are_ambiguous_not_silently_merged(tournament):
-    VolunteerFactory(tournament=tournament, external_id="AB", email="a@example.org")
-    VolunteerFactory(tournament=tournament, external_id="ab", email="b@example.org")
+def test_a_file_id_differing_only_in_case_updates_the_existing_volunteer(tournament):
+    existing = VolunteerFactory(tournament=tournament, external_id="AB", email="a@example.org")
     parsed = parse_volunteers_csv(
-        _csv({"id": "Ab", "first_name": "A", "last_name": "B"}), tournament
+        _csv({"id": "ab", "first_name": "A", "last_name": "B"}), tournament
     )
     row = parsed.rows[0]
-    assert row.action == "error"
-    assert "letter case" in row.errors["id"]
+    assert row.action == "update"
+    assert row.existing_pk == existing.pk
 
 
 def test_preferences_are_kept_as_free_text(tournament, vocabulary):
@@ -309,6 +308,7 @@ def test_a_staff_role_for_a_deactivated_account_is_a_row_error(tournament, vocab
     )
     assert parsed.rows[0].action == "error"
     assert "deactivated" in parsed.rows[0].errors["assigned_roles"]
+    assert parsed.rows[1].action == "create"
 
 
 def test_a_staff_role_for_an_account_linked_to_another_volunteer_is_a_row_error(

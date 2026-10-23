@@ -74,7 +74,7 @@
           <a class="side-item nested-2{% if view_name == 'rescue:stage' and url_kwargs.pk == stage.pk %} active{% endif %}"
              href="{% url 'rescue:stage' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{{ stage.name }}</a>
         {% elif "schedule.view" in league.nav_caps %}
-          <a class="side-item nested-2{% if view_name == 'soccer:stage_progress' and url_kwargs.pk == stage.pk %} active{% endif %}"
+          <a class="side-item nested-2{% if view_name == 'soccer:stage_progress' or view_name == 'soccer:stage_standings' %}{% if url_kwargs.pk == stage.pk %} active{% endif %}{% endif %}"
              href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{{ stage.name }}</a>
         {% else %}
           <a class="side-item nested-2{% if view_name == 'soccer:stage_standings' and url_kwargs.pk == stage.pk %} active{% endif %}"
