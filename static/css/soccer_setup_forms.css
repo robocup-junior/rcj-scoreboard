@@ -1,5 +1,6 @@
 /* Supporting forms for the Soccer scheduling workflow. */
 .soccer-setup { max-width: 960px; }
+.soccer-setup > h2 { display: none; } /* The task title is already the page heading. */
 .soccer-setup .setup-section {
   min-width: 0;
   padding: 20px 24px 8px;

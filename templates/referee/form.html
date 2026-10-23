@@ -1,5 +1,6 @@
 {% extends "crud/form.html" %}
 {% load static form_extras %}
+{% block tournament_heading %}{{ form_title }}{% endblock %}
 
 {% block tournament_content %}
 <link rel="stylesheet" href="{% static 'css/soccer_setup_forms.css' %}">
