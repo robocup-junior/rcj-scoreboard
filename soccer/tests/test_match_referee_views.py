@@ -125,16 +125,62 @@ def test_match_edit_shows_referee_section_for_host(host_client, match, referee):
     assert "No availability window" in body
 
 
-def test_referee_section_hidden_from_scorer(scorer_client, match, referee):
+@pytest.mark.parametrize("who", ["host", "soccer.committee"])
+@pytest.mark.parametrize("validation", ["form", "model"])
+def test_invalid_result_preserves_referee_section(client_for, match, referee, who, validation):
+    mr = assignments.assign_referee(match, referee, MatchReferee.Role.ASSISTANT)
+    available = RefereeFactory(tournament=referee.tournament)
+    data = {
+        "version": match.version,
+        "status": Match.Status.COMPLETED,
+        "home_goals": "",
+        "away_goals": "3",
+    }
+    if validation == "model":
+        match.stage.stage_type = "single_elim"
+        match.stage.save(update_fields=["stage_type"])
+        data["home_goals"] = "3"
+
+    response = client_for(who).post(_url("match_edit", match), data)
+
+    assert response.status_code == 400
+    body = response.content.decode()
+    error = "Required for this status." if validation == "form" else "winner"
+    assert error in body
+    assert "No referees assigned yet." not in body
+    assert _remove_url(match, mr) in body
+    assert "No availability window" in body
+    assert f'<option value="{available.pk}">{available}</option>' in body
+    for value, label in MatchReferee.Role.choices:
+        assert f'<option value="{value}">{label}</option>' in body
+    section = response.context["referee_section"]
+    assert [item["mr"] for item in section["assignees"]] == [mr]
+    assert list(section["assignable"]) == [available]
+    match.refresh_from_db()
+    assert match.status == Match.Status.SCHEDULED
+    assert match.version == data["version"]
+    assert _assignments(match) == [(mr.pk, referee.pk)]
+
+
+@pytest.mark.parametrize("method", ["get", "post"])
+def test_referee_section_hidden_from_scorer(scorer_client, match, referee, method):
     mr = assignments.assign_referee(match, referee)
-    resp = scorer_client.get(_url("match_edit", match))
-    assert resp.status_code == 200
+    resp = getattr(scorer_client, method)(
+        _url("match_edit", match), {"version": match.version, "status": Match.Status.COMPLETED}
+    )
+    assert resp.status_code == (200 if method == "get" else 400)
+    assert "referee_section" not in resp.context
     body = resp.content.decode()
     assert _assign_url(match) not in body
     assert _remove_url(match, mr) not in body
 
 
-def test_referee_section_hidden_from_assigned_referee(client, match):
-    resp = _assigned_referee_client(client, match).get(_url("match_edit", match))
-    assert resp.status_code == 200
+@pytest.mark.parametrize("method", ["get", "post"])
+def test_referee_section_hidden_from_assigned_referee(client, match, method):
+    caller = _assigned_referee_client(client, match)
+    resp = getattr(caller, method)(
+        _url("match_edit", match), {"version": match.version, "status": Match.Status.COMPLETED}
+    )
+    assert resp.status_code == (200 if method == "get" else 400)
+    assert "referee_section" not in resp.context
     assert "referees/assign/" not in resp.content.decode()
