@@ -2,7 +2,6 @@
 
 import logging
 from collections import Counter
-from datetime import UTC, datetime
 from functools import cached_property
 
 from django.contrib import messages
@@ -97,7 +96,7 @@ class VolunteerListView(_VolunteerManagerMixin, ListView):
 
     def get_queryset(self):
         filters = self.filters
-        qs = self.tournament.volunteers.prefetch_related("assignments__role__league").annotate(
+        qs = self.tournament.volunteers.annotate(
             experience_count=Count("experience", distinct=True)
         )
         if filters["q"]:
@@ -139,6 +138,9 @@ class VolunteerListView(_VolunteerManagerMixin, ListView):
         for volunteer in ctx["volunteers"]:
             # Read off one query per source so the inline checkboxes can tick themselves.
             volunteer.assigned_tokens = tokens[volunteer.pk]
+            # The staff roles this row is rendered with: posted back so a save only
+            # changes what the host saw (see VolunteerInlineAssignView).
+            volunteer.shown_staff = sorted(volunteer.assigned_tokens & ROLES.keys())
             volunteer.role_summary = [
                 option.label for option in self.options if option.token in volunteer.assigned_tokens
             ]
@@ -266,10 +268,23 @@ class VolunteerInlineAssignView(_VolunteerManagerMixin, View):
                         for token in request.POST.getlist(f"row_roles_{volunteer.pk}")
                         if token in tokens
                     }
-                    keys = assign_roles(volunteer, wanted, granted_by=request.user)
+                    # The staff roles this row displayed: only a change against those is
+                    # meant, so a stale page never revokes what another tab granted since.
+                    shown = {
+                        token
+                        for token in request.POST.getlist(f"shown_{volunteer.pk}")
+                        if token in ROLES
+                    }
+                    keys = assign_roles(volunteer, wanted, granted_by=request.user, shown=shown)
                     granted.append((volunteer, keys))
         except ValidationError as exc:
             return self.respond(request, " ".join(exc.messages), ok=False)
+        except IntegrityError:
+            return self.respond(
+                request,
+                "Could not save: a role or volunteer changed in the meantime. Reload the page.",
+                ok=False,
+            )
         _notify(request, granted)
         logger.info(
             "volunteer_inline_assign",
@@ -399,6 +414,9 @@ class VolunteerImportUploadView(FormPageMixin, _VolunteerManagerMixin, FormView)
         return {**super().get_context_data(**kwargs), "csv_header": CSV_TEMPLATE_HEADER}
 
     def form_valid(self, form):
+        # A stash from an earlier upload must never outlive a newer, failing one: the old
+        # Confirm button would import the old file.
+        self.request.session.pop(_session_key_for(self.tournament), None)
         parsed = parse_volunteers_csv(form.cleaned_data["csv_file"], self.tournament)
         if parsed.file_errors:
             return self.render_to_response(
@@ -409,7 +427,6 @@ class VolunteerImportUploadView(FormPageMixin, _VolunteerManagerMixin, FormView)
         if not has_errors:
             self.request.session[_session_key_for(self.tournament)] = {
                 "tournament_pk": self.tournament.pk,
-                "uploaded_at": datetime.now(UTC).isoformat(),
                 "rows": [
                     {
                         "row_number": row.row_number,

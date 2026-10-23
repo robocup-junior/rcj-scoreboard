@@ -1,6 +1,7 @@
 """The sidebar context processor and the app-shell sidebar / drawer markup."""
 
 import datetime
+import re
 from types import SimpleNamespace
 
 import pytest
@@ -317,3 +318,15 @@ def test_topbar_enter_results_button_on_pages_extending_base_directly(scorer_cli
 
 def test_topbar_enter_results_button_needs_a_tournament(host_client):
     assert TOPBAR_BUTTON not in topbar_html(host_client, HOME)
+
+
+def test_league_detail_highlights_only_the_nested_league(client, tournament, league, stage):
+    user = UserFactory()
+    TournamentMembershipFactory(user=user, tournament=tournament, role="host")
+    client.force_login(user)
+    url = reverse(
+        "tournament:league_detail", kwargs={"slug": tournament.slug, "abbrev": league.abbrev}
+    )
+    aside = sidebar_html(client, url)
+    assert len(re.findall(r'class="side-item[^"]* active"', aside)) == 1
+    assert re.search(rf'side-item nested active"\s+href="{url}"', aside)

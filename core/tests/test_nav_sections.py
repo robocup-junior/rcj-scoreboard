@@ -109,3 +109,13 @@ def test_a_section_without_a_slug_only_landing_page_is_plain_text(host_client, t
     response = host_client.get(url)
     assert response.status_code in (200, 404)  # 404 when the league has no inspection profile
     assert resolve_section("soccer:inspection_dashboard").landing is None
+
+
+@pytest.mark.parametrize(
+    ("view_name", "label"),
+    [("tournament:mail_compose", "Mail"), ("rescue:fields", "Rescue")],
+)
+def test_the_section_label_appears_once_in_the_crumbs(host_client, tournament, view_name, label):
+    """The base template emits the section crumb; pages must not repeat it."""
+    crumbs = _crumbs(host_client.get(reverse(view_name, kwargs={"slug": tournament.slug})))
+    assert crumbs.count(f">{label}</") == 1

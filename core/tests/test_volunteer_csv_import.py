@@ -5,6 +5,7 @@ import pytest
 from core.csv_import_volunteer import COLUMN_ORDER, csv_template, parse_volunteers_csv
 from core.tests.factories import (
     LeagueFactory,
+    UserFactory,
     VolunteerEventFactory,
     VolunteerFactory,
     VolunteerRoleFactory,
@@ -174,6 +175,43 @@ def test_two_rows_for_one_person_are_both_flagged(tournament):
     assert "row(s) 2" in parsed.rows[1].errors["first_name"]
 
 
+def test_an_id_row_and_an_email_row_for_one_existing_person_are_both_flagged(tournament):
+    VolunteerFactory(tournament=tournament, external_id="5", email="ada@example.org")
+    parsed = parse_volunteers_csv(
+        _csv(
+            {"id": "5", "first_name": "Ada", "last_name": "L"},
+            {"first_name": "Ada", "last_name": "L", "email": "ADA@example.org"},
+        ),
+        tournament,
+    )
+    assert [row.action for row in parsed.rows] == ["error", "error"]
+    assert "row(s) 3" in parsed.rows[0].errors["first_name"]
+    assert "row(s) 2" in parsed.rows[1].errors["first_name"]
+
+
+def test_two_new_rows_with_different_ids_but_one_email_are_both_flagged(tournament):
+    parsed = parse_volunteers_csv(
+        _csv(
+            {"id": "1", "first_name": "Ada", "last_name": "L", "email": "ada@example.org"},
+            {"id": "2", "first_name": "Ada", "last_name": "L", "email": "Ada@Example.org"},
+            {"id": "3", "first_name": "Grace", "last_name": "H", "email": "grace@example.org"},
+        ),
+        tournament,
+    )
+    assert [row.action for row in parsed.rows] == ["error", "error", "create"]
+
+
+def test_external_ids_differing_only_in_case_are_ambiguous_not_silently_merged(tournament):
+    VolunteerFactory(tournament=tournament, external_id="AB", email="a@example.org")
+    VolunteerFactory(tournament=tournament, external_id="ab", email="b@example.org")
+    parsed = parse_volunteers_csv(
+        _csv({"id": "Ab", "first_name": "A", "last_name": "B"}), tournament
+    )
+    row = parsed.rows[0]
+    assert row.action == "error"
+    assert "letter case" in row.errors["id"]
+
+
 def test_preferences_are_kept_as_free_text(tournament, vocabulary):
     parsed = parse_volunteers_csv(
         _csv(
@@ -247,6 +285,66 @@ def test_a_new_volunteer_given_a_staff_role_needs_an_email(tournament, vocabular
     )
     assert [row.action for row in parsed.rows] == ["error", "create"]
     assert "email" in parsed.rows[0].errors["assigned_roles"]
+
+
+def test_a_staff_role_for_a_deactivated_account_is_a_row_error(tournament, vocabulary):
+    UserFactory(email="gone@example.org", is_active=False)
+    parsed = parse_volunteers_csv(
+        _csv(
+            {
+                "first_name": "A",
+                "last_name": "B",
+                "email": "GONE@example.org",
+                "assigned_roles": "Rescue judge",
+            },
+            # Not a staff role, so the account is never touched.
+            {
+                "first_name": "C",
+                "last_name": "D",
+                "email": "gone@example.org",
+                "assigned_roles": "Desk",
+            },
+        ),
+        tournament,
+    )
+    assert parsed.rows[0].action == "error"
+    assert "deactivated" in parsed.rows[0].errors["assigned_roles"]
+
+
+def test_a_staff_role_for_an_account_linked_to_another_volunteer_is_a_row_error(
+    tournament, vocabulary
+):
+    account = UserFactory(email="ada@example.org")
+    VolunteerFactory(tournament=tournament, email="other@example.org", user=account)
+    parsed = parse_volunteers_csv(
+        _csv(
+            {
+                "first_name": "A",
+                "last_name": "B",
+                "email": "ada@example.org",
+                "assigned_roles": "Rescue judge",
+            }
+        ),
+        tournament,
+    )
+    assert parsed.rows[0].action == "error"
+    assert "already linked" in parsed.rows[0].errors["assigned_roles"]
+
+
+def test_a_staff_role_for_a_known_active_account_is_accepted(tournament, vocabulary):
+    UserFactory(email="ada@example.org")
+    parsed = parse_volunteers_csv(
+        _csv(
+            {
+                "first_name": "A",
+                "last_name": "B",
+                "email": "ada@example.org",
+                "assigned_roles": "Rescue judge",
+            }
+        ),
+        tournament,
+    )
+    assert parsed.rows[0].action == "create"
 
 
 @pytest.mark.parametrize(

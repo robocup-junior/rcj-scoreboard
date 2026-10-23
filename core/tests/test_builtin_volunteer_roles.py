@@ -27,10 +27,20 @@ def _url(name, tour, **kwargs):
     return reverse(f"tournament:{name}", kwargs={"slug": tour.slug, **kwargs})
 
 
-def _assign(host_client, tournament, volunteer, *tokens):
+def _assign(host_client, tournament, volunteer, *tokens, shown=None):
+    """Post one row as a freshly loaded page would: ``shown`` defaults to the staff roles held."""
+    if shown is None:
+        user_id = Volunteer.objects.values_list("user_id", flat=True).get(pk=volunteer.pk)
+        shown = StaffGrant.objects.filter(tournament=tournament, user_id=user_id).values_list(
+            "role", flat=True
+        )
     return host_client.post(
         _url("volunteer_inline_assign", tournament),
-        {"row": [volunteer.pk], f"row_roles_{volunteer.pk}": [str(t) for t in tokens]},
+        {
+            "row": [volunteer.pk],
+            f"row_roles_{volunteer.pk}": [str(t) for t in tokens],
+            f"shown_{volunteer.pk}": list(shown),
+        },
         **FETCH,
     )
 
@@ -89,6 +99,21 @@ def test_unticking_the_staff_role_revokes_the_grant(host_client, tournament):
 
     assert _held(tournament, volunteer.email) == set()
     assert JUDGE not in _listed_tokens(host_client, tournament, volunteer)
+
+
+def test_a_stale_page_does_not_revoke_a_staff_role_granted_after_it_rendered(
+    host_client, tournament
+):
+    volunteer = VolunteerFactory(tournament=tournament)
+    _assign(host_client, tournament, volunteer, JUDGE)  # another tab grants the judge role
+
+    # This tab rendered before that: it showed no staff role, and the host only ticked a
+    # custom one.
+    custom = VolunteerRoleFactory(tournament=tournament, name="Desk")
+    assert _assign(host_client, tournament, volunteer, custom.pk, shown=[]).status_code == 200
+
+    assert _held(tournament, volunteer.email) == {JUDGE}
+    assert VolunteerAssignment.objects.filter(volunteer=volunteer, role=custom).exists()
 
 
 def test_existing_account_is_reused_not_duplicated(host_client, tournament):

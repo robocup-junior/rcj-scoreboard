@@ -2,6 +2,7 @@ import io
 from urllib.parse import quote
 
 import pytest
+from django.db import IntegrityError
 from django.urls import reverse
 
 from core.csv_import_volunteer import COLUMN_ORDER
@@ -432,6 +433,31 @@ def test_autosave_reports_an_unknown_row_as_an_error(host_client, tour):
     assert (payload["ok"], payload["message"]) == (False, "Nothing to save.")
 
 
+def test_inline_save_answers_a_database_conflict_as_json(host_client, tour, monkeypatch):
+    volunteer = VolunteerFactory(tournament=tour)
+
+    def collide(*args, **kwargs):
+        raise IntegrityError("duplicate")
+
+    monkeypatch.setattr("core.views.volunteer.assign_roles", collide)
+    response = host_client.post(
+        _url("volunteer_inline_assign", tour),
+        {"row": [volunteer.pk]},
+        headers={"x-requested-with": "fetch"},
+    )
+    assert response.status_code == 400
+    assert response.json()["ok"] is False
+
+
+def test_the_list_posts_back_the_staff_roles_each_row_shows(host_client, tour, vocabulary):
+    judge = VolunteerFactory(tournament=tour, user=UserFactory())
+    StaffGrant.objects.create(tournament=tour, user=judge.user, role="rescue.judge")
+
+    for params in ({}, {"view": "grid"}):
+        body = host_client.get(_url("volunteer_list", tour), params).content.decode()
+        assert f'name="shown_{judge.pk}" value="rescue.judge"' in body
+
+
 def test_the_table_hides_the_id_column(host_client, tour):
     VolunteerFactory(tournament=tour, external_id="77")
     body = host_client.get(_url("volunteer_list", tour)).content.decode()
@@ -585,6 +611,32 @@ def test_upload_with_row_errors_previews_without_stashing(host_client, tour):
     assert response.status_code == 200
     assert response.context["has_errors"] is True
     assert response.context["summary"]["error"] == 1
+
+    confirm = host_client.post(_url("volunteer_import_confirm", tour), follow=True)
+    assert Volunteer.objects.count() == 0
+    assert "session expired" in str(next(iter(confirm.context["messages"])))
+
+
+def _bad_header_upload():
+    upload = io.BytesIO(b"nonsense\nvalue\n")
+    upload.name = "volunteers.csv"
+    return upload
+
+
+@pytest.mark.parametrize(
+    "failing_upload",
+    [
+        lambda: _csv_upload({"first_name": "Bad", "last_name": "Row", "gender": "alien"}),
+        _bad_header_upload,
+    ],
+    ids=["row-errors", "whole-file-errors"],
+)
+def test_a_failing_upload_discards_the_stash_of_the_earlier_clean_one(
+    host_client, tour, failing_upload
+):
+    clean = _csv_upload({"first_name": "Ada", "last_name": "Lovelace"})
+    host_client.post(_url("volunteer_import", tour), {"csv_file": clean})
+    host_client.post(_url("volunteer_import", tour), {"csv_file": failing_upload()})
 
     confirm = host_client.post(_url("volunteer_import_confirm", tour), follow=True)
     assert Volunteer.objects.count() == 0

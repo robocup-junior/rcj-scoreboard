@@ -180,7 +180,8 @@ class VolunteerForm(_TournamentPinnedForm):
         label="Give this person a login account",
         help_text=(
             "Links (or creates) the account for the email above, so they can sign in "
-            "to this tournament. Leave off to keep them unlinked."
+            "to this tournament. Once linked, the account stays with this person even "
+            "if the email is edited. Leave off to keep them unlinked."
         ),
     )
 
@@ -295,7 +296,8 @@ class VolunteerForm(_TournamentPinnedForm):
                 self.add_error(
                     "link_account", "Add an email address first: the account is keyed on it."
                 )
-            else:
+            elif self.instance.user_id is None:
+                # Only a first link looks the account up by email; a linked volunteer keeps theirs.
                 account = get_user_model().objects.filter(email__iexact=email).first()
                 if account is not None and self._taken(user=account):
                     self.add_error(
@@ -307,8 +309,9 @@ class VolunteerForm(_TournamentPinnedForm):
     def save(self, commit=True):
         if not self.cleaned_data.get("link_account"):
             self.instance.user = None
-        else:
-            # Looked up again: the address may have signed up since clean() ran.
+        elif self.instance.user_id is None:
+            # Looked up again: the address may have signed up since clean() ran. A linked
+            # volunteer keeps their account, so editing the email never strands its grants.
             self.instance.user = account_for_email(self.cleaned_data["email"])
         return super().save(commit=commit)
 

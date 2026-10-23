@@ -103,6 +103,8 @@
         <td class="stack-title">
           {# Inside the cell: a bare input between <tr> and <td> is moved out of the table. #}
           <input type="hidden" name="row" value="{{ volunteer.pk }}">
+          {# The staff roles this row shows ticked; the save only changes against these (volunteer.js keeps them current). #}
+          {% for key in volunteer.shown_staff %}<input type="hidden" name="shown_{{ volunteer.pk }}" value="{{ key }}" data-shown-staff>{% endfor %}
           <a href="{% url_back_here 'tournament:volunteer_detail' slug=tournament.slug pk=volunteer.pk %}">{{ volunteer.first_name }} {{ volunteer.last_name }}</a>
         </td>
         <td data-label="Country">
