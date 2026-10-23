@@ -239,12 +239,15 @@ def test_a_one_sport_tournament_shows_only_that_sport(host_client, tournament, l
     assert reverse("rescue:landing", kwargs={"slug": tournament.slug}) not in aside
 
 
-def test_the_current_leagues_stages_start_open_and_the_others_folded(host_client, tournament):
+@pytest.mark.parametrize("abbrev", ["IR", "ir"], ids=["as-stored", "lowercase-url"])
+def test_the_current_leagues_stages_start_open_and_the_others_folded(
+    host_client, tournament, abbrev
+):
     here = LeagueFactory(tournament=tournament, abbrev="IR")
     other = LeagueFactory(tournament=tournament, abbrev="LW")
     for league in (here, other):
         StageFactory(league=league, stage_type="round_robin")
-    url = reverse("tournament:league_detail", kwargs={"slug": tournament.slug, "abbrev": "IR"})
+    url = reverse("tournament:league_detail", kwargs={"slug": tournament.slug, "abbrev": abbrev})
     aside = sidebar_html(host_client, url)
     assert f'id="nav-league-{here.pk}">' in aside
     assert f'id="nav-league-{other.pk}" hidden>' in aside

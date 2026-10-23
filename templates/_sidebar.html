@@ -1,5 +1,5 @@
 {# Context comes from core.context_processors.nav; `tournament` from the scoped view. #}
-{% with view_name=request.resolver_match.view_name url_kwargs=request.resolver_match.kwargs %}
+{% with view_name=request.resolver_match.view_name %}
 <div class="side-section">Workspace</div>
 <a class="side-item{% if view_name == 'core:home' %} active{% endif %}" href="{% url 'core:home' %}">
   <span class="icon">⌂</span><span>Home</span>
@@ -84,20 +84,20 @@
           {% for league in group.leagues %}
             <div class="side-league" data-nav-node="league-{{ league.pk }}"{% if league.nav_current %} data-nav-current{% endif %}>
               <div class="side-league-head">
-                {% if league.nav_stages or "soccer.inspect" in league.nav_caps and league.nav_inspectable %}
+                {% if league.nav_stages or league.nav_has_inspection %}
                   <button type="button" class="side-toggle" aria-expanded="{{ league.nav_current|yesno:'true,false' }}"
                           aria-controls="nav-league-{{ league.pk }}" aria-label="{{ league.name }}: show or hide its stages"></button>
                 {% else %}
                   <span class="side-toggle-spacer"></span>
                 {% endif %}
-                <a class="side-item nested{% if view_name == 'tournament:league_detail' and url_kwargs.abbrev == league.abbrev %} active{% endif %}"
+                <a class="side-item nested{% if league.nav_current and view_name == 'tournament:league_detail' %} active{% endif %}"
                    href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">
                   <span>{{ league.abbrev }} · {{ league.name }}</span><span class="count">{{ league.nav_team_count }}</span>
                 </a>
               </div>
               <div class="side-league-body" id="nav-league-{{ league.pk }}"{% if not league.nav_current %} hidden{% endif %}>
-                {% if "soccer.inspect" in league.nav_caps and league.nav_inspectable %}
-                  <a class="side-item nested-2{% if view_name == 'soccer:inspection_dashboard' and url_kwargs.abbrev == league.abbrev %} active{% endif %}"
+                {% if league.nav_has_inspection %}
+                  <a class="side-item nested-2{% if league.nav_current and view_name == 'soccer:inspection_dashboard' %} active{% endif %}"
                      href="{% url 'soccer:inspection_dashboard' slug=tournament.slug abbrev=league.abbrev %}">Inspection</a>
                 {% endif %}
                 {% for stage in league.nav_stages %}

@@ -68,6 +68,8 @@ def _account_context(user, is_region_admin):
 
 
 def _tournament_context(user, slug, is_region_admin, match, section_key):
+    """Signed-in tournament context, plus the page's league and the per-league caps lookup
+    (both reused by the breadcrumb trail)."""
     from rescue.models import RescueDocumentReviewer
     from soccer.models import Referee
 
@@ -85,8 +87,7 @@ def _tournament_context(user, slug, is_region_admin, match, section_key):
             Prefetch("stages", queryset=Stage.objects.order_by("order"), to_attr="nav_stages")
         )
     )
-    for league in leagues:
-        league.nav_inspectable = getattr(league, "inspection_profile", None) is not None
+    current_league = crumbs.find_league(match, leagues)
 
     # Derived from rows already fetched; only a region admin costs an extra query.
     # Mirrors the site/region-admin branch of ``core.scopes.staff_snapshot``.
@@ -106,6 +107,11 @@ def _tournament_context(user, slug, is_region_admin, match, section_key):
     )
     for league in leagues:
         league.nav_caps = snapshot.caps(league)
+        # The league's Inspection link: inspectors of a league with a profile.
+        league.nav_has_inspection = (
+            getattr(league, "inspection_profile", None) is not None
+            and Cap.SOCCER_INSPECT in league.nav_caps
+        )
 
     is_referee = Referee.objects.filter(tournament__slug=slug, user=user).exists()
     if snapshot.everything:
@@ -123,7 +129,7 @@ def _tournament_context(user, slug, is_region_admin, match, section_key):
             slug=slug,
             view_name=getattr(match, "view_name", None),
             section_key=section_key,
-            abbrev=match.kwargs.get("abbrev"),
+            current_league=current_league,
             stage_pk=match.kwargs.get("pk"),
             caps_for=lambda sport: snapshot.caps(sport=sport),
             order=user.nav_sport_order,
@@ -140,13 +146,12 @@ def _tournament_context(user, slug, is_region_admin, match, section_key):
             reverse("rescue:my_reviews", kwargs={"slug": slug}) if is_reviewer else None
         ),
     }
-    ctx["_league_caps"] = snapshot.caps
     ctx["nav_in_sport_tree"] = any(group.current for group in ctx["nav_sports"])
     if membership_role is not None:
         ctx["role_label"] = membership_role  # tournament role outranks site/region labels
     elif labels := snapshot.role_labels():
         ctx["role_label"] = ", ".join(labels)
-    return ctx
+    return ctx, current_league, snapshot.caps
 
 
 def nav(request):
@@ -159,24 +164,24 @@ def nav(request):
     section = resolve_section(getattr(match, "view_name", None))
     if section is not None:
         ctx["nav_section_key"] = section.key
+    league, league_caps, leagues_loaded = None, lambda league: frozenset(), False
     if user is not None and user.is_authenticated:
         is_region_admin = RegionAdmin.objects.filter(user=user).exists()
         ctx.update(_account_context(user, is_region_admin))
         if slug is not None:
-            ctx.update(
-                _tournament_context(user, slug, is_region_admin, match, ctx["nav_section_key"])
+            tournament_ctx, league, league_caps = _tournament_context(
+                user, slug, is_region_admin, match, ctx["nav_section_key"]
             )
-    league_caps = ctx.get("_league_caps", lambda league: frozenset())
+            ctx.update(tournament_ctx)
+            leagues_loaded = True
     if slug is not None:
-        # Signed in, the sidebar's leagues are loaded already: the trail reuses them.
-        leagues = ctx["nav_tournament_leagues"] if "_league_caps" in ctx else None
-        league = crumbs.find_league(match, leagues)
+        if not leagues_loaded:
+            league = crumbs.find_league(match)
         ctx["nav_crumbs"] = crumbs.trail(match, section, request.path, league, league_caps)
         sport = crumbs.page_sport(league, section)
         ctx["nav_show_results_desk"] = (
             Cap.RESULTS_ENTER in ctx["nav_soccer_caps"] and sport != League.Type.RESCUE
         )
-    ctx.pop("_league_caps", None)
     return ctx
 
 

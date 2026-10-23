@@ -194,6 +194,15 @@ def test_landing_shows_setup_link_for_league_without_stage(client):
     assert b"No stages yet" in resp.content
 
 
+@pytest.mark.parametrize("host", [True, False], ids=["host", "visitor"])
+def test_landing_offers_new_league_to_league_managers_only(client, host):
+    tournament = TournamentFactory(is_public=True)
+    if host:
+        client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    create = reverse("tournament:league_create", kwargs={"slug": tournament.slug})
+    assert (create in client.get(_landing_url(tournament)).content.decode()) is host
+
+
 # ---------------------------------------------------------------------------
 # Rounds / Fields CRUD (tournament-scoped)
 # ---------------------------------------------------------------------------

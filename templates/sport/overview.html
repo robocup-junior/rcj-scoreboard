@@ -4,7 +4,7 @@
 {% block tournament_heading %}{{ sport.label }}{% endblock %}
 
 {% block tournament_actions %}
-  {% if can_edit %}
+  {% if "tournament.leagues.manage" in nav_caps %}
     <a class="btn btn-primary btn-sm" href="{% url 'tournament:league_create' slug=tournament.slug %}">+ New league</a>
   {% endif %}
 {% endblock %}

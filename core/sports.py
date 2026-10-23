@@ -208,12 +208,13 @@ class NavSport:
 
 
 def sport_tree(
-    leagues, *, slug, view_name, section_key, abbrev, stage_pk=None, caps_for, order=()
+    leagues, *, slug, view_name, section_key, current_league, stage_pk, caps_for, order=()
 ) -> list[NavSport]:
     """The sidebar groups for ``leagues`` (ordered, with ``nav_stages`` and ``nav_caps``).
 
-    Only sports with a league get a group, in the user's ``order``. Sets
-    ``league.nav_current`` and each stage's ``nav_url`` and ``nav_active``; runs no queries.
+    Only sports with a league get a group, in the user's ``order``. ``current_league`` is
+    the page's league (one of ``leagues``, or None). Sets ``league.nav_current`` and each
+    stage's ``nav_url`` and ``nav_active``; runs no queries.
     """
     view_name = view_name or ""
     groups = []
@@ -222,12 +223,11 @@ def sport_tree(
         if not members:
             continue
         for league in members:
-            league.nav_current = abbrev is not None and league.abbrev == abbrev
+            league.nav_current = league is current_league
+            on_stage_page = league.nav_current and view_name in _STAGE_PAGES
             for stage in league.nav_stages:
                 stage.nav_url = stage_url(slug, league, stage, league.nav_caps)
-                stage.nav_active = (
-                    league.nav_current and view_name in _STAGE_PAGES and stage.pk == stage_pk
-                )
+                stage.nav_active = on_stage_page and stage.pk == stage_pk
         tools = tool_links(sport, caps_for(sport.key), slug=slug, view_name=view_name)
         active = sport.landing is not None and view_name == sport.landing
         groups.append(
