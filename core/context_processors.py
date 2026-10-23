@@ -124,6 +124,7 @@ def _tournament_context(user, slug, is_region_admin, match, section_key):
             view_name=getattr(match, "view_name", None),
             section_key=section_key,
             abbrev=match.kwargs.get("abbrev"),
+            stage_pk=match.kwargs.get("pk"),
             caps_for=lambda sport: snapshot.caps(sport=sport),
             order=user.nav_sport_order,
         ),

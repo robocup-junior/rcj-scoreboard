@@ -23,6 +23,7 @@
   <a class="side-item{% if nav_section_key == 'teams' %} active{% endif %}" href="{% url 'tournament:team_list_all' slug=tournament.slug %}">
     <span class="icon">◍</span><span>Teams</span><span class="count">{{ nav_tournament_team_count }}</span>
   </a>
+
   {% if "tournament.volunteers.manage" in nav_caps %}
     <a class="side-item{% if nav_section_key == 'volunteers' %} active{% endif %}" href="{% url 'tournament:volunteer_list' slug=tournament.slug %}">
       <span class="icon">☺</span><span>Volunteers</span>
@@ -100,7 +101,7 @@
                      href="{% url 'soccer:inspection_dashboard' slug=tournament.slug abbrev=league.abbrev %}">Inspection</a>
                 {% endif %}
                 {% for stage in league.nav_stages %}
-                  <a class="side-item nested-2{% if request.path == stage.nav_url %} active{% endif %}" href="{{ stage.nav_url }}">{{ stage.name }}</a>
+                  <a class="side-item nested-2{% if stage.nav_active %} active{% endif %}" href="{{ stage.nav_url }}">{{ stage.name }}</a>
                 {% endfor %}
               </div>
             </div>

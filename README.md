@@ -30,17 +30,13 @@ scorekeepers, inspectors, reviewers) who run the event day-to-day:
   galleries (served through an authorization-checked view), a
   tournament-wide module (MAC) registry, and soft inspection warnings
   on the results grid.
-- **Volunteer manager** — volunteer profiles with gender, age, country,
-  English proficiency, ticked past-event experience, their wishes in their own
-  words and a sport (league type); volunteers can be given the app's staff
-  roles directly — the same grant Users & roles makes, for the volunteer's
-  login account — plus host-made custom roles that are labels only, shown as
-  "<league abbrev> <name>" (a custom role without a league is a general one;
-  one that meant a staff role can be replaced by it);
-  assignments autosave from a table or an assignment grid, with staffing
-  statistics; manual entry or CSV import (downloadable template,
-  preview-then-confirm, custom roles named in the file are created, and an `id`
-  column re-imports a corrected export as updates, not duplicates).
+- **Volunteer manager** — volunteer profiles (gender, age, country, English,
+  past events, wishes in their own words, sport). Volunteers get the app's staff
+  roles directly (the same grant Users & roles makes) plus host-made custom
+  roles that are labels only (`<league abbrev> <name>`; no league = general).
+  Assignments autosave from a table or grid, with staffing statistics; manual
+  entry or CSV import (template, preview-then-confirm, an `id` column updates
+  instead of duplicating).
 - **Auth & audit** — passwordless magic-link login
   ([django-sesame](https://github.com/aaugustin/django-sesame)), site/region
   admins and tournament hosts, plus six hardcoded staff roles granted per

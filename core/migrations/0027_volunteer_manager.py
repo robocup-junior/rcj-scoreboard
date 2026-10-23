@@ -3,6 +3,7 @@
 import core.models_volunteer
 import django.core.validators
 import django.db.models.deletion
+import django.db.models.functions.text
 import django_countries.fields
 from django.conf import settings
 from django.db import migrations, models
@@ -282,8 +283,9 @@ class Migration(migrations.Migration):
         migrations.AddConstraint(
             model_name="volunteer",
             constraint=models.UniqueConstraint(
+                models.F("tournament"),
+                django.db.models.functions.text.Lower("email"),
                 condition=models.Q(("email", ""), _negated=True),
-                fields=("tournament", "email"),
                 name="core_volunteer_email_per_tournament",
                 violation_error_message="Another volunteer in this tournament already uses that email address.",
             ),
@@ -291,8 +293,9 @@ class Migration(migrations.Migration):
         migrations.AddConstraint(
             model_name="volunteer",
             constraint=models.UniqueConstraint(
+                models.F("tournament"),
+                django.db.models.functions.text.Lower("external_id"),
                 condition=models.Q(("external_id", ""), _negated=True),
-                fields=("tournament", "external_id"),
                 name="core_volunteer_external_id_per_tournament",
                 violation_error_message="Another volunteer in this tournament already has that id.",
             ),

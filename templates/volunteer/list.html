@@ -105,11 +105,7 @@
       {% for volunteer in volunteers %}
       <tr data-volunteer-row="{{ volunteer.pk }}">
         <td class="stack-title">
-          {# Inside the cell: a bare input between <tr> and <td> is moved out of the table. #}
-          <input type="hidden" name="row" value="{{ volunteer.pk }}">
-          {# The staff roles this row shows ticked; the save only changes against these (volunteer.js keeps them current). #}
-          {% for key in volunteer.shown_staff %}<input type="hidden" name="shown_{{ volunteer.pk }}" value="{{ key }}" data-shown-staff>{% endfor %}
-          {% include "volunteer/_name.html" %}
+          {% include "volunteer/_row_name.html" %}
         </td>
         <td data-label="Country">
           {{ volunteer.country.name }}
@@ -135,7 +131,7 @@
         <td data-label="Assigned roles">
           {# One line however many roles: a select-sized button opening a checklist. #}
           {# Popper's fixed strategy lets the menu escape .table-wrap's overflow clipping. #}
-          <div class="dropdown role-picker">
+          <div class="dropdown">
             <button class="form-select form-select-sm text-start role-picker-toggle" type="button"
                     data-bs-toggle="dropdown" data-bs-auto-close="outside"
                     data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false"

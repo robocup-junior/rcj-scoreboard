@@ -102,8 +102,7 @@
 
     var body = new FormData();
     body.append("row", pk);
-    var select = row.querySelector("select[data-row-type]");
-    body.append("row_type_" + pk, select ? select.value : "");
+    body.append("row_type_" + pk, rowType(row));
     var sentStaff = [];
     row.querySelectorAll("[data-role-type]:checked").forEach(function (box) {
       body.append("row_roles_" + pk, box.value);

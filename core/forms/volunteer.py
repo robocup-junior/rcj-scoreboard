@@ -11,6 +11,7 @@ from django import forms
 from django.contrib.auth import get_user_model
 
 from core.builtin_roles import (
+    BUILTIN_BY_LABEL,
     account_for_email,
     assign_roles,
     assigned_tokens,
@@ -80,10 +81,10 @@ class VolunteerRoleForm(_TournamentPinnedForm):
 
 def _custom_name(name: str) -> str:
     """A custom role may not pose as a built-in one: it would look the same and do nothing."""
-    taken = {role.label.lower(): role.label for role in ROLES.values()}
-    if name and name.strip().lower() in taken:
+    builtin = BUILTIN_BY_LABEL.get(name.strip().lower())
+    if builtin is not None:
         raise forms.ValidationError(
-            f"{taken[name.strip().lower()]!r} is a built-in role, which every tournament "
+            f"{builtin.label!r} is a built-in role, which every tournament "
             "already has: assign that one, so it has its effect."
         )
     return name
@@ -270,12 +271,12 @@ class VolunteerForm(_TournamentPinnedForm):
         # Field-level twins of the partial unique constraints, which would otherwise
         # surface as non-field errors.
         email = (cleaned.get("email") or "").strip().lower()
-        if email and self._taken(email=email):
+        if email and self._taken(email__iexact=email):
             self.add_error(
                 "email", "Another volunteer in this tournament already uses that email address."
             )
         external_id = (cleaned.get("external_id") or "").strip()
-        if external_id and self._taken(external_id=external_id):
+        if external_id and self._taken(external_id__iexact=external_id):
             self.add_error(
                 "external_id", "Another volunteer in this tournament already has that id."
             )
@@ -307,9 +308,10 @@ class VolunteerForm(_TournamentPinnedForm):
         return cleaned
 
     def save(self, commit=True):
-        if not self.cleaned_data.get("link_account"):
-            self.instance.user = None
-        elif self.instance.user_id is None:
+        # Unlinking waits for sync_related: the staff roles shown are revoked from the
+        # account still linked, which needs the link to exist until then.
+        self._unlink = not self.cleaned_data.get("link_account")
+        if not self._unlink and self.instance.user_id is None:
             # Looked up again: the address may have signed up since clean() ran. A linked
             # volunteer keeps their account, so editing the email never strands its grants.
             self.instance.user = account_for_email(self.cleaned_data["email"])
@@ -322,6 +324,10 @@ class VolunteerForm(_TournamentPinnedForm):
         """
         data = self.cleaned_data
         volunteer.experience.set(data["experience"])
-        return assign_roles(
+        newly_granted = assign_roles(
             volunteer, data["assigned_roles"], granted_by=granted_by, shown=self._shown
         )
+        if getattr(self, "_unlink", False) and volunteer.user_id is not None:
+            volunteer.user = None
+            volunteer.save(update_fields=["user"])
+        return newly_granted

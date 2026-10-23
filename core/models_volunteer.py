@@ -19,6 +19,7 @@ from django.core.validators import (
     MinValueValidator,
 )
 from django.db import models
+from django.db.models.functions import Lower
 from django.db.models.signals import m2m_changed
 from django.dispatch import receiver
 from django_countries.fields import CountryField
@@ -223,7 +224,8 @@ class Volunteer(models.Model):
                 ),
             ),
             models.UniqueConstraint(
-                fields=["tournament", "email"],
+                models.F("tournament"),
+                Lower("email"),
                 condition=~models.Q(email=""),
                 name="core_volunteer_email_per_tournament",
                 violation_error_message=(
@@ -231,7 +233,8 @@ class Volunteer(models.Model):
                 ),
             ),
             models.UniqueConstraint(
-                fields=["tournament", "external_id"],
+                models.F("tournament"),
+                Lower("external_id"),
                 condition=~models.Q(external_id=""),
                 name="core_volunteer_external_id_per_tournament",
                 violation_error_message=(

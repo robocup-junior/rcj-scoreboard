@@ -368,3 +368,12 @@ def test_league_detail_highlights_only_the_nested_league(client, tournament, lea
     aside = sidebar_html(client, url)
     assert len(re.findall(r'class="side-item[^"]* active"', aside)) == 1
     assert re.search(rf'side-item nested active"\s+href="{url}"', aside)
+
+
+def test_standings_page_highlights_only_the_nested_stage_link(host_client, tournament):
+    league = LeagueFactory(tournament=tournament, abbrev="SO")
+    stage = StageFactory(league=league, stage_type="round_robin")
+    aside = sidebar_html(host_client, stage_link("soccer:stage_standings", stage))
+    assert len(re.findall(r'class="side-item[^"]* active"', aside)) == 1
+    progress = stage_link("soccer:stage_progress", stage)
+    assert re.search(rf'side-item nested-2 active"\s+href="{progress}"', aside)

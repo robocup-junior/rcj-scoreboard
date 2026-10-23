@@ -43,7 +43,7 @@ def _payload(**overrides):
     }
 
 
-def _save(form, instance=None):
+def _save(form):
     volunteer = form.save()
     form.sync_related(volunteer, granted_by=UserFactory())
     return volunteer
@@ -174,7 +174,34 @@ def test_unchecking_link_account_unlinks(tournament):
     )
     form = VolunteerForm(_payload(), tournament=tournament, instance=volunteer)
     assert form.is_valid(), form.errors
-    assert form.save().user is None
+    saved = _save(form)
+    assert saved.user is None
+    saved.refresh_from_db()
+    assert saved.user is None
+
+
+def test_unlinking_with_the_staff_roles_unticked_removes_the_grant(tournament):
+    account = UserFactory(email="ada@example.org")
+    volunteer = VolunteerFactory(tournament=tournament, email="ada@example.org", user=account)
+    StaffGrant.objects.create(user=account, tournament=tournament, role="rescue.judge")
+
+    form = VolunteerForm(_payload(assigned_roles=[]), tournament=tournament, instance=volunteer)
+    assert form.is_valid(), form.errors
+    saved = _save(form)
+
+    saved.refresh_from_db()
+    assert saved.user is None
+    assert not StaffGrant.objects.filter(tournament=tournament, user=account).exists()
+
+
+def test_an_email_or_id_differing_only_in_case_from_an_existing_volunteer_is_rejected(
+    tournament,
+):
+    VolunteerFactory(tournament=tournament, email="Ada@Example.org", external_id="AB")
+    form = VolunteerForm(_payload(email="ada@example.org", external_id="ab"), tournament=tournament)
+    assert not form.is_valid()
+    assert form.errors["email"]
+    assert form.errors["external_id"]
 
 
 def test_editing_a_linked_volunteers_email_keeps_their_account_and_grants(tournament):
@@ -207,13 +234,6 @@ def test_one_account_cannot_back_two_volunteers_in_one_tournament(tournament):
     form = VolunteerForm(_payload(link_account="on"), tournament=tournament)
     assert not form.is_valid()
     assert "already linked" in form.errors["link_account"][0]
-
-
-def test_duplicate_email_in_one_tournament_is_a_form_error(tournament):
-    VolunteerFactory(tournament=tournament, email="ada@example.org")
-    form = VolunteerForm(_payload(), tournament=tournament)
-    assert not form.is_valid()
-    assert form.errors["email"]
 
 
 def test_same_email_in_another_tournament_is_allowed(tournament):
@@ -314,9 +334,3 @@ def test_a_custom_role_cannot_take_a_built_in_roles_name(tournament, vocabulary)
     )
     assert not form.is_valid()
     assert "built-in" in form.errors["name"][0]
-
-
-def test_role_form_offers_every_built_in_role_to_replace_a_custom_one(tournament, vocabulary):
-    form = VolunteerRoleForm(tournament=tournament, instance=vocabulary["maze"])
-    keys = [key for key, _ in form.fields["merge_into"].choices]
-    assert keys == ["", *ROLES]

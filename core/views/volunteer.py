@@ -268,11 +268,8 @@ def grid_cells(volunteer, groups) -> list[dict]:
 
 
 def assignment_stats(tournament, sport="") -> dict:
-    """How far the staffing has got: headline counts, then assignments per role.
-
-    Always over the whole tournament (or, on a sport's page, the whole sport), never the
-    filtered page: the point is to see what is left to do, and a filter would hide exactly
-    that. Built-in roles count too.
+    """Staffing counts over the whole tournament (on a sport's page, the whole sport), never
+    the filtered page, so a filter cannot hide what is left to do. Built-in roles count too.
     """
     volunteers = tournament.volunteers.only("pk", "user_id")
     options = role_options(tournament)
@@ -306,11 +303,10 @@ def assignment_stats(tournament, sport="") -> dict:
 
 
 class VolunteerInlineAssignView(_VolunteerAccessMixin, View):
-    """Save the per-row league type and roles straight from the table or the grid.
+    """Save the per-row league type and roles from the table or the grid.
 
-    The table autosaves: the browser posts one row at a time and wants JSON back, so a
-    slow save never interrupts typing elsewhere. A form POST (no JS) still works and
-    redirects, with a flash, to the list exactly as the host left it.
+    The browser autosaves one row at a time and wants JSON (``X-Requested-With: fetch``);
+    a plain form POST redirects back to the list as the host left it, with a flash.
 
     Posted from a sport's page (``?sport=`` on the action URL), it only touches the roles
     that page shows: the volunteer keeps any other sport's roles. A non-host (the sport's
@@ -705,14 +701,11 @@ class _SetupDeleteMixin(_SetupObjectMixin):
         return f"Delete {self.noun} {self.object}?"
 
 
-class VolunteerRoleCreateView(FormPageMixin, _SetupObjectMixin, FormView):
+class VolunteerRoleCreateView(_SetupFormMixin, FormView):
     """A custom role: one name ticked across several leagues becomes one role per league."""
 
     form_class = VolunteerRoleCreateForm
     submit_label = "Create"
-
-    def get_form_kwargs(self):
-        return {**super().get_form_kwargs(), "tournament": self.tournament}
 
     def get_form_title(self):
         return "New volunteer role"
