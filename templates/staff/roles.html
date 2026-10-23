@@ -80,7 +80,7 @@
     <div class="col-md-3">
       <select class="form-select" id="staff-filter-sport" aria-label="League">
         <option value="">All leagues</option>
-        {% for sport in catalogue %}<option value="{{ sport.sport|lower }}">{{ sport.sport }}</option>{% endfor %}
+        {% for group in role_groups %}<option value="{{ group.sport|lower }}">{{ group.sport }}</option>{% endfor %}
       </select>
     </div>
     <div class="col-md-3">
@@ -239,24 +239,28 @@
 </div>
 
 <h3 class="h6">What each role can do</h3>
-<div class="row g-3">
-  {% for sport in catalogue %}
-    <div class="col-lg-6">
-      <div class="card h-100">
-        <div class="card-body">
-          <h4 class="h6">{{ sport.sport }}</h4>
-          <dl class="mb-0">
-            {% for entry in sport.roles %}
-              <dt>{{ entry.role.label }}</dt>
-              <dd class="mb-2">
-                <div>{{ entry.role.summary }}</div>
-                {% if entry.caps %}<div class="small text-muted">{{ entry.caps|join:" · " }}</div>{% endif %}
-              </dd>
-            {% endfor %}
-          </dl>
-        </div>
-      </div>
-    </div>
-  {% endfor %}
+<p class="small text-muted">Generated from the roles defined in code. Hosts, region admins and site admins hold every capability.</p>
+<div class="table-wrap mb-4">
+<table class="table table-sm align-middle">
+  <thead>
+    <tr>
+      <th scope="col" rowspan="2">Capability</th>
+      {% for group in role_groups %}<th scope="colgroup" colspan="{{ group.roles|length }}" class="text-center">{{ group.sport }}</th>{% endfor %}
+      <th scope="col" rowspan="2" class="text-center">Hosts</th>
+    </tr>
+    <tr>
+      {% for group in role_groups %}{% for role in group.roles %}<th scope="col" class="text-center" title="{{ role.summary }}">{{ role.label }}</th>{% endfor %}{% endfor %}
+    </tr>
+  </thead>
+  <tbody>
+    {% for row in capability_rows %}
+      <tr>
+        <th scope="row" class="fw-normal">{{ row.label }}</th>
+        {% for held in row.cells %}<td class="text-center">{% if held %}<span aria-label="Yes">&#10003;</span>{% else %}<span class="text-muted" aria-label="No">&ndash;</span>{% endif %}</td>{% endfor %}
+        <td class="text-center"><span aria-label="Yes">&#10003;</span></td>
+      </tr>
+    {% endfor %}
+  </tbody>
+</table>
 </div>
 {% endblock %}

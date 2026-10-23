@@ -44,7 +44,7 @@
                 <strong>{{ p.label }}</strong>
                 {% if p.detail %}<div class="muted">{{ p.detail }}</div>{% endif %}
                 {% if p.fix_url and p.fix_label %}
-                  {% if p.host_only and not is_host %}
+                  {% if p.fix_cap and p.fix_cap not in caps %}
                     <div class="muted">Ask a host to {{ p.fix_label|lower }}.</div>
                   {% else %}
                     <div><a href="{{ p.fix_url }}">{{ p.fix_label }} →</a></div>

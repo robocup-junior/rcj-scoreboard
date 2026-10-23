@@ -40,15 +40,19 @@ from core.forms.volunteer import (
     VolunteerRoleCreateForm,
     VolunteerRoleForm,
 )
-from core.mixins import HostRequiredMixin
+from core.mixins import CapabilityRequiredMixin
 from core.models import League, Volunteer, VolunteerEvent, VolunteerRole
 from core.nav import NextUrlMixin, safe_next_url
-from core.roles import ROLES
+from core.roles import ROLES, Cap
 from core.views.team_import import failure_reason
 
 logger = logging.getLogger(__name__)
 
 DUPLICATE_REASON = "a duplicate email or another constraint collision"
+
+
+class _VolunteerManagerMixin(CapabilityRequiredMixin):
+    required_caps = Cap.TOURNAMENT_VOLUNTEERS_MANAGE
 
 
 def _session_key_for(tournament) -> str:
@@ -62,7 +66,7 @@ def _notify(request, granted) -> None:
             notify_grant(request, volunteer.user, volunteer.tournament, ROLES[key].label)
 
 
-class _VolunteerScopedMixin(HostRequiredMixin):
+class _VolunteerScopedMixin(_VolunteerManagerMixin):
     @cached_property
     def volunteer(self) -> Volunteer:
         # Scoped to the URL tournament so a foreign volunteer pk 404s.
@@ -72,7 +76,7 @@ class _VolunteerScopedMixin(HostRequiredMixin):
         return self.volunteer
 
 
-class VolunteerListView(HostRequiredMixin, ListView):
+class VolunteerListView(_VolunteerManagerMixin, ListView):
     template_name = "volunteer/list.html"
     context_object_name = "volunteers"
 
@@ -224,7 +228,7 @@ def assignment_stats(tournament) -> dict:
     }
 
 
-class VolunteerInlineAssignView(HostRequiredMixin, View):
+class VolunteerInlineAssignView(_VolunteerManagerMixin, View):
     """Save the per-row league type and roles straight from the table or the grid.
 
     The table autosaves: the browser posts one row at a time and wants JSON back, so a
@@ -309,7 +313,7 @@ class VolunteerDetailView(NextUrlMixin, _VolunteerScopedMixin, TemplateView):
         return ctx
 
 
-class _VolunteerFormMixin(FormPageMixin, NextUrlMixin, HostRequiredMixin):
+class _VolunteerFormMixin(FormPageMixin, NextUrlMixin, _VolunteerManagerMixin):
     form_class = VolunteerForm
     template_name = "volunteer/form.html"
 
@@ -364,7 +368,7 @@ class VolunteerDeleteView(_VolunteerScopedMixin, ConfirmDeleteView):
         )
 
 
-class VolunteerImportTemplateView(HostRequiredMixin, View):
+class VolunteerImportTemplateView(_VolunteerManagerMixin, View):
     """The exact file the upload page expects, with one filled-in example row."""
 
     http_method_names = ["get", "head", "options"]
@@ -375,7 +379,7 @@ class VolunteerImportTemplateView(HostRequiredMixin, View):
         return response
 
 
-class VolunteerImportUploadView(FormPageMixin, HostRequiredMixin, FormView):
+class VolunteerImportUploadView(FormPageMixin, _VolunteerManagerMixin, FormView):
     """Whole-file errors re-render the upload form; otherwise show the preview.
 
     Only a preview without row errors is stashed in the session for confirm.
@@ -436,7 +440,7 @@ def _where(row) -> str:
     return f" at row {row['row_number']} ({name!r})"
 
 
-class VolunteerImportConfirmView(HostRequiredMixin, View):
+class VolunteerImportConfirmView(_VolunteerManagerMixin, View):
     """Apply the stashed creates + sparse updates atomically; any failure rolls back."""
 
     http_method_names = ["post", "options"]
@@ -556,7 +560,7 @@ class VolunteerImportConfirmView(HostRequiredMixin, View):
         return redirect(self.url("tournament:volunteer_import"))
 
 
-class VolunteerSetupView(HostRequiredMixin, TemplateView):
+class VolunteerSetupView(_VolunteerManagerMixin, TemplateView):
     """The host-configurable vocabulary every volunteer form and import resolves against."""
 
     template_name = "volunteer/setup.html"
@@ -571,7 +575,7 @@ class VolunteerSetupView(HostRequiredMixin, TemplateView):
         return ctx
 
 
-class _SetupObjectMixin(HostRequiredMixin):
+class _SetupObjectMixin(_VolunteerManagerMixin):
     """Roles and past events: tournament-scoped rows that all return to the setup page."""
 
     model = None

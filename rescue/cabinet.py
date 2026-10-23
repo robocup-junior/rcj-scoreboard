@@ -29,12 +29,10 @@ pattern) instead of the source's three-different-route ad hoc
 ``TeamCabinetDownloadView``.
 """
 
-import logging
-
 from django.conf import settings
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import models, transaction
+from django.db import models
 from django.db.models import Count, Q
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
@@ -43,9 +41,8 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.generic import TemplateView, View
 
 from core.models import League, Team
+from core.storage import delete_storage_file_on_commit
 from rescue.portal import TeamPortalMixin, TeamServicesRequiredMixin
-
-logger = logging.getLogger(__name__)
 
 
 def cabinet_file_path(instance, filename):
@@ -147,26 +144,10 @@ class CabinetFile(models.Model):
 def _delete_cabinet_file(sender, instance, **kwargs):
     """Remove the storage object when a CabinetFile row is deleted.
 
-    Mirrors ``soccer.models._delete_robot_photo_file`` exactly: Django
-    never deletes FieldFile storage objects on model deletion, and rows
-    are deleted through more paths than the UI (Django admin, FK
-    cascades from League/Team/Tournament). The storage delete is
-    deferred to ``transaction.on_commit`` so a delete inside a
-    transaction that later rolls back never orphans a file for a row
-    that ends up restored; storage errors are logged, not raised (an
-    orphaned file is the benign failure mode).
+    Rows are deleted through more paths than the UI (Django admin, FK
+    cascades from League/Team/Tournament), hence a signal receiver.
     """
-    if not instance.file:
-        return
-    storage, name = instance.file.storage, instance.file.name
-
-    def _delete_file():
-        try:
-            storage.delete(name)
-        except Exception:
-            logger.warning("Failed to delete cabinet file %r from storage", name, exc_info=True)
-
-    transaction.on_commit(_delete_file)
+    delete_storage_file_on_commit(instance.file, "cabinet file")
 
 
 # ---------------------------------------------------------------------------
@@ -299,17 +280,16 @@ class CabinetFolderView(CabinetCapabilityMixin, TemplateView):
         form = CabinetFileUploadForm(request.POST, request.FILES)
         if form.is_valid():
             upload = form.cleaned_data["file"]
-            cabinet_file = CabinetFile(
+            CabinetFile.objects.create(
                 tournament=self.tournament,
                 league=self.league,
                 team=self.team,
                 file=upload,
                 original_name=upload.name,
-                content_type=getattr(upload, "content_type", "") or "",
+                content_type=upload.content_type or "",
                 size=upload.size,
                 uploaded_by=request.user,
             )
-            cabinet_file.save()
             messages.success(request, "File uploaded.")
             return self._redirect_to_folder()
         return self.render_to_response(self.get_context_data(form=form), status=400)
@@ -320,6 +300,17 @@ class CabinetFolderView(CabinetCapabilityMixin, TemplateView):
                 "rescue:cabinet_league", slug=self.tournament.slug, abbrev=self.league.abbrev
             )
         return redirect("rescue:cabinet_team", slug=self.tournament.slug, team_pk=self.team.pk)
+
+
+def _file_response(cabinet_file):
+    try:
+        return FileResponse(
+            cabinet_file.file.open("rb"),
+            filename=cabinet_file.original_name,
+            as_attachment=True,
+        )
+    except FileNotFoundError as exc:
+        raise Http404("Cabinet file is missing from storage.") from exc
 
 
 class CabinetServeView(CabinetCapabilityMixin, View):
@@ -340,14 +331,7 @@ class CabinetServeView(CabinetCapabilityMixin, View):
             tournament=self.tournament,
         )
         self.require_folder_access(cabinet_file.league or cabinet_file.team.league)
-        try:
-            return FileResponse(
-                cabinet_file.file.open("rb"),
-                filename=cabinet_file.original_name,
-                as_attachment=True,
-            )
-        except FileNotFoundError as exc:
-            raise Http404("Cabinet file is missing from storage.") from exc
+        return _file_response(cabinet_file)
 
 
 # ---------------------------------------------------------------------------
@@ -363,11 +347,9 @@ class TeamCabinetView(TeamPortalMixin, View):
     template_name = "rescue/cabinet_portal.html"
 
     def get(self, request, *args, **kwargs):
-        files = (
-            CabinetFile.objects.filter(Q(league=self.team.league) | Q(team=self.team))
-            .select_related("league", "team")
-            .order_by("-created_at")
-        )
+        files = CabinetFile.objects.filter(
+            Q(league=self.team.league) | Q(team=self.team)
+        ).select_related("league", "team")
         return render(
             request,
             self.template_name,
@@ -398,11 +380,4 @@ class TeamCabinetDownloadView(TeamPortalMixin, View):
             CabinetFile.objects.filter(Q(team=self.team) | Q(league__tournament=self.tournament)),
             pk=kwargs["file_pk"],
         )
-        try:
-            return FileResponse(
-                cabinet_file.file.open("rb"),
-                filename=cabinet_file.original_name,
-                as_attachment=True,
-            )
-        except FileNotFoundError as exc:
-            raise Http404("Cabinet file is missing from storage.") from exc
+        return _file_response(cabinet_file)

@@ -14,7 +14,6 @@ from django.utils import timezone
 
 from core.models import League, PendingToast, RegionAdmin, Stage, Team, TournamentMembership
 from core.nav_sections import resolve_section
-from core.roles import Cap
 from core.scopes import staff_snapshot, tournaments_visible_to
 
 logger = logging.getLogger(__name__)
@@ -29,10 +28,9 @@ _EMPTY_NAV = {
     "role_label": None,
     "nav_tournament_leagues": [],
     "nav_tournament_team_count": 0,
-    "nav_can_enter_results": False,
-    "nav_can_edit_tournament": False,
+    "nav_caps": frozenset(),
+    "nav_soccer_caps": frozenset(),
     "nav_my_matches_url": None,
-    "nav_can_manage_staff": False,
     "nav_my_reviews_url": None,
     # Which sidebar section the current page belongs to (core.nav_sections).
     "nav_section_key": None,
@@ -82,7 +80,7 @@ def _tournament_context(user, slug, is_region_admin):
         league.nav_inspectable = getattr(league, "inspection_profile", None) is not None
 
     # Derived from rows already fetched; only a region admin costs an extra query.
-    # Mirrors core.scopes.can_edit_tournament (site/region admin or HOST).
+    # Mirrors the site/region-admin branch of ``core.scopes.staff_snapshot``.
     is_tournament_region_admin = (
         is_region_admin
         and RegionAdmin.objects.filter(user=user, region__tournaments__slug=slug).exists()
@@ -109,14 +107,13 @@ def _tournament_context(user, slug, is_region_admin):
     else:
         is_reviewer = bool(snapshot.reviewed)
 
-    any_caps = snapshot.caps()
     ctx = {
         "nav_tournament_leagues": leagues,
         "nav_tournament_team_count": Team.objects.filter(league__tournament__slug=slug).count(),
+        # Tournament-wide caps for the shell (sidebar, topbar): ``"mail.send" in nav_caps``.
+        "nav_caps": snapshot.caps(),
         # Sport-wide: a scorekeeper has the results desk before the first soccer league exists.
-        "nav_can_enter_results": Cap.RESULTS_ENTER in snapshot.caps(sport=League.Type.SOCCER),
-        "nav_can_edit_tournament": snapshot.everything,
-        "nav_can_manage_staff": Cap.STAFF_GRANT in any_caps,
+        "nav_soccer_caps": snapshot.caps(sport=League.Type.SOCCER),
         "nav_my_matches_url": (
             reverse("tournament:my_matches", kwargs={"slug": slug}) if is_referee else None
         ),

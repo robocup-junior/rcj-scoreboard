@@ -3,6 +3,8 @@
 import datetime
 import zoneinfo
 
+from .plan import SUMMARY_ROWS
+
 # Feed rows that cannot be imported whatever the host decides. Every other
 # kind is "needs resolution", so a new warning kind is surfaced, not hidden.
 _CANNOT_KINDS = {"placeholder_dropped", "unknown_stage", "score_not_imported"}
@@ -16,8 +18,6 @@ _KIND_LABELS = {
     "unknown_stage": "Skipped — stage type could not be recognized",
     "score_not_imported": "Score not imported (tied knockout)",
 }
-
-_SUMMARY_ROWS = ("leagues", "stages", "teams", "fields", "matches", "referees")
 
 
 def _grouped(warnings_by_kind, cannot):
@@ -59,18 +59,14 @@ def plan_to_context(plan):
     timezone = t.timezone if t else ""
     return {
         "summary": summary,
-        "summary_rows": [(name.title(), summary[name]) for name in _SUMMARY_ROWS],
+        "summary_rows": [(name.title(), summary[name]) for name in SUMMARY_ROWS],
         "tournament_name": t.name if t else "",
         "tournament_action": t.action.value if t else "",
         "timezone": timezone,
         "timezone_offset": _utc_offset_label(timezone, plan.tournament_start_date),
         "start_date": plan.tournament_start_date,
         "end_date": plan.tournament_end_date,
-        "warning_count": len(plan.warnings),
-        "warnings_by_kind": warnings_by_kind,
         "scored_count": sum(1 for m in plan.matches if m.status == "completed" and not m.is_bye),
-        "needs_resolution": needs_resolution,
-        "cannot_import": cannot_import,
         "warning_sections": [
             ("warning", "Needs your attention before importing", needs_resolution),
             ("secondary", "Cannot be imported (left out)", cannot_import),

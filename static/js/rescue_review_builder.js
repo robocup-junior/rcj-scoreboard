@@ -68,6 +68,14 @@
     /* malformed existing JSON -- start from an empty builder rather than crash */
   }
 
+  // Swap arr[i] with its neighbour at i + delta (no-op at either end).
+  function moveItem(arr, i, delta) {
+    const j = i + delta;
+    if (j < 0 || j >= arr.length) return;
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+    render();
+  }
+
   function renderQuestion(block, question, qi, questionsListEl) {
     const node = questionTemplate.content.firstElementChild.cloneNode(true);
 
@@ -96,18 +104,8 @@
     requiredInput.checked = !!question.required;
     requiredInput.addEventListener("change", () => { question.required = requiredInput.checked; });
 
-    node.querySelector('[data-move-question="-1"]').addEventListener("click", () => {
-      if (qi === 0) return;
-      const arr = block.questions;
-      [arr[qi - 1], arr[qi]] = [arr[qi], arr[qi - 1]];
-      render();
-    });
-    node.querySelector('[data-move-question="1"]').addEventListener("click", () => {
-      const arr = block.questions;
-      if (qi === arr.length - 1) return;
-      [arr[qi], arr[qi + 1]] = [arr[qi + 1], arr[qi]];
-      render();
-    });
+    node.querySelector('[data-move-question="-1"]').addEventListener("click", () => moveItem(block.questions, qi, -1));
+    node.querySelector('[data-move-question="1"]').addEventListener("click", () => moveItem(block.questions, qi, 1));
     node.querySelector("[data-remove-question]").addEventListener("click", () => {
       block.questions.splice(qi, 1);
       render();
@@ -130,16 +128,8 @@
       block.weight = Number.isFinite(v) ? v : 1;
     });
 
-    node.querySelector('[data-move-block="-1"]').addEventListener("click", () => {
-      if (bi === 0) return;
-      [blocks[bi - 1], blocks[bi]] = [blocks[bi], blocks[bi - 1]];
-      render();
-    });
-    node.querySelector('[data-move-block="1"]').addEventListener("click", () => {
-      if (bi === blocks.length - 1) return;
-      [blocks[bi], blocks[bi + 1]] = [blocks[bi + 1], blocks[bi]];
-      render();
-    });
+    node.querySelector('[data-move-block="-1"]').addEventListener("click", () => moveItem(blocks, bi, -1));
+    node.querySelector('[data-move-block="1"]').addEventListener("click", () => moveItem(blocks, bi, 1));
     node.querySelector("[data-remove-block]").addEventListener("click", () => {
       if (!confirm("Remove this block and all its rubric questions?")) return;
       blocks.splice(bi, 1);
@@ -231,7 +221,7 @@
       }
       blocks = normalizeBlocks(parsed);
       blocksListEl.style.display = "";
-      root.querySelector("[data-add-block]").style.display = "";
+      addBlockBtn.style.display = "";
       jsonFallbackEl.style.display = "none";
       toggleBtn.textContent = "Edit as JSON";
       jsonModeActive = false;

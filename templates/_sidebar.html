@@ -28,20 +28,22 @@
   <a class="side-item{% if nav_section_key == 'referees' %} active{% endif %}" href="{% url 'tournament:referee_list' slug=tournament.slug %}">
     <span class="icon">⚑</span><span>Referees</span>
   </a>
-  {% if nav_can_edit_tournament %}
+  {% if "tournament.volunteers.manage" in nav_caps %}
     <a class="side-item{% if nav_section_key == 'volunteers' %} active{% endif %}" href="{% url 'tournament:volunteer_list' slug=tournament.slug %}">
       <span class="icon">☺</span><span>Volunteers</span>
     </a>
+  {% endif %}
+  {% if "mail.send" in nav_caps %}
     <a class="side-item{% if nav_section_key == 'mail' %} active{% endif %}" href="{% url 'tournament:mail_sent_log' slug=tournament.slug %}">
       <span class="icon">&#9993;</span><span>Mail</span>
     </a>
   {% endif %}
-  {% if nav_can_manage_staff %}
+  {% if "staff.grant" in nav_caps %}
     <a class="side-item{% if nav_section_key == 'staff' %} active{% endif %}" href="{% url 'tournament:staff_roles' slug=tournament.slug %}">
       <span class="icon">⚿</span><span>Users &amp; roles</span>
     </a>
   {% endif %}
-  {% if nav_can_enter_results %}
+  {% if "results.enter" in nav_soccer_caps %}
     <a class="side-item{% if nav_section_key == 'results' %} active{% endif %}" href="{% url 'soccer:results_entry' slug=tournament.slug %}">
       <span class="icon">✎</span><span>Enter results</span>
     </a>

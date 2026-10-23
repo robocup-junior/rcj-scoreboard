@@ -5,9 +5,10 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.urls import reverse
+from django.utils.html import escape
 
 from core.models import League, StaffGrant, TournamentMembership
-from core.roles import ROLES, Cap
+from core.roles import CAP_LABELS, ROLES, TOURNAMENT_CAPS, Cap
 from core.scopes import (
     can,
     grantable_roles,
@@ -23,6 +24,49 @@ from core.tests.factories import (
 from tests.helpers import make_scorer
 
 pytestmark = pytest.mark.django_db
+
+
+def test_no_role_holds_a_tournament_capability():
+    assert TOURNAMENT_CAPS
+    for role in ROLES.values():
+        assert not role.caps & TOURNAMENT_CAPS, role.key
+
+
+def test_every_capability_has_a_label():
+    assert set(CAP_LABELS) == set(Cap)
+
+
+@pytest.mark.parametrize("role_key", ["rescue.committee", "soccer.committee"])
+def test_committees_hold_mail_capabilities(role_key):
+    assert {Cap.MAIL_SEND, Cap.MAIL_TEMPLATES_MANAGE} <= ROLES[role_key].caps
+
+
+def test_host_holds_every_tournament_capability(tournament):
+    host = UserFactory()
+    TournamentMembershipFactory(user=host, tournament=tournament, role="host")
+    for cap in TOURNAMENT_CAPS:
+        assert can(host, tournament, cap)
+
+
+def test_committee_cannot_open_a_host_page(client, tournament):
+    chair = UserFactory()
+    grant(chair, tournament, "rescue.committee")
+    client.force_login(chair)
+    edit = reverse("tournament:edit", kwargs={"slug": tournament.slug})
+    assert client.get(edit).status_code == 403
+
+
+def test_role_table_lists_every_capability_with_a_hosts_column(client, tournament):
+    chair = UserFactory()
+    grant(chair, tournament, "rescue.committee")
+    client.force_login(chair)
+
+    html = client.get(_panel(tournament)).content.decode()
+
+    assert "What each role can do" in html
+    assert ">Hosts<" in html
+    for label in (*(r.label for r in ROLES.values()), *CAP_LABELS.values()):
+        assert escape(label) in html
 
 
 @pytest.fixture
@@ -408,7 +452,7 @@ def test_host_keeps_full_navigation(client, tournament, rl, so):
     client.force_login(user)
     ctx = client.get(_dashboard_url(tournament)).context
     assert len(ctx["nav_tournament_leagues"]) == 2
-    assert ctx["nav_can_edit_tournament"]
+    assert {Cap.MAIL_SEND, Cap.TOURNAMENT_LEAGUES_MANAGE} <= ctx["nav_caps"]
 
 
 def _sidebar(client, tournament):
@@ -420,7 +464,7 @@ def test_committee_without_any_league_still_sees_users_and_roles(client, tournam
     grant(chair, tournament, "rescue.committee")
     client.force_login(chair)
 
-    assert _sidebar(client, tournament)["nav_can_manage_staff"]
+    assert Cap.STAFF_GRANT in _sidebar(client, tournament)["nav_caps"]
     assert client.get(_panel(tournament)).status_code == 200
 
 

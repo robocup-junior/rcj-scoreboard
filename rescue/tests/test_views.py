@@ -40,10 +40,6 @@ def _landing_url(tournament):
     return reverse("rescue:landing", kwargs={"slug": tournament.slug})
 
 
-def _league_url(tournament, league):
-    return reverse("rescue:league", kwargs={"slug": tournament.slug, "abbrev": league.abbrev})
-
-
 def _stage_url(tournament, league, stage):
     return reverse(
         "rescue:stage",

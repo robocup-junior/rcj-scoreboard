@@ -78,7 +78,7 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
 
         ctx = super().get_context_data(**kwargs)
         tournament = self.tournament
-        is_host = self.staff.everything
+        is_host = Cap.TOURNAMENT_HOSTS_MANAGE in self.staff.caps()
 
         grant_rows = []
         grants = StaffGrant.objects.filter(tournament=tournament).select_related(
@@ -170,16 +170,14 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
                 "grant_rows": grant_rows,
                 "option_groups": option_groups,
                 "filter_roles": sorted({row["role"].label for row in grant_rows}),
-                "catalogue": [
+                "capability_rows": [
                     {
-                        "sport": sport.value.title(),
-                        "roles": [
-                            {"role": role, "caps": [CAP_LABELS[c] for c in Cap if c in role.caps]}
-                            for role in ROLES.values()
-                            if role.sport == sport
+                        "label": CAP_LABELS[cap],
+                        "cells": [
+                            cap in role.caps for group in role_groups for role in group["roles"]
                         ],
                     }
-                    for sport in Sport
+                    for cap in Cap
                 ],
                 "email": kwargs.get("email", ""),
                 "advanced": advanced,
@@ -213,7 +211,7 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
         # Authorise and validate everything before an account is created for the email.
         role_key = None
         if choice == HOST_OPTION:
-            if not self.staff.everything:
+            if Cap.TOURNAMENT_HOSTS_MANAGE not in self.staff.caps():
                 raise PermissionDenied("Only hosts can add hosts.")
         else:
             role_key = choice
@@ -277,7 +275,7 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
             reviewer.delete()
         else:
             membership = get_object_or_404(TournamentMembership, pk=pk, tournament=tournament)
-            if not self.staff.everything:
+            if Cap.TOURNAMENT_HOSTS_MANAGE not in self.staff.caps():
                 raise PermissionDenied("Only hosts can remove hosts.")
             if membership.user_id == request.user.pk:
                 messages.error(request, "You cannot remove your own host access.")

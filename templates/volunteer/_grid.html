@@ -34,7 +34,7 @@
         <th scope="row" class="grid-name">
           {# Inside the cell: a bare input between <tr> and <td> is moved out of the table. #}
           <input type="hidden" name="row" value="{{ volunteer.pk }}">
-          <a href="{% url_with_return 'tournament:volunteer_detail' slug=tournament.slug pk=volunteer.pk %}">{{ volunteer.first_name }} {{ volunteer.last_name }}</a>
+          <a href="{% url_back_here 'tournament:volunteer_detail' slug=tournament.slug pk=volunteer.pk %}">{{ volunteer.first_name }} {{ volunteer.last_name }}</a>
         </th>
         <td class="grid-type">{% include "volunteer/_type_select.html" %}</td>
         {% for cell in volunteer.grid_cells %}
