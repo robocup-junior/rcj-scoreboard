@@ -3,8 +3,8 @@
 The URL resolver is walked, so a new route cannot ship without a decision:
 
 * a ``CapabilityRequiredMixin`` view is expected to admit exactly the callers that hold its
-  ``required_caps`` (in the league's sport, else ``capability_sport``, else anywhere), worked
-  out here from ``core/roles.py`` -- the registry is the matrix;
+  reviewed ``CAPABILITIES`` policy (league sport, fixed sport, or tournament-wide),
+  worked out here from ``core/roles.py``; the actual view declaration must match the policy;
 * a ``PublicOrMemberMixin`` view must be listed in ``PUBLIC``, so making a page public is a
   visible, reviewed change;
 * object-dependent views (assigned referee, reviewer rows, ...) are in ``EXCEPTIONS`` with their
@@ -24,14 +24,17 @@ import enum
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from io import BytesIO
 from urllib.parse import quote, urlsplit
 
 import pytest
 from django.core.files.base import ContentFile
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.signals import request_finished
 from django.db import close_old_connections, transaction
 from django.test import Client
 from django.urls import URLPattern, URLResolver, get_resolver, reverse
+from PIL import Image
 
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
 from core.models import League
@@ -175,6 +178,136 @@ SOCCER_ONLY = frozenset(
         "tournament:stage_create_next",
     }
 )
+
+
+@dataclass(frozen=True)
+class CapabilityRule:
+    """Reviewed route policy, independent of the view declaration being tested."""
+
+    get: Cap
+    scope: str | None = "league"  # URL/object league, a fixed sport, or tournament-wide
+    post: Cap | None = None
+
+    def cap(self, method: str) -> Cap:
+        return self.get if method == "GET" else (self.post or self.get)
+
+
+# Pin every capability route: changing a view must not change its own expected access.
+# Keep these literal policies separate from required_caps / capability_sport on the views.
+CAPABILITIES = {
+    "tournament:edit": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:schedule_settings": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:delete": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:catigoal_refresh": CapabilityRule(Cap.TOURNAMENT_CATIGOAL_REFRESH, None),
+    "tournament:league_create": CapabilityRule(Cap.TOURNAMENT_LEAGUES_MANAGE, None),
+    "tournament:league_reorder": CapabilityRule(Cap.TOURNAMENT_LEAGUES_MANAGE, None),
+    "tournament:league_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "tournament:league_delete": CapabilityRule(Cap.TOURNAMENT_LEAGUES_MANAGE, "league"),
+    "tournament:stage_create": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "tournament:stage_reorder": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "tournament:stage_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "tournament:stage_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "tournament:stage_create_next": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "tournament:entry_create": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "tournament:entry_copy_from_league": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "tournament:entry_populate_from_source": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "tournament:entry_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "tournament:entry_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "tournament:entry_withdraw": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "tournament:entry_activate": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "tournament:stage_unfreeze": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "tournament:stage_generate_fixtures_confirm": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
+    "tournament:stage_next_round": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
+    "tournament:stage_next_round_confirm": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
+    "tournament:stage_autoplace_confirm": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
+    "tournament:stage_autoplace_report": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
+    "tournament:team_create": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "tournament:team_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "tournament:team_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "tournament:team_import": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "tournament:team_import_confirm": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "tournament:field_create": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, "league"),
+    "tournament:field_edit": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, "league"),
+    "tournament:field_delete": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, "league"),
+    "tournament:availability_create": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, "league"),
+    "tournament:availability_edit": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, "league"),
+    "tournament:availability_delete": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, "league"),
+    "tournament:referee_create": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
+    "tournament:referee_edit": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
+    "tournament:referee_delete": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
+    "tournament:referee_availability_create": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
+    "tournament:referee_availability_edit": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
+    "tournament:referee_availability_delete": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
+    "tournament:staff_roles": CapabilityRule(Cap.STAFF_GRANT, None),
+    "tournament:mail_compose": CapabilityRule(Cap.MAIL_SEND, None),
+    "tournament:mail_sent_log": CapabilityRule(Cap.MAIL_SEND, None),
+    "tournament:mail_detail": CapabilityRule(Cap.MAIL_SEND, None),
+    "tournament:mail_template_list": CapabilityRule(Cap.MAIL_TEMPLATES_MANAGE, None),
+    "tournament:mail_template_create": CapabilityRule(Cap.MAIL_TEMPLATES_MANAGE, None),
+    "tournament:mail_template_edit": CapabilityRule(Cap.MAIL_TEMPLATES_MANAGE, None),
+    "tournament:mail_template_delete": CapabilityRule(Cap.MAIL_TEMPLATES_MANAGE, None),
+    "soccer:results_entry": CapabilityRule(Cap.RESULTS_ENTER, SOCCER),
+    "soccer:match_result_json": CapabilityRule(Cap.RESULTS_ENTER, "league"),
+    "soccer:match_reopen": CapabilityRule(Cap.RESULTS_CORRECT, "league"),
+    "soccer:match_reopen_confirm": CapabilityRule(Cap.RESULTS_CORRECT, "league"),
+    "soccer:dashboard_jump_to_match": CapabilityRule(Cap.RESULTS_ENTER, SOCCER),
+    "soccer:inspection_dashboard": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
+    "soccer:inspection_profile": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "soccer:inspection_scan_robot": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
+    "soccer:robot_inspection": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
+    "soccer:robot_module_register": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
+    "soccer:robot_module_attach": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
+    "soccer:robot_module_detach": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
+    "soccer:robot_photo_upload": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
+    "soccer:robot_photo_image": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
+    "soccer:robot_photo_delete": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
+    "soccer:stage_progress": CapabilityRule(Cap.SCHEDULE_VIEW, "league"),
+    "soccer:advance_confirm": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
+    "soccer:advance_preview": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
+    "soccer:advance_report": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
+    "soccer:inspection_modules": CapabilityRule(Cap.SOCCER_INSPECT, SOCCER),
+    "soccer:inspection_module_edit": CapabilityRule(Cap.SOCCER_INSPECT, SOCCER),
+    "soccer:inspection_module_delete": CapabilityRule(Cap.SOCCER_INSPECT, SOCCER),
+    "rescue:rounds": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
+    "rescue:round_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
+    "rescue:fields": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
+    "rescue:document_admin": CapabilityRule(Cap.RESCUE_DOCS_CONFIGURE, RESCUE),
+    "rescue:document_config_teams": CapabilityRule(Cap.RESCUE_DOCS_CONFIGURE, RESCUE),
+    "rescue:field_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
+    "rescue:stage_create": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:stage_maps": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:stage_map_editor": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:stage_map_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:stage_map_export": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:stage_map_import": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:stage_schedule": CapabilityRule(Cap.SCHEDULE_VIEW, "league", post=Cap.SCHEDULE_EDIT),
+    "rescue:stage_runs": CapabilityRule(Cap.SCHEDULE_VIEW, "league", post=Cap.SCHEDULE_EDIT),
+    "rescue:stage_run_edit": CapabilityRule(Cap.RESULTS_ENTER, "league"),
+    "rescue:stage_technical_challenge": CapabilityRule(Cap.RESULTS_ENTER, "league"),
+    "rescue:cabinet_browse": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
+    "rescue:cabinet_league": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
+    "rescue:cabinet_team": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
+    "rescue:cabinet_file": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
+    "rescue:document_config": CapabilityRule(Cap.RESCUE_DOCS_CONFIGURE, "league"),
+    "rescue:survey_list": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
+    "rescue:survey_edit": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
+    "rescue:survey_answers": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
+    "rescue:survey_answer_file": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
+    "rescue:reservation_list": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
+    "rescue:reservation_edit": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
+    "rescue:reservation_slots": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
+    "rescue:reservation_slot_delete": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
+    "rescue:reservation_bookings": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
+    "rescue:document_review_config": CapabilityRule(Cap.RESCUE_DOCS_CONFIGURE, "league"),
+    "rescue:document_review_assignments": CapabilityRule(Cap.RESCUE_DOCS_CONFIGURE, "league"),
+    "rescue:document_review_status": CapabilityRule(Cap.RESCUE_DOCS_CONFIGURE, "league"),
+    "rescue:stage_map_save_as": CapabilityRule(Cap.TOURNAMENT_MAPS_COPY, "league"),
+    "rescue:stage_maps_pdf": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "rescue:stage_run_judge_line": CapabilityRule(Cap.RESULTS_ENTER, "league"),
+    "rescue:stage_run_judge_simulation": CapabilityRule(Cap.RESULTS_ENTER, "league"),
+    "rescue:stage_run_judge_maze": CapabilityRule(Cap.RESULTS_ENTER, "league"),
+}
+
 
 # Pages anyone who may see the tournament opens: a visitor on a public one, any signed-in
 # account on a private one. Must match the views built on PublicOrMemberMixin, both ways.
@@ -627,14 +760,18 @@ def _declared_cap(view, method: str) -> Cap:
     return caps.get(method) or caps["GET" if method == "GET" else "POST"]
 
 
-def _scope_sport(route: Route, league_sport: str | None) -> str | None:
-    """The sport a capability view checks in: its league's, else its ``capability_sport``."""
-    view = route.view
+def _declared_scope(view) -> str | None:
+    """Describe the scope the implementation resolves, solely to compare it with the pin."""
     resolves_league = (
         issubclass(view, LeagueScopedMixin)
         or view.capability_league is not CapabilityRequiredMixin.capability_league
     )
-    return league_sport if resolves_league else view.capability_sport
+    return "league" if resolves_league else view.capability_sport
+
+
+def _scope_sport(route: Route, league_sport: str | None) -> str | None:
+    scope = CAPABILITIES[route.name].scope
+    return league_sport if scope == "league" else scope
 
 
 def route_class(route: Route) -> str:
@@ -647,11 +784,26 @@ def route_class(route: Route) -> str:
         return "exception"
     if route.name in PUBLIC:
         return "public"
-    if issubclass(view, CapabilityRequiredMixin):
+    if route.name in CAPABILITIES:
+        assert issubclass(view, CapabilityRequiredMixin), (
+            f"{route.label}: pinned capability route lost CapabilityRequiredMixin"
+        )
+        policy = CAPABILITIES[route.name]
+        assert view.required_caps is not None, f"{route.label}: missing required_caps"
+        for method in ("GET", "POST"):
+            declared = _declared_cap(view, method)
+            assert declared == policy.cap(method), (
+                f"{route.label}: {method} requires {declared!r}; "
+                f"CAPABILITIES pins {policy.cap(method)!r}"
+            )
+        assert _declared_scope(view) == policy.scope, (
+            f"{route.label}: capability scope {_declared_scope(view)!r}; "
+            f"CAPABILITIES pins {policy.scope!r}"
+        )
         return "capability"
     raise AssertionError(
         f"{route.label} ({view.__module__}.{view.__name__}) is not classified: give the view "
-        "`required_caps` (CapabilityRequiredMixin) or list it in PUBLIC, EXCEPTIONS or TOKEN "
+        "`required_caps` and pin it in CAPABILITIES, or list it in PUBLIC, EXCEPTIONS or TOKEN "
         "in core/tests/test_access_matrix.py"
     )
 
@@ -691,7 +843,7 @@ def _gate_outcome(
         return Outcome.ALLOW if rule.allows(caller, world) else rule.denied
     return (
         Outcome.ALLOW
-        if _declared_cap(route.view, method) in caller.caps(_scope_sport(route, sport))
+        if CAPABILITIES[route.name].cap(method) in caller.caps(_scope_sport(route, sport))
         else Outcome.FORBIDDEN
     )
 
@@ -706,10 +858,10 @@ def observed_outcome(response, *, login_path="/accounts/login/") -> Outcome:
     return Outcome.ALLOW
 
 
-def send(client: Client, method: str, url: str):
+def send(client: Client, method: str, url: str, data: dict | None = None):
     """One request in a savepoint that is rolled back, so a permitted POST deletes nothing."""
     with transaction.atomic():
-        response = getattr(client, method)(url, {})
+        response = getattr(client, method)(url, data or {})
         if response.streaming:
             # As Django's test client does: closing fires request_finished, whose
             # close_old_connections would close the connection mid-transaction.
@@ -767,12 +919,40 @@ def test_every_route_is_classified():
         if _global_kind(route) is None:
             problems.append(f"{route.label}: root-mounted route missing from GLOBAL")
     names = {r.name for r in TOURNAMENT_ROUTES}
-    for table, label in ((PUBLIC, "PUBLIC"), (TOKEN, "TOKEN"), (set(EXCEPTIONS), "EXCEPTIONS")):
+    for table, label in (
+        (PUBLIC, "PUBLIC"),
+        (TOKEN, "TOKEN"),
+        (set(EXCEPTIONS), "EXCEPTIONS"),
+        (set(CAPABILITIES), "CAPABILITIES"),
+    ):
         problems += [f"{label} names no route: {n}" for n in sorted(table - names)]
     problems += [
         f"GLOBAL names no route: {n}" for n in sorted(set(GLOBAL) - {r.name for r in GLOBAL_ROUTES})
     ]
     assert not problems, "\n" + "\n".join(problems)
+
+
+@pytest.mark.parametrize(
+    ("name", "required_caps"),
+    [
+        ("tournament:league_edit", Cap.SCHEDULE_VIEW),
+        ("tournament:league_edit", None),
+        ("rescue:stage_schedule", {"GET": Cap.SCHEDULE_VIEW, "POST": Cap.SCHEDULE_VIEW}),
+    ],
+    ids=["wrong-capability", "missing-guard", "weakened-post-guard"],
+)
+def test_classifier_rejects_changed_capability_guard(name, required_caps, monkeypatch):
+    route = next(route for route in TOURNAMENT_ROUTES if route.name == name)
+    monkeypatch.setattr(route.view, "required_caps", required_caps)
+    with pytest.raises(AssertionError, match=r"CAPABILITIES pins|missing required_caps"):
+        route_class(route)
+
+
+def test_classifier_rejects_changed_capability_scope(monkeypatch):
+    route = next(route for route in TOURNAMENT_ROUTES if route.name == "soccer:results_entry")
+    monkeypatch.setattr(route.view, "capability_sport", None)
+    with pytest.raises(AssertionError, match=r"capability scope.*CAPABILITIES pins"):
+        route_class(route)
 
 
 def test_roles_cover_the_registry():
@@ -813,6 +993,125 @@ def test_tournament_routes_by_caller(kind, public, settings, tmp_path):
     assert not mismatches, f"{kind} on a {'public' if public else 'private'} tournament:\n" + (
         "\n".join(mismatches)
     )
+
+
+# Swap only the league abbreviation: the original stage/team/run IDs must never be
+# usable in the other league. League-only inspection and display pages are shared
+# deliberately; the cabinet is additionally scoped by its folder's sport.
+_WRONG_ABBREV_HANDLER_STATUS = {
+    "soccer:league_next_matches": {"GET": 200},  # an empty public display
+    "soccer:league_standings": {"GET": 200},  # an empty public league page
+    "soccer:inspection_dashboard": {"GET": 200},  # inspection supports rescue too
+    "soccer:inspection_profile": {"GET": 200, "POST": 302},
+    "soccer:inspection_scan_robot": {"GET": 302},  # missing MAC bounces to dashboard
+    # Invalid forms redirect before resolving the robot; valid bodies are tested below.
+    "soccer:robot_module_register": {"POST": 302},
+    "soccer:robot_photo_upload": {"POST": 302},
+    "rescue:cabinet_league": {"GET": 200, "POST": 400},  # missing upload is a 400
+}
+
+
+def _wrong_abbrev_expected(route, caller, method, *, public, sport):
+    """Exact gate denial, otherwise the independently reviewed handler response."""
+    if caller.anonymous and not public:
+        return Outcome.NOT_FOUND
+    if route.name in PUBLIC:
+        return _WRONG_ABBREV_HANDLER_STATUS.get(route.name, {}).get(method, 404)
+    if caller.anonymous:
+        return Outcome.LOGIN
+    # Stage creation resolves a soccer-only league while checking the capability.
+    if route.name == "tournament:stage_create":
+        return Outcome.NOT_FOUND
+    if route.name in EXCEPTIONS:
+        assert route.name.startswith("rescue:document_review_")
+        if not caller.caps(sport) & {Cap.RESCUE_DOCS_CONFIGURE, Cap.RESCUE_DOCS_REVIEW}:
+            return Outcome.FORBIDDEN
+    else:
+        policy = CAPABILITIES[route.name]
+        if policy.cap(method) not in caller.caps(_scope_sport(route, sport)):
+            return Outcome.FORBIDDEN
+    if route.name == "rescue:cabinet_league" and Cap.RESCUE_TEAM_SERVICES not in caller.caps(sport):
+        return Outcome.FORBIDDEN
+    return _WRONG_ABBREV_HANDLER_STATUS.get(route.name, {}).get(method, 404)
+
+
+@pytest.mark.parametrize("public", [True, False], ids=["public", "private"])
+@pytest.mark.parametrize("kind", list(CALLERS))
+def test_sport_routes_with_another_leagues_abbreviation(kind, public, settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    world = build_world(public)
+    caller = CALLERS[kind]
+    client = new_client(kind, world)
+    mismatches = []
+    for route in TOURNAMENT_ROUTES:
+        if "abbrev" not in route.kwarg_names or len(route.sports) != 1:
+            continue
+        own_sport = route.sports[0]
+        other_sport = RESCUE if own_sport == SOCCER else SOCCER
+        kwargs = route_kwargs(route, world, own_sport)
+        kwargs["abbrev"] = world.league[other_sport].abbrev
+        for method in ("GET", "POST"):
+            if not hasattr(route.view, method.lower()):
+                continue  # only exercise methods with an actual handler
+            want = _wrong_abbrev_expected(route, caller, method, public=public, sport=other_sport)
+            response = send(client, method.lower(), url_for(route, kwargs))
+            got = observed_outcome(response)
+            if not isinstance(want, Outcome) and got is not Outcome.LOGIN:
+                got = response.status_code
+            if got != want:
+                mismatches.append(
+                    f"{method} {route.label} [{own_sport} IDs in {other_sport}]: "
+                    f"expected {want}, got {got}; {crash_note(client, response) or ''}"
+                )
+    assert not mismatches, f"{kind} on a {'public' if public else 'private'} tournament:\n" + (
+        "\n".join(mismatches)
+    )
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["soccer:robot_module_register", "soccer:robot_module_attach", "soccer:robot_photo_upload"],
+)
+def test_valid_inspection_posts_cannot_address_a_team_in_another_league(name, settings, tmp_path):
+    from soccer.inspection_forms import ModuleForm, RobotPhotoForm
+
+    settings.MEDIA_ROOT = tmp_path
+    world = build_world(True)
+    # Give the destination a valid profile: rejection must be about the foreign team,
+    # rather than about rescue inspection not being configured.
+    LeagueInspectionProfileFactory(
+        league=world.league[RESCUE], category="rescue", robots_per_team=1
+    )
+    client = new_client("host", world)  # bypass all capabilities to reach the object boundary
+    route = next(route for route in TOURNAMENT_ROUTES if route.name == name)
+    kwargs = route_kwargs(route, world, SOCCER)
+    kwargs["abbrev"] = world.league[RESCUE].abbrev
+    if name == "soccer:robot_module_register":
+        data = {"mac_address": "11:22:33:44:55:66", "module_type": "comm"}
+        assert ModuleForm(data, tournament=world.tournament).is_valid()
+    elif name == "soccer:robot_module_attach":
+        unattached = ModuleFactory(tournament=world.tournament, robot=None)
+        data = {"module_pk": unattached.pk}
+    else:
+        image = BytesIO()
+        Image.new("RGB", (2, 2), "red").save(image, format="PNG")
+        photo = SimpleUploadedFile("photo.png", image.getvalue(), content_type="image/png")
+        assert RobotPhotoForm({}, {"image": photo}).is_valid()
+        data = {
+            "image": SimpleUploadedFile("photo.png", image.getvalue(), content_type="image/png")
+        }
+    response = send(client, "post", url_for(route, kwargs), data)
+    assert response.status_code == 404, crash_note(client, response)
+
+
+@pytest.mark.parametrize("kind", list(CALLERS))
+def test_soccer_standings_rejects_a_rescue_stage(kind, settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    world = build_world(True)
+    client = new_client(kind, world)
+    route = next(route for route in TOURNAMENT_ROUTES if route.name == "soccer:stage_standings")
+    kwargs = route_kwargs(route, world, RESCUE)
+    assert send(client, "get", url_for(route, kwargs)).status_code == 404
 
 
 # 405 as well: a view with no handler for the method answers before it looks anything up.
