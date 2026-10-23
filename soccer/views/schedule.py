@@ -1,8 +1,10 @@
 """Host scheduling controls with live previews and all-or-nothing batch shifts."""
 
 import datetime
+import zoneinfo
 
 from django.contrib import messages
+from django.db.models import F
 from django.http import Http404, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
@@ -18,6 +20,7 @@ from soccer.schedule_changes import (
     resolve_match,
 )
 from soccer.schedule_forms import BatchShiftForm, MatchScheduleForm
+from soccer.scheduling import effective_match_duration
 from soccer.services.match_writes import parse_version
 from soccer.views.match_edit import MatchMixin
 
@@ -64,7 +67,7 @@ class MatchScheduleView(MatchMixin, CapabilityRequiredMixin, View):
             can_manage_referees=Cap.REFEREES_MANAGE in self.staff.caps(match.stage.league),
         )
 
-    def render_form(self, form, *, errors=(), status=200):
+    def render_form(self, form, *, errors=(), status=200, checked=False):
         match = self.get_match()
         return render(
             self.request,
@@ -73,6 +76,11 @@ class MatchScheduleView(MatchMixin, CapabilityRequiredMixin, View):
                 match=match,
                 form=form,
                 schedule_errors=errors,
+                schedule_stale=status == 409,
+                schedule_checked=checked,
+                saved_end=(match.scheduled_start + effective_match_duration(match))
+                if match.scheduled_start
+                else None,
                 return_url=stage_schedule_url(match.stage),
                 can_manage_referees=Cap.REFEREES_MANAGE in self.staff.caps(match.stage.league),
             ),
@@ -83,7 +91,10 @@ class MatchScheduleView(MatchMixin, CapabilityRequiredMixin, View):
         return self.render_form(self.get_form())
 
     def post(self, request, *args, **kwargs):
-        preview = request.GET.get("preview") == "1"
+        inline_preview = (
+            request.POST.get("action") == "preview" and request.GET.get("preview") != "1"
+        )
+        preview = request.GET.get("preview") == "1" or inline_preview
         form = self.get_form(request.POST)
         errors = []
         stale = False
@@ -113,6 +124,13 @@ class MatchScheduleView(MatchMixin, CapabilityRequiredMixin, View):
                 for name, field_errors in form.errors.items()
                 for error in field_errors
             ]
+        if inline_preview:
+            return self.render_form(
+                form,
+                errors=errors,
+                checked=not errors,
+                status=409 if stale else 400 if errors else 200,
+            )
         if preview:
             overlaps = []
             if form.is_valid():
@@ -146,19 +164,40 @@ class StageScheduleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
             self.stage.matches.filter(is_bye=False)
             .select_related("stage__league__tournament", "home_team", "away_team", "field")
             .prefetch_related("match_referees__referee")
-            .order_by("sequence", "id")
+            .order_by(F("scheduled_start").asc(nulls_first=True), "sequence", "id")
         )
 
     def render_page(self, *, batch_form=None, errors=(), status=200):
         manage_refs = Cap.REFEREES_MANAGE in self.staff.caps(self.league)
-        rows = [
-            {
-                "match": match,
-                "form": MatchScheduleForm(match=match, can_manage_referees=manage_refs),
-                "url": schedule_url(match),
-            }
-            for match in self.get_matches()
-        ]
+        selected = (
+            set(self.request.POST.getlist("matches")) if self.request.method == "POST" else set()
+        )
+        tz = zoneinfo.ZoneInfo(self.tournament.timezone)
+        rows = []
+        for match in self.get_matches():
+            can_shift = (
+                match.status == "scheduled"
+                and match.scheduled_start is not None
+                and match.field_id is not None
+            )
+            rows.append(
+                {
+                    "match": match,
+                    "form": MatchScheduleForm(match=match, can_manage_referees=manage_refs),
+                    "url": schedule_url(match),
+                    "day": match.scheduled_start.astimezone(tz).date()
+                    if match.scheduled_start
+                    else None,
+                    "end": match.scheduled_start + effective_match_duration(match)
+                    if match.scheduled_start
+                    else None,
+                    "can_shift": can_shift,
+                    "selected": can_shift and str(match.pk) in selected,
+                    "submitted_version": self.request.POST.get(f"version_{match.pk}", match.version)
+                    if status == 409
+                    else match.version,
+                }
+            )
         return render(
             self.request,
             "soccer/stage_schedule.html",
@@ -166,7 +205,11 @@ class StageScheduleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
                 rows=rows,
                 batch_form=batch_form or BatchShiftForm(),
                 schedule_errors=errors,
+                schedule_stale=status == 409,
                 can_manage_referees=manage_refs,
+                shiftable_count=sum(row["can_shift"] for row in rows),
+                selected_count=sum(row["selected"] for row in rows),
+                unscheduled_count=sum(row["match"].scheduled_start is None for row in rows),
             ),
             status=status,
         )

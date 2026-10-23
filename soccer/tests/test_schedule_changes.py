@@ -409,3 +409,70 @@ def test_league_form_preserves_short_stored_slots(league, seconds):
     assert LeagueScheduleOverrides.objects.get(league=league).match_duration == datetime.timedelta(
         seconds=seconds
     )
+
+
+def test_rejected_batch_keeps_selection_and_shift(host_client, stage):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = scheduled_match(stage, field=field)
+    scheduled_match(StageFactory(league=stage.league), field=field, start=at(tournament, 9, 30))
+    response = host_client.post(
+        stage_url(stage),
+        {
+            "matches": [match.pk],
+            f"version_{match.pk}": match.version,
+            "minutes": "15",
+        },
+    )
+    assert response.status_code == 400
+    assert response.context["batch_form"]["minutes"].value() == "15"
+    assert response.context["selected_count"] == 1
+    assert next(row for row in response.context["rows"] if row["match"].pk == match.pk)["selected"]
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 9)
+
+
+def test_stale_batch_keeps_old_versions_until_explicit_reload(host_client, stage):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = scheduled_match(stage, field=field)
+    Match.objects.filter(pk=match.pk).update(version=1)
+    payload = {"matches": [match.pk], f"version_{match.pk}": 0, "minutes": "15"}
+    response = host_client.post(stage_url(stage), payload)
+    assert response.status_code == 409
+    assert response.context["schedule_stale"]
+    row = next(row for row in response.context["rows"] if row["match"].pk == match.pk)
+    assert row["selected"]
+    assert str(row["submitted_version"]) == "0"
+    assert response.context["batch_form"]["minutes"].value() == "15"
+    assert host_client.post(stage_url(stage), payload).status_code == 409
+    match.refresh_from_db()
+    assert match.version == 1 and match.scheduled_start == at(tournament, 9)
+
+
+def test_native_conflict_check_keeps_edits_without_saving(host_client, stage):
+    match = pending_match(stage)
+    field = FieldFactory(tournament=stage.league.tournament)
+    payload = data(match, field, action="preview")
+    response = host_client.post(url(match), payload)
+    assert response.status_code == 200
+    assert response["Content-Type"].startswith("text/html")
+    assert response.context["schedule_checked"]
+    assert response.context["form"]["scheduled_start"].value() == payload["scheduled_start"]
+    match.refresh_from_db()
+    assert match.scheduled_start is None and match.version == 0
+
+
+def test_timetable_groups_local_dates_and_disables_unscheduled_batch_rows(host_client, stage):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    pending = pending_match(stage)
+    local_start = at(tournament, 0, 30)
+    scheduled = scheduled_match(stage, field=field, start=local_start.astimezone(datetime.UTC))
+    response = host_client.get(stage_url(stage))
+    assert response.status_code == 200
+    rows = {row["match"].pk: row for row in response.context["rows"]}
+    assert rows[scheduled.pk]["day"] == tournament.start_date
+    assert rows[scheduled.pk]["can_shift"]
+    assert rows[pending.pk]["day"] is None
+    assert not rows[pending.pk]["can_shift"]

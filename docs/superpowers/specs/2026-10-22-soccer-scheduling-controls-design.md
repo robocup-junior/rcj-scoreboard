@@ -58,6 +58,25 @@ the proposed slots in memory. A clash with another match or another
 selected row rejects the entire batch. All rows retain their assignees
 and roles unless the referee selection was explicitly changed.
 
+## Timetable and editing workflow
+
+The host view follows the event timetable. It groups matches by local date,
+puts fixtures without a kickoff first, and keeps time, field, teams and
+status together. Adjust opens an editor below the affected row. Without
+JavaScript, the same link opens the full match editor.
+
+Only matches with a kickoff and field can be selected for a batch shift.
+The action shows the selected count, supports select-all and clear, and
+keeps the selection visible after validation fails. A stale submission keeps
+its original versions and requires a reload. On narrow content areas the
+rows stack without clipping actions. Batch controls stay sticky only while
+there is a selection.
+
+The full editor separates editable values from the currently saved slot.
+Automatic placement is a secondary action with its effects explained. Live
+conflicts name the affected fixtures and link to their editors. The native
+Check conflicts action renders the same validation in HTML and never saves.
+
 ## Access and concurrent writes
 
 Schedule pages and preview endpoints require `schedule.edit` for the
