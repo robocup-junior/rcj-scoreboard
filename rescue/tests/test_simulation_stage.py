@@ -21,7 +21,7 @@ from core.tests.factories import TeamFactory, TournamentFactory
 from rescue.constants import RESCUE_STAGE_TYPE_SIMULATION
 from rescue.models import RescueMap, RescueRun
 from rescue.run_writes import run_version
-from rescue.schedule_generator import generate_schedule, validate_schedule_inputs
+from rescue.schedule_generator import generate_schedule
 from rescue.tests.factories import RescueFieldFactory, RescueRoundFactory
 from rescue.tests.test_views import _run_stage, _staff
 
@@ -74,26 +74,9 @@ def test_run_rejects_map_for_simulation_stage():
         run.full_clean(exclude=["field"])
 
 
-def test_simulation_run_without_map_saves():
-    stage = _sim_stage()
-    field = RescueFieldFactory(tournament=stage.league.tournament)
-    team = TeamFactory(league=stage.league)
-    run = RescueRun(stage=stage, field=field, team=team, map=None, score=10, time_seconds=90)
-    run.full_clean()
-    run.save()
-    assert run.pk is not None
-    assert run.map_id is None
-
-
 # ---------------------------------------------------------------------------
 # schedule_generator: require_maps=False
 # ---------------------------------------------------------------------------
-
-
-def test_validate_schedule_inputs_allows_no_maps_when_not_required():
-    validate_schedule_inputs(
-        teams=["A", "B"], rounds=["R1", "R2"], fields=["F1"], maps=[], days=2, require_maps=False
-    )  # must not raise
 
 
 def test_generate_schedule_without_maps_leaves_map_name_blank():

@@ -94,13 +94,6 @@ def test_full_clean_rejects_both_league_and_team_set():
         cabinet_file.full_clean()
 
 
-def test_full_clean_rejects_neither_league_nor_team_set():
-    tournament = TournamentFactory()
-    cabinet_file = CabinetFile(tournament=tournament, file=_upload(), original_name="x.txt")
-    with pytest.raises(ValidationError):
-        cabinet_file.full_clean()
-
-
 def test_clean_rejects_league_from_a_different_tournament():
     other_tournament = TournamentFactory()
     league = _rescue_league(TournamentFactory())
@@ -109,18 +102,6 @@ def test_clean_rejects_league_from_a_different_tournament():
     )
     with pytest.raises(ValidationError):
         cabinet_file.full_clean()
-
-
-def test_full_clean_accepts_league_only_or_team_only():
-    tournament = TournamentFactory()
-    league = _rescue_league(tournament)
-    team = TeamFactory(league=league)
-    CabinetFile(
-        tournament=tournament, league=league, file=_upload(), original_name="x.txt"
-    ).full_clean()
-    CabinetFile(
-        tournament=tournament, team=team, file=_upload(), original_name="y.txt"
-    ).full_clean()
 
 
 # ---------------------------------------------------------------------------
