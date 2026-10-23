@@ -15,9 +15,10 @@ from django.views.generic.edit import CreateView, UpdateView
 
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.field import FieldAvailabilityForm, FieldForm
-from core.mixins import HostRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
+from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
 from core.models import Field
 from core.nav import NextUrlMixin, safe_next_url
+from core.roles import Cap
 
 
 class _FieldScopedMixin(LeagueScopedMixin):
@@ -50,7 +51,8 @@ class FieldDetailView(NextUrlMixin, PublicOrMemberMixin, _FieldScopedMixin, Temp
         return ctx
 
 
-class _FieldFormMixin(UniqueRaceMixin, FormPageMixin, NextUrlMixin, HostRequiredMixin):
+class _FieldFormMixin(UniqueRaceMixin, FormPageMixin, NextUrlMixin, CapabilityRequiredMixin):
+    required_caps = Cap.TOURNAMENT_FIELDS_MANAGE
     form_class = FieldForm
     integrity_error_message = (
         "A field with this name already exists in this tournament. Try a different name."
@@ -87,7 +89,9 @@ class FieldUpdateView(_FieldFormMixin, _FieldScopedMixin, UpdateView):
         return self.with_next(self.field_detail_url())
 
 
-class FieldDeleteView(HostRequiredMixin, _FieldScopedMixin, ConfirmDeleteView):
+class FieldDeleteView(CapabilityRequiredMixin, _FieldScopedMixin, ConfirmDeleteView):
+    required_caps = Cap.TOURNAMENT_FIELDS_MANAGE
+
     def get_object(self, queryset=None):
         return self.field
 
@@ -112,7 +116,8 @@ class FieldDeleteView(HostRequiredMixin, _FieldScopedMixin, ConfirmDeleteView):
         return ctx
 
 
-class _AvailabilityMixin(HostRequiredMixin, _FieldScopedMixin):
+class _AvailabilityMixin(CapabilityRequiredMixin, _FieldScopedMixin):
+    required_caps = Cap.TOURNAMENT_FIELDS_MANAGE
     pk_url_kwarg = "aid"
     context_object_name = "window"
 

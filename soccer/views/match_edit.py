@@ -19,7 +19,7 @@ from django.views.generic import View
 
 from core.mixins import CapabilityRequiredMixin, RoleRequiredMixin
 from core.models import League
-from core.roles import Cap
+from core.roles import Cap, Sport
 from soccer.assignments import (
     AssignmentError,
     assign_referee,
@@ -30,7 +30,7 @@ from soccer.assignments import (
 from soccer.forms import MatchResultForm
 from soccer.models import Match, MatchCapabilityToken, MatchReferee, Referee
 from soccer.permissions import can_edit_match
-from soccer.services.match_reopen import REOPENABLE_STATUSES, reopen_match
+from soccer.services.match_reopen import reopen_match
 from soccer.services.match_writes import (
     cleared_payload,
     commit_match_result_cas,
@@ -94,6 +94,7 @@ class MatchEditView(MatchEditAccessMixin, View):
     """Per-match result entry form with optimistic-lock conflict handling."""
 
     match_select_related = ("stage__league__tournament", "home_team", "away_team", "field")
+    capability_sport = Sport.SOCCER  # the page's ``caps``: every match is a soccer match
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -112,14 +113,8 @@ class MatchEditView(MatchEditAccessMixin, View):
             return render(
                 request, "soccer/match_edit_terminal.html", self.get_context_data(match=match)
             )
-        caps = self.staff.caps(match.stage.league)
-        context = self.get_context_data(
-            match=match,
-            form=MatchResultForm(instance=match),
-            can_reopen=Cap.RESULTS_CORRECT in caps and match.status in REOPENABLE_STATUSES,
-            can_assign=Cap.REFEREES_MANAGE in caps and match.status == Match.Status.SCHEDULED,
-        )
-        if context["can_assign"]:
+        context = self.get_context_data(match=match, form=MatchResultForm(instance=match))
+        if Cap.REFEREES_MANAGE in context["caps"] and match.is_assignable:
             assignees = match.match_referees.select_related("referee").order_by(
                 "assigned_at", "referee__last_name", "referee__first_name"
             )
@@ -328,7 +323,7 @@ class MatchReopenView(MatchMixin, CapabilityRequiredMixin, View):
 
     def get(self, request, *args, **kwargs):
         match = self.get_match()
-        if match.status not in REOPENABLE_STATUSES:
+        if not match.is_reopenable:
             return self.dashboard(
                 f"Only completed or forfeited matches can be reopened. "
                 f"{match.code} is currently {match.get_status_display()}."

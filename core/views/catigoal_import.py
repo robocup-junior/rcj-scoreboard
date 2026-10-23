@@ -12,8 +12,9 @@ from django.views.generic import FormView
 
 from core.crud import FailedSaveStatusMixin
 from core.forms.catigoal import CatigoalImportForm
-from core.mixins import HostRequiredMixin, RegionAdminDenied, RegionAdminRequiredMixin
+from core.mixins import CapabilityRequiredMixin, RegionAdminDenied, RegionAdminRequiredMixin
 from core.models import League, Region
+from core.roles import Cap
 from core.scopes import can_create_tournament_in_region
 from soccer.catigoal.client import CatigoalError, fetch_feed
 from soccer.catigoal.committer import ImportConflict, commit_plan
@@ -169,13 +170,14 @@ class CatigoalImportConfirmView(RegionAdminRequiredMixin, View):
         return redirect("tournament:dashboard", slug=result.tournament_slug)
 
 
-class CatigoalRefreshView(HostRequiredMixin, View):
+class CatigoalRefreshView(CapabilityRequiredMixin, View):
     """Re-sync an imported tournament from the settings persisted at import time.
 
     No preview: an unchanged feed is a near no-op and results played here are
     never overwritten (the committer only syncs still-scheduled rows).
     """
 
+    required_caps = Cap.TOURNAMENT_CATIGOAL_REFRESH
     http_method_names = ["post"]
 
     def post(self, request, *args, **kwargs):

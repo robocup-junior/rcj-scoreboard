@@ -8,6 +8,7 @@ from django.urls import get_resolver, resolve, reverse
 
 from core.context_processors import _TOURNAMENT_SCOPED_NAMESPACES, nav
 from core.models import StaffGrant
+from core.roles import Cap
 from core.tests.factories import (
     LeagueFactory,
     RegionAdminFactory,
@@ -132,7 +133,7 @@ def test_nav_can_enter_results(public_tournament, role, expected):
     elif role == "other_region_admin":
         RegionAdminFactory(user=user)
     ctx = nav_for(user, dashboard(public_tournament))
-    assert ctx["nav_can_enter_results"] is expected
+    assert (Cap.RESULTS_ENTER in ctx["nav_soccer_caps"]) is expected
 
 
 def test_nav_query_count(public_tournament, django_assert_num_queries):

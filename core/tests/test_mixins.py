@@ -7,9 +7,10 @@ from django.urls import path
 from django.views.generic import View
 
 from core.mixins import (
-    HostRequiredMixin,
+    CapabilityRequiredMixin,
     PublicOrMemberMixin,
 )
+from core.roles import Cap
 from core.tests.factories import TournamentFactory
 from rcj_scoreboard.urls import urlpatterns as root_urlpatterns
 from tests.helpers import make_caller
@@ -32,8 +33,8 @@ class PublicProbe(PublicOrMemberMixin, _Probe):
     pass
 
 
-class HostProbe(HostRequiredMixin, _Probe):
-    pass
+class CapProbe(CapabilityRequiredMixin, _Probe):
+    required_caps = Cap.TOURNAMENT_SETTINGS
 
 
 def _call(view_cls, slug, user, method="get", **kwargs):
@@ -51,14 +52,14 @@ def _call(view_cls, slug, user, method="get", **kwargs):
         (PublicProbe, False, "host", 200),
         (PublicProbe, False, "region_admin", 200),
         (PublicProbe, False, "superuser", 200),
-        (HostProbe, False, "anon", 404),
-        (HostProbe, False, "viewer", 403),
-        (HostProbe, True, "anon", "login"),
-        (HostProbe, True, "viewer", 403),
-        (HostProbe, False, "scorer", 403),
-        (HostProbe, False, "host", 200),
-        (HostProbe, False, "region_admin", 200),
-        (HostProbe, False, "superuser", 200),
+        (CapProbe, False, "anon", 404),
+        (CapProbe, False, "viewer", 403),
+        (CapProbe, True, "anon", "login"),
+        (CapProbe, True, "viewer", 403),
+        (CapProbe, False, "scorer", 403),
+        (CapProbe, False, "host", 200),
+        (CapProbe, False, "region_admin", 200),
+        (CapProbe, False, "superuser", 200),
     ],
 )
 def test_access_matrix(probe, public, kind, outcome):
@@ -81,7 +82,7 @@ def test_access_matrix(probe, public, kind, outcome):
 # The real routes too: the 403 page renders base.html, which reverses app URLs.
 urlpatterns = [
     path("pm/<slug:slug>/", PublicProbe.as_view()),
-    path("hr/<slug:slug>/", HostProbe.as_view()),
+    path("hr/<slug:slug>/", CapProbe.as_view()),
     *root_urlpatterns,
 ]
 
@@ -101,7 +102,7 @@ def test_host_dispatch_query_count(django_assert_num_queries):
     host = make_caller("host", tournament)
     # Tournament lookup, visibility, region-admin check, membership check.
     with django_assert_num_queries(4):
-        assert _call(HostProbe, tournament.slug, host).status_code == 200
+        assert _call(CapProbe, tournament.slug, host).status_code == 200
 
 
 def test_public_anon_dispatch_query_count(django_assert_num_queries):

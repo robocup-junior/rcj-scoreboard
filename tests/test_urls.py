@@ -33,7 +33,6 @@ def test_apps_use_their_own_appconfig_classes():
 GATES = (
     MatchEditAccessMixin,
     _ReviewerOrHostRequiredMixin,
-    mixins.HostRequiredMixin,
     mixins.CapabilityRequiredMixin,
     mixins.LoginRequiredVisibleMixin,
     mixins.PublicOrMemberMixin,
@@ -166,27 +165,39 @@ EXPECTED_GATES = {
     "CapabilityRequiredMixin(STAFF_GRANT)": {
         "tournament:staff_roles",
     },
-    "HostRequiredMixin": {
-        "rescue:stage_map_save_as",
-        "tournament:availability_create",
-        "tournament:availability_delete",
-        "tournament:availability_edit",
-        "tournament:catigoal_refresh",
-        "tournament:delete",
-        "tournament:edit",
-        "tournament:field_create",
-        "tournament:field_delete",
-        "tournament:field_edit",
-        "tournament:league_create",
-        "tournament:league_delete",
-        "tournament:league_reorder",
+    "CapabilityRequiredMixin(MAIL_SEND)": {
         "tournament:mail_compose",
         "tournament:mail_detail",
         "tournament:mail_sent_log",
+    },
+    "CapabilityRequiredMixin(MAIL_TEMPLATES_MANAGE)": {
         "tournament:mail_template_create",
         "tournament:mail_template_delete",
         "tournament:mail_template_edit",
         "tournament:mail_template_list",
+    },
+    "CapabilityRequiredMixin(TOURNAMENT_CATIGOAL_REFRESH)": {
+        "tournament:catigoal_refresh",
+    },
+    "CapabilityRequiredMixin(TOURNAMENT_FIELDS_MANAGE)": {
+        "tournament:availability_create",
+        "tournament:availability_delete",
+        "tournament:availability_edit",
+        "tournament:field_create",
+        "tournament:field_delete",
+        "tournament:field_edit",
+    },
+    "CapabilityRequiredMixin(TOURNAMENT_LEAGUES_MANAGE)": {
+        "tournament:league_create",
+        "tournament:league_delete",
+        "tournament:league_reorder",
+    },
+    "CapabilityRequiredMixin(TOURNAMENT_MAPS_COPY)": {
+        "rescue:stage_map_save_as",
+    },
+    "CapabilityRequiredMixin(TOURNAMENT_SETTINGS)": {
+        "tournament:delete",
+        "tournament:edit",
         "tournament:schedule_settings",
     },
     "LoginRequiredVisibleMixin": {
