@@ -161,7 +161,10 @@ def test_invalid_status_shapes_are_rejected(status, overrides):
 @pytest.mark.django_db
 @pytest.mark.parametrize(
     ("goals", "points", "stored"),
-    [((2, 2), (None, None), (1, 1))],
+    [
+        ((2, 2), (None, None), (1, 1)),
+        ((3, 1), (99, 42), (99, 42)),  # host adjudication wins over auto points
+    ],
 )
 def test_completed_points_are_auto_filled_only_when_both_are_null(goals, points, stored):
     m = report_match(MatchFactory(), *goals, home_points=points[0], away_points=points[1])
