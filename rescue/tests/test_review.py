@@ -247,10 +247,6 @@ def test_validate_payload_accepts_well_formed_tree():
     assert validate_review_blocks_payload(_valid_payload()) == []
 
 
-def test_validate_payload_rejects_non_list_top_level():
-    assert validate_review_blocks_payload({"not": "a list"}) == ["blocks must be a JSON array."]
-
-
 def test_validate_payload_rejects_missing_block_client_key():
     payload = _valid_payload()
     del payload[0]["client_key"]

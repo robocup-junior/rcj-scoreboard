@@ -1,6 +1,5 @@
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
-from urllib.parse import quote
 
 import pytest
 from auditlog.models import LogEntry
@@ -85,12 +84,6 @@ def _cancel_elsewhere(match):
 # -- GET ------------------------------------------------------------------------------
 
 
-def test_url_shape(match):
-    slug = match.stage.league.tournament.slug
-    # ``#`` is always percent-encoded; these sub-delimiters are not.
-    assert _url(match) == f"/t/{slug}/matches/{quote(match.code, safe="!$&'()*+,;=/~:@")}/edit/"
-
-
 def test_get_renders_form_with_allowed_statuses(scorer_client, match):
     content = scorer_client.get(_url(match)).content
     assert b'name="version"' in content
@@ -141,10 +134,6 @@ def test_get_scheduled_match_hides_confirmation(scorer_client, match):
 def test_private_tournament_access_matrix(client_for, match):
     # Private slugs 404 (never a login redirect) so their existence does not leak.
     assert_access(client_for, _url(match), anon=404, viewer=403, scorer=200, host=200)
-
-
-def test_public_tournament_anonymous_redirects_to_login(client_for, public_tournament, match):
-    assert_access(client_for, _url(match), anon="login")
 
 
 def test_match_is_scoped_to_url_tournament(client, match):

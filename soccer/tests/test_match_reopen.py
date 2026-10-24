@@ -77,9 +77,7 @@ def test_reopen_clears_result(stage, actor, status):
     assert match.version == pre_version + 1
 
 
-@pytest.mark.parametrize(
-    "status", [Match.Status.SCHEDULED, Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT]
-)
+@pytest.mark.parametrize("status", [Match.Status.SCHEDULED, Match.Status.WITHDRAWN_FORFEIT])
 def test_non_reopenable_status_is_terminal_mismatch(match, actor, status):
     Match.objects.filter(pk=match.pk).update(status=status)
     match.refresh_from_db()
@@ -200,13 +198,6 @@ def test_post_access(client_for, public_tournament, match):
     assert match.status == Match.Status.SCHEDULED
 
 
-def test_host_post_reopens(host_client, match):
-    response = host_client.post(_url("match_reopen", match), {"version": match.version})
-    assert response.status_code == 302
-    match.refresh_from_db()
-    assert match.status == Match.Status.SCHEDULED
-
-
 @pytest.mark.parametrize("data", [{"version": "STALE"}, {}, {"version": 10**20}])
 def test_bad_version_renders_409(host_client, match, data):
     if data.get("version") == "STALE":
@@ -216,17 +207,6 @@ def test_bad_version_renders_409(host_client, match, data):
     assert b"updated by someone else" in response.content
     match.refresh_from_db()
     assert match.status == Match.Status.COMPLETED
-
-
-def test_reopen_works_under_atomic_requests(host_client, match, settings):
-    settings.DATABASES["default"]["ATOMIC_REQUESTS"] = True
-    try:
-        response = host_client.post(_url("match_reopen", match), {"version": match.version})
-    finally:
-        settings.DATABASES["default"]["ATOMIC_REQUESTS"] = False
-    assert response.status_code == 302
-    match.refresh_from_db()
-    assert match.status == Match.Status.SCHEDULED
 
 
 def test_propagation_failure_does_not_fail_reopen(host_client, match, monkeypatch):

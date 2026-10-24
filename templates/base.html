@@ -36,7 +36,7 @@
         <div class="topbar-spacer"></div>
 
         {% block topbar_extra %}
-          {% if nav_can_enter_results %}
+          {% if "results.enter" in nav_soccer_caps %}
             <a class="btn btn-sm btn-outline-primary topbar-enter-results" title="Enter results"
                href="{% url 'soccer:results_entry' slug=current_tournament_slug %}">
               <svg class="topbar-enter-results-icon" width="14" height="14" viewBox="0 0 16 16"
@@ -53,7 +53,7 @@
         {% if request.user.is_authenticated %}
           {# Editors only: match codes resolve to the edit page. Pages with their own jump field override this. #}
           {% block topbar_jump %}
-            {% if nav_can_enter_results %}
+            {% if "results.enter" in nav_soccer_caps %}
               <form class="kbar" role="search" aria-label="Jump to match" method="get"
                     action="{% url 'soccer:dashboard_jump_to_match' slug=current_tournament_slug %}">
                 {# A POST-rendered page's URL may be POST-only; a miss then falls back to the grid. #}

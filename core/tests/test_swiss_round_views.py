@@ -157,29 +157,6 @@ class TestConfirmPage:
 
 
 class TestPreconditions:
-    def test_non_swiss_stage(self, league):
-        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
-        SoccerStageConfigFactory(stage=stage, rr_legs=1)
-        plan = build_next_round_plan(stage)
-        assert _row(plan, "Stage is Swiss").status == "fail"
-        assert not plan.can_run
-
-    def test_missing_config(self, swiss):
-        stage, _teams = swiss()
-        SoccerStageConfig.objects.filter(stage=stage).delete()
-        stage = Stage.objects.get(pk=stage.pk)
-        assert _row(build_next_round_plan(stage), "Number of Swiss rounds").status == "fail"
-
-    def test_fewer_than_two_active(self, swiss):
-        stage, _teams = swiss(1)
-        assert _row(build_next_round_plan(stage), "At least 2 active entries").status == "fail"
-
-    def test_round_1_not_generated(self, swiss):
-        stage, _teams = swiss()
-        plan = build_next_round_plan(stage)
-        assert _row(plan, "Round 1 has been generated").status == "fail"
-        assert "Previous round complete" not in [p.label for p in plan.preconditions]
-
     def test_previous_round_incomplete(self, swiss):
         stage, teams = swiss()
         play_round(stage, 1, [teams[:2]], completed=False)

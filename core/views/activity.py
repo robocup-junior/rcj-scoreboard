@@ -20,7 +20,8 @@ from core.activity import (
     snapshot_rows,
     who_label,
 )
-from core.mixins import HostRequiredMixin
+from core.mixins import CapabilityRequiredMixin
+from core.roles import Cap
 
 UPDATE = LogEntry.Action.UPDATE
 CREATE = LogEntry.Action.CREATE
@@ -43,7 +44,9 @@ class Echo:
         return value
 
 
-class _ActivityMixin(HostRequiredMixin):
+class _ActivityMixin(CapabilityRequiredMixin):
+    required_caps = Cap.TOURNAMENT_ACTIVITY_VIEW
+
     @cached_property
     def activity_filter(self) -> ActivityFilter:
         return ActivityFilter.from_query(self.request.GET, self.tournament)

@@ -96,7 +96,7 @@
         {% for lg in addable_leagues %}
           <a href="{% url 'tournament:team_create' slug=tournament.slug abbrev=lg.abbrev %}">New {{ lg.abbrev }} team</a>{% if not forloop.last %} ·{% endif %}
         {% endfor %}
-      {% elif nav_can_edit_tournament %}
+      {% elif "tournament.leagues.manage" in caps %}
         <a href="{% url 'tournament:league_create' slug=tournament.slug %}">Create a league</a>
         first, then add teams to it from the league page.
       {% endif %}

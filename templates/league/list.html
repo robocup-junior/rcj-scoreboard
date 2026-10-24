@@ -1,7 +1,7 @@
 {% extends "tournament/_base_tournament.html" %}
 
 {% block tournament_actions %}
-  {% if can_edit %}
+  {% if "tournament.leagues.manage" in caps %}
     <a class="btn btn-primary btn-sm"
        href="{% url 'tournament:league_create' slug=tournament.slug %}">New league</a>
   {% endif %}
@@ -12,16 +12,16 @@
 
 {% if leagues %}
   <ul class="list-group" id="league-list"
-      {% if can_edit %}data-reorder-url="{% url 'tournament:league_reorder' slug=tournament.slug %}"{% endif %}>
+      {% if "tournament.leagues.manage" in caps %}data-reorder-url="{% url 'tournament:league_reorder' slug=tournament.slug %}"{% endif %}>
     {% for league in leagues %}
       <li class="list-group-item d-flex justify-content-between align-items-center"
           data-pk="{{ league.pk }}">
         <span>
-          {% if can_edit %}<i class="bi bi-grip-vertical text-muted me-2"></i>{% endif %}
+          {% if "tournament.leagues.manage" in caps %}<i class="bi bi-grip-vertical text-muted me-2"></i>{% endif %}
           <strong>{{ league.abbrev }}</strong> —
           <a href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">{{ league.name }}</a>
         </span>
-        {% if can_edit %}
+        {% if "tournament.leagues.manage" in caps %}
           <span class="btn-group btn-group-sm">
             <a class="btn btn-outline-secondary"
                href="{% url 'tournament:league_edit' slug=tournament.slug abbrev=league.abbrev %}">Edit</a>

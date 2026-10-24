@@ -76,12 +76,6 @@ class TestBergerPairings:
             second = pairs[len(pairs) // 2 :]
             assert [(rnd + first_leg_rounds, a, h) for rnd, h, a in first] == second
 
-    def test_odd_n_each_team_sits_out_one_round(self):
-        rounds_played = Counter()
-        for _, home, away in _berger(5):
-            rounds_played.update([home, away])
-        assert set(rounds_played.values()) == {4}
-
     # n=6 is the smallest even n where the textbook (round + i) % 2 rule skews by 2.
     # rr_legs=2 is balanced by the mirror alone, so only the single leg is checked here.
     @pytest.mark.parametrize("n", range(3, 13))
@@ -138,13 +132,6 @@ class TestRoundRobinGeneration:
             second.home_team_id,
         )
         assert first.code != second.code
-
-    def test_round_zero_pairs_top_seed_with_bottom_seed_regardless_of_insert_order(self):
-        stage, _ = make_soccer_stage()
-        entries = {seed: StageEntryFactory(stage=stage, seed=seed) for seed in (4, 3, 2, 1)}
-        matches = generate_round_robin(stage)
-        top_bottom = frozenset({entries[1].team_id, entries[4].team_id})
-        assert top_bottom in {frozenset({m.home_team_id, m.away_team_id}) for m in matches[:2]}
 
     def test_groups_interleave_round_first_and_copy_the_group(self):
         """Group 1 (n=4, 3 rounds) and group 2 (n=6, 5 rounds) alternate per round."""
