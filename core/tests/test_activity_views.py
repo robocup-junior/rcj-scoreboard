@@ -250,6 +250,10 @@ def test_sidebar_link_only_for_hosts(client_for, tournament):
     url = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
     assert activity_url(tournament) in client_for("host").get(url).content.decode()
     assert activity_url(tournament) not in client_for("scorer").get(url).content.decode()
+    # Committees hold mail.send, so the link must not share the Mail item's check.
+    committee = client_for("soccer.committee").get(url).content.decode()
+    assert reverse("tournament:mail_sent_log", kwargs={"slug": tournament.slug}) in committee
+    assert activity_url(tournament) not in committee
 
 
 def test_download_link_keeps_the_filters(host_client, tournament, team):
