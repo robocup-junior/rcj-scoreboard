@@ -153,11 +153,7 @@ def change_rows(
             display.pop(label, None)
     # Link (m2m) changes are stored as {"type", "operation", "objects"}, not as an old/new
     # pair, and changes_display_dict flattens that dict into its keys; read them raw.
-    links = {
-        label: values
-        for _, label, values in _labelled_fields(entry)
-        if isinstance(values, dict) and values.get("type") == "m2m"
-    }
+    links = {label: values for _, label, values in _labelled_fields(entry) if _is_link(values)}
     # PostgreSQL's jsonb does not keep key order, so sort by model field order (fields the
     # model no longer has go last, by name) to show the same order on every database.
     model = entry.content_type.model_class()
@@ -168,13 +164,20 @@ def change_rows(
     )
     rows = []
     for label, values in display.items():
-        if label in links:
-            verb = "added" if links[label].get("operation") == "add" else "removed"
-            rows.append((label, BLANK, f"{verb} {', '.join(links[label].get('objects', []))}"))
+        # A reverse-side add (``league.fields.add(field)``) is logged on the League under
+        # the Field's ``leagues`` name, so no League field labels it; its value stays raw.
+        link = links.get(label) or (values if _is_link(values) else None)
+        if link is not None:
+            verb = "added" if link.get("operation") == "add" else "removed"
+            rows.append((label, BLANK, f"{verb} {', '.join(link.get('objects', []))}"))
         else:
             old, new = values
             rows.append((label, _blank(old), _blank(new)))
     return rows
+
+
+def _is_link(values) -> bool:
+    return isinstance(values, dict) and values.get("type") == "m2m"
 
 
 def snapshot_rows(

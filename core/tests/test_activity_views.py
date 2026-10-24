@@ -467,6 +467,16 @@ def test_field_league_link_changes_render_on_page_and_csv(host_client, tournamen
     assert f"added {league}".encode() in body
 
 
+def test_reverse_side_link_changes_render(host_client, tournament, league):
+    from core.tests.factories import FieldFactory
+
+    field = FieldFactory(tournament=tournament, name="Field 7")
+    league.fields.add(field)  # logged on the League under the Field's ``leagues`` name
+    response = host_client.get(reverse("tournament:activity", kwargs={"slug": tournament.slug}))
+    assert response.status_code == 200
+    assert "added Field 7" in response.content.decode()
+
+
 def test_change_rows_follow_model_field_order_not_storage_order(host_client, tournament, stage):
     # jsonb on PostgreSQL reorders keys; rows must not depend on the stored order.
     match = MatchFactory(stage=stage)
