@@ -10,7 +10,8 @@ pytestmark = pytest.mark.django_db
 
 def test_field_form_pins_tournament_and_league_on_create():
     league = LeagueFactory()
-    form = FieldForm(data={"name": "Field 01", "short_name": "F1"}, league=league)
+    data = {"name": "Field 01", "short_name": "F1", "scope": "listed", "leagues": [league.pk]}
+    form = FieldForm(data=data, league=league)
     assert form.is_valid(), form.errors
     field = form.save()
     assert field.tournament_id == league.tournament_id
@@ -42,3 +43,61 @@ def test_availability_form_rejects_ends_at_not_after_starts_at():
     )
     assert not form.is_valid()
     assert "ends_at" in form.errors
+
+
+def _form(league, instance=None, **data):
+    base = {"name": "Field 01", "short_name": "F1"}
+    if instance is not None:
+        base = {"name": instance.name, "short_name": instance.short_name}
+    return FieldForm(data=base | data, instance=instance, league=league)
+
+
+def test_create_pre_ticks_the_league_it_starts_from():
+    league = LeagueFactory()
+    LeagueFactory(tournament=league.tournament, abbrev="VIS")
+    form = FieldForm(league=league)
+    assert form["scope"].initial == "listed"
+    assert form["leagues"].initial == [league.pk]
+
+
+def test_edit_starts_from_the_stored_leagues():
+    league = LeagueFactory()
+    shared = FieldFactory(tournament=league.tournament)
+    assert FieldForm(instance=shared, league=league)["scope"].initial == "any"
+    vis = LeagueFactory(tournament=league.tournament, abbrev="VIS")
+    shared.leagues.set([vis])
+    form = FieldForm(instance=shared, league=league)
+    assert form["scope"].initial == "listed"
+    assert form["leagues"].initial == [vis.pk]
+
+
+def test_any_league_stores_an_empty_set():
+    league = LeagueFactory()
+    field = FieldFactory(tournament=league.tournament)
+    field.leagues.set([league])
+    form = _form(league, instance=field, scope="any")
+    assert form.is_valid(), form.errors
+    form.save()
+    assert not field.leagues.exists()
+
+
+def test_any_league_with_ticked_leagues_is_refused():
+    league = LeagueFactory()
+    form = _form(league, scope="any", leagues=[league.pk])
+    assert not form.is_valid()
+    assert "also ticked leagues" in form.errors["leagues"][0]
+
+
+def test_listed_without_a_league_is_refused():
+    form = _form(LeagueFactory(), scope="listed")
+    assert not form.is_valid()
+    assert "Tick at least one league" in form.errors["leagues"][0]
+
+
+def test_leagues_of_another_tournament_are_not_offered():
+    league = LeagueFactory()
+    foreign = LeagueFactory()
+    form = _form(league, scope="listed", leagues=[league.pk, foreign.pk])
+    assert foreign not in form.fields["leagues"].queryset
+    assert not form.is_valid()
+    assert "leagues" in form.errors

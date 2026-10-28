@@ -19,6 +19,14 @@ BACK_ENCODED = "next=%2Fback%2Fto%2Fautoplace%2F"
 FIELD_DATA = {"name": "Field 01", "short_name": "F1"}
 
 
+def _field_data(*leagues, **extra):
+    """A complete field form POST: ``leagues`` ticked, or "Any league" when none."""
+    scope = (
+        {"scope": "listed", "leagues": [lg.pk for lg in leagues]} if leagues else {"scope": "any"}
+    )
+    return FIELD_DATA | scope | extra
+
+
 def _url(name, league, field=None, window=None):
     kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev}
     if field is not None:
@@ -140,7 +148,7 @@ def test_availability_delete_confirmation_warns_shared_field(host_client, tourna
 
 def test_editing_a_shared_field_keeps_it_shared(host_client, tournament, league):
     shared = FieldFactory(tournament=tournament, name="Shared 1")
-    data = {"name": "Shared 2", "short_name": "S2"}
+    data = _field_data(name="Shared 2", short_name="S2")
     assert host_client.post(_url("field_edit", league, shared), data).status_code == 302
     assert not shared.leagues.exists()
 
@@ -151,7 +159,7 @@ def test_other_tournament_shared_field_404(host_client, league):
 
 
 def test_create_pins_league_and_redirects_to_list(host_client, tournament, league):
-    response = host_client.post(_url("field_create", league), FIELD_DATA)
+    response = host_client.post(_url("field_create", league), _field_data(league))
     assert response.url == _url("field_list", league)
     field = tournament.fields.get(name="Field 01")
     assert list(field.leagues.values_list("pk", flat=True)) == [league.pk]
@@ -183,7 +191,7 @@ def test_update_keeps_multi_league_membership(host_client, tournament, league):
     vis = LeagueFactory(tournament=tournament, abbrev="VIS")
     field = FieldFactory(tournament=tournament, name="Shared 1")
     field.leagues.set([league, vis])
-    data = {"name": "Shared 2", "short_name": "S2"}
+    data = _field_data(league, vis, name="Shared 2", short_name="S2")
     response = host_client.post(_url("field_edit", league, field), data)
     assert response.status_code == 302
     field.refresh_from_db()
@@ -278,7 +286,7 @@ def test_cross_tournament_field_is_invisible(host_client, tournament, league, st
 def test_field_create_carries_safe_next_to_detail(
     host_client, tournament, league, next_value, expect_detail
 ):
-    data = FIELD_DATA | ({"next": next_value} if next_value else {})
+    data = _field_data(league, **({"next": next_value} if next_value else {}))
     response = host_client.post(_url("field_create", league), data)
     if expect_detail:
         field = tournament.fields.get(name="Field 01")
@@ -289,7 +297,7 @@ def test_field_create_carries_safe_next_to_detail(
 
 
 def test_field_update_carries_next_to_detail(host_client, league, field):
-    data = {"name": "Renamed 2", "short_name": "RN2", "next": BACK}
+    data = _field_data(league, name="Renamed 2", short_name="RN2", next=BACK)
     response = host_client.post(_url("field_edit", league, field), data)
     assert response.url.startswith(_url("field_detail", league, field))
     assert BACK_ENCODED in response.url
