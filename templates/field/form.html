@@ -11,7 +11,7 @@
   {% include "tournament/_form_field.html" with field=form.short_name %}
   <fieldset class="mb-3" data-field-leagues
             aria-describedby="field-leagues-help{% if form.scope.errors %} {{ form.scope.auto_id }}_errors{% endif %}{% if form.leagues.errors %} {{ form.leagues.auto_id }}_errors{% endif %}">
-    <legend class="form-label fs-6 mb-1">{{ form.scope.label }}</legend>
+    <legend class="form-label mb-1">{{ form.scope.label }}</legend>
     <p id="field-leagues-help" class="form-text mt-0 mb-2">
       A field shared by several leagues is listed on each of their Fields pages, and
       auto-place and the schedule can put any of their matches on it.

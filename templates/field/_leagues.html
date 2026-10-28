@@ -1,2 +1,2 @@
 {# The leagues that may use ``field``: "Any league" for an empty set, else their abbreviations. #}
-{% for lg in field.leagues.all %}<span title="{{ lg.name }}">{{ lg.abbrev }}</span>{% if not forloop.last %}, {% endif %}{% empty %}<span class="text-muted">Any league</span>{% endfor %}
+<span>{% for lg in field.leagues.all %}<span title="{{ lg.name }}">{{ lg.abbrev }}</span>{% if not forloop.last %}, {% endif %}{% empty %}<span class="text-muted">Any league</span>{% endfor %}</span>
