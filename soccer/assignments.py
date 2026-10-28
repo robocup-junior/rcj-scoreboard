@@ -6,8 +6,8 @@ from auditlog.models import LogEntry
 from django.db import IntegrityError, transaction
 from django.db.models import F
 
+from core.archive import TournamentArchived, lock_tournament
 from core.audit import created_changes, log_bulk
-from core.models import Tournament
 from soccer.models import Match, MatchReferee, Referee
 from soccer.models.referee import has_covering_availability, team_conflict_message
 
@@ -30,6 +30,14 @@ class AssignmentError(Exception):
     pass
 
 
+def _lock_tournament(match):
+    """Lock the match's tournament; an archive that landed after the view's check refuses."""
+    try:
+        lock_tournament(match.stage.league.tournament_id)
+    except TournamentArchived as exc:
+        raise AssignmentError(str(exc)) from exc
+
+
 def assign_referee(
     match, referee, role: str = MatchReferee.Role.MAIN, *, actor=None
 ) -> MatchReferee:
@@ -44,7 +52,7 @@ def assign_referee(
         raise AssignmentError("Cannot assign a referee to a bye match.")
     try:
         with transaction.atomic():
-            Tournament.objects.select_for_update().get(pk=match.stage.league.tournament_id)
+            _lock_tournament(match)
             current = Match.objects.select_for_update().get(pk=match.pk)
             if current.status != Match.Status.SCHEDULED:
                 raise AssignmentError("Only scheduled matches can have their referees changed.")
@@ -69,7 +77,7 @@ def assignable_referees(match):
 def remove_referee(match, mr_pk) -> bool:
     """Delete the assignment row scoped to ``match``; True if one was removed."""
     with transaction.atomic():
-        Tournament.objects.select_for_update().get(pk=match.stage.league.tournament_id)
+        _lock_tournament(match)
         current = Match.objects.select_for_update().get(pk=match.pk)
         if current.status != Match.Status.SCHEDULED:
             raise AssignmentError("Only scheduled matches can have their referees changed.")

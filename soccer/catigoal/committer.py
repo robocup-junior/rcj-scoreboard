@@ -15,6 +15,7 @@ from auditlog.models import LogEntry
 from django.db import transaction
 from django.utils import timezone as djtz
 
+from core.archive import TournamentArchived, lock_tournament
 from core.audit import created_changes, log_bulk, log_change, updated_changes
 from core.models import (
     Field,
@@ -146,12 +147,13 @@ def _resolve_tournament(plan, params, actor, cat_slug):
             f"CatiGoal tournament {cat_slug!r} already exists in a different "
             f"region; re-import it from that region."
         )
-    tournament = Tournament.objects.select_for_update().get(pk=tournament.pk)
     # Checked under the row lock: the CLI and both web entry points all land here.
-    if tournament.is_archived:
+    try:
+        tournament = lock_tournament(tournament.pk)
+    except TournamentArchived as exc:
         raise ImportConflict(
             f"Tournament {tournament.slug!r} is archived and read-only; unarchive it first."
-        )
+        ) from exc
 
     update_fields = []
     if tournament.timezone != pt.timezone:

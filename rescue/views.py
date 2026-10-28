@@ -19,6 +19,7 @@ from django.utils import timezone
 from django.views.generic import TemplateView, View
 from django.views.generic.edit import CreateView
 
+from core.archive import TournamentArchived, lock_tournament
 from core.audit import audit_context, created_changes, log_bulk
 from core.crud import FailedSaveStatusMixin
 from core.mixins import (
@@ -26,6 +27,7 @@ from core.mixins import (
     LeagueScopedMixin,
     PublicOrMemberMixin,
     StageScopedMixin,
+    archived_response,
     role_denied_message,
 )
 from core.models import League, Stage, tournament_tz
@@ -143,8 +145,12 @@ class RescueRoundListView(CapabilityRequiredMixin, TemplateView):
             form = RescueBulkNamedForm(request.POST)
             if form.is_valid():
                 with transaction.atomic():
-                    # Serialize parallel bulk requests for the same tournament.
-                    type(self.tournament).objects.select_for_update().get(pk=self.tournament.pk)
+                    # Serialize parallel bulk requests for the same tournament, and re-check
+                    # the archive on the locked row: one that landed after dispatch refuses.
+                    try:
+                        lock_tournament(self.tournament.pk)
+                    except TournamentArchived as exc:
+                        return archived_response(request, exc.tournament)
                     existing = set(
                         RescueRound.objects.filter(tournament=self.tournament).values_list(
                             "name", flat=True
@@ -219,8 +225,12 @@ class RescueFieldListView(CapabilityRequiredMixin, TemplateView):
             form = RescueBulkNamedForm(request.POST)
             if form.is_valid():
                 with transaction.atomic():
-                    # Serialize parallel bulk requests for the same tournament.
-                    type(self.tournament).objects.select_for_update().get(pk=self.tournament.pk)
+                    # Serialize parallel bulk requests for the same tournament, and re-check
+                    # the archive on the locked row: one that landed after dispatch refuses.
+                    try:
+                        lock_tournament(self.tournament.pk)
+                    except TournamentArchived as exc:
+                        return archived_response(request, exc.tournament)
                     existing = set(
                         RescueField.objects.filter(tournament=self.tournament).values_list(
                             "name", flat=True

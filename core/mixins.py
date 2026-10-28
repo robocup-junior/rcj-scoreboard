@@ -10,11 +10,13 @@ from functools import cached_property
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.views import redirect_to_login
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied
+from django.db import transaction
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
 from django.utils.functional import SimpleLazyObject
 
+from core.archive import TournamentArchived, lock_tournament
 from core.models import League, RegionAdmin, Stage, Tournament
 from core.roles import ROLES, Cap
 from core.scopes import (
@@ -167,6 +169,22 @@ def archive_lock(view, request, tournament, back_url=None):
     ):
         return archived_response(request, tournament, back_url)
     return None
+
+
+class TournamentLockedPostMixin:
+    """POST runs under the tournament row lock (``core.archive.lock_tournament``).
+
+    Dispatch's ``archive_lock`` check runs before the lock, so an archive that commits
+    in between is only seen on the locked row: it still answers 423, nothing written.
+    """
+
+    def post(self, request, *args, **kwargs):
+        with transaction.atomic():
+            try:
+                lock_tournament(self.tournament.pk)
+            except TournamentArchived as exc:
+                return archived_response(request, exc.tournament)
+            return super().post(request, *args, **kwargs)
 
 
 class PublicOrMemberMixin(TournamentScopedMixin):

@@ -16,7 +16,12 @@ from django.views.generic.edit import CreateView, UpdateView
 
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.field import FieldAvailabilityForm, FieldForm
-from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
+from core.mixins import (
+    CapabilityRequiredMixin,
+    LeagueScopedMixin,
+    PublicOrMemberMixin,
+    TournamentLockedPostMixin,
+)
 from core.models import Field
 from core.nav import NextUrlMixin, safe_next_url
 from core.roles import Cap
@@ -74,7 +79,8 @@ class _FieldFormMixin(UniqueRaceMixin, FormPageMixin, NextUrlMixin, CapabilityRe
         return self.with_next(self.url("tournament:field_list"))
 
 
-class FieldCreateView(_FieldFormMixin, _FieldScopedMixin, CreateView):
+# Create and delete re-check the archive on the locked tournament row (#213).
+class FieldCreateView(TournamentLockedPostMixin, _FieldFormMixin, _FieldScopedMixin, CreateView):
     submit_label = "Create"
 
     def get_form_title(self):
@@ -98,7 +104,9 @@ class FieldUpdateView(_FieldFormMixin, _FieldScopedMixin, UpdateView):
         return self.with_next(self.field_detail_url())
 
 
-class FieldDeleteView(CapabilityRequiredMixin, _FieldScopedMixin, ConfirmDeleteView):
+class FieldDeleteView(
+    TournamentLockedPostMixin, CapabilityRequiredMixin, _FieldScopedMixin, ConfirmDeleteView
+):
     required_caps = Cap.TOURNAMENT_FIELDS_MANAGE
 
     def get_object(self, queryset=None):
