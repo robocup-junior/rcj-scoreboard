@@ -7,6 +7,7 @@ from core.models import StageEntry
 from core.roles import Cap
 from soccer import run_state
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
+from soccer.views import autoplace
 from soccer.views.swiss import build_next_round_plan
 
 SCORE_SEPARATOR = "\N{EN DASH}"
@@ -66,22 +67,18 @@ def _initials(person):
     return (first + last).upper()
 
 
-def _is_unplaced(match) -> bool:
-    return match.status == Match.Status.SCHEDULED and match.scheduled_start is None
-
-
 def _row(match):
     initials = (_initials(mr.referee) for mr in match.match_referees.all())
     has_result = match.home_goals is not None and match.away_goals is not None
     return {
         "code": match.code,
         "status": match.status,
-        "status_display": match.get_status_display(),
+        "status_display": match.status_label,
         "home_label": match.home_team.name if match.home_team_id else match.home_placeholder,
         "away_label": match.away_team.name if match.away_team_id else match.away_placeholder,
         "field_name": match.field.name if match.field_id else "",
         "scheduled_start": match.scheduled_start,
-        "is_unplaced": _is_unplaced(match),
+        "is_unplaced": match.is_unscheduled,
         "referee_initials": ", ".join(filter(None, initials)),
         "result_label": (
             f"{match.home_goals}{SCORE_SEPARATOR}{match.away_goals}" if has_result else ""
@@ -101,7 +98,7 @@ def stage_match_sections(stage):
 
 
 def unplaced_count(matches) -> int:
-    return sum(1 for m in matches if _is_unplaced(m))
+    return sum(1 for m in matches if m.is_unscheduled)
 
 
 class StageProgressView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, TemplateView):
@@ -113,7 +110,11 @@ class StageProgressView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
         state = run_state.get_stage_run_state(stage)
         matches, sections = stage_match_sections(stage)
         can_schedule = Cap.SCHEDULE_EDIT in self.staff.caps(self.league)
+        # Auto-place lands here (#376): its one-shot report sits above the match list.
+        report = autoplace.pop_report(self.request, stage) if can_schedule else None
         return super().get_context_data(
+            autoplace_report=report,
+            autoplace_fixes=autoplace.unplaced_fixes(stage, report) if report else [],
             run_state=state,
             reported_count=state.total - state.blocking_count,
             sections=sections,

@@ -499,3 +499,33 @@ def test_timetable_groups_local_dates_and_disables_unscheduled_batch_rows(host_c
     assert rows[scheduled.pk]["can_shift"]
     assert rows[pending.pk]["day"] is None
     assert not rows[pending.pk]["can_shift"]
+
+
+def test_generated_match_reads_not_scheduled_on_schedule_and_match_pages(host_client, stage):
+    """D-SCH-1 (#376): status stays "scheduled"; every page derives "Not scheduled"."""
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    pending = pending_match(stage)
+    placed = scheduled_match(stage, field=field, start=at(tournament, 10).astimezone(datetime.UTC))
+    assert (pending.status, pending.is_unscheduled, pending.status_label) == (
+        Match.Status.SCHEDULED,
+        True,
+        "Not scheduled",
+    )
+    assert (placed.is_unscheduled, placed.status_label) == (False, "Scheduled")
+
+    body = host_client.get(stage_url(stage)).content.decode()
+    assert "1 not scheduled" in body
+    assert "Needs scheduling" not in body and ">Adjust<" not in body
+    # The badge links to the same page as the row's Schedule button.
+    assert f'<a class="soccer-status" data-status="unscheduled" href="{url(pending)}"' in body
+    assert f'aria-label="Schedule {pending.code}">Schedule<' in body
+    assert '<span class="soccer-status" data-status="scheduled">Scheduled</span>' in body
+    assert "<span>Time</span>" in body
+
+    schedule_page = host_client.get(url(pending)).content.decode()
+    assert 'data-status="scheduled">Not scheduled</span>' in schedule_page
+    edit_url = reverse("soccer:match_edit", kwargs={"slug": tournament.slug, "code": pending.code})
+    match_page = host_client.get(edit_url).content.decode()
+    assert "<span>Not scheduled</span>" in match_page
+    assert "Schedule time, field and referees" in match_page

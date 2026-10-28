@@ -7,7 +7,7 @@
 <div class="container py-3">
   {% include "soccer/_match_edit_meta.html" %}
   {% if "schedule.edit" in caps and match.status == "scheduled" %}
-  <p><a class="btn" href="{% url 'soccer:match_schedule' slug=tournament.slug code=match.code %}">Adjust kickoff, field and referees</a></p>
+  <p><a class="btn" href="{% url 'soccer:match_schedule' slug=tournament.slug code=match.code %}">Schedule time, field and referees</a></p>
   {% endif %}
 
   {% if "results.correct" in caps and match.is_reopenable %}

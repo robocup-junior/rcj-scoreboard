@@ -209,7 +209,7 @@ class StageScheduleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
                 can_manage_referees=manage_refs,
                 shiftable_count=sum(row["can_shift"] for row in rows),
                 selected_count=sum(row["selected"] for row in rows),
-                unscheduled_count=sum(row["match"].scheduled_start is None for row in rows),
+                unscheduled_count=sum(row["match"].is_unscheduled for row in rows),
             ),
             status=status,
         )

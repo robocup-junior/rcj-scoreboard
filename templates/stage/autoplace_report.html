@@ -1,42 +1,54 @@
-{% extends "tournament/_base_tournament.html" %}
+{# The result of the last auto-place run, shown once on the stage's Progress page (#376). #}
+<div class="panel autoplace-report" id="autoplace-report" role="status">
+  <div class="panel-head">
+    <div class="panel-title">
+      {% if report.reset %}Schedule cleared and re-run: {% else %}Auto-place: {% endif %}
+      {{ report.placed_count }} match{{ report.placed_count|pluralize:"es" }} placed{% if report.unplaced %}, {{ report.unplaced|length }} couldn't be placed{% endif %}
+    </div>
+  </div>
 
-{% block topbar_crumbs_extra %}
-  <span class="sep">/</span>
-  <a href="{% url 'tournament:league_list' slug=tournament.slug %}">Leagues</a>
-  <span class="sep">/</span>
-  <a href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">{{ league.abbrev }}</a>
-  <span class="sep">/</span>
-  <a href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{{ stage.name }}</a>
-  <span class="sep">/</span>
-  <span class="cur">Auto-place · report</span>
-{% endblock %}
+  {% if report.placed %}
+    <div class="table-wrap">
+      <table class="table table-sm" aria-label="Matches auto-place placed">
+        <thead><tr><th scope="col">Match</th><th scope="col">Time</th><th scope="col">Field</th><th scope="col">Referees</th></tr></thead>
+        <tbody>
+          {% for row in report.placed %}
+            <tr>
+              <td class="mono">{{ row.match_code }}</td>
+              <td class="mono progress-nowrap"><time datetime="{{ row.start_iso }}">{{ row.time_label }}</time></td>
+              <td class="mono">{{ row.field_name }}</td>
+              <td>{{ row.referee_names|default:"No referees" }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% elif not report.unplaced %}
+    <div class="panel-empty">Nothing was left to place: every match already has a time.</div>
+  {% endif %}
 
-{% block tournament_heading %}Auto-place report — {{ stage.name }}{% endblock %}
+  {% if report.unplaced %}
+    <div class="panel-subhead">Not scheduled · {{ report.unplaced|length }} match{{ report.unplaced|length|pluralize:"es" }}</div>
+    {% include "stage/_unplaced_table.html" with rows=report.unplaced only %}
+  {% endif %}
 
-{% block tournament_content %}
-  {% url 'tournament:stage_autoplace_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk as confirm_url %}
-  <div class="panel">
-    {% if not report %}
-      <div class="panel-empty">
-        No report yet. <a href="{{ confirm_url }}">Open the auto-place confirm page</a> to run.
-      </div>
-    {% else %}
-      <div class="panel-head"><div class="panel-title">Last run</div></div>
-      <div style="padding:12px 18px">
-        Placed <strong>{{ report.placed_count }}</strong> match{{ report.placed_count|pluralize:"es" }}.
-        {% if report.unplaced %}<strong>{{ report.unplaced|length }}</strong> couldn't be placed.{% endif %}
-      </div>
-
-      {% if report.unplaced %}
-        <div class="panel-subhead" style="padding:0 18px">Unplaced matches</div>
-        {% include "stage/_unplaced_table.html" with rows=report.unplaced only %}
+  <div class="autoplace-report-next" style="padding:12px 18px">
+    {% if report.unplaced %}
+      <strong>Next:</strong>
+      {% for fix in autoplace_fixes %}
+        {% if fix.cap in caps %}<a class="btn btn-sm" href="{{ fix.url }}">{{ fix.label }}</a>{% else %}<span class="muted">Ask a host to {{ fix.label|lower }}.</span>{% endif %}
+      {% endfor %}
+      <a class="btn btn-sm" href="{% url 'soccer:stage_schedule' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Schedule them by hand</a>
+      {% if not autoplace_fixes %}<span class="muted">Matches waiting for teams are placed once earlier results are in.</span>{% endif %}
+    {% elif report.placed %}
+      <strong>Next:</strong>
+      {% if "results.enter" in caps %}
+        <a class="btn btn-sm btn-primary" href="{% url 'soccer:results_entry' slug=tournament.slug %}">Enter results</a>
+        <span class="muted">as the matches are played. Change a time on the
+          <a href="{% url 'soccer:stage_schedule' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">stage schedule</a>.</span>
+      {% else %}
+        <span class="muted">results are entered as the matches are played.</span>
       {% endif %}
-
-      <div style="padding:12px 18px">
-        <a class="btn btn-outline-secondary"
-           href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Back to entries</a>
-        <a class="btn btn-primary" href="{{ confirm_url }}">Run again</a>
-      </div>
     {% endif %}
   </div>
-{% endblock %}
+</div>

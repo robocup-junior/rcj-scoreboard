@@ -2,12 +2,12 @@
 {% load static tz %}
 {% block title %}Schedule {{ match.code }} · {{ tournament.name }}{% endblock %}
 {% block topbar_crumbs %}<a href="{% url 'tournament:dashboard' slug=tournament.slug %}">{{ tournament.slug }}</a><span class="sep">/</span><a href="{{ return_url }}">{{ match.stage.league.abbrev }} schedule</a><span class="sep">/</span><span class="cur">{{ match.code }}</span>{% endblock %}
-{% block tournament_heading %}Adjust match schedule{% endblock %}
+{% block tournament_heading %}Schedule match{% endblock %}
 {% block tournament_actions %}<a class="btn" href="{{ return_url }}">Back to stage schedule</a>{% endblock %}
 {% block tournament_content %}
 <link rel="stylesheet" href="{% static 'css/soccer-scheduling.css' %}">
 <div class="soccer-scheduling soccer-match-editor">
-  <header class="soccer-match-identity"><div><span class="soccer-fixture-code">{{ match.code }} <span>{{ match.stage.league.name }} / {{ match.stage.name }}</span></span><h2>{{ match.home_team|default:match.home_placeholder }} <span class="soccer-vs">vs</span> {{ match.away_team|default:match.away_placeholder }}</h2></div><span class="soccer-status" data-status="{{ match.status }}">{{ match.get_status_display }}</span></header>
+  <header class="soccer-match-identity"><div><span class="soccer-fixture-code">{{ match.code }} <span>{{ match.stage.league.name }} / {{ match.stage.name }}</span></span><h2>{{ match.home_team|default:match.home_placeholder }} <span class="soccer-vs">vs</span> {{ match.away_team|default:match.away_placeholder }}</h2></div><span class="soccer-status" data-status="{{ match.status }}">{{ match.status_label }}</span></header>
   {% if schedule_errors %}<div class="soccer-error-summary" role="alert" tabindex="-1" data-schedule-errors><h2>{% if schedule_stale %}This match has changed{% else %}The schedule could not be updated{% endif %}</h2><p>Your changes have not been saved.{% if schedule_stale %} Your edits are kept below. Review the current schedule, then reload before applying changes.{% else %} Your edits are kept below. Fix the conflicts and try again.{% endif %}</p><ul>{% for error in schedule_errors %}<li>{{ error }}</li>{% endfor %}</ul>{% if schedule_stale %}<a class="btn" href="{{ request.path }}">Reload latest schedule</a>{% endif %}</div>{% endif %}
   {% if match.status == "scheduled" and not match.is_bye %}
   <div class="soccer-edit-layout">

@@ -25,6 +25,10 @@ class Precondition(NamedTuple):
     fix_url: str | None = None
     fix_label: str | None = None
     fix_cap: Cap | None = None  # capability the fix page needs; others get a hint, not a link
+    # Optional second fix posted back to the confirm page as ``action=<alt_action>``.
+    alt_action: str | None = None
+    alt_label: str | None = None
+    alt_cap: Cap | None = None
 
 
 class Checklist(list):
@@ -36,8 +40,23 @@ class Checklist(list):
     def warn(self, label, detail=""):
         self.append(Precondition(label, WARN, detail))
 
-    def fail(self, label, detail="", *, fix_url=None, fix_label=None, fix_cap=None):
-        self.append(Precondition(label, FAIL, detail, fix_url, fix_label, fix_cap))
+    def fail(
+        self,
+        label,
+        detail="",
+        *,
+        fix_url=None,
+        fix_label=None,
+        fix_cap=None,
+        alt_action=None,
+        alt_label=None,
+        alt_cap=None,
+    ):
+        self.append(
+            Precondition(
+                label, FAIL, detail, fix_url, fix_label, fix_cap, alt_action, alt_label, alt_cap
+            )
+        )
 
     def check(self, condition, label, ok_detail="", fail_detail="", **fail_kwargs):
         """Append an OK row when ``condition`` holds, otherwise a FAIL row."""
@@ -61,6 +80,11 @@ class ActionPlan:
     @property
     def can_run(self) -> bool:
         return self.preconditions.passes
+
+    @property
+    def blocked_reason(self) -> str:
+        """Why the submit button is disabled; only read while ``can_run`` is false."""
+        return "Resolve the failing preconditions above to enable this action."
 
     @property
     def summary(self) -> list[tuple[str, object]]:

@@ -690,6 +690,9 @@ main .table:not(.table-borderless) {
   text-align: right;
   padding-right: 4px;
 }
+/* A precondition's second fix, posted back to the confirm page (auto-place: no referees). */
+.precondition-alt { margin: 6px 0 0; }
+.autoplace-report-next { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 
 /* List group */
 .list-group {

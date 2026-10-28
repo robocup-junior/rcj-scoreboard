@@ -52,6 +52,16 @@
                     <div><a href="{{ p.fix_url }}">{{ p.fix_label }} →</a></div>
                   {% endif %}
                 {% endif %}
+                {% if p.alt_action and p.alt_label %}
+                  {% if p.alt_cap and p.alt_cap not in caps %}
+                    <div class="muted">Or ask a host to {{ p.alt_label|lower }}.</div>
+                  {% else %}
+                    <form method="post" action="{{ post_url }}" class="precondition-alt">
+                      {% csrf_token %}
+                      <button type="submit" name="action" value="{{ p.alt_action }}" class="btn btn-sm btn-outline-secondary">{{ p.alt_label }}</button>
+                    </form>
+                  {% endif %}
+                {% endif %}
               </td>
             </tr>
           {% endfor %}
@@ -68,7 +78,8 @@
             {% if not plan.can_run %}disabled aria-disabled="true" aria-describedby="form-actions-help"{% endif %}>{{ submit_label }}</button>
     <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a>
     {% if not plan.can_run %}
-      <span id="form-actions-help" class="form-actions-help">Resolve the failing preconditions above to enable this action.</span>
+      <span id="form-actions-help" class="form-actions-help">{{ plan.blocked_reason }}</span>
     {% endif %}
   </form>
+  {% block after_actions %}{% endblock %}
 {% endblock %}
