@@ -101,6 +101,14 @@ def test_field_delete_refuses_an_archive_after_dispatch(host_client, league, mon
     assert Field.objects.filter(pk=field.pk).exists()
 
 
+def test_tournament_delete_refuses_an_archive_after_dispatch(
+    host_client, tournament, archive_after_dispatch
+):
+    url = reverse("tournament:delete", kwargs={"slug": tournament.slug})
+    _assert_locked_page(host_client.post(url, {"confirm_slug": tournament.slug}))
+    assert Tournament.objects.filter(pk=tournament.pk).exists()
+
+
 def test_referee_import_confirm_refuses_an_archive_after_dispatch(
     host_client, tournament, league, monkeypatch
 ):

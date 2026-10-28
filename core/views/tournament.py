@@ -18,7 +18,12 @@ from core.forms.tournament import (
     TournamentCreateForm,
     TournamentUpdateForm,
 )
-from core.mixins import CapabilityRequiredMixin, PublicOrMemberMixin, RegionAdminRequiredMixin
+from core.mixins import (
+    CapabilityRequiredMixin,
+    PublicOrMemberMixin,
+    RegionAdminRequiredMixin,
+    TournamentLockedPostMixin,
+)
 from core.models import Team, Tournament, TournamentMembership
 from core.nav import NextUrlMixin
 from core.roles import Cap
@@ -146,7 +151,8 @@ class ScheduleSettingsView(CapabilityRequiredMixin, NextUrlMixin, FormPageMixin,
         return self.get_next_url() or self.url("tournament:dashboard")
 
 
-class TournamentDeleteView(CapabilityRequiredMixin, ConfirmDeleteView):
+# The delete re-checks the archive on the locked tournament row (#213).
+class TournamentDeleteView(TournamentLockedPostMixin, CapabilityRequiredMixin, ConfirmDeleteView):
     required_caps = Cap.TOURNAMENT_SETTINGS
     confirm_field = "confirm_slug"
     submit_label = "Confirm delete"
