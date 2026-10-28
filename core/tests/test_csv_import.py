@@ -140,3 +140,92 @@ def test_blank_start_numbers_are_not_duplicates(league):
         "create",
         "create",
     ]
+
+
+CONTACT_HEADER = HEADER + ",contact_kind,contact_name,contact_email"
+
+
+def _parse_contacts(league, *rows, header=CONTACT_HEADER):
+    body = header + "\n" + "".join(f"{row}\n" for row in rows)
+    return parse_teams_csv(io.BytesIO(body.encode()), league)
+
+
+def test_contact_lines_attach_to_the_team_row_above(league):
+    result = _parse_contacts(
+        league,
+        "Alice,SK,,,,,,mentor,Pat,PAT@example.test",
+        ",,,,,,, member ,,alex@example.test",
+        "Bob,US,,,,,,,,",
+        ",,,,,,,member,Sam,sam@example.test",
+    )
+    alice, alex, bob, sam = result.rows
+    assert [r.action for r in result.rows] == ["create", "contact", "create", "contact"]
+    assert alice.data["contacts"] == [
+        {"kind": "mentor", "name": "Pat", "email": "pat@example.test"},
+        {"kind": "member", "name": "", "email": "alex@example.test"},
+    ]
+    assert bob.data["contacts"] == [{"kind": "member", "name": "Sam", "email": "sam@example.test"}]
+    assert (alex.data, sam.data) == ({"team": "Alice"}, {"team": "Bob"})
+    assert result.summary == {"create": 2, "update": 0, "error": 0}
+
+
+def test_team_without_contact_lines_keeps_its_contacts(league):
+    row = _parse_contacts(league, "Robonauts,,,,,,,,,").rows[0]
+    assert row.action == "update"
+    assert "contacts" not in row.data
+
+
+@pytest.mark.parametrize(
+    "rows, index, errors",
+    [
+        (
+            [",,,,,,,member,Pat,pat@example.test", "Alice,SK,,,,,,,,"],
+            0,
+            {"__all__": "Contact line before any team row."},
+        ),
+        (
+            ["Alice,SK,,,,,,,,", ",,,,,,,,,"],
+            1,
+            {"__all__": "Row has neither team nor contact data."},
+        ),
+        (
+            ["Alice,SK,,,,,,,,", ",,,,,,,coach,Pat,pat@example.test"],
+            1,
+            {"contact": "choose mentor or member."},
+        ),
+        (
+            ["Alice,SK,,,,,,,,", ",,,,,,,member,Pat,"],
+            1,
+            {"contact": "email: This field cannot be blank."},
+        ),
+        (
+            ["Alice,SK,,,,,,mentor,Pat,pat@example.test", ",,,,,,,member,,PAT@example.test"],
+            1,
+            {"contact": "duplicate email pat@example.test for this team."},
+        ),
+    ],
+)
+def test_contact_line_errors(league, rows, index, errors):
+    result = _parse_contacts(league, *rows)
+    assert result.rows[index].action == "error"
+    assert result.rows[index].errors == errors
+    assert result.summary["error"] == 1
+
+
+def test_contacts_cell_and_contact_lines_do_not_mix(league):
+    result = _parse_contacts(
+        league,
+        'Alice,SK,,,,,,,,,"member | Pat | pat@example.test"',
+        ",,,,,,,member,Sam,sam@example.test,",
+        header=CONTACT_HEADER + ",contacts",
+    )
+    alice, sam = result.rows
+    assert alice.action == "error"
+    assert alice.errors == {"contacts": "Use the contacts cell or contact lines, not both."}
+    assert sam.action == "contact"
+
+
+def test_contact_lines_are_capped_per_team(league):
+    lines = [f",,,,,,,member,,m{i}@example.test" for i in range(101)]
+    alice = _parse_contacts(league, "Alice,SK,,,,,,,,", *lines).rows[0]
+    assert alice.errors == {"contacts": "At most 100 contacts per team."}

@@ -23,6 +23,21 @@
 {% endblock %}
 
 {% block tournament_content %}
+{% if schedule_teams %}
+<div class="panel">
+  <div class="panel-head"><div class="panel-title">Find your team's schedule</div></div>
+  <form method="get" class="panel-body d-flex gap-2 align-items-end">
+    <div class="flex-grow-1">
+      <label class="form-label" for="schedule-team">Team</label>
+      <select id="schedule-team" class="form-select" name="team" required>
+        <option value="">Choose a team</option>
+        {% for schedule_team in schedule_teams %}<option value="{{ schedule_team.pk }}">{{ schedule_team.league.abbrev }} · {{ schedule_team.name }}</option>{% endfor %}
+      </select>
+    </div>
+    <button class="btn btn-primary" type="submit">Show schedule</button>
+  </form>
+</div>
+{% endif %}
 {% if "results.enter" in nav_soccer_caps %}
   <div class="mb-3">
     <a class="btn btn-primary"

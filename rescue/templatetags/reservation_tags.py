@@ -22,7 +22,7 @@ register = template.Library()
 
 
 @register.filter(name="targeted_reservations")
-def targeted_reservations(team):
+def targeted_reservations(team, portal_token=None):
     """Every enabled ``RescueReservation`` visible to ``team`` (leagues/
     teams targeting -- deliberately NO "both empty means everyone"
     fallback, unlike Survey; see
@@ -63,7 +63,7 @@ def targeted_reservations(team):
             kwargs={
                 "slug": team.league.tournament.slug,
                 "team_pk": team.pk,
-                "token": profile.access_token,
+                "token": portal_token or profile.access_token,
                 "reservation_pk": reservation.pk,
             },
         )

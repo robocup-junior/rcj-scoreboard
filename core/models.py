@@ -420,6 +420,40 @@ class Team(models.Model):
         return self.name
 
 
+class TeamContact(models.Model):
+    """Private roster addresses. Contacts grant team access, never staff rights."""
+
+    class Kind(models.TextChoices):
+        MENTOR = "mentor", "Mentor"
+        MEMBER = "member", "Member"
+
+    team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name="contacts")
+    email = models.EmailField()
+    name = models.CharField(max_length=200, blank=True)
+    kind = models.CharField(max_length=12, choices=Kind.choices, default=Kind.MEMBER)
+
+    class Meta:
+        ordering = ["kind", "name", "email", "pk"]
+        constraints = [
+            models.UniqueConstraint("team", Lower("email"), name="core_teamcontact_email_ci_uniq"),
+            models.CheckConstraint(
+                condition=models.Q(kind__in=["mentor", "member"]),
+                name="core_teamcontact_kind_valid",
+            ),
+        ]
+
+    def __str__(self):
+        return self.name or self.email
+
+    def save(self, *args, **kwargs):
+        self.email = self.email.strip().lower()
+        super().save(*args, **kwargs)
+
+    def clean(self):
+        super().clean()
+        self.email = self.email.strip().lower()
+
+
 def _names_outside(rows, tournament_id) -> str:
     """Sorted, comma-joined names of queryset ``rows`` outside ``tournament_id``."""
     outside = rows.exclude(tournament_id=tournament_id).order_by("name")
@@ -637,6 +671,7 @@ for _model, _path in (
     (League, "tournament"),
     (Stage, "league__tournament"),
     (Team, "league__tournament"),
+    (TeamContact, "team__league__tournament"),
     (StageEntry, "stage__league__tournament"),
     (StageRound, "stage__league__tournament"),
     (StaffGrant, "tournament"),

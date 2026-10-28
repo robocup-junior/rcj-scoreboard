@@ -1011,7 +1011,7 @@ class RescueDocumentFormView(TeamPortalMixin, View):
             "rescue:team_document",
             slug=self.tournament.slug,
             team_pk=self.team.pk,
-            token=self.profile.access_token,
+            token=self.portal_token,
         )
 
     def _render(
@@ -1024,6 +1024,7 @@ class RescueDocumentFormView(TeamPortalMixin, View):
                 "tournament": self.tournament,
                 "team": self.team,
                 "profile": self.profile,
+                "portal_token": self.portal_token,
                 "config": config,
                 "document": document,
                 "editable": editable,

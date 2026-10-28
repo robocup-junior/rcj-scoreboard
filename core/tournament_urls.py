@@ -100,10 +100,16 @@ league_patterns = [
     path("stages/reorder/", stage.StageReorderView.as_view(), name="stage_reorder"),
     path("stages/<int:pk>/", include(stage_patterns)),
     path("teams/", team.TeamListView.as_view(), name="team_list"),
+    path("teams/<int:team_pk>/schedule/", team.TeamScheduleView.as_view(), name="team_schedule"),
     path("teams/new/", team.TeamCreateView.as_view(), name="team_create"),
     path("teams/<int:pk>/edit/", team.TeamUpdateView.as_view(), name="team_edit"),
     path("teams/<int:pk>/delete/", team.TeamDeleteView.as_view(), name="team_delete"),
     path("teams/import/", team_import.TeamImportUploadView.as_view(), name="team_import"),
+    path(
+        "teams/import/template.csv",
+        team_import.TeamImportTemplateView.as_view(),
+        name="team_import_template",
+    ),
     path(
         "teams/import/confirm/",
         team_import.TeamImportConfirmView.as_view(),

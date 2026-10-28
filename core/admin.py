@@ -11,6 +11,7 @@ from core.models import (
     Stage,
     StageEntry,
     Team,
+    TeamContact,
     Tournament,
     TournamentMembership,
     _leagues_error,
@@ -162,14 +163,20 @@ class StageModelAdmin(admin.ModelAdmin):
     readonly_fields = ("created_at",)
 
 
+class TeamContactInline(admin.TabularInline):
+    model = TeamContact
+    extra = 1
+
+
 @admin.register(Team)
 class TeamModelAdmin(admin.ModelAdmin):
+    inlines = [TeamContactInline]
     list_display = ("name", "league", "country", "seed", "start_number")
     list_filter = ("league__tournament", "league", "country")
     list_select_related = ("league__tournament",)
     search_fields = ("name", "league__name", "league__tournament__name")
     autocomplete_fields = ("league",)
-    readonly_fields = ("created_at",)
+    readonly_fields = ("created_at", "mentor_name", "mentor_email", "members")
     fieldsets = (
         (None, {"fields": ("league", "name", "country", "created_at")}),
         ("Seeding", {"fields": ("seed", "start_number")}),

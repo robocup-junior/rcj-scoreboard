@@ -18,6 +18,8 @@ from tests.helpers import assert_access
 pytestmark = pytest.mark.django_db
 
 BLANK = {
+    "contacts-TOTAL_FORMS": "0",
+    "contacts-INITIAL_FORMS": "0",
     "start_number": "",
     "seed": "",
     "mentor_name": "",
@@ -172,7 +174,9 @@ def test_create_integrity_race_becomes_form_error(host_client, league, monkeypat
         raise IntegrityError("simulated race")
 
     monkeypatch.setattr(Team, "save", racing_save)
-    response = host_client.post(_url("team_create", league), {"name": "X", "country": "SK"})
+    response = host_client.post(
+        _url("team_create", league), {"name": "X", "country": "SK", **BLANK}
+    )
     assert response.status_code == 400
     assert "name or start_number" in str(response.context["form"].non_field_errors())
 
@@ -192,7 +196,11 @@ def test_update_prefills_and_saves(host_client, league):
     assert response.status_code == 302
     team.refresh_from_db()
     assert (team.name, team.country.code) == ("Renamed", "US")
-    assert (team.mentor_name, team.mentor_email, team.members) == ("", "", "")
+    assert (team.mentor_name, team.mentor_email, team.members) == (
+        "Old Mentor",
+        "old@example.test",
+        "Alice Jr; Bob Jr",
+    )
 
 
 def test_update_collision_rerenders(host_client, league, team):

@@ -1,11 +1,16 @@
 """Team CSV import: upload + preview, and the transactional confirm."""
 
+import csv
+import io
+
 import pytest
 from auditlog.models import LogEntry
+from django.contrib.contenttypes.models import ContentType
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
-from core.models import Team
+from core.csv_import import COLUMNS
+from core.models import Team, TeamContact
 from core.tests.factories import LeagueFactory, TeamFactory
 from tests.helpers import assert_access
 
@@ -42,6 +47,19 @@ def _import(client, league, *rows):
 
 def _flash(response):
     return [m.message for m in response.context["messages"]]
+
+
+def _contacts_body(*rows: dict, columns=COLUMNS) -> bytes:
+    """A file with every column; ``rows`` give the nonblank cells."""
+    out = io.StringIO()
+    writer = csv.DictWriter(out, columns, restval="")
+    writer.writeheader()
+    writer.writerows(rows)
+    return out.getvalue().encode()
+
+
+def _contacts(team):
+    return set(team.contacts.values_list("kind", "name", "email"))
 
 
 def test_upload_access(client_for, league):
@@ -149,3 +167,163 @@ def test_confirm_rolls_back_when_update_target_was_deleted(host_client, league):
     assert any("deleted after preview" in m for m in _flash(response))
     assert not Team.objects.filter(league=league).exists()
     assert _stash_key(league) not in host_client.session
+
+
+def test_preview_groups_contact_lines_under_their_team(host_client, league):
+    body = _contacts_body(
+        {"name": "Alice", "country": "SK", "contact_kind": "mentor", "contact_email": "pat@x.test"},
+        {"contact_kind": "member", "contact_name": "Alex", "contact_email": "alex@x.test"},
+        {"name": "Bob", "country": "US"},
+    )
+    html = _upload(host_client, league, body=body).content.decode()
+    assert html.count('<span class="badge bg-secondary">Contact</span>') == 1
+    assert "&#8627; Alice" in html
+    assert html.index("pat@x.test") < html.index("alex@x.test") < html.index("Bob")
+    assert host_client.session[_stash_key(league)]["summary"] == {
+        "create": 2,
+        "update": 0,
+        "error": 0,
+    }
+
+
+def test_contact_lines_replace_the_teams_contacts(host_client, league):
+    team = TeamFactory(league=league, name="Team")
+    team.contacts.create(kind="mentor", name="Old", email="old@example.org")
+    body = _contacts_body(
+        {
+            "name": "Team",
+            "contact_kind": "mentor",
+            "contact_name": "Pat",
+            "contact_email": "pat@example.org",
+        },
+        {"contact_kind": "member", "contact_name": "Alex", "contact_email": "alex@example.org"},
+    )
+    _upload(host_client, league, body=body)
+    host_client.post(_url("team_import_confirm", league))
+    assert _contacts(team) == {
+        ("mentor", "Pat", "pat@example.org"),
+        ("member", "Alex", "alex@example.org"),
+    }
+
+
+def test_example_download_has_the_import_header_and_a_bom(host_client, league):
+    response = host_client.get(_url("team_import_template", league))
+    assert response.status_code == 200
+    assert response["Content-Type"] == "text/csv; charset=utf-8"
+    assert response["Content-Disposition"] == 'attachment; filename="teams-IR-example.csv"'
+    assert response.content.startswith(b"\xef\xbb\xbf")
+    rows = list(csv.reader(io.StringIO(response.content.decode("utf-8-sig"))))
+    assert tuple(rows[0]) == COLUMNS
+    assert len(rows) == 6
+    assert all(len(row) == len(COLUMNS) for row in rows)
+
+
+def test_example_uploaded_unchanged_imports_teams_and_contacts(host_client, league):
+    body = host_client.get(_url("team_import_template", league)).content
+    response = _upload(host_client, league, body=body)
+    assert response.status_code == 200
+    assert response.content.count(b'<span class="badge bg-secondary">Contact</span>') == 2
+    summary = host_client.session[_stash_key(league)]["summary"]
+    assert summary == {"create": 3, "update": 0, "error": 0}
+    response = host_client.post(_url("team_import_confirm", league), follow=True)
+    assert "Import complete: 3 created" in _flash(response)[0]
+
+    teams = {team.name: team for team in Team.objects.filter(league=league)}
+    assert set(teams) == {"Robo Wölfe", "Žilina Bots", "Sakura Robotics"}
+    wolves = teams["Robo Wölfe"]
+    assert (wolves.country.code, wolves.seed, wolves.start_number) == ("DE", 1, 1)
+    assert _contacts(wolves) == {
+        ("mentor", "Jürgen Müller", "juergen.mueller@example.org"),
+        ("member", "Lena Schäfer", "lena.schaefer@example.org"),
+        ("member", "Jonas Weiß", "jonas.weiss@example.org"),
+    }
+    assert not teams["Žilina Bots"].contacts.exists()
+    assert _contacts(teams["Sakura Robotics"]) == {
+        ("mentor", "Yuki Tanaka", "yuki.tanaka@example.org")
+    }
+
+
+def test_example_download_access_matches_the_import(client_for, league):
+    assert_access(client_for, _url("team_import_template", league), anon=404, scorer=403, host=200)
+
+
+def test_upload_page_links_to_the_example_and_column_guide(host_client, league):
+    html = host_client.get(_url("team_import", league)).content.decode()
+    assert _url("team_import_template", league) in html
+    assert "What goes in each column" in html
+
+
+def test_team_without_contact_lines_keeps_its_contacts(host_client, league):
+    team = TeamFactory(league=league, name="Team")
+    team.contacts.create(kind="mentor", name="Pat", email="pat@example.org")
+    team.contacts.create(kind="member", name="", email="alex@example.org")
+    _upload(host_client, league, body=_contacts_body({"name": "Team", "seed": "3"}))
+    host_client.post(_url("team_import_confirm", league))
+    team.refresh_from_db()
+    assert team.seed == 3
+    assert _contacts(team) == {
+        ("mentor", "Pat", "pat@example.org"),
+        ("member", "", "alex@example.org"),
+    }
+
+
+def test_contact_import_is_audit_logged_per_contact(host_client, host, league):
+    team = TeamFactory(league=league, name="Team")
+    team.contacts.create(kind="mentor", name="Old", email="old@example.org")
+    body = _contacts_body(
+        {
+            "name": "Team",
+            "contact_kind": "mentor",
+            "contact_name": "Pat",
+            "contact_email": "pat@example.org",
+        },
+        {"contact_kind": "member", "contact_name": "Alex", "contact_email": "alex@example.org"},
+    )
+    _upload(host_client, league, body=body)
+    host_client.post(_url("team_import_confirm", league))
+    entries = LogEntry.objects.filter(
+        content_type=ContentType.objects.get_for_model(TeamContact), actor=host
+    )
+    assert sorted((e.action, e.object_repr) for e in entries) == [
+        (LogEntry.Action.CREATE, "Alex"),
+        (LogEntry.Action.CREATE, "Pat"),
+        (LogEntry.Action.DELETE, "Old"),
+    ]
+
+
+def test_unknown_contact_kind_blocks_the_import(host_client, league):
+    body = _contacts_body(
+        {"name": "Team", "country": "SK", "contact_kind": "mentor", "contact_email": "pat@x.test"},
+        {"contact_kind": "coach", "contact_name": "Sam", "contact_email": "sam@x.test"},
+    )
+    response = _upload(host_client, league, body=body)
+    assert b"choose mentor or member." in response.content
+    assert b"Confirm import" not in response.content
+    assert _stash_key(league) not in host_client.session
+
+
+def test_contacts_cell_with_windows_line_endings_still_imports(host_client, league):
+    contacts = "mentor|Pat|PAT@example.org\r\n  member  |   |  alex@example.org  \r\n"
+    body = _contacts_body(
+        {"name": "Team", "country": "SK", "contacts": contacts}, columns=(*COLUMNS, "contacts")
+    )
+    assert b"\r\n  member" in body  # inside the quoted cell, next to CRLF row ends
+    _upload(host_client, league, body=body)
+    host_client.post(_url("team_import_confirm", league))
+    assert _contacts(Team.objects.get(league=league, name="Team")) == {
+        ("mentor", "Pat", "pat@example.org"),
+        ("member", "", "alex@example.org"),
+    }
+
+
+def test_one_address_may_be_a_contact_of_several_teams(host_client, league):
+    TeamFactory(league=league, name="Elsewhere").contacts.create(email="pat@example.org")
+    contact = {"contact_kind": "mentor", "contact_email": "pat@example.org"}
+    body = _contacts_body(
+        {"name": "One", "country": "SK", **contact}, {"name": "Two", "country": "SK", **contact}
+    )
+    _upload(host_client, league, body=body)
+    assert host_client.session[_stash_key(league)]["summary"]["error"] == 0
+    host_client.post(_url("team_import_confirm", league))
+    teams = TeamContact.objects.filter(email="pat@example.org").values_list("team__name", flat=True)
+    assert sorted(teams) == ["Elsewhere", "One", "Two"]

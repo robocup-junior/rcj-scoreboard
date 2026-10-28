@@ -23,6 +23,11 @@ from rescue import (
 app_name = "rescue"
 
 urlpatterns = [
+    path(
+        "rescue/portal-access/<int:team_pk>/regenerate/",
+        portal.TeamPortalRegenerateView.as_view(),
+        name="team_portal_regenerate",
+    ),
     path("rescue/", views.RescueTournamentLandingView.as_view(), name="landing"),
     path("rescue/rounds/", views.RescueRoundListView.as_view(), name="rounds"),
     path(

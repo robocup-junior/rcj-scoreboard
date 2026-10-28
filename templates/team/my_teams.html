@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}My teams · RCJ Scoreboard{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{% static 'css/team-workspace.css' %}">
+<div class="team-ui team-workspace">
+  <header class="team-page-heading"><h1>My teams</h1><p>Choose a team to check its schedule and open its portal.</p><p class="team-account-note">Registered with {{ request.user.email }}</p></header>
+  {% if team_cards %}<div class="team-picker-list">{% for card in team_cards %}{% if card.schedule.upcoming %}{% include "team/_team_card.html" %}{% endif %}{% endfor %}{% for card in team_cards %}{% if not card.schedule.upcoming %}{% include "team/_team_card.html" %}{% endif %}{% endfor %}</div>{% else %}<section class="team-empty-state"><h2>No teams linked to this email yet</h2><p>Ask a tournament host to add <strong>{{ request.user.email }}</strong> to your team's contacts. Then return here to see your team.</p><a class="btn btn-outline-secondary" href="{% url 'core:home' %}">Back to home</a></section>{% endif %}
+</div>
+{% endblock %}

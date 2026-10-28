@@ -36,6 +36,7 @@
 </div>
 
 {% if request.user.is_authenticated %}
+  {% if has_my_teams %}<p><a class="btn btn-primary" href="{% url 'core:my_teams' %}">My teams</a></p>{% endif %}
   {% if my_upcoming %}
     <div class="panel">
       <div class="panel-head">

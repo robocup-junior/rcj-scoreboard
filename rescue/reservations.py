@@ -586,7 +586,7 @@ class RescueReservationPortalDetailView(TeamPortalMixin, View):
             "rescue:team_reservation",
             slug=self.tournament.slug,
             team_pk=self.team.pk,
-            token=self.profile.access_token,
+            token=self.portal_token,
             reservation_pk=reservation.pk,
         )
 
@@ -601,6 +601,7 @@ class RescueReservationPortalDetailView(TeamPortalMixin, View):
                 "tournament": self.tournament,
                 "team": self.team,
                 "profile": self.profile,
+                "portal_token": self.portal_token,
                 "reservation": reservation,
                 "slots": slots,
                 "my_booking": self._my_booking(reservation),
