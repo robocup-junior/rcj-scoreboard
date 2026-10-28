@@ -109,6 +109,11 @@ def parse_windows(
         except _NonexistentTime as exc:
             raise ValueError(f'Window "{item}": {exc}.') from None
         except ValueError:
+            if hint := _midnight_hint(item):
+                raise ValueError(
+                    f'Window "{item}" uses 24:00. Write midnight as 00:00 of the next day: '
+                    f'"{hint}".'
+                ) from None
             raise ValueError(f'Cannot read window "{item}". {_WINDOW_FORMAT}.') from None
         # Aware datetimes sharing one tzinfo compare by wall clock; compare real instants.
         start_utc, end_utc = start.astimezone(datetime.UTC), end.astimezone(datetime.UTC)
@@ -118,6 +123,64 @@ def parse_windows(
             raise ValueError(f'Window "{item}" starts and ends at the same time.')
         windows.append((start, end))
     return windows
+
+
+def _midnight_hint(item: str) -> str | None:
+    """``item`` with each 24:00 written as 00:00 of the next day; None if it has no 24:00."""
+    if m := _SAME_DAY_WINDOW.fullmatch(item):
+        day, start_time, end_time = m.groups()
+        start_day = end_day = day
+    elif m := _SPAN_WINDOW.fullmatch(item):
+        start_day, start_time, end_day, end_time = m.groups()
+    else:
+        return None
+    if "24:00" not in (start_time, end_time):
+        return None
+    try:
+        start_day = datetime.date.fromisoformat(start_day)
+        end_day = datetime.date.fromisoformat(end_day)
+    except ValueError:  # not a real date: the generic message fits better
+        return None
+    next_day = datetime.timedelta(days=1)
+    if m.re is _SAME_DAY_WINDOW and start_time == "24:00":
+        end_day += next_day  # "24:00-02:00" is the small hours of the next day
+    if start_time == "24:00":
+        start_day, start_time = start_day + next_day, "00:00"
+    if end_time == "24:00":
+        end_day, end_time = end_day + next_day, "00:00"
+    return f"{start_day} {start_time} - {end_day} {end_time}"
+
+
+def window_warning(name: str, windows, tz) -> str | None:
+    """Windows that overlap or meet stay separate rows, and auto-place needs one window to
+    hold a whole match; say so and suggest the one window they add up to."""
+    spans = sorted(
+        (start.astimezone(datetime.UTC), end.astimezone(datetime.UTC)) for start, end in windows
+    )
+    groups: list[list[tuple]] = []
+    for span in spans:
+        if groups and span[0] <= max(end for _, end in groups[-1]):
+            groups[-1].append(span)
+        else:
+            groups.append([span])
+    clashes = [group for group in groups if len(group) > 1]
+    if not clashes:
+        return None
+    parts = []
+    for group in clashes:
+        overlap = any(
+            later[0] < max(end for _, end in group[:i]) for i, later in enumerate(group) if i
+        )
+        shown = " and ".join(format_window(start, end, tz) for start, end in group)
+        merged = format_window(group[0][0], max(end for _, end in group), tz)
+        parts.append(
+            f'{shown} {"overlap" if overlap else "meet"}; write "{merged}" '
+            "if that is one stretch of time"
+        )
+    return (
+        f"{name}: {'. '.join(parts)}. They are kept as separate windows, and auto-place "
+        "only assigns a match that fits inside one window."
+    )
 
 
 def format_window(start: datetime.datetime, end: datetime.datetime, tz) -> str:
@@ -348,8 +411,15 @@ def _parse_row(raw: dict, row_number: int, present: set, lookups: _Lookups, tour
 
     if "eligible_leagues" in present:
         _parse_leagues(cell("eligible_leagues"), lookups, errors, data)
+    warnings: dict[str, str] = {}
     if "available_windows" in present:
         _parse_windows_cell(cell("available_windows"), tournament, tz, errors, data)
+        windows = [
+            (datetime.datetime.fromisoformat(s), datetime.datetime.fromisoformat(e))
+            for s, e in data.get("windows", [])
+        ]
+        if warning := window_warning(_full_name(data).strip(), windows, tz):
+            warnings["available_windows"] = warning
     if "cannot_host" in present:
         _parse_teams(cell("cannot_host"), lookups, errors, data)
 
@@ -358,6 +428,7 @@ def _parse_row(raw: dict, row_number: int, present: set, lookups: _Lookups, tour
         action="error" if errors else "create",
         data=data,
         errors=errors,
+        warnings=warnings,
     )
 
 

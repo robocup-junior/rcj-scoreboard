@@ -877,7 +877,7 @@ def test_overlapping_windows_are_kept_and_repeats_dropped(tournament):
 
 
 @pytest.mark.parametrize(
-    "cell", ["{day} 22:00-24:00", "03.03.2027 09:00-17:00", "{day}T09:00-12:00"]
+    "cell", ["03.03.2027 09:00-17:00", "{day}T09:00-12:00", "{day} 22:00-24:30"]
 )
 def test_window_spellings_that_are_refused(tournament, cell):
     cell = cell.format(day=_day(tournament))
@@ -905,3 +905,87 @@ def test_existing_referee_named_twice_in_the_file_is_not_overwritten(tournament)
     assert [r.action for r in result.rows] == ["error", "error"]
     assert all(r.errors["name"].startswith("Duplicate of row") for r in result.rows)
     assert all(r.existing_pk == ref.pk for r in result.rows)
+
+
+@pytest.mark.parametrize(
+    "cell, hint",
+    [
+        ("2027-03-07 22:00-24:00", "2027-03-07 22:00 - 2027-03-08 00:00"),
+        ("2027-03-07 22:00 - 2027-03-07 24:00", "2027-03-07 22:00 - 2027-03-08 00:00"),
+        ("2027-03-06 24:00-02:00", "2027-03-07 00:00 - 2027-03-07 02:00"),
+        ("2027-02-28 20:00-24:00", "2027-02-28 20:00 - 2027-03-01 00:00"),
+    ],
+)
+def test_24_00_names_the_overnight_spelling(cell, hint):
+    tz = zoneinfo.ZoneInfo("Europe/Berlin")
+    with pytest.raises(ValueError) as excinfo:
+        parse_windows(cell, tz)
+    assert str(excinfo.value) == (
+        f'Window "{cell}" uses 24:00. Write midnight as 00:00 of the next day: "{hint}".'
+    )
+    assert parse_windows(hint, tz)  # the suggestion itself is accepted
+
+
+def test_24_00_on_an_impossible_date_gets_the_generic_message():
+    with pytest.raises(ValueError, match="Cannot read window"):
+        parse_windows("2027-02-30 22:00-24:00", zoneinfo.ZoneInfo("Europe/Berlin"))
+
+
+def _windows_row(tournament, cell):
+    _berlin(tournament, datetime.date(2027, 3, 3), datetime.date(2027, 3, 7))
+    (row,) = _parse(
+        tournament, f'Mia,Schulz,"{cell}"', header="first_name,last_name,available_windows"
+    ).rows
+    return row
+
+
+def test_overlapping_windows_warn_but_do_not_block(tournament):
+    row = _windows_row(tournament, "2027-03-04 09:00-13:00; 2027-03-04 12:00-16:00")
+    assert (row.action, row.errors) == ("create", {})
+    assert row.warnings == {
+        "available_windows": (
+            "Mia Schulz: 2027-03-04 09:00-13:00 and 2027-03-04 12:00-16:00 overlap; "
+            'write "2027-03-04 09:00-16:00" if that is one stretch of time. They are kept as '
+            "separate windows, and auto-place only assigns a match that fits inside one window."
+        )
+    }
+    assert len(row.data["windows"]) == 2  # stored as written, not merged
+
+
+def test_windows_that_only_meet_warn_too(tournament):
+    row = _windows_row(tournament, "2027-03-05 09:00-12:00; 2027-03-05 12:00-14:00")
+    warning = row.warnings["available_windows"]
+    assert "2027-03-05 09:00-12:00 and 2027-03-05 12:00-14:00 meet" in warning
+    assert '"2027-03-05 09:00-14:00"' in warning
+
+
+def test_each_clashing_group_is_named_and_separate_windows_are_quiet(tournament):
+    row = _windows_row(
+        tournament,
+        "2027-03-04 12:00-16:00; 2027-03-04 09:00-13:00; 2027-03-04 15:00-17:00; "
+        "2027-03-05 09:00-10:00; 2027-03-06 08:00-09:00; 2027-03-06 08:30-08:45",
+    )
+    warning = row.warnings["available_windows"]
+    assert (
+        "2027-03-04 09:00-13:00 and 2027-03-04 12:00-16:00 and 2027-03-04 15:00-17:00 overlap; "
+        'write "2027-03-04 09:00-17:00"'
+    ) in warning
+    assert 'write "2027-03-06 08:00-09:00"' in warning
+    assert "2027-03-05" not in warning
+    assert _windows_row(tournament, "2027-03-04 09:00-12:00; 2027-03-04 13:00-16:00").warnings == {}
+
+
+def test_no_window_warning_without_the_column(tournament):
+    ref = RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
+    for hours in ((9, 13), (12, 16)):
+        RefereeAvailabilityFactory(
+            referee=ref,
+            starts_at=datetime.datetime.combine(
+                tournament.start_date, datetime.time(hours[0]), tzinfo=_tz(tournament)
+            ),
+            ends_at=datetime.datetime.combine(
+                tournament.start_date, datetime.time(hours[1]), tzinfo=_tz(tournament)
+            ),
+        )
+    (row,) = _parse(tournament, "Mia,Schulz,3", header="first_name,last_name,position").rows
+    assert row.warnings == {}

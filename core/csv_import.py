@@ -46,6 +46,8 @@ class ParsedRow:
     errors: dict[str, str] = field(default_factory=dict)
     # Update rows only: human-readable "before → after" per changed field.
     diff: dict[str, str] = field(default_factory=dict)
+    # Worth a look but no reason to block the import, keyed like ``errors``.
+    warnings: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
