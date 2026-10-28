@@ -25,7 +25,6 @@ from core.roles import Cap
 from core.schedule import partition_assignments, referee_assignments_qs
 from core.scopes import tournaments_visible_to
 from core.team_contacts import linked_teams
-from soccer.models import Referee
 
 
 class HomeView(TemplateView):
@@ -67,14 +66,6 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             )
         return super().get(request, *args, **kwargs)
 
-    def has_staff_role(self) -> bool:
-        """Any staff seat in this tournament, referees included."""
-        user = self.request.user
-        return self.staff.has_role or (
-            user.is_authenticated
-            and Referee.objects.filter(tournament=self.tournament, user=user).exists()
-        )
-
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["leagues"] = self.tournament.leagues.order_by("order", "name")
@@ -82,7 +73,7 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         # the finder is for teams and visitors. ``?team=`` still redirects for everyone.
         ctx["schedule_teams"] = (
             Team.objects.none()
-            if self.has_staff_role()
+            if self.has_staff_role
             else Team.objects.filter(league__tournament=self.tournament)
             .select_related("league")
             .order_by("league__order", "name")

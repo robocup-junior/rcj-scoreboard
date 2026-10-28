@@ -21,6 +21,7 @@ from core.tests.factories import (
     TeamFactory,
     TournamentFactory,
     UserFactory,
+    VolunteerFactory,
 )
 from soccer.models import ScheduleTemplate
 from soccer.tests.factories import MatchFactory, RefereeFactory
@@ -85,6 +86,32 @@ class TestScheduleFinder:
         assert response.status_code == 200
         assert FINDER not in response.content
         assert not response.context["schedule_teams"]
+
+    def test_linked_volunteer_does_not_see_the_finder(self, client, public_tournament):
+        user = UserFactory()
+        VolunteerFactory(tournament=public_tournament, user=user)
+        client.force_login(user)
+        response = client.get(f"/t/{public_tournament.slug}/")
+        assert FINDER not in response.content
+        assert not response.context["schedule_teams"]
+
+    def test_volunteer_linked_elsewhere_sees_the_finder(self, client, public_tournament):
+        user = UserFactory()
+        VolunteerFactory(tournament=TournamentFactory(), user=user)
+        VolunteerFactory(tournament=public_tournament, user=None)
+        client.force_login(user)
+        assert FINDER in client.get(f"/t/{public_tournament.slug}/").content
+
+    def test_referee_check_is_shared_with_the_sidebar(self, client_for, public_tournament):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        with CaptureQueriesContext(connection) as ctx:
+            client_for("referee").get(f"/t/{public_tournament.slug}/")
+        referee_queries = [
+            q for q in ctx if 'FROM "soccer_referee"' in q["sql"] and "LIMIT 1" in q["sql"]
+        ]
+        assert len(referee_queries) == 1
 
     @pytest.mark.parametrize("role", ["anon", "viewer", "foreign_admin"])
     def test_visitors_see_the_finder(self, client_for, public_tournament, team, role):
