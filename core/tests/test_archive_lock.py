@@ -108,6 +108,18 @@ READ_ONLY = frozenset(
         "rescue:team_portal_home",
         "rescue:team_cabinet",
         "rescue:team_cabinet_file",
+        "tournament:team_schedule",
+        "tournament:team_import_template",
+        "tournament:referee_import_template",
+        "tournament:volunteer_list",
+        "tournament:volunteer_detail",
+        "tournament:volunteer_setup",
+        "tournament:volunteer_import_template",
+        "tournament:activity",
+        "tournament:activity_csv",
+        "soccer:landing",
+        "soccer:volunteers",
+        "rescue:volunteers",
     }
 )
 
@@ -216,6 +228,23 @@ LOCKED = frozenset(
         "rescue:team_document_upload_image",
         "rescue:team_survey",
         "rescue:team_reservation",
+        "rescue:team_portal_regenerate",
+        "tournament:referee_import",
+        "tournament:referee_import_confirm",
+        "tournament:volunteer_create",
+        "tournament:volunteer_edit",
+        "tournament:volunteer_delete",
+        "tournament:volunteer_import",
+        "tournament:volunteer_import_confirm",
+        "tournament:volunteer_inline_assign",
+        "tournament:volunteer_role_create",
+        "tournament:volunteer_role_edit",
+        "tournament:volunteer_role_delete",
+        "tournament:volunteer_event_create",
+        "tournament:volunteer_event_edit",
+        "tournament:volunteer_event_delete",
+        "soccer:match_schedule",
+        "soccer:stage_schedule",
     }
 )
 
@@ -259,6 +288,8 @@ ROOT = {
     "soccer_api:match_result": R_API,
     "core:mail_open": R_TELEMETRY,
     "core:mail_click": R_TELEMETRY,
+    "core:my_teams": R_NONE,  # lists the caller's teams; writes nothing
+    "core:sport_order": R_NONE,  # the user's own sidebar order, not tournament rows
 }
 
 
