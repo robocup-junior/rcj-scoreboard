@@ -568,3 +568,30 @@ def test_stage_schedule_keeps_not_scheduled_for_matches_still_to_be_played(host_
     cancelled_row = body[order[1] : order[2]]
     assert '<div class="soccer-fixture-time">—</div>' in cancelled_row
     assert '<strong class="soccer-missing">Not set</strong>' not in cancelled_row
+
+
+def test_field_deleted_after_the_form_is_refused_under_the_lock(stage, host):
+    """The form validated the field before the lock; a field gone by then is a clean error."""
+    match = pending_match(stage)
+    field = FieldFactory(tournament=stage.league.tournament)
+    stale = change(match, field, at(stage.league.tournament, 10))
+    type(field).objects.filter(pk=field.pk).delete()  # between form validation and the lock
+    with pytest.raises(ScheduleChangeError) as exc:
+        change_schedule([stale], actor=host)
+    assert "accepts this league" in exc.value.errors[0] and not exc.value.stale
+    match.refresh_from_db()
+    assert match.scheduled_start is None
+
+
+def test_field_restricted_to_other_leagues_after_the_form_is_refused(stage, host):
+    from core.tests.factories import LeagueFactory
+
+    match = pending_match(stage)
+    field = FieldFactory(tournament=stage.league.tournament)
+    stale = change(match, field, at(stage.league.tournament, 10))
+    field.leagues.set([LeagueFactory(tournament=stage.league.tournament)])
+    with pytest.raises(ScheduleChangeError) as exc:
+        change_schedule([stale], actor=host)
+    assert "accepts this league" in exc.value.errors[0]
+    match.refresh_from_db()
+    assert match.scheduled_start is None

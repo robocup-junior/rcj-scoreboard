@@ -640,6 +640,98 @@ class TestNothingLeftToPlace:
         assert b"Nothing was cleared" in resp.content
         assert Match.objects.get(stage=ready_stage).scheduled_start == before
 
+    def test_plain_post_rechecks_the_preconditions(self, host_client, ready_stage):
+        """A stale confirm page must not place with a field window that is gone."""
+        from soccer.models import FieldAvailability
+
+        FieldAvailability.objects.all().delete()  # after the page loaded
+        resp = host_client.post(_url(ready_stage))
+        assert resp.status_code == 200
+        assert b"Nothing was placed" in resp.content
+        assert Match.objects.get(stage=ready_stage).scheduled_start is None
+        assert f"autoplace_report_{ready_stage.pk}" not in host_client.session
+
+    @pytest.mark.django_db(transaction=True)
+    @pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
+    def test_plain_post_waits_for_an_uncommitted_field_window_removal(
+        self, host_client, ready_stage
+    ):
+        """Real row locks: a plain run racing a field window removal waits, then refuses."""
+        from soccer.models import FieldAvailability
+
+        deleting = threading.Event()
+        waited = []
+
+        def remove_windows():
+            try:
+                with transaction.atomic():
+                    FieldAvailability.objects.all().delete()
+                    deleting.set()
+                    waited.append(_another_transaction_waits_on_this_one())
+            finally:
+                connection.close()
+
+        def run():
+            try:
+                assert deleting.wait(timeout=5)
+                return host_client.post(_url(ready_stage))
+            finally:
+                connection.close()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            removed = pool.submit(remove_windows)
+            resp = pool.submit(run).result(timeout=15)
+            removed.result(timeout=15)
+        assert waited == [True], "the run never waited on the uncommitted removal"
+        assert b"Nothing was placed" in resp.content
+        assert Match.objects.get(stage=ready_stage).scheduled_start is None
+
+    @pytest.mark.django_db(transaction=True)
+    @pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
+    def test_clear_and_rerun_waits_for_an_uncommitted_referee_deactivation(
+        self, host_client, ready_stage
+    ):
+        """Real row locks: a referee deactivated while the reset runs either waits for it or is
+        seen by it; the match is never left silently unstaffed."""
+        _place_all(ready_stage)
+        referee = Referee.objects.get()
+        deactivating = threading.Event()
+        waited = []
+
+        def reset():
+            try:
+                return host_client.post(_url(ready_stage), {"action": "reset"})
+            finally:
+                connection.close()
+
+        def deactivate():
+            try:
+                with transaction.atomic():
+                    # Take the referee row first, as a save that began before the reset would.
+                    Referee.objects.select_for_update().get(pk=referee.pk)
+                    deactivating.set()
+                    waited.append(_another_transaction_waits_on_this_one())
+                    Referee.objects.filter(pk=referee.pk).update(active=False)
+            finally:
+                connection.close()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            saving = pool.submit(deactivate)
+            assert deactivating.wait(timeout=5)
+            resp = pool.submit(reset).result(timeout=15)
+            saving.result(timeout=15)
+        assert waited == [True], "the reset never waited on the referee row"
+        assert resp.status_code in (200, 302)
+        match = Match.objects.get(stage=ready_stage)
+        # Re-placed after the deactivation committed: with nobody left it is understaffed, and
+        # the report says so (or the reset refused and kept the schedule).
+        if resp.status_code == 302:
+            body = host_client.get(resp.url).content.decode()
+            assert not match.match_referees.exists()
+            assert "Understaffed" in body
+        else:
+            assert match.scheduled_start is not None
+
     def test_progress_and_fixtures_swap_auto_place_for_rerun(self, host_client, ready_stage):
         unplaced_progress = host_client.get(_progress_url(ready_stage)).content.decode()
         assert "Auto-place schedule" in unplaced_progress
@@ -651,6 +743,13 @@ class TestNothingLeftToPlace:
 
 
 class TestOldReportUrl:
+    def test_head_does_not_consume_the_report(self, host_client, ready_stage):
+        host_client.post(_url(ready_stage))
+        assert host_client.head(_progress_url(ready_stage)).status_code == 200
+        body = host_client.get(_progress_url(ready_stage)).content.decode()
+        assert "1 match placed" in body
+        assert "1 match placed" not in host_client.get(_progress_url(ready_stage)).content.decode()
+
     def test_redirects_to_progress(self, host_client, frozen_stage):
         resp = host_client.get(_url(frozen_stage, "tournament:stage_autoplace_report"))
         assert resp.status_code == 302

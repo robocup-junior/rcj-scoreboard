@@ -428,7 +428,8 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
         reset = action == ACTION_RESET
         try:
             with transaction.atomic():
-                if reset and (refused := self._refuse_reset()):
+                # A stale confirm page must not run what the checks now refuse, plain or reset.
+                if refused := self._refuse(reset=reset):
                     return refused
                 result = autoplace_stage(
                     self.stage, mode=ACTION_RESET if reset else "fill", actor=request.user
@@ -457,14 +458,21 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
         # Progress shows what was placed and what's next; no flash, the report panel says it.
         return redirect(self.url("soccer:stage_progress"))
 
-    def _refuse_reset(self):
-        """The error page when a reset may not run, checked under the locks the reset takes.
+    def _refuse(self, *, reset: bool):
+        """The error page when a run may not go ahead, checked under the locks the run takes.
 
-        A field window or referee removed after the page loaded must not let the reset clear
-        a schedule it then cannot rebuild. The schedule settings are locked and read again
-        too: a save that turns auto-placement off either waits for the reset or is seen here.
+        A field window, referee or setting changed after the page loaded must not let a run
+        place with what is gone (or a reset clear a schedule it cannot rebuild). The referee
+        rows are locked with the schedule rows, so a referee deactivated meanwhile either
+        waits for the run or is seen by this check. The schedule settings are locked and read
+        again too: a save that turns auto-placement off either waits or is seen here.
         """
         _lock_tournament_rows(self.stage)
+        list(
+            Referee.objects.select_for_update(of=("self",))
+            .filter(tournament=self.stage.league.tournament)
+            .order_by("pk")
+        )
         tournament = self.stage.league.tournament
         template = (
             ScheduleTemplate.objects.select_for_update().filter(tournament=tournament).first()
@@ -472,13 +480,17 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
         if template is not None:
             tournament.schedule_template = template  # the plan and the reset both read this one
         plan = self.build_plan()
-        if plan.can_reset:
+        if reset:
+            if plan.can_reset:
+                return None
+            return self.render_error(
+                "Nothing was cleared: the schedule can only be re-run once every match "
+                "has a time and the checks below pass.",
+                plan=plan,
+            )
+        if plan.preconditions.passes:
             return None
-        return self.render_error(
-            "Nothing was cleared: the schedule can only be re-run once every match "
-            "has a time and the checks below pass.",
-            plan=plan,
-        )
+        return self.render_error("Nothing was placed: a check below no longer passes.", plan=plan)
 
     def _set_stage_referees(self, count: int | None):
         """Set (0) or clear (``None``) this stage's referees-per-match override.

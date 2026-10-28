@@ -120,7 +120,12 @@ class StageProgressView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
         matches, sections = stage_match_sections(stage)
         can_schedule = Cap.SCHEDULE_EDIT in self.staff.caps(self.league)
         # Auto-place lands here (#376): its one-shot report sits above the match list.
-        report = autoplace.pop_report(self.request, stage) if can_schedule else None
+        # Only a GET consumes it: a HEAD (link preview, uptime check) must not eat the report.
+        report = (
+            autoplace.pop_report(self.request, stage)
+            if can_schedule and self.request.method == "GET"
+            else None
+        )
         return super().get_context_data(
             autoplace_report=report,
             autoplace_fixes=autoplace.unplaced_fixes(stage, report) if report else [],
