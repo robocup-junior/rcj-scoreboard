@@ -629,7 +629,9 @@ def test_swiss_with_rounds_left_is_not_complete_and_offers_the_next_round(
     assert "Complete" not in body
     assert "2 of 6 matches · round 1 of 3" in body
     assert _next_round_link(stage) in body
-    assert _next_stage_link(stage) not in body
+    # Ending early is a plain link under "More", never the primary step.
+    assert body.count(_next_stage_link(stage)) == 1
+    assert "Generate next stage now" in body
     # The link opens the same confirm page as Progress, ready to run.
     confirm = host_client.get(_next_round_link(stage))
     assert confirm.context["plan"].can_run
@@ -666,6 +668,51 @@ def test_swiss_is_complete_once_every_round_is_reported(host_client, swiss_after
     assert "● Complete" in body
     assert "6 of 6 matches · round 3 of 3" in body
     assert _next_round_link(stage) not in body
+
+
+def test_last_swiss_stage_can_end_early_only_when_nothing_is_scheduled(
+    host_client, swiss_after_round_1
+):
+    stage = swiss_after_round_1
+    url = _league_url("league_detail", stage.league)
+    assert "Generate next stage now" in host_client.get(url).content.decode()
+    generate_swiss_round(stage)
+    body = host_client.get(url).content.decode()
+    assert "Generate next stage now" not in body
+    assert _next_stage_link(stage) not in body
+
+
+def test_early_exit_is_not_offered_when_a_stage_follows_or_to_non_configurers(
+    host_client, client_for, swiss_after_round_1
+):
+    stage = swiss_after_round_1
+    url = _league_url("league_detail", stage.league)
+    assert "Generate next stage now" not in client_for("scorer").get(url).content.decode()
+    StageFactory(league=stage.league, name="Later", order=stage.order + 1)
+    assert "Generate next stage now" not in host_client.get(url).content.decode()
+
+
+def test_fully_cancelled_stage_shows_no_results_not_complete(host_client, fixture_league):
+    stage = _stage_with_fixtures(fixture_league, STAGE_TYPE_SWISS, 4, swiss_rounds=1)
+    stage.matches.filter(is_bye=False).update(status=Match.Status.CANCELLED)
+    response = host_client.get(_league_url("league_detail", stage.league))
+    body = response.content.decode()
+    assert "No results" in body
+    assert "Complete" not in body
+    assert _steps(response) == {stage.name: None}
+    assert _next_stage_link(stage) not in body
+
+
+def test_swiss_without_a_config_row_is_not_complete_after_round_1(host_client, swiss_after_round_1):
+    stage = swiss_after_round_1
+    SoccerStageConfig.objects.filter(stage=stage).delete()
+    response = host_client.get(_league_url("league_detail", stage.league))
+    body = response.content.decode()
+    assert _steps(response) == {"Swiss": None}
+    assert "Complete" not in body
+    assert "Rounds unknown" in body
+    assert "None" not in body
+    assert _next_stage_link(stage) not in body
 
 
 def test_swiss_before_finals_offers_its_next_round_and_keeps_advance_secondary(

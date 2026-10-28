@@ -103,15 +103,19 @@
                 <span class="pill accent" title="{{ stage.fixture_summary.outstanding_count }} match(es) still scheduled">● {{ stage.fixture_summary.reported_count }}/{{ stage.fixture_summary.progress_total }} done</span>
               {% elif stage.fixture_summary.rounds_left %}
                 <span class="pill accent" title="{{ stage.fixture_summary.rounds_left }} round{{ stage.fixture_summary.rounds_left|pluralize }} still to generate">● Round {{ stage.fixture_summary.current_round }} of {{ stage.fixture_summary.round_count }} done</span>
-              {% else %}
+              {% elif stage.fixture_summary.round_plan_unknown %}
+                <span class="pill mute" title="This Swiss stage has no round count; set one in Edit">Rounds unknown</span>
+              {% elif stage.fixture_summary.is_complete %}
                 <span class="pill ok" title="Every match in this stage has a result">● Complete</span>
+              {% else %}
+                <span class="pill mute" title="Every match in this stage was cancelled">No results</span>
               {% endif %}
             </td>
             <td data-label="Fixtures">
               {% if stage.fixture_summary %}
                 {% with summary=stage.fixture_summary %}
                   {% if summary.current_round is not None %}
-                    <span class="mono" style="color:var(--mute)">{{ summary.generated_match_count }} of {{ summary.planned_match_count }} match{{ summary.planned_match_count|pluralize:"es" }} · round {{ summary.current_round }} of {{ summary.round_count }}</span>
+                    <span class="mono" style="color:var(--mute)">{{ summary.generated_match_count }} of {{ summary.planned_match_count }} match{{ summary.planned_match_count|pluralize:"es" }} · round {{ summary.current_round }}{% if summary.round_count %} of {{ summary.round_count }}{% endif %}</span>
                   {% else %}
                     <span class="mono" style="color:var(--mute)">{{ summary.match_count }} match{{ summary.match_count|pluralize:"es" }}{% if summary.round_count %} · {{ summary.round_count }} round{{ summary.round_count|pluralize }}{% endif %}</span>
                   {% endif %}
@@ -152,6 +156,11 @@
                   {% if stage.fixture_summary %}
                     <a class="btn btn-sm"
                        href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Teams &amp; fixtures</a>
+                  {% endif %}
+                  {% if stage.can_end_early and "league.configure" in caps %}
+                    <a class="btn btn-sm"
+                       href="{% url 'tournament:stage_create_next' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}"
+                       title="Ends {{ stage.name }} before its remaining rounds">Generate next stage now</a>
                   {% endif %}
                   {% if "schedule.edit" in caps and stage.advance_state %}{% with state=stage.advance_state %}
                     {% if state.is_eligible and stage.next_step.kind == "swiss_round" %}

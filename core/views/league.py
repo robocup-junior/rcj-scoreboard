@@ -65,9 +65,19 @@ class _FixtureSummary:
         return self.reported_count > 0 and self.outstanding_count == 0
 
     @property
+    def round_plan_unknown(self) -> bool:
+        """A Swiss stage whose round count is missing (its config row was deleted)."""
+        return self.current_round is not None and self.round_count is None
+
+    @property
     def is_complete(self) -> bool:
         """Every round is generated and reported; Swiss needs all ``swiss_rounds`` rounds."""
-        return self.round_reported and not self.rounds_left
+        return self.round_reported and not self.rounds_left and not self.round_plan_unknown
+
+    @property
+    def can_end_early(self) -> bool:
+        """Swiss rounds remain, but nothing is scheduled and something was reported."""
+        return bool(self.rounds_left) and self.round_reported
 
     @property
     def progress_total(self) -> int:
@@ -105,11 +115,13 @@ def _swiss_fields(stage, played, round_ids) -> dict:
     """Swiss summary fields from the stage's non-bye rows and ``[round_id, ...]`` by index."""
     current = len(round_ids)
     config = getattr(stage, "soccer_config", None)
-    planned_rounds = max(current, (config.swiss_rounds if config else None) or 0)
+    configured = (config.swiss_rounds if config else None) or None
+    planned_rounds = max(current, configured or 0)
     latest = round_ids[-1] if round_ids else None
     per_round = sum(row["stage_round_id"] == latest for row in played)
     return {
-        "round_count": planned_rounds or None,
+        # Unknown (not "the generated rounds") when the config row is missing.
+        "round_count": planned_rounds if configured else None,
         "current_round": current,
         "generated_match_count": len(played),
         "planned_match_count": len(played) + (planned_rounds - current) * per_round,
@@ -287,6 +299,7 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
             stage.fixture_summary = summaries.get(stage.id)
             stage.advance_state = None
             stage.next_step = None
+            stage.can_end_early = False
         # The Advance CTA needs schedule rights; skip its standings compute for everyone else.
         if can_schedule_edit:
             for stage, nxt in pairwise(stages):
@@ -297,6 +310,9 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
                 stage.advance_target_name = nxt.name
             for stage in stages:
                 stage.next_step = stage_next_step(stage, is_last=stage is stages[-1])
+        # Only the last stage can end early into a new stage; earlier ones use Advance.
+        if stages and stages[-1].fixture_summary is not None:
+            stages[-1].can_end_early = stages[-1].fixture_summary.can_end_early
         ctx["stages"] = stages
 
         # Standings panel for the latest stage that has matches.
