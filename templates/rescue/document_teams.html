@@ -72,8 +72,12 @@
               <td>{{ row.form.deadline }}</td>
               <td>{{ row.form.penalty_percent }}</td>
               <td>
-                <a href="{{ row.portal_url }}" target="_blank" rel="noopener">Open</a>
-                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="navigator.clipboard.writeText('{{ row.portal_url|escapejs }}')">Copy link</button>
+                {% if row.portal_url %}
+                  <a href="{{ row.portal_url }}" target="_blank" rel="noopener">Open</a>
+                  <button type="button" class="btn btn-sm btn-outline-secondary" onclick="navigator.clipboard.writeText('{{ row.portal_url|escapejs }}')">Copy link</button>
+                {% else %}
+                  <span class="text-muted">No portal link</span>
+                {% endif %}
               </td>
               <td style="text-align:right">
                 <button type="submit" form="doc-row-{{ row.team.pk }}" class="btn btn-sm btn-primary">Save</button>
