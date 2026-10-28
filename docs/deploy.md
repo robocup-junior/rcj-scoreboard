@@ -66,7 +66,14 @@ House style matches `rcj-slot-manager`.
      | `rescue/team/<pk>/<token>/document/` (document portal: picture 5, pdf 20, zip 50, movie 500 MB) | 500 MB | `520m` |
 
      Each cap is the largest file on that route plus headroom for the
-     multipart encoding and the form's text fields. The document portal
+     multipart encoding and the form's text fields. Django's own limits in
+     `rcj_scoreboard/settings.py` do not replace these caps:
+     `DATA_UPLOAD_MAX_MEMORY_SIZE` (2.5 MiB) bounds only the non-file part
+     of a request (form fields, JSON), and `FILE_UPLOAD_MAX_MEMORY_SIZE`
+     (2.5 MiB) only decides when an upload is spooled to a temp file, so a
+     10 MB robot photo passes Django and must also fit the proxy's
+     `client_max_body_size`. If you lower a proxy cap below a form's limit,
+     uploads that size get a 413 from the proxy. The document portal
      posts every file question in one request, so a team uploading
      several large files at once can exceed `520m`; they get an nginx
      413 and should save the files one at a time (already uploaded files

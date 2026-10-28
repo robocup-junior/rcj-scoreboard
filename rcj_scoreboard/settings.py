@@ -138,6 +138,18 @@ STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 STATICFILES_DIRS = [BASE_DIR / "static"]
 
+# Request size limits, set explicitly (Django's 2.5 MiB defaults) so any change is a
+# reviewed diff. Neither one caps an uploaded file:
+# - DATA_UPLOAD_MAX_MEMORY_SIZE bounds a request body apart from its files (form fields,
+#   JSON posts); past it Django answers 400.
+# - FILE_UPLOAD_MAX_MEMORY_SIZE is where an upload moves from memory to a temp file, so a
+#   10 MB robot photo (RobotPhotoForm.MAX_IMAGE_BYTES) or a 500 MB document is spooled
+#   to disk instead of held in a worker's memory.
+# File sizes are capped by each form's own limit and by the proxy's client_max_body_size
+# (docs/deploy.md).
+DATA_UPLOAD_MAX_MEMORY_SIZE = 2_621_440
+FILE_UPLOAD_MAX_MEMORY_SIZE = 2_621_440
+
 # Production MEDIA_ROOT must be a mounted volume or photos vanish on redeploy.
 MEDIA_URL = "media/"
 MEDIA_ROOT = Path(env("MEDIA_ROOT", default=str(BASE_DIR / "media")))

@@ -96,3 +96,10 @@ def test_proxy_with_trusted_hops_boots():
         CACHE_URL="dbcache://rcj_cache_table", USE_X_FORWARDED_PROTO="1", TRUSTED_PROXY_HOPS="1"
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_request_size_limits_are_set_explicitly():
+    """Not left to Django's defaults, so a change is a reviewed diff (see docs/deploy.md)."""
+    import rcj_scoreboard.settings as module
+
+    assert module.DATA_UPLOAD_MAX_MEMORY_SIZE == module.FILE_UPLOAD_MAX_MEMORY_SIZE == 2_621_440
