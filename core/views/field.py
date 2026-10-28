@@ -136,8 +136,8 @@ class FieldUpdateView(_FieldFormMixin, _FieldScopedMixin, UpdateView):
         # The archive toggle takes the same lock, so re-check it on the locked row: an
         # archive that committed after dispatch's check must still refuse the edit.
         with transaction.atomic():
-            locked = Tournament.objects.select_for_update().filter(pk=self.tournament.pk).first()
-            if locked is not None and locked.is_archived:
+            locked = Tournament.objects.select_for_update().get(pk=self.tournament.pk)
+            if locked.is_archived:
                 return archived_response(request, locked)
             return super().post(request, *args, **kwargs)
 

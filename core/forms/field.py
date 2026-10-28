@@ -46,7 +46,6 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
 
     def __init__(self, *args, league, **kwargs):
         super().__init__(*args, **kwargs)
-        self.league = league
         if self.instance.pk is None:
             self.instance.tournament = league.tournament
             current = [league.pk]
