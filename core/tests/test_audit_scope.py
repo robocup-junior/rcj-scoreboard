@@ -376,6 +376,17 @@ def test_hand_written_update_stores_the_rest_of_the_record_without_its_changes()
     assert "updated_at" not in unchanged  # auto_now: stamped after the entry is written
 
 
+def _without_times(data):
+    """``data`` minus its timestamps, whose digits can hold a secret by chance (``…:27.6``)."""
+    if isinstance(data, dict):
+        return {
+            k: _without_times(v) for k, v in data.items() if k not in ("created_at", "updated_at")
+        }
+    if isinstance(data, list):
+        return [_without_times(v) for v in data]
+    return data
+
+
 def test_volunteer_personal_data_stays_masked(tournament):
     volunteer = factories.VolunteerFactory(
         tournament=tournament, notes="allergic to peanuts", preferences="maze judge"
@@ -386,8 +397,8 @@ def test_volunteer_personal_data_stays_masked(tournament):
     volunteer.save()
     created, updated = LogEntry.objects.get_for_object(volunteer).order_by("pk")
 
-    text = json.dumps([created.changes, created.additional_data, updated.changes])
-    text += json.dumps(updated.additional_data)
+    entries = [created.changes, created.additional_data, updated.changes, updated.additional_data]
+    text = json.dumps(_without_times(entries))
     for secret in ("female", "27", "31", "SK", "peanuts", "maze"):
         assert secret not in text
     assert updated.changes["age"] == ["[redacted]", "[redacted]"]
