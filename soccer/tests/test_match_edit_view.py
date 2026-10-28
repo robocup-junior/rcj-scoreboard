@@ -99,6 +99,9 @@ def test_get_terminal_match_renders_readonly(scorer_client, match):
     assert response.status_code == 200
     assert b"terminal" in response.content.lower()
     assert b'name="version"' not in response.content
+    # Production runs without Django admin, so the page points at a person instead.
+    assert b"ask a site admin" in response.content
+    assert b"Django admin" not in response.content
 
 
 @pytest.mark.parametrize("terminal", [False, True])

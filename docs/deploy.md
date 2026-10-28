@@ -92,8 +92,11 @@ House style matches `rcj-slot-manager`.
 5. **Create the first site admin.** No account is granted admin rights
    automatically. Once the stack is up, open a console on the `web`
    container (Portainer → *Containers* → `web` → *Console*) and run
-   `python manage.py createsuperuser`. Further admins can be promoted
-   from Django admin afterwards.
+   `python manage.py site_admin grant you@example.org`. It creates the
+   account if there is none; there is no password, so sign in with the
+   emailed link as usual. Further site admins are granted (and revoked)
+   the same way, from the console only; see
+   [Break-glass fixes](#break-glass-fixes).
 
 ## What happens on each deploy
 
@@ -121,6 +124,10 @@ House style matches `rcj-slot-manager`.
 - **Database** lives in the `postgres_data` volume. Backups (nightly
   `pg_dump` + tournament-window hourly) are tracked separately in
   issue #39 and are not part of this stack yet.
+- **Django admin is off.** `/admin/` is not mounted in production. Fixes
+  that have no page in the app yet are management commands, and
+  re-enabling admin is the last resort; see
+  [Break-glass fixes](#break-glass-fixes).
 - **Scaling**: `GUNICORN_WORKERS` (default 2) is plenty for a
   single-tournament host; raise it on bigger machines.
 - **Deviation from issue #37**: the web service runs plain gunicorn
@@ -129,3 +136,56 @@ House style matches `rcj-slot-manager`.
   projects deploy the same way. Revisit if/when something needs ASGI.
 - **Metrics** (`/metrics/`, issue #44) and **Sentry** are Phase 2 /
   opt-in items, not included here.
+
+## Break-glass fixes
+
+Production runs without Django admin: `/admin/` is mounted only when
+`DJANGO_ADMIN_ENABLED` is set. It defaults to `DEBUG`, so local
+development keeps it and the production stack (`DEBUG` empty) does not.
+The few fixes that have no page in the app yet are management commands.
+Run them from a console on the `web` container (Portainer →
+*Containers* → `web` → *Console*):
+
+| Command | What it does |
+|---|---|
+| `python manage.py site_admin grant EMAIL` | Make EMAIL a site admin. Creates a passwordless account if there is none |
+| `python manage.py site_admin revoke EMAIL` / `list` | Take site admin away / list the site admins |
+| `python manage.py region_admin grant EMAIL REGION` | Make EMAIL an admin of REGION (a slug from `core/regions.py`, e.g. `germany`) |
+| `python manage.py region_admin revoke EMAIL [REGION]` | Take one region, or every region, away from EMAIL |
+| `python manage.py region_admin list [EMAIL] [--region REGION]` | List region admins |
+| `python manage.py user show EMAIL` | The account and everything it holds: site admin, regions, hosted tournaments, staff roles |
+| `python manage.py user deactivate EMAIL` / `reactivate EMAIL` | A deactivated account cannot sign in and holds no rights |
+| `python manage.py user set-email EMAIL NEW_EMAIL` | Change the address the account signs in with (accounts are not merged) |
+| `python manage.py user set-name EMAIL FIRST LAST` | Set the name (`''` clears one) |
+| `python manage.py tournament host add SLUG EMAIL` / `host remove SLUG EMAIL` | Add or remove a host, e.g. when the last host has left |
+| `python manage.py tournament unarchive SLUG` | Make an archived tournament editable again |
+| `python manage.py tournament set-region SLUG REGION` | Move a tournament to another region (its region admins change with it) |
+
+Every write action takes `--dry-run`: run it first, read what it would
+change, then run it again without the flag. Running a command twice is
+harmless: the second run reports that nothing changed. Each change is
+printed and logged as a JSON line from the `core.break_glass` logger
+with `"via": "cli"` (in `docker logs web`). Changes to a tournament also
+show in its Activity, as made by "Server command line".
+
+### Last resort: Django admin
+
+For anything the commands do not cover, Django admin can be switched on
+for a short while:
+
+1. Take a backup of the database first.
+2. Set `DJANGO_ADMIN_ENABLED=1` in the stack's environment variables and
+   restart `web` (Portainer → *Stacks* → *Update the stack*). While it is
+   on, every start prints the system-check warning
+   `rcj_scoreboard.W001`.
+3. Sign in to the app with the emailed link as a site admin, then open
+   `/admin/`. Only active site admins (superusers) get in; `is_staff`
+   alone grants nothing.
+4. Fix the data, and note down what you changed. **Admin edits bypass
+   the archive lock**: admin edits an archived tournament as if it were
+   open. Admin changes to accounts, region admins, hosts, field playing
+   times and Soccer stage settings leave no entry in Activity.
+5. Remove `DJANGO_ADMIN_ENABLED` (or set it to `0`) and restart `web`
+   again. Check that `/admin/` is a 404.
+
+`python manage.py shell` remains for anything else.

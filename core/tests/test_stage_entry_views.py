@@ -242,6 +242,19 @@ def test_status_flip(host_client, stage, name, start, end):
     assert entry.status == end
 
 
+def test_pipeline_status_refusal_points_to_a_site_admin(host_client, stage):
+    entry = StageEntryFactory(stage=stage, status=StageEntry.Status.ADVANCED)
+    response = host_client.post(_url("entry_withdraw", stage, entry), follow=True)
+    text = response.content.decode()
+    assert "If it needs overriding, ask a site admin." in text
+    assert "admin only" not in text
+    # The list's "managed by fixtures" tooltip says the same.
+    assert (
+        'title="This status was set by fixture standings. If it needs overriding, ask a site'
+        in text
+    )
+
+
 def test_withdraw_works_after_freeze_and_is_audited(host_client, frozen_entry):
     host_client.post(_url("entry_withdraw", frozen_entry.stage, frozen_entry))
     frozen_entry.refresh_from_db()

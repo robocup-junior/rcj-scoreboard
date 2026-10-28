@@ -240,8 +240,7 @@ class _EntryStatusView(_EntryPageMixin, View):
                 messages.error(
                     request,
                     f"Cannot change status of {entry.team.name}: the fixtures pipeline "
-                    f"marked it '{status_label}'. Override manually through the admin only "
-                    "if you know the invariant is still satisfied.",
+                    f"marked it '{status_label}'. If it needs overriding, ask a site admin.",
                 )
             elif entry.status == self.target_status:
                 messages.info(request, f"{entry.team.name} is already {status_label}.")
