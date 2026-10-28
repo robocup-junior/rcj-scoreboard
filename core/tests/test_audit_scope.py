@@ -373,6 +373,7 @@ def test_hand_written_update_stores_the_rest_of_the_record_without_its_changes()
     assert unchanged["comment"] == "kept"
     assert "home_goals" not in unchanged and "reported_by" not in unchanged
     assert "version" not in unchanged  # excluded from Match's registration
+    assert "updated_at" not in unchanged  # auto_now: stamped after the entry is written
 
 
 def test_volunteer_personal_data_stays_masked(tournament):

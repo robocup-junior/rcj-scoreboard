@@ -149,13 +149,16 @@ def record_state(obj: Model, *, limit: int | None = RECORD_VALUE_LIMIT) -> dict[
     """Every audited field of ``obj`` as auditlog writes it, masks applied, ``"None"`` kept.
 
     Deferred fields are left out (reading them would cost a query each, and the page shows a
-    missing field as unknown, never as a guess), and so are values over ``limit``.
+    missing field as unknown, never as a guess), and so are values over ``limit``. So are
+    ``auto_now`` timestamps: an update entry is written before the save stamps the new time.
     """
     deferred = obj.get_deferred_fields()
     names = [
         field.name
         for field in audited_fields(type(obj))
-        if not field.primary_key and field.attname not in deferred
+        if not field.primary_key
+        and field.attname not in deferred
+        and not getattr(field, "auto_now", False)
     ]
     if not names:
         return {}
