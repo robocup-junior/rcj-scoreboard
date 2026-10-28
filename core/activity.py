@@ -121,6 +121,9 @@ def who_label(entry: LogEntry) -> str:
     """The actor's email; if the account is gone, the email auditlog stored with the entry."""
     email = entry.actor.email if entry.actor is not None else entry.actor_email
     if not email:
+        # The break-glass management commands (core/break_glass.py) run with no account.
+        if (entry.additional_data or {}).get("via") == "cli":
+            return "Server command line"
         return "System"
     via = (entry.additional_data or {}).get("via_token")
     if via:
