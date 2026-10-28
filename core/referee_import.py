@@ -245,13 +245,31 @@ def _load_json(text: str):
         items = json.loads(text)
     except json.JSONDecodeError as exc:
         return _file_error(f"File is not valid JSON: {exc}")
+    except RecursionError:
+        return _file_error("File is not valid JSON: it is nested too deeply.")
     if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
         return _file_error("JSON file must be an array of objects.")
+    # A cell is a scalar or a flat list, as in the CSV. Deeper nesting json.loads still
+    # accepts would overflow the recursion in ``_text``.
+    if any(not _is_cell(value) for item in items for value in item.values()):
+        return _file_error(
+            "JSON values must be text, numbers, true/false, null or a list of those."
+        )
     # A "\u0000" escape decodes to the NUL the raw-text check already refuses.
     if _contains_nul(items):
         return _file_error(NUL_ERROR)
     header = list(dict.fromkeys(key for item in items for key in item))
     return header, list(enumerate(items, start=2))
+
+
+def _is_scalar(value) -> bool:
+    return value is None or isinstance(value, str | int | float | bool)
+
+
+def _is_cell(value) -> bool:
+    if isinstance(value, list):
+        return all(_is_scalar(v) for v in value)
+    return _is_scalar(value)
 
 
 def _contains_nul(value) -> bool:

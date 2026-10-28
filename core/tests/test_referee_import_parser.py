@@ -443,6 +443,24 @@ def test_json_with_escaped_nul_is_file_error(tournament, item):
     assert "NUL" in result.file_errors[0]
 
 
+@pytest.mark.parametrize("depth", [50, 5_000, 200_000])
+def test_deeply_nested_json_is_file_error(tournament, depth):
+    """Past the C parser's limit json.loads raises RecursionError; below it, a deep list
+    would overflow ``_text``. Both are file errors, not a 500."""
+    raw = '[{"first_name": "Mia", "last_name": "S", "cannot_host": ' + "[" * depth
+    raw += "]" * depth + "}]"
+    result = parse_referee_file(io.BytesIO(raw.encode()), "refs.json", tournament)
+    assert result.rows == []
+    assert len(result.file_errors) == 1
+
+
+def test_json_object_value_is_file_error(tournament):
+    raw = json.dumps([{"first_name": {"given": "Mia"}, "last_name": "S"}]).encode()
+    result = parse_referee_file(io.BytesIO(raw), "refs.json", tournament)
+    assert result.rows == []
+    assert "JSON values must be" in result.file_errors[0]
+
+
 def test_json_unknown_key_is_file_error(tournament):
     raw = json.dumps([{"first_name": "Mia", "last_name": "S", "shoe": 1}]).encode()
     result = parse_referee_file(io.BytesIO(raw), "refs.json", tournament)
