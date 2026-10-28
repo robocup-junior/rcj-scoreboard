@@ -11,7 +11,7 @@ don't exercise.
 """
 
 import io
-from datetime import datetime
+from datetime import date, datetime
 
 import pytest
 from django.core.exceptions import ValidationError
@@ -163,29 +163,15 @@ def test_stage_hub_simulation_has_schedule_runs_ranking_but_no_maps_card(client)
     assert b">Maps<" not in resp.content
 
 
-def test_landing_page_offers_no_maps_link_for_simulation_stage(client):
-    """The Rescue landing page's per-stage pills gate Maps on the stage
-    actually owning maps. Gating them on "is a run stage" instead put a
-    dead link to a 404 on every Simulation stage."""
-    tournament = TournamentFactory(is_public=False)
-    stage = _sim_stage(tournament)
-    client.force_login(_staff(tournament, "rescue.committee"))
-
-    resp = client.get(reverse("rescue:landing", kwargs={"slug": tournament.slug}))
-    assert resp.status_code == 200
-    maps_url = _url("stage_maps", tournament, stage.league, pk=stage.pk)
-    runs_url = _url("stage_runs", tournament, stage.league, pk=stage.pk)
-    assert runs_url.encode() in resp.content
-    assert maps_url.encode() not in resp.content
-
-
 # ---------------------------------------------------------------------------
 # Schedule generator/CSV/execute end-to-end for Simulation (no maps)
 # ---------------------------------------------------------------------------
 
 
 def test_generator_creates_simulation_runs_without_selecting_maps(client):
-    tournament = TournamentFactory(is_public=False)
+    tournament = TournamentFactory(
+        start_date=date(2026, 7, 17), end_date=date(2026, 7, 19), is_public=False
+    )
     stage = _sim_stage(tournament)
     teams = [TeamFactory(league=stage.league, name=f"Team{i}") for i in range(4)]
     rounds = [RescueRoundFactory(tournament=tournament, name=f"R{i}") for i in range(4)]
@@ -219,7 +205,9 @@ def test_generator_creates_simulation_runs_without_selecting_maps(client):
 
 
 def test_csv_import_without_map_column_creates_simulation_runs(client):
-    tournament = TournamentFactory(is_public=False)
+    tournament = TournamentFactory(
+        start_date=date(2026, 7, 17), end_date=date(2026, 7, 19), is_public=False
+    )
     stage = _sim_stage(tournament)
     team = TeamFactory(league=stage.league, name="Team0")
     round_ = RescueRoundFactory(tournament=tournament, name="R1")

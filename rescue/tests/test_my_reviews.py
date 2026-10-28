@@ -1,5 +1,5 @@
 """The reviewer-facing "My reviews" page (RescueMyReviewsView), its sidebar
-entry, and the Rescue landing's Documents card pointing reviewers at it."""
+entry; the Rescue overview's Documents tool stays with configurers."""
 
 import pytest
 from django.urls import reverse
@@ -203,7 +203,7 @@ def test_sidebar_link_only_for_reviewers(client):
     assert b"My reviews" in client.get(landing).content
 
 
-def test_landing_documents_card_points_reviewers_at_my_reviews(client):
+def test_the_documents_tool_is_for_configurers_and_reviewers_use_my_reviews(client):
     tournament = TournamentFactory(is_public=True)
     league = _rescue_league(tournament)
     landing = reverse("rescue:landing", kwargs={"slug": tournament.slug})
@@ -212,15 +212,10 @@ def test_landing_documents_card_points_reviewers_at_my_reviews(client):
 
     client.force_login(_reviewer(league))
     content = client.get(landing).content
-    assert admin.encode() not in content
-    assert content.count(mine) == 2  # sidebar entry + Documents card
-    # The card's text matches where it leads: reviewing, not configuring.
-    assert b"Review the team documents assigned to you" in content
-    assert b"assign reviewers" not in content
+    assert admin.encode() not in content, "no link that would 403"
+    assert mine in content
 
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
     content = client.get(landing).content
     assert admin.encode() in content
     assert mine not in content
-    assert b"assign reviewers" in content
-    assert b"Review the team documents assigned to you" not in content

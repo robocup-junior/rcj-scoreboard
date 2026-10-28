@@ -1,0 +1,137 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block tournament_actions %}
+  <a class="btn btn-outline-secondary btn-sm"
+     href="{% url 'tournament:volunteer_list' slug=tournament.slug %}">Back to volunteers</a>
+{% endblock %}
+
+{% block tournament_content %}
+{% include "_back_link.html" %}
+<h2 class="h4 mb-3">Volunteer setup</h2>
+
+<h3 class="h5 mt-4 mb-2">Leagues</h3>
+<p class="text-muted">
+  Volunteer leagues are the tournament's own leagues — manage them under
+  <a href="{% url 'tournament:league_list' slug=tournament.slug %}">Leagues</a>.
+</p>
+{% if leagues %}
+  <p>
+    {% for league in leagues %}<span class="pill mute">{{ league.abbrev }} · {{ league.name }}</span> {% endfor %}
+  </p>
+{% else %}
+  <p class="text-muted">
+    No leagues yet, so volunteers can only be given general roles.
+    <a href="{% url 'tournament:league_create' slug=tournament.slug %}">Add a league.</a>
+  </p>
+{% endif %}
+
+<h3 class="h5 mt-4 mb-2">Roles</h3>
+<p class="text-muted">
+  <strong>Built-in roles</strong> are the staff roles every tournament has (Rescue judge,
+  Scorekeeper, …). Giving one to a volunteer gives their login account that role, the same
+  as granting it under
+  <a href="{% url 'tournament:staff_roles' slug=tournament.slug %}">Users &amp; roles</a>;
+  it covers the whole sport.
+  <strong>Custom roles</strong> are only labels for staffing and have no effect: one belongs
+  to one league and is shown with its short name in front (e.g. “RMZ Judge”); without a
+  league it is a general role anyone can be given. A custom role that means a built-in
+  one can be merged into it from its Edit page. Custom roles do not appear under Users &amp; roles.
+</p>
+<h4 class="h6 mt-3 mb-2">Built-in roles</h4>
+<div class="table-wrap">
+  <table class="table table-sm align-middle">
+    <thead>
+      <tr>
+        <th scope="col">Role</th>
+        <th scope="col">Sport</th>
+        <th scope="col">Effect</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for role in builtin_roles %}
+      <tr>
+        <td>{{ role.label }} <span class="pill ok">built-in</span></td>
+        <td>All of {{ role.sport.value|title }}</td>
+        <td class="text-muted">{{ role.summary }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<h4 class="h6 mt-3 mb-2">Custom roles</h4>
+{% if volunteer_roles %}
+  <div class="table-wrap">
+    <table class="table table-sm align-middle">
+      <thead>
+        <tr>
+          <th scope="col">Shown as</th>
+          <th scope="col">League</th>
+          <th scope="col">Position</th>
+          <th scope="col" class="text-end">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for role in volunteer_roles %}
+        <tr>
+          <td>{{ role.label }}</td>
+          <td>{% if role.league %}{{ role.league.name }}{% else %}General{% endif %}</td>
+          <td>{{ role.position }}</td>
+          <td class="text-end stack-actions" data-label="">
+            <span class="row-actions">
+              <a class="btn btn-sm btn-outline-secondary"
+                 href="{% url 'tournament:volunteer_role_edit' slug=tournament.slug pk=role.pk %}">Edit</a>
+              <a class="btn btn-sm btn-outline-danger"
+                 href="{% url 'tournament:volunteer_role_delete' slug=tournament.slug pk=role.pk %}">Delete</a>
+            </span>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% else %}
+  <p class="text-muted">No custom roles defined.</p>
+{% endif %}
+<div class="mt-2">
+  <a class="btn btn-primary btn-sm"
+     href="{% url 'tournament:volunteer_role_create' slug=tournament.slug %}">New custom role</a>
+</div>
+
+<h3 class="h5 mt-4 mb-2">Past events</h3>
+{% if volunteer_events %}
+  <div class="table-wrap">
+    <table class="table table-sm align-middle">
+      <thead>
+        <tr>
+          <th scope="col">Event</th>
+          <th scope="col">Year</th>
+          <th scope="col" class="text-end">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for event in volunteer_events %}
+        <tr>
+          <td>{{ event.name }}</td>
+          <td>{{ event.year }}</td>
+          <td class="text-end stack-actions" data-label="">
+            <span class="row-actions">
+              <a class="btn btn-sm btn-outline-secondary"
+                 href="{% url 'tournament:volunteer_event_edit' slug=tournament.slug pk=event.pk %}">Edit</a>
+              <a class="btn btn-sm btn-outline-danger"
+                 href="{% url 'tournament:volunteer_event_delete' slug=tournament.slug pk=event.pk %}">Delete</a>
+            </span>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% else %}
+  <p class="text-muted">No past events defined.</p>
+{% endif %}
+<div class="mt-2">
+  <a class="btn btn-primary btn-sm"
+     href="{% url 'tournament:volunteer_event_create' slug=tournament.slug %}">New event</a>
+</div>
+{% endblock %}
