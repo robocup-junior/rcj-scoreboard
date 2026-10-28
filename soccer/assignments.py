@@ -37,7 +37,7 @@ def assign_referee(
     """Assign with the hard guards; ``bulk_create`` bypasses the soft ``clean()`` checks.
 
     A conflict of interest is a hard guard, checked under the tournament lock that
-    ``add_conflicts`` also takes, so the two cannot interleave.
+    ``update_conflicts`` also takes, so the two cannot interleave.
     """
     if role not in MatchReferee.Role.values:
         raise AssignmentError(f"Unknown referee role {role!r}.")
