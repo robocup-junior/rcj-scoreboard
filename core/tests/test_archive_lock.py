@@ -38,6 +38,7 @@ from core.tests.test_access_matrix import (
     CALLERS,
     GLOBAL_ROUTES,
     PUBLIC,
+    TOKEN,
     TOURNAMENT_ROUTES,
     Outcome,
     _gate_outcome,
@@ -658,4 +659,36 @@ def test_a_first_read_of_an_archived_tournament_creates_nothing(name, settings, 
     snapshot = Snapshot(tmp_path)
     response = request(client, "get", url)
     assert response.status_code not in (423, 500), response.status_code
+    assert snapshot.changes() == []
+
+
+# ---------------------------------------------------------------------------
+# Team portal writes, whatever the credential
+# ---------------------------------------------------------------------------
+
+_PORTAL_WRITES = sorted(
+    r.name
+    for r in TOURNAMENT_ROUTES
+    if r.name in TOKEN and "token" in r.kwarg_names and unsafe_methods(r.view)
+)
+
+
+@pytest.mark.parametrize("name", _PORTAL_WRITES)
+@pytest.mark.parametrize("credential", ["link", "account"])
+def test_a_portal_write_is_locked_for_every_credential(name, credential, settings, tmp_path):
+    """A team's private link, or ``account`` for a signed-in contact or staff member (#359):
+    either way an archived tournament takes no portal write. Where ``account`` is not a
+    credential it is simply a wrong token (404)."""
+    settings.MEDIA_ROOT = tmp_path
+    world = build_world(False)
+    route = next(r for r in TOURNAMENT_ROUTES if r.name == name)
+    kwargs = route_kwargs(route, world, route.sports[0])
+    if credential == "account":
+        kwargs["token"] = "account"
+    client = new_client("host", world)
+    set_archived(world.tournament, True)
+    snapshot = Snapshot(tmp_path)
+    response = request(client, "post", url_for(route, kwargs))
+    allowed = (423,) if credential == "link" else (404, 423)
+    assert response.status_code in allowed, response.status_code
     assert snapshot.changes() == []
