@@ -529,3 +529,21 @@ def test_generated_match_reads_not_scheduled_on_schedule_and_match_pages(host_cl
     match_page = host_client.get(edit_url).content.decode()
     assert "<span>Not scheduled</span>" in match_page
     assert "Schedule time, field and referees" in match_page
+
+
+def test_match_schedule_page_says_time_not_kickoff(host_client, stage):
+    pending = pending_match(stage)
+    page = host_client.get(url(pending)).content.decode()
+    assert "<h2>Time &amp; field</h2>" in page
+    assert "<dt>Time</dt>" in page
+    assert "Time, field and referees are checked as you edit." in page
+    assert "Automatically choose a time, field and referees" in page
+    assert "kickoff" not in page.lower()
+
+
+def test_match_schedule_page_for_a_finished_match_says_it_cannot_be_scheduled(host_client, stage):
+    match = pending_match(stage)
+    Match.objects.filter(pk=match.pk).update(status=Match.Status.CANCELLED)
+    page = host_client.get(url(match)).content.decode()
+    assert "Only matches still to be played can be scheduled." in page
+    assert "adjusted" not in page

@@ -12,7 +12,7 @@
 {% endblock %}
 
 {% block tournament_actions %}
-  {% if "schedule.edit" in caps %}<a class="btn" href="{% url 'soccer:stage_schedule' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Adjust schedule</a>{% endif %}
+  {% if "schedule.edit" in caps %}<a class="btn" href="{% url 'soccer:stage_schedule' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Schedule</a>{% endif %}
   {% if next_round_actionable %}
     <a class="btn btn-primary" href="{% url 'tournament:stage_next_round_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Generate next round</a>
   {% endif %}

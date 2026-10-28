@@ -210,6 +210,13 @@ def test_unplaced_row_shows_explicit_missing_copy(scorer_client, stage):
     assert cell(html, "Referees") == "No refs"
 
 
+def test_schedule_button_is_called_schedule(host_client, stage):
+    MatchFactory(stage=stage, group=1, scheduled_start=None, field=None)
+    html = get_html(host_client, stage)
+    assert ">Schedule</a>" in html
+    assert "Adjust schedule" not in html
+
+
 def test_unresolved_teams_show_placeholders(scorer_client, league):
     stage = make_stage(league, STAGE_TYPE_SINGLE_ELIM)
     MatchFactory(

@@ -12,18 +12,18 @@
   {% if match.status == "scheduled" and not match.is_bye %}
   <div class="soccer-edit-layout">
     <section class="soccer-edit-main">
-      <div class="soccer-section-heading"><h2>Kickoff &amp; field</h2><p>Choose the new slot, then save when the schedule is clear.</p></div>
+      <div class="soccer-section-heading"><h2>Time &amp; field</h2><p>Choose the new slot, then save when the schedule is clear.</p></div>
       <form method="post" data-schedule-form action="{% url 'soccer:match_schedule' slug=tournament.slug code=match.code %}">
         {% url 'soccer:match_schedule' slug=tournament.slug code=match.code as schedule_url %}
         {% include "soccer/_schedule_form.html" %}
       </form>
     </section>
     <aside class="soccer-edit-aside" aria-label="Current schedule and automatic placement">
-      <section class="soccer-current"><h2>Currently saved</h2><dl><div><dt>Kickoff</dt><dd>{% if match.scheduled_start %}{% timezone tournament.timezone %}{{ match.scheduled_start|date:"D j M" }}<strong>{{ match.scheduled_start|date:"H:i" }}<span> to {{ saved_end|date:"H:i" }}</span></strong>{% endtimezone %}{% else %}Not set{% endif %}</dd></div><div><dt>Field</dt><dd>{{ match.field.name|default:"Not set" }}</dd></div><div><dt>Referees</dt><dd>{% for assignment in match.match_referees.all %}{{ assignment.referee.first_name }} {{ assignment.referee.last_name }}{% if not forloop.last %}<br>{% endif %}{% empty %}None assigned{% endfor %}</dd></div></dl><p class="soccer-help">All times in {{ tournament.timezone }}.</p></section>
-      {% if can_manage_referees %}<section class="soccer-auto-place"><h2>Find a slot for me</h2><p>Automatically choose a kickoff, field and referees for this match. Other matches keep their slots.</p><form method="post">{% csrf_token %}<input type="hidden" name="version" value="{{ match.version }}"><button class="btn" type="submit" name="action" value="resolve"{% if schedule_stale %} disabled{% endif %}>Resolve automatically</button></form></section>{% endif %}
+      <section class="soccer-current"><h2>Currently saved</h2><dl><div><dt>Time</dt><dd>{% if match.scheduled_start %}{% timezone tournament.timezone %}{{ match.scheduled_start|date:"D j M" }}<strong>{{ match.scheduled_start|date:"H:i" }}<span> to {{ saved_end|date:"H:i" }}</span></strong>{% endtimezone %}{% else %}Not set{% endif %}</dd></div><div><dt>Field</dt><dd>{{ match.field.name|default:"Not set" }}</dd></div><div><dt>Referees</dt><dd>{% for assignment in match.match_referees.all %}{{ assignment.referee.first_name }} {{ assignment.referee.last_name }}{% if not forloop.last %}<br>{% endif %}{% empty %}None assigned{% endfor %}</dd></div></dl><p class="soccer-help">All times in {{ tournament.timezone }}.</p></section>
+      {% if can_manage_referees %}<section class="soccer-auto-place"><h2>Find a slot for me</h2><p>Automatically choose a time, field and referees for this match. Other matches keep their slots.</p><form method="post">{% csrf_token %}<input type="hidden" name="version" value="{{ match.version }}"><button class="btn" type="submit" name="action" value="resolve"{% if schedule_stale %} disabled{% endif %}>Resolve automatically</button></form></section>{% endif %}
     </aside>
   </div>
-  {% else %}<div class="soccer-empty"><h2>This match is {{ match.get_status_display|lower }}</h2><p>Only scheduled matches can be adjusted. You can still review the stage timetable.</p><a class="btn" href="{{ return_url }}">Back to stage schedule</a></div>{% endif %}
+  {% else %}<div class="soccer-empty"><h2>This match is {{ match.get_status_display|lower }}</h2><p>Only matches still to be played can be scheduled. You can still review the stage timetable.</p><a class="btn" href="{{ return_url }}">Back to stage schedule</a></div>{% endif %}
 </div>
 <script src="{% static 'js/schedule_preview.js' %}" defer></script>
 <script src="{% static 'js/soccer-schedule-board.js' %}" defer></script>
