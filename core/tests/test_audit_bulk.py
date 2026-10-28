@@ -14,7 +14,6 @@ from django.utils import timezone
 from core.models import League, StageEntry
 from core.tests.factories import (
     LeagueFactory,
-    RegionFactory,
     TeamFactory,
     UserFactory,
 )
@@ -206,7 +205,6 @@ def test_auto_seed_logs_entries(host_client, league, host):
 
 
 def test_catigoal_new_matches_logged():
-    RegionFactory(slug="europe")
     actor = UserFactory()
     before = snapshot()
 
@@ -221,7 +219,6 @@ def test_catigoal_new_matches_logged():
 
 
 def test_catigoal_external_ref_only_change_is_logged():
-    RegionFactory(slug="europe")
     actor = UserFactory()
     _import(actor, "RCJE26")
     match = Match.objects.get(sequence=1, stage__league__tournament__slug="rcje26")
@@ -331,7 +328,6 @@ def test_autoplace_placement_logs_referee_create(tournament, league, stage):
 
 
 def test_catigoal_referee_sync_logs_create_and_role_change():
-    RegionFactory(slug="europe")
     actor = UserFactory()
     _import(actor, "RCJI25")
     match = Match.objects.get(sequence=1, stage__league__tournament__slug="rcji25")

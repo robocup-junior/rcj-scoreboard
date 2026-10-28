@@ -90,10 +90,10 @@ def test_cascade_delete_entries_are_scoped():
 
 
 def test_unscoped_entry_is_refused():
-    region = factories.RegionFactory()
+    user = factories.UserFactory()
     before = LogEntry.objects.count()
     with pytest.raises(AuditScopeError), transaction.atomic():
-        LogEntry.objects.log_create(region, action=LogEntry.Action.CREATE, changes={})
+        LogEntry.objects.log_create(user, action=LogEntry.Action.CREATE, changes={})
     assert LogEntry.objects.count() == before
 
 
