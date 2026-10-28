@@ -21,6 +21,7 @@ from core.csv_import import (
     ParsedImport,
     ParsedRow,
     _file_error,
+    contains_nul,
     decode_upload,
 )
 from core.models import League, Team
@@ -256,7 +257,7 @@ def _load_json(text: str):
             "JSON values must be text, numbers, true/false, null or a list of those."
         )
     # A "\u0000" escape decodes to the NUL the raw-text check already refuses.
-    if _contains_nul(items):
+    if contains_nul(items):
         return _file_error(NUL_ERROR)
     header = list(dict.fromkeys(key for item in items for key in item))
     return header, list(enumerate(items, start=2))
@@ -270,22 +271,6 @@ def _is_cell(value) -> bool:
     if isinstance(value, list):
         return all(_is_scalar(v) for v in value)
     return _is_scalar(value)
-
-
-def _contains_nul(value) -> bool:
-    """Whether any string in a decoded JSON value (keys included) holds a NUL."""
-    stack = [value]
-    while stack:
-        item = stack.pop()
-        if isinstance(item, str):
-            if "\x00" in item:
-                return True
-        elif isinstance(item, list):
-            stack.extend(item)
-        elif isinstance(item, dict):
-            stack.extend(item)
-            stack.extend(item.values())
-    return False
 
 
 def _load_csv(text: str):

@@ -287,6 +287,21 @@ def test_csv_preview_missing_required_column_shows_error_no_session(client):
     assert _session_key(league) not in client.session
 
 
+def test_csv_preview_with_nul_shows_file_error_no_session(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    upload = _csv_upload(["a@example.test\x00,Block"])
+
+    resp = client.post(
+        _assignments_url(tournament, league), {"action": "csv_preview", "file": upload}
+    )
+    assert resp.status_code in (302, 303)
+    assert any("NUL" in m for m in _messages(resp))
+    assert _session_key(league) not in client.session
+    assert RescueReviewAssignment.objects.count() == 0
+
+
 def test_csv_preview_unknown_reviewer_email_shows_error_no_session(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)

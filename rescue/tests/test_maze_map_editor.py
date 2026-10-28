@@ -487,6 +487,21 @@ def test_maze_map_import_rejects_line_shaped_file(client):
     assert map_.name != "Line shaped"
 
 
+def test_maze_map_import_with_escaped_nul_is_refused_and_map_unchanged(client):
+    tournament = TournamentFactory(is_public=False)
+    stage = _maze_stage(tournament)
+    map_ = RescueMazeMapFactory(stage=stage, name="Old Map", width=1, length=1)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    upload = io.BytesIO(json.dumps({**_cms_maze_map_definition(), "name": "a\x00b"}).encode())
+    assert b"\\u0000" in upload.getvalue()
+    upload.name = "maze-map.json"
+    resp = client.post(_map_import_url(tournament, stage.league, stage, map_), {"file": upload})
+    assert resp.status_code in (302, 303)
+    map_.refresh_from_db()
+    assert map_.name == "Old Map"
+
+
 def test_maze_map_import_accepts_legacy_pre_2026_victim_export(client):
     """A real 2025-era CMS export still uses H/S/U/Red/Yellow/Green --
     importing it must not crash or silently drop the victim."""

@@ -22,6 +22,7 @@ from django.views.generic.edit import CreateView
 
 from core.audit import audit_context, created_changes, log_bulk
 from core.crud import FailedSaveStatusMixin
+from core.csv_import import ParsedImport, decode_upload
 from core.mixins import (
     CapabilityRequiredMixin,
     LeagueScopedMixin,
@@ -940,7 +941,11 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
         if not form.is_valid():
             ctx = self.get_context_data(csv_form=form, tab="csv")
             return self.render_to_response(ctx, status=400)
-        raw = request.FILES["file"].read().decode("utf-8-sig", errors="replace")
+        raw = decode_upload(request.FILES["file"])
+        if isinstance(raw, ParsedImport):
+            form.add_error("file", " ".join(raw.file_errors))
+            ctx = self.get_context_data(csv_form=form, tab="csv")
+            return self.render_to_response(ctx, status=400)
         reader = csv.DictReader(io.StringIO(raw))
         base_columns = {"Round", "Team", "Field", "StartTime", "NormalizationGroupId"}
         expected = base_columns | {"Map"} if _is_map_stage(stage) else base_columns

@@ -48,6 +48,7 @@ from django.utils import timezone
 from django.utils.html import escape
 from django.views.generic import TemplateView, View
 
+from core.csv_import import ParsedImport, decode_upload
 from core.mail_models import OutboundEmail
 from core.mail_views import send_outbound_email
 from core.mixins import (
@@ -519,7 +520,10 @@ class RescueReviewAssignmentView(CapabilityRequiredMixin, LeagueScopedMixin, Tem
             messages.error(request, "Choose a CSV file.")
             return self._redirect(league)
 
-        raw = request.FILES["file"].read().decode("utf-8-sig", errors="replace")
+        raw = decode_upload(request.FILES["file"])
+        if isinstance(raw, ParsedImport):
+            messages.error(request, " ".join(raw.file_errors))
+            return self._redirect(league)
         reader = csv.DictReader(io.StringIO(raw))
         expected = {"ReviewerEmail", "BlockTitle"}
         if not expected.issubset(set(reader.fieldnames or [])):

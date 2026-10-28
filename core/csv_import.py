@@ -94,6 +94,22 @@ def decode_upload(file_like: IO[bytes]) -> str | ParsedImport:
     return text
 
 
+def contains_nul(value) -> bool:
+    """Whether any string in a decoded JSON value (keys included) holds a NUL."""
+    stack = [value]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, str):
+            if "\x00" in item:
+                return True
+        elif isinstance(item, list):
+            stack.extend(item)
+        elif isinstance(item, dict):
+            stack.extend(item)
+            stack.extend(item.values())
+    return False
+
+
 def read_csv(
     file_like: IO[bytes],
     expected_columns: frozenset[str],
