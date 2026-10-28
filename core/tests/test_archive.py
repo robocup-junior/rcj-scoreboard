@@ -2,6 +2,7 @@
 
 import datetime
 import io
+import threading
 
 import pytest
 from auditlog.models import LogEntry
@@ -9,6 +10,8 @@ from django.contrib.contenttypes.models import ContentType
 from django.contrib.messages import get_messages
 from django.core.management import call_command, get_commands
 from django.core.management.base import CommandError
+from django.db import connection, transaction
+from django.test import Client
 from django.urls import reverse
 
 from core.models import RegionAdmin, Team, Tournament
@@ -509,3 +512,44 @@ def test_mail_tracking_still_records_on_an_archived_tournament(client, tournamen
     client.get(reverse(route, kwargs=kwargs))
     email.refresh_from_db()
     assert email.status != OutboundEmail.Status.SENT
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores select_for_update.")
+class TestRefereeApiArchiveLock:
+    """Real row locks: a submission racing an uncommitted archive waits for it, then is refused."""
+
+    def test_submission_waits_for_an_uncommitted_archive(self, monkeypatch):
+        match = MatchFactory()
+        tournament = match.stage.league.tournament
+        _token, raw, _scorer = mint_scorer_token(match)
+        authenticated, real_auth = threading.Event(), api_views.authenticate_capability_token
+
+        def signalling_auth(request):
+            token = real_auth(request)
+            authenticated.set()
+            return token
+
+        monkeypatch.setattr(api_views, "authenticate_capability_token", signalling_auth)
+        results = []
+
+        def submit():
+            try:
+                results.append(_submit_result(Client(), match, raw).status_code)
+            finally:
+                connection.close()
+
+        with transaction.atomic():
+            # What TournamentArchiveView holds until it commits.
+            locked = Tournament.objects.select_for_update().get(pk=tournament.pk)
+            locked.is_archived = True
+            locked.save()
+            thread = threading.Thread(target=submit)
+            thread.start()
+            assert authenticated.wait(timeout=30)
+            thread.join(timeout=1)
+            assert thread.is_alive()  # past the fast path, blocked on the tournament row
+        thread.join(timeout=10)
+        assert results == [423]
+        match.refresh_from_db()
+        assert match.status == Match.Status.SCHEDULED
