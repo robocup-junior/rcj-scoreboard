@@ -44,7 +44,8 @@ up; it is never created here -- the CMS ``Competition`` document has no
 region/start_date/end_date/timezone, which scoreboard's Tournament
 requires and only a human can sensibly choose). On success the
 Tournament is stamped with ``external_ref["cms_competition_id"]`` so a
-tournament can only ever be linked to one source competition.
+tournament can only ever be linked to one source competition. An archived
+Tournament is read-only and refused.
 
 ``--dry-run`` runs the entire import inside a savepoint and rolls it
 back at the end, after printing the summary that WOULD have been
@@ -811,6 +812,13 @@ class Command(BaseCommand):
         stats = ImportStats()
 
         with transaction.atomic():
+            # Under the row lock, like the CatiGoal committer: an archive that commits
+            # while Mongo is read still stops the import.
+            tournament = Tournament.objects.select_for_update().get(pk=tournament.pk)
+            if tournament.is_archived:
+                raise CommandError(
+                    f"Tournament {tournament.slug!r} is archived and read-only; unarchive it first."
+                )
             sid = transaction.savepoint()
 
             _stamp_tournament_provenance(tournament, competition_id, stats)

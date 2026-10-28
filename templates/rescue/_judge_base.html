@@ -1,40 +1,33 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load static tz %}
 
 {% block topbar_crumbs_extra %}
-  <span class="sep">/</span>
-  <a href="{% url 'rescue:landing' slug=tournament.slug %}">Rescue</a>
-  <span class="sep">/</span>
-  <a href="{% url 'rescue:league' slug=tournament.slug abbrev=league.abbrev %}">{{ league.abbrev }}</a>
   <span class="sep">/</span>
   <span class="cur">Judge</span>
 {% endblock %}
 
-{% block tournament_heading %}Judge &middot; {{ run.team.name|default:"Unassigned" }}{% endblock %}
+{% block tournament_heading %}<span class="rescue-workflow-title">Judge &middot; {{ run.team.name|default:"Unassigned" }}</span>{% endblock %}
 
 {% block tournament_actions %}
   <a class="btn btn-outline-secondary" href="{% url 'rescue:stage_run_edit' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=run.pk %}">Manual edit instead</a>
 {% endblock %}
 
 {% block tournament_content %}
-<div class="panel mb-3">
-  <div class="panel-body">
-    <div class="row g-2">
-      <div class="col-md-3"><strong>Round</strong><div>{{ run.round.name|default:"&mdash;" }}</div></div>
-      <div class="col-md-3"><strong>Field</strong><div>{{ run.field.name }}</div></div>
-      {% if run.map %}<div class="col-md-3"><strong>Map</strong><div>{{ run.map.name }}</div></div>{% endif %}
-      <div class="col-md-3"><strong>Status</strong><div>{{ run.get_status_display }}</div></div>
-    </div>
-  </div>
+<link rel="stylesheet" href="{% static 'css/rescue_workflow.css' %}">
+<div class="rescue-desk rescue-judge-desk">
+  <div class="rescue-context-links"><a href="{% url 'rescue:stage_runs' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Back to {{ stage.name }} runs</a><span>{{ tournament.timezone }}</span></div>
+  <dl class="rescue-run-strip">
+    <div><dt>Round</dt><dd>{{ run.round.name|default:"Unassigned" }}</dd></div>
+    <div><dt>Field</dt><dd>{{ run.field.name }}</dd></div>
+    {% if run.map %}<div><dt>Map</dt><dd>{{ run.map.name }}</dd></div>{% endif %}
+    <div><dt>Status</dt><dd>{{ run.get_status_display }}</dd></div>
+    {% if run.start_time %}<div><dt>Start</dt><dd>{% timezone tournament.timezone %}{{ run.start_time|date:"j M, H:i" }}{% endtimezone %}</dd></div>{% endif %}
+  </dl>
+  {% if draft_map %}<div class="alert alert-warning"><strong>This map is Draft.</strong> Mark it Ready before judging. Existing result: {{ run.score }} points, {{ run.time_display }}.</div>{% endif %}
+  {% if locked %}
+    <section class="rescue-surface rescue-locked"><h2>{% if draft_map %}The map needs to be Ready{% else %}This result is {{ run.get_status_display|lower }}{% endif %}</h2><p>This run can no longer be scored from the judge UI. {% if draft_map %}The existing result is preserved.{% else %}Use "Manual edit instead" above for corrections.{% endif %}</p><dl><div><dt>Score</dt><dd>{{ run.score }}</dd></div><div><dt>Run time</dt><dd>{{ run.time_display }}</dd></div></dl></section>
+  {% else %}{% block judge_form %}{% endblock %}{% endif %}
+  {% block judge_script %}{% endblock %}
 </div>
-
-{% if locked %}
-  <div class="alert alert-warning">
-    This run is <strong>{{ run.get_status_display }}</strong> and can no longer be scored from the
-    judge UI. Use "Manual edit instead" above for corrections.
-  </div>
-{% else %}
-{% block judge_form %}{% endblock %}
-{% endif %}
-
-{% block judge_script %}{% endblock %}
+<script src="{% static 'js/rescue_workflow.js' %}"></script>
 {% endblock %}

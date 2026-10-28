@@ -1,7 +1,7 @@
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 
-from core.forms.team import TeamImportUploadForm
+from core.forms.team import CsvUploadForm
 
 pytestmark = pytest.mark.django_db
 
@@ -15,7 +15,7 @@ pytestmark = pytest.mark.django_db
     ],
 )
 def test_upload_form_size_cap_and_required(files, valid):
-    form = TeamImportUploadForm(data={}, files=files)
+    form = CsvUploadForm(data={}, files=files)
     assert form.is_valid() is valid
     if not valid:
         assert "csv_file" in form.errors

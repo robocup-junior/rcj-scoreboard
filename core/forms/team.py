@@ -101,8 +101,8 @@ TeamContactFormSet = forms.inlineformset_factory(
 )
 
 
-class TeamImportUploadForm(forms.Form):
-    """Validates the upload only; the row cap is enforced by ``parse_teams_csv``."""
+class CsvUploadForm(forms.Form):
+    """Validates the upload only; the row cap is enforced by ``core.csv_import.read_csv``."""
 
     csv_file = forms.FileField(
         label="CSV file",

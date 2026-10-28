@@ -797,7 +797,7 @@ class RescueTeamDocumentListView(CapabilityRequiredMixin, TemplateView):
 
         teams = (
             Team.objects.filter(league__in=leagues)
-            .select_related("league")
+            .select_related("league", "rescue_profile")
             .order_by("league__order", "league__name", "name")
         )
 
@@ -807,6 +807,8 @@ class RescueTeamDocumentListView(CapabilityRequiredMixin, TemplateView):
                 profile__team__league__in=leagues
             ).select_related("profile")
         }
+        # Archived: link only existing portals; minting a profile here would write.
+        archived = self.tournament.is_archived
         rows = []
         for team in teams:
             document = documents_by_team.get(team.pk)
@@ -820,7 +822,11 @@ class RescueTeamDocumentListView(CapabilityRequiredMixin, TemplateView):
                     "league": team.league,
                     "document": document,
                     "form": form,
-                    "portal_url": team_portal_url(self.request, team),
+                    "portal_url": (
+                        None
+                        if archived and not hasattr(team, "rescue_profile")
+                        else team_portal_url(self.request, team)
+                    ),
                 }
             )
         return {

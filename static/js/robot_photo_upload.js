@@ -83,13 +83,16 @@
     formData.set("image", file, file.name);
     // redirect: "manual" keeps fetch from following the view's 302, which would
     // drain the queued flash messages before the reload below renders them.
-    await fetch(form.action, {
+    const response = await fetch(form.action, {
       method: "POST",
       body: formData,
       credentials: "same-origin",
       redirect: "manual",
     });
+    // An archived tournament answers 423 without a flash message, so say it here.
+    if (response.status === 423) return false;
     window.location.reload();
+    return true;
   }
 
   function enhanceForm(form) {
@@ -114,7 +117,10 @@
       const uploadFile = await optimizeFile(file).catch(() => file);
       setStatus(uploadFile === file ? "Uploading original photo…" : "Uploading optimized photo…");
       try {
-        await submitEnhanced(form, uploadFile);
+        if (!(await submitEnhanced(form, uploadFile))) {
+          setBusy(false);
+          setStatus("Tournament is archived; photos are locked.");
+        }
       } catch (_error) {
         setBusy(false);
         setStatus("Upload failed. Please try again.");

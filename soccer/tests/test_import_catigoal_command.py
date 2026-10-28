@@ -76,3 +76,12 @@ def test_every_audit_entry_names_the_importer():
     )
     assert entries.exists()
     assert set(entries.values_list("actor__email", flat=True)) == {"importer@example.test"}
+
+
+def test_archived_tournament_is_not_reimported():
+    _run("RCJE26")
+    Tournament.objects.filter(slug="rcje26").update(
+        is_archived=True, archived_at="2026-06-01T00:00Z"
+    )
+    with pytest.raises(CommandError, match="archived"):
+        _run("RCJE26")

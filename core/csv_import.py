@@ -75,7 +75,12 @@ def _file_error(*messages: str) -> ParsedImport:
     )
 
 
-def parse_teams_csv(file_like: IO[bytes], league: League) -> ParsedImport:
+def read_csv(
+    file_like: IO[bytes],
+    expected_columns: frozenset[str],
+    optional_columns: frozenset[str] = frozenset(),
+):
+    """Decoded data rows, or the ``ParsedImport`` holding the whole-file errors."""
     try:
         # utf-8-sig strips the BOM Excel puts in front of the first header.
         text = file_like.read().decode("utf-8-sig")
@@ -95,8 +100,8 @@ def parse_teams_csv(file_like: IO[bytes], league: League) -> ParsedImport:
     if dupes:
         file_errors.append(f"Duplicate column(s): {', '.join(dupes)}")
     header = set(fieldnames)
-    missing = sorted(EXPECTED_COLUMNS - header)
-    extra = sorted(header - _ALLOWED_COLUMNS)
+    missing = sorted(expected_columns - header)
+    extra = sorted(header - expected_columns - optional_columns)
     if missing:
         file_errors.append(f"Missing columns: {', '.join(missing)}")
     if extra:
@@ -106,11 +111,20 @@ def parse_teams_csv(file_like: IO[bytes], league: League) -> ParsedImport:
 
     if len(data_rows) > MAX_ROWS:
         return _file_error(f"Too many rows ({len(data_rows)}). Max {MAX_ROWS} per import.")
+    return data_rows
 
-    rows = _validate_and_classify(data_rows, league)
+
+def summarize(rows: list[ParsedRow]) -> dict:
     counts = Counter(row.action for row in rows)
-    summary = {action: counts[action] for action in ("create", "update", "error")}
-    return ParsedImport(rows=rows, file_errors=[], summary=summary)
+    return {action: counts[action] for action in ("create", "update", "error")}
+
+
+def parse_teams_csv(file_like: IO[bytes], league: League) -> ParsedImport:
+    data_rows = read_csv(file_like, EXPECTED_COLUMNS, _ALLOWED_COLUMNS - EXPECTED_COLUMNS)
+    if isinstance(data_rows, ParsedImport):
+        return data_rows
+    rows = _validate_and_classify(data_rows, league)
+    return ParsedImport(rows=rows, file_errors=[], summary=summarize(rows))
 
 
 def _check_length(value, field_name, max_len, errors):

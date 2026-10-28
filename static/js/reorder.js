@@ -1,5 +1,6 @@
 // Drag-to-reorder: any [data-reorder-url] element becomes a Sortable.js
-// target whose drops POST {"ordered_ids": [...]} with the CSRF token from
+// target whose drops POST {"ordered_ids": [...]} (each item's data-pk as a
+// number, or its data-key as a string) with the CSRF token from
 // <meta name="csrf-token">. Requests are serialised per element: while one
 // is in flight, later drops only update the pending snapshot and a single
 // catch-up POST is sent when it settles. Any failure reloads the page so the
@@ -11,7 +12,9 @@
   }
 
   function readOrder(el) {
-    return Array.from(el.querySelectorAll("[data-pk]")).map((row) => parseInt(row.dataset.pk, 10));
+    return Array.from(el.querySelectorAll("[data-pk], [data-key]")).map((row) =>
+      row.dataset.key !== undefined ? row.dataset.key : parseInt(row.dataset.pk, 10),
+    );
   }
 
   function sameOrder(a, b) {

@@ -150,6 +150,8 @@
       lockRow(row, "⚠ Updated elsewhere.", body.edit_url, "Resolve");
     } else if (status === 409 && body.reason === "terminal") {
       lockRow(row, "Match is terminal.", body.edit_url, "Open");
+    } else if (status === 423 && body.reason === "archived") {
+      setStatusError(row, "Tournament is archived; results are locked.");
     } else if (status === 422 && isObject(body.errors)) {
       renderFieldErrors(row, body.errors);
     } else {

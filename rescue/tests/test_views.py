@@ -178,8 +178,10 @@ def test_landing_shows_common_cards_and_league_hero_cards(client):
     assert "Rounds" in html
     assert "Fields" in html
     assert "LIN" in html
-    assert _maps_url(tournament, league, stage).encode() in resp.content
-    assert _runs_url(tournament, league, stage).encode() in resp.content
+    stage_page = reverse(
+        "rescue:stage", kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": stage.pk}
+    )
+    assert stage_page.encode() in resp.content
 
 
 def test_landing_shows_setup_link_for_league_without_stage(client):
@@ -190,6 +192,15 @@ def test_landing_shows_setup_link_for_league_without_stage(client):
 
     resp = client.get(_landing_url(tournament))
     assert b"No stages yet" in resp.content
+
+
+@pytest.mark.parametrize("host", [True, False], ids=["host", "visitor"])
+def test_landing_offers_new_league_to_league_managers_only(client, host):
+    tournament = TournamentFactory(is_public=True)
+    if host:
+        client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    create = reverse("tournament:league_create", kwargs={"slug": tournament.slug})
+    assert (create in client.get(_landing_url(tournament)).content.decode()) is host
 
 
 # ---------------------------------------------------------------------------
@@ -727,7 +738,9 @@ def _seed_schedule_inputs(tournament, stage, n_teams=4, n_rounds=4, n_fields=2, 
 
 
 def test_generator_preview_then_execute_creates_runs(client):
-    tournament = TournamentFactory(is_public=False)
+    tournament = TournamentFactory(
+        start_date=date(2026, 7, 17), end_date=date(2026, 7, 19), is_public=False
+    )
     stage = _run_stage(tournament)
     teams, rounds, fields, maps = _seed_schedule_inputs(tournament, stage)
     client.force_login(_staff(tournament, "rescue.committee"))
@@ -763,7 +776,9 @@ def test_generator_preview_then_execute_creates_runs(client):
 def test_generator_interprets_start_time_in_tournament_timezone(client, tz_name):
     # Regression for #252: the entered start time was read as UTC, so a
     # Berlin "09:00" was stored as 09:00 UTC (11:00 local).
-    tournament = TournamentFactory(is_public=False, timezone=tz_name)
+    tournament = TournamentFactory(
+        start_date=date(2027, 4, 3), end_date=date(2027, 4, 5), is_public=False, timezone=tz_name
+    )
     stage = _run_stage(tournament)
     teams, rounds, fields, maps = _seed_schedule_inputs(
         tournament, stage, n_teams=2, n_rounds=2, n_fields=1, n_maps=2
@@ -845,11 +860,13 @@ def test_execute_without_preview_shows_error(client):
     resp = client.post(
         _schedule_url(tournament, stage.league, stage), {"action": "execute"}, follow=True
     )
-    assert b"Nothing to execute" in resp.content
+    assert b"Nothing to save" in resp.content
 
 
 def test_csv_import_preview_then_execute(client):
-    tournament = TournamentFactory(is_public=False)
+    tournament = TournamentFactory(
+        start_date=date(2026, 7, 17), end_date=date(2026, 7, 19), is_public=False
+    )
     stage = _run_stage(tournament)
     team = TeamFactory(league=stage.league, name="Team0")
     round_ = RescueRoundFactory(tournament=tournament, name="R1")
@@ -1121,7 +1138,12 @@ def test_run_edit_host_can_change_signed_run(client):
 
 
 def test_run_start_time_is_entered_and_shown_in_tournament_timezone(client):
-    tournament = TournamentFactory(is_public=False, timezone="Asia/Tokyo")
+    tournament = TournamentFactory(
+        start_date=date(2026, 7, 17),
+        end_date=date(2026, 7, 19),
+        is_public=False,
+        timezone="Asia/Tokyo",
+    )
     stage = _run_stage(tournament)
     run = RescueRunFactory(stage=stage, status=RescueRun.Status.PENDING)
     client.force_login(_member(tournament, TournamentMembership.Role.HOST))
@@ -1294,8 +1316,10 @@ def test_map_delete_refused_when_pending_run_references_it(client):
     assert RescueMap.objects.filter(pk=map_.pk).exists()
 
 
-def test_csv_execute_skips_rows_with_unknown_team_or_round(client):
-    tournament = TournamentFactory(is_public=False)
+def test_csv_preview_rejects_rows_with_unknown_team_or_round(client):
+    tournament = TournamentFactory(
+        start_date=date(2026, 7, 17), end_date=date(2026, 7, 19), is_public=False
+    )
     stage = _run_stage(tournament)
     team = TeamFactory(league=stage.league, name="Team0")
     round_ = RescueRoundFactory(tournament=tournament, name="R1")
@@ -1311,14 +1335,9 @@ def test_csv_execute_skips_rows_with_unknown_team_or_round(client):
     ).encode()
     upload = io.BytesIO(csv_content)
     upload.name = "schedule.csv"
-    client.post(
+    resp = client.post(
         _schedule_url(tournament, stage.league, stage), {"action": "import_csv", "file": upload}
     )
-    resp = client.post(_schedule_url(tournament, stage.league, stage), {"action": "execute"})
-
-    runs = list(RescueRun.objects.filter(stage=stage))
-    assert len(runs) == 1
-    assert runs[0].team is None and runs[0].round is None
-    warnings = " ".join(str(m) for m in get_messages(resp.wsgi_request) if m.level_tag == "warning")
-    assert "Typo Team" in warnings
-    assert "Typo Round" in warnings
+    assert resp.status_code == 400
+    assert b"Typo Team" in resp.content and b"Typo Round" in resp.content
+    assert not RescueRun.objects.filter(stage=stage).exists()
