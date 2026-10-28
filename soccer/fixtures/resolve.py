@@ -20,6 +20,7 @@ def resolve_downstream_placeholders(match, *, actor=None):
     committed state. A scheduled or cancelled feeder clears the slots (reopen path).
     Raises ``FixtureGenerationError`` for a bye feeder, a reported feeder without a
     determinable winner, or a dependent that would change but is no longer scheduled.
+    A feeder with no dependents is a no-op (returns 0).
     Returns the number of dependents written.
     """
     if not transaction.get_connection().in_atomic_block:
@@ -32,23 +33,25 @@ def resolve_downstream_placeholders(match, *, actor=None):
             "SE generation does not emit byes as feeders; this call is a bug."
         )
     winner, loser = _winner_loser(match)
-    if winner is None and loser is None and match.status in Match.REPORTED_STATUSES:
-        raise FixtureGenerationError(
-            f"Cannot resolve placeholders from feeder {match.code}: "
-            f"status={match.status!r} but no winner could be determined "
-            "(null or tied goals/points). Data likely slipped past "
-            "Match validation via a bulk-update path."
-        )
-
     slot_for = {f"{WINNER_PREFIX}{match.code}": winner, f"{RUNNERUP_PREFIX}{match.code}": loser}
 
     with actor_context(actor):
-        deps = (
+        deps = list(
             Match.objects.select_for_update(of=("self",))
             .filter(stage__league__tournament_id=match.stage.league.tournament_id)
             .filter(Q(home_placeholder__in=list(slot_for)) | Q(away_placeholder__in=list(slot_for)))
             .order_by("stage__order", "sequence", "id")
         )
+        if not deps:
+            # Round-robin, Swiss and group matches feed nothing; a draw there is fine.
+            return 0
+        if winner is None and loser is None and match.status in Match.REPORTED_STATUSES:
+            raise FixtureGenerationError(
+                f"Cannot resolve placeholders from feeder {match.code}: "
+                f"status={match.status!r} but no winner could be determined "
+                f"(null or tied goals/points), and {', '.join(d.code for d in deps)} "
+                "depend on it. Record a decisive result (e.g. after a shootout)."
+            )
         written = 0
         for dep in deps:
             changed = False
