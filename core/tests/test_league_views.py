@@ -291,9 +291,14 @@ def test_detail_rescue_stage_has_no_empty_more_menu(host_client, tournament):
         points_draw=None,
         points_loss=None,
     )
-    StageFactory(league=rescue, league_app="rescue", stage_type="line")
+    stage = StageFactory(league=rescue, league_app="rescue", stage_type="line")
     body = host_client.get(_league_url("league_detail", rescue)).content.decode()
     assert "<summary>More</summary>" not in body
+    # The stage name links to the Rescue stage page, not to a soccer one.
+    url = reverse(
+        "rescue:stage", kwargs={"slug": tournament.slug, "abbrev": rescue.abbrev, "pk": stage.pk}
+    )
+    assert f'<a href="{url}">{stage.name}</a>' in body
 
 
 def test_detail_stage_create_link_matches_league_type(host_client, tournament, league):
