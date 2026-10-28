@@ -1,47 +1,39 @@
 """Archived tournaments are read-only: every tournament-scoped write answers 423 Locked."""
 
+import datetime
+import io
+
 import pytest
 from auditlog.models import LogEntry
-from django.urls import URLPattern, URLResolver, get_resolver, reverse
+from django.contrib.contenttypes.models import ContentType
+from django.contrib.messages import get_messages
+from django.core.management import call_command, get_commands
+from django.core.management.base import CommandError
+from django.urls import reverse
 
-from core.models import Tournament
-from core.tests.factories import TeamFactory
+from core.models import RegionAdmin, Team, Tournament
+from core.roles import Cap
+from core.tests.factories import RegionFactory, TeamFactory, UserFactory
+from core.tests.test_access_matrix import (
+    CALLERS,
+    TOURNAMENT_ROUTES,
+    Outcome,
+    build_world,
+    expected_outcome,
+    new_client,
+    observed_outcome,
+)
+from core.tests.test_archive_lock import Snapshot
+from core.views.catigoal_import import CatigoalRefreshView
 from rescue.tests.factories import RescueTeamProfileFactory
+from soccer.api import views as api_views
+from soccer.models import Match
+from soccer.tests.catigoal_fixtures import fake_fetch
 from soccer.tests.factories import MatchFactory
-from tests.helpers import assert_access
+from soccer.tests.referee_api_helpers import mint_scorer_token
+from tests.helpers import assert_access, make_caller
 
 pytestmark = pytest.mark.django_db
-
-# Views that set ``allow_when_archived`` (see ``RoleRequiredMixin``): a POST that
-# writes nothing (the jump-to-match lookup) and the archive toggle itself, whose
-# POST writes ``is_archived`` but must stay reachable so a host can unarchive.
-EXEMPT = {"soccer:dashboard_jump_to_match", "tournament:archive"}
-
-
-def _walk(patterns, namespace="", converters=None):
-    for entry in patterns:
-        found = {**(converters or {}), **entry.pattern.converters}
-        if isinstance(entry, URLResolver):
-            ns = f"{namespace}{entry.namespace}:" if entry.namespace else namespace
-            yield from _walk(entry.url_patterns, ns, found)
-        elif isinstance(entry, URLPattern) and entry.name:
-            yield f"{namespace}{entry.name}", entry.callback, found
-
-
-def _tournament_post_routes():
-    """``(url_name, kwarg names)`` for every /t/<slug>/ route whose view accepts POST."""
-    routes = []
-    for name, callback, converters in _walk(get_resolver().url_patterns):
-        view = getattr(callback, "view_class", None)
-        if "slug" not in converters or view is None:
-            continue
-        if hasattr(view, "post") and "post" in view.http_method_names:
-            routes.append((name, tuple(sorted(converters))))
-    return sorted(routes)
-
-
-POST_ROUTES = _tournament_post_routes()
-LOCKED_ROUTES = [route for route in POST_ROUTES if route[0] not in EXEMPT]
 
 
 @pytest.fixture
@@ -60,47 +52,8 @@ def _archive(tournament):
     tournament.save()
 
 
-def _url(name, kwarg_names, tournament, match, portal):
-    # Object ids are dummies on purpose: the lock must fire before any lookup but the
-    # tournament (and the match, whose referees get their own access check, and the
-    # team portal token, which is the portal's role check).
-    values = {
-        "slug": tournament.slug,
-        "abbrev": match.stage.league.abbrev,
-        "code": match.code,
-        "team_pk": portal.team_id,
-        "token": portal.access_token,
-    }
-    return reverse(name, kwargs={k: values.get(k, 999999) for k in kwarg_names})
-
-
-def test_route_discovery_sees_the_write_surface():
-    names = {name for name, _ in POST_ROUTES}
-    assert {
-        "tournament:team_create",
-        "soccer:match_result_json",
-        "tournament:delete",
-        "rescue:stage_ranking",  # PublicOrMemberMixin, role checked inside the view
-        "rescue:team_survey",  # TeamPortalMixin, token-gated
-    } <= names
-    assert names >= EXEMPT
-
-
-@pytest.mark.parametrize("role", ["host", "superuser"])
-@pytest.mark.parametrize(("name", "kwarg_names"), LOCKED_ROUTES)
-def test_archived_tournament_refuses_every_write(
-    client_for, tournament, match, portal, role, name, kwarg_names
-):
-    _archive(tournament)
-    response = client_for(role).post(_url(name, kwarg_names, tournament, match, portal))
-    assert response.status_code == 423, name
-    assert b"archived" in response.content
-
-
-@pytest.mark.parametrize(("name", "kwarg_names"), LOCKED_ROUTES)
-def test_live_tournament_is_not_locked(client_for, tournament, match, portal, name, kwarg_names):
-    response = client_for("host").post(_url(name, kwarg_names, tournament, match, portal))
-    assert response.status_code != 423, name
+# Every route x method x caller is swept in core/tests/test_archive_lock.py; these pin
+# single behaviours by hand.
 
 
 def test_lock_runs_after_the_role_check(client_for, tournament, match):
@@ -255,3 +208,304 @@ class TestBanner:
         body = client_for(role).get(url).content
         assert b'id="archived-banner"' in body
         assert (archive_url in body) is shown
+
+
+# -- the archive switch is an audited event ----------------------------------------
+
+
+def _logged_time(value):
+    """auditlog writes datetimes as naive UTC text."""
+    return datetime.datetime.fromisoformat(value).replace(tzinfo=datetime.UTC)
+
+
+def _toggle_entries(tournament):
+    return LogEntry.objects.get_for_object(tournament).filter(action=LogEntry.Action.UPDATE)
+
+
+class TestArchiveAuditLog:
+    def _url(self, tournament):
+        return reverse("tournament:archive", kwargs={"slug": tournament.slug})
+
+    @pytest.mark.parametrize("kind", ["host", "region_admin", "superuser"])
+    def test_each_toggle_is_one_entry_with_actor_and_timestamps(self, client, tournament, kind):
+        actor = make_caller(kind, tournament)
+        client.force_login(actor)
+        before = LogEntry.objects.count()
+
+        client.post(self._url(tournament), {"archive": "1"})
+        tournament.refresh_from_db()
+        stamp = tournament.archived_at
+        assert stamp is not None
+        client.post(self._url(tournament), {"archive": "0"})
+
+        # Exactly the two toggles: nothing else is logged on the way.
+        assert LogEntry.objects.count() == before + 2
+        archived, unarchived = _toggle_entries(tournament).order_by("timestamp", "pk")
+        for entry in (archived, unarchived):
+            assert entry.actor == actor
+            assert entry.content_type == ContentType.objects.get_for_model(Tournament)
+            assert entry.object_pk == str(tournament.pk)
+            assert set(entry.changes_dict) == {"is_archived", "archived_at"}
+        assert archived.changes_dict["is_archived"] == ["False", "True"]
+        assert unarchived.changes_dict["is_archived"] == ["True", "False"]
+        old, new = archived.changes_dict["archived_at"]
+        assert old == "None"
+        assert _logged_time(new) == stamp
+        assert unarchived.changes_dict["archived_at"][1] == "None"
+        assert _logged_time(unarchived.changes_dict["archived_at"][0]) == stamp
+
+    @pytest.mark.parametrize("target", ["1", "0"])
+    def test_a_stale_tab_neither_restamps_nor_logs(self, host_client, tournament, target):
+        if target == "1":
+            _archive(tournament)
+        stamp = Tournament.objects.get(pk=tournament.pk).archived_at
+        before = LogEntry.objects.count()
+        # The second tab still shows the old button and posts the state already in place.
+        response = host_client.post(self._url(tournament), {"archive": target})
+        assert response.status_code == 302
+        tournament.refresh_from_db()
+        assert (tournament.is_archived, tournament.archived_at) == (target == "1", stamp)
+        assert LogEntry.objects.count() == before
+
+    @pytest.mark.parametrize("archived", [False, True], ids=["archive", "unarchive"])
+    @pytest.mark.parametrize("kind", list(CALLERS))
+    def test_only_settings_holders_toggle(self, kind, archived, settings, tmp_path):
+        settings.MEDIA_ROOT = tmp_path
+        world = build_world(False)
+        tournament = world.tournament
+        if archived:
+            _archive(tournament)
+        route = next(r for r in TOURNAMENT_ROUTES if r.name == "tournament:archive")
+        client = new_client(kind, world)
+        want = expected_outcome(route, CALLERS[kind], "POST", public=False, sport=None, world=world)
+        stamp = Tournament.objects.get(pk=tournament.pk).archived_at
+        before = LogEntry.objects.count()
+
+        response = client.post(self._url(tournament), {"archive": "0" if archived else "1"})
+
+        assert observed_outcome(response) == want
+        tournament.refresh_from_db()
+        if want is Outcome.ALLOW:
+            assert Cap.TOURNAMENT_SETTINGS in CALLERS[kind].caps(None)
+            assert tournament.is_archived is not archived
+            assert LogEntry.objects.count() == before + 1
+        else:
+            assert (tournament.is_archived, tournament.archived_at) == (archived, stamp)
+            assert LogEntry.objects.count() == before
+
+    def test_the_toggles_show_on_the_activity_page(self, host_client, host, tournament):
+        activity = pytest.importorskip(
+            "core.activity", reason="the tournament Activity page comes with #344"
+        )
+        host_client.post(self._url(tournament), {"archive": "1"})
+        host_client.post(self._url(tournament), {"archive": "0"})
+        entries = activity.tournament_entries(tournament).filter(
+            content_type=ContentType.objects.get_for_model(Tournament)
+        )
+        assert [e.changes_dict["is_archived"] for e in entries.order_by("timestamp", "pk")] == [
+            ["False", "True"],
+            ["True", "False"],
+        ]
+        page = host_client.get(reverse("tournament:activity", kwargs={"slug": tournament.slug}))
+        assert page.status_code == 200
+        assert page.content.decode().lower().count("is archived") >= 2
+
+
+# -- writers outside the web views ---------------------------------------------------
+
+
+def _submit_result(client, match, raw_token, key="k1"):
+    return client.post(
+        reverse("soccer_api:match_result"),
+        data={"home_goals": 2, "away_goals": 1, "version": match.version, "idempotency_key": key},
+        content_type="application/json",
+        HTTP_AUTHORIZATION=f"Bearer {raw_token}",
+    )
+
+
+class TestRefereeApi:
+    """The token API has no session or mixin: MatchResultAPIView checks the flag itself."""
+
+    @pytest.fixture
+    def match(self, stage):
+        return MatchFactory(stage=stage)
+
+    @pytest.fixture
+    def raw_token(self, match):
+        return mint_scorer_token(match)[1]
+
+    def test_a_new_submission_is_refused_and_writes_nothing(
+        self, client, tournament, match, raw_token, tmp_path
+    ):
+        _archive(tournament)
+        snapshot = Snapshot(tmp_path)
+        response = _submit_result(client, match, raw_token)
+        assert response.status_code == 423
+        assert response.json() == {"ok": False, "reason": "archived"}
+        assert snapshot.changes() == []
+
+    def test_a_replay_of_a_pre_archive_result_answers_as_before(
+        self, client, tournament, match, raw_token, tmp_path
+    ):
+        first = _submit_result(client, match, raw_token)
+        assert first.status_code == 200
+        _archive(tournament)
+        snapshot = Snapshot(tmp_path)
+        replay = _submit_result(client, match, raw_token)
+        assert (replay.status_code, replay.json()) == (200, first.json())
+        assert snapshot.changes() == []
+        # A new key is new work, which the archive refuses.
+        assert _submit_result(client, match, raw_token, key="k2").status_code == 423
+
+    def test_an_archive_landing_after_auth_still_stops_the_write(
+        self, client, tournament, match, raw_token, tmp_path, monkeypatch
+    ):
+        real_validate = api_views.shadow_validate_match_payload
+
+        def archive_then_validate(m, payload):
+            _archive(Tournament.objects.get(pk=tournament.pk))
+            return real_validate(m, payload)
+
+        monkeypatch.setattr(api_views, "shadow_validate_match_payload", archive_then_validate)
+        snapshot = Snapshot(tmp_path)
+        response = _submit_result(client, match, raw_token)
+        assert response.status_code == 423
+        # Only the archive itself (and its audit entry) landed.
+        changed = {line.split(":", 1)[0] for line in snapshot.changes()}
+        assert changed == {"core.tournament", "auditlog.logentry"}
+        match.refresh_from_db()
+        assert match.status == Match.Status.SCHEDULED
+
+
+CATIGOAL_CLI_FETCH = "soccer.management.commands.import_catigoal.fetch_feed"
+CATIGOAL_WEB_FETCH = "core.views.catigoal_import.fetch_feed"
+
+
+class TestCatigoal:
+    """``commit_plan`` refuses an archived tournament for all three entry points."""
+
+    @pytest.fixture(autouse=True)
+    def feed(self, monkeypatch):
+        monkeypatch.setattr(CATIGOAL_CLI_FETCH, fake_fetch)
+        monkeypatch.setattr(CATIGOAL_WEB_FETCH, fake_fetch)
+
+    @pytest.fixture
+    def region_admin(self, client):
+        user = UserFactory(email="importer@example.test")
+        region = RegionFactory(slug="europe")
+        RegionAdmin.objects.create(user=user, region=region)
+        client.force_login(user)
+        return region
+
+    def _cli(self, **options):
+        call_command(
+            "import_catigoal",
+            "RCJE26",
+            region="europe",
+            actor_email="importer@example.test",
+            stdout=io.StringIO(),
+            **options,
+        )
+        return Tournament.objects.get(slug="rcje26")
+
+    def _preview(self, client, region, **extra):
+        data = {
+            "slug": "RCJE26",
+            "region": region.pk,
+            "points_win": 3,
+            "points_draw": 1,
+            "points_loss": 0,
+            "default_country": "",
+            "timezone": "",
+            **extra,
+        }
+        assert client.post("/tournaments/import-catigoal/", data).status_code == 200
+
+    def test_the_management_command(self, region_admin, tmp_path):
+        _archive(self._cli())
+        snapshot = Snapshot(tmp_path)
+        with pytest.raises(CommandError, match="archived"):
+            self._cli(import_scores=True)
+        assert snapshot.changes() == []
+
+    def test_the_web_import_confirm(self, client, region_admin, tmp_path):
+        _archive(self._cli())
+        self._preview(client, region_admin, import_scores="on")
+        snapshot = Snapshot(tmp_path)
+        response = client.post("/tournaments/import-catigoal/confirm/")
+        assert response.status_code == 302
+        assert "archived" in " ".join(str(m) for m in get_messages(response.wsgi_request))
+        assert snapshot.changes() == []
+
+    @pytest.mark.parametrize("past_the_mixin", [False, True], ids=["view", "committer"])
+    def test_the_refresh_button(self, client, region_admin, tmp_path, monkeypatch, past_the_mixin):
+        tournament = self._cli()
+        _archive(tournament)
+        if past_the_mixin:
+            # Without the view's own 423, the committer is the lock.
+            monkeypatch.setattr(CatigoalRefreshView, "allow_when_archived", True, raising=False)
+        client.force_login(UserFactory(is_superuser=True))
+        snapshot = Snapshot(tmp_path)
+        response = client.post(
+            reverse("tournament:catigoal_refresh", kwargs={"slug": tournament.slug})
+        )
+        if past_the_mixin:
+            assert response.status_code == 302
+            assert "archived" in " ".join(str(m) for m in get_messages(response.wsgi_request))
+        else:
+            assert response.status_code == 423
+        assert snapshot.changes() == []
+
+
+# Every project management command, with what it does to an archived tournament.
+COMMANDS = {
+    "import_catigoal": "refused: commit_plan raises ImportConflict (TestCatigoal)",
+    "import_cms": "refused: CommandError (rescue/tests/test_import_cms.py)",
+    "audit_schedule_templates": (
+        "allowed: --repair only adds the ScheduleTemplate every tournament must have"
+    ),
+}
+
+
+def test_every_management_command_has_an_archive_rule():
+    ours = {name for name, app in get_commands().items() if app in ("core", "soccer", "rescue")}
+    assert ours == set(COMMANDS), "classify the command in COMMANDS"
+
+
+def test_schedule_template_repair_reaches_an_archived_tournament(tournament):
+    from soccer.models import ScheduleTemplate
+
+    _archive(tournament)
+    ScheduleTemplate.objects.filter(tournament=tournament).delete()
+    call_command("audit_schedule_templates", repair=True, stdout=io.StringIO())
+    assert ScheduleTemplate.objects.filter(tournament=tournament).exists()
+
+
+# -- deliberately not locked (open product decisions, see #213) ----------------------
+
+
+def test_django_admin_is_not_locked(admin_client, tournament, league):
+    team = TeamFactory(league=league)
+    _archive(tournament)
+    response = admin_client.post(reverse("admin:core_team_delete", args=[team.pk]), {"post": "yes"})
+    assert response.status_code == 302
+    assert not Team.objects.filter(pk=team.pk).exists()
+
+
+@pytest.mark.parametrize("route", ["core:mail_open", "core:mail_click"])
+def test_mail_tracking_still_records_on_an_archived_tournament(client, tournament, route):
+    from core.mail_models import OutboundEmail
+    from core.tests.factories import OutboundEmailFactory
+
+    email = OutboundEmailFactory(
+        tournament=tournament,
+        status=OutboundEmail.Status.SENT,
+        click_map={"l1": "https://example.test/"},
+    )
+    _archive(tournament)
+    kwargs = {"token": email.tracking_token}
+    if route == "core:mail_click":
+        kwargs["link_key"] = "l1"
+    client.get(reverse(route, kwargs=kwargs))
+    email.refresh_from_db()
+    assert email.status != OutboundEmail.Status.SENT
