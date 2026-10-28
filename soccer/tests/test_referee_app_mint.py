@@ -112,3 +112,22 @@ def test_apple_app_site_association_shape(client):
             "details": [{"appID": "TEAMID.com.example.app", "paths": ["/r/*"]}],
         }
     }
+
+
+def test_minting_a_link_is_audited_without_the_secret(scorer_client, scorer, match):
+    from auditlog.models import LogEntry
+    from django.contrib.contenttypes.models import ContentType
+
+    resp = scorer_client.post(_url("match_referee_app", match))
+    token = MatchCapabilityToken.objects.get(match=match)
+    entry = LogEntry.objects.get(
+        content_type=ContentType.objects.get_for_model(MatchCapabilityToken),
+        object_pk=str(token.pk),
+    )
+    assert (entry.action, entry.actor_id) == (LogEntry.Action.CREATE, scorer.pk)
+    assert entry.additional_data["tournament_id"] == match.stage.league.tournament_id
+    assert set(entry.changes_dict) == {"match", "expires_at"}
+    raw = re.search(r"/r/([^/\"]+)/", resp.content.decode()).group(1)
+    stored = f"{entry.changes} {entry.additional_data} {entry.object_repr}"
+    for secret in (raw, raw.split(".")[1], token.selector, token.verifier_hash):
+        assert secret not in stored
