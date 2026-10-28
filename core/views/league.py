@@ -195,7 +195,9 @@ def stage_next_step(stage, *, is_last: bool) -> NextStep | None:
     league = stage.league
     kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk}
     if summary.rounds_left:
-        if not summary.round_reported:
+        # Like the Swiss generator, a round with nothing scheduled is closed even when
+        # every match in it was cancelled.
+        if summary.outstanding_count:
             return None
         target = summary.current_round + 1
         return NextStep(

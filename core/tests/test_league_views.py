@@ -641,6 +641,17 @@ def test_swiss_round_in_progress_offers_no_next_step(host_client, swiss_after_ro
     assert "4 of 6 matches · round 2 of 3" in body
 
 
+def test_swiss_round_with_only_cancelled_matches_offers_the_next_round(
+    host_client, fixture_league
+):
+    stage = _stage_with_fixtures(fixture_league, STAGE_TYPE_SWISS, 4, swiss_rounds=3)
+    stage.matches.filter(is_bye=False).update(status=Match.Status.CANCELLED)
+    response = host_client.get(_league_url("league_detail", stage.league))
+    assert _steps(response) == {stage.name: ("swiss_round", "Generate round 2 of 3")}
+    assert "● Round 1 of 3 done" in response.content.decode()
+    assert host_client.get(_next_round_link(stage)).context["plan"].can_run
+
+
 def test_swiss_is_complete_once_every_round_is_reported(host_client, swiss_after_round_1):
     stage = swiss_after_round_1
     for _ in range(2):
