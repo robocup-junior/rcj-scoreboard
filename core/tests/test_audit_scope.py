@@ -4,12 +4,14 @@ import pytest
 from auditlog.models import LogEntry
 from auditlog.registry import auditlog
 from django.apps import apps
+from django.contrib.contenttypes.models import ContentType
 from django.db import transaction
 
 from core.audit import (
     SITE_MODELS,
     AuditScopeError,
     audit_context,
+    log_bulk,
     log_change,
     scoped_models,
     site_entries,
@@ -428,3 +430,54 @@ def test_volunteer_role_and_assignment_bulk_writes_are_logged(tournament):
     assert (
         LogEntry.objects.get_for_object(assignment).filter(action=LogEntry.Action.DELETE).exists()
     )
+
+
+def test_entry_naming_another_tournament_is_refused(tournament):
+    """The id must be the logged object's own tournament, not just any integer."""
+    team = factories.TeamFactory()
+    other = factories.TournamentFactory()
+    assert other.pk != team.league.tournament_id
+    own = {"tournament_id": team.league.tournament_id}
+    before = LogEntry.objects.count()
+
+    # Through log_create (what the signals and log_change use) ...
+    with pytest.raises(AuditScopeError), transaction.atomic():
+        LogEntry.objects.log_create(
+            team,
+            action=LogEntry.Action.UPDATE,
+            changes={},
+            additional_data={"tournament_id": other.pk},
+        )
+    # ... and when the entry is built by hand, without the object at hand.
+    kwargs = {
+        "content_type": ContentType.objects.get_for_model(team),
+        "object_pk": str(team.pk),
+        "object_repr": str(team),
+        "action": LogEntry.Action.UPDATE,
+        "changes": {},
+    }
+    with pytest.raises(AuditScopeError), transaction.atomic():
+        LogEntry.objects.create(**kwargs, additional_data={"tournament_id": other.pk})
+    # A tournament is its own scope.
+    with pytest.raises(AuditScopeError), transaction.atomic():
+        LogEntry.objects.create(
+            content_type=ContentType.objects.get_for_model(other),
+            object_pk=str(other.pk),
+            object_repr=str(other),
+            action=LogEntry.Action.UPDATE,
+            changes={},
+            additional_data={"tournament_id": tournament.pk},
+        )
+    assert LogEntry.objects.count() == before
+
+    LogEntry.objects.create(**kwargs, additional_data=own)  # its own tournament is fine
+    log_change(team, action=LogEntry.Action.UPDATE, changes={})
+    assert LogEntry.objects.count() == before + 2
+
+
+def test_log_change_and_log_bulk_stamp_each_objects_own_tournament():
+    teams = [factories.TeamFactory(), factories.TeamFactory()]
+    entries = log_bulk(teams, action=LogEntry.Action.UPDATE, changes_for=lambda team: {})
+    assert [e.additional_data["tournament_id"] for e in entries] == [
+        team.league.tournament_id for team in teams
+    ]

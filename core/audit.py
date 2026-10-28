@@ -18,13 +18,14 @@ import copy
 from collections.abc import Callable, Iterable
 from contextlib import contextmanager
 from contextvars import ContextVar
+from functools import wraps
 
 from auditlog.context import auditlog_value, set_extra_data
 from auditlog.diff import model_instance_diff
 from auditlog.models import LogEntry
 from auditlog.registry import auditlog
 from django.contrib.contenttypes.models import ContentType
-from django.core.exceptions import FieldDoesNotExist, ImproperlyConfigured
+from django.core.exceptions import FieldDoesNotExist, ImproperlyConfigured, ValidationError
 from django.db.models import SET_NULL, Model
 from django.db.models.signals import post_delete, pre_delete, pre_save
 from django.dispatch import receiver
@@ -398,6 +399,77 @@ def _require_tournament(sender, instance, **kwargs):
         return
     if not isinstance(data.get("tournament_id"), int) or "scope" in data:
         raise AuditScopeError(f"Audit entry for {instance.object_repr!r} has no tournament_id")
+    if not _VERIFIED.get():
+        _require_own_tournament(instance, data["tournament_id"])
+
+
+#: Set while ``log_create`` / ``log_m2m_changes`` write an entry for an object they hold: the
+#: tournament id is then checked (or derived) against that object, without a query.
+_VERIFIED: ContextVar[bool] = ContextVar("audit_verified", default=False)
+
+
+def _expected_tournament_id(obj) -> int:
+    cached = getattr(obj, "_audit_tournament_id", None)  # set by pre_delete
+    return cached if cached is not None else tournament_id_for(obj)
+
+
+def _require_own_tournament(entry, claimed: int) -> None:
+    """An entry made without its object at hand (``LogEntry.objects.create``): the id must be
+    the logged object's own tournament. An object that is gone cannot be checked."""
+    model = entry.content_type.model_class()
+    path = _SCOPES.get(model)
+    if path is None:
+        return
+    try:
+        pk = model._meta.pk.to_python(entry.object_pk)
+    except ValidationError, TypeError, ValueError:
+        return
+    if path == "self":
+        own = pk
+    else:
+        row = model._base_manager.filter(pk=pk).values_list(path).first()
+        own = row[0] if row else None
+    if own is not None and own != claimed:
+        raise AuditScopeError(
+            f"Audit entry for {entry.object_repr!r} names tournament {claimed}, "
+            f"not the object's own {own}"
+        )
+
+
+def _verified(create, *, instance_arg: int):
+    """Wrap a ``LogEntryManager`` method that logs ``args[instance_arg]``: refuse a
+    ``tournament_id`` that is not that object's own, and mark the entry as checked."""
+
+    @wraps(create)
+    def wrapper(self, *args, **kwargs):
+        instance = args[instance_arg] if len(args) > instance_arg else kwargs.get("instance")
+        data = kwargs.get("additional_data")
+        claimed = data.get("tournament_id") if isinstance(data, dict) else None
+        if (
+            type(instance) in _SCOPES
+            and claimed is not None
+            and claimed != _expected_tournament_id(instance)
+        ):
+            raise AuditScopeError(
+                f"Audit entry for {instance!r} names tournament {claimed}, not its own"
+            )
+        # An explicit ``content_type`` / ``object_pk`` can point away from ``instance``.
+        own = not ({"content_type", "object_pk"} & kwargs.keys())
+        reset = _VERIFIED.set(own)
+        try:
+            return create(self, *args, **kwargs)
+        finally:
+            _VERIFIED.reset(reset)
+
+    return wrapper
+
+
+LogEntry.objects.__class__.log_create = _verified(
+    LogEntry.objects.__class__.log_create, instance_arg=0
+)
+LogEntry.objects.__class__.log_m2m_changes = _verified(
+    LogEntry.objects.__class__.log_m2m_changes, instance_arg=1
+)
 
 
 @receiver(pre_save, sender=LogEntry, dispatch_uid="audit_trim_record")
