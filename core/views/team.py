@@ -36,6 +36,11 @@ class TeamListView(PublicOrMemberMixin, LeagueScopedMixin, ListView):
     def get_queryset(self):
         return self.league.teams.prefetch_related("contacts")
 
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["has_staff_role"] = self.has_staff_role  # the Schedule button is for staff (#384)
+        return ctx
+
 
 INSPECTION_LABELS = {
     "ok": "Passed",
@@ -104,6 +109,7 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
+        ctx["has_staff_role"] = self.has_staff_role  # the Schedule button is for staff (#384)
         state = resolve_filters(self.request, self.tournament, self.filter_spec)
         values = state.values
         all_teams = Team.objects.filter(league__tournament=self.tournament)

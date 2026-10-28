@@ -276,19 +276,46 @@ def test_delete_blocked_message_names_the_blockers(
 SCHEDULE_BUTTON = b">Schedule</a>"
 
 
-@pytest.mark.parametrize("role", ["anon", "referee", "soccer.scorekeeper", "host"])
+def _links_volunteer(client, tournament):
+    from core.tests.factories import VolunteerFactory
+
+    user = UserFactory()
+    VolunteerFactory(tournament=tournament, user=user)
+    client.force_login(user)
+    return client
+
+
+@pytest.mark.parametrize("role", ["referee", "soccer.scorekeeper", "host", "linked_volunteer"])
 @pytest.mark.parametrize("name", ["team_list", "team_list_all"])
-def test_lists_link_every_team_row_to_its_schedule(
-    client_for, public_tournament, league, team, role, name
+def test_lists_link_every_team_row_to_its_schedule_for_staff(
+    client, client_for, public_tournament, league, team, role, name
 ):
-    """Staff without ``league.configure`` get the row link too: the dashboard finder is gone."""
+    """Staff without ``league.configure`` get the button too: the dashboard finder is gone."""
     other = TeamFactory(league=league, name="Other")
     url = _url(name, league) if name == "team_list" else _tournament_url(name, league)
-    body = client_for(role).get(url).content.decode()
+    caller = (
+        _links_volunteer(client, public_tournament)
+        if role == "linked_volunteer"
+        else client_for(role)
+    )
+    body = caller.get(url).content.decode()
     assert body.count(SCHEDULE_BUTTON.decode()) == 2
     for row_team in (team, other):
         schedule = _url("team_schedule", league, team_pk=row_team.pk)
         assert f'href="{schedule}">Schedule</a>' in " ".join(body.split())
+
+
+@pytest.mark.parametrize("role", ["anon", "viewer"])
+@pytest.mark.parametrize("name", ["team_list", "team_list_all"])
+def test_lists_keep_visitors_on_the_team_name_link(
+    client_for, public_tournament, league, team, role, name
+):
+    """Visitors get no Schedule button and no Actions column; the name links to the schedule."""
+    url = _url(name, league) if name == "team_list" else _tournament_url(name, league)
+    body = client_for(role).get(url).content.decode()
+    assert SCHEDULE_BUTTON.decode() not in body
+    assert ">Actions</th>" not in body
+    assert f'href="{_url("team_schedule", league, team_pk=team.pk)}"' in body
 
 
 def test_team_page_links_to_the_team_schedule(host_client, league, team):

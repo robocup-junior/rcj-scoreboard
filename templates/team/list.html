@@ -26,7 +26,7 @@
           <th scope="col">Contacts</th>
           <th scope="col">Members</th>
         {% endif %}
-        <th scope="col" class="text-end">Actions</th>
+        {% if has_staff_role or "league.configure" in caps %}<th scope="col" class="text-end">Actions</th>{% endif %}
       </tr>
     </thead>
     <tbody>
@@ -51,10 +51,13 @@
               {% if team.members %}<small>{{ team.members|linebreaksbr }}</small>{% endif %}
             </td>
           {% endif %}
+          {% if has_staff_role or "league.configure" in caps %}
           <td class="text-end stack-actions" data-label="">
             <span class="row-actions">
-              <a class="btn btn-sm btn-outline-secondary"
-                 href="{% url 'tournament:team_schedule' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk %}">Schedule</a>
+              {% if has_staff_role %}
+                <a class="btn btn-sm btn-outline-secondary"
+                   href="{% url 'tournament:team_schedule' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk %}">Schedule</a>
+              {% endif %}
               {% if "league.configure" in caps %}
                 {% team_portal_actions team %}
                 <a class="btn btn-sm btn-outline-secondary"
@@ -64,6 +67,7 @@
               {% endif %}
             </span>
           </td>
+          {% endif %}
         </tr>
       {% endfor %}
     </tbody>
