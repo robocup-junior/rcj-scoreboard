@@ -3,6 +3,7 @@
 import pytest
 from auditlog.models import LogEntry
 from django.db import transaction
+from django.utils import timezone
 
 from core.audit import created_changes, log_bulk, updated_changes
 from core.models import League
@@ -70,6 +71,8 @@ def test_zero_rows_and_unaudited_fields_need_no_entry(flagged):
     League.objects.filter(pk=match.stage.league_id).update(name=match.stage.league.name)
     # ``version`` is excluded from Match's registration: a lock bump alone is not a change.
     Match.objects.filter(pk=match.pk).update(version=match.version + 1)
+    # Nor is an auto-updated timestamp: the entry's own time says when.
+    Match.objects.filter(pk=match.pk).update(updated_at=timezone.now())
     assert flagged() == []
 
 

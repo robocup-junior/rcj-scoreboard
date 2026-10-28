@@ -9,9 +9,10 @@ a CREATE for created rows, CREATE/UPDATE entries naming every changed field for 
 ones. Writes rolled back with their transaction or savepoint are forgotten.
 
 Not checked: a write that changes no audited field (``version`` on Match is excluded from
-its registration, so a lock bump alone needs no entry), a field that is back to its old
-value when the test body returns (a reorder parks rows on temporary positions), raw SQL
-(see ``core/tests/test_audit_write_paths.py``).
+its registration, so a lock bump alone needs no entry), auto-updated timestamps
+(``updated_at``: the entry's own time says when, and the Activity page never shows them), a
+field that is back to its old value when the test body returns (a reorder parks rows on
+temporary positions), raw SQL (see ``core/tests/test_audit_write_paths.py``).
 
 Opt out explicitly, with a reason: ``@pytest.mark.audit_unlogged("why")`` for a whole
 test, ``with unlogged_writes("why"):`` for some of its writes.
@@ -145,7 +146,7 @@ def _tracking_update(guard, model, pks_of):
     finally:
         _SKIP.reset(token)
     after = _values(model, before)
-    names = {f.attname: f.name for f in audited_fields(model)}
+    names = {f.attname: f.name for f in audited_fields(model) if not getattr(f, "auto_now", False)}
     rows = {}
     for pk, old in before.items():
         new = after.get(pk)
