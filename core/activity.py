@@ -17,7 +17,7 @@ from django.db.models import Prefetch, Q, QuerySet
 from django.utils import dateformat
 from django.utils.encoding import smart_str
 
-from core.audit import audited_fields, field_name, record_state
+from core.audit import RECORD_VALUE_LIMIT, audited_fields, field_name, record_state
 from core.models import Tournament
 
 logger = logging.getLogger(__name__)
@@ -309,7 +309,8 @@ def _label(model, field) -> str:
 
 
 def _labels(model) -> dict[str, str]:
-    return {name: _label(model, model._meta.get_field(name)) for name in _names(model)}
+    names = [*_names(model), *_link_names(model)]
+    return {name: _label(model, model._meta.get_field(name)) for name in names}
 
 
 def _datetime_changes(entry: LogEntry):
@@ -337,8 +338,10 @@ def _blank(value):
 @dataclass(frozen=True)
 class RecordState:
     """The record on one side of an entry: ``(label, value, changed)`` per audited field, in
-    model field order. ``value`` is ``None`` where the log cannot account for the field.
-    ``reconstructed``: some values come from the object's other entries, not this one."""
+    model field order, then the many-to-many fields as the full membership. ``value`` is
+    ``None`` where the log cannot account for the field, or where it is over
+    ``RECORD_VALUE_LIMIT`` characters. ``reconstructed``: some values come from the object's
+    other entries, not this one (a membership always does, and does not count)."""
 
     rows: list[tuple[str, str | None, bool]]
     reconstructed: bool
@@ -362,7 +365,11 @@ def record_states(
     update that stores the record's other fields (``unchanged``, see ``core.audit``). For
     an older update the rest is replayed from the object's other entries, forward from its
     create and backward from the row as it is now; a field neither direction accounts for,
-    or on which they disagree, is unknown. Queries: one for the histories, one per model
+    or on which they disagree, is unknown, and so is any value over ``RECORD_VALUE_LIMIT``
+    characters, however the entry is read. A many-to-many field's membership is always replayed
+    from the object's link entries (forward from its create, backward from the current
+    members); a change made on the other side of the relation is not in them, so the two
+    directions then disagree and the membership reads unknown. Queries: one for the histories, one per model
     for the current rows and one per model the foreign keys point at (plus one per nullable
     foreign key of that model), however many entries.
     """
@@ -386,6 +393,33 @@ def record_states(
     return {pk: side.render(fk_names, tz=tz) for pk, side in sides.items()}
 
 
+def _link_names(model) -> list[str]:
+    """The audited many-to-many fields, in model order; their entries hold a delta, not a
+    value, so the page replays their membership."""
+    if not auditlog.contains(model):
+        return []
+    # auditlog's public ``get_model_fields`` leaves the m2m list out.
+    wanted = auditlog._registry[model]["m2m_fields"]
+    return [f.name for f in model._meta.many_to_many if f.name in wanted]
+
+
+def _members(names: Iterable[str]) -> str:
+    return ", ".join(sorted(names)) or "None"
+
+
+def _link_deltas(entry: LogEntry, model) -> dict[str, tuple[bool, frozenset[str]]]:
+    """``field -> (added?, member names)`` for each many-to-many change in the entry."""
+    links = set(_link_names(model))
+    deltas = {}
+    raw = entry.changes_dict if isinstance(entry.changes_dict, dict) else {}
+    for key, values in raw.items():
+        name = field_name(model, key)
+        if name in links and _is_link(values) and isinstance(values.get("objects"), list):
+            objects = frozenset(smart_str(o) for o in values["objects"])
+            deltas[name] = (values.get("operation") == "add", objects)
+    return deltas
+
+
 def _names(model) -> list[str]:
     """The audited fields the Before / After columns show, in model order; like the Change
     column, they leave out auto-updated timestamps."""
@@ -405,24 +439,38 @@ class _Sides:
     changed: set[str]
     reconstructed: bool = False
 
-    def incomplete(self) -> bool:
+    def _missing_fields(self) -> bool:
         """An update that does not record every field on both sides."""
         if self.before is None or self.after is None:
             return False
         names = set(_names(self.model))
         return not (names <= self.before.keys() and names <= self.after.keys())
 
+    def incomplete(self) -> bool:
+        """Whether the replay has something to add: fields an update does not record, or the
+        membership of a many-to-many field (never recorded)."""
+        return self._missing_fields() or (self.before is not None and bool(_link_names(self.model)))
+
     def fill(self, fwd_before, fwd_after, bwd_before, bwd_after):
         """Take the fields this entry does not record from the replay, where it agrees."""
-        self.before = _merge(self.before, fwd_before, bwd_before)
-        self.after = _merge(self.after, fwd_after, bwd_after)
-        self.reconstructed = True
+        rebuild = self._missing_fields()
+        links = set(_link_names(self.model))
+
+        def pick(values):
+            return values if rebuild else {k: v for k, v in values.items() if k in links}
+
+        if self.before is not None:
+            self.before = _merge(self.before, pick(fwd_before), pick(bwd_before))
+        if self.after is not None:
+            self.after = _merge(self.after, pick(fwd_after), pick(bwd_after))
+        self.reconstructed = rebuild
 
     def render(self, fk_names, *, tz) -> tuple[RecordState | None, RecordState | None]:
         before, after = self.before or {}, self.after or {}
         names = _names(self.model)
+        links = _link_names(self.model)
         pairs = {
-            name: [before.get(name, "None"), after.get(name, "None")]
+            name: [before.get(name) or "None", after.get(name) or "None"]
             for name in names
             if name in before or name in after
         }
@@ -442,11 +490,20 @@ class _Sides:
             rows = [
                 (
                     labels.get(name, name),
-                    values[name][index] if name in state else None,
+                    values[name][index] if state.get(name) is not None else None,
                     name in self.changed,
                 )
                 for name in names
             ]
+            for name in links:
+                members = state.get(name)
+                rows.append(
+                    (
+                        labels.get(name, name),
+                        None if members is None else _blank(_members(members)),
+                        name in self.changed,
+                    )
+                )
             return RecordState(rows=rows, reconstructed=self.reconstructed)
 
         return side(self.before, 0), side(self.after, 1)
@@ -464,12 +521,14 @@ def _recorded(entry: LogEntry, model) -> tuple[dict | None, dict | None, set[str
 
 def _read_recorded(entry: LogEntry, model) -> tuple[dict | None, dict | None, set[str]]:
     names = _names(model)
+    links = _link_names(model)
     raw = entry.changes_dict if isinstance(entry.changes_dict, dict) else {}
     changes = {}
     for key, values in raw.items():
         name = field_name(model, key)
         if name in names and not _is_link(values):
-            changes[name] = [_canonical(model, name, value) for value in _text_pair(values)]
+            changes[name] = [_bounded(_canonical(model, name, v)) for v in _text_pair(values)]
+    changed_links = set(_link_deltas(entry, model))
     if entry.action in (LogEntry.Action.CREATE, LogEntry.Action.DELETE):
         index = 1 if entry.action == LogEntry.Action.CREATE else 0
         # auditlog leaves out the fields that are None, so a missing field is blank if it
@@ -480,6 +539,9 @@ def _read_recorded(entry: LogEntry, model) -> tuple[dict | None, dict | None, se
                 values[name] = changes[name][index]
             elif model._meta.get_field(name).null:
                 values[name] = "None"
+        if index:
+            # A new row has no members yet (a form adds them after the save, as link entries).
+            values.update({name: frozenset() for name in links})
         return (None, values, set()) if index else (values, None, set())
     if entry.action != LogEntry.Action.UPDATE:
         return None, None, set()
@@ -489,10 +551,16 @@ def _read_recorded(entry: LogEntry, model) -> tuple[dict | None, dict | None, se
     for key, value in (unchanged if isinstance(unchanged, dict) else {}).items():
         name = field_name(model, key)
         if name in names and isinstance(value, str):
-            base[name] = _canonical(model, name, value)
+            base[name] = _bounded(_canonical(model, name, value))
     before = {**base, **{name: old for name, (old, _) in changes.items()}}
     after = {**base, **{name: new for name, (_, new) in changes.items()}}
-    return before, after, set(changes)
+    return before, after, set(changes) | changed_links
+
+
+def _bounded(value: str) -> str | None:
+    """``None`` (unknown) for a value over ``RECORD_VALUE_LIMIT``: the page never repeats a
+    long text in every row, whether the entry stores it or a replay finds it."""
+    return None if len(value) > RECORD_VALUE_LIMIT else value
 
 
 def _canonical(model, name, value: str) -> str:
@@ -534,31 +602,62 @@ def _replay_all(incomplete: dict) -> dict:
                 ids.append(model._meta.pk.to_python(pk))
             except ValidationError:
                 continue
-        for obj in model._base_manager.filter(pk__in=ids):
-            current[(model, str(obj.pk))] = {
-                name: _canonical(model, name, value)
+        links = _link_names(model)
+        rows = model._base_manager.filter(pk__in=ids).prefetch_related(*links)
+        for obj in rows:
+            state = {
+                name: _bounded(_canonical(model, name, value))
                 for name, value in record_state(obj, limit=None).items()
             }
+            for name in links:
+                state[name] = frozenset(smart_str(m) for m in getattr(obj, name).all())
+            current[(model, str(obj.pk))] = state
     return {key: _replay(history, key[0], current.get(key)) for key, history in histories.items()}
 
 
 def _replay(history: list[LogEntry], model, current: dict | None) -> dict:
     """Each entry's sides as the entries before it (forward) and after it plus the current
     row (backward) leave them."""
-    recorded = [(entry.pk, *_recorded(entry, model)[:2]) for entry in history]
+    recorded = []
+    for entry in history:
+        before, after = _recorded(entry, model)[:2]
+        recorded.append((entry.pk, *_with_omissions(entry, model, before, after)))
+        deltas = _link_deltas(entry, model)
+        recorded[-1] += (deltas,)
     forward, state = {}, {}
-    for pk, before, after in recorded:
+    for pk, before, after, deltas in recorded:
         state = {} if before is None else {**state, **before}
         state_before = state
         state = {} if after is None else {**state, **after}
+        state = _apply(state, deltas)
         forward[pk] = (state_before, state)
     backward, state = {}, dict(current or {})
-    for pk, before, after in reversed(recorded):
+    for pk, before, after, deltas in reversed(recorded):
         state = {} if after is None else {**state, **after}
         state_after = state
+        state = _apply(state, deltas, undo=True)
         state = {} if before is None else {**state, **before}
         backward[pk] = (state, state_after)
-    return {pk: (*forward[pk], *backward[pk]) for pk, _, _ in recorded}
+    return {pk: (*forward[pk], *backward[pk]) for pk, *_ in recorded}
+
+
+def _apply(state: dict, deltas: dict, *, undo: bool = False) -> dict:
+    """``state`` after the link changes (or before them, with ``undo``)."""
+    for name, (added, objects) in deltas.items():
+        if state.get(name) is not None:
+            members = state[name]
+            state = {**state, name: members | objects if added != undo else members - objects}
+    return state
+
+
+def _with_omissions(entry: LogEntry, model, before, after):
+    """An update that stores its record leaves out a field it cannot hold (too long): that
+    field is unknown there, not what an earlier entry left it as."""
+    data = entry.additional_data
+    if before is None or after is None or not isinstance(data, dict) or "unchanged" not in data:
+        return before, after
+    omitted = {name: None for name in _names(model) if name not in before}
+    return {**omitted, **before}, {**omitted, **after}
 
 
 _MISSING = object()

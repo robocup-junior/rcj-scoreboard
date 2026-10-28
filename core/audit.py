@@ -141,7 +141,8 @@ def redact_for_audit(value: str) -> str:
 
 
 #: Longer values (e.g. a big JSON blob) stay out of ``unchanged``; the page reads them as
-#: unknown rather than storing the same text again on every update.
+#: unknown on both sides, also when it rebuilds an older entry, rather than repeating the
+#: same text in every row.
 RECORD_VALUE_LIMIT = 2000
 
 

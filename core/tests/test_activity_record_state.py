@@ -21,6 +21,7 @@ from core.tests.factories import (
     LeagueFactory,
     UserFactory,
     VolunteerAssignmentFactory,
+    VolunteerEventFactory,
     VolunteerFactory,
     VolunteerRoleFactory,
 )
@@ -325,3 +326,83 @@ def test_masked_choices_read_as_redacted_on_the_page_and_in_the_csv(host_client,
     assert "country: [redacted]" in body
     for secret in ("Secret", "Female", "Male", "Slovakia", "Germany"):
         assert secret not in body
+
+
+def _values(side):
+    return {label: value for label, value, _ in side.rows}
+
+
+def test_many_to_many_fields_show_their_full_membership(tournament):
+    first, second = LeagueFactory(tournament=tournament), LeagueFactory(tournament=tournament)
+    field = FieldFactory(tournament=tournament)
+    field.leagues.set([first])
+    field.leagues.add(second)
+    field.leagues.remove(first)
+    created, *links = entries_for(field)
+    assert len(links) == 3
+
+    before, after, _, _ = states(created)
+    assert before is None and after["leagues"] == "—"
+    expected = [
+        ("—", str(first)),
+        (str(first), ", ".join(sorted([str(first), str(second)]))),
+        (", ".join(sorted([str(first), str(second)])), str(second)),
+    ]
+    for entry, (old, new) in zip(links, expected, strict=True):
+        before, after, changed, rebuilt = states(entry)
+        assert (before["leagues"], after["leagues"]) == (old, new)
+        assert changed == {"leagues"}
+        assert rebuilt == (False, False)  # the membership is replayed, not a rebuilt record
+
+
+def test_many_to_many_membership_of_an_older_entry_and_a_volunteer(tournament):
+    role = VolunteerEventFactory(tournament=tournament)
+    volunteer = VolunteerFactory(tournament=tournament)
+    volunteer.experience.add(role)
+    volunteer.first_name = "Renamed"
+    volunteer.save()
+    volunteer.experience.remove(role)
+    _, added, renamed, removed = (_strip_record(e) for e in entries_for(volunteer))
+    assert states(added)[:2] == (
+        {**states(added)[0], "experience": "—"},
+        {**states(added)[1], "experience": str(role)},
+    )
+    before, after, changed, rebuilt = states(renamed)
+    assert before["experience"] == after["experience"] == str(role)
+    assert changed == {"first name"} and rebuilt == (True, True)
+    before, after, _, _ = states(removed)
+    assert (before["experience"], after["experience"]) == (str(role), "—")
+
+
+def test_membership_changed_from_the_other_side_reads_unknown(tournament):
+    league = LeagueFactory(tournament=tournament)
+    field = FieldFactory(tournament=tournament)
+    field.leagues.add(league)
+    entry = entries_for(field)[-1]
+    league.fields.remove(field)  # logged on the League, not on the Field's history
+    before, after, _, _ = states(entry)
+    assert before["leagues"] == "—"  # both directions agree on the start
+    assert after["leagues"] is None  # the entries say one league, the row none
+
+
+def test_value_over_the_limit_reads_unknown_on_both_sides_also_rebuilt(stage):
+    long = "x" * 2001
+    match = MatchFactory(stage=stage, comment=long)
+    created = entries_for(match)[0]
+    match.comment = "short"
+    match.save()
+    match.comment = long + "y"
+    match.save()
+    _, to_short, to_long = entries_for(match)
+    assert states(created)[1]["comment"] is None
+    for entry in (to_short, to_long):
+        assert "comment" in states(entry)[2]  # still marked changed
+    assert states(to_short)[0]["comment"] is None
+    assert states(to_short)[1]["comment"] == "short"
+    assert states(to_long)[0]["comment"] == "short"
+    assert states(to_long)[1]["comment"] is None
+    # The current row is long too: an older entry must not fill it back in.
+    stripped = _strip_record(to_short)
+    assert states(stripped)[0]["comment"] is None
+    assert states(stripped)[1]["comment"] == "short"
+    assert states(_strip_record(to_long))[1]["comment"] is None
