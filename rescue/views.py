@@ -19,7 +19,7 @@ from django.utils import timezone
 from django.views.generic import TemplateView, View
 from django.views.generic.edit import CreateView
 
-from core.audit import created_changes, log_bulk
+from core.audit import audit_context, created_changes, log_bulk
 from core.crud import FailedSaveStatusMixin
 from core.mixins import (
     CapabilityRequiredMixin,
@@ -554,14 +554,10 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
             # readiness without accepting any geometry or scoring metadata.
             if not map_.is_finished:
                 map_.is_finished = True
-                map_.save(update_fields=["is_finished", "updated_at"])
-                LogEntry.objects.log_create(
-                    map_,
-                    action=LogEntry.Action.UPDATE,
-                    actor=request.user,
-                    changes={"is_finished": [False, True]},
-                    additional_data={"operation": "mark_ready"},
-                )
+                # RescueMap is audited (#344): the save writes the entry, tied to the
+                # tournament; the block only marks it as this recovery.
+                with audit_context(additional_data={"operation": "mark_ready"}):
+                    map_.save(update_fields=["is_finished", "updated_at"])
             messages.success(request, "Map marked Ready. Course and scoring settings preserved.")
             return back_to_editor
         if _map_has_locked_runs(map_):

@@ -363,12 +363,16 @@ def test_played_draft_can_be_marked_ready_without_changing_course_or_results(
     assert after_map.pop("updated_at") > before_map.pop("updated_at")
     assert after_map == before_map
     assert RescueRun.objects.values().get(pk=run.pk) == before_run
-    audit = LogEntry.objects.get_for_object(map_).get()
+    # The factory's CREATE entry aside (#344 audits RescueMap), recovery is one UPDATE.
+    updates = LogEntry.objects.get_for_object(map_).filter(action=LogEntry.Action.UPDATE)
+    audit = updates.get()
     assert audit.actor_id == response.wsgi_request.user.pk
-    assert audit.changes_dict == {"is_finished": [False, True]}
+    assert audit.changes_dict["is_finished"] == ["False", "True"]
+    assert audit.additional_data["operation"] == "mark_ready"
+    assert audit.additional_data["tournament_id"] == tournament.pk
     # Recovery is idempotent and cannot add an audit entry for a non-change.
     assert client.post(target, {"action": "mark_ready"}).status_code == 302
-    assert LogEntry.objects.get_for_object(map_).count() == 1
+    assert updates.count() == 1
     response = client.post(edit_target, edit_data(run, version, status=status, score=43))
     assert response.status_code == 302
     run.refresh_from_db()
