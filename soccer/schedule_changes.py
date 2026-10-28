@@ -10,6 +10,7 @@ from auditlog.models import LogEntry
 from django.db import transaction
 from django.utils import timezone
 
+from core.audit import log_change
 from core.models import Field
 from soccer.fixtures.common import actor_context
 from soccer.models import Match, MatchReferee, Referee
@@ -195,7 +196,7 @@ def _apply_changes(changes, *, persist):
                     if before.get(ref.pk) != role
                 ]
             )
-            LogEntry.objects.log_create(
+            log_change(
                 match,
                 action=LogEntry.Action.UPDATE,
                 changes={
