@@ -75,6 +75,7 @@ EXPECTED_GATES = {
         "tournament:team_edit",
         "tournament:team_import",
         "tournament:team_import_confirm",
+        "tournament:team_import_template",
     },
     "CapabilityRequiredMixin(LEAGUE_CONFIGURE; sport=rescue)": {
         "rescue:field_delete",
@@ -207,9 +208,13 @@ EXPECTED_GATES = {
         "rescue:stage_map_save_as",
     },
     "CapabilityRequiredMixin(TOURNAMENT_SETTINGS)": {
+        "rescue:team_portal_regenerate",
         "tournament:delete",
         "tournament:edit",
         "tournament:schedule_settings",
+    },
+    "LoginRequiredMixin": {
+        "core:my_teams",
     },
     "LoginRequiredVisibleMixin": {
         "tournament:my_matches",
@@ -224,6 +229,7 @@ EXPECTED_GATES = {
         "soccer:match_referee_remove",
     },
     "PublicOrMemberMixin": {
+        "tournament:team_schedule",
         "rescue:landing",
         "rescue:league",
         "rescue:stage",

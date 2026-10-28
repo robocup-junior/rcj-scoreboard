@@ -198,6 +198,7 @@ CAPABILITIES = {
     "tournament:edit": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:schedule_settings": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:delete": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "rescue:team_portal_regenerate": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:catigoal_refresh": CapabilityRule(Cap.TOURNAMENT_CATIGOAL_REFRESH, None),
     "tournament:league_create": CapabilityRule(Cap.TOURNAMENT_LEAGUES_MANAGE, None),
     "tournament:league_reorder": CapabilityRule(Cap.TOURNAMENT_LEAGUES_MANAGE, None),
@@ -226,6 +227,7 @@ CAPABILITIES = {
     "tournament:team_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:team_import": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:team_import_confirm": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "tournament:team_import_template": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:field_create": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, "league"),
     "tournament:field_edit": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, "league"),
     "tournament:field_delete": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, "league"),
@@ -326,6 +328,7 @@ PUBLIC = frozenset(
         "tournament:entry_list",
         "tournament:team_list",
         "tournament:team_list_all",
+        "tournament:team_schedule",
         "tournament:field_list",
         "tournament:field_detail",
         "tournament:referee_list",
@@ -440,6 +443,7 @@ EXCEPTIONS: dict[str, Rule] = {
 # Root-mounted routes: name -> how they are gated.
 G_PUBLIC = "public"  # no gate
 G_LOGOUT = "logout"  # POST signs out and goes to the login page; GET is a 405
+G_SIGNED_IN = "signed in"  # any account; a visitor goes to the login page
 G_REGION_ADMIN = "region admin"  # admin of some region, or a site admin
 G_SITE_ADMIN = "site admin"  # superuser
 G_DJANGO_ADMIN = "django admin"  # is_staff, framework-owned
@@ -459,6 +463,7 @@ GLOBAL = {
     "accounts:login_sent": G_PUBLIC,
     "accounts:verify": G_PUBLIC,
     "accounts:logout": G_LOGOUT,
+    "core:my_teams": G_SIGNED_IN,  # the teams the user is a contact of
     "core:tournament_create": G_REGION_ADMIN,
     "core:catigoal_import": G_REGION_ADMIN,
     "core:catigoal_import_confirm": G_REGION_ADMIN,
@@ -1250,6 +1255,8 @@ def _global_expected(kind: str, caller: Caller, route: Route, method: str) -> Ou
         return Outcome.LOGIN if method == "post" else Outcome.ALLOW
     if caller.anonymous:
         return Outcome.LOGIN
+    if kind == G_SIGNED_IN:
+        return Outcome.ALLOW
     if kind == G_REGION_ADMIN:
         return Outcome.ALLOW if caller.any_region_admin else Outcome.FORBIDDEN
     assert kind == G_SITE_ADMIN, kind
