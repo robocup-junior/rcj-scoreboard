@@ -48,6 +48,20 @@ def _json(status_code, **body):
     return JsonResponse(body, status=status_code)
 
 
+def _authenticate(request):
+    """``(token, None)``, or ``(None, response)`` for a rate-limited or unauthenticated call.
+
+    The rate-limit check comes first: the ``@ratelimit`` decorators on each handler have
+    already set ``request.limited``, and a limited caller must not reach the token lookup.
+    """
+    if getattr(request, "limited", False):
+        return None, _json(429, ok=False, reason="rate_limited")
+    token = authenticate_capability_token(request)
+    if token is None:
+        return None, _json(401, ok=False, reason="unauthorized")
+    return token, None
+
+
 def _lock_token(token):
     """The token row under ``select_for_update``: the authority on consumed/revoked state."""
     return MatchCapabilityToken.objects.select_for_update().get(pk=token.pk)
@@ -224,11 +238,9 @@ class MatchDetailAPIView(View):
     @method_decorator(ratelimit(key=client_ip, rate=ADDRESS_RATE, method="GET", block=False))
     @method_decorator(ratelimit(key=capability_token_key, rate="120/h", method="GET", block=False))
     def get(self, request):
-        if getattr(request, "limited", False):
-            return _json(429, ok=False, reason="rate_limited")
-        token = authenticate_capability_token(request)
-        if token is None:
-            return _json(401, ok=False, reason="unauthorized")
+        token, refusal = _authenticate(request)
+        if refusal is not None:
+            return refusal
         return _json(200, ok=True, **_match_payload(token.match))
 
 
@@ -237,11 +249,9 @@ class MatchResultAPIView(View):
     @method_decorator(ratelimit(key=client_ip, rate=ADDRESS_RATE, method="POST", block=False))
     @method_decorator(ratelimit(key=capability_token_key, rate="120/h", method="POST", block=False))
     def post(self, request):
-        if getattr(request, "limited", False):
-            return _json(429, ok=False, reason="rate_limited")
-        token = authenticate_capability_token(request)
-        if token is None:
-            return _json(401, ok=False, reason="unauthorized")
+        token, refusal = _authenticate(request)
+        if refusal is not None:
+            return refusal
         body = parse_json_body(request)
         if body is None:
             return invalid_response({"__all__": ["malformed body"]})

@@ -16,6 +16,7 @@ from django.utils.timezone import now
 from django_countries.fields import CountryField
 
 from core.audit import audit_register
+from core.regions import region_choices
 from core.roles import ROLES
 
 logger = logging.getLogger(__name__)
@@ -117,22 +118,9 @@ class User(AbstractUser):
         super().save(*args, **kwargs)
 
 
-class Region(models.Model):
-    name = models.CharField(max_length=200, unique=True)
-    slug = models.SlugField(max_length=200, unique=True)
-    country_codes = CountryField(multiple=True, blank=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        ordering = ["name"]
-
-    def __str__(self):
-        return self.name
-
-
 class RegionAdmin(models.Model):
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="region_admin_roles")
-    region = models.ForeignKey(Region, on_delete=models.PROTECT, related_name="admins")
+    region = models.CharField(max_length=50, choices=region_choices)
     granted_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -143,13 +131,13 @@ class RegionAdmin(models.Model):
         ]
 
     def __str__(self):
-        return f"{self.user} — {self.region}"
+        return f"{self.user} — {self.get_region_display()}"
 
 
 class Tournament(models.Model):
     name = models.CharField(max_length=200)
     slug = models.SlugField(max_length=200, unique=True)
-    region = models.ForeignKey(Region, on_delete=models.PROTECT, related_name="tournaments")
+    region = models.CharField(max_length=50, choices=region_choices, db_index=True)
     start_date = models.DateField()
     end_date = models.DateField()
     timezone = models.CharField(
@@ -478,6 +466,18 @@ class Field(models.Model):
 
     def __str__(self):
         return self.name
+
+    @classmethod
+    def usable_by(cls, league) -> models.QuerySet[Field]:
+        """Fields of ``league``'s tournament it may use: listing it, or listing no league.
+
+        The one rule for the league's Fields page, the scheduler and auto-place.
+        A field matches at most one ``leagues`` join row, so rows never repeat.
+        """
+        return cls.objects.filter(
+            models.Q(leagues=league) | models.Q(leagues__isnull=True),
+            tournament_id=league.tournament_id,
+        )
 
     def clean(self):
         # Catches links written past the m2m_changed guard (raw SQL, old data).

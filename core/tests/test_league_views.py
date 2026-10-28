@@ -119,6 +119,15 @@ def test_create_uppercases_abbrev_and_appends_order(host_client, tournament):
     assert tournament.leagues.get(abbrev="LAST").order == 6
 
 
+def test_create_form_lays_soccer_points_out_in_one_row(host_client, tournament):
+    html = host_client.get(_create_url(tournament)).content.decode()
+    section = html.split("data-league-type-soccer-config", 1)[1].split("</section>", 1)[0]
+    row = section.split('class="row', 1)[1].split("id_bye_home_goals", 1)[0]
+    assert [f"id_{f}" in row for f in ("points_win", "points_draw", "points_loss")] == [True] * 3
+    assert "Soccer only" not in html
+    assert "Rescue and OnStage ignore this section" not in html
+
+
 def test_create_duplicate_abbrev_re_renders(host_client, league):
     response = host_client.post(_create_url(league.tournament), _soccer(name="IR 2", abbrev="IR"))
     assert response.status_code == 400
@@ -249,6 +258,43 @@ def test_detail_lists_stages_in_order_with_links(client, public_tournament, leag
     )
     assert entries_url in body
     assert _league_url("team_list", league) in body
+
+
+@pytest.mark.parametrize("with_fixtures", [False, True])
+def test_detail_teams_and_fixtures_link_leaves_more_once_fixtures_exist(
+    client, fixture_league, with_fixtures
+):
+    stage = StageFactory(league=fixture_league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+    SoccerStageConfigFactory(stage=stage, rr_legs=1)
+    if with_fixtures:
+        for _ in range(2):
+            StageEntryFactory(stage=stage)
+        generate_round_robin(stage)
+    body = client.get(_league_url("league_detail", fixture_league)).content.decode()
+    entries_url = reverse(
+        "tournament:entry_list",
+        kwargs={"slug": fixture_league.tournament.slug, "abbrev": "IR", "pk": stage.pk},
+    )
+    assert body.count(entries_url) == 1
+    if with_fixtures:
+        assert body.index("<summary>More</summary>") < body.index(entries_url)
+    else:
+        # The link is a top-level row action, and visitors get no empty "More" menu.
+        assert "<summary>More</summary>" not in body
+
+
+def test_detail_rescue_stage_has_no_empty_more_menu(host_client, tournament):
+    rescue = LeagueFactory(
+        tournament=tournament,
+        abbrev="RL",
+        league_type="rescue",
+        points_win=None,
+        points_draw=None,
+        points_loss=None,
+    )
+    StageFactory(league=rescue, league_app="rescue", stage_type="line")
+    body = host_client.get(_league_url("league_detail", rescue)).content.decode()
+    assert "<summary>More</summary>" not in body
 
 
 def test_detail_stage_create_link_matches_league_type(host_client, tournament, league):

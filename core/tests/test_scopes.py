@@ -1,7 +1,7 @@
 import pytest
 
 from core import scopes
-from core.tests.factories import RegionFactory, TournamentFactory
+from core.tests.factories import TournamentFactory
 from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
@@ -14,7 +14,8 @@ def public():
 
 @pytest.fixture
 def private():
-    return TournamentFactory(is_public=False)
+    # Another region than ``public``, so its region admin does not also edit ``public``.
+    return TournamentFactory(is_public=False, region="germany")
 
 
 PUB, PRIV, BOTH = ("public",), ("private",), ("public", "private")
@@ -50,7 +51,7 @@ def test_permission_matrix(kind, public, private):
     [
         scopes.tournaments_visible_to,
         scopes.tournaments_editable_by,
-        lambda caller: scopes.can_create_tournament_in_region(caller, RegionFactory()),
+        lambda caller: scopes.can_create_tournament_in_region(caller, "global"),
     ],
 )
 def test_unknown_principal_type_raises(call):

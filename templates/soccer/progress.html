@@ -36,11 +36,25 @@
   {% endif %}
 
   <div class="panel">
-    <div class="panel-head">
-      <div class="panel-title">
-        {{ reported_count }} of {{ run_state.total }} matches reported · {{ run_state.blocking_count }} outstanding
+    {% if run_state.total %}
+      <div class="panel-head">
+        <div class="panel-title">
+          {{ reported_count }} of {{ run_state.total }} matches reported · {{ run_state.blocking_count }} outstanding
+        </div>
       </div>
-    </div>
+    {% elif active_entry_count and "schedule.edit" in caps %}
+      <div class="panel-empty">
+        {{ active_entry_count }} team{{ active_entry_count|pluralize }} entered, no fixtures yet.
+        <a href="{% url 'tournament:stage_generate_fixtures_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Generate fixtures</a>
+      </div>
+    {% elif not active_entry_count and "league.configure" in caps %}
+      <div class="panel-empty">
+        No teams entered in this stage yet.
+        <a href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Add teams</a>
+      </div>
+    {% else %}
+      <div class="panel-empty">No fixtures yet for this stage.</div>
+    {% endif %}
 
     {% for title, rows in sections %}
       <div class="panel-subhead progress-section-head">

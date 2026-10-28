@@ -29,6 +29,7 @@ from soccer.tests.scheduling_helpers import (
     pending_match,
     scheduled_match,
 )
+from soccer.views.autoplace import _field_window_summary
 
 pytestmark = pytest.mark.django_db
 
@@ -197,6 +198,13 @@ def test_field_listing_several_leagues_accepts_each(tournament, league, stage, f
     assert scheduling.autoplace_stage(stage).placed_count == 1
     match.refresh_from_db()
     assert match.field == field
+
+
+def test_window_summary_counts_own_and_shared_fields(tournament, league, stage):
+    open_field(tournament)  # shared: 3 h
+    open_field(tournament, end=datetime.time(10)).leagues.set([league])
+    open_field(tournament).leagues.set([LeagueFactory(tournament=tournament)])
+    assert _field_window_summary(stage) == (2, 4.0)
 
 
 @pytest.mark.parametrize("with_ineligible_ref", [False, True])

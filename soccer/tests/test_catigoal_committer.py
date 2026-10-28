@@ -8,7 +8,6 @@ from django.utils import timezone
 from core.models import League, Stage, StageEntry, Team, Tournament, TournamentMembership
 from core.tests.factories import (
     LeagueFactory,
-    RegionFactory,
     TeamFactory,
     TournamentFactory,
     UserFactory,
@@ -35,14 +34,13 @@ REPUBLISHED = "2099-01-01T10:00:00"
 
 @pytest.fixture
 def actor():
-    RegionFactory(slug="europe")
     return UserFactory()
 
 
 def _import(actor, slug, fixture=None, **params):
     """Plan ``fixture`` (default: the cached feed) against the current DB and commit it."""
     params = ImportParams(
-        **{"region_slug": "europe", "slug": slug, "default_country": "BR", **params}
+        **{"region_slug": "germany", "slug": slug, "default_country": "BR", **params}
     )
     plan = build_plan(fixture or feed(slug), params, load_snapshot(slug))
     return commit_plan(plan, params, actor=actor)
@@ -96,7 +94,7 @@ def test_first_import_creates_the_graph(actor, slug, leagues, stages, teams, mat
     assert Team.objects.filter(league__tournament=t).count() == teams
     assert Match.objects.filter(stage__league__tournament=t).count() == matches
     assert Referee.objects.filter(tournament=t).count() == referees
-    assert result.created["matches"] == matches
+    assert (result.created["matches"], result.updated["matches"]) == (matches, 0)
     assert not Match.objects.filter(code="").exists()
 
 
@@ -113,7 +111,7 @@ def test_imported_stages_are_first_class_soccer_stages(actor):
     assert (bye.status, bye.home_goals, bye.away_goals) == ("completed", 10, 0)
     assert bye.code
 
-    params = ImportParams(region_slug="europe", slug="RCJI25", default_country="BR")
+    params = ImportParams(region_slug="germany", slug="RCJI25", default_country="BR")
     plan = build_plan(feed("RCJI25"), params, load_snapshot("RCJI25"))
     for planned in plan.stages:
         if planned.stage_type == "swiss":
@@ -136,7 +134,8 @@ def test_unchanged_reimport_is_a_noop(actor):
     _import(actor, "RCJE26")
     matches, officials = Match.objects.count(), MatchReferee.objects.count()
     result = _import(actor, "RCJE26")
-    assert (result.created["matches"], result.skipped["matches"]) == (0, 140)
+    assert (result.updated["matches"], result.skipped["matches"]) == (0, 140)
+    assert result.created["matches"] == 0
     assert (Match.objects.count(), MatchReferee.objects.count()) == (matches, officials)
 
 
@@ -281,6 +280,17 @@ class TestOfficials:
             ("Nora", "Newby"): MatchReferee.Role.ASSISTANT,
         }
 
+    def test_referee_only_republish_counts_as_updated_without_a_version_bump(self, actor):
+        _import(actor, "RCJI25")
+        before = _versions()
+        officials = [{"first_name": "Paulo", "last_name": "Torda"}]
+        result = _import(
+            actor, "RCJI25", feed("RCJI25", edit_matches=_republish(1, referees=officials))
+        )
+        assert (result.updated["matches"], result.skipped["matches"]) == (1, 187)
+        assert _officials(_match("rcji25", 1)) == {("Paulo", "Torda"): MatchReferee.Role.MAIN}
+        assert _versions() == before
+
     def test_bye_never_gets_officials(self, actor):
         bye_numbers = []
 
@@ -385,10 +395,9 @@ class TestTournamentIdentity:
         TournamentFactory(slug="rcje26")
         with pytest.raises(ImportConflict):
             _import(actor, "RCJE26")
-        RegionFactory(slug="other")
         _import(actor, "RCJI25")
         with pytest.raises(ImportConflict):
-            _import(actor, "RCJI25", region_slug="other")
+            _import(actor, "RCJI25", region_slug="austria")
 
     def test_reimport_follows_catigoal_identity_and_timezone(self, actor):
         _import(actor, "RCJE26")

@@ -96,3 +96,42 @@ def test_edit_form_prefills_existing_config_value():
     stage = StageFactory(stage_type=SE)
     SoccerStageConfig.objects.create(stage=stage, se_bracket_size=16)
     assert StageForm(instance=stage).initial["se_bracket_size"] == 16
+
+
+@pytest.mark.parametrize(
+    ("stage_type", "extra", "name"),
+    [
+        (RR, {"rr_legs": 1}, "Group stage"),
+        (SWISS, {"swiss_rounds": 3}, "Swiss"),
+        (SE, {"se_bracket_size": 4}, "Knockout"),
+    ],
+)
+def test_blank_name_defaults_from_the_stage_type(stage_type, extra, name):
+    form = StageForm(data={"name": "  ", "stage_type": stage_type, **extra})
+    assert form.is_valid(), form.errors
+    assert form.cleaned_data["name"] == name
+
+
+def test_typed_name_is_kept():
+    form = _form(SWISS, swiss_rounds=3)
+    assert form.is_valid(), form.errors
+    assert form.cleaned_data["name"] == "X"
+
+
+def test_name_input_carries_the_per_type_defaults_for_js():
+    attrs = StageForm().fields["name"].widget.attrs
+    assert '"swiss": "Swiss"' in attrs["data-stage-name-defaults"]
+
+
+def test_edit_form_keeps_the_name_required_and_unsuggested():
+    stage = StageFactory(stage_type=SWISS, name="Swiss")
+    form = StageForm(data={"name": "", "stage_type": SE, "se_bracket_size": 4}, instance=stage)
+    assert not form.is_valid()
+    assert "name" in form.errors
+    assert "data-stage-name-defaults" not in form.fields["name"].widget.attrs
+
+
+def test_rerendered_create_form_does_not_offer_the_js_name_swap():
+    form = StageForm(data={"name": "Swiss", "stage_type": SWISS})
+    assert not form.is_valid()
+    assert "data-stage-name-defaults" not in form.fields["name"].widget.attrs

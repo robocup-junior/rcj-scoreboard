@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 
 {% block title %}Create tournament · RCJ Scoreboard{% endblock %}
 
@@ -25,4 +26,5 @@
     </div>
   </form>
 </div>
+<script src="{% static 'js/tournament_create.js' %}" defer></script>
 {% endblock %}

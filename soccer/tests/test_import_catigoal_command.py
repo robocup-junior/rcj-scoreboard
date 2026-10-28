@@ -5,7 +5,7 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 
 from core.models import Tournament
-from core.tests.factories import RegionFactory, TournamentFactory, UserFactory
+from core.tests.factories import TournamentFactory, UserFactory
 from soccer.catigoal.client import CatigoalError
 from soccer.models import Match
 from soccer.tests.catigoal_fixtures import fake_fetch
@@ -18,13 +18,12 @@ FETCH = "soccer.management.commands.import_catigoal.fetch_feed"
 @pytest.fixture(autouse=True)
 def setup(monkeypatch):
     monkeypatch.setattr(FETCH, fake_fetch)
-    RegionFactory(slug="europe")
     UserFactory(email="importer@example.test")
 
 
 def _run(slug, **options):
     out = io.StringIO()
-    options = {"region": "europe", "actor_email": "importer@example.test", **options}
+    options = {"region": "germany", "actor_email": "importer@example.test", **options}
     call_command("import_catigoal", slug, stdout=out, **options)
     return out.getvalue()
 

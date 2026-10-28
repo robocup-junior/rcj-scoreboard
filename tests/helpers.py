@@ -45,7 +45,7 @@ def make_caller(kind, tournament, *, match=None):
     """
     from django.contrib.auth.models import AnonymousUser
 
-    from core.tests.factories import RegionAdminFactory, RegionFactory, UserFactory
+    from core.tests.factories import RegionAdminFactory, UserFactory
     from core.tests.factories import TournamentMembershipFactory as Membership
 
     if kind == "anon":
@@ -60,7 +60,7 @@ def make_caller(kind, tournament, *, match=None):
     if kind == "region_admin":
         RegionAdminFactory(user=user, region=tournament.region)
     elif kind == "foreign_admin":
-        RegionAdminFactory(user=user, region=RegionFactory())
+        RegionAdminFactory(user=user, region="usa" if tournament.region != "usa" else "japan")
     elif kind == "scorer":
         make_scorer(tournament, user)
     elif kind in ("host", "inactive_host"):

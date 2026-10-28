@@ -69,19 +69,15 @@ def _known_accounts(tournament) -> list:
 
     in_scope = Q(tournament=tournament)
     reviewer_scope = Q(league__tournament=tournament)
-    if tournament.region_id:
-        in_scope |= Q(tournament__region_id=tournament.region_id)
-        reviewer_scope |= Q(league__tournament__region_id=tournament.region_id)
+    if tournament.region:
+        in_scope |= Q(tournament__region=tournament.region)
+        reviewer_scope |= Q(league__tournament__region=tournament.region)
     ids = (
         set(TournamentMembership.objects.filter(in_scope).values_list("user", flat=True))
         | set(StaffGrant.objects.filter(in_scope).values_list("user", flat=True))
         | set(RescueDocumentReviewer.objects.filter(reviewer_scope).values_list("user", flat=True))
         | set(Referee.objects.filter(in_scope, user__isnull=False).values_list("user", flat=True))
-        | set(
-            RegionAdmin.objects.filter(region_id=tournament.region_id).values_list(
-                "user", flat=True
-            )
-        )
+        | set(RegionAdmin.objects.filter(region=tournament.region).values_list("user", flat=True))
     )
     return list(
         get_user_model()
@@ -175,9 +171,7 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
             .select_related("user")
             .order_by("user__email")
         )
-        inherited = RegionAdmin.objects.filter(region_id=tournament.region_id).select_related(
-            "user"
-        )
+        inherited = RegionAdmin.objects.filter(region=tournament.region).select_related("user")
 
         option_groups = []
         if is_host:

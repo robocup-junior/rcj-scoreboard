@@ -14,7 +14,7 @@ def test_catigoal_import_preview(region_admin_client, tournament):
         reverse("core:catigoal_import"),
         {
             "slug": "",
-            "region": tournament.region_id,
+            "region": tournament.region,
             "points_win": 3,
             "points_draw": 1,
             "points_loss": 0,
@@ -29,7 +29,7 @@ def test_tournament_create(region_admin_client, tournament):
         {
             "name": "X",
             "slug": "Invalid Slug!",
-            "region": tournament.region_id,
+            "region": tournament.region,
             "start_date": "2026-06-01",
             "end_date": "2026-06-03",
             "timezone": "Europe/Bratislava",

@@ -6,10 +6,10 @@ from django.urls import reverse
 
 from core.models import Field
 from core.nav import append_next
-from core.tests.factories import FieldFactory, LeagueFactory, TournamentFactory
+from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, TournamentFactory
 from core.views import field as field_views
-from soccer.models import FieldAvailability
-from soccer.tests.factories import FieldAvailabilityFactory
+from soccer.models import FieldAvailability, Match
+from soccer.tests.factories import FieldAvailabilityFactory, MatchFactory
 from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
@@ -83,14 +83,71 @@ def test_http_delete_is_rejected(host_client, league, window, name):
     assert host_client.delete(_url(name, league, window.field, wid)).status_code == 405
 
 
-def test_list_shows_only_this_leagues_fields(host_client, tournament, league, field):
+def test_list_shows_this_leagues_and_shared_fields(host_client, tournament, league, field):
     vis = LeagueFactory(tournament=tournament, abbrev="VIS")
-    FieldFactory(tournament=tournament, name="Universal")
-    _pinned_field(vis, name="VIS Field")
-    body = host_client.get(_url("field_list", league)).content
-    assert b"Main Pitch" in body
-    assert b"Universal" not in body
-    assert b"VIS Field" not in body
+    shared = FieldFactory(tournament=tournament, name="Shared 1")
+    FieldAvailabilityFactory.create_batch(2, field=shared)
+    _pinned_field(vis, name="VIS Field 1")
+    FieldFactory(tournament=TournamentFactory(), name="Foreign 1")
+    for lg in (league, vis):
+        response = host_client.get(_url("field_list", lg))
+        rows = {f.name: f.availability_count for f in response.context["fields"]}
+        assert rows.pop("Shared 1") == 2
+        assert set(rows) == ({"Main Pitch"} if lg == league else {"VIS Field 1"})
+        assert response.content.decode().count(">Shared</span>") == 1
+
+
+@pytest.mark.parametrize(
+    "name", ["field_detail", "field_edit", "availability_create", "availability_edit"]
+)
+def test_shared_field_resolves_under_every_league(host_client, tournament, league, name):
+    vis = LeagueFactory(tournament=tournament, abbrev="VIS")
+    shared = FieldFactory(tournament=tournament, name="Shared 1")
+    window = FieldAvailabilityFactory(field=shared) if name == "availability_edit" else None
+    for lg in (league, vis):
+        assert host_client.get(_url(name, lg, shared, window)).status_code == 200
+
+
+def test_delete_confirmation_warns_shared_field_and_matches(host_client, tournament, league):
+    vis = LeagueFactory(tournament=tournament, abbrev="VIS")
+    shared = FieldFactory(tournament=tournament, name="Shared 1")
+    MatchFactory.create_batch(2, stage=StageFactory(league=vis), field=shared)
+    warning = host_client.get(_url("field_delete", league, shared)).context["confirm_warning"]
+    assert "shared by every league in this tournament" in warning
+    assert "removes it for all of them" in warning
+    assert "2 match(es) on this field will lose their field" in warning
+
+
+def test_delete_confirmation_for_league_field(host_client, league, field):
+    MatchFactory(stage=StageFactory(league=league), field=field)
+    warning = host_client.get(_url("field_delete", league, field)).context["confirm_warning"]
+    assert "shared" not in warning
+    assert "1 match(es) on this field will lose their field" in warning
+    Match.objects.update(field=None)
+    warning = host_client.get(_url("field_delete", league, field)).context["confirm_warning"]
+    assert "No matches are scheduled on this field." in warning
+
+
+def test_availability_delete_confirmation_warns_shared_field(host_client, tournament, league):
+    shared = FieldFactory(tournament=tournament, name="Shared 1")
+    url = _url("availability_delete", league, shared, FieldAvailabilityFactory(field=shared))
+    warning = host_client.get(url).context["confirm_warning"]
+    assert "shared by every league in this tournament" in warning
+    pinned = _pinned_field(league, name="Pinned 1")
+    url = _url("availability_delete", league, pinned, FieldAvailabilityFactory(field=pinned))
+    assert "shared" not in host_client.get(url).context["confirm_warning"]
+
+
+def test_editing_a_shared_field_keeps_it_shared(host_client, tournament, league):
+    shared = FieldFactory(tournament=tournament, name="Shared 1")
+    data = {"name": "Shared 2", "short_name": "S2"}
+    assert host_client.post(_url("field_edit", league, shared), data).status_code == 302
+    assert not shared.leagues.exists()
+
+
+def test_other_tournament_shared_field_404(host_client, league):
+    foreign = FieldFactory(tournament=TournamentFactory(), name="Foreign 1")
+    assert host_client.get(_url("field_detail", league, foreign)).status_code == 404
 
 
 def test_create_pins_league_and_redirects_to_list(host_client, tournament, league):

@@ -7,7 +7,6 @@ from core.forms.tournament import clean_league_type_scoring, rescue_subleague_fi
 from core.models import (
     Field,
     League,
-    Region,
     RegionAdmin,
     Stage,
     StageEntry,
@@ -46,25 +45,13 @@ class UserModelAdmin(BaseUserAdmin):
     )
 
 
-@admin.register(Region)
-class RegionModelAdmin(admin.ModelAdmin):
-    list_display = ("name", "slug", "country_list", "created_at")
-    search_fields = ("name", "slug")
-    prepopulated_fields = {"slug": ("name",)}
-    readonly_fields = ("created_at",)
-
-    @admin.display(description="Countries")
-    def country_list(self, obj):
-        return ", ".join(str(c) for c in obj.country_codes) or "\u2014"
-
-
 @admin.register(RegionAdmin)
 class RegionAdminModelAdmin(admin.ModelAdmin):
     list_display = ("user", "region", "granted_at")
     list_filter = ("region",)
-    list_select_related = ("user", "region")
-    search_fields = ("user__email", "region__name")
-    autocomplete_fields = ("user", "region")
+    list_select_related = ("user",)
+    search_fields = ("user__email", "region")
+    autocomplete_fields = ("user",)
     readonly_fields = ("granted_at",)
 
 
@@ -72,10 +59,8 @@ class RegionAdminModelAdmin(admin.ModelAdmin):
 class TournamentModelAdmin(admin.ModelAdmin):
     list_display = ("name", "slug", "region", "start_date", "end_date", "is_public", "is_archived")
     list_filter = ("is_public", "is_archived", "region")
-    list_select_related = ("region",)
     search_fields = ("name", "slug")
     prepopulated_fields = {"slug": ("name",)}
-    autocomplete_fields = ("region",)
     readonly_fields = ("archived_at", "created_at", "updated_at")
     fieldsets = (
         (None, {"fields": ("name", "slug", "region", "description")}),

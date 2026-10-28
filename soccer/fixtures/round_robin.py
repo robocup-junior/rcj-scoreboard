@@ -34,6 +34,11 @@ def generate_round_robin(stage, *, actor=None):
                 raise FixtureGenerationError(
                     f"Stage {stage.name!r} group {group} has no active StageEntry."
                 )
+        if all(len(entries) < 2 for entries in groups.values()):
+            raise FixtureGenerationError(
+                f"Stage {stage.name!r}: round-robin needs at least 2 active entries "
+                f"in one group; no matches would be generated."
+            )
         matches = [
             Match.objects.create(
                 stage=stage,

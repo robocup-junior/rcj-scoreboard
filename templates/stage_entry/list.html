@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load tz %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
@@ -88,6 +89,9 @@
     </form>
   {% endif %}
   <span class="pill mute">{{ entries|length }} teams</span>
+  {% if fixture_count %}
+    <a class="btn btn-sm" href="#fixtures">View fixtures ({{ fixture_count }} match{{ fixture_count|pluralize:"es" }})</a>
+  {% endif %}
   <span style="flex:1"></span>
   <span class="mono" style="color:var(--mute);font-size:11.5px">sort: stage, group, seed, id</span>
 </div>
@@ -191,4 +195,64 @@
     </div>
   {% endif %}
 </div>
+
+{% if fixture_count %}
+  {% url 'tournament:stage_autoplace_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk as autoplace_url %}
+  <div class="panel" id="fixtures" style="margin-top:14px">
+    <div class="panel-head">
+      <div class="panel-title">Fixtures · {{ fixture_count }} match{{ fixture_count|pluralize:"es" }}</div>
+      {% if stage.league_app == "soccer" and "schedule.view" in caps %}
+        <a class="btn btn-sm"
+           href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Open Progress</a>
+      {% endif %}
+    </div>
+    {% if unplaced_count %}
+      <div class="alert alert-info" role="status" style="margin:0 0 10px">
+        {{ unplaced_count }} match{{ unplaced_count|pluralize:"es" }} {{ unplaced_count|pluralize:"has,have" }}
+        no kickoff or field yet: fixture generation only pairs teams.
+        {% if stage.league_app == "soccer" and "schedule.edit" in caps %}
+          <a href="{{ autoplace_url }}">Auto-place schedule</a> to assign times, fields, and referees.
+        {% endif %}
+      </div>
+    {% endif %}
+    {% for title, rows in fixture_sections %}
+      <div class="panel-subhead">
+        <span>{{ title }}</span>
+        <span class="muted">{{ rows|length }} match{{ rows|length|pluralize:"es" }}</span>
+      </div>
+      <div class="table-wrap">
+        <table class="table table-sm" aria-label="{{ title }} fixtures">
+          <thead>
+            <tr>
+              <th scope="col">Match</th><th scope="col">Teams</th><th scope="col">Status / result</th>
+              <th scope="col">Kickoff</th><th scope="col">Field</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for r in rows %}
+              <tr>
+                <td class="mono">{{ r.code }}</td>
+                <td>{{ r.home_label|default:"—" }} <span class="muted">vs</span> {{ r.away_label|default:"—" }}</td>
+                <td>
+                  <span class="status-pill status-{{ r.status }}">{{ r.status_display }}</span>
+                  {% if r.result_label %}<span class="mono">{{ r.result_label }}</span>{% endif %}
+                </td>
+                {% if r.is_unplaced %}
+                  <td colspan="2" class="muted">
+                    {% if stage.league_app == "soccer" and "schedule.edit" in caps %}Not placed; <a href="{{ autoplace_url }}">run Auto-place</a>{% else %}Not placed yet{% endif %}
+                  </td>
+                {% else %}
+                  <td class="mono">
+                    {% if r.scheduled_start %}{% timezone tournament.timezone %}{{ r.scheduled_start|date:"D j M H:i" }}{% endtimezone %}{% else %}—{% endif %}
+                  </td>
+                  <td class="mono">{{ r.field_name|default:"—" }}</td>
+                {% endif %}
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endfor %}
+  </div>
+{% endif %}
 {% endblock %}

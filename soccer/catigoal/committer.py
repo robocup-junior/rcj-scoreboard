@@ -19,7 +19,6 @@ from core.audit import created_changes, log_bulk, log_change, updated_changes
 from core.models import (
     Field,
     League,
-    Region,
     Stage,
     StageEntry,
     StageRound,
@@ -109,7 +108,6 @@ def _find_renamed_stage(lg, ps, planned_seqs, planned_names):
 def _resolve_tournament(plan, params, actor, cat_slug):
     """Find by CatiGoal identity or create; refuse a foreign slug owner or another region."""
     pt = plan.tournament
-    region = Region.objects.get(slug=params.region_slug)
     # Persisted so a one-click refresh reproduces the host's import choices.
     cat_ref = {
         "slug": cat_slug,
@@ -128,7 +126,7 @@ def _resolve_tournament(plan, params, actor, cat_slug):
         tournament = Tournament.objects.create(
             slug=pt.slug,
             name=pt.name,
-            region=region,
+            region=params.region_slug,
             timezone=pt.timezone,
             start_date=plan.tournament_start_date,
             end_date=plan.tournament_end_date,
@@ -143,7 +141,7 @@ def _resolve_tournament(plan, params, actor, cat_slug):
             TournamentMembership.objects.get_or_create(
                 user=actor, tournament=tournament, defaults={"role": TournamentMembership.Role.HOST}
             )
-    elif tournament.region_id != region.id:
+    elif tournament.region != params.region_slug:
         raise ImportConflict(
             f"CatiGoal tournament {cat_slug!r} already exists in a different "
             f"region; re-import it from that region."
@@ -211,7 +209,8 @@ def _sync_match_referees(plan, stage_by_key, referee_by_name, actor):
     """Diff each match's officials against the feed (first = main, rest assistants).
 
     Bulk writes on purpose: MatchReferee.clean() checks availability/eligibility
-    rows the import never creates. Byes get no officials.
+    rows the import never creates. Byes get no officials. Returns the pks of the
+    matches whose officials changed.
     """
     stage_pks = {stage.pk for stage in stage_by_key.values()}
     match_by_key = {
@@ -237,9 +236,12 @@ def _sync_match_referees(plan, stage_by_key, referee_by_name, actor):
         existing[mr.match_id][mr.referee_id] = mr
 
     to_create, to_update, to_delete = [], [], []
+    changed = set()
     old_roles = {}
     for match_pk, want in desired.items():
         current = existing.get(match_pk, {})
+        if {ref_pk: mr.role for ref_pk, mr in current.items()} != want:
+            changed.add(match_pk)
         to_delete += [mr.pk for ref_pk, mr in current.items() if ref_pk not in want]
         for ref_pk, role in want.items():
             mr = current.get(ref_pk)
@@ -265,6 +267,7 @@ def _sync_match_referees(plan, stage_by_key, referee_by_name, actor):
             actor=actor,
             changes_for=lambda mr: {"role": [old_roles[mr.pk], str(mr.role)]},
         )
+    return changed
 
 
 @transaction.atomic
@@ -335,6 +338,7 @@ def commit_plan(plan, params, *, actor):
         )
 
     new_objs = []
+    bookkeeping_only = set()  # pks counted as SKIP that a referee change may promote
     counts = {Action.CREATE: 0, Action.UPDATE: 0, Action.SKIP: 0}
     now = djtz.now()
     for pm in plan.matches:
@@ -391,6 +395,7 @@ def commit_plan(plan, params, *, actor):
                     actor=actor,
                     changes=updated_changes(obj, external_ref=ext),
                 )
+            bookkeeping_only.add(obj.pk)
             counts[Action.SKIP] += 1
             continue
         code = f"{stage.league.abbrev}#{stage.order}:{pm.sequence:02d}" + (
@@ -412,7 +417,13 @@ def commit_plan(plan, params, *, actor):
     Match.objects.bulk_create(new_objs, batch_size=500)
     log_bulk(new_objs, action=LogEntry.Action.CREATE, actor=actor, changes_for=created_changes)
 
-    _sync_match_referees(plan, stage_by_key, referee_by_name, actor)
+    # Officials live in MatchReferee, so a referee-only change updates the row
+    # without touching Match.version.
+    promoted = len(
+        bookkeeping_only & _sync_match_referees(plan, stage_by_key, referee_by_name, actor)
+    )
+    counts[Action.UPDATE] += promoted
+    counts[Action.SKIP] -= promoted
 
     return ImportResult(
         created={"matches": counts[Action.CREATE]},

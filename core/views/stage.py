@@ -17,7 +17,7 @@ from core.mixins import (
     SoccerStageMixin,
     StageScopedMixin,
 )
-from core.models import League, Stage
+from core.models import League, Stage, StageEntry
 from core.nav import NextUrlMixin
 from core.roles import Cap
 from core.views.league import _fixture_summaries, next_stage_ready
@@ -57,12 +57,44 @@ class _StageFormMixin(FormPageMixin):
         return _league_url(self)
 
 
+class _FirstStageEntriesMixin:
+    """Enter every league team into the league's first stage.
+
+    Placed after ``AppendOrderMixin`` so the "first stage" check runs under the
+    league lock. Later stages start empty: seeded from the previous stage or
+    entered by hand. Like ``StageEntryBulkCopyView``, ``bulk_create`` skips auditlog.
+    """
+
+    def form_valid(self, form):
+        # Runs under the league lock, so no other stage can appear meanwhile.
+        if self.league.stages.exists():
+            return super().form_valid(form)
+        # Lock the roster so the Swiss check and the entries use the same teams.
+        # of=("self",): Team's default ordering joins League/Tournament, which
+        # must not be row-locked here (Tournament delete locks them first).
+        teams = list(self.league.teams.select_for_update(of=("self",)))
+        if not form.check_entry_count(len(teams)):
+            return self.form_invalid(form)
+        response = super().form_valid(form)
+        stage = self.object
+        StageEntry.objects.bulk_create(StageEntry(stage=stage, team=team) for team in teams)
+        if teams:
+            n = len(teams)
+            messages.success(
+                self.request,
+                f"Entered all {n} team{'s' if n != 1 else ''} from "
+                f"{self.league.abbrev} into {stage.name}.",
+            )
+        return response
+
+
 class StageCreateView(
     CapabilityRequiredMixin,
     _SoccerLeagueMixin,
     LeagueScopedMixin,
     _StageOrderMixin,
     AppendOrderMixin,
+    _FirstStageEntriesMixin,
     _StageFormMixin,
     CreateView,
 ):

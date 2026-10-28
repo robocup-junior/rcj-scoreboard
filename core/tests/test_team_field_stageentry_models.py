@@ -108,3 +108,15 @@ def test_field_full_clean_rejects_links_written_past_the_signal():
     Field.leagues.through.objects.create(field=field, league=LeagueFactory())
     with pytest.raises(ValidationError, match="Wrong tournament"):
         field.full_clean()
+
+
+def test_field_usable_by_is_own_and_shared_fields_of_the_tournament():
+    league = LeagueFactory()
+    sibling = LeagueFactory(tournament=league.tournament)
+    shared, pinned, multi, other = FieldFactory.create_batch(4, tournament=league.tournament)
+    pinned.leagues.set([league])
+    multi.leagues.set([sibling, league])
+    other.leagues.set([sibling])
+    FieldFactory()  # shared, but in another tournament
+    usable = list(Field.usable_by(league))
+    assert sorted(usable, key=lambda f: f.pk) == [shared, pinned, multi]

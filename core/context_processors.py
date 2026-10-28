@@ -18,6 +18,7 @@ from core.models import (
     RegionAdmin,
     Stage,
     Team,
+    Tournament,
     TournamentMembership,
     UserPreference,
 )
@@ -86,7 +87,9 @@ def _tournament_context(user, slug, is_region_admin):
     # Mirrors the site/region-admin branch of ``core.scopes.staff_snapshot``.
     is_tournament_region_admin = (
         is_region_admin
-        and RegionAdmin.objects.filter(user=user, region__tournaments__slug=slug).exists()
+        and RegionAdmin.objects.filter(
+            user=user, region__in=Tournament.objects.filter(slug=slug).values("region")
+        ).exists()
     )
 
     # Skip the reviewer lookup when the tournament has no Rescue league to review in.

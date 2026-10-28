@@ -12,7 +12,6 @@ from core.forms.tournament import TournamentCreateForm, TournamentUpdateForm
 from core.models import RegionAdmin, Tournament, TournamentMembership
 from core.tests.factories import (
     LeagueFactory,
-    RegionFactory,
     StageEntryFactory,
     StageFactory,
     TeamFactory,
@@ -121,7 +120,7 @@ def _create_payload(home_region, **overrides):
     return {
         "name": "My Tournament",
         "slug": "my-tournament",
-        "region": home_region.pk,
+        "region": home_region,
         "start_date": "2026-06-01",
         "end_date": "2026-06-03",
         "timezone": "Europe/Bratislava",
@@ -177,7 +176,7 @@ class TestTournamentCreateView:
     @pytest.mark.parametrize("case", ["foreign_region", "invalid_slug", "duplicate_slug"])
     def test_invalid_submission_re_renders(self, client, region_admin, tournament, case):
         overrides = {
-            "foreign_region": {"region": RegionFactory().pk},
+            "foreign_region": {"region": "usa"},
             "invalid_slug": {"slug": "Invalid Slug!"},
             "duplicate_slug": {"slug": tournament.slug},
         }[case]
@@ -196,6 +195,28 @@ class TestTournamentCreateView:
         assert response.status_code == 400
         assert b"slug was just created" in response.content
         assert not Tournament.objects.filter(slug="my-tournament").exists()
+
+    def test_fresh_form_wires_slug_suggestion_and_browser_timezone(self, client, region_admin):
+        client.force_login(region_admin)
+        body = client.get(CREATE_URL).content
+        assert b'data-slugify-from="name"' in body
+        assert b"data-browser-timezone-default" in body
+        assert b"js/tournament_create.js" in body
+
+    def test_re_render_keeps_slug_suggestion_but_not_timezone_default(
+        self, client, region_admin, tournament
+    ):
+        # The user already picked a timezone; the script must not overwrite it.
+        client.force_login(region_admin)
+        payload = _create_payload(tournament.region, slug=tournament.slug)
+        body = client.post(CREATE_URL, payload).content
+        assert b'data-slugify-from="name"' in body
+        assert b"data-browser-timezone-default" not in body
+
+    def test_update_form_has_no_create_hints(self):
+        form = TournamentUpdateForm(instance=TournamentFactory())
+        assert "data-slugify-from" not in form.fields["slug"].widget.attrs
+        assert "data-browser-timezone-default" not in form.fields["timezone"].widget.attrs
 
 
 def _update_payload(tournament, **overrides):
@@ -238,7 +259,7 @@ class TestTournamentUpdateView:
 
     def test_crafted_region_is_ignored(self, host_client, tournament, url):
         original_region = tournament.region
-        payload = _update_payload(tournament, region=RegionFactory().pk)
+        payload = _update_payload(tournament, region="usa")
         assert host_client.post(url, payload).status_code == 302
         tournament.refresh_from_db()
         assert tournament.region == original_region

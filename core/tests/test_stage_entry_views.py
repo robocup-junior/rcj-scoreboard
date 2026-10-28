@@ -9,6 +9,7 @@ from django.urls import reverse
 
 from core.models import League, StaffGrant, StageEntry, StageRound
 from core.tests.factories import (
+    FieldFactory,
     LeagueFactory,
     StageEntryFactory,
     StageFactory,
@@ -461,3 +462,64 @@ def test_generate_fixtures_button(
         assert b'aria-describedby="generate-help"' in body
     else:
         assert b"generate-help" not in body
+
+
+# --- fixtures listing --------------------------------------------------------
+
+
+@pytest.fixture
+def swiss_stage(public_tournament, league):
+    stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
+    SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
+    for _ in range(4):
+        StageEntryFactory(stage=stage)
+    generate_swiss_round(stage)
+    return stage
+
+
+def test_list_shows_fixtures_per_round_with_unplaced_reason(client_for, swiss_stage):
+    body = client_for("host").get(_url("entry_list", swiss_stage)).content.decode()
+    assert 'href="#fixtures">View fixtures (2 matches)</a>' in body
+    assert "Fixtures · 2 matches" in body
+    assert "<span>Round 1</span>" in body
+    for match in Match.objects.filter(stage=swiss_stage).select_related("home_team"):
+        assert match.code in body
+        assert match.home_team.name in body
+    assert "no kickoff or field yet" in body
+    autoplace = _url("stage_autoplace_confirm", swiss_stage)
+    assert f'Not placed; <a href="{autoplace}">run Auto-place</a>' in body
+    kwargs = {"slug": swiss_stage.league.tournament.slug, "abbrev": swiss_stage.league.abbrev}
+    assert reverse("soccer:stage_progress", kwargs={**kwargs, "pk": swiss_stage.pk}) in body
+
+
+def test_list_fixtures_hide_host_links_from_the_public(client_for, swiss_stage):
+    body = client_for("anon").get(_url("entry_list", swiss_stage)).content.decode()
+    assert "Fixtures · 2 matches" in body
+    assert "Not placed yet" in body
+    assert _url("stage_autoplace_confirm", swiss_stage) not in body
+    assert "Open Progress" not in body
+
+
+def test_list_fixtures_show_kickoff_and_field_once_placed(
+    client_for, public_tournament, swiss_stage
+):
+    field = FieldFactory(tournament=public_tournament, name="Pitch A")
+    kickoff = datetime.datetime(2099, 4, 20, 9, 30, tzinfo=datetime.UTC)
+    Match.objects.filter(stage=swiss_stage).update(field=field, scheduled_start=kickoff)
+    body = client_for("host").get(_url("entry_list", swiss_stage)).content.decode()
+    assert "Pitch A" in body
+    assert "Not placed" not in body
+    assert "no kickoff or field yet" not in body
+
+
+def test_list_without_matches_has_no_fixtures_panel(client_for, entry):
+    body = client_for("host").get(_url("entry_list", entry.stage)).content.decode()
+    assert 'id="fixtures"' not in body
+    assert "View fixtures" not in body
+
+
+def test_rescue_stage_list_has_no_fixtures_panel(client_for, entry):
+    rescue = StageFactory(league=entry.stage.league, league_app="rescue", stage_type="line")
+    body = client_for("host").get(_url("entry_list", rescue)).content.decode()
+    assert 'id="fixtures"' not in body
+    assert "Open Progress" not in body

@@ -223,10 +223,11 @@ def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
     tz = zoneinfo.ZoneInfo(tournament.timezone)
 
     eligible_fields = []
-    for pitch in tournament.fields.prefetch_related("leagues", "availability"):
-        league_ids = [lg.id for lg in pitch.leagues.all()]
-        if not include_all_fields and league_ids and stage.league_id not in league_ids:
-            continue
+    for pitch in (
+        Field.usable_by(stage.league).prefetch_related("availability")
+        if not include_all_fields
+        else tournament.fields.prefetch_related("availability")
+    ):
         windows = [
             (
                 datetime.datetime.combine(va.date, va.starts_at, tzinfo=tz),

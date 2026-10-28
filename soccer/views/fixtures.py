@@ -107,6 +107,11 @@ def _plan_round_robin(stage, config, group_sizes, checks):
             checks.warn(label, "Only 1 entry; 0 matches will be generated for this group.")
         else:
             checks.ok(label, f"{size} entries")
+    if group_sizes and all(size < 2 for size in group_sizes.values()):
+        checks.fail(
+            "At least 2 active entries in a group",
+            "Round-robin needs 2+ active teams in a group; 0 matches would be generated.",
+        )
 
     if legs is None:
         return 0, None
@@ -265,8 +270,10 @@ class StageGenerateFixturesView(StageActionView):
             result = generate_fixtures(self.stage, actor=request.user)
         except FixtureGenerationError as exc:
             return self.render_error(first_message_of(exc))
+        fixtures_url = f"{self.url('tournament:entry_list')}#fixtures"
         self.flash_autoplace_link(
             f"Generated {match_count(generated_match_count(result))}.",
             "Auto-place the schedule.",
+            fixtures_url=fixtures_url,
         )
-        return redirect(self.url("tournament:entry_list"))
+        return redirect(fixtures_url)

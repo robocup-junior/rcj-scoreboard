@@ -6,14 +6,16 @@ preview and confirm safe.
 """
 
 from django.contrib import messages
-from django.shortcuts import get_object_or_404, redirect, render
+from django.core.exceptions import PermissionDenied
+from django.shortcuts import redirect, render
 from django.views import View
 from django.views.generic import FormView
 
 from core.crud import FailedSaveStatusMixin
 from core.forms.catigoal import CatigoalImportForm
 from core.mixins import CapabilityRequiredMixin, RegionAdminDenied, RegionAdminRequiredMixin
-from core.models import League, Region
+from core.models import League
+from core.regions import REGIONS
 from core.roles import Cap
 from core.scopes import can_create_tournament_in_region
 from soccer.catigoal.client import CatigoalError, fetch_feed
@@ -89,7 +91,7 @@ class CatigoalImportPreviewView(RegionAdminRequiredMixin, FailedSaveStatusMixin,
         cd = form.cleaned_data
         raw_slug = cd["slug"].strip()
         region = cd["region"]
-        params = _build_params(cd, raw_slug, region.slug)
+        params = _build_params(cd, raw_slug, region)
         try:
             plan, snapshot = _plan(raw_slug, params)
         except CatigoalError as exc:
@@ -102,13 +104,13 @@ class CatigoalImportPreviewView(RegionAdminRequiredMixin, FailedSaveStatusMixin,
 
         self.request.session[SESSION_KEY] = {
             "raw_slug": raw_slug,
-            "region_slug": region.slug,
+            "region_slug": region,
             **{name: cd[name] for name in _STASHED_FIELDS},
         }
         has_local = snapshot.has_non_catigoal_matches
         ctx = {
             **plan_to_context(plan),
-            "region": region,
+            "region": REGIONS[region],
             "raw_slug": raw_slug,
             "has_non_catigoal": has_local,
             "needs_replace_ack": has_local and not params.replace_imported,
@@ -134,14 +136,16 @@ class CatigoalImportConfirmView(RegionAdminRequiredMixin, View):
             return _restart(
                 request, "This preview is out of date (a newer import was previewed). Start again."
             )
-        region = get_object_or_404(Region, slug=stash["region_slug"])
+        region = stash["region_slug"]
+        if region not in REGIONS:
+            raise PermissionDenied
         if not can_create_tournament_in_region(request.user, region):
             raise RegionAdminDenied(
-                f"Only region admins of {region.name} and site admins can import there."
+                f"Only region admins of {REGIONS[region].name} and site admins can import there."
             )
 
         raw_slug = stash["raw_slug"]
-        params = _build_params(stash, raw_slug, region.slug)
+        params = _build_params(stash, raw_slug, region)
         try:
             plan, snapshot = _plan(raw_slug, params)
         except CatigoalError as exc:
@@ -196,7 +200,7 @@ class CatigoalRefreshView(CapabilityRequiredMixin, View):
         )
         scoring = soccer_league.scoring() if soccer_league is not None else tournament
         params = ImportParams(
-            region_slug=tournament.region.slug,
+            region_slug=tournament.region,
             slug=slug,
             # Pinned so a feed without a timezone does not re-trigger the missing-timezone gate.
             timezone=tournament.timezone,

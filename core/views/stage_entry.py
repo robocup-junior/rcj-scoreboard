@@ -22,6 +22,7 @@ from core.mixins import CapabilityRequiredMixin, PublicOrMemberMixin, StageScope
 from core.models import Stage, StageEntry, StageRound
 from core.roles import Cap
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
+from soccer.views.progress import stage_match_sections, unplaced_count
 
 # Statuses owned by the fixtures pipeline; the UI never overwrites them.
 _PIPELINE_STATUSES = frozenset({StageEntry.Status.ADVANCED, StageEntry.Status.ELIMINATED})
@@ -95,6 +96,9 @@ class StageEntryListView(PublicOrMemberMixin, StageScopedMixin, ListView):
         ctx = super().get_context_data(**kwargs)
         ctx["is_frozen"] = _stage_has_frozen_entries(self.stage)
         ctx["has_matches"] = Match.objects.filter(stage=self.stage).exists()
+        matches, ctx["fixture_sections"] = stage_match_sections(self.stage)
+        ctx["fixture_count"] = len(matches)
+        ctx["unplaced_count"] = unplaced_count(matches)
         ctx["pipeline_statuses"] = _PIPELINE_STATUSES
         ctx["source_stage"], ctx["populate_unavailable_reason"] = _populate_gate(
             self.stage, can_configure=Cap.LEAGUE_CONFIGURE in self.staff.caps(self.league)

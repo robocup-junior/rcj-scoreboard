@@ -5,7 +5,7 @@ import zoneinfo
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
 
-from core.models import Region
+from core.regions import REGIONS
 from soccer.catigoal.client import DEFAULT_BASE_URL, CatigoalError, fetch_feed
 from soccer.catigoal.committer import ImportConflict, commit_plan
 from soccer.catigoal.dto import parse_feed
@@ -36,7 +36,7 @@ class Command(BaseCommand):
 
     def handle(self, *args, **opts):
         slug = opts["slug"]
-        if not Region.objects.filter(slug=opts["region"]).exists():
+        if opts["region"] not in REGIONS:
             raise CommandError(f"Region {opts['region']!r} does not exist.")
 
         if opts["timezone"]:  # the web form offers a choices list; the CLI must validate

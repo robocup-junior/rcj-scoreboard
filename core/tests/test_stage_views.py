@@ -7,7 +7,7 @@ from django.urls import reverse
 
 from core.mixins import StageScopedMixin
 from core.models import Stage
-from core.tests.factories import LeagueFactory, StageEntryFactory, StageFactory
+from core.tests.factories import LeagueFactory, StageEntryFactory, StageFactory, TeamFactory
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
@@ -277,3 +277,38 @@ def test_next_stage_post_for_a_stage_of_another_league_404s(host_client, played)
     other = LeagueFactory(tournament=played.league.tournament, abbrev="VIS")
     assert host_client.post(_next_url(played, abbrev=other.abbrev), SINGLE_ELIM).status_code == 404
     assert not Stage.objects.filter(name="Finals").exists()
+
+
+def test_create_prefills_the_name_from_the_default_stage_type(host_client, league):
+    form = host_client.get(_url("stage_create", league)).context["form"]
+    assert form["name"].value() == "Group stage"
+    assert "rounds are created inside it" in form.fields["name"].help_text
+
+
+def test_first_stage_enters_every_league_team(host_client, league):
+    teams = TeamFactory.create_batch(3, league=league)
+    TeamFactory(league=LeagueFactory(tournament=league.tournament, abbrev="VIS"))
+    data = {"name": "Swiss", "stage_type": STAGE_TYPE_SWISS, "swiss_rounds": 2}
+    response = host_client.post(_url("stage_create", league), data, follow=True)
+    stage = league.stages.get()
+    assert {e.team for e in stage.entries.all()} == set(teams)
+    assert f"Entered all 3 teams from {league.abbrev}" in response.content.decode()
+
+
+def test_later_stage_starts_without_entries(host_client, stage):
+    TeamFactory.create_batch(2, league=stage.league)
+    data = {"name": "Knockout", "stage_type": STAGE_TYPE_SINGLE_ELIM, "se_bracket_size": 4}
+    host_client.post(_url("stage_create", stage.league), data)
+    assert not stage.league.stages.get(name="Knockout").entries.exists()
+
+
+@pytest.mark.parametrize(("rounds", "created"), [(3, True), (4, False)])
+def test_first_swiss_stage_checks_rounds_against_the_league_teams(
+    host_client, league, rounds, created
+):
+    TeamFactory.create_batch(4, league=league)
+    data = {"name": "Swiss", "stage_type": STAGE_TYPE_SWISS, "swiss_rounds": rounds}
+    response = host_client.post(_url("stage_create", league), data)
+    assert league.stages.exists() is created
+    if not created:
+        assert "at most 3 rounds" in response.content.decode()
