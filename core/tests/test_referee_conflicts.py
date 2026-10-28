@@ -1,12 +1,17 @@
 """Referee conflicts of interest in the app (#382): list, add, remove, host-only reason."""
 
+import threading
+import time
+
 import pytest
 from auditlog.models import LogEntry
+from django.db import DatabaseError, connection, transaction
 from django.urls import reverse
 
+from core.models import Tournament
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory
 from soccer import scheduling
-from soccer.models import RefereeTeamConflict
+from soccer.models import Referee, RefereeTeamConflict
 from soccer.models.referee import REDACTED
 from soccer.tests.factories import (
     MatchRefereeFactory,
@@ -347,3 +352,48 @@ def test_archived_tournament_locks_conflict_writes(
 
     assert response.status_code == 423
     assert list(referee.conflicts.values_list("team_id", "reason")) == [(conflict.team_id, SECRET)]
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
+def test_referee_edit_locks_the_tournament_before_the_referee(host_client, tour, referee, beta):
+    """The CSV import locks the tournament, then the referee: an edit must take them in that order.
+
+    Saving the referee first would hold its row while waiting for the tournament, and an
+    import holding the tournament would then deadlock on that referee.
+    """
+    results = []
+
+    def edit():
+        try:
+            response = host_client.post(
+                _url("referee_edit", tour, pk=referee.pk),
+                _form_data(first_name="Edited", conflict_teams=[beta.pk]),
+            )
+            results.append(response.status_code)
+        finally:
+            connection.close()
+
+    with transaction.atomic():
+        # What RefereeImportConfirmView.apply holds before it locks the referee rows.
+        Tournament.objects.select_for_update().get(pk=tour.pk)
+        thread = threading.Thread(target=edit)
+        thread.start()
+        deadline = time.monotonic() + 30
+        with connection.cursor() as cursor:
+            while time.monotonic() < deadline:
+                cursor.execute("SELECT count(*) FROM pg_locks WHERE NOT granted")
+                if cursor.fetchone()[0]:
+                    break
+                time.sleep(0.05)
+            else:
+                pytest.fail("the edit never waited for the tournament lock")
+        try:
+            Referee.objects.select_for_update(nowait=True).get(pk=referee.pk)
+        except DatabaseError:
+            pytest.fail("the edit locked the referee before the tournament")
+    thread.join(timeout=10)
+    assert results == [302]
+    referee.refresh_from_db()
+    assert referee.first_name == "Edited"
+    assert _teams(referee) == {"Beta"}

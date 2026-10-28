@@ -27,6 +27,7 @@ from core.mixins import (
     PublicOrMemberMixin,
     TournamentScopedMixin,
 )
+from core.models import Tournament
 from core.nav import NextUrlMixin, safe_next_url
 from core.roles import Cap, Sport
 from core.saved_filters import (
@@ -218,6 +219,9 @@ class _RefereeFormMixin(FormPageMixin, NextUrlMixin, CapabilityRequiredMixin):
     def form_valid(self, form):
         try:
             with transaction.atomic():
+                # Tournament before referee, the order the CSV import locks in: saving
+                # first would let an edit and an import deadlock on Postgres.
+                Tournament.objects.select_for_update().get(pk=self.tournament.pk)
                 self.object = form.save()
                 form.sync_eligibility(self.object)
                 form.sync_conflicts(self.object)
