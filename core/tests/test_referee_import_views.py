@@ -563,3 +563,207 @@ def test_confirm_refused_when_the_time_zone_changed_after_preview(host_client, t
     response = _confirm(host_client, tournament)
     assert any("time zone changed" in m for m in _flash(response))
     assert not Referee.objects.filter(tournament=tournament).exists()
+
+
+# --- overwrite scope, rollback, local time, audit trail, access ---------------------------
+
+
+def _berlin(tournament):
+    """The demo tournament's zone and dates (no clock change inside them)."""
+    tournament.timezone = "Europe/Berlin"
+    tournament.start_date = datetime.date(2027, 3, 3)
+    tournament.end_date = datetime.date(2027, 3, 7)
+    tournament.save()
+
+
+def _state(referee):
+    """Everything an import may touch on one referee, as plain values."""
+    referee.refresh_from_db()
+    return (
+        referee.first_name,
+        referee.last_name,
+        referee.active,
+        referee.position,
+        referee.notes,
+        sorted(referee.league_eligibilities.values_list("pk", "league_id")),
+        sorted(referee.availability.values_list("pk", "starts_at", "ends_at")),
+        sorted(referee.conflicts.values_list("pk", "team_id")),
+    )
+
+
+def test_overwrite_changes_only_the_confirmed_referee(host_client, tournament, league, vis):
+    mia = _existing_mia(tournament, league, vis)
+    tim = RefereeFactory(tournament=tournament, first_name="Tim", last_name="Roth", position=2)
+    RefereeLeagueEligibilityFactory(referee=tim, league=league)
+    RefereeAvailabilityFactory(referee=tim)
+    RefereeTeamConflictFactory(referee=tim, team=TeamFactory(league=league, name="Robonauts"))
+    ana = RefereeFactory(tournament=tournament, first_name="Ana", last_name="Lang", position=4)
+    RefereeLeagueEligibilityFactory(referee=ana, league=league)
+    tim_before, ana_before = _state(tim), _state(ana)
+    before = LogEntry.objects.order_by("-pk").values_list("pk", flat=True).first()
+
+    # Mia is overwritten, Ana is in the file unchanged, Tim is not in the file at all.
+    day = _day(tournament)
+    _upload(
+        host_client,
+        tournament,
+        f'Mia,Schulz,no,3,IR,"{day} 14:00-16:00",',
+        "Ana,Lang,yes,4,IR,,",
+        "Neu,Ling,yes,,VIS,,",
+    )
+    response = _confirm(host_client, tournament, confirm_overwrite="on")
+    assert "Import complete: 1 created, 1 overwritten, 1 unchanged." in _flash(response)
+
+    assert _state(tim) == tim_before
+    assert _state(ana) == ana_before
+    mia.refresh_from_db()
+    assert (mia.active, mia.position, mia.notes) == (False, 3, "keep me")
+    # Child rows log as "<referee> ...", so this also covers Tim's and Ana's windows etc.
+    logged = [e.object_repr for e in _logged_since(before)]
+    assert logged
+    assert not [r for r in logged if "Roth, Tim" in r or "Lang, Ana" in r]
+    assert Referee.objects.filter(tournament=tournament).count() == 4
+
+
+def test_failure_while_writing_commits_no_row(host_client, tournament, league, monkeypatch):
+    """All or nothing at confirm too: a write that fails half way rolls back the rest."""
+    from django.db import IntegrityError
+
+    from core.views import referee_import as view_module
+    from soccer.models import RefereeTeamConflict
+
+    TeamFactory(league=league, name="Robonauts")
+    calls = []
+
+    class FlakyConflict:
+        class objects:  # stands in for the model manager
+            @staticmethod
+            def create(**kwargs):
+                calls.append(kwargs)
+                if len(calls) == 2:
+                    raise IntegrityError("simulated")
+                return RefereeTeamConflict.objects.create(**kwargs)
+
+    day = _day(tournament)
+    _upload(
+        host_client,
+        tournament,
+        f'Mia,Schulz,yes,1,IR,"{day} 09:00-12:00",Robonauts',
+        f'Tim,Roth,yes,2,IR,"{day} 13:00-17:00",Robonauts',
+    )
+    before = LogEntry.objects.count()
+    monkeypatch.setattr(view_module, "RefereeTeamConflict", FlakyConflict)
+
+    response = _confirm(host_client, tournament)
+
+    assert len(calls) == 2  # Mia was written in full before Tim failed
+    assert any("No rows were committed" in m for m in _flash(response)), _flash(response)
+    assert not Referee.objects.filter(tournament=tournament).exists()
+    assert not RefereeAvailability.objects.exists()
+    assert LogEntry.objects.count() == before
+
+
+def test_windows_are_stored_as_the_tournaments_local_time(host_client, tournament, league):
+    _berlin(tournament)
+    response = _upload(
+        host_client,
+        tournament,
+        'Mia,Schulz,yes,,IR,"2027-03-03 09:00-17:00; 2027-03-05 20:00 - 2027-03-06 02:00",',
+    )
+    assert "2027-03-03 09:00-17:00" in response.content.decode()
+    _confirm(host_client, tournament)
+
+    mia = Referee.objects.get(tournament=tournament, first_name="Mia")
+    utc = datetime.UTC
+    assert list(mia.availability.order_by("starts_at").values_list("starts_at", "ends_at")) == [
+        (
+            datetime.datetime(2027, 3, 3, 8, tzinfo=utc),
+            datetime.datetime(2027, 3, 3, 16, tzinfo=utc),
+        ),
+        (
+            datetime.datetime(2027, 3, 5, 19, tzinfo=utc),
+            datetime.datetime(2027, 3, 6, 1, tzinfo=utc),
+        ),
+    ]
+    # Read back, the same file is a no-op: the stored instants round-trip to local time.
+    response = _upload(
+        host_client,
+        tournament,
+        'Mia,Schulz,yes,,IR,"2027-03-03 09:00-17:00; 2027-03-05 20:00 - 2027-03-06 02:00",',
+    )
+    assert b"1 unchanged" in response.content
+
+
+def test_every_written_row_is_logged_once_with_the_host_as_actor(
+    host_client, host, tournament, league, vis
+):
+    TeamFactory(league=league, name="Robonauts")
+    TeamFactory(league=vis, name="Seekers")
+    eva = RefereeFactory(tournament=tournament, first_name="Eva", last_name="Berg", position=5)
+    RefereeLeagueEligibilityFactory(referee=eva, league=league)
+    before = LogEntry.objects.order_by("-pk").values_list("pk", flat=True).first()
+    day = _day(tournament)
+    _upload(
+        host_client,
+        tournament,
+        # 1 referee, 2 eligibility rows, 2 windows, 2 conflicts
+        f'Mia,Schulz,yes,1,"IR, VIS","{day} 09:00-12:00; {day} 13:00-17:00","Robonauts; Seekers"',
+        # 1 referee, nothing else
+        "Tim,Roth,no,,,,",
+        # overwrite: position 5 -> 6 and one new window; eligibility stays
+        f'Eva,Berg,yes,6,IR,"{day} 10:00-11:00",',
+    )
+    _confirm(host_client, tournament, confirm_overwrite="on")
+
+    entries = _logged_since(before)
+    counts = {}
+    for entry in entries:
+        key = (entry.content_type.model, entry.action)
+        counts[key] = counts.get(key, 0) + 1
+    create, update = LogEntry.Action.CREATE, LogEntry.Action.UPDATE
+    assert counts == {
+        ("referee", create): 2,
+        ("referee", update): 1,
+        ("refereeleagueeligibility", create): 2,
+        ("refereeavailability", create): 3,
+        ("refereeteamconflict", create): 2,
+    }
+    assert {e.actor_id for e in entries} == {host.pk}
+    assert {e.additional_data["tournament_id"] for e in entries} == {tournament.pk}
+
+    response = host_client.get(_url("activity", tournament))
+    shown = [e.pk for e in response.context["page_obj"]]
+    assert set(shown) >= {e.pk for e in entries}
+    html = response.content.decode()
+    for name in ("Schulz, Mia", "Roth, Tim", "Berg, Eva"):
+        assert name in html
+
+
+# Roles beyond the host and the committees: who else may use the import.
+_MORE_IMPORT_ACCESS = {
+    "viewer": 403,
+    "region_admin": 200,
+    "foreign_admin": 403,
+    "superuser": 200,
+    "inactive_host": 404,
+    "soccer.scorekeeper": 403,
+    "soccer.inspector": 403,
+    "rescue.judge": 403,
+    "referee": 403,
+}
+
+
+@pytest.mark.parametrize("route", ["referee_import", "referee_import_template"])
+def test_import_access_for_every_other_kind_of_caller(client_as, tournament, route):
+    assert_access(client_as, _url(route, tournament), **_MORE_IMPORT_ACCESS)
+
+
+def test_confirm_by_a_caller_without_referees_manage_writes_nothing(
+    client_as, host_client, tournament, league
+):
+    _upload(host_client, tournament, "Mia,Schulz,yes,,IR,,")
+    for role in ("viewer", "foreign_admin", "soccer.scorekeeper", "referee"):
+        client = client_as(role)
+        response = client.post(_url("referee_import_confirm", tournament), {"preview_id": "x"})
+        assert response.status_code == 403, role
+    assert not Referee.objects.filter(tournament=tournament, first_name="Mia").exists()
