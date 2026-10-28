@@ -10,8 +10,8 @@ from functools import cached_property
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.views import redirect_to_login
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied
-from django.http import Http404
-from django.shortcuts import get_object_or_404
+from django.http import Http404, JsonResponse
+from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
 from django.utils.functional import SimpleLazyObject
 
@@ -131,18 +131,71 @@ class SoccerStageMixin:
         return stage
 
 
+_SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+
+def archived_response(request, tournament, back_url=None):
+    """423 Locked for a write to an archived tournament: JSON for fetch callers, else a page."""
+    wants_json = request.content_type == "application/json" or "application/json" in (
+        request.headers.get("Accept", "")
+    )
+    if wants_json:
+        return JsonResponse({"ok": False, "reason": "archived"}, status=423)
+    ctx = {
+        "tournament": tournament,
+        "can_edit": Cap.TOURNAMENT_SETTINGS in staff_snapshot(request.user, tournament).caps(),
+        "back_url": back_url or reverse("tournament:dashboard", kwargs={"slug": tournament.slug}),
+    }
+    return render(request, "tournament/archived.html", ctx, status=423)
+
+
+def archive_lock(view, request, tournament, back_url=None):
+    """The 423 for a write through ``view`` to an archived ``tournament``, else ``None``.
+
+    Only a method ``view`` handles counts: anything else stays Django's 405. Mirrors the
+    routing of ``View.dispatch`` on purpose, so an unsupported method on an archived
+    tournament is not masked as 423. ``allow_when_archived`` opts a view out (see
+    ``RoleRequiredMixin``).
+    """
+    method = request.method.lower()
+    if (
+        request.method not in _SAFE_METHODS
+        and method in view.http_method_names
+        and hasattr(view, method)
+        and tournament.is_archived
+        and not getattr(view, "allow_when_archived", False)
+    ):
+        return archived_response(request, tournament, back_url)
+    return None
+
+
 class PublicOrMemberMixin(TournamentScopedMixin):
-    """Anyone who can see the tournament."""
+    """Anyone who can see the tournament.
+
+    A write here is gated inside the view, so the archive lock answers 423 right after
+    the visibility check, before that in-view role check.
+    """
 
     def dispatch(self, request, *args, **kwargs):
         self.ensure_visible(request)
+        if locked := archive_lock(self, request, self.tournament):
+            return locked
         return super().dispatch(request, *args, **kwargs)
 
 
 class RoleRequiredMixin(TournamentScopedMixin):
-    """Subclasses supply ``has_required_role``; ``required_role`` names it on the 403 page."""
+    """Subclasses supply ``has_required_role``; ``required_role`` names it on the 403 page.
+
+    Also the archive write lock (``archive_lock``): a tournament-scoped write passes
+    through here (or ``PublicOrMemberMixin`` / the rescue ``TeamPortalMixin``), so an
+    archived tournament refuses it after the role check (outsiders still get
+    404/403). Only two kinds of view may set ``allow_when_archived``: one whose POST
+    writes nothing, and ``TournamentArchiveView``, whose POST is the archive toggle
+    itself (it must be able to unarchive).
+    """
 
     required_role = ""
+    allow_when_archived = False
 
     def has_required_role(self, user, tournament) -> bool:
         raise NotImplementedError
@@ -158,6 +211,8 @@ class RoleRequiredMixin(TournamentScopedMixin):
             return redirect_to_login(request.get_full_path())
         if not self.has_required_role(request.user, self.tournament):
             raise PermissionDenied(self.permission_denied_message())
+        if locked := archive_lock(self, request, self.tournament):
+            return locked
         return super().dispatch(request, *args, **kwargs)
 
 

@@ -13,7 +13,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.generic import View
 
-from core.mixins import CapabilityRequiredMixin
+from core.mixins import CapabilityRequiredMixin, archive_lock
 from core.models import League, Team, Tournament
 from core.roles import Cap, Sport
 from core.scopes import can
@@ -86,15 +86,40 @@ class TeamPortalMixin:
                 contact_access or staff_access
             ):
                 raise Http404
-            self.profile = get_or_create_team_profile(self.team)
-            return super().dispatch(request, *args, **kwargs)
-        try:
-            self.profile = RescueTeamProfile.objects.get(
-                team=self.team, access_token=kwargs["token"]
-            )
-        except RescueTeamProfile.DoesNotExist:
-            raise Http404 from None
+            self.profile = self._account_profile()
+        else:
+            try:
+                self.profile = RescueTeamProfile.objects.get(
+                    team=self.team, access_token=self.portal_token
+                )
+            except RescueTeamProfile.DoesNotExist:
+                raise Http404 from None
+        # The credential (private link or account) is the role check here, so the archive
+        # lock comes right after it, for both.
+        home = reverse(
+            "rescue:team_portal_home",
+            kwargs={
+                "slug": self.tournament.slug,
+                "team_pk": self.team.pk,
+                "token": self.portal_token,
+            },
+        )
+        if locked := archive_lock(self, request, self.tournament, back_url=home):
+            return locked
         return super().dispatch(request, *args, **kwargs)
+
+    def _account_profile(self):
+        """The team's profile, created on first use while the tournament is live.
+
+        Archived, nothing may be written, not even on a GET: a team that never had a
+        portal has none to open (the same as a private link that was never made).
+        """
+        if not self.tournament.is_archived:
+            return get_or_create_team_profile(self.team)
+        profile = RescueTeamProfile.objects.filter(team=self.team).first()
+        if profile is None:
+            raise Http404
+        return profile
 
     def staff_can(self, cap):
         """Whether the signed-in caller holds ``cap`` in the team's league. Such staff

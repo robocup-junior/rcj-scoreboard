@@ -2,12 +2,6 @@
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
-  <a href="{% url 'rescue:landing' slug=tournament.slug %}">Rescue</a>
-  <span class="sep">/</span>
-  <a href="{% url 'rescue:league' slug=tournament.slug abbrev=league.abbrev %}">{{ league.abbrev }}</a>
-  <span class="sep">/</span>
-  <a href="{% url 'rescue:stage' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{{ stage.name }}</a>
-  <span class="sep">/</span>
   <span class="cur">Maps</span>
 {% endblock %}
 
@@ -44,7 +38,7 @@
     <div class="table-wrap">
       <table class="table table-sm table-borderless stack" aria-label="Maps">
         <thead>
-          <tr><th>Name</th><th>Size</th><th>Duration</th><th>Finished</th><th>Runs</th><th style="text-align:right">Actions</th></tr>
+          <tr><th>Name</th><th>Size</th><th>Duration</th><th>Status</th><th>Runs</th><th style="text-align:right">Actions</th></tr>
         </thead>
         <tbody>
           {% for map in maps %}

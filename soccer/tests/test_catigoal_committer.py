@@ -400,6 +400,19 @@ class TestTournamentIdentity:
         with pytest.raises(ImportConflict):
             _import(actor, "RCJI25", region_slug="austria")
 
+    def test_refuses_to_reimport_into_an_archived_tournament(self, actor):
+        _import(actor, "RCJE26")
+        t = Tournament.objects.get(slug="rcje26")
+        t.is_archived = True
+        t.save()
+        before = Match.objects.filter(stage__league__tournament=t).count()
+        with pytest.raises(ImportConflict, match="archived"):
+            _import(actor, "RCJE26", import_scores=True)
+        assert Match.objects.filter(stage__league__tournament=t).count() == before
+        assert not Match.objects.filter(
+            stage__league__tournament=t, status=Match.Status.COMPLETED
+        ).exists()
+
     def test_reimport_follows_catigoal_identity_and_timezone(self, actor):
         _import(actor, "RCJE26")
         t = Tournament.objects.get(slug="rcje26")

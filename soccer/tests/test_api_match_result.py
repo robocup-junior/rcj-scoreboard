@@ -10,7 +10,7 @@ from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import League
+from core.models import League, Tournament
 from core.tests.factories import TeamFactory, UserFactory
 from soccer.api import reconcile
 from soccer.api import views as api_views
@@ -292,6 +292,57 @@ def test_record_consumes_once_and_replays_under_the_lock(token):
     assert (status, body, replay) == (200, {"n": 1}, first)
     assert view._record(token, "k2", request_hash, 200, {"n": 3}) is None
     assert ResultSubmission.objects.filter(token=token).count() == 1
+
+
+# -- archived tournament -----------------------------------------------------------
+
+
+def _archive(match):
+    tournament = match.stage.league.tournament
+    tournament.is_archived = True
+    tournament.save()
+
+
+def test_archived_tournament_refuses_new_results(submit, match, token):
+    _archive(match)
+    resp = submit()
+    assert resp.status_code == 423
+    assert resp.json() == {"ok": False, "reason": "archived"}
+    match.refresh_from_db()
+    token.refresh_from_db()
+    assert (match.status, match.home_goals) == (Match.Status.SCHEDULED, None)
+    assert token.consumed_at is None
+    assert not ResultSubmission.objects.filter(token=token).exists()
+
+
+def test_archived_tournament_still_replays_an_accepted_result(submit, match):
+    # The write landed before the archive; a retry that lost its reply must still hear 200.
+    first = submit()
+    _archive(match)
+    replay = submit()
+    assert replay.status_code == 200
+    assert replay.json() == first.json()
+
+
+def test_archive_landing_after_auth_writes_nothing(submit, match, token, monkeypatch):
+    # The archive commits after auth loaded the tournament: the commit must re-read it.
+    real_validate = api_views.shadow_validate_match_payload
+
+    def archive_then_validate(m, payload):
+        Tournament.objects.filter(pk=m.stage.league.tournament_id).update(
+            is_archived=True, archived_at=timezone.now()
+        )
+        return real_validate(m, payload)
+
+    monkeypatch.setattr(api_views, "shadow_validate_match_payload", archive_then_validate)
+    resp = submit()
+    assert resp.status_code == 423
+    assert resp.json() == {"ok": False, "reason": "archived"}
+    match.refresh_from_db()
+    token.refresh_from_db()
+    assert match.status == Match.Status.SCHEDULED
+    assert token.consumed_at is None
+    assert not ResultSubmission.objects.filter(token=token).exists()
 
 
 # -- CAS misses and recovery -------------------------------------------------------

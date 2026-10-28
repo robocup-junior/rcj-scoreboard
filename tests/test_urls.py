@@ -160,15 +160,25 @@ EXPECTED_GATES = {
         "soccer:robot_inspection",
         "soccer:robot_module_attach",
         "soccer:robot_module_detach",
-        "soccer:robot_module_register",
         "soccer:robot_photo_delete",
         "soccer:robot_photo_image",
         "soccer:robot_photo_upload",
     },
-    "CapabilityRequiredMixin(SOCCER_INSPECT; sport=soccer)": {
+    "CapabilityRequiredMixin(SOCCER_MODULES_MANAGE)": {
+        "soccer:robot_module_register",
+    },
+    "CapabilityRequiredMixin(SOCCER_MODULES_MANAGE; sport=soccer)": {
         "soccer:inspection_module_delete",
         "soccer:inspection_module_edit",
+    },
+    "CapabilityRequiredMixin(GET=SOCCER_INSPECT, POST=SOCCER_MODULES_MANAGE; sport=soccer)": {
         "soccer:inspection_modules",
+    },
+    "CapabilityRequiredMixin(VOLUNTEERS_MANAGE; sport=rescue)": {
+        "rescue:volunteers",
+    },
+    "CapabilityRequiredMixin(VOLUNTEERS_MANAGE; sport=soccer)": {
+        "soccer:volunteers",
     },
     "CapabilityRequiredMixin(STAFF_GRANT)": {
         "tournament:staff_roles",
@@ -183,6 +193,24 @@ EXPECTED_GATES = {
         "tournament:mail_template_delete",
         "tournament:mail_template_edit",
         "tournament:mail_template_list",
+    },
+    "CapabilityRequiredMixin(TOURNAMENT_VOLUNTEERS_MANAGE)": {
+        "tournament:volunteer_create",
+        "tournament:volunteer_delete",
+        "tournament:volunteer_detail",
+        "tournament:volunteer_edit",
+        "tournament:volunteer_event_create",
+        "tournament:volunteer_event_delete",
+        "tournament:volunteer_event_edit",
+        "tournament:volunteer_import",
+        "tournament:volunteer_import_confirm",
+        "tournament:volunteer_import_template",
+        "tournament:volunteer_inline_assign",
+        "tournament:volunteer_list",
+        "tournament:volunteer_role_create",
+        "tournament:volunteer_role_delete",
+        "tournament:volunteer_role_edit",
+        "tournament:volunteer_setup",
     },
     "CapabilityRequiredMixin(TOURNAMENT_CATIGOAL_REFRESH)": {
         "tournament:catigoal_refresh",
@@ -209,12 +237,14 @@ EXPECTED_GATES = {
     },
     "CapabilityRequiredMixin(TOURNAMENT_SETTINGS)": {
         "rescue:team_portal_regenerate",
+        "tournament:archive",
         "tournament:delete",
         "tournament:edit",
         "tournament:schedule_settings",
     },
     "LoginRequiredMixin": {
         "core:my_teams",
+        "core:sport_order",
     },
     "LoginRequiredVisibleMixin": {
         "tournament:my_matches",
@@ -231,6 +261,7 @@ EXPECTED_GATES = {
     "PublicOrMemberMixin": {
         "tournament:team_schedule",
         "rescue:landing",
+        "soccer:landing",
         "rescue:league",
         "rescue:stage",
         "rescue:stage_ranking",
