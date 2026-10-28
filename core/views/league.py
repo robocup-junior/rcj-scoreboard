@@ -189,12 +189,13 @@ def stage_next_step(stage, *, is_last: bool) -> NextStep | None:
     into the following stage, then a new stage after a finished last stage. Setup steps and result
     entry are not covered yet (see #386).
     """
-    summary = stage.fixture_summary
-    if summary is None or stage.league_app != "soccer":
+    if stage.league_app != "soccer":
         return None
+    summary = stage.fixture_summary
     league = stage.league
     kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk}
-    if summary.rounds_left:
+    # Advance does not need fixtures in the source, so a stage without any keeps it.
+    if summary is not None and summary.rounds_left:
         # Like the Swiss generator, a round with nothing scheduled is closed even when
         # every match in it was cancelled.
         if summary.outstanding_count:
@@ -212,7 +213,7 @@ def stage_next_step(stage, *, is_last: bool) -> NextStep | None:
             label=f"Advance to {stage.advance_target_name}",
             url=reverse("soccer:advance_preview", kwargs={**kwargs, "pk": stage.advance_target_pk}),
         )
-    if is_last and summary.is_complete:
+    if is_last and summary is not None and summary.is_complete:
         return NextStep(
             kind="next_stage",
             label="Generate next stage",

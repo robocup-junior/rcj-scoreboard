@@ -700,6 +700,19 @@ def test_finished_swiss_before_finals_offers_advance(host_client, swiss_after_ro
     assert "Advance to Finals now" not in response.content.decode()
 
 
+def test_source_without_fixtures_keeps_advance_as_the_primary_step(host_client, fixture_league):
+    groups = StageFactory(league=fixture_league, name="Groups", order=1)
+    for _ in range(4):
+        StageEntryFactory(stage=groups)
+    finals = StageFactory(
+        league=fixture_league, name="Finals", order=2, stage_type=STAGE_TYPE_SINGLE_ELIM
+    )
+    SoccerStageConfigFactory(stage=finals, se_bracket_size=4, seed_source_stage=groups)
+    response = host_client.get(_league_url("league_detail", fixture_league))
+    assert _steps(response) == {"Groups": ("advance", "Advance to Finals"), "Finals": None}
+    assert "Advance to Finals now" not in response.content.decode()
+
+
 @pytest.mark.parametrize("role", ["scorer", "viewer", "anon"])
 def test_next_swiss_round_is_hidden_from_non_hosts(client_for, swiss_after_round_1, role):
     stage = swiss_after_round_1

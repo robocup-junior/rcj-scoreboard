@@ -154,7 +154,7 @@
                        href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Teams &amp; fixtures</a>
                   {% endif %}
                   {% if "schedule.edit" in caps and stage.advance_state %}{% with state=stage.advance_state %}
-                    {% if state.is_eligible and stage.next_step.kind != "advance" %}
+                    {% if state.is_eligible and stage.next_step.kind == "swiss_round" %}
                       {# Swiss rounds remain: advancing now ends this stage early. #}
                       <a class="btn btn-sm"
                          href="{% url 'soccer:advance_preview' slug=tournament.slug abbrev=league.abbrev pk=stage.advance_target_pk %}"
