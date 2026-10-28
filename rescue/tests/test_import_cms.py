@@ -283,7 +283,6 @@ def test_unknown_tournament_slug_raises_command_error(mongo_fixture):
         _run_import(mongo_fixture, "nonexistent-slug-xyz")
 
 
-@pytest.mark.xfail(strict=True, reason="import_cms does not check Tournament.is_archived")
 def test_archived_tournament_is_not_imported_into(mongo_fixture, tmp_path):
     from core.tests.test_archive_lock import Snapshot
 
