@@ -19,7 +19,6 @@ from core.models import League, RegionAdmin, Stage, Tournament
 from core.roles import ROLES, Cap
 from core.scopes import (
     StaffSnapshot,
-    can_edit_tournament,
     staff_snapshot,
     tournaments_visible_to,
 )
@@ -77,12 +76,10 @@ class TournamentScopedMixin:
         the view's ``capability_sport``, else anywhere in the tournament):
         ``{% if "league.configure" in caps %}``.
         """
-        user = self.request.user
         league = self.league if isinstance(self, LeagueScopedMixin) else None
         sport = self.capability_sport
         return {
             "tournament": self.tournament,
-            "can_edit": SimpleLazyObject(lambda: can_edit_tournament(user, self.tournament)),
             "caps": SimpleLazyObject(lambda: self.staff.caps(league, sport)),
         }
 
@@ -146,7 +143,7 @@ def archived_response(request, tournament, back_url=None):
         return JsonResponse({"ok": False, "reason": "archived"}, status=423)
     ctx = {
         "tournament": tournament,
-        "can_edit": can_edit_tournament(request.user, tournament),
+        "can_edit": Cap.TOURNAMENT_SETTINGS in staff_snapshot(request.user, tournament).caps(),
         "back_url": back_url or reverse("tournament:dashboard", kwargs={"slug": tournament.slug}),
     }
     return render(request, "tournament/archived.html", ctx, status=423)
@@ -222,13 +219,6 @@ class RoleRequiredMixin(TournamentScopedMixin):
 class LoginRequiredVisibleMixin(RoleRequiredMixin):
     def has_required_role(self, user, tournament) -> bool:
         return True
-
-
-class HostRequiredMixin(RoleRequiredMixin):
-    required_role = "hosts"
-
-    def has_required_role(self, user, tournament) -> bool:
-        return can_edit_tournament(user, tournament)
 
 
 class CapabilityRequiredMixin(RoleRequiredMixin):

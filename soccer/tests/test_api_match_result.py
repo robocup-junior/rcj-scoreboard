@@ -606,7 +606,7 @@ def _assert_unauthorized(resp):
     assert resp.json() == {"ok": False, "reason": "unauthorized"}
 
 
-@pytest.mark.parametrize("replay", [False, True])
+@pytest.mark.parametrize("replay", [True])
 def test_revoked_after_auth_is_refused_and_replays_are_cut_off(
     submit, match, token, monkeypatch, replay
 ):

@@ -24,7 +24,7 @@ class Precondition(NamedTuple):
     detail: str = ""
     fix_url: str | None = None
     fix_label: str | None = None
-    host_only: bool = False  # the fix page is host-only; other callers get a hint, not a link
+    fix_cap: Cap | None = None  # capability the fix page needs; others get a hint, not a link
 
 
 class Checklist(list):
@@ -36,8 +36,8 @@ class Checklist(list):
     def warn(self, label, detail=""):
         self.append(Precondition(label, WARN, detail))
 
-    def fail(self, label, detail="", *, fix_url=None, fix_label=None, host_only=False):
-        self.append(Precondition(label, FAIL, detail, fix_url, fix_label, host_only))
+    def fail(self, label, detail="", *, fix_url=None, fix_label=None, fix_cap=None):
+        self.append(Precondition(label, FAIL, detail, fix_url, fix_label, fix_cap))
 
     def check(self, condition, label, ok_detail="", fail_detail="", **fail_kwargs):
         """Append an OK row when ``condition`` holds, otherwise a FAIL row."""
@@ -136,7 +136,6 @@ class StageActionView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixi
             submit_label=self.get_submit_label(plan),
             post_url=self.url(self.post_url_name),
             cancel_url=self.url(self.cancel_url_name),
-            is_host=self.staff.everything,
         )
         return ctx
 

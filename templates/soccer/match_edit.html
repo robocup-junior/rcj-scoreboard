@@ -7,7 +7,7 @@
 <div class="container py-3">
   {% include "soccer/_match_edit_meta.html" %}
 
-  {% if can_reopen %}
+  {% if "results.correct" in caps and match.is_reopenable %}
     <div class="mb-3">
       <a href="{% url 'soccer:match_reopen_confirm' slug=tournament.slug code=match.code %}" class="btn btn-warning">Reopen match</a>
     </div>
@@ -39,7 +39,7 @@
     </div>
   </form>
 
-  {% if can_assign %}
+  {% if "referees.manage" in caps and match.is_assignable %}
     {% include "soccer/_match_referees.html" %}
   {% endif %}
 </div>

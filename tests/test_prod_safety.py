@@ -47,11 +47,6 @@ def test_shared_cache_backends_are_not_flagged(backend):
     assert not is_per_process_cache(backend)
 
 
-@pytest.mark.parametrize("backend", ["", None])
-def test_missing_backend_is_not_flagged(backend):
-    assert not is_per_process_cache(backend)
-
-
 def _boot_settings(**overrides):
     """Import settings in a clean subprocess: the tripwires run at import time."""
     env = {

@@ -18,9 +18,10 @@ from core.forms.tournament import (
     TournamentCreateForm,
     TournamentUpdateForm,
 )
-from core.mixins import HostRequiredMixin, PublicOrMemberMixin, RegionAdminRequiredMixin
+from core.mixins import CapabilityRequiredMixin, PublicOrMemberMixin, RegionAdminRequiredMixin
 from core.models import Tournament, TournamentMembership
 from core.nav import NextUrlMixin
+from core.roles import Cap
 from core.schedule import partition_assignments, referee_assignments_qs
 from core.scopes import tournaments_visible_to
 
@@ -86,7 +87,8 @@ class TournamentCreateView(RegionAdminRequiredMixin, FailedSaveStatusMixin, Form
         return redirect("tournament:dashboard", slug=tournament.slug)
 
 
-class TournamentUpdateView(HostRequiredMixin, FormPageMixin, UniqueRaceMixin, UpdateView):
+class TournamentUpdateView(CapabilityRequiredMixin, FormPageMixin, UniqueRaceMixin, UpdateView):
+    required_caps = Cap.TOURNAMENT_SETTINGS
     form_class = TournamentUpdateForm
     submit_label = "Save changes"
     integrity_error_field = "slug"
@@ -105,9 +107,10 @@ class TournamentUpdateView(HostRequiredMixin, FormPageMixin, UniqueRaceMixin, Up
         return self.url("tournament:dashboard")
 
 
-class ScheduleSettingsView(HostRequiredMixin, NextUrlMixin, FormPageMixin, UpdateView):
+class ScheduleSettingsView(CapabilityRequiredMixin, NextUrlMixin, FormPageMixin, UpdateView):
     """Honours ``next`` so auto-place's "Auto-placement enabled" fix link returns there."""
 
+    required_caps = Cap.TOURNAMENT_SETTINGS
     form_class = ScheduleTemplateForm
     submit_label = "Save changes"
 
@@ -121,7 +124,8 @@ class ScheduleSettingsView(HostRequiredMixin, NextUrlMixin, FormPageMixin, Updat
         return self.get_next_url() or self.url("tournament:dashboard")
 
 
-class TournamentDeleteView(HostRequiredMixin, ConfirmDeleteView):
+class TournamentDeleteView(CapabilityRequiredMixin, ConfirmDeleteView):
+    required_caps = Cap.TOURNAMENT_SETTINGS
     confirm_field = "confirm_slug"
     submit_label = "Confirm delete"
     success_url = "/"
@@ -154,13 +158,14 @@ class TournamentDeleteView(HostRequiredMixin, ConfirmDeleteView):
         return redirect(self.get_cancel_url())
 
 
-class TournamentArchiveView(HostRequiredMixin, TemplateView):
+class TournamentArchiveView(CapabilityRequiredMixin, TemplateView):
     """GET confirms, POST sets the posted direction; auditlog records the toggle.
 
     The form posts the target state rather than "toggle", so a stale second tab
     cannot flip an archive straight back.
     """
 
+    required_caps = Cap.TOURNAMENT_SETTINGS
     template_name = "tournament/archive_confirm.html"
     allow_when_archived = True  # the unarchive switch must stay reachable
 

@@ -32,7 +32,7 @@
         <strong>Archived</strong>
         {% timezone tournament.timezone %}on {{ tournament.archived_at|date:"Y-m-d" }}{% endtimezone %}
         — this tournament is read-only.
-        {% if can_edit %}
+        {% if "tournament.settings" in caps %}
           <a href="{% url 'tournament:archive' slug=tournament.slug %}">Unarchive</a> to make changes.
         {% endif %}
       </div>

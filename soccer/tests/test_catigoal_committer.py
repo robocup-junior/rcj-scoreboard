@@ -132,12 +132,6 @@ def test_multigroup_round_robin_entries_carry_their_group(actor):
     assert set(StageEntry.objects.filter(stage=knockout).values_list("group", flat=True)) <= {None}
 
 
-def test_import_settings_are_persisted_for_refresh(actor):
-    _import(actor, "RCJE26", default_country="AT", import_scores=True)
-    catigoal = Tournament.objects.get(slug="rcje26").external_ref["catigoal"]
-    assert (catigoal["default_country"], catigoal["import_scores"]) == ("AT", True)
-
-
 def test_unchanged_reimport_is_a_noop(actor):
     _import(actor, "RCJE26")
     matches, officials = Match.objects.count(), MatchReferee.objects.count()

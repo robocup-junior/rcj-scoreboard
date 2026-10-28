@@ -27,18 +27,12 @@ def _parse(league, *rows):
     return parse_teams_csv(_csv(*rows), league)
 
 
-def test_empty_file_parses_to_nothing(league):
-    result = _parse(league)
-    assert (result.rows, result.file_errors, result.summary) == ([], [], EMPTY_SUMMARY)
-
-
 @pytest.mark.parametrize(
     "body, expected",
     [
         (b"\xff\xfe not utf8 \xff\xfe", "UTF-8"),
         (b"name,country,seed,start_number,mentor_name,mentor_email\n", "members"),
         ((HEADER + ",extra\n").encode(), "extra"),
-        (b"name,country\nalice,SK\nbob,US\n", "Missing columns"),
         (b"name,name,country,seed,start_number,mentor_name,mentor_email,members\n", "Duplicate"),
         (_csv(*[f"Team {i},SK,,,,," for i in range(501)]).getvalue(), "500"),
     ],

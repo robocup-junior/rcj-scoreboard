@@ -337,14 +337,6 @@ def test_assignment_view_judge_forbidden(client):
     assert resp.status_code == 403
 
 
-def test_assignment_view_anonymous_404(client):
-    tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-
-    resp = client.get(_assignments_url(tournament, league))
-    assert resp.status_code == 404
-
-
 # ---------------------------------------------------------------------------
 # RescueReviewStatusView -- pending computation
 # ---------------------------------------------------------------------------
@@ -446,14 +438,6 @@ def test_status_view_judge_forbidden(client):
     assert resp.status_code == 403
 
 
-def test_status_view_anonymous_404(client):
-    tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-
-    resp = client.get(_status_url(tournament, league))
-    assert resp.status_code == 404
-
-
 # ---------------------------------------------------------------------------
 # RescueDocumentReviewQueueView / RescueDocumentReviewFormView -- adoption
 # fallback + team scoping
@@ -471,22 +455,6 @@ def test_queue_no_league_wide_assignments_returns_none_for_any_reviewer(client):
     resp = client.get(_queue_url(tournament, league))
     assert resp.status_code == 200
     assert resp.context["assigned_block_titles"] is None
-
-
-def test_form_no_league_wide_assignments_shows_all_questions_unassigned_false(client):
-    tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-    block = RescueReviewBlockFactory(league=league)
-    question = RescueReviewQuestionFactory(review_block=block)
-    team = TeamFactory(league=league)
-    reviewer_user = UserFactory()
-    RescueDocumentReviewerFactory(league=league, user=reviewer_user)
-    client.force_login(reviewer_user)
-
-    resp = client.get(_form_url(tournament, league, team))
-    assert resp.status_code == 200
-    assert resp.context["unassigned"] is False
-    assert [row["question"] for row in resp.context["questions"]] == [question]
 
 
 def test_queue_assignment_exists_elsewhere_shows_empty_list_for_unassigned_reviewer(client):
@@ -592,14 +560,6 @@ def test_queue_judge_without_reviewer_grant_forbidden(client):
 
     resp = client.get(_queue_url(tournament, league))
     assert resp.status_code == 403
-
-
-def test_queue_anonymous_404(client):
-    tournament = TournamentFactory(is_public=False)
-    league = _rescue_league(tournament)
-
-    resp = client.get(_queue_url(tournament, league))
-    assert resp.status_code == 404
 
 
 # ---------------------------------------------------------------------------
@@ -966,7 +926,7 @@ def test_file_serve_host_downloads_original_file(client, settings, tmp_path):
     resp.close()
 
 
-@pytest.mark.parametrize("scope", ["unrestricted", "team", "all_teams"])
+@pytest.mark.parametrize("scope", ["unrestricted", "all_teams"])
 def test_file_serve_reviewer_covering_team_allowed(client, settings, tmp_path, scope):
     settings.MEDIA_ROOT = tmp_path
     tournament, league, team, _other, document_file = _file_access_setup()

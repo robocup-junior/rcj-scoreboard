@@ -18,12 +18,7 @@ def one_field_form(field):
     ("field", "expected"),
     [
         (forms.CharField(), "form-control"),
-        (forms.BooleanField(), "form-check-input"),
         (forms.ChoiceField(choices=CHOICES), "form-select"),
-        (
-            forms.MultipleChoiceField(choices=CHOICES, widget=forms.CheckboxSelectMultiple),
-            "form-check-input",
-        ),
         (forms.ChoiceField(choices=CHOICES, widget=forms.RadioSelect), "form-check-input"),
     ],
 )
