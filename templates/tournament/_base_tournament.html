@@ -6,18 +6,7 @@
 {% block title %}{{ tournament.name }} · RCJ Scoreboard{% endblock %}
 
 {% block topbar_crumbs %}
-  <a href="/">Home</a>
-  <span class="sep">/</span>
-  <a href="{% url 'tournament:dashboard' slug=tournament.slug %}">{{ tournament.name }}</a>
-  {# Section crumb comes from core.nav_sections, so every page inside a section shows it. #}
-  {% if nav_section_key %}
-    <span class="sep">/</span>
-    {% if nav_section_url and not nav_section_is_landing %}
-      <a href="{% url nav_section_url slug=tournament.slug %}">{{ nav_section_label }}</a>
-    {% else %}
-      <span class="cur">{{ nav_section_label }}</span>
-    {% endif %}
-  {% endif %}
+  {% include "_crumbs.html" %}
   {% block topbar_crumbs_extra %}{% endblock %}
 {% endblock %}
 

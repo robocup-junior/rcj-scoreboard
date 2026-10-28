@@ -2,18 +2,20 @@
 {% load nav_extras %}
 
 {% block tournament_actions %}
-  <a class="btn btn-primary btn-sm"
-     href="{% url 'tournament:volunteer_create' slug=tournament.slug %}">New volunteer</a>
-  <a class="btn btn-outline-secondary btn-sm ms-2"
-     href="{% url 'tournament:volunteer_import' slug=tournament.slug %}">Import CSV</a>
-  <a class="btn btn-outline-secondary btn-sm ms-2"
-     href="{% url 'tournament:volunteer_setup' slug=tournament.slug %}">Setup</a>
+  {% if is_host %}
+    <a class="btn btn-primary btn-sm"
+       href="{% url 'tournament:volunteer_create' slug=tournament.slug %}">New volunteer</a>
+    <a class="btn btn-outline-secondary btn-sm ms-2"
+       href="{% url 'tournament:volunteer_import' slug=tournament.slug %}">Import CSV</a>
+    <a class="btn btn-outline-secondary btn-sm ms-2"
+       href="{% url 'tournament:volunteer_setup' slug=tournament.slug %}">Setup</a>
+  {% endif %}
 {% endblock %}
 
 {% block tournament_content %}
 {% include "_back_link.html" %}
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
-  <h2 class="h4 mb-0">Volunteers</h2>
+  <h2 class="h4 mb-0">{% if sport %}{{ sport_label }} volunteers{% else %}Volunteers{% endif %}</h2>
   {# Both layouts read the same filtered rows; switching keeps the filters. #}
   <div class="btn-group btn-group-sm" role="group" aria-label="Layout">
     <a class="btn {% if layout == 'table' %}btn-primary{% else %}btn-outline-secondary{% endif %}"
@@ -23,7 +25,7 @@
   </div>
 </div>
 
-{# Always the whole tournament, not the filtered page: this is the "what's left" number. #}
+{# Always the whole tournament (a sport's page: the whole sport), not the filtered page: this is the "what's left" number. #}
 <div class="card mb-3">
   <div class="card-body">
     <h3 class="h6">Assignments</h3>
@@ -34,13 +36,14 @@
 
 {# Filter bar stays visible on an empty result, or a bad filter cannot be cleared. #}
 <div class="mb-3">
-  <form method="get" action="{% url 'tournament:volunteer_list' slug=tournament.slug %}"
+  <form method="get" action="{{ list_url }}"
         class="row g-3 align-items-end" data-auto-submit>
     {% if layout == "grid" %}<input type="hidden" name="view" value="grid">{% endif %}
     <div class="col-md-3">
       <input type="text" class="form-control" name="q" placeholder="Search name, email or preferences"
              aria-label="Search" value="{{ filters.q }}">
     </div>
+    {% if not sport %}
     <div class="col-md-2">
       <select class="form-select" name="league_type" aria-label="League">
         <option value="">All leagues</option>
@@ -50,6 +53,7 @@
         <option value="none" {% if filters.league_type == "none" %}selected{% endif %}>Not set</option>
       </select>
     </div>
+    {% endif %}
     <div class="col-md-3">
       <select class="form-select" name="role" aria-label="Role">
         <option value="">All roles</option>
@@ -68,13 +72,13 @@
     <div class="col-md-2">
       {# Choosing a filter submits on its own; the button is the no-JS fallback. #}
       <button type="submit" class="btn btn-primary btn-sm" data-auto-submit-fallback>Apply</button>
-      <a href="{% url 'tournament:volunteer_list' slug=tournament.slug %}{% if layout == 'grid' %}?view=grid{% endif %}" class="btn btn-outline-secondary btn-sm ms-2">Clear</a>
+      <a href="{{ list_url }}{% if layout == 'grid' %}?view=grid{% endif %}" class="btn btn-outline-secondary btn-sm ms-2">Clear</a>
     </div>
   </form>
 </div>
 
 {% if volunteers %}
-<form method="post" action="{% url 'tournament:volunteer_inline_assign' slug=tournament.slug %}">
+<form method="post" action="{{ assign_url }}">
 {% csrf_token %}
 <input type="hidden" name="query" value="{{ request.META.QUERY_STRING }}">
 {% if layout == "grid" %}
@@ -82,7 +86,7 @@
 {% else %}
 <div class="table-wrap">
   <table class="table table-sm align-middle stack"
-         data-volunteer-table="{% url 'tournament:volunteer_inline_assign' slug=tournament.slug %}">
+         data-volunteer-table="{{ assign_url }}">
     <thead>
       <tr>
         <th scope="col">Name</th>
@@ -144,18 +148,20 @@
                   <span class="form-check-label">{{ role.label }}</span>
                 </label>
               {% empty %}
-                <span class="dropdown-item-text text-muted">No roles yet; add them under Setup.</span>
+                <span class="dropdown-item-text text-muted">No roles yet{% if is_host %}; add them under Setup{% endif %}.</span>
               {% endfor %}
             </div>
           </div>
         </td>
         <td class="text-end stack-actions" data-label="">
-          <span class="row-actions">
-            <a class="btn btn-sm btn-outline-secondary"
-               href="{% url_back_here 'tournament:volunteer_edit' slug=tournament.slug pk=volunteer.pk %}">Edit</a>
-            <a class="btn btn-sm btn-outline-danger"
-               href="{% url 'tournament:volunteer_delete' slug=tournament.slug pk=volunteer.pk %}">Delete</a>
-          </span>
+          {% if is_host %}
+            <span class="row-actions">
+              <a class="btn btn-sm btn-outline-secondary"
+                 href="{% url_back_here 'tournament:volunteer_edit' slug=tournament.slug pk=volunteer.pk %}">Edit</a>
+              <a class="btn btn-sm btn-outline-danger"
+                 href="{% url 'tournament:volunteer_delete' slug=tournament.slug pk=volunteer.pk %}">Delete</a>
+            </span>
+          {% endif %}
         </td>
       </tr>
       {% endfor %}
@@ -170,8 +176,13 @@
   <span class="form-text align-self-center">Saves the league and roles of every row shown.</span>
 </div>
 </form>
-{% elif filters.q or filters.role or filters.league_type or filters.unassigned %}
+{% elif filters.q or filters.role or filters.unassigned or filters.league_type and not sport %}
   <p class="text-muted">No volunteers match this filter.</p>
+{% elif sport %}
+  <p class="text-muted">
+    No {{ sport_label }} volunteers yet. A volunteer shows here once their league is set to {{ sport_label }}{% if is_host %} on
+    <a href="{% url 'tournament:volunteer_list' slug=tournament.slug %}">the full list</a>{% endif %}.
+  </p>
 {% else %}
   <p class="text-muted">
     No volunteers yet.

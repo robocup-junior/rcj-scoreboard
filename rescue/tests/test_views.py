@@ -178,8 +178,10 @@ def test_landing_shows_common_cards_and_league_hero_cards(client):
     assert "Rounds" in html
     assert "Fields" in html
     assert "LIN" in html
-    assert _maps_url(tournament, league, stage).encode() in resp.content
-    assert _runs_url(tournament, league, stage).encode() in resp.content
+    stage_page = reverse(
+        "rescue:stage", kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": stage.pk}
+    )
+    assert stage_page.encode() in resp.content
 
 
 def test_landing_shows_setup_link_for_league_without_stage(client):
@@ -190,6 +192,15 @@ def test_landing_shows_setup_link_for_league_without_stage(client):
 
     resp = client.get(_landing_url(tournament))
     assert b"No stages yet" in resp.content
+
+
+@pytest.mark.parametrize("host", [True, False], ids=["host", "visitor"])
+def test_landing_offers_new_league_to_league_managers_only(client, host):
+    tournament = TournamentFactory(is_public=True)
+    if host:
+        client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    create = reverse("tournament:league_create", kwargs={"slug": tournament.slug})
+    assert (create in client.get(_landing_url(tournament)).content.decode()) is host
 
 
 # ---------------------------------------------------------------------------

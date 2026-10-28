@@ -1,7 +1,10 @@
+import re
+
 import pytest
 from django.urls import reverse
 
 from core.nav_sections import _EXACT, _PREFIXES, resolve_section
+from core.tests.factories import LeagueFactory, StageFactory
 from soccer.tests.factories import RefereeFactory
 
 pytestmark = pytest.mark.django_db
@@ -13,13 +16,13 @@ pytestmark = pytest.mark.django_db
         ("tournament:dashboard", "dashboard"),
         ("tournament:catigoal_refresh", "dashboard"),
         ("tournament:league_list", "leagues"),
-        ("tournament:league_detail", "league_page"),
+        ("tournament:league_detail", "leagues"),
         ("tournament:stage_edit", "leagues"),
         ("tournament:entry_list", "leagues"),
-        ("soccer:stage_progress", "league_page"),
-        ("soccer:stage_standings", "league_page"),
+        ("soccer:stage_progress", "leagues"),
+        ("soccer:stage_standings", "leagues"),
         ("soccer:advance_preview", "leagues"),
-        ("soccer:match_edit", "leagues"),
+        ("soccer:match_edit", "results"),
         ("tournament:team_list_all", "teams"),
         ("tournament:team_import", "teams"),
         ("tournament:referee_list", "referees"),
@@ -32,6 +35,9 @@ pytestmark = pytest.mark.django_db
         ("tournament:mail_template_edit", "mail"),
         ("rescue:landing", "rescue"),
         ("rescue:rounds", "rescue"),
+        ("rescue:volunteers", "rescue"),
+        ("soccer:landing", "soccer"),
+        ("soccer:volunteers", "soccer"),
         ("tournament:field_detail", "fields"),
         ("tournament:availability_create", "fields"),
         ("soccer:inspection_dashboard", "inspection"),
@@ -72,7 +78,9 @@ def _crumbs(response) -> str:
     return body[start : body.index("</nav>", start)]
 
 
-def test_a_nested_page_shows_its_section_and_highlights_the_sidebar(host_client, tournament):
+def test_a_nested_page_shows_its_section_and_highlights_the_sidebar(
+    host_client, tournament, league
+):
     referee = RefereeFactory(tournament=tournament)
     url = reverse("tournament:referee_detail", kwargs={"slug": tournament.slug, "pk": referee.pk})
     response = host_client.get(url)
@@ -82,7 +90,7 @@ def test_a_nested_page_shows_its_section_and_highlights_the_sidebar(host_client,
     assert reverse("tournament:referee_list", kwargs={"slug": tournament.slug}) in crumbs
     body = response.content.decode()
     marker = reverse("tournament:referee_list", kwargs={"slug": tournament.slug})
-    assert f'side-item active" href="{marker}"' in body
+    assert f'side-tool active" href="{marker}"' in body
 
 
 def test_a_section_landing_page_shows_its_name_unlinked(host_client, tournament):
@@ -90,6 +98,40 @@ def test_a_section_landing_page_shows_its_name_unlinked(host_client, tournament)
     crumbs = _crumbs(host_client.get(url))
     assert '<span class="cur">Volunteers</span>' in crumbs
     assert f'href="{url}"' not in crumbs
+
+
+def _trail(client, url) -> list[str]:
+    """The crumb labels after "Home / <tournament>"."""
+    labels = re.findall(r">([^<>]+)</(?:a|span)>", _crumbs(client.get(url)))
+    return [label.strip() for label in labels if label.strip() != "/"][2:]
+
+
+def test_rescue_tool_pages_name_rescue_once(host_client, tournament):
+    LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
+    url = reverse("rescue:rounds", kwargs={"slug": tournament.slug})
+    assert _trail(host_client, url) == ["Rescue", "Rounds"]
+
+
+def test_a_stage_page_trail_follows_the_sidebar(host_client, tournament):
+    league = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
+    stage = StageFactory(league=league, name="Main", league_app="rescue", stage_type="line")
+    kwargs = {"slug": tournament.slug, "abbrev": "RL", "pk": stage.pk}
+    assert _trail(host_client, reverse("rescue:stage_runs", kwargs=kwargs)) == [
+        "Rescue",
+        "RL",
+        "Main",
+        "Runs",
+    ]
+
+
+def test_results_desk_sits_under_soccer_and_leaves_rescue_pages(host_client, tournament):
+    LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
+    desk = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
+    assert _trail(host_client, desk) == ["Soccer", "Enter results"]
+    rescue_page = host_client.get(reverse("rescue:landing", kwargs={"slug": tournament.slug}))
+    assert "topbar-enter-results" not in rescue_page.content.decode()
+    soccer_page = host_client.get(reverse("soccer:landing", kwargs={"slug": tournament.slug}))
+    assert "topbar-enter-results" in soccer_page.content.decode()
 
 
 @pytest.mark.parametrize(

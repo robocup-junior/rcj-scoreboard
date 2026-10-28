@@ -287,7 +287,7 @@ CAPABILITIES = {
     "soccer:inspection_profile": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "soccer:inspection_scan_robot": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
     "soccer:robot_inspection": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
-    "soccer:robot_module_register": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
+    "soccer:robot_module_register": CapabilityRule(Cap.SOCCER_MODULES_MANAGE, "league"),
     "soccer:robot_module_attach": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
     "soccer:robot_module_detach": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
     "soccer:robot_photo_upload": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
@@ -299,9 +299,13 @@ CAPABILITIES = {
     "soccer:advance_report": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "soccer:match_schedule": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "soccer:stage_schedule": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
-    "soccer:inspection_modules": CapabilityRule(Cap.SOCCER_INSPECT, SOCCER),
-    "soccer:inspection_module_edit": CapabilityRule(Cap.SOCCER_INSPECT, SOCCER),
-    "soccer:inspection_module_delete": CapabilityRule(Cap.SOCCER_INSPECT, SOCCER),
+    "soccer:inspection_modules": CapabilityRule(
+        Cap.SOCCER_INSPECT, SOCCER, post=Cap.SOCCER_MODULES_MANAGE
+    ),
+    "soccer:inspection_module_edit": CapabilityRule(Cap.SOCCER_MODULES_MANAGE, SOCCER),
+    "soccer:inspection_module_delete": CapabilityRule(Cap.SOCCER_MODULES_MANAGE, SOCCER),
+    "soccer:volunteers": CapabilityRule(Cap.VOLUNTEERS_MANAGE, SOCCER),
+    "rescue:volunteers": CapabilityRule(Cap.VOLUNTEERS_MANAGE, RESCUE),
     "rescue:rounds": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:round_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:fields": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
@@ -364,6 +368,7 @@ PUBLIC = frozenset(
         "soccer:league_standings",
         "soccer:stage_standings",
         "rescue:landing",
+        "soccer:landing",
         "rescue:league",
         "rescue:stage",
         "rescue:stage_ranking",
@@ -489,6 +494,7 @@ GLOBAL = {
     "accounts:verify": G_PUBLIC,
     "accounts:logout": G_LOGOUT,
     "core:my_teams": G_SIGNED_IN,  # the teams the user is a contact of
+    "core:sport_order": G_SIGNED_IN,  # the user's own sidebar order, any tournament
     "core:tournament_create": G_REGION_ADMIN,
     "core:catigoal_import": G_REGION_ADMIN,
     "core:catigoal_import_confirm": G_REGION_ADMIN,
