@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 from auditlog.models import LogEntry
 from django.http import StreamingHttpResponse
 from django.utils import timezone
+from django.utils.http import content_disposition_header
 from django.views.generic import ListView, View
 
 from core.activity import (
@@ -112,7 +113,7 @@ class ActivityCsvView(_ActivityMixin, View):
                 )
 
         response = StreamingHttpResponse(lines(), content_type="text/csv; charset=utf-8")
-        response["Content-Disposition"] = (
-            f'attachment; filename="activity-{self.tournament.slug}.csv"'
+        response["Content-Disposition"] = content_disposition_header(
+            as_attachment=True, filename=f"activity-{self.tournament.slug}.csv"
         )
         return response

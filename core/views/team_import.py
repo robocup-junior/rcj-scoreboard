@@ -9,6 +9,7 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.http import HttpResponse
 from django.shortcuts import redirect, render
+from django.utils.http import content_disposition_header
 from django.views import View
 from django.views.generic.edit import FormView
 
@@ -75,8 +76,8 @@ class TeamImportTemplateView(CapabilityRequiredMixin, LeagueScopedMixin, View):
         writer.writeheader()
         writer.writerows(_EXAMPLE_ROWS)
         response = HttpResponse(out.getvalue(), content_type="text/csv; charset=utf-8")
-        response["Content-Disposition"] = (
-            f'attachment; filename="teams-{self.league.abbrev}-example.csv"'
+        response["Content-Disposition"] = content_disposition_header(
+            as_attachment=True, filename=f"teams-{self.league.abbrev}-example.csv"
         )
         return response
 

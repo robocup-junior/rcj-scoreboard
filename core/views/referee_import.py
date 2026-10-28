@@ -15,6 +15,7 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.http import HttpResponse
 from django.shortcuts import redirect, render
+from django.utils.http import content_disposition_header
 from django.views import View
 from django.views.generic.edit import FormView
 
@@ -177,8 +178,8 @@ class RefereeImportTemplateView(_RefereeImportAccessMixin, View):
         writer.writerow(COLUMNS)
         writer.writerows(template_rows(self.tournament))
         response = HttpResponse(out.getvalue(), content_type="text/csv; charset=utf-8")
-        response["Content-Disposition"] = (
-            f'attachment; filename="referees-{self.tournament.slug}.csv"'
+        response["Content-Disposition"] = content_disposition_header(
+            as_attachment=True, filename=f"referees-{self.tournament.slug}.csv"
         )
         return response
 

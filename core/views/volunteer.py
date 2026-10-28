@@ -11,6 +11,7 @@ from django.db.models import Case, Count, IntegerField, Q, Value, When
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
+from django.utils.http import content_disposition_header
 from django.views import View
 from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, FormView, UpdateView
@@ -473,7 +474,9 @@ class VolunteerImportTemplateView(_VolunteerManagerMixin, View):
 
     def get(self, request, *args, **kwargs):
         response = HttpResponse(csv_template(self.tournament), content_type="text/csv")
-        response["Content-Disposition"] = 'attachment; filename="volunteers-template.csv"'
+        response["Content-Disposition"] = content_disposition_header(
+            as_attachment=True, filename="volunteers-template.csv"
+        )
         return response
 
 

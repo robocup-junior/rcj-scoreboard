@@ -596,6 +596,19 @@ def test_map_editor_post_keeps_cms_definition_when_related_run_is_locked(client,
     assert map_.definition == original_definition
 
 
+def test_map_export_filename_survives_quotes_line_breaks_and_accents(client):
+    tournament = TournamentFactory(is_public=False)
+    stage = _run_stage(tournament)
+    map_ = RescueMapFactory(stage=stage, name='Žilina "A"\r\nX-Evil: 1', is_finished=True)
+    client.force_login(_staff(tournament, "rescue.committee"))
+
+    resp = client.get(_map_export_url(tournament, stage.league, stage, map_))
+    assert resp.status_code == 200
+    assert resp["Content-Disposition"] == (
+        "attachment; filename*=utf-8''%C5%BDilina%20%22A%22%0D%0AX-Evil%3A%201.json"
+    )
+
+
 def test_map_export_returns_full_cms_definition(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)

@@ -16,6 +16,7 @@ from django.db.models import Count, Max, ProtectedError
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from django.utils.http import content_disposition_header
 from django.views.generic import TemplateView, View
 from django.views.generic.edit import CreateView
 
@@ -633,7 +634,11 @@ class RescueMapExportView(CapabilityRequiredMixin, StageScopedMixin, View):
         if not is_maze:
             payload["victims"] = {"live": map_.live_victims, "dead": map_.dead_victims}
         response = HttpResponse(json.dumps(payload, indent=2), content_type="application/json")
-        response["Content-Disposition"] = f'attachment; filename="{map_.name}.json"'
+        # Host-typed names: the helper quotes or RFC 5987-encodes them, so quotes, line
+        # breaks and non-ASCII letters cannot break the header.
+        response["Content-Disposition"] = content_disposition_header(
+            as_attachment=True, filename=f"{map_.name}.json"
+        )
         return response
 
 
@@ -820,8 +825,8 @@ class RescueStageMapsPdfView(CapabilityRequiredMixin, StageScopedMixin, View):
         buffer = io.BytesIO()
         pages[0].save(buffer, format="PDF", save_all=True, append_images=pages[1:])
         response = HttpResponse(buffer.getvalue(), content_type="application/pdf")
-        response["Content-Disposition"] = (
-            f'attachment; filename="{league.abbrev}-{stage.name}-maps.pdf"'
+        response["Content-Disposition"] = content_disposition_header(
+            as_attachment=True, filename=f"{league.abbrev}-{stage.name}-maps.pdf"
         )
         return response
 
