@@ -193,6 +193,25 @@ def _break_timezone(stage):
     stage.league.tournament.save()
 
 
+def _another_transaction_waits_on_this_one(timeout=10.0):
+    """PostgreSQL: poll ``pg_locks`` until another transaction waits on this one's row locks.
+
+    A row-lock waiter queues on the holder's transaction ID, so this sees exactly the
+    transactions blocked by the current one. Returns False after ``timeout`` seconds.
+    """
+    deadline = time.monotonic() + timeout
+    with connection.cursor() as cursor:
+        while time.monotonic() < deadline:
+            cursor.execute(
+                "SELECT count(*) FROM pg_locks WHERE locktype = 'transactionid' "
+                "AND NOT granted AND transactionid = xid(pg_current_xact_id())"
+            )
+            if cursor.fetchone()[0]:
+                return True
+            time.sleep(0.02)
+    return False
+
+
 def _drop_fields(stage):
     stage.league.tournament.fields.all().delete()
 
@@ -501,6 +520,7 @@ class TestNothingLeftToPlace:
         _place_all(ready_stage)
         before = Match.objects.get(stage=ready_stage).scheduled_start
         saving = threading.Event()
+        reset_waited = []
 
         def settings_save():
             try:
@@ -509,7 +529,9 @@ class TestNothingLeftToPlace:
                         tournament=ready_stage.league.tournament
                     ).update(autoplace_enabled=False)
                     saving.set()
-                    time.sleep(1)  # the reset reaches its lock meanwhile and must wait
+                    # Commit only once the reset is blocked on this save, so the test cannot
+                    # pass by the reset arriving late and reading the committed value.
+                    reset_waited.append(_another_transaction_waits_on_this_one())
             finally:
                 connection.close()
 
@@ -524,6 +546,7 @@ class TestNothingLeftToPlace:
             saved = pool.submit(settings_save)
             resp = pool.submit(reset).result(timeout=15)
             saved.result(timeout=15)
+        assert reset_waited == [True], "the reset never waited on the uncommitted save"
         assert resp.status_code == 200
         assert b"Nothing was cleared" in resp.content
         assert Match.objects.get(stage=ready_stage).scheduled_start == before
