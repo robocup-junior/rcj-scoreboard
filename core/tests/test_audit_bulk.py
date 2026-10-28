@@ -18,7 +18,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from core.tests.test_auto_seed_views import _ranked_source, _target
-from rescue.models import RescueRun
+from rescue.models import RescueField, RescueRound, RescueRun
 from rescue.tests.factories import RescueFieldFactory, RescueMapFactory, RescueRoundFactory
 from rescue.tests.test_views import _run_stage
 from soccer import scheduling
@@ -114,6 +114,28 @@ def test_first_stage_logs_create_per_entered_team(host_client, league, host):
     assert len(created) == len(teams)
     assert {e.changes_dict["team"][1] for e in created} == {str(t.pk) for t in teams}
     assert {e.additional_data["tournament_id"] for e in created} == {league.tournament_id}
+    assert {e.actor for e in created} == {host}
+
+
+@pytest.mark.parametrize(
+    ("route", "model", "prefix"),
+    [("rescue:rounds", RescueRound, "R"), ("rescue:fields", RescueField, "F")],
+)
+def test_rescue_bulk_add_logs_create_per_row(host_client, tournament, host, route, model, prefix):
+    model.objects.create(tournament=tournament, name=prefix + "1")
+    before = snapshot()
+
+    response = host_client.post(
+        reverse(route, kwargs={"slug": tournament.slug}),
+        {"action": "bulk", "prefix": prefix, "count": 3},
+    )
+
+    assert response.status_code == 302
+    added = model.objects.filter(tournament=tournament).exclude(name=prefix + "1")
+    created = new_entries(before, model, LogEntry.Action.CREATE)
+    assert sorted(e.object_pk for e in created) == sorted(str(row.pk) for row in added)
+    assert {e.changes_dict["name"][1] for e in created} == {prefix + n for n in ("2", "3", "4")}
+    assert {e.additional_data["tournament_id"] for e in created} == {tournament.pk}
     assert {e.actor for e in created} == {host}
 
 

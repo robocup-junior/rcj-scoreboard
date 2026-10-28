@@ -164,6 +164,12 @@ class RescueRoundListView(CapabilityRequiredMixin, TemplateView):
                         if name not in existing:
                             rows.append(RescueRound(tournament=self.tournament, name=name))
                     RescueRound.objects.bulk_create(rows)
+                    log_bulk(
+                        rows,
+                        action=LogEntry.Action.CREATE,
+                        actor=request.user,
+                        changes_for=created_changes,
+                    )
                 messages.success(request, f"Added {len(rows)} rounds.")
                 return redirect("rescue:rounds", slug=self.tournament.slug)
             return self.render_to_response(self.get_context_data(bulk_form=form), status=400)
@@ -234,6 +240,12 @@ class RescueFieldListView(CapabilityRequiredMixin, TemplateView):
                         if name not in existing:
                             rows.append(RescueField(tournament=self.tournament, name=name))
                     RescueField.objects.bulk_create(rows)
+                    log_bulk(
+                        rows,
+                        action=LogEntry.Action.CREATE,
+                        actor=request.user,
+                        changes_for=created_changes,
+                    )
                 messages.success(request, f"Added {len(rows)} fields.")
                 return redirect("rescue:fields", slug=self.tournament.slug)
             return self.render_to_response(self.get_context_data(bulk_form=form), status=400)
