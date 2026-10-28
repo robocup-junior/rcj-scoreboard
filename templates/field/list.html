@@ -30,7 +30,7 @@
             <a href="{% url_with_next 'tournament:field_detail' slug=tournament.slug abbrev=league.abbrev pk=field.pk%}">{{ field.name }}</a>
             {% with field_leagues=field.leagues.all %}
               {% if field_leagues|length != 1 %}
-                <span class="badge text-bg-light text-muted border" title="{% if field_leagues %}Shared by {{ field_leagues|length }} leagues{% else %}Any league may use this field{% endif %}">Shared</span>
+                <span class="badge text-bg-light text-muted border" title="Used by more than one league">Shared</span>
               {% endif %}
             {% endwith %}
           </td>

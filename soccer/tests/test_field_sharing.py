@@ -175,7 +175,7 @@ def test_unticking_the_current_league_says_where_the_field_went(host_client, lea
     in_order = ", ".join(lg.abbrev for lg in sorted([vis, sir], key=lambda lg: lg.order))
     assert str(message) == (
         "Table 1 no longer plays in IR, so it is not listed here any more. "
-        f"Find it on the Fields page of {in_order}."
+        f"Find it on the Fields pages of {in_order}."
     )
     assert host_client.get(_url("field_list", league)).context["fields"].count() == 0
     assert host_client.get(_url("field_list", vis)).context["fields"].get() == table
@@ -248,3 +248,59 @@ def test_an_archive_that_lands_after_dispatch_still_refuses_the_edit(
     table.refresh_from_db()
     assert table.name == "Table 1"
     assert set(table.leagues.all()) == {league, vis}
+
+
+def test_redirect_message_is_singular_for_one_league(host_client, league, vis):
+    table = _shared_table(league, vis)
+    response = host_client.post(_url("field_edit", league, table), _data(vis))
+    [message] = get_messages(response.wsgi_request)
+    assert str(message).endswith("Find it on the Fields page of VIS.")
+
+
+def test_edit_help_on_an_any_league_field_explains_only_these_leagues(host_client, league):
+    table = FieldFactory(tournament=league.tournament, name="Any 1")
+    html = host_client.get(_url("field_edit", league, table)).content.decode()
+    assert "Unticking IR" not in html
+    assert "Choosing Only the leagues ticked below without IR takes this field off" in html
+
+
+def test_delete_pages_warn_that_a_multi_league_field_is_shared(host_client, league, vis):
+    table = _shared_table(league, vis)
+    warning = host_client.get(_url("field_delete", league, table)).context["confirm_warning"]
+    assert "This field is shared by IR, VIS. Deleting it removes it for all of them." in warning
+    window = table.availability.get()
+    url = reverse(
+        "tournament:availability_delete",
+        kwargs={
+            "slug": league.tournament.slug,
+            "abbrev": league.abbrev,
+            "pk": table.pk,
+            "aid": window.pk,
+        },
+    )
+    warning = host_client.get(url).context["confirm_warning"]
+    assert "This field is shared by IR, VIS." in warning
+    table.leagues.set([league])
+    assert (
+        "shared"
+        not in host_client.get(_url("field_delete", league, table)).context["confirm_warning"]
+    )
+
+
+def test_form_lists_same_sport_leagues_and_hides_others_behind_a_disclosure(
+    host_client, tournament, league, vis
+):
+    rescue = LeagueFactory(tournament=tournament, abbrev="RSC", league_type="rescue")
+    html = host_client.get(_url("field_create", league)).content.decode()
+    before, _, after = html.partition("<details")
+    assert "(VIS)" in before and "(RSC)" not in before
+    assert "Other leagues" in after and "(RSC)" in after
+    assert '<details class="mt-1" open' not in html
+    # Another sport's league is still assignable.
+    response = host_client.post(_url("field_create", league), _data(league, rescue))
+    assert response.status_code == 302
+    table = Field.objects.get(name="Table 1")
+    assert set(table.leagues.all()) == {league, rescue}
+    # Saved other-sport selections are visible and editable: the disclosure opens.
+    html = host_client.get(_url("field_edit", league, table)).content.decode()
+    assert '<details class="mt-1" open>' in html

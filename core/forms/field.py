@@ -11,6 +11,26 @@ LISTED_LEAGUES = "listed"
 BLOCKING_MATCHES_SHOWN = 10
 
 
+class SportSplitCheckboxes(forms.CheckboxSelectMultiple):
+    """League checkboxes: the opening league's sport first, other sports behind a disclosure.
+
+    Every league stays a valid choice. The disclosure opens when one of its boxes is ticked,
+    so a saved selection of another sport's league is visible and editable.
+    """
+
+    template_name = "field/_league_boxes.html"
+    sport = None
+
+    def get_context(self, name, value, attrs):
+        context = super().get_context(name, value, attrs)
+        options = [o for _, group, _ in context["widget"]["optgroups"] for o in group]
+        other = [o for o in options if o["value"].instance.league_type != self.sport]
+        context["widget"]["main_options"] = [o for o in options if o not in other]
+        context["widget"]["other_options"] = other
+        context["widget"]["other_open"] = any(o["selected"] for o in other)
+        return context
+
+
 class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
     """Name, short name and the leagues that play on the field.
 
@@ -34,7 +54,7 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
     leagues = forms.ModelMultipleChoiceField(
         label="Leagues",
         queryset=League.objects.none(),
-        widget=forms.CheckboxSelectMultiple,
+        widget=SportSplitCheckboxes,
         required=False,
     )
 
@@ -53,13 +73,20 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
             tournament_id=self.instance.tournament_id
         ).order_by("order", "name")
         self.fields["leagues"].label_from_instance = lambda lg: f"{lg.name} ({lg.abbrev})"
+        self.fields["leagues"].widget.sport = league.league_type
         self.fields["scope"].initial = LISTED_LEAGUES if current else ANY_LEAGUE
         self.fields["leagues"].initial = current
         if self.instance.pk is not None:
-            self.fields["leagues"].help_text = (
-                f"Unticking {league.abbrev} takes this field off {league.abbrev}'s Fields "
-                "page; it stays listed for the leagues still ticked."
-            )
+            if league.pk in current:
+                self.fields["leagues"].help_text = (
+                    f"Unticking {league.abbrev} takes this field off {league.abbrev}'s Fields "
+                    "page; it stays listed for the leagues still ticked."
+                )
+            elif not current:
+                self.fields["leagues"].help_text = (
+                    f"Choosing Only the leagues ticked below without {league.abbrev} takes "
+                    f"this field off {league.abbrev}'s Fields page."
+                )
 
     def clean(self):
         cleaned = super().clean()
@@ -67,13 +94,8 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
         leagues = cleaned.get("leagues")
         if scope is None or leagues is None:
             return cleaned
-        if scope == ANY_LEAGUE and leagues:
-            self.add_error(
-                "leagues",
-                "You chose Any league and also ticked leagues. Untick them, "
-                "or choose Only the leagues ticked below.",
-            )
-        elif scope == LISTED_LEAGUES and not leagues:
+        # Under Any league, ticked boxes are ignored (``chosen_leagues`` stores an empty set).
+        if scope == LISTED_LEAGUES and not leagues:
             self.add_error("leagues", "Tick at least one league, or choose Any league.")
         elif self.instance.pk is not None:
             self._refuse_removal_with_pending_matches()

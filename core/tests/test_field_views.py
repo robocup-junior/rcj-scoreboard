@@ -123,6 +123,9 @@ def test_delete_confirmation_warns_shared_field_and_matches(host_client, tournam
     warning = host_client.get(_url("field_delete", league, shared)).context["confirm_warning"]
     assert "shared by every league in this tournament" in warning
     assert "removes it for all of them" in warning
+    shared.leagues.set([vis, league])
+    warning = host_client.get(_url("field_delete", league, shared)).context["confirm_warning"]
+    assert f"shared by {league.abbrev}, VIS." in warning
     assert "2 match(es) on this field will lose their field" in warning
 
 

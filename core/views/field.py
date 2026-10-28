@@ -30,6 +30,20 @@ from core.roles import Cap
 SHARED_FIELD_WARNING = "This field is shared by every league in this tournament."
 
 
+def shared_field_warning(field, consequence: str) -> str:
+    """The delete-page warning for a field several leagues use, "" for a single-league one."""
+    abbrevs = [lg.abbrev for lg in field.leagues.all()]
+    if not abbrevs:
+        return f"{SHARED_FIELD_WARNING} {consequence}"
+    if len(abbrevs) > 1:
+        return f"This field is shared by {', '.join(abbrevs)}. {consequence}"
+    return ""
+
+
+def _fields_pages(abbrevs: str) -> str:
+    return f"the Fields {'pages' if ',' in abbrevs else 'page'} of {abbrevs}"
+
+
 class _FieldScopedMixin(LeagueScopedMixin):
     def league_fields(self):
         return Field.usable_by(self.league)
@@ -110,7 +124,7 @@ class FieldCreateView(_FieldFormMixin, _FieldScopedMixin, CreateView):
     def left_league_message(self, abbrevs):
         return (
             f"{self.object.name} was created for {abbrevs}, so it is not listed on "
-            f"{self.league.abbrev}'s Fields page. Find it on the Fields page of {abbrevs}."
+            f"{self.league.abbrev}'s Fields page. Find it on {_fields_pages(abbrevs)}."
         )
 
     def get_success_url(self):
@@ -149,7 +163,7 @@ class FieldUpdateView(_FieldFormMixin, _FieldScopedMixin, UpdateView):
     def left_league_message(self, abbrevs):
         return (
             f"{self.object.name} no longer plays in {self.league.abbrev}, so it is not "
-            f"listed here any more. Find it on the Fields page of {abbrevs}."
+            f"listed here any more. Find it on {_fields_pages(abbrevs)}."
         )
 
 
@@ -166,8 +180,8 @@ class FieldDeleteView(CapabilityRequiredMixin, _FieldScopedMixin, ConfirmDeleteV
         ctx = super().get_context_data(**kwargs)
         field = self.object
         parts = []
-        if not field.leagues.exists():
-            parts.append(f"{SHARED_FIELD_WARNING} Deleting it removes it for all of them.")
+        if warning := shared_field_warning(field, "Deleting it removes it for all of them."):
+            parts.append(warning)
         windows = field.availability.count()
         if windows:
             parts.append(
@@ -244,8 +258,10 @@ class AvailabilityDeleteView(_AvailabilityMixin, ConfirmDeleteView):
         ctx = super().get_context_data(**kwargs)
         window = self.object
         warning = "The field will lose this window of availability."
-        if not self.field.leagues.exists():
-            warning = f"{SHARED_FIELD_WARNING} Every league loses this window of availability."
+        if shared := shared_field_warning(
+            self.field, "Every league loses this window of availability."
+        ):
+            warning = shared
         ctx.update(
             confirm_heading=(
                 f"Delete availability window on {window.date:%Y-%m-%d} "

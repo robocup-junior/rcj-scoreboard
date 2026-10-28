@@ -81,11 +81,14 @@ def test_any_league_stores_an_empty_set():
     assert not field.leagues.exists()
 
 
-def test_any_league_with_ticked_leagues_is_refused():
+def test_any_league_ignores_ticked_leagues():
     league = LeagueFactory()
-    form = _form(league, scope="any", leagues=[league.pk])
-    assert not form.is_valid()
-    assert "also ticked leagues" in form.errors["leagues"][0]
+    field = FieldFactory(tournament=league.tournament)
+    field.leagues.set([league])
+    form = _form(league, instance=field, scope="any", leagues=[league.pk])
+    assert form.is_valid(), form.errors
+    form.save()
+    assert not field.leagues.exists()
 
 
 def test_listed_without_a_league_is_refused():

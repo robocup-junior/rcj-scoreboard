@@ -1,6 +1,6 @@
 // Field form (templates/field/form.html): while "Any league" is chosen the
-// league checkboxes are disabled, so they are not submitted and the server
-// stores an empty set. Without this script the server rejects the mix instead.
+// league checkboxes are greyed out. Without this script the server ignores
+// any boxes left ticked under "Any league" and stores an empty set.
 (function () {
   "use strict";
 
