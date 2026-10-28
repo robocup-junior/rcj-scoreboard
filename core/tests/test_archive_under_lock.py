@@ -20,7 +20,8 @@ from core.referee_import import COLUMNS
 from core.tests.factories import FieldFactory
 from rescue.models import RescueField, RescueRound
 from soccer.assignments import AssignmentError, assign_referee, remove_referee
-from soccer.models import Match, MatchReferee, Referee
+from soccer.fixtures import FixtureGenerationError, generate_single_elim
+from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match, MatchReferee, Referee
 from soccer.schedule_changes import (
     ScheduleChange,
     ScheduleChangeError,
@@ -28,7 +29,12 @@ from soccer.schedule_changes import (
     resolve_match,
 )
 from soccer.scheduling import autoplace_stage
-from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
+from soccer.tests.factories import (
+    MatchFactory,
+    MatchRefereeFactory,
+    RefereeFactory,
+    make_soccer_stage,
+)
 from soccer.tests.scheduling_helpers import at, open_field, pending_match
 
 pytestmark = pytest.mark.django_db
@@ -208,6 +214,16 @@ def test_autoplace_refuses_an_archive_after_the_check(stage):
         autoplace_stage(stage)
     match.refresh_from_db()
     assert match.scheduled_start is None
+
+
+def test_single_elim_generation_refuses_an_archive_after_the_check():
+    stage, _ = make_soccer_stage(STAGE_TYPE_SINGLE_ELIM, entries=4, se_bracket_size=4)
+    _archive(stage.league.tournament)
+    # FixtureGenerationError is the refusal the fixture and advance views already render.
+    with pytest.raises(FixtureGenerationError, match="archived"):
+        generate_single_elim(stage)
+    assert not Match.objects.filter(stage=stage).exists()
+    assert not stage.entries.filter(frozen_at__isnull=False).exists()
 
 
 # -- Referee assignments: AssignmentError, flashed on the match edit page ---------------
