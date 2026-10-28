@@ -201,8 +201,6 @@ def _apply_changes(changes, *, persist):
                 changes={
                     "scheduled_start": [str(match.scheduled_start), str(placement.start)],
                     "field": [str(match.field_id), str(placement.field.pk)],
-                    "version": [match.version, match.version + 1],
-                    "referees": [before, after],
                 },
             )
     return placements

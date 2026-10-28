@@ -167,6 +167,21 @@ def test_manual_schedules_without_field_availability_and_bumps_version(stage, ho
     assert LogEntry.objects.filter(object_pk=str(match.pk), actor=host).exists()
 
 
+def test_schedule_change_audit_entry_is_displayable(stage, host):
+    # auditlog's display code calls len() on every value; ints or dicts crash the admin.
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = scheduled_match(stage, field=field)
+    MatchRefereeFactory(match=match, referee=eligible_referee(stage.league))
+    match.refresh_from_db()
+    refs = [eligible_referee(stage.league), eligible_referee(stage.league)]
+    change_schedule([change(match, field, at(tournament, 10), refs=refs)], actor=host)
+    entry = LogEntry.objects.get(object_pk=str(match.pk), actor=host)
+    assert set(entry.changes) == {"scheduled_start", "field"}
+    assert all(isinstance(v, str) for pair in entry.changes.values() for v in pair)
+    assert set(entry.changes_display_dict) == {"scheduled start", "field"}
+
+
 @pytest.mark.parametrize("problem", ["field", "team", "referee", "window", "foreign", "league"])
 def test_manual_rejects_conflicts_without_writing(stage, problem):
     tournament = stage.league.tournament
