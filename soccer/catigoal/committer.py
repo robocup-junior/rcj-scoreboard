@@ -30,7 +30,7 @@ from core.models import (
 from soccer.models import Match, MatchReferee, Referee, SoccerStageConfig
 
 from .dto import parse_duration
-from .plan import Action
+from .plan import FIELD_NOT_USABLE, Action, ImportWarning, field_not_usable_message
 from .stages import ROUND_ROBIN, SINGLE_ELIM, SWISS
 
 _CONFIG_FIELD = {SWISS: "swiss_rounds", ROUND_ROBIN: "rr_legs", SINGLE_ELIM: "se_bracket_size"}
@@ -45,6 +45,7 @@ class ImportResult:
     created: dict = field(default_factory=dict)
     updated: dict = field(default_factory=dict)
     skipped: dict = field(default_factory=dict)
+    warnings: list = field(default_factory=list)  # ImportWarning, for what the plan missed
     tournament_slug: str = ""  # local slug; may differ from the CatiGoal code after a rename
 
 
@@ -344,7 +345,9 @@ def commit_plan(plan, params, *, actor):
             tournament=tournament, first_name=pr.first_name, last_name=pr.last_name
         )
 
+    usable_field_pks = {}  # league pk -> pks of its Field.usable_by fields
     new_objs = []
+    warnings = []
     bookkeeping_only = set()  # pks counted as SKIP that a referee change may promote
     counts = {Action.CREATE: 0, Action.UPDATE: 0, Action.SKIP: 0}
     now = djtz.now()
@@ -354,12 +357,19 @@ def commit_plan(plan, params, *, actor):
             continue
         stage = stage_by_key[pm.stage_key]
         completed = pm.status == Match.Status.COMPLETED
+        league = stage.league
+        pitch = field_by_name.get(pm.field_name)
+        # Never place a match on a field its league may not use. The plan already unset
+        # the ones it saw; this catches a field restricted since the preview.
+        refused = pitch is not None and pitch.pk not in _usable_field_pks(league, usable_field_pks)
+        if refused:
+            pitch = None
         fixture = dict(
             home_team=team_by_cid.get(pm.home_team_cid),
             away_team=team_by_cid.get(pm.away_team_cid),
             scheduled_start=_parse_dt(pm.scheduled_start, tournament.timezone),
             duration=parse_duration(pm.duration),
-            field=field_by_name.get(pm.field_name),
+            field=pitch,
             group=pm.group,
             stage_round=round_by_stage_idx.get((stage.pk, pm.stage_round_index)),
         )
@@ -388,6 +398,8 @@ def commit_plan(plan, params, *, actor):
             incoming = {}
             if obj.status == Match.Status.SCHEDULED and not obj.is_bye and not pm.is_bye:
                 incoming = {**fixture, **(result if completed else {})}
+                if refused:
+                    warnings.append(_field_refused(pm, league))
             if _apply_changes(obj, incoming):
                 obj.external_ref = ext
                 obj.save()
@@ -405,6 +417,8 @@ def commit_plan(plan, params, *, actor):
             bookkeeping_only.add(obj.pk)
             counts[Action.SKIP] += 1
             continue
+        if refused:
+            warnings.append(_field_refused(pm, league))
         code = f"{stage.league.abbrev}#{stage.order}:{pm.sequence:02d}" + (
             ":BYE" if pm.is_bye else ""
         )
@@ -436,5 +450,18 @@ def commit_plan(plan, params, *, actor):
         created={"matches": counts[Action.CREATE]},
         updated={"matches": counts[Action.UPDATE]},
         skipped={"matches": counts[Action.SKIP]},
+        warnings=warnings,
         tournament_slug=tournament.slug,
+    )
+
+
+def _usable_field_pks(league, cache):
+    if league.pk not in cache:
+        cache[league.pk] = set(Field.usable_by(league).values_list("pk", flat=True))
+    return cache[league.pk]
+
+
+def _field_refused(pm, league):
+    return ImportWarning(
+        FIELD_NOT_USABLE, field_not_usable_message(pm.sequence, league.abbrev, pm.field_name)
     )

@@ -22,6 +22,7 @@ from soccer.catigoal.client import CatigoalError, fetch_feed
 from soccer.catigoal.committer import ImportConflict, commit_plan
 from soccer.catigoal.dto import parse_feed
 from soccer.catigoal.params import ImportParams
+from soccer.catigoal.plan import FIELD_NOT_USABLE
 from soccer.catigoal.planner import build_plan
 from soccer.catigoal.presenter import plan_to_context
 from soccer.catigoal.snapshot import load_snapshot
@@ -62,6 +63,18 @@ def _blocking_warning(plan, params):
     if "timezone_missing" in kinds and not params.timezone:
         return ("timezone", "CatiGoal published no timezone for this tournament; choose one.")
     return None
+
+
+_MAX_WARNINGS_SHOWN = 5
+
+
+def _report_field_warnings(request, warnings):
+    """Matches imported without their field because their league may not use it."""
+    if not warnings:
+        return
+    shown = " ".join(w.message for w in warnings[:_MAX_WARNINGS_SHOWN])
+    more = len(warnings) - _MAX_WARNINGS_SHOWN
+    messages.warning(request, shown + (f" (and {more} more)" if more > 0 else ""))
 
 
 def _build_params(data, raw_slug, region_slug):
@@ -170,6 +183,8 @@ class CatigoalImportConfirmView(RegionAdminRequiredMixin, View):
             f"Imported {result.created.get('matches', 0)} new match(es) from "
             f"CatiGoal ({raw_slug}).",
         )
+        # The preview showed the plan's own; these are the committer's late finds.
+        _report_field_warnings(request, result.warnings)
         # The committer resolves by CatiGoal identity, so a renamed tournament keeps its slug.
         return redirect("tournament:dashboard", slug=result.tournament_slug)
 
@@ -230,4 +245,7 @@ class CatigoalRefreshView(CapabilityRequiredMixin, View):
             f"{result.updated.get('matches', 0)} updated, "
             f"{result.skipped.get('matches', 0)} unchanged.",
         )
+        # A refresh has no preview, so the plan's field refusals are reported here too.
+        planned = [w for w in plan.warnings if w.kind == FIELD_NOT_USABLE]
+        _report_field_warnings(request, planned + result.warnings)
         return redirect("tournament:dashboard", slug=result.tournament_slug)

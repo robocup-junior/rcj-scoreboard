@@ -111,6 +111,16 @@ class ImportWarning:
     message: str
 
 
+FIELD_NOT_USABLE = "field_not_usable"
+
+
+def field_not_usable_message(sequence, league_abbrev, field_name):
+    return (
+        f"Match {sequence} ({league_abbrev}) is on field {field_name!r}, which "
+        f"{league_abbrev} may not use; it is imported without a field."
+    )
+
+
 @dataclass
 class Plan:
     tournament: PlannedTournament | None = None

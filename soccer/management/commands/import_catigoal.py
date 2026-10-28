@@ -99,6 +99,8 @@ class Command(BaseCommand):
                 f"skipped={result.skipped}"
             )
         )
+        for w in result.warnings:
+            self.stdout.write(self.style.WARNING(f"    [{w.kind}] {w.message}"))
 
     def _print_summary(self, plan):
         s = plan.summary()

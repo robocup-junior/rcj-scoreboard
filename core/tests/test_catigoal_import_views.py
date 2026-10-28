@@ -4,7 +4,7 @@ import pytest
 from django.urls import reverse
 
 from core.forms.catigoal import CatigoalImportForm
-from core.models import RegionAdmin, Tournament
+from core.models import Field, League, RegionAdmin, Tournament
 from core.tests.factories import TournamentFactory, UserFactory
 from core.views.catigoal_import import SESSION_KEY
 from soccer.catigoal.client import CatigoalError
@@ -185,6 +185,26 @@ class TestRefresh:
         assert client.post(_refresh_url(t)).status_code == 302
         match = Match.objects.get(stage__league__tournament=t, sequence=1)
         assert match.scheduled_start.year == 2099
+
+    def test_refresh_reports_a_field_the_league_may_not_use(self, client, region, monkeypatch):
+        t = _import(client, region)
+        match = Match.objects.get(stage__league__tournament=t, sequence=1)
+        pitch = Field.objects.get(tournament=t, name="Field 5 (1vs1 Standard Kit)")
+        pitch.leagues.set(
+            [League.objects.filter(tournament=t).exclude(pk=match.stage.league_id)[0]]
+        )
+
+        def move_first(payload):
+            row = next(r for r in payload["matches"] if r["number"] == 1)
+            row.update(pitch=pitch.name, last_published="2099-01-01T10:00:00")
+
+        changed = raw_feed("RCJE26", edit_matches=move_first)
+        monkeypatch.setattr(FETCH, lambda slug, **kwargs: changed)
+        resp = client.post(_refresh_url(t), follow=True)
+        flashed = [m.message for m in resp.context["messages"]]
+        assert any("Match 1 " in m and "imported without a field" in m for m in flashed)
+        match.refresh_from_db()
+        assert match.field_id is None
 
     def test_refresh_remembers_import_scores(self, client, region):
         t = _import(client, region, import_scores="on")
