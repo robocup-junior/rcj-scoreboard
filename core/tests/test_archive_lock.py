@@ -587,15 +587,30 @@ def _png(name="photo.png"):
 
 
 def _mail_to_a_mentor(world):
+    # Mail goes to the team's contacts (#359), not to its legacy mentor_email.
     team = world.team["soccer"]
-    team.mentor_email = "mentor@example.test"
-    team.save(update_fields=["mentor_email"])
+    team.contacts.get_or_create(email="mentor@example.test", defaults={"kind": "mentor"})
     return {"teams": [team.pk], "subject": "Hello", "html_body": "<p>Hi</p>", "plain_body": ""}
+
+
+def _team_with_a_contact(world):
+    # The team form saves its contact formset (#359) in the same request.
+    return {
+        "name": "Late Entry",
+        "country": "SK",
+        "contacts-TOTAL_FORMS": "1",
+        "contacts-INITIAL_FORMS": "0",
+        "contacts-MIN_NUM_FORMS": "0",
+        "contacts-MAX_NUM_FORMS": "100",
+        "contacts-0-kind": "mentor",
+        "contacts-0-name": "Late Mentor",
+        "contacts-0-email": "late.mentor@example.test",
+    }
 
 
 # route -> (body for the world, built before the snapshot; extra client kwargs)
 VALID_WRITES = {
-    "tournament:team_create": (lambda w: {"name": "Late Entry", "country": "SK"}, {}),
+    "tournament:team_create": (_team_with_a_contact, {}),
     "tournament:mail_compose": (lambda w: _mail_to_a_mentor(w), {}),
     "soccer:match_result_json": (
         lambda w: {"home_goals": 1, "away_goals": 0, "version": w.match.version},

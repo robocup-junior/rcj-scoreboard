@@ -91,7 +91,8 @@ def test_reads_still_work_when_archived(host_client, tournament, league):
 def test_archived_write_changes_nothing(host_client, tournament, league):
     _archive(tournament)
     url = reverse("tournament:team_create", kwargs={"slug": tournament.slug, "abbrev": "IR"})
-    response = host_client.post(url, {"name": "Late Entry", "country": "SK"})
+    contacts = {"contacts-TOTAL_FORMS": "0", "contacts-INITIAL_FORMS": "0"}
+    response = host_client.post(url, {"name": "Late Entry", "country": "SK", **contacts})
     assert response.status_code == 423
     assert b"read-only" in response.content
     assert not league.teams.filter(name="Late Entry").exists()
@@ -99,7 +100,9 @@ def test_archived_write_changes_nothing(host_client, tournament, league):
 
 def test_live_write_goes_through(host_client, tournament, league):
     url = reverse("tournament:team_create", kwargs={"slug": tournament.slug, "abbrev": "IR"})
-    response = host_client.post(url, {"name": "On Time", "country": "SK"})
+    # The team form saves its contact formset (#359), here with no contacts.
+    contacts = {"contacts-TOTAL_FORMS": "0", "contacts-INITIAL_FORMS": "0"}
+    response = host_client.post(url, {"name": "On Time", "country": "SK", **contacts})
     assert response.status_code == 302
     assert league.teams.filter(name="On Time").exists()
 
