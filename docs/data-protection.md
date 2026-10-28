@@ -10,7 +10,12 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   to be revisited (see Open).
 - **Team contacts' Discord/WhatsApp data** ([#384](https://github.com/robocup-junior/rcj-scoreboard/issues/384)):
   visible to staff only, the contact's consent is recorded, and the data is not deleted with
-  the archive when the contact opted in.
+  the archive when the contact opted in. Two consent flags: consent to store Discord/phone at
+  all, and a separate opt-in to keep them after the archive.
+- **Team contact and mentor emails stay readable in the audit log** (host-only). Decided
+  2026-10-29: it must be possible to trace, for example, why someone was not notified.
+- **Open sign-up stays.** Anyone can request a login link and gets an account; permissions
+  are granted separately.
 - **Inspection photos** ([#380](https://github.com/robocup-junior/rcj-scoreboard/issues/380))
   are kept at their original resolution.
 - **Masked fields in the audit log.** The log records that a value was set, changed or
@@ -20,6 +25,10 @@ open. Add an entry (with its date) whenever a decision is made or changed.
 
 ## Open
 
+- **Retention of team contact and mentor emails in the audit log.** Whether and when those
+  entries are eventually deleted (see Decided, 2026-10-29).
+- **Self-service team accounts.** "Anyone may start a team" does not exist yet; to be designed
+  later.
 - **Audit log and deleted people.** Should entries of deleted volunteers or accounts be
   anonymised or expire after a set time? Today they are kept (see Decided, 2026-10-29).
 - **GDPR deletion requests.** A `user delete` management command (remove or anonymise an
