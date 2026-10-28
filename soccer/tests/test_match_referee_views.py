@@ -129,6 +129,7 @@ def test_match_edit_shows_referee_section_for_host(host_client, match, referee):
 @pytest.mark.parametrize("validation", ["form", "model"])
 def test_invalid_result_preserves_referee_section(client_for, match, referee, who, validation):
     mr = assignments.assign_referee(match, referee, MatchReferee.Role.ASSISTANT)
+    match.refresh_from_db()  # an assignment bumps the match version
     available = RefereeFactory(tournament=referee.tournament)
     data = {
         "version": match.version,
@@ -165,6 +166,7 @@ def test_invalid_result_preserves_referee_section(client_for, match, referee, wh
 @pytest.mark.parametrize("method", ["get", "post"])
 def test_referee_section_hidden_from_scorer(scorer_client, match, referee, method):
     mr = assignments.assign_referee(match, referee)
+    match.refresh_from_db()  # an assignment bumps the match version
     resp = getattr(scorer_client, method)(
         _url("match_edit", match), {"version": match.version, "status": Match.Status.COMPLETED}
     )
