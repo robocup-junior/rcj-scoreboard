@@ -203,3 +203,50 @@ def test_contact_lines_replace_the_teams_contacts(host_client, league):
         ("mentor", "Pat", "pat@example.org"),
         ("member", "Alex", "alex@example.org"),
     }
+
+
+def test_example_download_has_the_import_header_and_a_bom(host_client, league):
+    response = host_client.get(_url("team_import_template", league))
+    assert response.status_code == 200
+    assert response["Content-Type"] == "text/csv; charset=utf-8"
+    assert response["Content-Disposition"] == 'attachment; filename="teams-IR-example.csv"'
+    assert response.content.startswith(b"\xef\xbb\xbf")
+    rows = list(csv.reader(io.StringIO(response.content.decode("utf-8-sig"))))
+    assert tuple(rows[0]) == COLUMNS
+    assert len(rows) == 6
+    assert all(len(row) == len(COLUMNS) for row in rows)
+
+
+def test_example_uploaded_unchanged_imports_teams_and_contacts(host_client, league):
+    body = host_client.get(_url("team_import_template", league)).content
+    response = _upload(host_client, league, body=body)
+    assert response.status_code == 200
+    assert response.content.count(b'<span class="badge bg-secondary">Contact</span>') == 2
+    summary = host_client.session[_stash_key(league)]["summary"]
+    assert summary == {"create": 3, "update": 0, "error": 0}
+    response = host_client.post(_url("team_import_confirm", league), follow=True)
+    assert "Import complete: 3 created" in _flash(response)[0]
+
+    teams = {team.name: team for team in Team.objects.filter(league=league)}
+    assert set(teams) == {"Robo Wölfe", "Žilina Bots", "Sakura Robotics"}
+    wolves = teams["Robo Wölfe"]
+    assert (wolves.country.code, wolves.seed, wolves.start_number) == ("DE", 1, 1)
+    assert _contacts(wolves) == {
+        ("mentor", "Jürgen Müller", "juergen.mueller@example.org"),
+        ("member", "Lena Schäfer", "lena.schaefer@example.org"),
+        ("member", "Jonas Weiß", "jonas.weiss@example.org"),
+    }
+    assert not teams["Žilina Bots"].contacts.exists()
+    assert _contacts(teams["Sakura Robotics"]) == {
+        ("mentor", "Yuki Tanaka", "yuki.tanaka@example.org")
+    }
+
+
+def test_example_download_access_matches_the_import(client_for, league):
+    assert_access(client_for, _url("team_import_template", league), anon=404, scorer=403, host=200)
+
+
+def test_upload_page_links_to_the_example_and_column_guide(host_client, league):
+    html = host_client.get(_url("team_import", league)).content.decode()
+    assert _url("team_import_template", league) in html
+    assert "What goes in each column" in html

@@ -1,16 +1,19 @@
 """Bulk team CSV import: upload + preview, then a transactional confirm. Needs ``league.configure``."""
 
+import csv
+import io
 import logging
 
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
+from django.http import HttpResponse
 from django.shortcuts import redirect, render
 from django.views import View
 from django.views.generic.edit import FormView
 
 from core.crud import FormPageMixin
-from core.csv_import import parse_teams_csv
+from core.csv_import import COLUMNS, parse_teams_csv
 from core.forms.team import TeamImportUploadForm
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
 from core.models import League, Team
@@ -24,6 +27,58 @@ DUPLICATE_REASON = "a duplicate name or start number, or another constraint coll
 
 def _session_key_for(league):
     return f"team_import:{league.pk}"
+
+
+# Previews cleanly in any league: contact lines under a team row, a team without contacts
+# (keeps its contacts on update) and the legacy mentor columns.
+_EXAMPLE_ROWS = [
+    {
+        "name": "Robo Wölfe",
+        "country": "DE",
+        "seed": "1",
+        "start_number": "1",
+        "contact_kind": "mentor",
+        "contact_name": "Jürgen Müller",
+        "contact_email": "juergen.mueller@example.org",
+    },
+    {
+        "contact_kind": "member",
+        "contact_name": "Lena Schäfer",
+        "contact_email": "lena.schaefer@example.org",
+    },
+    {
+        "contact_kind": "member",
+        "contact_name": "Jonas Weiß",
+        "contact_email": "jonas.weiss@example.org",
+    },
+    {"name": "Žilina Bots", "country": "SK", "seed": "2", "start_number": "2"},
+    {
+        "name": "Sakura Robotics",
+        "country": "JP",
+        "mentor_name": "Yuki Tanaka",
+        "mentor_email": "yuki.tanaka@example.org",
+    },
+]
+
+
+class TeamImportTemplateView(CapabilityRequiredMixin, LeagueScopedMixin, View):
+    """The example file, with the parser's own header so it uploads unchanged."""
+
+    http_method_names = ["get", "head", "options"]
+    required_caps = Cap.LEAGUE_CONFIGURE
+
+    def get(self, request, *args, **kwargs):
+        out = io.StringIO()
+        # The BOM makes Excel read the file as UTF-8; the parser strips it again.
+        out.write("\ufeff")
+        writer = csv.DictWriter(out, COLUMNS, restval="")
+        writer.writeheader()
+        writer.writerows(_EXAMPLE_ROWS)
+        response = HttpResponse(out.getvalue(), content_type="text/csv; charset=utf-8")
+        response["Content-Disposition"] = (
+            f'attachment; filename="teams-{self.league.abbrev}-example.csv"'
+        )
+        return response
 
 
 class TeamImportUploadView(FormPageMixin, CapabilityRequiredMixin, LeagueScopedMixin, FormView):

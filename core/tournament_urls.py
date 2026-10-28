@@ -104,6 +104,11 @@ league_patterns = [
     path("teams/<int:pk>/delete/", team.TeamDeleteView.as_view(), name="team_delete"),
     path("teams/import/", team_import.TeamImportUploadView.as_view(), name="team_import"),
     path(
+        "teams/import/template.csv",
+        team_import.TeamImportTemplateView.as_view(),
+        name="team_import_template",
+    ),
+    path(
         "teams/import/confirm/",
         team_import.TeamImportConfirmView.as_view(),
         name="team_import_confirm",
