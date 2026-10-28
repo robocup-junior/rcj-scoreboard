@@ -2,8 +2,6 @@
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
-  <a href="{% url 'tournament:mail_sent_log' slug=tournament.slug %}">Mail</a>
-  <span class="sep">/</span>
   <span class="cur">{{ email.subject }}</span>
 {% endblock %}
 
