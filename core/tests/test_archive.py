@@ -303,7 +303,8 @@ class TestArchiveAuditLog:
         host_client.post(self._url(tournament), {"archive": "1"})
         host_client.post(self._url(tournament), {"archive": "0"})
         entries = activity.tournament_entries(tournament).filter(
-            content_type=ContentType.objects.get_for_model(Tournament)
+            content_type=ContentType.objects.get_for_model(Tournament),
+            action=LogEntry.Action.UPDATE,
         )
         assert [e.changes_dict["is_archived"] for e in entries.order_by("timestamp", "pk")] == [
             ["False", "True"],
