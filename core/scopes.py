@@ -103,6 +103,11 @@ class StaffSnapshot:
             caps |= ROLES[REVIEWER_ROLE].caps
         return frozenset(caps)
 
+    @property
+    def has_role(self) -> bool:
+        """Any staff seat here: admin, host, a role grant or a reviewer row (not referees)."""
+        return self.everything or bool(self.grants) or bool(self.reviewed)
+
     def role_labels(self) -> list[str]:
         keys = set(self.grants)
         if self.reviewed:

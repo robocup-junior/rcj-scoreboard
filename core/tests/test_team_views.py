@@ -271,3 +271,36 @@ def test_delete_blocked_message_names_the_blockers(
     error = response.context["delete_error"]
     assert all(text in error for text in present)
     assert not any(text in error for text in absent)
+
+
+SCHEDULE_BUTTON = b">Schedule</a>"
+
+
+@pytest.mark.parametrize("role", ["anon", "referee", "soccer.scorekeeper", "host"])
+@pytest.mark.parametrize("name", ["team_list", "team_list_all"])
+def test_lists_link_every_team_row_to_its_schedule(
+    client_for, public_tournament, league, team, role, name
+):
+    """Staff without ``league.configure`` get the row link too: the dashboard finder is gone."""
+    other = TeamFactory(league=league, name="Other")
+    url = _url(name, league) if name == "team_list" else _tournament_url(name, league)
+    body = client_for(role).get(url).content.decode()
+    assert body.count(SCHEDULE_BUTTON.decode()) == 2
+    for row_team in (team, other):
+        schedule = _url("team_schedule", league, team_pk=row_team.pk)
+        assert f'href="{schedule}">Schedule</a>' in " ".join(body.split())
+
+
+def test_team_page_links_to_the_team_schedule(host_client, league, team):
+    body = host_client.get(_url("team_edit", league, pk=team.pk)).content.decode()
+    schedule = _url("team_schedule", league, team_pk=team.pk)
+    assert f'href="{schedule}">Schedule</a>' in body
+    assert host_client.get(schedule).status_code == 200
+
+
+def test_new_team_page_has_no_schedule_link(host_client, league):
+    assert SCHEDULE_BUTTON not in host_client.get(_url("team_create", league)).content
+
+
+def _tournament_url(name, league):
+    return reverse(f"tournament:{name}", kwargs={"slug": league.tournament.slug})

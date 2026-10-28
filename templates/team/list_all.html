@@ -43,7 +43,7 @@
               <th scope="col">Contacts</th>
             {% endif %}
             {% if show_inspection %}<th scope="col">Inspection today</th>{% endif %}
-            {% if "league.configure" in league_caps %}<th scope="col" class="text-end">Actions</th>{% endif %}
+            <th scope="col" class="text-end">Actions</th>
           </tr>
         </thead>
         <tbody>
@@ -73,15 +73,17 @@
                   {% else %}<span class="pill mute">Not inspected</span>{% endif %}
                 </td>
               {% endif %}
-              {% if "league.configure" in league_caps %}
-                <td class="text-end stack-actions" data-label="">
-                  <span class="row-actions">
-                  {% team_portal_actions team %}
+              <td class="text-end stack-actions" data-label="">
+                <span class="row-actions">
+                  <a class="btn btn-sm btn-outline-secondary"
+                     href="{% url 'tournament:team_schedule' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk %}">Schedule</a>
+                  {% if "league.configure" in league_caps %}
+                    {% team_portal_actions team %}
                     <a class="btn btn-sm btn-outline-secondary"
                        href="{% url 'tournament:team_edit' slug=tournament.slug abbrev=league.abbrev pk=team.pk %}">Edit</a>
-                  </span>
-                </td>
-              {% endif %}
+                  {% endif %}
+                </span>
+              </td>
             </tr>
           {% endfor %}
         </tbody>
