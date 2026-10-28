@@ -289,7 +289,7 @@ def test_rescue_run_import_logs_create_per_run(host_client, tournament, host):
         kwargs={"slug": tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk},
     )
     rows = "".join(
-        f"{round_.name},{t.name},{map_.name},{field.name},2026-07-17T09:0{i},1\n"
+        f"{round_.name},{t.name},{map_.name},{field.name},{tournament.start_date}T09:0{i},1\n"
         for i, t in enumerate(teams)
     )
     upload = io.BytesIO(("Round,Team,Map,Field,StartTime,NormalizationGroupId\n" + rows).encode())
