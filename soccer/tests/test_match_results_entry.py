@@ -3,6 +3,7 @@
 import datetime as dt
 import json
 import zoneinfo
+from html.parser import HTMLParser
 
 import pytest
 from auditlog.models import LogEntry
@@ -310,6 +311,80 @@ def test_sequential_submits_leave_the_grid(scorer_client, tournament, stage):
         m.refresh_from_db()
         assert (m.status, m.home_goals, m.away_goals) == (Match.Status.COMPLETED, 1, 0)
         assert m.code.encode() not in grid
+
+
+class _Tags(HTMLParser):
+    """Start tags as ``(tag, attrs)``, in document order."""
+
+    def __init__(self, content):
+        super().__init__()
+        self.tags = []
+        self.feed(content)
+
+    def handle_starttag(self, tag, attrs):
+        self.tags.append((tag, dict(attrs)))
+
+
+def _grid_tags(client, tournament):
+    return _Tags(client.get(_grid_url(tournament)).content.decode()).tags
+
+
+def test_grid_steppers_are_out_of_the_tab_order(scorer_client, tournament, match):
+    tags = _grid_tags(scorer_client, tournament)
+
+    steppers = [a for t, a in tags if t == "button" and "js-stepper" in a.get("class", "")]
+    assert len(steppers) == 4  # -/+ for home and away
+    assert all(a.get("tabindex") == "-1" for a in steppers)
+    # Tab goes home score -> away score -> Save, so those stay focusable in that order.
+    in_row = [
+        a.get("name") or a.get("class")
+        for t, a in tags
+        if t in ("input", "button")
+        and a.get("type") != "hidden"
+        and "tabindex" not in a
+        and ("mre-save" in a.get("class", "") or a.get("type") == "number")
+    ]
+    assert in_row == ["home_goals", "away_goals", "btn btn-primary mre-save"]
+
+
+def _counter(client, tournament):
+    return next(
+        (a for t, a in _grid_tags(client, tournament) if a.get("id") == "mre-remaining"), None
+    )
+
+
+def test_grid_counter_carries_the_counts_the_js_decrements(scorer_client, tournament, stage):
+    MatchFactory(stage=stage)
+    MatchFactory(stage=stage)
+    placeholder = MatchFactory(stage=stage)
+    Match.objects.filter(pk=placeholder.pk).update(home_team=None, away_team=None)
+
+    counter = _counter(scorer_client, tournament)
+
+    assert counter["data-remaining"] == "2"
+    assert counter["data-total"] == "3"
+    assert counter["role"] == "status"  # the live update is announced
+    assert "warn" in counter["class"].split()
+    assert "2 of 3 left to score" in scorer_client.get(_grid_url(tournament)).content.decode()
+
+
+def test_grid_counter_reads_all_scored_with_only_placeholder_rows(scorer_client, tournament, match):
+    Match.objects.filter(pk=match.pk).update(home_team=None, away_team=None)
+
+    counter = _counter(scorer_client, tournament)
+
+    assert (counter["data-remaining"], counter["data-total"]) == ("0", "1")
+    assert "ok" in counter["class"].split()
+    assert "All scored" in scorer_client.get(_grid_url(tournament)).content.decode()
+
+
+def test_grid_without_rows_has_no_counter(scorer_client, tournament):
+    assert _counter(scorer_client, tournament) is None
+
+
+def test_grid_has_no_separate_saved_list(scorer_client, tournament, match):
+    # A saved row stays in its slot (match_results_entry.js); nothing moves to a list below.
+    assert 'id="mre-ghost"' not in scorer_client.get(_grid_url(tournament)).content.decode()
 
 
 def test_commit_cas_takes_stage_lock(scorer, match, monkeypatch):

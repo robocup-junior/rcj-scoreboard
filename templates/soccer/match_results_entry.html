@@ -71,10 +71,12 @@
       Scheduled matches
       {% if total_count %}<span class="muted">— {{ total_count }} {{ total_count|pluralize:"match,matches" }}</span>{% endif %}
     </div>
-    {% if remaining_count %}
-      <span class="pill warn big">{{ remaining_count }} of {{ total_count }} left to score</span>
-    {% elif total_count %}
-      <span class="pill ok big">All scored</span>
+    {% if total_count %}
+      {# match_results_entry.js decrements data-remaining on each save. #}
+      <span id="mre-remaining" class="pill {{ remaining_count|yesno:'warn,ok' }} big" role="status"
+            data-remaining="{{ remaining_count }}" data-total="{{ total_count }}">
+        {% if remaining_count %}{{ remaining_count }} of {{ total_count }} left to score{% else %}All scored{% endif %}
+      </span>
     {% endif %}
   </div>
 
@@ -148,8 +150,6 @@
     {% csrf_token %}
   </form>
 {% endif %}{% endfor %}{% endfor %}
-
-<ul id="mre-ghost" class="mre-ghost" aria-live="polite"></ul>
 
 <script src="{% static 'js/match_stepper.js' %}" defer></script>
 <script src="{% static 'js/match_results_entry.js' %}" defer></script>

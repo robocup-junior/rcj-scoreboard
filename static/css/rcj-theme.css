@@ -1300,41 +1300,20 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-.mre-ghost {
-  list-style: none;
-  margin: 0 28px 16px;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.mre-ghost-item {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 14px;
-  background: var(--ok-soft);
-  border: 1px solid rgba(21, 128, 61, 0.3);
-  border-radius: 8px;
-  font-size: 13px;
+.mre-row.is-scored, .mre-row.is-scored:hover { background: var(--ok-soft); }
+.mre-row.is-scored .match-stepper-input { color: var(--ok); }
+.mre-row.is-scored .match-stepper button,
+.mre-row.is-scored .match-stepper button:hover { cursor: default; background: var(--surface); color: var(--dim); }
+.mre-row.is-scored .mre-save.btn { background: var(--ok); border-color: var(--ok); color: #fff; opacity: 1; }
+.mre-meta .mre-saved-note { margin-left: auto; display: inline-flex; align-items: center; gap: 10px; }
+.mre-saved-note a {
   color: var(--ink-2);
-}
-.mre-ghost-item .lg-code { font-size: 11.5px; padding: 2px 7px; }
-.mre-ghost-item strong {
-  font-family: 'Geist Mono', monospace;
-  font-weight: 600;
-  color: var(--ok);
-  font-size: 13px;
-}
-.mre-ghost-item a {
-  margin-left: auto;
-  color: var(--ink-2);
-  font-size: 12.5px;
+  font-weight: 500;
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-.mre-ghost-item .mre-countdown { font-family: 'Geist Mono', monospace; font-size: 11.5px; color: var(--mute); }
-.mre-ghost-item .mre-warn { color: var(--warn); font-weight: 500; }
+.mre-saved-note .mre-countdown { color: var(--mute); }
+.mre-saved-note .mre-warn { color: var(--warn); font-weight: 500; }
 .mre-empty { padding: 32px 18px; text-align: center; color: var(--mute); font-size: 13px; }
 @media (max-width: 760px) {
   .mre-row { grid-template-columns: 1fr; row-gap: 8px; padding: 14px 14px 12px; }
@@ -1342,7 +1321,6 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   .mre-score { justify-content: center; }
   .mre-save.btn { width: 100%; justify-content: center; }
   .mre-toolbar { padding-left: 14px; padding-right: 14px; }
-  .mre-ghost { margin-left: 14px; margin-right: 14px; }
 }
 
 /* Form layout */
