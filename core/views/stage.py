@@ -2,6 +2,7 @@
 
 from functools import cached_property
 
+from auditlog.models import LogEntry
 from django.contrib import messages
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
@@ -9,6 +10,7 @@ from django.urls import reverse
 from django.views import View
 from django.views.generic.edit import CreateView, UpdateView
 
+from core.audit import created_changes, log_bulk
 from core.crud import ConfirmDeleteView, FormPageMixin
 from core.forms.tournament import StageForm
 from core.mixins import (
@@ -62,7 +64,8 @@ class _FirstStageEntriesMixin:
 
     Placed after ``AppendOrderMixin`` so the "first stage" check runs under the
     league lock. Later stages start empty: seeded from the previous stage or
-    entered by hand. Like ``StageEntryBulkCopyView``, ``bulk_create`` skips auditlog.
+    entered by hand. ``bulk_create`` skips auditlog, so each entry is logged by hand,
+    as ``StageEntryBulkCopyView`` does.
     """
 
     def form_valid(self, form):
@@ -77,7 +80,15 @@ class _FirstStageEntriesMixin:
             return self.form_invalid(form)
         response = super().form_valid(form)
         stage = self.object
-        StageEntry.objects.bulk_create(StageEntry(stage=stage, team=team) for team in teams)
+        entries = StageEntry.objects.bulk_create(
+            StageEntry(stage=stage, team=team) for team in teams
+        )
+        log_bulk(
+            entries,
+            action=LogEntry.Action.CREATE,
+            actor=self.request.user,
+            changes_for=created_changes,
+        )
         if teams:
             n = len(teams)
             messages.success(

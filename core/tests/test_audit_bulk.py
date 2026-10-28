@@ -98,6 +98,25 @@ def test_bulk_copy_entries_logs_create_per_entry(host_client, stage, host):
     assert new_entries(before, StageEntry, LogEntry.Action.CREATE).count() == 3
 
 
+def test_first_stage_logs_create_per_entered_team(host_client, league, host):
+    teams = TeamFactory.create_batch(3, league=league)
+    before = snapshot()
+    url = reverse(
+        "tournament:stage_create",
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
+    )
+
+    host_client.post(url, {"name": "Swiss", "stage_type": "swiss", "swiss_rounds": 2})
+
+    stage = league.stages.get()
+    created = new_entries(before, StageEntry, LogEntry.Action.CREATE)
+    assert sorted(e.object_pk for e in created) == sorted(str(e.pk) for e in stage.entries.all())
+    assert len(created) == len(teams)
+    assert {e.changes_dict["team"][1] for e in created} == {str(t.pk) for t in teams}
+    assert {e.additional_data["tournament_id"] for e in created} == {league.tournament_id}
+    assert {e.actor for e in created} == {host}
+
+
 def test_bulk_copy_does_not_log_a_racing_entry_twice(host_client, stage):
     racer, other = TeamFactory(league=stage.league), TeamFactory(league=stage.league)
     real_bulk_create = StageEntry.objects.bulk_create
