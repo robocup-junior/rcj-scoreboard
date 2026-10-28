@@ -12,20 +12,10 @@ from django.db.models.signals import m2m_changed
 from django.dispatch import receiver
 from django.utils import timezone as dj_timezone
 
-from core.audit import created_changes, log_bulk, not_yet_logged
+from core.audit import REDACTED, created_changes, log_bulk, not_yet_logged, redact_for_audit
 from soccer.models.match import Match
 
-#: What the audit log shows in place of host-only free text.
-REDACTED = "[redacted]"
-
-
-def redact_for_audit(value: str) -> str:
-    """auditlog ``mask_callable``: the default one keeps the second half of the text.
-
-    Blank values (``""``, or ``"None"`` for the missing side of a create/delete) stay
-    visible so the trail tells adding or clearing the text apart from editing it.
-    """
-    return value if value in ("", "None") else REDACTED
+__all__ = ["REDACTED", "redact_for_audit"]  # moved to core.audit; kept importable here
 
 
 class Referee(models.Model):

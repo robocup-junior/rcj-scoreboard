@@ -127,6 +127,19 @@ def audited_fields(model: type[Model]) -> list:
     ]
 
 
+#: What the audit log shows in place of a masked value (``redact_for_audit``).
+REDACTED = "[redacted]"
+
+
+def redact_for_audit(value: str) -> str:
+    """auditlog ``mask_callable``: the default one keeps the second half of the text.
+
+    Blank values (``""``, or ``"None"`` for the missing side of a create/delete) stay
+    visible so the trail tells adding or clearing a value apart from editing it.
+    """
+    return value if value in ("", "None") else REDACTED
+
+
 #: Longer values (e.g. a big JSON blob) stay out of ``unchanged``; the page reads them as
 #: unknown rather than storing the same text again on every update.
 RECORD_VALUE_LIMIT = 2000

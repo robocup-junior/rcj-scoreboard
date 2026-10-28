@@ -1,3 +1,5 @@
+import json
+
 import pytest
 from auditlog.models import LogEntry
 from auditlog.registry import auditlog
@@ -125,6 +127,10 @@ STAMPED = [
     (factories.StageRoundFactory, lambda o: o.stage.league.tournament, None),
     (factories.FieldFactory, lambda o: o.tournament, "name"),
     (factories.TournamentMembershipFactory, lambda o: o.tournament, None),
+    (factories.VolunteerRoleFactory, lambda o: o.tournament, "name"),
+    (factories.VolunteerEventFactory, lambda o: o.tournament, "name"),
+    (factories.VolunteerFactory, lambda o: o.tournament, "first_name"),
+    (factories.VolunteerAssignmentFactory, lambda o: o.volunteer.tournament, None),
     (soccer_factories.MatchFactory, lambda o: o.stage.league.tournament, "comment"),
     (soccer_factories.ScheduleTemplateFactory, lambda o: o.tournament, None),
     (soccer_factories.LeagueInspectionProfileFactory, lambda o: o.league.tournament, None),
@@ -367,3 +373,46 @@ def test_hand_written_update_stores_the_rest_of_the_record_without_its_changes()
     assert unchanged["comment"] == "kept"
     assert "home_goals" not in unchanged and "reported_by" not in unchanged
     assert "version" not in unchanged  # excluded from Match's registration
+
+
+def test_volunteer_personal_data_stays_masked(tournament):
+    volunteer = factories.VolunteerFactory(
+        tournament=tournament, notes="allergic to peanuts", preferences="maze judge"
+    )
+    volunteer.age = 31
+    volunteer.notes = ""
+    volunteer.first_name = "Renamed"
+    volunteer.save()
+    created, updated = LogEntry.objects.get_for_object(volunteer).order_by("pk")
+
+    text = json.dumps([created.changes, created.additional_data, updated.changes])
+    text += json.dumps(updated.additional_data)
+    for secret in ("female", "27", "31", "SK", "peanuts", "maze"):
+        assert secret not in text
+    assert updated.changes["age"] == ["[redacted]", "[redacted]"]
+    assert updated.changes["notes"] == ["[redacted]", ""]  # cleared, still visible as cleared
+    assert updated.changes["first_name"][1] == "Renamed"
+    assert updated.additional_data["unchanged"]["gender"] == "[redacted]"
+
+
+def test_volunteer_role_and_assignment_bulk_writes_are_logged(tournament):
+    from core.forms.volunteer import VolunteerRoleCreateForm
+    from core.models import VolunteerAssignment
+
+    league = factories.LeagueFactory(tournament=tournament)
+    form = VolunteerRoleCreateForm(
+        data={"name": "Judge", "position": 1, "leagues": [league.pk]}, tournament=tournament
+    )
+    assert form.is_valid(), form.errors
+    (role,) = form.save()
+    assert LogEntry.objects.get_for_object(role).filter(action=LogEntry.Action.CREATE).exists()
+
+    volunteer = factories.VolunteerFactory(tournament=tournament)
+    VolunteerAssignment.sync(volunteer, {role.pk})
+    assignment = VolunteerAssignment.objects.get(volunteer=volunteer)
+    created = LogEntry.objects.get_for_object(assignment).get(action=LogEntry.Action.CREATE)
+    assert created.additional_data["tournament_id"] == tournament.pk
+    VolunteerAssignment.sync(volunteer, set())
+    assert (
+        LogEntry.objects.get_for_object(assignment).filter(action=LogEntry.Action.DELETE).exists()
+    )

@@ -11,6 +11,7 @@ Lives beside ``core.models`` (which imports it, so Django registers these under 
 this module never imports ``core.models`` back at import time.
 """
 
+from auditlog.models import LogEntry
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import (
@@ -23,6 +24,8 @@ from django.db.models.functions import Lower
 from django.db.models.signals import m2m_changed
 from django.dispatch import receiver
 from django_countries.fields import CountryField
+
+from core.audit import created_changes, log_bulk
 
 
 def league_type_choices():
@@ -297,7 +300,11 @@ class VolunteerAssignment(models.Model):
         if wanted == stored:
             return
         cls.objects.filter(volunteer=volunteer, role_id__in=stored - wanted).delete()
-        cls.objects.bulk_create(cls(volunteer=volunteer, role_id=pk) for pk in wanted - stored)
+        added = cls.objects.bulk_create(
+            cls(volunteer=volunteer, role_id=pk) for pk in wanted - stored
+        )
+        # bulk_create skips auditlog (the delete above does not).
+        log_bulk(added, action=LogEntry.Action.CREATE, changes_for=created_changes)
 
     def clean(self):
         super().clean()
