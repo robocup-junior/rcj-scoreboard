@@ -327,6 +327,39 @@ class TestDashboardFirstMatch:
         assert len(match_queries) == 1
 
 
+class TestArchived:
+    """GETs on an archived tournament must not mint placeholder robots."""
+
+    @pytest.fixture(autouse=True)
+    def _archive(self, tournament):
+        tournament.is_archived = True
+        tournament.save()
+
+    def test_dashboard_mints_nothing(self, inspector_client, profile, team):
+        url = league_url("soccer:inspection_dashboard", profile.league)
+        assert inspector_client.get(url).status_code == 200
+        assert not team.robots.exists()
+
+    def test_robot_page_needs_an_existing_row(self, inspector_client, profile, team):
+        assert inspector_client.get(robot_url(team)).status_code == 404
+        assert not team.robots.exists()
+        RobotFactory(team=team, number=1)
+        assert inspector_client.get(robot_url(team)).status_code == 200
+
+    def test_links_only_to_existing_robots(self, inspector_client, profile, team):
+        # The profile grew after robot 1's row was made; robot 2 has no row and would
+        # 404, so neither page may link to it.
+        RobotFactory(team=team, number=1)
+        profile.robots_per_team = 2
+        profile.save()
+        robot_2 = robot_url(team, 2)
+        assert robot_2 not in inspector_client.get(robot_url(team)).content.decode()
+        dashboard = league_url("soccer:inspection_dashboard", profile.league)
+        page = inspector_client.get(dashboard).content.decode()
+        assert robot_url(team) in page
+        assert robot_2 not in page
+
+
 class TestScanForward:
     @pytest.mark.parametrize("raw", [MAC, "a1b2c3d4e5f6"])
     def test_assigned_module_redirects_to_robot(self, inspector_client, profile, team, raw):

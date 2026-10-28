@@ -209,6 +209,7 @@ EXPECTED_GATES = {
     },
     "CapabilityRequiredMixin(TOURNAMENT_SETTINGS)": {
         "rescue:team_portal_regenerate",
+        "tournament:archive",
         "tournament:delete",
         "tournament:edit",
         "tournament:schedule_settings",

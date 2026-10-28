@@ -158,6 +158,7 @@ urlpatterns = [
     path("edit/", tournament.TournamentUpdateView.as_view(), name="edit"),
     path("schedule/edit/", tournament.ScheduleSettingsView.as_view(), name="schedule_settings"),
     path("delete/", tournament.TournamentDeleteView.as_view(), name="delete"),
+    path("archive/", tournament.TournamentArchiveView.as_view(), name="archive"),
     path(
         "refresh-catigoal/",
         catigoal_import.CatigoalRefreshView.as_view(),

@@ -147,6 +147,11 @@ def _resolve_tournament(plan, params, actor, cat_slug):
             f"region; re-import it from that region."
         )
     tournament = Tournament.objects.select_for_update().get(pk=tournament.pk)
+    # Checked under the row lock: the CLI and both web entry points all land here.
+    if tournament.is_archived:
+        raise ImportConflict(
+            f"Tournament {tournament.slug!r} is archived and read-only; unarchive it first."
+        )
 
     update_fields = []
     if tournament.timezone != pt.timezone:

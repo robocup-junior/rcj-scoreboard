@@ -94,9 +94,16 @@ class LeagueInspectionDashboardView(CapabilityRequiredMixin, LeagueScopedMixin, 
         teams = list(self.league.teams.order_by("name"))
         starts = first_match_starts((team.pk for team in teams), view_date, tz)
         profile = getattr(self.league, "inspection_profile", None)
-        if profile is not None:
+        archived = self.tournament.is_archived
+        if profile is not None and not archived:  # an archived tournament is read-only
             mint_robots(teams, profile)
         robots = league_inspection_robots(teams, profile, view_date)
+        if archived:  # the robot page 404s for a number without a row, so don't link to it
+            existing = _existing_robot_numbers(teams)
+            robots = {
+                pk: [row for row in rows if (pk, row["robot"]) in existing]
+                for pk, rows in robots.items()
+            }
         now = timezone.now()
         rows = []
         for team in teams:
@@ -166,6 +173,11 @@ class InspectionScanRobotView(CapabilityRequiredMixin, LeagueScopedMixin, View):
         return robot
 
 
+def _existing_robot_numbers(teams) -> set:
+    """``{(team_id, number)}`` of the Robot rows that exist for ``teams``."""
+    return set(Robot.objects.filter(team__in=teams).values_list("team_id", "number"))
+
+
 class _RobotScopedMixin(CapabilityRequiredMixin, LeagueScopedMixin):
     """Resolve the URL's robot within this league's profile; anything foreign 404s."""
 
@@ -185,6 +197,8 @@ class _RobotScopedMixin(CapabilityRequiredMixin, LeagueScopedMixin):
         if not 1 <= number <= self.profile.robots_per_team:
             raise Http404("No such robot in this league's inspection profile.")
         team = get_object_or_404(Team, pk=self.kwargs["team_pk"], league=self.league)
+        if self.tournament.is_archived:  # read-only: a GET must not insert rows either
+            return get_object_or_404(Robot, team=team, number=number)
         robot, _ = Robot.objects.get_or_create(team=team, number=number)
         return robot
 
@@ -193,7 +207,11 @@ class _RobotScopedMixin(CapabilityRequiredMixin, LeagueScopedMixin):
         return redirect(self.url("soccer:robot_inspection", **kwargs))
 
     def robot_context(self, **kwargs):
-        others = [n for n in range(1, self.profile.robots_per_team + 1) if n != self.robot.number]
+        numbers = range(1, self.profile.robots_per_team + 1)
+        if self.tournament.is_archived:  # only rows that exist; the rest would 404
+            existing = _existing_robot_numbers([self.robot.team])
+            numbers = [n for n in numbers if (self.robot.team_id, n) in existing]
+        others = [n for n in numbers if n != self.robot.number]
         return self.get_context_data(
             robot=self.robot, team=self.robot.team, other_robots=others, **kwargs
         )
