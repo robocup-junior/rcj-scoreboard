@@ -535,3 +535,19 @@ def test_topbar_jump_yields_to_the_grids_own_jump(scorer_client, tournament):
     topbar = _topbar(scorer_client, _grid_url(tournament))
 
     assert "kbar" not in topbar
+
+
+def test_js_locked_row_is_not_reenabled_by_release():
+    # No JS runner: pin the contract that a 409-locked row stays locked.
+    # lockRow() flags the row and release() must honour the flag, otherwise Save
+    # re-enables and re-posts the stale version.
+    from pathlib import Path
+
+    from django.conf import settings
+
+    src = (Path(settings.BASE_DIR) / "static/js/match_results_entry.js").read_text()
+    lock_body = src.split("function lockRow", 1)[1].split("\n  }\n", 1)[0]
+    release_body = src.split("function release()", 1)[1].split("\n    }\n", 1)[0]
+    assert 'row.dataset.locked = "1"' in lock_body
+    assert 'row.dataset.locked === "1"' in release_body
+    assert release_body.index('dataset.locked === "1"') < release_body.index("disabled = false")

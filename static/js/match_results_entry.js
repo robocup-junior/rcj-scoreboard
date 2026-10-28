@@ -39,6 +39,7 @@
   }
 
   function lockRow(row, message, href, label) {
+    row.dataset.locked = "1"; // release() must not re-enable a locked row
     row.querySelectorAll("input, button").forEach(function (node) { node.disabled = true; });
     var link = el("a", "", label);
     link.href = safeUrl(href, row.dataset.editUrl);
@@ -168,7 +169,8 @@
     submitButtons.forEach(function (b) { b.disabled = true; });
 
     function release() {
-      if (row.dataset.scored === "1") return; // saved: the row stays disabled
+      // saved or locked (409): the row stays disabled until reload
+      if (row.dataset.scored === "1" || row.dataset.locked === "1") return;
       row.dataset.inflight = "0";
       submitButtons.forEach(function (b) { b.disabled = false; });
     }
