@@ -1714,8 +1714,11 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .record-unknown { color: var(--mute); font-style: italic; }
 @media (max-width: 760px) {
   /* On a card: two collapsed sections at the bottom, full width. */
-  .table.stack > tbody > tr > td.record-cell { display: block; text-align: left; }
+  /* :not(.hide-sm): a side the entry has no record for stays hidden on a card. */
+  .table.stack > tbody > tr > td.record-cell:not(.hide-sm) { display: block; text-align: left; }
   .record-fields { min-width: 0; }
+  /* One flex item, so the change reads as a sentence instead of a row of fragments. */
+  .activity-change { text-align: left; }
 }
 
 /* MAC QR scanner */
