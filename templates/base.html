@@ -36,7 +36,7 @@
         <div class="topbar-spacer"></div>
 
         {% block topbar_extra %}
-          {% if "results.enter" in nav_soccer_caps %}
+          {% if nav_show_results_desk %}
             <a class="btn btn-sm btn-outline-primary topbar-enter-results" title="Enter results"
                href="{% url 'soccer:results_entry' slug=current_tournament_slug %}">
               <svg class="topbar-enter-results-icon" width="14" height="14" viewBox="0 0 16 16"
@@ -53,7 +53,7 @@
         {% if request.user.is_authenticated %}
           {# Editors only: match codes resolve to the edit page. Pages with their own jump field override this. #}
           {% block topbar_jump %}
-            {% if "results.enter" in nav_soccer_caps %}
+            {% if nav_show_results_desk %}
               <form class="kbar" role="search" aria-label="Jump to match" method="get"
                     action="{% url 'soccer:dashboard_jump_to_match' slug=current_tournament_slug %}">
                 {# A POST-rendered page's URL may be POST-only; a miss then falls back to the grid. #}
@@ -134,7 +134,9 @@
     <script src="{% static 'js/kbar.js' %}" defer></script>
     <script src="{% static 'js/row-link.js' %}" defer></script>
     <script src="{% static 'js/error_summary.js' %}" defer></script>
+    <script src="{% static 'js/auto-submit.js' %}" defer></script>
     <script src="{% static 'js/toasts.js' %}" defer></script>
     <script src="{% static 'js/saved_filters.js' %}" defer></script>
+    <script src="{% static 'js/volunteer.js' %}" defer></script>
   </body>
 </html>

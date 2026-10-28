@@ -100,6 +100,9 @@ class User(AbstractUser):
     email = models.EmailField(unique=True, blank=False)
     username = models.CharField(max_length=150, blank=True, default="")
     external_ref = models.JSONField(default=dict, blank=True)
+    # Sport keys (League.Type values) in the order this user dragged the sidebar's sport
+    # groups into; see core.sports.ordered_sports. Sports missing here keep their default slot.
+    nav_sport_order = models.JSONField(default=list, blank=True)
 
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS: ClassVar[list[str]] = []
@@ -680,5 +683,13 @@ for _model, _path in (
 audit_register(Field, tournament="tournament", m2m_fields={"leagues"})
 
 # Bare imports so migration autodetection sees models living in feature modules.
+# Volunteer rows hold personal data and are deliberately NOT auditlog-registered,
+# so that data is not copied into the audit trail.
 from core.mail_models import MailTemplate, OutboundEmail  # noqa: E402, F401
+from core.models_volunteer import (  # noqa: E402, F401
+    Volunteer,
+    VolunteerAssignment,
+    VolunteerEvent,
+    VolunteerRole,
+)
 from core.shorturl import ShortLink  # noqa: E402, F401

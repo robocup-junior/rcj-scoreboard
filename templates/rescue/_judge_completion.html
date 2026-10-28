@@ -1,0 +1,11 @@
+{% load form_extras %}
+<fieldset class="judge-completion" data-judge-completion>
+  <legend>Time &amp; confirmation</legend>
+  {% include "_error_summary.html" with form=completion_form %}
+  {% include "rescue/_workflow_field.html" with field=completion_form.time_seconds %}
+  <p class="rescue-help">Save a score for review. Confirm with the team and referee when the result is final.</p>
+  {% for field in completion_form %}{% if field.name != "time_seconds" %}
+  <div class="rescue-confirmation-row"><label for="{{ field.id_for_label }}">{% if field.errors %}{{ field|render_with_error_aria }}{% else %}{{ field }}{% endif %}<span>{{ field.label }}</span></label>{% if field.errors %}<div class="rescue-field-errors" id="{{ field.id_for_label }}_errors">{% for error in field.errors %}{{ error }}{% endfor %}</div>{% endif %}</div>
+  {% endif %}{% endfor %}
+  <p class="rescue-help rescue-sign-note" id="rescue-sign-help" data-sign-help aria-live="polite">Signing locks this result in the judge screen.</p>
+</fieldset>

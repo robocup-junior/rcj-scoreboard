@@ -1,7 +1,16 @@
 // Tournament create form: suggest the slug from the name until the user
-// edits the slug, and preselect the browser's timezone on a fresh form.
-// Server-side validation is unchanged; both are convenience only.
+// edits the slug, preselect the browser's timezone on a fresh form, and list
+// the regions of that timezone first. Server-side validation is unchanged;
+// all three are convenience only.
 (function () {
+  function browserTimezone() {
+    try {
+      return Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+    } catch (e) {
+      return "";
+    }
+  }
+
   // Mirrors django.utils.text.slugify.
   function slugify(value) {
     return value
@@ -30,14 +39,31 @@
     slug.addEventListener("input", () => { follow = slug.value === ""; });
   }
 
+  const zone = browserTimezone();
   const tz = document.querySelector("[data-browser-timezone-default]");
-  if (tz) {
-    let zone = "";
-    try {
-      zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
-    } catch (e) {
-      return;
+  if (tz && [...tz.options].some((option) => option.value === zone)) tz.value = zone;
+
+  // Move the matching regions into a "Suggested" group above the others, in
+  // their usual order. No option is dropped and the choice is kept; without a
+  // match (or without JS) the list stays as rendered.
+  const region = document.querySelector("[data-region-timezones]");
+  if (region) {
+    const slugs = JSON.parse(region.dataset.regionTimezones)[zone] || [];
+    const options = [...region.options].filter((option) => option.value !== "");
+    const suggested = options.filter((option) => slugs.includes(option.value));
+    if (suggested.length > 0 && suggested.length < options.length) {
+      const group = (label, items) => {
+        const optgroup = document.createElement("optgroup");
+        optgroup.label = label;
+        optgroup.append(...items);
+        return optgroup;
+      };
+      const chosen = region.value;
+      region.append(
+        group("Suggested for your time zone", suggested),
+        group("Other regions", options.filter((option) => !suggested.includes(option))),
+      );
+      region.value = chosen;
     }
-    if ([...tz.options].some((option) => option.value === zone)) tz.value = zone;
   }
 })();

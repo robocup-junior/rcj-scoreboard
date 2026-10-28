@@ -4,6 +4,7 @@ from django import forms
 from core.forms.referee import RefereeForm
 from core.forms_rendering import RcjBoundField
 from core.tests.factories import LeagueFactory, TournamentFactory
+from soccer.tests.factories import RefereeFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -35,7 +36,8 @@ def test_invalid_field_gets_is_invalid_class():
 def _referee_leagues_html():
     tournament = TournamentFactory()
     LeagueFactory(tournament=tournament, abbrev="IR")
-    return str(RefereeForm(tournament=tournament)["leagues"])
+    referee = RefereeFactory(tournament=tournament)
+    return str(RefereeForm(instance=referee, tournament=tournament)["leagues"])
 
 
 def _radio_html():
