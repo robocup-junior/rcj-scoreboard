@@ -1,6 +1,8 @@
 """Query, filter and render helpers behind the host Activity page and its CSV."""
 
+import copy
 import datetime
+import logging
 from dataclasses import dataclass
 from zoneinfo import ZoneInfo
 
@@ -13,6 +15,8 @@ from django.db.models import QuerySet
 from django.utils import dateformat
 
 from core.models import Tournament
+
+logger = logging.getLogger(__name__)
 
 #: action -> (label, pill class)
 ACTIONS = {
@@ -130,8 +134,20 @@ def change_rows(
     """(field label, old, new) per changed field; times in ``tz``, unset values as ``BLANK``.
 
     auditlog resolves every foreign-key value with its own query. Pass one shared
-    ``fk_names`` dict across entries to resolve each (model, pk) only once.
+    ``fk_names`` dict across entries to resolve each (model, pk) only once. An entry
+    auditlog cannot display still gets rows, with its values as stored.
     """
+    try:
+        return _change_rows(_with_text_values(entry), fk_names, tz=tz)
+    except Exception:
+        # One malformed entry (another writer, a removed model) must not break the page.
+        logger.warning("Activity: showing LogEntry %s raw", entry.pk, exc_info=True)
+        return _raw_rows(entry)
+
+
+def _change_rows(
+    entry: LogEntry, fk_names: dict | None, *, tz: datetime.tzinfo
+) -> list[tuple[str, str, str]]:
     if fk_names is not None:
         resolve = entry._get_changes_display_for_fk_field
 
@@ -178,6 +194,49 @@ def change_rows(
 
 def _is_link(values) -> bool:
     return isinstance(values, dict) and values.get("type") == "m2m"
+
+
+def _with_text_values(entry: LogEntry) -> LogEntry:
+    """``entry``, or a copy of it whose old/new values are text as auditlog writes them.
+
+    Hand-written entries can hold ints, dicts or lists (``"version": [2, 3]``), which
+    ``changes_display_dict`` cannot truncate; link changes are left as they are.
+    """
+    changes = entry.changes_dict
+    text = {name: v if _is_link(v) else _text_pair(v) for name, v in changes.items()}
+    if text == changes:
+        return entry
+    entry = copy.copy(entry)  # the caller's entry keeps what was stored
+    entry.changes = text
+    return entry
+
+
+def _text_pair(values) -> list[str]:
+    if isinstance(values, list | tuple) and len(values) == 2:
+        return [_text(value) for value in values]
+    return ["None", _text(values)]  # not an old/new pair: show it as the new value
+
+
+def _text(value) -> str:
+    """A stored value as text: ``{"1": "main"}`` reads ``1: main``, a list its items."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict):
+        return ", ".join(f"{key}: {_text(item)}" for key, item in value.items())
+    if isinstance(value, list | tuple):
+        return ", ".join(_text(item) for item in value)
+    return str(value)  # None reads "None", which shows as BLANK like auditlog's own
+
+
+def _raw_rows(entry: LogEntry) -> list[tuple[str, str, str]]:
+    changes = entry.changes_dict
+    if not isinstance(changes, dict):
+        return [("changes", BLANK, _blank(_text(changes)))]
+    rows = []
+    for name, values in changes.items():
+        old, new = _text_pair(values)
+        rows.append((str(name), _blank(old), _blank(new)))
+    return rows
 
 
 def snapshot_rows(

@@ -10,6 +10,7 @@ from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
 from django.urls import reverse
 
+from core.activity import change_rows, snapshot_rows
 from core.audit import created_changes, log_change
 from core.models import Team
 from core.tests.factories import (
@@ -491,3 +492,74 @@ def test_change_rows_follow_model_field_order_not_storage_order(host_client, tou
     )
     html = host_client.get(reverse("tournament:activity", kwargs={"slug": tournament.slug})).content
     assert html.index(b"home goals") < html.index(b"away goals")
+
+
+def _schedule_entry(stage, tournament):
+    # Hand-written by an older schedule editor: raw ints and dicts instead of auditlog's text.
+    from core.tests.factories import FieldFactory
+
+    field = FieldFactory(tournament=tournament, name="Field 3")
+    match = MatchFactory(stage=stage)
+    LogEntry.objects.all().delete()
+    return log_change(
+        match,
+        action=UPDATE,
+        changes={
+            "scheduled_start": ["None", "2027-03-03 14:00:00+01:00"],
+            "field": ["None", str(field.pk)],
+            "version": [2, 3],
+            "referees": [{}, {"1": "main", "2": "assistant"}],
+        },
+    )
+
+
+def test_change_rows_read_non_text_values(tournament, stage):
+    entry = _schedule_entry(stage, tournament)
+
+    rows = change_rows(entry, {}, tz=datetime.UTC)
+
+    assert ("field", "—", "Field 3") in rows
+    assert ("scheduled start", "—", "Wed 3 Mar 13:00") in rows
+    assert ("version", "2", "3") in rows
+    assert ("referees", "—", "1: main, 2: assistant") in rows
+    assert entry.changes["version"] == [2, 3]  # the stored entry is left as it is
+
+
+def test_created_entry_with_non_text_values_summarises(tournament, stage):
+    match = MatchFactory(stage=stage)
+    entry = log_change(
+        match,
+        action=LogEntry.Action.CREATE,
+        changes={"version": ["None", 0], "referees": ["None", {"4": "main"}]},
+    )
+
+    # The dict used to fail the empty-value check; links are left out of summaries anyway.
+    assert snapshot_rows(entry, {}, tz=datetime.UTC) == [("version", "0")]
+
+
+def test_entry_with_non_text_values_renders_on_page_and_csv(host_client, tournament, stage):
+    tournament.timezone = "UTC"
+    tournament.save(update_fields=["timezone"])
+    _schedule_entry(stage, tournament)
+
+    response = host_client.get(activity_url(tournament))
+
+    assert response.status_code == 200
+    html = response.content.decode()
+    assert '<span class="diff-old">2</span> → <span class="diff-new">3</span>' in html
+    assert '<span class="diff-new">1: main, 2: assistant</span>' in html
+    (_, row) = _csv_rows(host_client.get(activity_url(tournament, "activity_csv")))
+    assert "version: 2 → 3" in row[5]
+
+
+def test_entry_auditlog_cannot_display_falls_back_to_raw_values(host_client, tournament, team):
+    LogEntry.objects.all().delete()
+    entry = log_team(team, changes={"name": ["Old", "New"]})
+    # Not an old/new pair, and on a model that no longer exists.
+    gone = ContentType.objects.create(app_label="core", model="retiredthing")
+    LogEntry.objects.filter(pk=entry.pk).update(content_type=gone, changes={"name": 7})
+
+    response = host_client.get(activity_url(tournament))
+
+    assert response.status_code == 200
+    assert '<span class="diff-new">7</span>' in response.content.decode()
