@@ -808,3 +808,47 @@ def test_contact_formset_commit_false_defers_replacement(contact_team, user):
     assert instances[0].pk is None
     assert formset.deleted_objects == [original]
     assert contact_team.contacts.get().pk == original.pk
+
+
+def _archive(tournament):
+    tournament.is_archived = True
+    tournament.archived_at = timezone.now()
+    tournament.save()
+
+
+def test_archived_account_portal_opens_an_existing_profile_and_mints_none(
+    client, user, contact_team
+):
+    from rescue.models import RescueTeamProfile
+
+    other = TeamFactory(league=contact_team.league)
+    other.contacts.create(email=user.email, kind="member")
+    profile = get_or_create_team_profile(contact_team)
+    _archive(contact_team.league.tournament)
+    client.force_login(user)
+
+    assert client.get(portal_url(contact_team)).status_code == 200
+    assert client.get(portal_url(other)).status_code == 404
+    assert list(RescueTeamProfile.objects.values_list("pk", flat=True)) == [profile.pk]
+
+
+def test_archived_team_lists_link_only_existing_portals(client_for, contact_team):
+    from rescue.models import RescueTeamProfile
+
+    league = contact_team.league
+    get_or_create_team_profile(contact_team)
+    unlinked = TeamFactory(league=league, name="No portal yet")
+    _archive(league.tournament)
+    host = client_for("host")
+
+    for name, kwargs in [("team_list", {"abbrev": league.abbrev}), ("team_list_all", {})]:
+        url = reverse(f"tournament:{name}", kwargs={"slug": league.tournament.slug, **kwargs})
+        response = host.get(url)
+        assert response.status_code == 200
+        assert response.content.count(b"Open team portal") == 1
+    edit = reverse(
+        "tournament:team_edit",
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": unlinked.pk},
+    )
+    assert host.get(edit).status_code == 200
+    assert not RescueTeamProfile.objects.filter(team=unlinked).exists()

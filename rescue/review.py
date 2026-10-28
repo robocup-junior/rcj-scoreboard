@@ -996,12 +996,18 @@ class RescueDocumentReviewFormView(_ReviewerOrHostRequiredMixin, LeagueScopedMix
 
         league = _require_rescue_league(self.league)
         team = get_object_or_404(Team, pk=self.kwargs["team_pk"], league=league)
-        profile = get_or_create_team_profile(team)
-        document, _created = RescueTeamDocument.objects.get_or_create(profile=profile)
-
-        review, _created = RescueDocumentReview.objects.get_or_create(
-            document=document, reviewer=request.user
-        )
+        if self.tournament.is_archived:
+            # Read-only: show what exists, insert nothing (a POST never gets here).
+            document = get_object_or_404(RescueTeamDocument, profile__team=team)
+            review = RescueDocumentReview.objects.filter(
+                document=document, reviewer=request.user
+            ).first() or RescueDocumentReview(document=document, reviewer=request.user)
+        else:
+            profile = get_or_create_team_profile(team)
+            document, _created = RescueTeamDocument.objects.get_or_create(profile=profile)
+            review, _created = RescueDocumentReview.objects.get_or_create(
+                document=document, reviewer=request.user
+            )
         allowed_block_ids = (
             None
             if self.can_configure_docs()

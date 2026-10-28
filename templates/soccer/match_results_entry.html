@@ -3,6 +3,10 @@
 
 {% block title %}Enter results · {{ tournament.name }}{% endblock %}
 
+{% block topbar_crumbs %}
+  {% include "_crumbs.html" %}
+{% endblock %}
+
 {# The toolbar below has its own jump field. #}
 {% block topbar_jump %}{% endblock %}
 

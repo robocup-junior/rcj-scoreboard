@@ -283,6 +283,16 @@ def test_unknown_tournament_slug_raises_command_error(mongo_fixture):
         _run_import(mongo_fixture, "nonexistent-slug-xyz")
 
 
+def test_archived_tournament_is_not_imported_into(mongo_fixture, tmp_path):
+    from core.tests.test_archive_lock import Snapshot
+
+    tournament = TournamentFactory(is_archived=True)
+    snapshot = Snapshot(tmp_path)
+    with pytest.raises(CommandError, match="archived"):
+        _run_import(mongo_fixture, tournament.slug)
+    assert snapshot.changes() == []
+
+
 def test_invalid_competition_id_raises_command_error():
     tournament = TournamentFactory()
     client, _cid = _seed_client()

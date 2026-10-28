@@ -520,7 +520,7 @@ def test_judge_sees_the_public_rescue_pages_on_dashboard_and_landing(client, tou
     league_page = reverse("tournament:league_detail", kwargs={"slug": slug, "abbrev": rl.abbrev})
     assert league_page in dashboard.content.decode()
     landing_html = landing.content.decode()
-    assert reverse("rescue:league", kwargs={"slug": slug, "abbrev": rl.abbrev}) in landing_html
+    assert league_page in landing_html
     assert "No Rescue leagues yet" not in landing_html
     # Setup pages stay hidden: the judge holds no capability to open them.
     for name in ("rescue:rounds", "rescue:fields", "rescue:survey_list", "rescue:cabinet_browse"):

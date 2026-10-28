@@ -1,0 +1,9 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{# 423 Locked page for a write to an archived tournament; the base frame shows the banner. #}
+
+{% block tournament_content %}
+<h2 class="h4 mb-3">Changes are locked</h2>
+<p>This tournament is archived and read-only, so that change was not saved.</p>
+<a class="btn btn-outline-secondary" href="{{ back_url }}">Back</a>
+{% endblock %}

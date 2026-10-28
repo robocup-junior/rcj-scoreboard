@@ -17,6 +17,9 @@
     </form>
   {% endif %}
   {% if "tournament.settings" in caps %}
+    <a class="btn" href="{% url 'tournament:archive' slug=tournament.slug %}">
+      {% if tournament.is_archived %}Unarchive{% else %}Archive{% endif %}
+    </a>
     <a class="btn btn-outline-danger"
        href="{% url 'tournament:delete' slug=tournament.slug %}">Delete</a>
   {% endif %}

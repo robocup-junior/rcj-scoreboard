@@ -34,6 +34,7 @@ class RescueMapFactory(factory.django.DjangoModelFactory):
         stage_type=RESCUE_STAGE_TYPE_LINE,
     )
     name = factory.Sequence(lambda n: f"M{n}")
+    is_finished = True
     width = 4
     length = 4
 

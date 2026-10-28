@@ -42,6 +42,7 @@ class DashboardJumpToMatchView(CapabilityRequiredMixin, View):
 
     required_caps = Cap.RESULTS_ENTER
     capability_sport = Sport.SOCCER
+    allow_when_archived = True  # a lookup-and-redirect; writes nothing
 
     def get(self, request, *args, **kwargs):
         return self._jump(request, request.GET)
