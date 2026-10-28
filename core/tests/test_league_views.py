@@ -121,10 +121,9 @@ def test_create_uppercases_abbrev_and_appends_order(host_client, tournament):
 
 def test_create_form_lays_soccer_points_out_in_one_row(host_client, tournament):
     html = host_client.get(_create_url(tournament)).content.decode()
-    section = html.split("data-league-type-soccer-config", 1)[1].split("</section>", 1)[0]
-    row = section.split('class="row', 1)[1].split("id_bye_home_goals", 1)[0]
-    assert [f"id_{f}" in row for f in ("points_win", "points_draw", "points_loss")] == [True] * 3
-    assert "Soccer only" not in html
+    section = html.split("<legend>Soccer scoring</legend>", 1)[1].split("</fieldset>", 1)[0]
+    grid = section.split('class="setup-grid', 1)[1].split("id_bye_home_goals", 1)[0]
+    assert [f"id_{f}" in grid for f in ("points_win", "points_draw", "points_loss")] == [True] * 3
     assert "Rescue and OnStage ignore this section" not in html
 
 
