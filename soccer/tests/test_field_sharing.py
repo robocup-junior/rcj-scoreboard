@@ -213,3 +213,21 @@ def test_only_field_managers_may_share_a_field(client_for, league, vis):
     assert list(table.leagues.all()) == [league]
     assert client_for("region_admin").post(url, _data(league, vis)).status_code == 302
     assert set(table.leagues.all()) == {league, vis}
+
+
+def test_an_archive_that_lands_after_dispatch_still_refuses_the_edit(
+    host_client, tournament, league, vis, monkeypatch
+):
+    """The edit re-reads ``is_archived`` on the tournament row it locks (#213)."""
+    table = _shared_table(league, vis)
+    # Dispatch's check saw a live tournament; the archive commits before the edit locks.
+    monkeypatch.setattr("core.mixins.archive_lock", lambda *args, **kwargs: None)
+    tournament.is_archived = True
+    tournament.save()
+
+    response = host_client.post(_url("field_edit", league, table), _data(league, name="Moved"))
+
+    assert response.status_code == 423
+    table.refresh_from_db()
+    assert table.name == "Table 1"
+    assert set(table.leagues.all()) == {league, vis}

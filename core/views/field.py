@@ -17,7 +17,12 @@ from django.views.generic.edit import CreateView, UpdateView
 
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.field import FieldAvailabilityForm, FieldForm
-from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
+from core.mixins import (
+    CapabilityRequiredMixin,
+    LeagueScopedMixin,
+    PublicOrMemberMixin,
+    archived_response,
+)
 from core.models import Field, Tournament
 from core.nav import NextUrlMixin, safe_next_url
 from core.roles import Cap
@@ -128,8 +133,12 @@ class FieldUpdateView(_FieldFormMixin, _FieldScopedMixin, UpdateView):
         # Schedule writers hold the tournament row while placing matches, so the
         # form's "no unplayed matches of a removed league" check and the save see
         # the same schedule.
+        # The archive toggle takes the same lock, so re-check it on the locked row: an
+        # archive that committed after dispatch's check must still refuse the edit.
         with transaction.atomic():
-            Tournament.objects.select_for_update().filter(pk=self.tournament.pk).first()
+            locked = Tournament.objects.select_for_update().filter(pk=self.tournament.pk).first()
+            if locked is not None and locked.is_archived:
+                return archived_response(request, locked)
             return super().post(request, *args, **kwargs)
 
     def get_success_url(self):

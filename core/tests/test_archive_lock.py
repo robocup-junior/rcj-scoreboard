@@ -608,9 +608,21 @@ def _team_with_a_contact(world):
     }
 
 
+def _field_for_soccer_only(world):
+    # The field form (#377) also sets the field's leagues: drop RL, keep SO.
+    field = world.field
+    return {
+        "name": field.name,
+        "short_name": field.short_name,
+        "scope": "listed",
+        "leagues": [world.league["soccer"].pk],
+    }
+
+
 # route -> (body for the world, built before the snapshot; extra client kwargs)
 VALID_WRITES = {
     "tournament:team_create": (_team_with_a_contact, {}),
+    "tournament:field_edit": (_field_for_soccer_only, {}),
     "tournament:mail_compose": (lambda w: _mail_to_a_mentor(w), {}),
     "soccer:match_result_json": (
         lambda w: {"home_goals": 1, "away_goals": 0, "version": w.match.version},
