@@ -87,20 +87,21 @@ class TeamPortalMixin:
             ):
                 raise Http404
             self.profile = get_or_create_team_profile(self.team)
-            return super().dispatch(request, *args, **kwargs)
-        try:
-            self.profile = RescueTeamProfile.objects.get(
-                team=self.team, access_token=kwargs["token"]
-            )
-        except RescueTeamProfile.DoesNotExist:
-            raise Http404 from None
-        # The token is the role check here, so the archive lock comes right after it.
+        else:
+            try:
+                self.profile = RescueTeamProfile.objects.get(
+                    team=self.team, access_token=self.portal_token
+                )
+            except RescueTeamProfile.DoesNotExist:
+                raise Http404 from None
+        # The credential (private link or account) is the role check here, so the archive
+        # lock comes right after it, for both.
         home = reverse(
             "rescue:team_portal_home",
             kwargs={
                 "slug": self.tournament.slug,
                 "team_pk": self.team.pk,
-                "token": kwargs["token"],
+                "token": self.portal_token,
             },
         )
         if locked := archive_lock(self, request, self.tournament, back_url=home):

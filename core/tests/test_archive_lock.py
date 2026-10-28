@@ -673,22 +673,42 @@ _PORTAL_WRITES = sorted(
 )
 
 
+def _contact_client(world):
+    """A signed-in account that is a contact of the rescue team, with no staff role."""
+    from django.test import Client
+
+    from core.tests.factories import UserFactory
+
+    user = UserFactory()
+    world.team["rescue"].contacts.create(email=user.email, kind="mentor")
+    client = Client(raise_request_exception=False)
+    client.force_login(user)
+    return client
+
+
 @pytest.mark.parametrize("name", _PORTAL_WRITES)
-@pytest.mark.parametrize("credential", ["link", "account"])
+@pytest.mark.parametrize("credential", ["link", "staff account", "contact account"])
 def test_a_portal_write_is_locked_for_every_credential(name, credential, settings, tmp_path):
-    """A team's private link, or ``account`` for a signed-in contact or staff member (#359):
-    either way an archived tournament takes no portal write. Where ``account`` is not a
-    credential it is simply a wrong token (404)."""
+    """A team's private link, or ``account`` for a signed-in staff member or contact (#359):
+    either way an archived tournament takes no portal write, and the live one lets it in."""
     settings.MEDIA_ROOT = tmp_path
     world = build_world(False)
     route = next(r for r in TOURNAMENT_ROUTES if r.name == name)
     kwargs = route_kwargs(route, world, route.sports[0])
-    if credential == "account":
+    if credential == "contact account":
+        client = _contact_client(world)
+    else:
+        client = new_client("host", world)
+    if credential != "link":
         kwargs["token"] = "account"
-    client = new_client("host", world)
+    url = url_for(route, kwargs)
+
     set_archived(world.tournament, True)
     snapshot = Snapshot(tmp_path)
-    response = request(client, "post", url_for(route, kwargs))
-    allowed = (423,) if credential == "link" else (404, 423)
-    assert response.status_code in allowed, response.status_code
+    response = request(client, "post", url)
+    assert response.status_code == 423, response.status_code
     assert snapshot.changes() == []
+
+    set_archived(world.tournament, False)
+    response = request(client, "post", url)
+    assert response.status_code not in (404, 423), response.status_code
