@@ -701,13 +701,13 @@ from core.shorturl import ShortLink  # noqa: E402, F401
 audit_register(VolunteerRole, tournament="tournament")
 audit_register(VolunteerEvent, tournament="tournament")
 audit_register(VolunteerAssignment, tournament="volunteer__tournament")
-# A volunteer's personal data (gender, age, country) and free text (notes, preferences) is
+# A volunteer's personal data (gender, age, country, the ID in the source system) and free text (notes, preferences) is
 # masked like a referee's notes: the trail says it was set, changed or cleared, never what
 # it says, so the log holds no more of it than the name and contact a host already sees.
 audit_register(
     Volunteer,
     tournament="tournament",
     m2m_fields={"experience"},
-    mask_fields=["gender", "age", "country", "notes", "preferences"],
+    mask_fields=["gender", "age", "country", "notes", "preferences", "external_id"],
     mask_callable="core.audit.redact_for_audit",
 )

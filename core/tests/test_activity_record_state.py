@@ -296,7 +296,9 @@ def test_query_count_does_not_grow_with_nullable_foreign_keys(host_client, tourn
 def test_masked_choices_read_as_redacted_on_the_page_and_in_the_csv(host_client, tournament):
     # gender and country have choices; a masked value is none of them, and must still read
     # as set ("[redacted]"), never as blank, while a cleared one reads as blank.
-    volunteer = VolunteerFactory(tournament=tournament, notes="Secret allergy")
+    volunteer = VolunteerFactory(
+        tournament=tournament, notes="Secret allergy", external_id="EXT-9917"
+    )
     volunteer.gender, volunteer.country = "male", "DE"
     volunteer.save()
     volunteer.gender = ""
@@ -314,8 +316,9 @@ def test_masked_choices_read_as_redacted_on_the_page_and_in_the_csv(host_client,
     assert before["gender"] == before["country"] == "[redacted]"
     assert after["gender"] == "—" and after["country"] == "[redacted]"
     html = response.content.decode()
-    for secret in ("Secret", "Female", "Male", "Slovakia", "Germany"):
+    for secret in ("Secret", "Female", "Male", "Slovakia", "Germany", "EXT-9917"):
         assert secret not in html
+    assert before["external id"] == "[redacted]"
 
     body = b"".join(
         host_client.get(
@@ -324,8 +327,9 @@ def test_masked_choices_read_as_redacted_on_the_page_and_in_the_csv(host_client,
     ).decode()
     assert "gender: [redacted] → [redacted]" in body
     assert "country: [redacted]" in body
-    for secret in ("Secret", "Female", "Male", "Slovakia", "Germany"):
+    for secret in ("Secret", "Female", "Male", "Slovakia", "Germany", "EXT-9917"):
         assert secret not in body
+    assert "external id: [redacted]" in body
 
 
 def _values(side):
