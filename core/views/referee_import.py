@@ -105,7 +105,16 @@ def _display_rows(rows, tournament) -> list[dict]:
                     for start, end in data.get("windows", [])
                 ],
                 "teams": [teams.get(pk, f"#{pk}") for pk in data.get("conflict_team_ids", [])],
+                # ``None`` when the row could not be read that far; an overwrite also
+                # carries "before → after" when the file changes the value.
+                "active": data.get("active"),
+                "active_change": row.diff.get("active", ""),
+                "position": data.get("position"),
+                "position_change": row.diff.get("position", ""),
                 "errors": [(_ERROR_LABELS.get(key, key), text) for key, text in row.errors.items()],
+                "warnings": [
+                    (_ERROR_LABELS.get(key, key), text) for key, text in row.warnings.items()
+                ],
                 "changes": [(_DIFF_LABELS[key], text) for key, text in row.diff.items()],
             }
         )
@@ -114,6 +123,13 @@ def _display_rows(rows, tournament) -> list[dict]:
 
 def _preview_context(view, display_rows, summary, **extra) -> dict:
     overwrites = [row for row in display_rows if row["action"] == "update"]
+    # Stashed preview rows from before warnings existed have no "warnings" key.
+    warned = [row for row in display_rows if row.get("warnings")]
+    inactive = [
+        row
+        for row in display_rows
+        if row["action"] in ("create", "update") and row.get("active") is False
+    ]
     return {
         **view.scope_context(),
         "rows": display_rows,
@@ -121,6 +137,8 @@ def _preview_context(view, display_rows, summary, **extra) -> dict:
         "has_errors": summary["error"] > 0,
         "overwrites": overwrites,
         "importable": summary["create"] + summary["update"],
+        "warned_count": len(warned),
+        "inactive_count": len(inactive),
         **extra,
     }
 
@@ -178,6 +196,13 @@ class RefereeImportUploadView(FormPageMixin, _RefereeImportAccessMixin, FormView
 
     def get_cancel_url(self):
         return self.url("tournament:referee_list")
+
+    def get_context_data(self, **kwargs):
+        day = self.tournament.start_date
+        next_day = day + datetime.timedelta(days=1)
+        return super().get_context_data(
+            overnight_example=f"{day:%Y-%m-%d} 20:00 - {next_day:%Y-%m-%d} 00:00", **kwargs
+        )
 
     def form_valid(self, form):
         upload = form.cleaned_data["file"]

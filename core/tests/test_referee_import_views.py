@@ -767,3 +767,111 @@ def test_confirm_by_a_caller_without_referees_manage_writes_nothing(
         response = client.post(_url("referee_import_confirm", tournament), {"preview_id": "x"})
         assert response.status_code == 403, role
     assert not Referee.objects.filter(tournament=tournament, first_name="Mia").exists()
+
+
+def test_preview_shows_active_and_position_for_every_row(host_client, tournament, league):
+    RefereeFactory(tournament=tournament, first_name="Eva", last_name="Berg", position=5)
+    response = _upload(
+        host_client,
+        tournament,
+        "Mia,Schulz,no,2,IR,,",
+        "Tim,Roth,,,IR,,",
+        "Eva,Berg,no,6,IR,,",
+    )
+    assert response.status_code == 200
+    rows = {row["name"]: row for row in response.context["rows"]}
+    assert (rows["Mia Schulz"]["active"], rows["Mia Schulz"]["position"]) == (False, 2)
+    assert (rows["Tim Roth"]["active"], rows["Tim Roth"]["position"]) == (True, None)
+    assert rows["Eva Berg"]["active_change"] == "yes → no"
+    assert rows["Eva Berg"]["position_change"] == "5 → 6"
+    html = response.content.decode()
+    assert '<th scope="col">Active</th>' in html
+    assert '<th scope="col">Position</th>' in html
+    assert "2 will be inactive" in html
+    assert html.count('<span class="badge bg-secondary">Inactive</span>') == 2
+    assert "yes → no" in html.split("<tbody>", 1)[1]  # in the table, not only the box
+    assert "5 → 6" in html.split("<tbody>", 1)[1]
+
+
+def test_preview_has_no_inactive_badge_when_everyone_is_active(host_client, tournament, league):
+    html = _upload(host_client, tournament, "Mia,Schulz,yes,,IR,,").content.decode()
+    assert "will be inactive" not in html
+    assert "Inactive</span>" not in html
+
+
+def test_long_names_wrap_inside_their_cell(host_client, tournament, league):
+    long_name = "X" * 100
+    TeamFactory(league=league, name="Y" * 90)
+    html = _upload(
+        host_client, tournament, f"Mia,{long_name},maybe,,IR,,{'Y' * 90}"
+    ).content.decode()
+    assert f'<span class="ri-wrap" title="Mia {long_name}">Mia {long_name}</span>' in html
+    assert f'<div class="ri-wrap" title="{"Y" * 90}">' in html
+    assert html.count('class="ri-note"') == 1  # the error line can wrap too
+    assert 'class="table table-sm referee-import-table"' in html
+
+
+def test_preview_styles_keep_long_text_inside_the_table():
+    from django.conf import settings
+
+    css = (settings.BASE_DIR / "static/css/rcj-theme.css").read_text()
+    rules = css.split(".referee-import-table .ri-wrap {", 1)[1].split("}", 1)[0]
+    assert "overflow-wrap: break-word" in rules  # "anywhere" would squeeze short names
+    assert "max-width" in rules
+    assert "white-space: normal" in rules  # beats the phone-width nowrap rule
+    assert ".table-wrap .table.referee-import-table td.ri-note { white-space: normal;" in css
+    assert ".referee-import-table .ri-note-text { max-width: calc(100vw" in css
+
+
+def test_24_00_error_names_the_overnight_spelling(host_client, tournament, league):
+    day = tournament.start_date
+    cell = f"{day} 22:00-24:00"
+    html = _upload(host_client, tournament, f'Mia,Schulz,,,IR,"{cell}",').content.decode()
+    hint = f"{day} 22:00 - {day + datetime.timedelta(days=1)} 00:00"
+    assert "Write midnight as 00:00 of the next day: &quot;" + hint + "&quot;." in html
+    assert _stash_key(tournament) not in host_client.session
+
+
+def test_overlapping_windows_warn_and_import_as_written(host_client, tournament, league):
+    day = tournament.start_date.isoformat()
+    response = _upload(
+        host_client,
+        tournament,
+        f'Mia,Schulz,yes,,IR,"{day} 09:00-13:00; {day} 12:00-16:00",',
+        "Tim,Roth,yes,,IR,,",
+    )
+    html = response.content.decode()
+    assert "1 warning" in html
+    assert "alert-warning" in html
+    assert "Mia Schulz: " in html
+    assert f"{day} 09:00-13:00 and {day} 12:00-16:00 overlap" in html
+    assert "This does not stop the import" in html
+    assert 'id="import-go"' in html  # a warning does not block
+    stash = host_client.session[_stash_key(tournament)]
+    assert stash["summary"]["error"] == 0
+
+    assert "Import complete: 2 created" in _flash(_confirm(host_client, tournament))[0]
+    mia = Referee.objects.get(tournament=tournament, first_name="Mia")
+    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    assert [
+        (a.starts_at.astimezone(tz).strftime("%H:%M"), a.ends_at.astimezone(tz).strftime("%H:%M"))
+        for a in mia.availability.order_by("starts_at")
+    ] == [("09:00", "13:00"), ("12:00", "16:00")]
+
+
+def test_warnings_survive_the_missing_tick_rerender(host_client, tournament, league):
+    RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
+    day = tournament.start_date.isoformat()
+    _upload(host_client, tournament, f'Mia,Schulz,no,,IR,"{day} 09:00-12:00; {day} 12:00-14:00",')
+    response = _confirm(host_client, tournament)  # no tick
+    html = response.content.decode()
+    assert "confirm the overwrite" in html
+    assert f"{day} 09:00-12:00 and {day} 12:00-14:00 meet" in html
+    assert "1 will be inactive" in html
+
+
+def test_upload_guide_explains_midnight_and_unmerged_windows(host_client, tournament):
+    html = host_client.get(_url("referee_import", tournament)).content.decode()
+    day = tournament.start_date
+    assert f"<code>{day} 20:00 - {day + datetime.timedelta(days=1)} 00:00</code>" in html
+    assert "Windows are kept as written, not merged" in html

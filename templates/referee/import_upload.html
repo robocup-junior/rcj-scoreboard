@@ -28,7 +28,7 @@
       <tr><td><strong>Active</strong></td><td>Yes or no. Blank means yes.</td></tr>
       <tr><td><strong>Position</strong></td><td>Optional. Sets the order in the referee list.</td></tr>
       <tr><td><strong>Leagues</strong></td><td>League codes this person can referee, separated by commas, e.g. <code>{% for league in tournament.leagues.all %}{{ league.abbrev }}{% if not forloop.last %}, {% endif %}{% empty %}IR, VIS{% endfor %}</code></td></tr>
-      <tr><td><strong>Available</strong></td><td>Optional. When they can referee, e.g. <code>{{ tournament.start_date|date:"Y-m-d" }} 09:00-17:00</code>. Separate several windows with a semicolon.</td></tr>
+      <tr><td><strong>Available</strong></td><td>Optional. When they can referee, e.g. <code>{{ tournament.start_date|date:"Y-m-d" }} 09:00-17:00</code>, in the tournament's time zone. Separate several windows with a semicolon. A window past midnight ends at <code>00:00</code> of the next day, e.g. <code>{{ overnight_example }}</code>. Windows are kept as written, not merged: a match must fit inside one window, so write one stretch of time as one window.</td></tr>
       <tr><td><strong>Can't referee</strong></td><td>Optional. Team names they must not referee, e.g. their own.</td></tr>
     </tbody>
   </table>

@@ -2243,6 +2243,24 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .confirm-box ul { margin: 6px 0 10px; font-size: 13px; }
 .confirm-box .lost { color: #8a5a00; font-size: 12px; }
 
+/* Referee import preview: a long name or team wraps inside its cell (full text on hover)
+   instead of pushing Available / Can't referee off-screen. break-word, not anywhere, so
+   ordinary words stay whole and only a string longer than the cell breaks. */
+.referee-import-table .ri-wrap {
+  display: inline-block;
+  max-width: 16rem;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+.referee-import-table .ri-window { white-space: nowrap; }
+.table-wrap .table.referee-import-table td.ri-note { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .referee-import-table .ri-wrap { max-width: 10rem; }
+  /* The table scrolls sideways on phones; wrap each error / warning line to the visible
+     width (page gutters + cell padding) so it reads without scrolling. */
+  .referee-import-table .ri-note-text { max-width: calc(100vw - 5.25rem); }
+}
+
 /* Saved filter bar (Referees, Teams) */
 .fbar { border: 1px solid var(--line); background: var(--surface); border-radius: 10px; margin-bottom: 12px; overflow: hidden; }
 .fbar.restored { border-color: rgba(242, 98, 35, .45); box-shadow: 0 0 0 3px var(--accent-soft); }
