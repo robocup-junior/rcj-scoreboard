@@ -11,6 +11,7 @@ from typing import NamedTuple
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
+from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import redirect
 from django.template.defaultfilters import pluralize
@@ -31,7 +32,12 @@ from core.models import Field
 from core.nav import append_next
 from core.roles import Cap
 from soccer.models import Match, Referee, ScheduleTemplate
-from soccer.scheduling import UnplacedReason, autoplace_stage, predict_autoplace
+from soccer.scheduling import (
+    UnplacedReason,
+    _lock_tournament_rows,
+    autoplace_stage,
+    predict_autoplace,
+)
 
 _UNPLACED_REASON_LABELS = {
     UnplacedReason.TEAMS_NOT_RESOLVED.value: "Teams not yet resolved",
@@ -378,18 +384,13 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
         if action == ACTION_WITHOUT_REFEREES:
             return self._place_without_referees()
         reset = action == ACTION_RESET
-        if reset:
-            plan = self.build_plan()
-            if not plan.can_reset:
-                return self.render_error(
-                    "Nothing was cleared: the schedule can only be re-run once every match "
-                    "has a time and the checks below pass.",
-                    plan=plan,
-                )
         try:
-            result = autoplace_stage(
-                self.stage, mode=ACTION_RESET if reset else "fill", actor=request.user
-            )
+            with transaction.atomic():
+                if reset and (refused := self._refuse_reset()):
+                    return refused
+                result = autoplace_stage(
+                    self.stage, mode=ACTION_RESET if reset else "fill", actor=request.user
+                )
         except ValueError as exc:
             return self.render_error(str(exc))
         tz_name = self.stage.league.tournament.timezone
@@ -410,6 +411,22 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
         )
         # Progress shows what was placed and what's next; no flash, the report panel says it.
         return redirect(self.url("soccer:stage_progress"))
+
+    def _refuse_reset(self):
+        """The error page when a reset may not run, checked under the locks the reset takes.
+
+        A field window or referee removed after the page loaded must not let the reset clear
+        a schedule it then cannot rebuild.
+        """
+        _lock_tournament_rows(self.stage)
+        plan = self.build_plan()
+        if plan.can_reset:
+            return None
+        return self.render_error(
+            "Nothing was cleared: the schedule can only be re-run once every match "
+            "has a time and the checks below pass.",
+            plan=plan,
+        )
 
     def _place_without_referees(self):
         if Cap.TOURNAMENT_SETTINGS not in self.staff.caps():

@@ -433,6 +433,37 @@ class TestNothingLeftToPlace:
         assert b"Nothing was cleared" in resp.content
         assert Match.objects.get(stage=ready_stage).scheduled_start is None
 
+    def test_clear_and_rerun_rechecks_under_the_schedule_lock(
+        self, host_client, ready_stage, monkeypatch
+    ):
+        """A field window removed while the reset waits for its lock must not clear anything."""
+        from soccer import scheduling
+        from soccer.models import FieldAvailability
+        from soccer.views import autoplace
+
+        _place_all(ready_stage)
+        before = Match.objects.get(stage=ready_stage).scheduled_start
+        lock = scheduling._lock_tournament_rows
+        removed = []
+
+        def lock_after_a_concurrent_delete(stage):
+            if not removed:  # the other request commits just before this one gets the lock
+                removed.append(
+                    FieldAvailability.objects.filter(
+                        field__tournament=stage.league.tournament
+                    ).delete()
+                )
+            lock(stage)
+
+        for module in (scheduling, autoplace):
+            monkeypatch.setattr(module, "_lock_tournament_rows", lock_after_a_concurrent_delete)
+        resp = host_client.post(_url(ready_stage), {"action": "reset"})
+        assert removed
+        assert resp.status_code == 200
+        assert b"Nothing was cleared" in resp.content
+        match = Match.objects.get(stage=ready_stage)
+        assert match.scheduled_start == before and match.field_id is not None
+
     def test_progress_and_fixtures_drop_the_auto_place_links(self, host_client, ready_stage):
         unplaced_progress = host_client.get(_progress_url(ready_stage)).content.decode()
         assert _url(ready_stage) in unplaced_progress
