@@ -23,12 +23,18 @@ DEBUG = env("DEBUG")
 ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=_DEV_ALLOWED_HOSTS)
 CSRF_TRUSTED_ORIGINS = env.list("CSRF_TRUSTED_ORIGINS", default=[])
 
+# Django admin is a break-glass tool; production runs without it (docs/deploy.md). Only
+# active superusers get in while it is mounted (rcj_scoreboard/admin_site.py).
+DJANGO_ADMIN_ENABLED = env.bool("DJANGO_ADMIN_ENABLED", default=DEBUG)
+
 # Opt-in: trusting X-Forwarded-Proto is spoofable unless the proxy always sets/strips it.
 if env.bool("USE_X_FORWARDED_PROTO", default=False):
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 INSTALLED_APPS = [
-    "django.contrib.admin",
+    # django.contrib.admin with a superuser-only default site; installed even when /admin/
+    # is unmounted, since auditlog and the tests use the admin classes.
+    "rcj_scoreboard.admin_site.AdminConfig",
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",

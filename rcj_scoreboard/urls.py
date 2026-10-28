@@ -12,7 +12,6 @@ from soccer.views.referee_app import (
 
 urlpatterns = [
     path("healthz/", healthz, name="healthz"),
-    path("admin/", admin.site.urls),
     path("api/v1/soccer/", include("soccer.urls_api")),
     path("accounts/", include("core.auth_urls")),
     path("t/<slug:slug>/", include("core.tournament_urls")),
@@ -27,6 +26,10 @@ urlpatterns = [
         name="apple_app_site_association",
     ),
 ]
+
+# Break-glass only (docs/deploy.md): unmounted unless DJANGO_ADMIN_ENABLED, superusers only.
+if settings.DJANGO_ADMIN_ENABLED:
+    urlpatterns.insert(1, path("admin/", admin.site.urls))
 
 handler403 = "core.views.errors.permission_denied"
 

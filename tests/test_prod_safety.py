@@ -47,7 +47,7 @@ def test_shared_cache_backends_are_not_flagged(backend):
     assert not is_per_process_cache(backend)
 
 
-def _boot_settings(**overrides):
+def _boot_settings(code="import django; django.setup()", **overrides):
     """Import settings in a clean subprocess: the tripwires run at import time."""
     env = {
         "PATH": os.environ["PATH"],
@@ -59,7 +59,7 @@ def _boot_settings(**overrides):
         **overrides,
     }
     return subprocess.run(
-        [sys.executable, "-c", "import django; django.setup()"],
+        [sys.executable, "-c", code],
         cwd=Path(__file__).resolve().parent.parent,
         env=env,
         capture_output=True,
@@ -79,3 +79,25 @@ def test_shared_cache_boots_with_debug_false():
 
 def test_per_process_cache_can_be_allowed_explicitly():
     assert _boot_settings(ALLOW_PER_PROCESS_CACHE="1").returncode == 0
+
+
+_PRINT_ADMIN_FLAG = (
+    "import django; django.setup(); "
+    "from django.conf import settings; print(settings.DJANGO_ADMIN_ENABLED)"
+)
+
+
+@pytest.mark.parametrize(
+    "env, enabled",
+    [
+        ({"DEBUG": "0"}, "False"),  # production: no Django admin
+        ({"DEBUG": "1"}, "True"),  # local development keeps it
+        ({"DEBUG": "0", "DJANGO_ADMIN_ENABLED": "1"}, "True"),  # the last-resort switch
+        ({"DEBUG": "1", "DJANGO_ADMIN_ENABLED": "0"}, "False"),
+        ({"DEBUG": "0", "DJANGO_ADMIN_ENABLED": ""}, "False"),  # the stack's empty default
+    ],
+)
+def test_django_admin_defaults_to_debug(env, enabled):
+    result = _boot_settings(_PRINT_ADMIN_FLAG, CACHE_URL="dbcache://rcj_cache_table", **env)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == enabled

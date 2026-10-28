@@ -88,7 +88,7 @@ from soccer.tests.factories import (
     RobotPhotoFactory,
     make_soccer_stage,
 )
-from tests.helpers import make_caller
+from tests.helpers import django_admin, make_caller
 
 pytestmark = pytest.mark.django_db
 
@@ -159,7 +159,9 @@ def _walk(patterns, prefix="", namespace=""):
             )
 
 
-ROUTES = list(_walk(get_resolver().url_patterns))
+# With Django admin mounted (the break-glass setting), so its gate stays pinned too.
+with django_admin(True):
+    ROUTES = list(_walk(get_resolver().url_patterns))
 TOURNAMENT_ROUTES = [r for r in ROUTES if r.tournament_scoped]
 GLOBAL_ROUTES = [r for r in ROUTES if not r.tournament_scoped]
 
@@ -446,7 +448,7 @@ G_LOGOUT = "logout"  # POST signs out and goes to the login page; GET is a 405
 G_SIGNED_IN = "signed in"  # any account; a visitor goes to the login page
 G_REGION_ADMIN = "region admin"  # admin of some region, or a site admin
 G_SITE_ADMIN = "site admin"  # superuser
-G_DJANGO_ADMIN = "django admin"  # is_staff, framework-owned
+G_DJANGO_ADMIN = "django admin"  # active superusers, only with DJANGO_ADMIN_ENABLED
 G_API_TOKEN = "api token"  # Authorization: Bearer, never the session
 G_DEBUG_MEDIA = "debug media"  # only mounted under DEBUG
 
@@ -522,6 +524,7 @@ CALLERS = {
         Caller("anon", anonymous=True),
         Caller("inactive_host", anonymous=True),
         Caller("inactive_superuser", anonymous=True),
+        Caller("staff_only"),  # is_staff alone: no different from a viewer, admin included
         Caller("viewer"),
         Caller("foreign_admin", any_region_admin=True),
         Caller("scorer", roles=("rescue.judge", "soccer.scorekeeper")),
@@ -1263,6 +1266,7 @@ def _global_expected(kind: str, caller: Caller, route: Route, method: str) -> Ou
     return Outcome.ALLOW if caller.site_admin else Outcome.FORBIDDEN
 
 
+@pytest.mark.usefixtures("django_admin_on")
 @pytest.mark.parametrize("kind", list(CALLERS))
 def test_root_routes_by_caller(kind, settings, tmp_path):
     settings.MEDIA_ROOT = tmp_path

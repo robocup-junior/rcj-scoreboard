@@ -22,7 +22,8 @@ from soccer.models import (
 from soccer.tests import factories
 from tests.helpers import make_scorer
 
-pytestmark = pytest.mark.django_db
+# Admin is unmounted unless DJANGO_ADMIN_ENABLED (default: DEBUG); these tests mount it.
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("django_admin_on")]
 
 
 def _schedule_template():

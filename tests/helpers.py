@@ -1,5 +1,9 @@
 """Helpers shared by tests across apps."""
 
+import importlib
+import sys
+from contextlib import contextmanager
+
 from core.roles import REVIEWER_ROLE, ROLES
 
 ANON_REDIRECT = "login"
@@ -28,6 +32,33 @@ def make_scorer(tournament, user=None):
     return user
 
 
+def _rebuild_urlconf():
+    from django.conf import settings
+    from django.urls import clear_url_caches
+
+    module = sys.modules.get(settings.ROOT_URLCONF)
+    if module is not None:
+        importlib.reload(module)
+    clear_url_caches()
+
+
+@contextmanager
+def django_admin(enabled: bool):
+    """Mount (or unmount) ``/admin/`` for the block, whatever ``DJANGO_ADMIN_ENABLED`` says.
+
+    ``rcj_scoreboard/urls.py`` reads the flag when it is imported, so the URLconf is rebuilt
+    on the way in and again on the way out. Use the ``django_admin_on``/``_off`` fixtures.
+    """
+    from django.test import override_settings
+
+    try:
+        with override_settings(DJANGO_ADMIN_ENABLED=enabled):
+            _rebuild_urlconf()
+            yield
+    finally:
+        _rebuild_urlconf()
+
+
 def assert_not_saved(response, field_id=None):
     """Assert a failed save: status 400 and the "Not saved" summary, linking ``field_id`` if set."""
     html = response.content.decode()
@@ -54,6 +85,8 @@ def make_caller(kind, tournament, *, match=None):
         return None
     if kind in ("superuser", "inactive_superuser"):
         return UserFactory(is_superuser=True, is_staff=True, is_active=kind == "superuser")
+    if kind == "staff_only":
+        return UserFactory(is_staff=True)
     if kind not in CALLER_KINDS:
         raise ValueError(kind)
     user = UserFactory(is_active=kind != "inactive_host")
@@ -113,6 +146,7 @@ CALLER_KINDS = (
     "foreign_admin",  # admin of some other region
     "superuser",
     "inactive_superuser",
+    "staff_only",  # is_staff without is_superuser: a leftover flag that grants nothing
     *ROLES,  # one StaffGrant of that role
     "reviewer_row",  # hand-added RescueDocumentReviewer rows, no reviewer grant
     "referee",  # linked to a Referee of the tournament, assigned to no match

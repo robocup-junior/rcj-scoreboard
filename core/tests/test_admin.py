@@ -6,7 +6,8 @@ from core.models import Field, League, Stage, Tournament
 from core.tests import factories
 from rescue.models import RescueLeagueConfig
 
-pytestmark = pytest.mark.django_db
+# Admin is unmounted unless DJANGO_ADMIN_ENABLED (default: DEBUG); these tests mount it.
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("django_admin_on")]
 
 
 @pytest.mark.parametrize(

@@ -1,3 +1,4 @@
+import pytest
 from django.apps import apps
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.urls import URLResolver, get_resolver, reverse
@@ -9,15 +10,20 @@ from rescue.portal import TeamPortalMixin
 from rescue.review import _ReviewerOrHostRequiredMixin
 from soccer.apps import SoccerConfig
 from soccer.views.match_edit import MatchEditAccessMixin
+from tests.helpers import django_admin
 
 
-def test_root_mounts_and_namespaces_registered():
-    resolver = get_resolver()
-    prefixes = {str(p.pattern) for p in resolver.url_patterns}
-    assert {"admin/", "api/v1/soccer/", "accounts/", "t/<slug:slug>/", ""} <= prefixes
-    assert {"soccer_api", "accounts", "core", "tournament", "rescue"} <= set(
-        resolver.namespace_dict
-    )
+@pytest.mark.parametrize("admin_mounted", [True, False])
+def test_root_mounts_and_namespaces_registered(admin_mounted):
+    with django_admin(admin_mounted):
+        resolver = get_resolver()
+        prefixes = {str(p.pattern) for p in resolver.url_patterns}
+        namespaces = set(resolver.namespace_dict)
+    assert {"api/v1/soccer/", "accounts/", "t/<slug:slug>/", ""} <= prefixes
+    assert {"soccer_api", "accounts", "core", "tournament", "rescue"} <= namespaces
+    # Django admin is mounted only with DJANGO_ADMIN_ENABLED (tests/test_django_admin.py).
+    assert ("admin/" in prefixes) is admin_mounted
+    assert ("admin" in namespaces) is admin_mounted
 
 
 def test_rescue_namespace_reverses_tournament_scoped_landing():

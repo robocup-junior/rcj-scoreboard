@@ -118,3 +118,21 @@ def client_for(client, tournament):
         return new_client
 
     return make
+
+
+@pytest.fixture
+def django_admin_on():
+    """``/admin/`` mounted, as with ``DJANGO_ADMIN_ENABLED=1`` (off by default unless DEBUG)."""
+    from tests.helpers import django_admin
+
+    with django_admin(True):
+        yield
+
+
+@pytest.fixture
+def django_admin_off():
+    """``/admin/`` unmounted, as in production."""
+    from tests.helpers import django_admin
+
+    with django_admin(False):
+        yield

@@ -52,6 +52,8 @@ services:
       # The TLS proxy adds exactly one X-Forwarded-For hop; raise this only if you chain more.
       TRUSTED_PROXY_HOPS: "${TRUSTED_PROXY_HOPS:-1}"
       MEDIA_ROOT: /data/media
+      # Last resort only: mounts Django admin at /admin/ (docs/deploy.md, "Break-glass fixes").
+      DJANGO_ADMIN_ENABLED: "${DJANGO_ADMIN_ENABLED:-}"
       # Optional "deployed commit" badge (see start-web.sh); all three or none.
       PORTAINER_URL: "${PORTAINER_URL:-}"
       PORTAINER_API_KEY: "${PORTAINER_API_KEY:-}"
