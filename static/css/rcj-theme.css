@@ -1443,7 +1443,7 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .mre-row.is-scored .match-stepper-input { color: var(--ok); }
 .mre-row.is-scored .match-stepper button,
 .mre-row.is-scored .match-stepper button:hover { cursor: default; background: var(--surface); color: var(--dim); }
-.mre-row.is-scored .mre-save.btn { background: var(--ok); border-color: var(--ok); color: #fff; opacity: 1; }
+.mre-row.is-scored .mre-save.btn { background: var(--ok); border-color: var(--ok); color: #fff; opacity: 1; filter: none; }
 .mre-meta .mre-saved-note { margin-left: auto; display: inline-flex; align-items: center; gap: 10px; }
 .mre-saved-note a {
   color: var(--ink-2);
