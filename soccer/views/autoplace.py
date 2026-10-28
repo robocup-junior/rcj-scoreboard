@@ -16,7 +16,7 @@ from django.shortcuts import redirect
 from django.template.defaultfilters import pluralize
 from django.urls import reverse
 from django.utils import dateformat
-from django.views.generic import RedirectView
+from django.views.generic import View
 
 from core.actions import (
     ActionPlan,
@@ -428,12 +428,13 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
         return redirect(self.url(self.post_url_name))
 
 
-class StageAutoplaceReportView(
-    CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, RedirectView
-):
-    """The old report page: its content now sits on Progress, so old links land there."""
+class StageAutoplaceReportView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, View):
+    """The old report page: its content now sits on Progress, so old links land there.
+
+    GET only, like the page it replaces (``RedirectView`` would also answer unsafe methods).
+    """
 
     required_caps = Cap.SCHEDULE_EDIT
 
-    def get_redirect_url(self, *args, **kwargs):
-        return self.url("soccer:stage_progress")
+    def get(self, request, *args, **kwargs):
+        return redirect(self.url("soccer:stage_progress"))
