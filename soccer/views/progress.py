@@ -101,6 +101,15 @@ def unplaced_count(matches) -> int:
     return sum(1 for m in matches if m.is_unscheduled)
 
 
+def rerunnable_count(matches) -> int:
+    """Matches "Clear the schedule and re-run" would clear: still to be played, with a time or field."""
+    return sum(
+        1
+        for m in matches
+        if m.status == Match.Status.SCHEDULED and (m.scheduled_start or m.field_id)
+    )
+
+
 class StageProgressView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, TemplateView):
     template_name = "soccer/progress.html"
     required_caps = Cap.SCHEDULE_VIEW
@@ -119,6 +128,7 @@ class StageProgressView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
             reported_count=state.total - state.blocking_count,
             sections=sections,
             unscheduled_count=unplaced_count(matches),
+            rerunnable_count=rerunnable_count(matches),
             # Only read by the no-fixtures empty state, which picks the next setup step.
             active_entry_count=(
                 stage.entries.filter(status=StageEntry.Status.ACTIVE).count()

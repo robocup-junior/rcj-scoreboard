@@ -297,3 +297,23 @@ def test_windows_are_compared_in_the_tournament_time_zone_on_a_dst_day():
     assert match.scheduled_start.astimezone(datetime.UTC).hour == 8
     assert match.field == field
     assert _assigned(match) == [ref.pk]
+
+
+def test_stage_override_wins_over_the_tournament_setting(tournament, league, stage):
+    from soccer.models import SoccerStageConfig
+
+    template = tournament.schedule_template
+    template.referees_per_match = 2
+    template.save()
+    assert scheduling.referees_per_match_for(stage) == (2, "tournament")
+
+    SoccerStageConfig.objects.update_or_create(stage=stage, defaults={"rr_legs": 1})
+    SoccerStageConfig.objects.filter(stage=stage).update(referees_per_match=0)
+    assert scheduling.referees_per_match_for(stage) == (0, "stage")
+
+    open_field(tournament)
+    match = pending_match(stage)
+    assert scheduling.predict_autoplace(stage).placed[0].assignments == []
+    assert scheduling.autoplace_stage(stage).placed_count == 1  # no referees needed or booked
+    assert not MatchReferee.objects.filter(match=match).exists()
+    assert template.referees_per_match == 2  # the tournament setting is untouched

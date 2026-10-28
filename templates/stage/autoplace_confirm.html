@@ -7,15 +7,29 @@
     <div style="padding:12px 18px">
       <div>
         Referees per match: <strong>{{ plan.required_referee_count }}</strong>
-        {% if can_change_settings %}
-          · <a href="{{ plan.referee_settings_url }}">Change</a>
-        {% else %}
-          <span class="muted">· ask a host to change it.</span>
-        {% endif %}
+        <span class="muted">
+          {% if plan.referee_count_source == "stage" %}
+            · set for this stage only (the tournament default is {{ plan.tournament_referee_count }})
+          {% else %}
+            · the tournament default
+          {% endif %}
+        </span>
       </div>
       <div class="muted">
         {% if plan.required_referee_count %}Auto-place gives every match this many referees.{% else %}Matches are placed without referees; assign them later on the stage schedule.{% endif %}
-        The setting applies to the whole tournament.
+      </div>
+      <div style="margin-top:8px">
+        {% if can_change_settings %}
+          {% if plan.referee_count_source == "stage" %}
+            <form method="post" action="{{ post_url }}" style="display:inline">
+              {% csrf_token %}
+              <button type="submit" name="action" value="default_referees" class="btn btn-sm">Use the tournament default</button>
+            </form>
+          {% endif %}
+          <a class="btn btn-sm" href="{{ plan.referee_settings_url }}">Change the tournament default</a>
+        {% else %}
+          <span class="muted">Ask a host to change it.</span>
+        {% endif %}
       </div>
     </div>
   </div>

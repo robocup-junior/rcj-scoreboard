@@ -27,6 +27,7 @@ from soccer.models import (
     RefereeLeagueEligibility,
     RefereeTeamConflict,
     ScheduleTemplate,
+    SoccerStageConfig,
 )
 
 logger = logging.getLogger(__name__)
@@ -509,6 +510,21 @@ def _validate_inputs(stage, n_referees_per_match):
         ) from exc
 
 
+def referees_per_match_for(stage: Stage) -> tuple[int, str]:
+    """``(count, source)`` auto-place uses for ``stage``; source is ``"stage"`` or ``"tournament"``.
+
+    A stage's own ``SoccerStageConfig.referees_per_match`` wins over the tournament's schedule
+    setting.
+    """
+    config = SoccerStageConfig.objects.filter(stage=stage).only("referees_per_match").first()
+    if config is not None and config.referees_per_match is not None:
+        return config.referees_per_match, "stage"
+    try:
+        return stage.league.tournament.schedule_template.referees_per_match, "tournament"
+    except ScheduleTemplate.DoesNotExist as exc:
+        raise ValueError("Tournament has no ScheduleTemplate; cannot auto-place.") from exc
+
+
 def autoplace_stage(
     stage: Stage,
     *,
@@ -518,10 +534,7 @@ def autoplace_stage(
 ) -> AutoplaceReport:
     """Place the stage's unscheduled matches; ``reset`` first clears scheduled ones."""
     if n_referees_per_match is None:
-        try:
-            n_referees_per_match = stage.league.tournament.schedule_template.referees_per_match
-        except ScheduleTemplate.DoesNotExist as exc:
-            raise ValueError("Tournament has no ScheduleTemplate; cannot auto-place.") from exc
+        n_referees_per_match = referees_per_match_for(stage)[0]
     _validate_inputs(stage, n_referees_per_match)
     if mode not in ("fill", "reset"):
         raise ValueError(f"mode must be 'fill' or 'reset', got {mode!r}")
@@ -531,9 +544,6 @@ def autoplace_stage(
 def predict_autoplace(stage: Stage, *, n_referees_per_match: int | None = None) -> AutoplaceReport:
     """Dry run of ``autoplace_stage(mode="fill")``: no writes, locks or audit entries."""
     if n_referees_per_match is None:
-        try:
-            n_referees_per_match = stage.league.tournament.schedule_template.referees_per_match
-        except ScheduleTemplate.DoesNotExist as exc:
-            raise ValueError("Tournament has no ScheduleTemplate; cannot auto-place.") from exc
+        n_referees_per_match = referees_per_match_for(stage)[0]
     _validate_inputs(stage, n_referees_per_match)
     return _run(stage, n_referees_per_match, "fill", persist=False)

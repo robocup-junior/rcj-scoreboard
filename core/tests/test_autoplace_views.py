@@ -327,7 +327,9 @@ class TestPost:
         body = host_client.get(resp.url).content.decode()
         assert "1 match placed, 1 couldn't be placed" in body
         assert placeholder.code in body and "Teams not yet resolved" in body
-        assert "Schedule them by hand" in body
+        # Every unplaced match waits for teams: nothing to schedule by hand yet.
+        assert "Schedule them by hand" not in body
+        assert "These matches are placed once earlier results are in." in body
         assert "as the matches are played" not in body  # no "Enter results" next step yet
 
     def test_insufficient_referees_offer_fixes_that_return_here(
@@ -377,9 +379,14 @@ class TestRefereeRule:
             "tournament:schedule_settings", kwargs={"slug": ready_stage.league.tournament.slug}
         )
         assert "Referees per match: <strong>1</strong>" in body
-        assert f'href="{settings}?next={quote(_url(ready_stage), safe="")}">Change</a>' in body
+        assert "the tournament default" in body
+        assert (
+            f'href="{settings}?next={quote(_url(ready_stage), safe="")}">'
+            "Change the tournament default</a>" in body
+        )
         # The precondition is green, so there's no "place without referees" offer.
-        assert "Place without referees" not in body
+        assert "Place this stage without referees" not in body
+        assert "Use the tournament default" not in body
 
     def test_change_link_is_a_hint_without_settings_rights(self, client, frozen_stage):
         committee = UserFactory()
@@ -388,10 +395,13 @@ class TestRefereeRule:
         )
         client.force_login(committee)
         body = client.get(_url(frozen_stage)).content.decode()
-        assert "ask a host to change it" in body
-        assert "Or ask a host to place without referees (set to 0)." in body
+        assert "Ask a host to change it" in body
+        assert "Or ask a host to place this stage without referees." in body
         resp = client.post(_url(frozen_stage), {"action": "without_referees"})
         assert resp.status_code == 403
+        resp = client.post(_url(frozen_stage), {"action": "default_referees"})
+        assert resp.status_code == 403
+        assert frozen_stage.soccer_config.referees_per_match is None
         assert frozen_stage.league.tournament.schedule_template.referees_per_match == 1
 
     def test_failing_referee_check_offers_placing_without_referees(self, host_client, ready_stage):
@@ -400,16 +410,57 @@ class TestRefereeRule:
         assert "0 active league-eligible referees with availability; each match needs 1." in body
         assert "Add referees →" in body
         assert 'name="action" value="without_referees"' in body
-        assert "Place without referees (set to 0)" in body
+        assert "Place this stage without referees" in body
 
         resp = host_client.post(_url(ready_stage), {"action": "without_referees"})
         assert resp.url == _url(ready_stage)
+        # The override is on the stage; the tournament-wide setting is untouched.
+        config = SoccerStageConfig.objects.get(stage=ready_stage)
+        assert config.referees_per_match == 0
         template = ready_stage.league.tournament.schedule_template
         template.refresh_from_db()
-        assert template.referees_per_match == 0
+        assert template.referees_per_match == 1
         assert Match.objects.get(stage=ready_stage).scheduled_start is None  # preview first
-        plan = host_client.get(resp.url).context["plan"]
+        page = host_client.get(resp.url)
+        plan = page.context["plan"]
         assert plan.can_run and plan.proposed_placed[0].referee_names == ""
+        assert (plan.required_referee_count, plan.referee_count_source) == (0, "stage")
+        body = page.content.decode()
+        assert "set for this stage only (the tournament default is 1)" in body
+        assert "Use the tournament default" in body
+        assert "Change the tournament default" in body
+
+    def test_other_stages_keep_the_tournament_default(self, host_client, ready_stage, league):
+        _drop_referees(ready_stage)
+        host_client.post(_url(ready_stage), {"action": "without_referees"})
+        other = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        SoccerStageConfig.objects.create(stage=other, rr_legs=1)
+        assert build_plan(other).required_referee_count == 1
+        assert build_plan(other).referee_count_source == "tournament"
+
+    def test_stage_override_is_used_by_the_run(self, host_client, ready_stage):
+        _drop_referees(ready_stage)
+        host_client.post(_url(ready_stage), {"action": "without_referees"})
+        host_client.post(_url(ready_stage))
+        match = Match.objects.get(stage=ready_stage)
+        assert match.scheduled_start is not None
+        assert match.match_referees.count() == 0
+
+    def test_use_the_tournament_default_clears_the_override(self, host_client, ready_stage):
+        SoccerStageConfig.objects.filter(stage=ready_stage).update(referees_per_match=0)
+        resp = host_client.post(_url(ready_stage), {"action": "default_referees"})
+        assert resp.url == _url(ready_stage)
+        assert SoccerStageConfig.objects.get(stage=ready_stage).referees_per_match is None
+        assert build_plan(ready_stage).required_referee_count == 1
+
+    def test_the_change_is_audit_logged(self, host_client, ready_stage):
+        from auditlog.models import LogEntry
+
+        _drop_referees(ready_stage)
+        host_client.post(_url(ready_stage), {"action": "without_referees"})
+        entry = LogEntry.objects.get_for_object(ready_stage.soccer_config).latest("pk")
+        assert entry.changes_dict["referees_per_match"] == ["None", "0"]
+        assert entry.additional_data["tournament_id"] == ready_stage.league.tournament_id
 
 
 class TestNothingLeftToPlace:
@@ -422,6 +473,40 @@ class TestNothingLeftToPlace:
         assert "The stage&#x27;s only match already has a time." in body
         assert "Resolve the failing preconditions" not in body
         assert "Clear the schedule and re-run" in body
+
+    def test_blocked_reason_mentions_cancelled_matches(self, ready_stage):
+        _place_all(ready_stage)
+        Match.objects.filter(stage=ready_stage).update(
+            status=Match.Status.CANCELLED, scheduled_start=None, field=None
+        )
+        assert build_plan(ready_stage).blocked_reason == "The stage's only match is cancelled."
+        extra = _unplaced_match(
+            ready_stage, 2, *(TeamFactory(league=ready_stage.league) for _ in "ab")
+        )
+        Match.objects.filter(pk=extra.pk).update(status=Match.Status.CANCELLED)
+        assert build_plan(ready_stage).blocked_reason == "All 2 matches are cancelled."
+
+    def test_blocked_reason_mixes_timed_and_cancelled(self, ready_stage):
+        extra = _unplaced_match(
+            ready_stage, 2, *(TeamFactory(league=ready_stage.league) for _ in "ab")
+        )
+        Match.objects.filter(pk=extra.pk).update(status=Match.Status.CANCELLED)
+        _place_all(ready_stage)
+        Match.objects.filter(pk=extra.pk).update(scheduled_start=None, field=None)
+        assert build_plan(ready_stage).blocked_reason == (
+            "All 2 matches already have a time or a result, or are cancelled."
+        )
+
+    def test_empty_run_report_mentions_cancelled_matches(self, host_client, ready_stage):
+        extra = _unplaced_match(
+            ready_stage, 2, *(TeamFactory(league=ready_stage.league) for _ in "ab")
+        )
+        Match.objects.filter(pk=extra.pk).update(status=Match.Status.CANCELLED)
+        _place_all(ready_stage)
+        Match.objects.filter(pk=extra.pk).update(scheduled_start=None, field=None)
+        resp = host_client.post(_url(ready_stage))  # a plain run with nothing left to place
+        body = host_client.get(resp.url).content.decode()
+        assert "Nothing was left to place: the remaining 1 match is cancelled." in body
 
     def test_blocked_reason_counts_matches(self, ready_stage):
         _unplaced_match(ready_stage, 2, *(TeamFactory(league=ready_stage.league) for _ in "ab"))
@@ -551,13 +636,14 @@ class TestNothingLeftToPlace:
         assert b"Nothing was cleared" in resp.content
         assert Match.objects.get(stage=ready_stage).scheduled_start == before
 
-    def test_progress_and_fixtures_drop_the_auto_place_links(self, host_client, ready_stage):
+    def test_progress_and_fixtures_swap_auto_place_for_rerun(self, host_client, ready_stage):
         unplaced_progress = host_client.get(_progress_url(ready_stage)).content.decode()
-        assert _url(ready_stage) in unplaced_progress
+        assert "Auto-place schedule" in unplaced_progress
         _place_all(ready_stage)
         for name in ("soccer:stage_progress", "tournament:entry_list"):
             body = host_client.get(_url(ready_stage, name)).content.decode()
-            assert _url(ready_stage) not in body, name
+            assert "Auto-place schedule" not in body, name
+            assert "Re-run auto-place" in body, name
 
 
 class TestOldReportUrl:
@@ -629,6 +715,29 @@ class TestEntryListCta:
     def test_hidden_once_every_match_has_a_time(self, host_client, ready_stage):
         _place_all(ready_stage)
         assert b"Auto-place schedule" not in self._body(host_client, ready_stage)
+
+    def test_rerun_link_replaces_it_once_every_match_has_a_time(self, host_client, ready_stage):
+        _place_all(ready_stage)
+        body = self._body(host_client, ready_stage)
+        assert body.count(b"Re-run auto-place") == 2  # header button and fixtures notice
+        assert _url(ready_stage).encode() in body
+
+    def test_rerun_link_hidden_when_nothing_can_be_cleared(self, host_client, ready_stage):
+        _place_all(ready_stage)
+        Match.objects.filter(stage=ready_stage).update(status=Match.Status.COMPLETED)
+        assert b"Re-run auto-place" not in self._body(host_client, ready_stage)
+
+    def test_rerun_link_hidden_from_viewers(self, viewer_client, public_tournament, ready_stage):
+        _place_all(ready_stage)
+        assert b"Re-run auto-place" not in self._body(viewer_client, ready_stage)
+
+    def test_progress_shows_the_rerun_link_once_every_match_has_a_time(
+        self, host_client, ready_stage
+    ):
+        assert b"Re-run auto-place" not in host_client.get(_progress_url(ready_stage)).content
+        _place_all(ready_stage)
+        body = host_client.get(_progress_url(ready_stage)).content
+        assert b"Re-run auto-place" in body and _url(ready_stage).encode() in body
 
     def test_hidden_without_matches(self, host_client, frozen_stage):
         _delete_matches(frozen_stage)

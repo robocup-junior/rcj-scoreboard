@@ -26,6 +26,7 @@ from soccer.scheduling import (
     effective_match_break,
     effective_match_duration,
     field_slot_blockers,
+    referees_per_match_for,
 )
 
 
@@ -236,7 +237,7 @@ def resolve_match(match, *, version, actor=None):
             raise ScheduleChangeError(
                 ["Automatic placement is disabled in tournament schedule settings."]
             )
-        count = template.referees_per_match
+        count = referees_per_match_for(match.stage)[0]
         try:
             _validate_inputs(match.stage, count)
         except ValueError as exc:

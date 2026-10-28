@@ -609,10 +609,12 @@ def _team_with_a_contact(world):
 
 
 def _referees_needed(world):
-    # "Place without referees" (#376) sets the tournament's referees per match to 0.
-    from soccer.models import ScheduleTemplate
+    # "Place without referees" (#376) sets the stage's referees per match to 0.
+    from soccer.models import SoccerStageConfig
 
-    ScheduleTemplate.objects.filter(tournament=world.tournament).update(referees_per_match=1)
+    SoccerStageConfig.objects.filter(stage__league__tournament=world.tournament).update(
+        referees_per_match=None
+    )
     return {"action": "without_referees"}
 
 

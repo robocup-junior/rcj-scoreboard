@@ -24,7 +24,9 @@
       </table>
     </div>
   {% elif not report.unplaced %}
-    <div class="panel-empty">Nothing was left to place: every match already has a time.</div>
+    <div class="panel-empty">
+      {% if report.cancelled_remaining %}Nothing was left to place: the remaining {{ report.cancelled_remaining }} match{{ report.cancelled_remaining|pluralize:"es" }} {{ report.cancelled_remaining|pluralize:"is,are" }} cancelled.{% else %}Nothing was left to place: every match already has a time.{% endif %}
+    </div>
   {% endif %}
 
   {% if report.unplaced %}
@@ -38,8 +40,12 @@
       {% for fix in autoplace_fixes %}
         {% if fix.cap in caps %}<a class="btn btn-sm" href="{{ fix.url }}">{{ fix.label }}</a>{% else %}<span class="muted">Ask a host to {{ fix.label|lower }}.</span>{% endif %}
       {% endfor %}
-      <a class="btn btn-sm" href="{% url 'soccer:stage_schedule' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Schedule them by hand</a>
-      {% if not autoplace_fixes %}<span class="muted">Matches waiting for teams are placed once earlier results are in.</span>{% endif %}
+      {% if report.all_waiting_for_teams %}
+        <span class="muted">These matches are placed once earlier results are in.</span>
+      {% else %}
+        <a class="btn btn-sm" href="{% url 'soccer:stage_schedule' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Schedule them by hand</a>
+        {% if not autoplace_fixes %}<span class="muted">Matches waiting for teams are placed once earlier results are in.</span>{% endif %}
+      {% endif %}
     {% elif report.placed %}
       <strong>Next:</strong>
       {% if "results.enter" in caps %}
