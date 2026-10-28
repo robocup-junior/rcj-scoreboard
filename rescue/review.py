@@ -45,6 +45,7 @@ from django.db import models, transaction
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from django.utils.html import escape
 from django.views.generic import TemplateView, View
 
 from core.mail_models import OutboundEmail
@@ -664,7 +665,8 @@ class RescueReviewStatusView(CapabilityRequiredMixin, LeagueScopedMixin, View):
             f"{team_list}\n\n"
             "Please complete them at your earliest convenience."
         )
-        html_body = "<p>" + plain_body.replace("\n", "<br>") + "</p>"
+        # Team names, block titles and the league name are typed by others: escape them.
+        html_body = "<p>" + escape(plain_body).replace("\n", "<br>") + "</p>"
 
         outbound = OutboundEmail.objects.create(
             tournament=self.tournament,

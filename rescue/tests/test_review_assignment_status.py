@@ -421,6 +421,23 @@ def test_status_post_sends_reminder_email_for_reviewer_with_pending_work(client)
     assert any("Sent reminder" in m for m in _messages(resp))
 
 
+def test_status_reminder_escapes_names_in_html_body_only(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    team = TeamFactory(league=league, name="<script>x</script>")
+    block = RescueReviewBlockFactory(league=league)
+    reviewer = RescueDocumentReviewerFactory(league=league)
+    RescueReviewAssignmentFactory(review_block=block, reviewer=reviewer, team=team)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    client.post(_status_url(tournament, league), {"reviewer_pk": reviewer.pk})
+    row = OutboundEmail.objects.get(to_email=reviewer.user.email)
+    assert "<script>" not in row.html_body
+    assert "&lt;script&gt;x&lt;/script&gt;" in row.html_body
+    assert "<br>" in row.html_body
+    assert "- <script>x</script> (" in row.plain_body
+
+
 def test_status_post_no_pending_work_sends_no_email_shows_info(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
