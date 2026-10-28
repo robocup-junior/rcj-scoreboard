@@ -5,7 +5,12 @@ This list is the source of truth and there is no Region table: ``Tournament.regi
 shipping a release; slugs must stay stable, since they are what the database stores.
 """
 
+import functools
+import zoneinfo
+from collections import defaultdict
 from dataclasses import dataclass
+from importlib import resources
+from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -61,3 +66,48 @@ REGIONS = {region.slug: region for region in RCJ_REGIONS}
 def region_choices():
     # A callable, so model fields reference it and editing the list needs no migration.
     return [(region.slug, region.name) for region in RCJ_REGIONS]
+
+
+def timezone_regions(slugs):
+    """``{IANA zone: [region slug, ...]}`` for the zones in the countries of ``slugs``.
+
+    For the region picker's "Suggested for your time zone" group (js/tournament_create.js).
+    A zone matches only the regions of its own country, in ``slugs`` order; regions without
+    countries (Global) never match.
+    """
+    by_country = defaultdict(list)
+    for slug in slugs:
+        for code in REGIONS[slug].country_codes:
+            by_country[code].append(slug)
+    return {
+        zone: by_country[code] for zone, code in _zone_countries().items() if code in by_country
+    }
+
+
+@functools.cache
+def _zone_countries():
+    """``{zone: country code}`` from the tz database's ``zone.tab`` and its links."""
+    countries = {}
+    for line in _tz_file("zone.tab").splitlines():
+        if line and not line.startswith("#"):
+            code, _coordinates, zone, *_ = line.split("\t")
+            countries[zone] = code
+    # Old names that browsers still report, such as Asia/Calcutta for Asia/Kolkata.
+    for line in _tz_file("tzdata.zi").splitlines():
+        if line.startswith("L "):
+            _, target, link = line.split()
+            if target in countries:
+                countries.setdefault(link, countries[target])
+    return countries
+
+
+def _tz_file(name):
+    """A tz database file from where ``zoneinfo`` looks: the system, then the tzdata package."""
+    for directory in zoneinfo.TZPATH:
+        path = Path(directory, name)
+        if path.is_file():
+            return path.read_text(encoding="utf-8")
+    try:
+        return resources.files("tzdata.zoneinfo").joinpath(name).read_text(encoding="utf-8")
+    except ModuleNotFoundError, FileNotFoundError:
+        return ""

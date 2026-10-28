@@ -1,6 +1,7 @@
 """Home, dashboard and tournament create / edit / delete views."""
 
 import datetime
+import json
 
 import pytest
 from auditlog.models import LogEntry
@@ -10,8 +11,10 @@ from django.urls import reverse
 
 from core.forms.tournament import TournamentCreateForm, TournamentUpdateForm
 from core.models import RegionAdmin, Tournament, TournamentMembership
+from core.regions import region_choices
 from core.tests.factories import (
     LeagueFactory,
+    RegionAdminFactory,
     StageEntryFactory,
     StageFactory,
     TeamFactory,
@@ -215,6 +218,40 @@ class TestTournamentCreateView:
         body = client.post(CREATE_URL, payload).content
         assert b'data-slugify-from="name"' in body
         assert b"data-browser-timezone-default" not in body
+
+    def test_region_picker_carries_timezones_and_keeps_its_order(self, client):
+        # js/tournament_create.js regroups the options; without JS the order is unchanged.
+        client.force_login(UserFactory(is_superuser=True, is_staff=True))
+        response = client.get(CREATE_URL)
+        attrs = response.context["form"].fields["region"].widget.attrs
+        zones = json.loads(attrs["data-region-timezones"])
+        assert zones["Europe/Berlin"] == ["germany"]
+        assert zones["America/Sao_Paulo"] == ["brazil"]
+        body = response.content.decode()
+        assert "<optgroup" not in body
+        positions = [body.index(f'<option value="{slug}"') for slug, _ in region_choices()]
+        assert positions == sorted(positions)
+
+    def test_region_timezones_cover_only_the_admins_regions(self, client):
+        grant = RegionAdminFactory(region="germany")
+        client.force_login(grant.user)
+        attrs = client.get(CREATE_URL).context["form"].fields["region"].widget.attrs
+        zones = json.loads(attrs["data-region-timezones"])
+        assert set(map(tuple, zones.values())) == {("germany",)}
+
+    def test_no_region_timezones_without_a_country_region(self, client, region_admin):
+        # The fixture tournament is in Global, which has no countries.
+        client.force_login(region_admin)
+        assert b"data-region-timezones" not in client.get(CREATE_URL).content
+
+    def test_re_render_keeps_the_chosen_region(self, client):
+        grant = RegionAdminFactory(region="germany")
+        RegionAdminFactory(user=grant.user, region="brazil")
+        client.force_login(grant.user)
+        response = client.post(CREATE_URL, _create_payload("brazil", slug="Invalid Slug!"))
+        assert response.status_code == 400
+        assert b'<option value="brazil" selected>' in response.content
+        assert b"data-region-timezones" in response.content
 
     def test_update_form_has_no_create_hints(self):
         form = TournamentUpdateForm(instance=TournamentFactory())
