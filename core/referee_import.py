@@ -7,6 +7,7 @@ import datetime
 import io
 import json
 import re
+import unicodedata
 import zoneinfo
 from collections import Counter, defaultdict
 from typing import IO
@@ -63,8 +64,9 @@ _DEFAULTS = {
 
 
 def normalize_name(s: str) -> str:
-    """Case- and whitespace-insensitive key; accents are kept (Wéber is not Weber)."""
-    return " ".join(s.split()).casefold()
+    """Case-, whitespace- and Unicode-form-insensitive key; accents are kept (Wéber is not
+    Weber), but a decomposed "ü" (u + U+0308, as some macOS exports write it) is "ü"."""
+    return " ".join(unicodedata.normalize("NFC", s).split()).casefold()
 
 
 class _NonexistentTime(ValueError):
@@ -313,7 +315,8 @@ def _parse_row(raw: dict, row_number: int, present: set, lookups: _Lookups, tour
 
     data: dict = {}
     for key in REQUIRED_COLUMNS:
-        value = " ".join(cell(key).split())
+        # NFC: a decomposed "ü" is stored like the composed one keyboards type.
+        value = " ".join(unicodedata.normalize("NFC", cell(key)).split())
         data[key] = value
         if not value:
             errors[key] = "Required."

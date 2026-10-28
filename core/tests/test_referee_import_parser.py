@@ -767,12 +767,6 @@ def test_umlauts_and_accents_survive_as_written(tournament):
     ]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="normalize_name does not apply Unicode NFC: a decomposed ü (u + U+0308, as some "
-    "macOS exports and PDF copies write it) is a different person, so the import creates a "
-    "second referee whose name looks identical",
-)
 def test_decomposed_umlauts_match_the_existing_referee(tournament):
     import unicodedata
 
@@ -781,6 +775,18 @@ def test_decomposed_umlauts_match_the_existing_referee(tournament):
     assert decomposed != "Jürgen,Müller"
     (row,) = _parse(tournament, decomposed, header="first_name,last_name").rows
     assert (row.action, row.existing_pk) == ("unchanged", jurgen.pk)
+    assert (row.data["first_name"], row.data["last_name"]) == ("Jürgen", "Müller")
+
+
+def test_decomposed_team_name_matches(tournament, league):
+    import unicodedata
+
+    team = TeamFactory(league=league, name="Kölner Kicker")
+    cell = unicodedata.normalize("NFD", "Kölner Kicker")
+    (row,) = _parse(
+        tournament, f"Mia,Schulz,{cell}", header="first_name,last_name,cannot_host"
+    ).rows
+    assert row.data["conflict_team_ids"] == [team.pk]
 
 
 @pytest.mark.parametrize(
