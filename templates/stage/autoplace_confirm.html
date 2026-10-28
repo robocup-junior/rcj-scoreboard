@@ -18,6 +18,21 @@
       <div class="muted">
         {% if plan.required_referee_count %}Auto-place gives every match this many referees.{% else %}Matches are placed without referees; assign them later on the stage schedule.{% endif %}
       </div>
+      {% if plan.understaffed_warning %}
+        <div class="alert alert-warning" role="status" style="margin:10px 0 0">
+          {{ plan.understaffed_warning }}
+          <a href="{{ plan.referee_list_url }}">Add referees</a>
+          {% if can_change_settings %}
+            or
+            <form method="post" action="{{ post_url }}" class="precondition-alt" style="display:inline">
+              {% csrf_token %}
+              <button type="submit" name="action" value="without_referees" class="btn btn-sm btn-outline-secondary">Place this stage without referees</button>
+            </form>
+          {% else %}
+            or ask a host to place this stage without referees.
+          {% endif %}
+        </div>
+      {% endif %}
       <div style="margin-top:8px">
         {% if can_change_settings %}
           {% if plan.referee_count_source == "stage" %}
@@ -50,12 +65,19 @@
                 <td class="mono">{{ row.match_code }}</td>
                 <td class="mono"><time datetime="{{ row.start_iso }}">{{ row.time_label }}</time></td>
                 <td>{{ row.field_name }}</td>
-                <td class="muted">{{ row.referee_names }}</td>
+                <td class="muted">{{ row.referee_names }}{% if row.staffing_label %} <span class="pill warn">{{ row.staffing_label }}</span>{% endif %}</td>
               </tr>
             {% endfor %}
           </tbody>
         </table>
       </div>
+    </div>
+  {% endif %}
+
+  {% if plan.understaffed_rows %}
+    <div class="alert alert-warning" role="status">
+      {{ plan.understaffed_rows|length }} match{{ plan.understaffed_rows|length|pluralize:"es" }} will be understaffed
+      ({% for row in plan.understaffed_rows %}{{ row.match_code }}: {{ row.staffing_label }}{% if not forloop.last %}; {% endif %}{% endfor %}).
     </div>
   {% endif %}
 

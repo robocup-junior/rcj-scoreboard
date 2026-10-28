@@ -171,7 +171,7 @@ class TestConfirmPage:
         assert "Ask a host to edit tournament settings." in body
         assert "Ask a host to add field availability." in body
         # The committee manages referees itself, so that fix stays a link.
-        assert "Add referees →" in body
+        assert "Add referees</a>" in body
 
 
 def _unfreeze(stage):
@@ -239,12 +239,6 @@ _GENERATE = ("tournament:stage_generate_fixtures_confirm", ("slug", "abbrev", "p
             "Field availability present",
             _drop_fields,
             ("tournament:field_list", ("slug", "abbrev")),
-            True,
-        ),
-        (
-            "Referee availability present",
-            _drop_referees,
-            ("tournament:referee_list", ("slug",)),
             True,
         ),
     ],
@@ -332,10 +326,10 @@ class TestPost:
         assert "These matches are placed once earlier results are in." in body
         assert "as the matches are played" not in body  # no "Enter results" next step yet
 
-    def test_insufficient_referees_offer_fixes_that_return_here(
+    def test_too_few_referees_place_the_match_understaffed(
         self, host_client, ready_stage, tournament, league
     ):
-        # Two referees pass the precondition, but the second is only free after the fields close.
+        # Two referees pass the check, but the second is only free after the fields close.
         template = tournament.schedule_template
         template.referees_per_match = 2
         template.save()
@@ -349,16 +343,20 @@ class TestPost:
         RefereeAvailabilityFactory(
             referee=late, starts_at=evening, ends_at=evening + datetime.timedelta(hours=2)
         )
+        preview = host_client.get(_url(ready_stage))
+        assert preview.context["plan"].can_run
+        assert "will be understaffed" in preview.content.decode()
         resp = host_client.post(_url(ready_stage))
+        match = Match.objects.get(stage=ready_stage)
+        assert match.scheduled_start is not None  # placed, not left unplaced
         body = host_client.get(resp.url).content.decode()
-        assert "0 matches placed, 1 couldn't be placed" in body
-        assert "Not enough eligible referees" in body
-        assert "1 of 2 needed at Field 1" in body
-        back = quote(_url(ready_stage), safe="")
-        referees = reverse("tournament:referee_list", kwargs={"slug": tournament.slug})
-        settings = reverse("tournament:schedule_settings", kwargs={"slug": tournament.slug})
-        assert f'href="{referees}?next={back}">Add referees</a>' in body
-        assert f'href="{settings}?next={back}">Change referees per match</a>' in body
+        assert "1 match placed" in body and "couldn't be placed" not in body
+        assert "Understaffed · 1 match" in body
+        assert "1 of 2 referees" in body
+        assign = reverse(
+            "soccer:match_schedule", kwargs={"slug": tournament.slug, "code": match.code}
+        )
+        assert f'href="{assign}">Assign referees</a>' in body
 
     def test_value_error_rerenders_confirm(self, host_client, ready_stage, monkeypatch):
         def boom(*args, **kwargs):
@@ -396,7 +394,7 @@ class TestRefereeRule:
         client.force_login(committee)
         body = client.get(_url(frozen_stage)).content.decode()
         assert "Ask a host to change it" in body
-        assert "Or ask a host to place this stage without referees." in body
+        assert "ask a host to place this stage without referees" in body
         resp = client.post(_url(frozen_stage), {"action": "without_referees"})
         assert resp.status_code == 403
         resp = client.post(_url(frozen_stage), {"action": "default_referees"})
@@ -408,7 +406,13 @@ class TestRefereeRule:
         _drop_referees(ready_stage)
         body = host_client.get(_url(ready_stage)).content.decode()
         assert "0 active league-eligible referees with availability; each match needs 1." in body
-        assert "Add referees →" in body
+        # A warning, not a blocker: the matches are still placed, understaffed.
+        plan = host_client.get(_url(ready_stage)).context["plan"]
+        assert plan.can_run
+        assert [
+            p.status for p in plan.preconditions if p.label == "Referee availability present"
+        ] == ["warn"]
+        assert "Add referees</a>" in body
         assert 'name="action" value="without_referees"' in body
         assert "Place this stage without referees" in body
 

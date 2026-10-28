@@ -62,6 +62,9 @@ class _ProposedRow(NamedTuple):
     field_name: str
     referee_names: str
     time_label: str = ""
+    # "1 of 2 referees" when the match was placed with fewer referees than asked for.
+    staffing_label: str = ""
+    match_pk: int = 0
 
 
 def _time_label(start: datetime.datetime, tz_name: str) -> str:
@@ -77,6 +80,12 @@ def _proposed_row(placement, tz_name: str) -> _ProposedRow:
             f"{ref.first_name} {ref.last_name}" for ref, _role in placement.assignments
         ),
         time_label=_time_label(placement.start, tz_name),
+        staffing_label=(
+            f"{len(placement.assignments)} of {placement.required} referees"
+            if placement.understaffed
+            else ""
+        ),
+        match_pk=placement.match.pk,
     )
 
 
@@ -121,6 +130,8 @@ class AutoplacePlan(ActionPlan):
     tournament_referee_count: int | None = None
     # Matches with no time that auto-place will never place: cancelled ones.
     cancelled_match_count: int = 0
+    understaffed_warning: str = ""
+    referee_list_url: str = ""
     # Matches with a time, and matches "Clear the schedule and re-run" would clear and re-place.
     timed_match_count: int = 0
     clearable_match_count: int = 0
@@ -160,6 +171,10 @@ class AutoplacePlan(ActionPlan):
         return "There are no matches to place."
 
     @property
+    def understaffed_rows(self) -> list[_ProposedRow]:
+        return [row for row in self.proposed_placed if row.staffing_label]
+
+    @property
     def summary(self):
         windows = self.field_window_count
         return [
@@ -182,6 +197,11 @@ class _AutoplaceReport:
     reset: bool = False
     # Matches with no time that were cancelled: why "nothing left to place" can be true.
     cancelled_remaining: int = 0
+
+    @property
+    def understaffed(self) -> list[dict]:
+        """Placed matches that got fewer referees than the stage asked for."""
+        return [row for row in self.placed if row.get("staffing_label")]
 
     @property
     def all_waiting_for_teams(self) -> bool:
@@ -292,6 +312,10 @@ def build_plan(stage) -> AutoplacePlan:
             Q(scheduled_start__isnull=False) | Q(field__isnull=False)
         ).count(),
         referee_settings_url=settings_url,
+        referee_list_url=append_next(
+            reverse("tournament:referee_list", kwargs={"slug": tournament.slug}),
+            stage_url(stage, "tournament:stage_autoplace_confirm"),
+        ),
     )
     checks = plan.preconditions
     scope = {"slug": tournament.slug, "abbrev": stage.league.abbrev}
@@ -355,27 +379,18 @@ def build_plan(stage) -> AutoplacePlan:
         fix_cap=Cap.TOURNAMENT_FIELDS_MANAGE,
     )
     required = plan.required_referee_count
-    checks.check(
-        referees >= required,
-        "Referee availability present",
-        f"{referees} eligible referee{pluralize(referees)}.",
-        f"{referees} active league-eligible referee{pluralize(referees)} with availability; "
-        f"each match needs {required}.",
-        fix_url=append_next(
-            reverse("tournament:referee_list", kwargs={"slug": tournament.slug}), autoplace_url
-        ),
-        fix_label="Add referees",
-        # Only offered with a template to change; ``post()`` re-checks the capability.
-        **(
-            {
-                "alt_action": ACTION_WITHOUT_REFEREES,
-                "alt_label": "Place this stage without referees",
-                "alt_cap": Cap.TOURNAMENT_SETTINGS,
-            }
-            if template and plan.required_referee_count > 0
-            else {}
-        ),
-    )
+    if referees >= required:
+        checks.ok(
+            "Referee availability present", f"{referees} eligible referee{pluralize(referees)}."
+        )
+    else:
+        # Not a blocker: auto-place still places the matches, with the referees available.
+        plan.understaffed_warning = (
+            f"{referees} active league-eligible referee{pluralize(referees)} with availability; "
+            f"each match needs {required}. Matches are still placed, with the referees "
+            "available, and listed as understaffed."
+        )
+        checks.warn("Referee availability present", plan.understaffed_warning)
     if not checks.passes:
         return plan
 

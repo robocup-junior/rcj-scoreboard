@@ -17,7 +17,7 @@
               <td class="mono">{{ row.match_code }}</td>
               <td class="mono progress-nowrap"><time datetime="{{ row.start_iso }}">{{ row.time_label }}</time></td>
               <td class="mono">{{ row.field_name }}</td>
-              <td>{{ row.referee_names|default:"No referees" }}</td>
+              <td>{{ row.referee_names|default:"No referees" }}{% if row.staffing_label %} <span class="pill warn">{{ row.staffing_label }}</span>{% endif %}</td>
             </tr>
           {% endfor %}
         </tbody>
@@ -26,6 +26,24 @@
   {% elif not report.unplaced %}
     <div class="panel-empty">
       {% if report.cancelled_remaining %}Nothing was left to place: the remaining {{ report.cancelled_remaining }} match{{ report.cancelled_remaining|pluralize:"es" }} {{ report.cancelled_remaining|pluralize:"is,are" }} cancelled.{% else %}Nothing was left to place: every match already has a time.{% endif %}
+    </div>
+  {% endif %}
+
+  {% if report.understaffed %}
+    <div class="panel-subhead">Understaffed · {{ report.understaffed|length }} match{{ report.understaffed|length|pluralize:"es" }}</div>
+    <div class="table-wrap">
+      <table class="table table-sm" aria-label="Understaffed matches">
+        <thead><tr><th scope="col">Match</th><th scope="col">Referees</th><th scope="col"></th></tr></thead>
+        <tbody>
+          {% for row in report.understaffed %}
+            <tr>
+              <td class="mono">{{ row.match_code }}</td>
+              <td>{{ row.staffing_label }}</td>
+              <td>{% if "schedule.edit" in caps %}<a href="{% url 'soccer:match_schedule' slug=tournament.slug code=row.match_code %}">Assign referees</a>{% endif %}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
     </div>
   {% endif %}
 

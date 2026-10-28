@@ -511,8 +511,9 @@ def test_list_fixtures_show_kickoff_and_field_once_placed(
     assert "Pitch A" in body
     assert "Not scheduled" not in body
     assert "no time or field yet" not in body
-    # Nothing left to place: the header's Auto-place button is gone too (#376).
-    assert _url("stage_autoplace_confirm", swiss_stage) not in body
+    # Nothing left to place: the Auto-place button is replaced by Re-run (#376).
+    assert "Auto-place schedule" not in body
+    assert "Re-run auto-place" in body
 
 
 def test_list_without_matches_has_no_fixtures_panel(client_for, entry):
