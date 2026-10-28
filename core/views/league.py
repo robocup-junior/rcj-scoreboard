@@ -48,7 +48,7 @@ class _FixtureSummary:
     # Swiss only: rounds generated so far, and non-bye matches generated / planned
     # across all ``swiss_rounds`` rounds (later rounds assume the latest round's size).
     current_round: int | None = None
-    played_match_count: int | None = None
+    generated_match_count: int | None = None
     planned_match_count: int | None = None
 
     @property
@@ -56,7 +56,8 @@ class _FixtureSummary:
         """Swiss rounds still to generate; 0 for every other stage type."""
         if self.current_round is None or self.round_count is None:
             return 0
-        return max(self.round_count - self.current_round, 0)
+        # _swiss_fields never plans fewer rounds than were generated.
+        return self.round_count - self.current_round
 
     @property
     def round_reported(self) -> bool:
@@ -110,7 +111,7 @@ def _swiss_fields(stage, played, round_ids) -> dict:
     return {
         "round_count": planned_rounds or None,
         "current_round": current,
-        "played_match_count": len(played),
+        "generated_match_count": len(played),
         "planned_match_count": len(played) + (planned_rounds - current) * per_round,
     }
 
