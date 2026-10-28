@@ -1,9 +1,13 @@
 import datetime
+import threading
+import time
 import zoneinfo
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote
 
 import pytest
 from django.contrib.messages import get_messages
+from django.db import connection, transaction
 from django.urls import reverse
 
 from core.models import StaffGrant
@@ -463,6 +467,66 @@ class TestNothingLeftToPlace:
         assert b"Nothing was cleared" in resp.content
         match = Match.objects.get(stage=ready_stage)
         assert match.scheduled_start == before and match.field_id is not None
+
+    def test_clear_and_rerun_reads_the_schedule_settings_under_the_lock(
+        self, host_client, ready_stage, monkeypatch
+    ):
+        """Auto-placement turned off while the reset waits for its lock must not clear anything."""
+        from soccer.models import ScheduleTemplate
+        from soccer.views import autoplace
+
+        _place_all(ready_stage)
+        before = Match.objects.get(stage=ready_stage).scheduled_start
+        lock = autoplace._lock_tournament_rows
+
+        def lock_after_settings_change(stage):
+            tournament = stage.league.tournament
+            assert tournament.schedule_template.autoplace_enabled  # read (and cached) before
+            ScheduleTemplate.objects.filter(tournament=tournament).update(autoplace_enabled=False)
+            lock(stage)
+
+        monkeypatch.setattr(autoplace, "_lock_tournament_rows", lock_after_settings_change)
+        resp = host_client.post(_url(ready_stage), {"action": "reset"})
+        assert resp.status_code == 200
+        assert b"Nothing was cleared" in resp.content
+        assert Match.objects.get(stage=ready_stage).scheduled_start == before
+
+    @pytest.mark.django_db(transaction=True)
+    @pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
+    def test_clear_and_rerun_waits_for_an_uncommitted_settings_save(self, host_client, ready_stage):
+        """Real row locks: a reset racing a settings save that turns auto-placement off waits
+        for it, then refuses."""
+        from soccer.models import ScheduleTemplate
+
+        _place_all(ready_stage)
+        before = Match.objects.get(stage=ready_stage).scheduled_start
+        saving = threading.Event()
+
+        def settings_save():
+            try:
+                with transaction.atomic():
+                    ScheduleTemplate.objects.filter(
+                        tournament=ready_stage.league.tournament
+                    ).update(autoplace_enabled=False)
+                    saving.set()
+                    time.sleep(1)  # the reset reaches its lock meanwhile and must wait
+            finally:
+                connection.close()
+
+        def reset():
+            try:
+                assert saving.wait(timeout=5)
+                return host_client.post(_url(ready_stage), {"action": "reset"})
+            finally:
+                connection.close()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            saved = pool.submit(settings_save)
+            resp = pool.submit(reset).result(timeout=15)
+            saved.result(timeout=15)
+        assert resp.status_code == 200
+        assert b"Nothing was cleared" in resp.content
+        assert Match.objects.get(stage=ready_stage).scheduled_start == before
 
     def test_progress_and_fixtures_drop_the_auto_place_links(self, host_client, ready_stage):
         unplaced_progress = host_client.get(_progress_url(ready_stage)).content.decode()

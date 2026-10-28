@@ -416,9 +416,16 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
         """The error page when a reset may not run, checked under the locks the reset takes.
 
         A field window or referee removed after the page loaded must not let the reset clear
-        a schedule it then cannot rebuild.
+        a schedule it then cannot rebuild. The schedule settings are locked and read again
+        too: a save that turns auto-placement off either waits for the reset or is seen here.
         """
         _lock_tournament_rows(self.stage)
+        tournament = self.stage.league.tournament
+        template = (
+            ScheduleTemplate.objects.select_for_update().filter(tournament=tournament).first()
+        )
+        if template is not None:
+            tournament.schedule_template = template  # the plan and the reset both read this one
         plan = self.build_plan()
         if plan.can_reset:
             return None
