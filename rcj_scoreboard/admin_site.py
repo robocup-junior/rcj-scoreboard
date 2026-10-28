@@ -41,7 +41,7 @@ def check_admin_mounted_in_production(app_configs=None, **kwargs):
                 hint=(
                     "Admin edits bypass the archive lock and parts of the audit trail. "
                     "Unset DJANGO_ADMIN_ENABLED and restart once the fix is done "
-                    "(docs/deploy.md, 'Django admin (last resort)')."
+                    "(docs/deploy.md, 'Last resort: Django admin')."
                 ),
                 id="rcj_scoreboard.W001",
             )
