@@ -12,7 +12,15 @@ from django.db.models import Prefetch
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import League, PendingToast, RegionAdmin, Stage, Team, TournamentMembership
+from core.models import (
+    League,
+    PendingToast,
+    RegionAdmin,
+    Stage,
+    Team,
+    TournamentMembership,
+    UserPreference,
+)
 from core.scopes import staff_snapshot, tournaments_visible_to
 
 logger = logging.getLogger(__name__)
@@ -30,6 +38,7 @@ _EMPTY_NAV = {
     "nav_caps": frozenset(),
     "nav_soccer_caps": frozenset(),
     "nav_my_matches_url": None,
+    "nav_filtered_lists": frozenset(),
     "nav_my_reviews_url": None,
 }
 
@@ -92,6 +101,14 @@ def _tournament_context(user, slug, is_region_admin):
     for league in leagues:
         league.nav_caps = snapshot.caps(league)
 
+    # Rows are deleted when emptied, but check the value so a stray empty row never badges.
+    filtered_lists = {
+        key
+        for key, value in UserPreference.objects.filter(
+            user=user, tournament__slug=slug
+        ).values_list("key", "value")
+        if value
+    }
     is_referee = Referee.objects.filter(tournament__slug=slug, user=user).exists()
     if snapshot.everything:
         # A host's snapshot skips grants, but a host may still hold a reviewer grant.
@@ -111,6 +128,7 @@ def _tournament_context(user, slug, is_region_admin):
         "nav_my_matches_url": (
             reverse("tournament:my_matches", kwargs={"slug": slug}) if is_referee else None
         ),
+        "nav_filtered_lists": filtered_lists,
         "nav_my_reviews_url": (
             reverse("rescue:my_reviews", kwargs={"slug": slug}) if is_reviewer else None
         ),

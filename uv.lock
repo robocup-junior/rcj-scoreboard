@@ -598,7 +598,7 @@ dev = [
 requires-dist = [
     { name = "bleach", specifier = ">=6.4.0" },
     { name = "django", specifier = "~=6.0" },
-    { name = "django-auditlog", specifier = "~=3.0" },
+    { name = "django-auditlog", specifier = ">=3.4.1,<4" },
     { name = "django-countries", specifier = "~=8.2" },
     { name = "django-environ" },
     { name = "django-ratelimit", specifier = ">=4.1.0" },

@@ -10,6 +10,7 @@
 {% endblock %}
 
 {% block tournament_content %}
+{% include "_saved_filter_bar.html" with controls="team/_filter_controls.html" %}
 {% if teams_by_league %}
   {% for league, teams, league_caps in teams_by_league %}
     <div class="panel mb-3">
@@ -40,6 +41,7 @@
             {% if "teams.pii.view" in league_caps %}
               <th scope="col">Mentor</th>
             {% endif %}
+            {% if show_inspection %}<th scope="col">Inspection today</th>{% endif %}
             {% if "league.configure" in league_caps %}<th scope="col" class="text-end">Actions</th>{% endif %}
           </tr>
         </thead>
@@ -59,6 +61,13 @@
                   {% if team.mentor_name %}{{ team.mentor_name }}{% endif %}
                 </td>
               {% endif %}
+              {% if show_inspection %}
+                <td data-label="Inspection today">
+                  {% if team.inspection_status == "ok" %}<span class="pill ok">Passed</span>
+                  {% elif team.inspection_status == "failed" %}<span class="pill danger">Failed</span>
+                  {% else %}<span class="pill mute">Not inspected</span>{% endif %}
+                </td>
+              {% endif %}
               {% if "league.configure" in league_caps %}
                 <td class="text-end stack-actions" data-label="">
                   <span class="row-actions">
@@ -74,13 +83,17 @@
       </div>
     </div>
   {% endfor %}
+{% elif chips %}
+  <div class="panel">
+    <div class="panel-empty">No teams match these filters.</div>
+  </div>
 {% else %}
   <div class="panel">
     <div class="panel-empty">
       No teams yet.
-      {% if leagues %}
+      {% if addable_leagues %}
         Add one to a league:
-        {% for lg in leagues %}
+        {% for lg in addable_leagues %}
           <a href="{% url 'tournament:team_create' slug=tournament.slug abbrev=lg.abbrev %}">New {{ lg.abbrev }} team</a>{% if not forloop.last %} ·{% endif %}
         {% endfor %}
       {% elif "tournament.leagues.manage" in caps %}

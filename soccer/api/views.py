@@ -12,6 +12,7 @@ from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 from django_ratelimit.decorators import ratelimit
 
+from core.audit import audit_context
 from core.ratelimit import client_ip
 from soccer.inspection import (
     team_inspection_notes,
@@ -247,8 +248,13 @@ class MatchResultAPIView(View):
         sub, errors = _Submission.parse(body)
         if errors:
             return invalid_response(errors)
+        # Every write of the submission (the result, propagated bracket placeholders,
+        # reconciled module MACs) names the link it came through: the actor alone is
+        # ``token.created_by``, the same as a web-UI edit by the token's issuer.
+        marker = {"via_token": {"id": token.pk, "match": token.match.code}}
         try:
-            return self._submit(token, sub)
+            with audit_context(actor=token.created_by, additional_data=marker):
+                return self._submit(token, sub)
         except _TokenRefused:
             return _json(401, ok=False, reason="unauthorized")
 

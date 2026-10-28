@@ -66,8 +66,8 @@ def _bye(match, ref):
 
 
 def _other_tournament(match, ref):
+    # In memory only: saving a referee into another tournament is refused by core.audit.
     ref.tournament = RefereeFactory().tournament
-    ref.save()
 
 
 def _template_duration_outlasts_window(match, ref):

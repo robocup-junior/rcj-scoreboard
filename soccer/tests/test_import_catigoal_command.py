@@ -66,3 +66,14 @@ def test_refusals_from_fetch_and_commit_become_command_errors(monkeypatch):
     monkeypatch.setattr(FETCH, _fail_fetch)
     with pytest.raises(CommandError, match="Could not fetch"):
         _run("RCJE26")
+
+
+def test_every_audit_entry_names_the_importer():
+    from auditlog.models import LogEntry
+
+    _run("RCJE26")
+    entries = LogEntry.objects.filter(
+        additional_data__tournament_id=Tournament.objects.get(slug="rcje26").pk
+    )
+    assert entries.exists()
+    assert set(entries.values_list("actor__email", flat=True)) == {"importer@example.test"}
