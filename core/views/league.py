@@ -1,6 +1,6 @@
 """League list / detail / CRUD / reorder views."""
 
-from collections import Counter, defaultdict
+from collections import defaultdict
 from dataclasses import dataclass
 from itertools import pairwise
 
@@ -23,6 +23,7 @@ from core.roles import Cap
 from core.views.ordering import AppendOrderMixin, ReorderMixin
 from rescue.league_provisioning import provision_rescue_league
 from soccer import standings
+from soccer.fixtures.single_elim import round_bucket
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
@@ -38,14 +39,43 @@ UPCOMING_MATCHES_LIMIT = 6
 @dataclass
 class _FixtureSummary:
     match_count: int
+    #: Total rounds the stage runs: ``swiss_rounds`` for Swiss, bracket rounds for knockout.
     round_count: int | None
     # Counted like soccer.run_state's Progress header: byes excluded,
     # cancelled matches in neither bucket.
     reported_count: int = 0
     outstanding_count: int = 0
+    # Swiss only: rounds generated so far, and non-bye matches generated / planned
+    # across all ``swiss_rounds`` rounds (later rounds assume the latest round's size).
+    current_round: int | None = None
+    played_match_count: int | None = None
+    planned_match_count: int | None = None
+
+    @property
+    def rounds_left(self) -> int:
+        """Swiss rounds still to generate; 0 for every other stage type."""
+        if self.current_round is None or self.round_count is None:
+            return 0
+        return max(self.round_count - self.current_round, 0)
+
+    @property
+    def round_reported(self) -> bool:
+        """Every generated match has a result (cancelled ones are closed out)."""
+        return self.reported_count > 0 and self.outstanding_count == 0
+
+    @property
+    def is_complete(self) -> bool:
+        """Every round is generated and reported; Swiss needs all ``swiss_rounds`` rounds."""
+        return self.round_reported and not self.rounds_left
+
+    @property
+    def progress_total(self) -> int:
+        """Denominator for "N/M done": the planned matches where known."""
+        return self.planned_match_count or self.match_count
 
 
 def _se_round_count(rows) -> int | None:
+    """Bracket rounds; the third-place match shares the final's round."""
     buckets = set()
     for row in rows:
         code = row["code"]
@@ -53,12 +83,8 @@ def _se_round_count(rows) -> int | None:
             continue
         # Split on the first colon only: labels such as "R16:3" contain another.
         label = code.partition(":")[2]
-        if label.startswith(("QF", "SF")):
-            buckets.add(label[:2])
-        elif label.startswith("R") and ":" in label:
-            buckets.add(label.split(":", 1)[0])
-        else:
-            buckets.add(label)
+        if label != "3RD":
+            buckets.add(round_bucket(label))
     return len(buckets) or None
 
 
@@ -81,21 +107,35 @@ def _rr_round_count(rows) -> int | None:
     return legs * (n if n % 2 else n - 1)
 
 
-def _summarise(stage, rows, stage_round_count) -> _FixtureSummary:
+def _swiss_fields(stage, played, round_ids) -> dict:
+    """Swiss summary fields from the stage's non-bye rows and ``[round_id, ...]`` by index."""
+    current = len(round_ids)
+    config = getattr(stage, "soccer_config", None)
+    planned_rounds = max(current, (config.swiss_rounds if config else None) or 0)
+    latest = round_ids[-1] if round_ids else None
+    per_round = sum(row["stage_round_id"] == latest for row in played)
+    return {
+        "round_count": planned_rounds or None,
+        "current_round": current,
+        "played_match_count": len(played),
+        "planned_match_count": len(played) + (planned_rounds - current) * per_round,
+    }
+
+
+def _summarise(stage, rows, round_ids) -> _FixtureSummary:
     played = [row for row in rows if not row["is_bye"]]
+    fields = {"round_count": None}
     if stage.stage_type == STAGE_TYPE_SWISS:
-        round_count = stage_round_count
+        fields = _swiss_fields(stage, played, round_ids)
     elif stage.stage_type == STAGE_TYPE_SINGLE_ELIM:
-        round_count = _se_round_count(rows)
+        fields["round_count"] = _se_round_count(rows)
     elif stage.stage_type == STAGE_TYPE_ROUND_ROBIN:
-        round_count = _rr_round_count(rows)
-    else:
-        round_count = None
+        fields["round_count"] = _rr_round_count(rows)
     return _FixtureSummary(
         match_count=len(rows),
-        round_count=round_count,
         reported_count=sum(row["status"] in Match.REPORTED_STATUSES for row in played),
         outstanding_count=sum(row["status"] == Match.Status.SCHEDULED for row in played),
+        **fields,
     )
 
 
@@ -103,22 +143,80 @@ def _fixture_summaries(league, stages) -> dict[int, _FixtureSummary]:
     """``{stage_id: summary}`` for stages with matches, in two queries for the whole league."""
     rows_by_stage = defaultdict(list)
     for row in Match.objects.filter(stage__league=league).values(
-        "stage_id", "code", "group", "home_team_id", "away_team_id", "status", "is_bye"
+        "stage_id",
+        "stage_round_id",
+        "code",
+        "group",
+        "home_team_id",
+        "away_team_id",
+        "status",
+        "is_bye",
     ):
         rows_by_stage[row["stage_id"]].append(row)
-    rounds_by_stage = Counter(
-        StageRound.objects.filter(stage__league=league).values_list("stage_id", flat=True)
-    )
+    round_ids_by_stage = defaultdict(list)
+    for stage_id, round_id in (
+        StageRound.objects.filter(stage__league=league)
+        .order_by("index")
+        .values_list("stage_id", "id")
+    ):
+        round_ids_by_stage[stage_id].append(round_id)
     return {
-        stage.id: _summarise(stage, rows_by_stage[stage.id], rounds_by_stage[stage.id])
+        stage.id: _summarise(stage, rows_by_stage[stage.id], round_ids_by_stage[stage.id])
         for stage in stages
         if rows_by_stage.get(stage.id)
     }
 
 
 def next_stage_ready(summary) -> bool:
-    """A source stage can seed a next stage once it has results and nothing left to play."""
-    return summary is not None and summary.reported_count > 0 and summary.outstanding_count == 0
+    """A source stage can seed a next stage once every planned round has results."""
+    return summary is not None and summary.is_complete
+
+
+@dataclass(frozen=True)
+class NextStep:
+    """The one primary action a stage offers next; ``kind`` names the step for templates."""
+
+    kind: str
+    label: str
+    url: str
+
+
+def stage_next_step(stage, *, is_last: bool) -> NextStep | None:
+    """What ``stage`` offers next on the league page, or ``None`` when nothing is due.
+
+    Reads ``stage.fixture_summary`` and ``stage.advance_state`` as the league view sets them.
+    In order: the next Swiss round once the current one is reported, then Advance into the
+    following stage, then a new stage after a finished last stage. Setup steps and result
+    entry are not covered yet (see #386).
+    """
+    summary = stage.fixture_summary
+    if summary is None or stage.league_app != "soccer":
+        return None
+    league = stage.league
+    kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk}
+    if summary.rounds_left:
+        if not summary.round_reported:
+            return None
+        target = summary.current_round + 1
+        return NextStep(
+            kind="swiss_round",
+            label=f"Generate round {target} of {summary.round_count}",
+            url=reverse("tournament:stage_next_round_confirm", kwargs=kwargs),
+        )
+    state = stage.advance_state
+    if state is not None and state.is_eligible:
+        return NextStep(
+            kind="advance",
+            label=f"Advance to {stage.advance_target_name}",
+            url=reverse("soccer:advance_preview", kwargs={**kwargs, "pk": stage.advance_target_pk}),
+        )
+    if is_last and summary.is_complete:
+        return NextStep(
+            kind="next_stage",
+            label="Generate next stage",
+            url=reverse("tournament:stage_create_next", kwargs=kwargs),
+        )
+    return None
 
 
 class _LeagueOrderMixin:
@@ -191,7 +289,7 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
         for stage in stages:
             stage.fixture_summary = summaries.get(stage.id)
             stage.advance_state = None
-            stage.can_generate_next = False
+            stage.next_step = None
         # The Advance CTA needs schedule rights; skip its standings compute for everyone else.
         if can_schedule_edit:
             for stage, nxt in pairwise(stages):
@@ -200,9 +298,8 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
                 stage.advance_state = _advance_state(nxt)
                 stage.advance_target_pk = nxt.pk
                 stage.advance_target_name = nxt.name
-            # Only the last stage can spawn a next one; earlier ones have the Advance CTA.
-            if stages and stages[-1].league_app == "soccer":
-                stages[-1].can_generate_next = next_stage_ready(stages[-1].fixture_summary)
+            for stage in stages:
+                stage.next_step = stage_next_step(stage, is_last=stage is stages[-1])
         ctx["stages"] = stages
 
         # Standings panel for the latest stage that has matches.

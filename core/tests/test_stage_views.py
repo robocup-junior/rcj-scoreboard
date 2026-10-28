@@ -8,6 +8,7 @@ from django.urls import reverse
 from core.mixins import StageScopedMixin
 from core.models import Stage
 from core.tests.factories import LeagueFactory, StageEntryFactory, StageFactory, TeamFactory
+from soccer.fixtures import generate_swiss_round
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
@@ -256,6 +257,22 @@ def test_next_stage_refuses_an_ineligible_source(host_client, played, spoil):
     assert response.redirect_chain[-1][0] == _url("league_detail", played.league)
     assert played.league.stages.count() == before
     assert len(_errors(response)) == 1
+
+
+def test_next_stage_refuses_a_swiss_source_with_rounds_left(host_client, league):
+    swiss = StageFactory(league=league, name="Swiss", stage_type=STAGE_TYPE_SWISS)
+    SoccerStageConfigFactory(stage=swiss, swiss_rounds=3)
+    for _ in range(4):
+        StageEntryFactory(stage=swiss)
+    generate_swiss_round(swiss)
+    for match in swiss.matches.all():
+        report_match(match, 1, 0)
+    response = host_client.post(_next_url(swiss), SINGLE_ELIM, follow=True)
+    assert league.stages.count() == 1
+    assert _errors(response) == [
+        "Cannot generate a next stage from Swiss: it has no reported matches, still has "
+        "matches scheduled, or has Swiss rounds left to generate."
+    ]
 
 
 def test_next_stage_double_submit_creates_one_stage(host_client, played):

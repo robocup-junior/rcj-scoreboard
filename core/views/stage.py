@@ -136,7 +136,10 @@ class _NextStageMixin:
         if last_pk != source.pk:
             problem = "it is no longer the last stage of the league"
         elif not next_stage_ready(_fixture_summaries(self.league, [source]).get(source.pk)):
-            problem = "it has no reported matches or still has matches scheduled"
+            problem = (
+                "it has no reported matches, still has matches scheduled, "
+                "or has Swiss rounds left to generate"
+            )
         else:
             problem = None
         if problem:
