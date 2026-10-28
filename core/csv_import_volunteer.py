@@ -25,6 +25,7 @@ from core.csv_import import (
     read_csv,
     summarize,
 )
+from core.csv_safe import csv_safe
 from core.models import StaffGrant, Volunteer
 
 # Documented order for the header row shown on the upload page.
@@ -482,9 +483,12 @@ def csv_template(tournament) -> str:
         "age": "31",
         "country": "GB",
         "english_proficiency": "fluent",
-        "experience": str(event) if event else "",
+        # Host-typed names: made spreadsheet-safe below like every non-literal cell.
+        "experience": csv_safe(event) if event else "",
         "preferences": "Maze judge first, otherwise referee",
-        "assigned_roles": f"{league.name} · Maze Judge" if league else "Registration Desk",
+        "assigned_roles": csv_safe(f"{league.name} · Maze Judge")
+        if league
+        else "Registration Desk",
         "notes": "Available from Friday",
     }
     buffer = io.StringIO()

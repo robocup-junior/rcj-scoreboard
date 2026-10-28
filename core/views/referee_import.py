@@ -19,6 +19,7 @@ from django.views import View
 from django.views.generic.edit import FormView
 
 from core.crud import FormPageMixin
+from core.csv_safe import csv_safe
 from core.forms.referee import RefereeImportUploadForm
 from core.mixins import CapabilityRequiredMixin
 from core.models import League, Team, Tournament
@@ -153,9 +154,10 @@ def template_rows(tournament) -> list[list[str]]:
     windows = [f"{day_one:%Y-%m-%d} 09:00-17:00"]
     if tournament.end_date > day_one:
         windows.append(f"{day_one + datetime.timedelta(days=1):%Y-%m-%d} 09:00-12:00")
+    # League codes are host-typed; everything else here is a literal or a date.
     return [
-        ["Mia", "Schulz", "yes", "1", ", ".join(codes[:2]), "; ".join(windows), ""],
-        ["Tim", "Roth", "yes", "", ", ".join(codes[:1]), "", ""],
+        ["Mia", "Schulz", "yes", "1", csv_safe(", ".join(codes[:2])), "; ".join(windows), ""],
+        ["Tim", "Roth", "yes", "", csv_safe(", ".join(codes[:1])), "", ""],
     ]
 
 

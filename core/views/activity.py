@@ -20,6 +20,7 @@ from core.activity import (
     snapshot_rows,
     who_label,
 )
+from core.csv_safe import csv_safe
 from core.mixins import CapabilityRequiredMixin
 from core.roles import Cap
 
@@ -30,11 +31,6 @@ CSV_COLUMNS = ["when", "who", "action", "kind", "object", "changes"]
 
 def _action(entry) -> tuple[str, str]:
     return ACTIONS.get(entry.action, (entry.get_action_display(), "mute"))
-
-
-def _csv_safe(value: str) -> str:
-    """Stop spreadsheets from running user-typed names that start like formulas."""
-    return "'" + value if value[:1] in ("=", "+", "-", "@", "\t", "\r") else value
 
 
 class Echo:
@@ -107,11 +103,11 @@ class ActivityCsvView(_ActivityMixin, View):
                 yield writer.writerow(
                     [
                         timezone.localtime(entry.timestamp, tz).isoformat(),
-                        _csv_safe(who_label(entry)),
+                        csv_safe(who_label(entry)),
                         _action(entry)[0],
                         entry.content_type.name,
-                        _csv_safe(entry.object_repr),
-                        changes,
+                        csv_safe(entry.object_repr),
+                        csv_safe(changes),
                     ]
                 )
 

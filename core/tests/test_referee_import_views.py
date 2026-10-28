@@ -355,6 +355,15 @@ def test_template_download_uses_this_tournaments_leagues_and_dates(host_client, 
     assert "IR" in body and "VIS" in body
 
 
+def test_template_league_codes_cannot_start_a_formula(host_client, tournament):
+    # The model form only allows A-Z0-9 codes; a code saved around it must still be inert.
+    LeagueFactory(tournament=tournament, abbrev="-2+3", name="Odd")
+    response = host_client.get(_url("referee_import_template", tournament))
+    rows = list(csv.reader(io.StringIO(response.content.decode())))
+    leagues = COLUMNS.index("eligible_leagues")
+    assert [row[leagues] for row in rows[1:]] == ["'-2+3", "'-2+3"]
+
+
 def test_template_uploaded_unchanged_previews_without_errors(host_client, tournament, vis):
     LeagueFactory(tournament=tournament, abbrev="IR", name="Infrared")
     body = host_client.get(_url("referee_import_template", tournament)).content

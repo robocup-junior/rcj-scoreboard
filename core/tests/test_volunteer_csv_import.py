@@ -1,3 +1,4 @@
+import csv
 import io
 
 import pytest
@@ -487,6 +488,15 @@ def test_the_downloadable_template_parses_against_its_own_tournament(tournament,
     assert [spec["pk"] for spec in parsed.rows[0].data["assigned_role_specs"]] == [
         vocabulary["maze"].pk
     ]
+
+
+def test_the_template_makes_host_typed_names_spreadsheet_safe(tournament):
+    LeagueFactory(tournament=tournament, name="=HYPERLINK(1)", abbrev="X", order=1)
+    VolunteerEventFactory(tournament=tournament, name="@SUM(1)", year=2024)
+    header, example = csv.reader(io.StringIO(csv_template(tournament)))
+    cells = dict(zip(header, example, strict=True))
+    assert cells["assigned_roles"] == "'=HYPERLINK(1) · Maze Judge"
+    assert cells["experience"] == "'@SUM(1) (2024)"
 
 
 def test_the_template_parses_even_without_leagues_or_events(tournament):
