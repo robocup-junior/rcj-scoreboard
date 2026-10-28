@@ -15,6 +15,7 @@
 {% endblock %}
 
 {% block tournament_content %}
+{% include "rescue/_map_readiness_recovery.html" %}
 <div data-maze-editor>
   {{ map_definition|json_script:"maze-definition-data" }}
 
@@ -29,7 +30,7 @@
           <label>Length (tiles) {{ form.length }}</label>
           <label>Duration (s) {{ form.duration_seconds }}</label>
           <label>League type {{ form.league_type }}</label>
-          <label class="map-editor-check">{{ form.is_finished }} Finished</label>
+          <label class="map-editor-check">Status {{ form.is_finished }}</label>
         </div>
         <div class="map-editor-actions">
           <button type="button" class="btn btn-sm" data-maze-undo>Undo</button>
@@ -38,7 +39,6 @@
           <button type="button" class="btn btn-sm" data-maze-png>PNG</button>
           <button type="submit" class="btn btn-sm" name="action" value="duplicate">Duplicate</button>
           {% if "tournament.maps.copy" in caps %}<button type="button" class="btn btn-sm" data-open-save-as>Save As</button>{% endif %}
-          <button type="submit" class="btn btn-primary btn-sm" name="action" value="save">Save map</button>
         </div>
       </div>
 
@@ -75,6 +75,10 @@
       </div>
     </div>
 
+    <div class="panel-body d-flex gap-2">
+      <button type="submit" class="btn btn-primary" name="action" value="save">Save map</button>
+      <a class="btn" href="{% url 'rescue:stage_maps' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Back to maps</a>
+    </div>
     {{ form.definition_json }}
   </form>
 </div>

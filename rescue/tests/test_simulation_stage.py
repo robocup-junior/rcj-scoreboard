@@ -11,7 +11,7 @@ don't exercise.
 """
 
 import io
-from datetime import datetime
+from datetime import date, datetime
 
 import pytest
 from django.core.exceptions import ValidationError
@@ -169,7 +169,9 @@ def test_stage_hub_simulation_has_schedule_runs_ranking_but_no_maps_card(client)
 
 
 def test_generator_creates_simulation_runs_without_selecting_maps(client):
-    tournament = TournamentFactory(is_public=False)
+    tournament = TournamentFactory(
+        start_date=date(2026, 7, 17), end_date=date(2026, 7, 19), is_public=False
+    )
     stage = _sim_stage(tournament)
     teams = [TeamFactory(league=stage.league, name=f"Team{i}") for i in range(4)]
     rounds = [RescueRoundFactory(tournament=tournament, name=f"R{i}") for i in range(4)]
@@ -203,7 +205,9 @@ def test_generator_creates_simulation_runs_without_selecting_maps(client):
 
 
 def test_csv_import_without_map_column_creates_simulation_runs(client):
-    tournament = TournamentFactory(is_public=False)
+    tournament = TournamentFactory(
+        start_date=date(2026, 7, 17), end_date=date(2026, 7, 19), is_public=False
+    )
     stage = _sim_stage(tournament)
     team = TeamFactory(league=stage.league, name="Team0")
     round_ = RescueRoundFactory(tournament=tournament, name="R1")
