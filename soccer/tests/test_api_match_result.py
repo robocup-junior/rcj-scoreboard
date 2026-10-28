@@ -329,9 +329,11 @@ def test_archive_landing_after_auth_writes_nothing(submit, match, token, monkeyp
     real_validate = api_views.shadow_validate_match_payload
 
     def archive_then_validate(m, payload):
-        Tournament.objects.filter(pk=m.stage.league.tournament_id).update(
-            is_archived=True, archived_at=timezone.now()
-        )
+        # Another request archiving the tournament mid-submit.
+        with unlogged_writes("test data: a concurrent archive"):
+            Tournament.objects.filter(pk=m.stage.league.tournament_id).update(
+                is_archived=True, archived_at=timezone.now()
+            )
         return real_validate(m, payload)
 
     monkeypatch.setattr(api_views, "shadow_validate_match_payload", archive_then_validate)
