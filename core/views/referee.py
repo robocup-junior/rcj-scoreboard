@@ -39,7 +39,7 @@ from core.saved_filters import (
     resolve_filters,
 )
 from core.schedule import partition_assignments, referee_assignments_qs
-from soccer.assignments import AssignmentError
+from soccer.assignments import UnassignNeedsConfirmation
 from soccer.models import Referee
 
 
@@ -59,7 +59,7 @@ class _RefereeScopedMixin(TournamentScopedMixin):
         return self.url("tournament:referee_detail", pk=self.referee.pk)
 
     def staff_sees_reasons(self) -> bool:
-        """Hosts only: a conflict's reason may describe a family or school relationship."""
+        """Hosts and admins: a conflict's reason may describe a family or school relationship."""
         return Cap.TOURNAMENT_REFEREE_CONFLICT_REASONS in self.staff.caps(None, Sport.SOCCER)
 
 
@@ -226,9 +226,10 @@ class _RefereeFormMixin(FormPageMixin, NextUrlMixin, CapabilityRequiredMixin):
                 form.sync_eligibility(self.object)
                 form.sync_conflicts(self.object)
                 form.save_initial_availability(self.object)
-        except AssignmentError as exc:  # an assignment landed after clean() ran
-            form.add_error("conflict_teams", str(exc))
-            return self.form_invalid(form)
+        except UnassignNeedsConfirmation as exc:
+            # Nothing was saved: show the matches and ask before unassigning.
+            form.ask_unassign(exc)
+            return self.render_to_response(self.get_context_data(form=form))
         return redirect(self.get_success_url())
 
     def get_success_url(self):
@@ -277,7 +278,10 @@ class RefereeDeleteView(CapabilityRequiredMixin, _RefereeScopedMixin, ConfirmDel
                 "assignments first or the delete will be refused."
             )
         else:
-            warning = "Their league eligibility and availability windows will be removed too."
+            warning = (
+                "Their league eligibility, availability windows and conflicts of interest "
+                "will be removed too."
+            )
         ctx.update(
             confirm_heading=f"Delete referee: {_full_name(self.object)}",
             confirm_warning=warning,
@@ -378,9 +382,9 @@ class RefereeConflictCreateView(
     def form_valid(self, form):
         try:
             form.save()
-        except AssignmentError as exc:  # an assignment landed after clean() ran
-            form.add_error("teams", str(exc))
-            return self.form_invalid(form)
+        except UnassignNeedsConfirmation as exc:
+            form.ask_unassign(exc)
+            return self.render_to_response(self.get_context_data(form=form))
         return redirect(self.get_success_url())
 
 
@@ -417,7 +421,15 @@ class RefereeConflictDeleteView(_RefereeConflictMixin, ConfirmDeleteView):
         return f"Remove conflict: {_full_name(self.referee)} and {self.object.team.name}"
 
     def get_confirm_warning(self):
-        return (
-            f"Auto-place and manual assignment may then pick {_full_name(self.referee)} "
-            f"for {self.object.team.name}'s matches."
+        warning = (
+            f"Auto-place may then pick {_full_name(self.referee)} for "
+            f"{self.object.team.name}'s matches, and assigning them by hand no longer asks "
+            "for a confirmation."
         )
+        if self.object.reason:
+            # Named but never shown: a manager without the reason capability removes it too.
+            warning += (
+                " A reason was recorded for this conflict (only hosts and admins see it). "
+                "It is deleted too."
+            )
+        return warning

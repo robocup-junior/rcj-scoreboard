@@ -14,6 +14,7 @@ from core.audit import created_changes, log_bulk, log_change
 from core.models import Field
 from soccer.fixtures.common import actor_context
 from soccer.models import Match, MatchReferee, Referee
+from soccer.models.referee import conflict_of_interest_label
 from soccer.scheduling import (
     PlannedPlacement,
     Unplaced,
@@ -89,22 +90,18 @@ def placement_conflicts(placement, state, *, allow_unconfigured_field=False):
         if team_id is not None and _overlaps(start, end, state.team_occupancy.get(team_id, [])):
             problems.append(f"{label} team already has a match at this time.")
     seen = set()
+    # A conflicted referee already on the match was confirmed on the match page: keep them.
+    assigned = {row.referee_id for row in match.match_referees.all()}
     for ref, _ in placement.assignments:
         if ref.pk in seen:
             problems.append("A referee may only appear once on a match.")
         seen.add(ref.pk)
-        conflicted = [
-            side
-            for side, team_id in (("home", match.home_team_id), ("away", match.away_team_id))
-            if team_id is not None and team_id in state.ref_team_conflicts.get(ref.pk, ())
-        ]
-        if ref.tournament_id == tournament.pk and conflicted:
-            problems.append(
-                f"{ref}: has a conflict of interest with the {' and '.join(conflicted)} "
-                f"team{'s' if len(conflicted) > 1 else ''}."
-            )
+        confirmed = ref.pk in assigned
+        conflict = conflict_of_interest_label(match, state.ref_team_conflicts.get(ref.pk, ()))
+        if ref.tournament_id == tournament.pk and conflict and not confirmed:
+            problems.append(f"{ref}: {conflict}.")
         elif ref.tournament_id != tournament.pk or not _ref_eligible_for_slot(
-            ref, match, start, duration, state
+            ref, match, start, duration, state, ignore_conflicts=confirmed
         ):
             problems.append(
                 f"{ref}: inactive, unavailable, ineligible, or already assigned at this time."

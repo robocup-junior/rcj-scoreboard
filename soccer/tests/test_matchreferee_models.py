@@ -89,7 +89,7 @@ def _home_conflict(match, ref):
         (_bye, "match", "bye match"),
         (_other_tournament, "referee", "same tournament"),
         (_template_duration_outlasts_window, "referee", "availability window covering"),
-        (_home_conflict, "referee", "conflict with the home team."),
+        (_home_conflict, "referee", "has a conflict of interest with the home team ("),
     ],
 )
 def test_clean_rejects(match, ref, breakage, field, message):

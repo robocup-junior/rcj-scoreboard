@@ -12,6 +12,7 @@ from django.views import View
 
 from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
 from core.roles import Cap
+from soccer.assignments import needs_referee, required_referees
 from soccer.schedule_changes import (
     ScheduleChange,
     ScheduleChangeError,
@@ -173,6 +174,7 @@ class StageScheduleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
             set(self.request.POST.getlist("matches")) if self.request.method == "POST" else set()
         )
         tz = zoneinfo.ZoneInfo(self.tournament.timezone)
+        required = required_referees(self.tournament)
         rows = []
         for match in self.get_matches():
             can_shift = (
@@ -192,6 +194,9 @@ class StageScheduleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
                     if match.scheduled_start
                     else None,
                     "can_shift": can_shift,
+                    "needs_referee": needs_referee(
+                        match, len(match.match_referees.all()), required
+                    ),
                     "selected": can_shift and str(match.pk) in selected,
                     "submitted_version": self.request.POST.get(f"version_{match.pk}", match.version)
                     if status == 409
@@ -210,6 +215,7 @@ class StageScheduleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
                 shiftable_count=sum(row["can_shift"] for row in rows),
                 selected_count=sum(row["selected"] for row in rows),
                 unscheduled_count=sum(row["match"].scheduled_start is None for row in rows),
+                needs_referee_count=sum(row["needs_referee"] for row in rows),
             ),
             status=status,
         )

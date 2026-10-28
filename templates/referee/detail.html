@@ -96,7 +96,7 @@
 
 {% if "referees.manage" in caps %}
 <h3 class="h5 mt-4 mb-2" id="conflicts">Conflicts of interest</h3>
-<p class="text-muted">Auto-place and manual assignment never pick this referee for these teams' matches.</p>
+<p class="text-muted">Auto-place never picks this referee for these teams' matches, and assigning them by hand asks for a confirmation.</p>
 {% if conflicts %}
   <div class="table-wrap">
   <table class="table table-sm align-middle stack">
@@ -104,7 +104,7 @@
       <tr>
         <th scope="col">Team</th>
         <th scope="col">League</th>
-        {% if can_see_reasons %}<th scope="col">Reason <span class="text-muted fw-normal">(hosts only)</span></th>{% endif %}
+        {% if can_see_reasons %}<th scope="col">Reason <span class="text-muted fw-normal">(hosts and admins)</span></th>{% endif %}
         <th scope="col" class="text-end">Actions</th>
       </tr>
     </thead>

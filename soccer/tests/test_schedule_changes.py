@@ -233,9 +233,27 @@ def test_manual_names_a_conflict_of_interest_and_writes_nothing(stage):
     with pytest.raises(ScheduleChangeError) as exc:
         change_schedule([change(match, field, at(tournament, 10), refs=[ref])])
     assert exc.value.errors == [
-        f"{match.code}: {ref}: has a conflict of interest with the away team."
+        f"{match.code}: {ref}: conflict of interest with the away team ({match.away_team.name})."
     ]
     assert not match.match_referees.exists()
+
+
+def test_a_confirmed_conflicted_referee_moves_with_the_match(stage):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = pending_match(stage)
+    ref = eligible_referee(stage.league)
+    change_schedule([change(match, field, at(tournament, 10))])
+    match.refresh_from_db()
+    RefereeTeamConflictFactory(referee=ref, team=match.away_team)
+    assign_referee(match, ref, confirm_conflict=True)  # confirmed on the match page
+    match.refresh_from_db()
+
+    change_schedule([change(match, field, at(tournament, 11))])
+
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 11)
+    assert list(match.match_referees.values_list("referee_id", flat=True)) == [ref.pk]
 
 
 def test_existing_referee_is_checked_on_kickoff_change(stage):

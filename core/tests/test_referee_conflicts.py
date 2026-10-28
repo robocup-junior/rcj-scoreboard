@@ -149,6 +149,38 @@ def test_remove_conflict_asks_then_deletes(client_for, tour, referee, conflict):
     assert not RefereeTeamConflict.objects.filter(pk=conflict.pk).exists()
 
 
+@pytest.mark.parametrize("role", ["host", "soccer.committee"])
+def test_remove_page_warns_that_a_reason_is_deleted_without_showing_it(
+    client_for, tour, referee, conflict, beta, role
+):
+    page = client_for(role).get(
+        _url("referee_conflict_delete", tour, pk=referee.pk, cid=conflict.pk)
+    )
+    assert b"A reason was recorded for this conflict (only hosts and admins see it)." in (
+        page.content
+    )
+    assert SECRET.encode() not in page.content
+
+    no_reason = RefereeTeamConflictFactory(referee=referee, team=beta, reason="")
+    page = client_for(role).get(
+        _url("referee_conflict_delete", tour, pk=referee.pk, cid=no_reason.pk)
+    )
+    assert b"A reason was recorded" not in page.content
+
+
+def test_referee_form_marks_conflicts_with_a_reason_and_says_unticking_deletes_it(
+    client_for, tour, referee, conflict, beta
+):
+    RefereeTeamConflictFactory(referee=referee, team=beta, reason="")
+    page = client_for("soccer.committee").get(_url("referee_edit", tour, pk=referee.pk))
+    body = page.content.decode()
+    assert "Alpha (reason recorded)" in body
+    assert "Beta (reason recorded)" not in body
+    assert SECRET not in body
+    assert "Unticking a team removes its conflict and deletes its reason too." in body
+    assert "Hosts and admins can record why on the referee's page." in body
+
+
 def test_conflict_of_another_referee_is_404(host_client, tour, referee, conflict):
     other = RefereeFactory(tournament=tour)
     for name in ("referee_conflict_delete", "referee_conflict_reason"):
@@ -156,33 +188,99 @@ def test_conflict_of_another_referee_is_404(host_client, tour, referee, conflict
         assert host_client.get(url).status_code == 404
 
 
+def test_adding_the_same_conflicts_twice_is_a_no_op(host_client, tour, referee, alpha, beta):
+    url = _url("referee_conflict_create", tour, pk=referee.pk)
+    data = {"teams": [alpha.pk], "reason": SECRET}
+    assert host_client.post(url, data).status_code == 302
+    # A second submit of the same page (back button, double click), plus a new team.
+    response = host_client.post(url, {"teams": [alpha.pk, beta.pk], "reason": "Other"})
+    assert response.status_code == 302
+    assert response.url == _url("referee_detail", tour, pk=referee.pk)
+    assert dict(referee.conflicts.values_list("team__name", "reason")) == {
+        "Alpha": SECRET,
+        "Beta": "Other",
+    }
+    assert _entries(action=LogEntry.Action.CREATE).count() == 2
+    # Teams with a conflict stay out of the checklist.
+    form = host_client.get(_url("referee_detail", tour, pk=referee.pk)).context["conflict_form"]
+    assert form.fields["teams"].choices == []
+
+
+def _assigned(referee, match):
+    return match.match_referees.filter(referee=referee).exists()
+
+
 @pytest.mark.parametrize("via", ["form", "detail"])
-def test_conflict_with_an_upcoming_assignment_is_refused(
-    host_client, tour, league, referee, alpha, via
+def test_a_conflict_with_an_upcoming_assignment_asks_then_unassigns(
+    host_client, tour, league, referee, alpha, beta, via
 ):
-    match = scheduled_match(StageFactory(league=league), home_team=alpha)
+    stage = StageFactory(league=league)
+    match = scheduled_match(stage, home_team=alpha, away_team=beta)
+    played = scheduled_match(stage, start=at(tour, 11), home_team=alpha)
     MatchRefereeFactory(match=match, referee=referee)
+    MatchRefereeFactory(match=played, referee=referee)
+    type(played).objects.filter(pk=played.pk).update(status="completed")
     if via == "form":
-        url, data = _url("referee_edit", tour, pk=referee.pk), _form_data(conflict_teams=[alpha.pk])
+        url = _url("referee_edit", tour, pk=referee.pk)
+        data = _form_data(conflict_teams=[alpha.pk], leagues=[league.pk])
     else:
         url, data = _url("referee_conflict_create", tour, pk=referee.pk), {"teams": [alpha.pk]}
 
     response = host_client.post(url, data)
 
-    assert response.status_code == 400
-    assert f"still assigned to {match.code}".encode() in response.content
+    assert response.status_code == 200
+    page = response.content.decode()
+    assert "Ada Lovelace is assigned to 1 upcoming match of the selected teams." in page
+    assert match.code in page and played.code not in page
+    assert f'name="unassign_matches" id="id_unassign_matches" value="{match.pk}"' in page
+    assert not RefereeTeamConflict.objects.exists()
+    assert _assigned(referee, match)
+
+    # Saving the confirm step without the tick asks again.
+    response = host_client.post(url, {**data, "unassign_step": "1"})
+    assert response.status_code == 200
+    assert b"Tick the box to unassign them" in response.content
     assert not RefereeTeamConflict.objects.exists()
 
+    response = host_client.post(url, {**data, "unassign_step": "1", "unassign_matches": match.pk})
 
-def test_played_matches_do_not_block_a_conflict(host_client, tour, league, referee, alpha):
-    match = scheduled_match(StageFactory(league=league), home_team=alpha)
-    MatchRefereeFactory(match=match, referee=referee)
-    type(match).objects.filter(pk=match.pk).update(status="completed")
-    response = host_client.post(
-        _url("referee_conflict_create", tour, pk=referee.pk), {"teams": [alpha.pk]}
-    )
     assert response.status_code == 302
     assert _teams(referee) == {"Alpha"}
+    assert not _assigned(referee, match)
+    assert _assigned(referee, played)  # played matches keep their referee
+    match.refresh_from_db()
+    page = host_client.get(
+        reverse("soccer:match_edit", kwargs={"slug": tour.slug, "code": match.code})
+    ).content.decode()
+    assert "Needs a referee." in page
+
+
+def test_a_match_assigned_after_the_confirm_page_asks_again(
+    host_client, tour, league, referee, alpha
+):
+    stage = StageFactory(league=league)
+    first = scheduled_match(stage, home_team=alpha)
+    second = scheduled_match(stage, start=at(tour, 11), away_team=alpha)
+    MatchRefereeFactory(match=first, referee=referee)
+    MatchRefereeFactory(match=second, referee=referee)  # landed after the page was drawn
+    url = _url("referee_conflict_create", tour, pk=referee.pk)
+
+    response = host_client.post(
+        url, {"teams": [alpha.pk], "unassign_step": "1", "unassign_matches": str(first.pk)}
+    )
+
+    assert response.status_code == 200
+    assert f'value="{first.pk},{second.pk}"'.encode() in response.content
+    assert not RefereeTeamConflict.objects.exists()
+    assert _assigned(referee, first) and _assigned(referee, second)
+
+
+def test_delete_referee_warns_that_conflicts_go_too(host_client, tour, referee, conflict):
+    page = host_client.get(_url("referee_delete", tour, pk=referee.pk))
+    assert (
+        b"Their league eligibility, availability windows and conflicts of interest will be "
+        b"removed too." in page.content
+    )
 
 
 # --- who sees what -------------------------------------------------------------------------
@@ -229,6 +327,8 @@ def test_detail_page_shows_the_reason_to_hosts_only(client_for, tour, referee, c
     host_page = client_for("host").get(url).content.decode()
     assert "Conflicts of interest" in host_page
     assert SECRET in host_page
+    assert "(hosts and admins)" in host_page
+    assert "Only hosts and admins see this." in host_page
     assert 'name="reason"' in host_page
     assert _url("referee_conflict_reason", tour, pk=referee.pk, cid=conflict.pk) in host_page
 

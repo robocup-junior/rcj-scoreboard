@@ -33,7 +33,8 @@
   </fieldset>
   <fieldset class="setup-section" aria-describedby="referee-conflicts-help{% if form.conflict_teams.errors %} referee-conflicts-errors{% endif %}">
     <legend>Conflicts of interest</legend>
-    <p id="referee-conflicts-help" class="setup-intro">{{ form.conflict_teams.help_text }}{% if form.instance.pk %} Hosts can record why on the referee's page.{% endif %}</p>
+    <p id="referee-conflicts-help" class="setup-intro">{{ form.conflict_teams.help_text }}{% if form.instance.pk %} Hosts and admins can record why on the referee's page.{% endif %}</p>
+    {% include "referee/_unassign_confirm.html" %}
     {% if form.conflict_teams.field.choices %}
       <div class="setup-leagues setup-conflicts">{{ form.conflict_teams }}</div>
     {% else %}
