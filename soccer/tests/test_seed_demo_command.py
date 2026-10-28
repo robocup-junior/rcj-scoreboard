@@ -113,3 +113,15 @@ def test_never_touches_a_tournament_it_did_not_create(settings):
     with pytest.raises(CommandError, match="not created by seed_demo"):
         _run(settings, "--reset", "--yes")
     assert Tournament.objects.get(slug=SLUG).name == "Real"
+
+
+@pytest.mark.parametrize("args", [(), ("--reset", "--yes")])
+def test_refuses_an_archived_demo_tournament(settings, args):
+    _run(settings)
+    tournament = Tournament.objects.get(slug=SLUG)
+    tournament.is_archived = True
+    tournament.save()
+    before = _counts()
+    with pytest.raises(CommandError, match="archived"):
+        _run(settings, *args)
+    assert _counts() == before

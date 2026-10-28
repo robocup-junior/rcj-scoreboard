@@ -171,6 +171,10 @@ class Command(BaseCommand):
             raise CommandError(
                 f"Tournament {slug!r} exists but was not created by seed_demo; leaving it alone."
             )
+        if existing and existing.is_archived:
+            raise CommandError(
+                f"Tournament {slug!r} is archived and read-only; unarchive it first."
+            )
         if reset and existing:
             if not yes and input(f"Delete tournament {slug!r} and all its data? [y/N] ") != "y":
                 raise CommandError("Aborted.")
