@@ -292,3 +292,21 @@ def test_referee_sees_own_availability(client, tour, referee, window):
     referee.save(update_fields=["user"])
     client.force_login(referee.user)
     assert "09:00" in client.get(_url("referee_detail", tour, pk=referee.pk)).content.decode()
+
+
+def test_referee_create_saves_optional_availability_atomically(host_client, tournament):
+    day = tournament.start_date
+    response = host_client.post(
+        _url("referee_create", tournament),
+        {
+            "first_name": "New",
+            "last_name": "Referee",
+            "active": "on",
+            "add_initial_availability": "on",
+            "availability_start": f"{day}T09:00",
+            "availability_end": f"{day}T17:00",
+        },
+    )
+    assert response.status_code == 302
+    referee = tournament.referees.get(first_name="New")
+    assert referee.availability.get().starts_at == _local(tournament, day, 9)

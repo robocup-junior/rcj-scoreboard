@@ -26,6 +26,7 @@ def upcoming_matches(tournament, league=None):
         "away_team",
         "field",
         "stage__league__tournament__schedule_template",
+        "stage__league__schedule_overrides",
     ).order_by("scheduled_start", "stage__order", "sequence")
 
 

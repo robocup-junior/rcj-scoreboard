@@ -1,0 +1,493 @@
+"""Regression tests for manual scheduling, batch changes and shared timing rules."""
+
+import datetime
+import zoneinfo
+
+import pytest
+from auditlog.models import LogEntry
+from django.core.exceptions import ValidationError
+from django.urls import reverse
+
+from core.forms.tournament import LeagueForm
+from core.tests.factories import (
+    FieldFactory,
+    LeagueFactory,
+    StageFactory,
+    TournamentFactory,
+)
+from soccer.assignments import assign_referee
+from soccer.models import LeagueScheduleOverrides, Match, MatchReferee
+from soccer.schedule_changes import (
+    ScheduleChange,
+    ScheduleChangeError,
+    change_schedule,
+    resolve_match,
+)
+from soccer.schedule_forms import MatchScheduleForm
+from soccer.scheduling import autoplace_stage, effective_match_duration, effective_match_timing
+from soccer.tests.factories import MatchRefereeFactory
+from soccer.tests.scheduling_helpers import (
+    at,
+    eligible_referee,
+    open_field,
+    pending_match,
+    scheduled_match,
+)
+from soccer.views.autoplace import build_plan
+
+pytestmark = pytest.mark.django_db
+MIN = datetime.timedelta(minutes=1)
+
+
+def url(match):
+    return reverse(
+        "soccer:match_schedule",
+        kwargs={"slug": match.stage.league.tournament.slug, "code": match.code},
+    )
+
+
+def stage_url(stage):
+    return reverse(
+        "soccer:stage_schedule",
+        kwargs={
+            "slug": stage.league.tournament.slug,
+            "abbrev": stage.league.abbrev,
+            "pk": stage.pk,
+        },
+    )
+
+
+def data(match, field, *, hour=10, **kwargs):
+    return {
+        "version": match.version,
+        "scheduled_start": at(match.stage.league.tournament, hour).strftime("%Y-%m-%dT%H:%M"),
+        "field": field.pk,
+        **kwargs,
+    }
+
+
+def change(match, field, start, *, version=None, refs=None):
+    return ScheduleChange(match, match.version if version is None else version, start, field, refs)
+
+
+def test_league_and_match_overrides_share_timing_and_validation(stage):
+    override = LeagueScheduleOverrides.objects.create(
+        league=stage.league, match_duration=18 * MIN, break_between_matches=0 * MIN
+    )
+    match = pending_match(stage, duration=None)
+    assert effective_match_duration(match) == 18 * MIN
+    timing = effective_match_timing(match)
+    assert timing.period_duration == 9 * MIN
+    assert timing.half_time_duration == 0 * MIN
+    match.duration = 12 * MIN
+    assert effective_match_duration(match) == 12 * MIN
+    override.match_duration = 0 * MIN
+    with pytest.raises(ValidationError):
+        override.full_clean()
+
+
+@pytest.mark.parametrize("earlier_long_break", [True, False])
+def test_shared_field_uses_longer_adjacent_league_break(
+    tournament, league, stage, earlier_long_break
+):
+    other_league = LeagueFactory(tournament=tournament)
+    other_stage = StageFactory(league=other_league)
+    for lg, gap in (
+        (league, 0 if earlier_long_break else 15),
+        (other_league, 15 if earlier_long_break else 0),
+    ):
+        LeagueScheduleOverrides.objects.create(
+            league=lg, match_duration=20 * MIN, break_between_matches=gap * MIN
+        )
+    field = open_field(tournament)
+    scheduled_match(other_stage, field=field, duration=None)
+    match = pending_match(stage, duration=None)
+    report = autoplace_stage(stage, n_referees_per_match=0)
+    assert report.placed_count == 1
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 9, 35)
+
+
+def test_gap_applies_to_match_just_outside_field_window(tournament, league, stage):
+    LeagueScheduleOverrides.objects.create(league=league, break_between_matches=10 * MIN)
+    field = open_field(tournament, start=datetime.time(10))
+    scheduled_match(StageFactory(league=league), field=field, start=at(tournament, 9, 35))
+    match = pending_match(stage)
+    autoplace_stage(stage, n_referees_per_match=0)
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 10, 10)
+
+
+def test_tournament_zero_ref_setting_places_without_referee_setup(stage):
+    template = stage.league.tournament.schedule_template
+    template.referees_per_match = 0
+    template.save()
+    open_field(stage.league.tournament)
+    match = pending_match(stage)
+    plan = build_plan(stage)
+    referee_check = next(
+        check for check in plan.preconditions if check.label == "Referee availability present"
+    )
+    assert referee_check.status == "ok"
+    report = autoplace_stage(stage)
+    assert report.placed_count == 1
+    assert not MatchReferee.objects.filter(match=match).exists()
+
+
+def test_referee_priority_breaks_equal_workload_ties(stage):
+    open_field(stage.league.tournament)
+    high = eligible_referee(stage.league, position=1)
+    eligible_referee(stage.league, position=7)
+    match = pending_match(stage)
+    autoplace_stage(stage)
+    assert MatchReferee.objects.get(match=match).referee == high
+
+
+def test_autoplace_tries_a_later_referee_availability_boundary(stage):
+    tournament = stage.league.tournament
+    open_field(tournament)
+    eligible_referee(stage.league, starts_at=at(tournament, 10))
+    match = pending_match(stage)
+    report = autoplace_stage(stage)
+    assert report.placed_count == 1
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 10)
+
+
+def test_manual_schedules_without_field_availability_and_bumps_version(stage, host):
+    match = pending_match(stage)
+    field = FieldFactory(tournament=stage.league.tournament)
+    change_schedule([change(match, field, at(stage.league.tournament, 10))], actor=host)
+    match.refresh_from_db()
+    assert (match.scheduled_start, match.field, match.version) == (
+        at(stage.league.tournament, 10),
+        field,
+        1,
+    )
+    assert LogEntry.objects.filter(object_pk=str(match.pk), actor=host).exists()
+
+
+def test_schedule_change_audit_entry_is_displayable(stage, host):
+    # auditlog's display code calls len() on every value; ints or dicts crash the admin.
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = scheduled_match(stage, field=field)
+    MatchRefereeFactory(match=match, referee=eligible_referee(stage.league))
+    match.refresh_from_db()
+    refs = [eligible_referee(stage.league), eligible_referee(stage.league)]
+    change_schedule([change(match, field, at(tournament, 10), refs=refs)], actor=host)
+    entry = LogEntry.objects.get(object_pk=str(match.pk), actor=host)
+    assert set(entry.changes) == {"scheduled_start", "field"}
+    assert all(isinstance(v, str) for pair in entry.changes.values() for v in pair)
+    assert set(entry.changes_display_dict) == {"scheduled start", "field"}
+
+
+@pytest.mark.parametrize("problem", ["field", "team", "referee", "window", "foreign", "league"])
+def test_manual_rejects_conflicts_without_writing(stage, problem):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = pending_match(stage)
+    other_field = open_field(tournament)
+    existing = scheduled_match(
+        StageFactory(league=stage.league),
+        start=at(tournament, 10),
+        field=field if problem == "field" else other_field,
+    )
+    refs = None
+    if problem == "team":
+        match.home_team = existing.home_team
+        match.save()
+    if problem == "referee":
+        ref = eligible_referee(stage.league)
+        MatchRefereeFactory(match=existing, referee=ref)
+        refs = [ref]
+    if problem == "window":
+        field.availability.update(ends_at=datetime.time(10, 10))
+    if problem == "foreign":
+        field = FieldFactory()
+    if problem == "league":
+        field.leagues.add(LeagueFactory(tournament=tournament))
+    version = match.version
+    with pytest.raises(ScheduleChangeError):
+        change_schedule([change(match, field, at(tournament, 10), refs=refs)])
+    match.refresh_from_db()
+    assert match.scheduled_start is None
+    assert match.version == version
+    assert not match.match_referees.exists()
+
+
+def test_existing_referee_is_checked_on_kickoff_change(stage):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    ref = eligible_referee(stage.league, ends_at=at(tournament, 10))
+    match = scheduled_match(stage, field=field)
+    MatchRefereeFactory(match=match, referee=ref)
+    with pytest.raises(ScheduleChangeError, match="unavailable"):
+        change_schedule([change(match, field, at(tournament, 10))])
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 9)
+    assert match.match_referees.get().referee == ref
+
+
+def test_batch_shift_ignores_selected_old_slots_and_preserves_spacing(stage):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    matches = [
+        scheduled_match(stage, field=field, start=at(tournament, 9, minute)) for minute in (0, 30)
+    ]
+    change_schedule([change(m, field, m.scheduled_start + 30 * MIN) for m in matches])
+    for match, minute in zip(matches, (30, 60), strict=True):
+        match.refresh_from_db()
+        assert match.scheduled_start == at(tournament, 9) + minute * MIN
+        assert match.version == 1
+
+
+def test_batch_shift_rejects_every_row_when_one_clashes(stage):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    matches = [
+        scheduled_match(stage, field=field, start=at(tournament, 9, minute)) for minute in (0, 30)
+    ]
+    scheduled_match(StageFactory(league=stage.league), field=field, start=at(tournament, 10))
+    with pytest.raises(ScheduleChangeError):
+        change_schedule([change(m, field, m.scheduled_start + 30 * MIN) for m in matches])
+    for match, minute in zip(matches, (0, 30), strict=True):
+        match.refresh_from_db()
+        assert match.scheduled_start == at(tournament, 9, minute)
+        assert match.version == 0
+
+
+def test_stale_version_rejects_including_referee_assignment_changes(stage):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = scheduled_match(stage, field=field)
+    assign_referee(match, eligible_referee(stage.league))
+    with pytest.raises(ScheduleChangeError) as exc:
+        change_schedule([change(match, field, at(tournament, 10))])
+    assert exc.value.stale
+    match.refresh_from_db()
+    assert match.version == 1
+    assert match.scheduled_start == at(tournament, 9)
+
+
+def test_preview_never_writes_and_names_overlapping_matches(stage, host_client):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = pending_match(stage)
+    blocker = scheduled_match(stage, field=field, start=at(tournament, 10))
+    response = host_client.post(url(match) + "?preview=1", data(match, field))
+    assert response.status_code == 200
+    body = response.json()
+    assert not body["valid"]
+    assert body["overlaps"] == [{"code": blocker.code, "url": url(blocker)}]
+    match.refresh_from_db()
+    assert match.scheduled_start is None and match.version == 0
+
+
+def test_quick_edit_and_batch_routes_work(stage, host_client):
+    tournament = stage.league.tournament
+    field = FieldFactory(tournament=tournament)
+    match = pending_match(stage)
+    assert host_client.get(stage_url(stage)).status_code == 200
+    assert host_client.get(url(match)).status_code == 200
+    response = host_client.post(url(match), data(match, field))
+    assert response.status_code == 302
+    match.refresh_from_db()
+    response = host_client.post(
+        stage_url(stage),
+        {"matches": [match.pk], f"version_{match.pk}": match.version, "minutes": -15},
+    )
+    assert response.status_code == 302
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 9, 45)
+
+
+def test_stale_http_submission_is_409(stage, host_client):
+    match = pending_match(stage)
+    field = FieldFactory(tournament=stage.league.tournament)
+    Match.objects.filter(pk=match.pk).update(version=1)
+    response = host_client.post(url(match), data(match, field))
+    assert response.status_code == 409
+    assert b"changed since" in response.content
+
+
+def test_result_staff_cannot_schedule(stage, scorer_client):
+    match = pending_match(stage)
+    field = FieldFactory(tournament=stage.league.tournament)
+    assert scorer_client.get(url(match)).status_code == 403
+    assert scorer_client.post(url(match), data(match, field)).status_code == 403
+    assert scorer_client.get(stage_url(stage)).status_code == 403
+
+
+def test_match_code_is_scoped_to_tournament(host_client, tournament):
+    foreign = pending_match(StageFactory())
+    path = reverse("soccer:match_schedule", kwargs={"slug": tournament.slug, "code": foreign.code})
+    assert host_client.get(path).status_code == 404
+
+
+def test_ambiguous_local_time_rejected():
+    tournament = TournamentFactory(
+        timezone="Europe/Bratislava",
+        start_date=datetime.date(2026, 10, 25),
+        end_date=datetime.date(2026, 10, 25),
+    )
+    match = pending_match(StageFactory(league=LeagueFactory(tournament=tournament)))
+    field = FieldFactory(tournament=tournament)
+    form = MatchScheduleForm(data(match, field, scheduled_start="2026-10-25T02:30"), match=match)
+    assert not form.is_valid()
+    assert "scheduled_start" in form.errors
+
+
+def test_failed_resolve_keeps_persisted_schedule_in_form(host_client, stage):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = scheduled_match(stage, field=field)
+    template = tournament.schedule_template
+    template.autoplace_enabled = False
+    template.save()
+    before = (match.scheduled_start, match.field_id, match.version)
+
+    response = host_client.post(url(match), {"action": "resolve", "version": match.version})
+
+    assert response.status_code == 400
+    assert b"Automatic placement is disabled" in response.content
+    assert b"This field is required" not in response.content
+    assert response.context["form"]["field"].value() == field.pk
+    local_start = match.scheduled_start.astimezone(zoneinfo.ZoneInfo(tournament.timezone))
+    assert response.context["form"]["scheduled_start"].value() == local_start.replace(tzinfo=None)
+    match.refresh_from_db()
+    assert (match.scheduled_start, match.field_id, match.version) == before
+
+
+def test_resolve_changes_only_requested_match_and_obeys_setting(stage):
+    tournament = stage.league.tournament
+    template = tournament.schedule_template
+    template.referees_per_match = 0
+    template.save()
+    field = open_field(tournament)
+    blocker = scheduled_match(stage, field=field)
+    match = pending_match(stage)
+    other = pending_match(stage)
+    resolve_match(match, version=0)
+    match.refresh_from_db()
+    blocker.refresh_from_db()
+    other.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 9, 30)
+    assert match.version == 1
+    assert blocker.scheduled_start == at(tournament, 9) and blocker.version == 0
+    assert other.scheduled_start is None and other.version == 0
+
+
+def test_league_form_roundtrip_null_and_override(league):
+    payload = {
+        "name": league.name,
+        "abbrev": league.abbrev,
+        "league_type": "soccer",
+        "points_win": 3,
+        "points_draw": 1,
+        "points_loss": 0,
+        "bye_home_goals": 10,
+        "match_duration_minutes": 17,
+        "break_between_matches_minutes": 0,
+    }
+    form = LeagueForm(payload, instance=league)
+    assert form.is_valid(), form.errors
+    form.save()
+    override = LeagueScheduleOverrides.objects.get(league=league)
+    assert override.match_duration == 17 * MIN and override.break_between_matches == 0 * MIN
+    payload.update(match_duration_minutes="", break_between_matches_minutes="")
+    form = LeagueForm(payload, instance=league)
+    assert form.is_valid(), form.errors
+    form.save()
+    assert not LeagueScheduleOverrides.objects.filter(league=league).exists()
+
+
+@pytest.mark.parametrize("seconds", [20, 90])
+def test_league_form_preserves_short_stored_slots(league, seconds):
+    LeagueScheduleOverrides.objects.create(
+        league=league, match_duration=datetime.timedelta(seconds=seconds)
+    )
+    initial = LeagueForm(instance=league)
+    payload = {
+        "name": league.name,
+        "abbrev": league.abbrev,
+        "league_type": "soccer",
+        "points_win": 3,
+        "points_draw": 1,
+        "points_loss": 0,
+        "bye_home_goals": 10,
+        "match_duration_minutes": initial.initial["match_duration_minutes"],
+    }
+    form = LeagueForm(payload, instance=league)
+    assert form.is_valid(), form.errors
+    form.save()
+    assert LeagueScheduleOverrides.objects.get(league=league).match_duration == datetime.timedelta(
+        seconds=seconds
+    )
+
+
+def test_rejected_batch_keeps_selection_and_shift(host_client, stage):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = scheduled_match(stage, field=field)
+    scheduled_match(StageFactory(league=stage.league), field=field, start=at(tournament, 9, 30))
+    response = host_client.post(
+        stage_url(stage),
+        {
+            "matches": [match.pk],
+            f"version_{match.pk}": match.version,
+            "minutes": "15",
+        },
+    )
+    assert response.status_code == 400
+    assert response.context["batch_form"]["minutes"].value() == "15"
+    assert response.context["selected_count"] == 1
+    assert next(row for row in response.context["rows"] if row["match"].pk == match.pk)["selected"]
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 9)
+
+
+def test_stale_batch_keeps_old_versions_until_explicit_reload(host_client, stage):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = scheduled_match(stage, field=field)
+    Match.objects.filter(pk=match.pk).update(version=1)
+    payload = {"matches": [match.pk], f"version_{match.pk}": 0, "minutes": "15"}
+    response = host_client.post(stage_url(stage), payload)
+    assert response.status_code == 409
+    assert response.context["schedule_stale"]
+    row = next(row for row in response.context["rows"] if row["match"].pk == match.pk)
+    assert row["selected"]
+    assert str(row["submitted_version"]) == "0"
+    assert response.context["batch_form"]["minutes"].value() == "15"
+    assert host_client.post(stage_url(stage), payload).status_code == 409
+    match.refresh_from_db()
+    assert match.version == 1 and match.scheduled_start == at(tournament, 9)
+
+
+def test_native_conflict_check_keeps_edits_without_saving(host_client, stage):
+    match = pending_match(stage)
+    field = FieldFactory(tournament=stage.league.tournament)
+    payload = data(match, field, action="preview")
+    response = host_client.post(url(match), payload)
+    assert response.status_code == 200
+    assert response["Content-Type"].startswith("text/html")
+    assert response.context["schedule_checked"]
+    assert response.context["form"]["scheduled_start"].value() == payload["scheduled_start"]
+    match.refresh_from_db()
+    assert match.scheduled_start is None and match.version == 0
+
+
+def test_timetable_groups_local_dates_and_disables_unscheduled_batch_rows(host_client, stage):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    pending = pending_match(stage)
+    local_start = at(tournament, 0, 30)
+    scheduled = scheduled_match(stage, field=field, start=local_start.astimezone(datetime.UTC))
+    response = host_client.get(stage_url(stage))
+    assert response.status_code == 200
+    rows = {row["match"].pk: row for row in response.context["rows"]}
+    assert rows[scheduled.pk]["day"] == tournament.start_date
+    assert rows[scheduled.pk]["can_shift"]
+    assert rows[pending.pk]["day"] is None
+    assert not rows[pending.pk]["can_shift"]

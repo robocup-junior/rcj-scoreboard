@@ -74,6 +74,7 @@ class AutoplacePlan(ActionPlan):
     field_window_count: int
     field_window_hours: float
     eligible_referee_count: int
+    required_referee_count: int = 1
     proposed_placed: list[_ProposedRow] = field(default_factory=list)
     proposed_unplaced: list[_UnplacedRow] = field(default_factory=list)
 
@@ -91,6 +92,7 @@ class AutoplacePlan(ActionPlan):
                 "Field availability",
                 f"{windows} window{pluralize(windows)}, {self.field_window_hours:.1f} h total",
             ),
+            ("Referees per match", self.required_referee_count),
             ("Eligible referees", self.eligible_referee_count),
         ]
 
@@ -167,6 +169,7 @@ def build_plan(stage) -> AutoplacePlan:
         "No matches in this stage; generate fixtures first.",
         **generate,
     )
+    template = None
     try:
         template = tournament.schedule_template
     except ScheduleTemplate.DoesNotExist:
@@ -177,6 +180,7 @@ def build_plan(stage) -> AutoplacePlan:
         )
     else:
         checks.ok("Schedule template configured")
+        plan.required_referee_count = template.referees_per_match
         checks.check(
             template.autoplace_enabled,
             "Auto-placement enabled",
@@ -209,10 +213,11 @@ def build_plan(stage) -> AutoplacePlan:
         fix_cap=Cap.TOURNAMENT_FIELDS_MANAGE,
     )
     checks.check(
-        referees > 0,
+        referees >= (template.referees_per_match if template else 1),
         "Referee availability present",
         f"{referees} eligible referee{pluralize(referees)}.",
-        "No active league-eligible referees with availability.",
+        "Not enough active league-eligible referees with availability. "
+        "Set Referees per match to 0 in schedule settings to place matches without referees.",
         fix_url=append_next(
             reverse("tournament:referee_list", kwargs={"slug": tournament.slug}), autoplace_url
         ),

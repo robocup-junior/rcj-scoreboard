@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from auditlog.models import LogEntry
 from django.db import IntegrityError, transaction
+from django.db.models import F
 
 from core.audit import created_changes, log_bulk
-from soccer.models import MatchReferee, Referee
+from core.models import Tournament
+from soccer.models import Match, MatchReferee, Referee
 from soccer.models.referee import has_covering_availability, team_conflict_message
 
 
@@ -42,10 +44,15 @@ def assign_referee(
         raise AssignmentError("Cannot assign a referee to a bye match.")
     try:
         with transaction.atomic():
+            Tournament.objects.select_for_update().get(pk=match.stage.league.tournament_id)
+            current = Match.objects.select_for_update().get(pk=match.pk)
+            if current.status != Match.Status.SCHEDULED:
+                raise AssignmentError("Only scheduled matches can have their referees changed.")
             rows = MatchReferee.objects.bulk_create(
                 [MatchReferee(match=match, referee=referee, role=role)]
             )
             log_bulk(rows, action=LogEntry.Action.CREATE, actor=actor, changes_for=created_changes)
+            Match.objects.filter(pk=match.pk).update(version=F("version") + 1)
     except IntegrityError as exc:
         raise AssignmentError(f"{referee} is already assigned to {match.code}.") from exc
     return rows[0]
@@ -61,5 +68,12 @@ def assignable_referees(match):
 
 def remove_referee(match, mr_pk) -> bool:
     """Delete the assignment row scoped to ``match``; True if one was removed."""
-    deleted, _ = MatchReferee.objects.filter(match=match, pk=mr_pk).delete()
-    return bool(deleted)
+    with transaction.atomic():
+        Tournament.objects.select_for_update().get(pk=match.stage.league.tournament_id)
+        current = Match.objects.select_for_update().get(pk=match.pk)
+        if current.status != Match.Status.SCHEDULED:
+            raise AssignmentError("Only scheduled matches can have their referees changed.")
+        deleted, _ = MatchReferee.objects.filter(match=match, pk=mr_pk).delete()
+        if deleted:
+            Match.objects.filter(pk=match.pk).update(version=F("version") + 1)
+        return bool(deleted)

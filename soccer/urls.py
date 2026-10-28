@@ -9,12 +9,14 @@ from soccer.views import (
     match_edit,
     progress,
     results_entry,
+    schedule,
     standings,
 )
 
 app_name = "soccer"
 
 match_patterns = [
+    path("schedule/", schedule.MatchScheduleView.as_view(), name="match_schedule"),
     path("edit/", match_edit.MatchEditView.as_view(), name="match_edit"),
     path(
         "referee-app/",
@@ -67,6 +69,7 @@ robot_patterns = [
 ]
 
 league_patterns = [
+    path("stages/<int:pk>/schedule/", schedule.StageScheduleView.as_view(), name="stage_schedule"),
     path(
         "inspection/",
         inspection.LeagueInspectionDashboardView.as_view(),

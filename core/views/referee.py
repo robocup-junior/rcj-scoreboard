@@ -182,6 +182,7 @@ class MyMatchesView(_ScheduleMixin, LoginRequiredVisibleMixin, TemplateView):
 
 
 class _RefereeFormMixin(FormPageMixin, NextUrlMixin, CapabilityRequiredMixin):
+    template_name = "referee/form.html"
     form_class = RefereeForm
     required_caps = Cap.REFEREES_MANAGE
     capability_sport = Sport.SOCCER
@@ -193,6 +194,7 @@ class _RefereeFormMixin(FormPageMixin, NextUrlMixin, CapabilityRequiredMixin):
         with transaction.atomic():
             self.object = form.save()
             form.sync_eligibility(self.object)
+            form.save_initial_availability(self.object)
         return redirect(self.get_success_url())
 
     def get_success_url(self):

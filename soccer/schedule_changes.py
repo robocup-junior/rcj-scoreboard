@@ -1,0 +1,299 @@
+"""Versioned day-of schedule changes using the auto-placer's occupancy rules."""
+
+from __future__ import annotations
+
+import datetime
+import zoneinfo
+from dataclasses import dataclass
+
+from auditlog.models import LogEntry
+from django.db import transaction
+from django.utils import timezone
+
+from core.models import Field
+from soccer.fixtures.common import actor_context
+from soccer.models import Match, MatchReferee, Referee
+from soccer.scheduling import (
+    PlannedPlacement,
+    Unplaced,
+    _attempt_match,
+    _build_preload,
+    _lock_tournament_rows,
+    _overlaps,
+    _ref_eligible_for_slot,
+    _validate_inputs,
+    effective_match_break,
+    effective_match_duration,
+    field_slot_blockers,
+)
+
+
+class ScheduleChangeError(Exception):
+    def __init__(self, errors, *, stale=False):
+        self.errors = errors
+        self.stale = stale
+        super().__init__(" ".join(errors))
+
+
+@dataclass(frozen=True)
+class ScheduleChange:
+    match: Match
+    version: int
+    start: datetime.datetime
+    field: Field
+    # None preserves existing roles and assignees. An empty list removes them.
+    referees: list[Referee] | None = None
+
+
+def placement_conflicts(placement, state, *, allow_unconfigured_field=False):
+    """Report all hard conflicts, including the match's existing referee assignments."""
+    match, pitch, start = placement.match, placement.field, placement.start
+    duration, gap = effective_match_duration(match), effective_match_break(match)
+    end = start + duration
+    problems = []
+    tournament = match.stage.league.tournament
+    if duration <= datetime.timedelta(0):
+        return ["Match duration must be positive."]
+    if match.is_bye or match.status != Match.Status.SCHEDULED:
+        problems.append("Only scheduled, non-bye matches can be rescheduled.")
+    if match.home_team_id is None or match.away_team_id is None:
+        problems.append("Resolve both teams before scheduling this match.")
+    windows = next(
+        (windows for field, windows in state.eligible_fields if field.pk == pitch.pk), None
+    )
+    field_leagues = {league.pk for league in pitch.leagues.all()}
+    if (
+        windows is None
+        or pitch.tournament_id != tournament.pk
+        or (field_leagues and match.stage.league_id not in field_leagues)
+    ):
+        problems.append("Choose a field in this tournament that accepts this league.")
+    elif not (allow_unconfigured_field and not windows) and not any(
+        ws <= start and end <= we for ws, we in windows
+    ):
+        problems.append("The whole match must fit inside one field availability window.")
+    tournament = match.stage.league.tournament
+    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    first = datetime.datetime.combine(tournament.start_date, datetime.time(), tzinfo=tz)
+    last = datetime.datetime.combine(
+        tournament.end_date + datetime.timedelta(days=1), datetime.time(), tzinfo=tz
+    )
+    if start < first or end > last:
+        problems.append(
+            f"The whole match must fit within the tournament dates ({tournament.timezone})."
+        )
+    if field_slot_blockers(start, end, state.field_occupancy.get(pitch.pk, []), gap):
+        problems.append("Field overlaps another match or its required break.")
+    for label, team_id in (("Home", match.home_team_id), ("Away", match.away_team_id)):
+        if team_id is not None and _overlaps(start, end, state.team_occupancy.get(team_id, [])):
+            problems.append(f"{label} team already has a match at this time.")
+    seen = set()
+    for ref, _ in placement.assignments:
+        if ref.pk in seen:
+            problems.append("A referee may only appear once on a match.")
+        seen.add(ref.pk)
+        if ref.tournament_id != tournament.pk or not _ref_eligible_for_slot(
+            ref, match, start, duration, state
+        ):
+            problems.append(
+                f"{ref}: inactive, unavailable, ineligible, has a team conflict, or already assigned at this time."
+            )
+    return problems
+
+
+def _assignments(change, fresh):
+    if change.referees is None:
+        return [(row.referee, row.role) for row in fresh.match_referees.all()]
+    existing = {row.referee_id: row.role for row in fresh.match_referees.all()}
+    return [
+        (
+            ref,
+            existing.get(
+                ref.pk, MatchReferee.Role.MAIN if index == 0 else MatchReferee.Role.ASSISTANT
+            ),
+        )
+        for index, ref in enumerate(change.referees)
+    ]
+
+
+def _fresh_changes(changes):
+    if not changes:
+        raise ScheduleChangeError(["Select at least one match."])
+    tournament = changes[0].match.stage.league.tournament
+    ids = [change.match.pk for change in changes]
+    if len(ids) != len(set(ids)):
+        raise ScheduleChangeError(["Select each match only once."])
+    fresh = {
+        match.pk: match
+        for match in Match.objects.filter(pk__in=ids, stage__league__tournament=tournament)
+        .select_related("stage__league__tournament__schedule_template")
+        .prefetch_related("match_referees__referee")
+    }
+    errors = []
+    placements = []
+    for change in changes:
+        match = fresh.get(change.match.pk)
+        if match is None:
+            errors.append("All matches must belong to this tournament.")
+        elif match.version != change.version:
+            errors.append(
+                f"{match.code} changed since you opened this page. Reload before trying again."
+            )
+        elif timezone.is_naive(change.start):
+            errors.append(f"{match.code}: enter a timezone-aware kickoff.")
+        else:
+            placements.append(
+                PlannedPlacement(match, change.start, change.field, _assignments(change, match))
+            )
+    if errors:
+        raise ScheduleChangeError(errors, stale=True)
+    return placements
+
+
+def _apply_changes(changes, *, persist):
+    placements = _fresh_changes(changes)
+    state = _build_preload(
+        placements[0].match.stage,
+        exclude_match_ids=[p.match.pk for p in placements],
+        include_all_fields=True,
+    )
+    errors = []
+    for placement in placements:
+        errors.extend(
+            f"{placement.match.code}: {error}"
+            for error in placement_conflicts(placement, state, allow_unconfigured_field=True)
+        )
+        state.add_placement(placement)
+    if errors:
+        raise ScheduleChangeError(errors)
+    if persist:
+        for placement in placements:
+            match = placement.match
+            # Tournament/match locks serialize schedule writers. CAS also protects
+            # against result writers, which deliberately do not take the tournament lock.
+            updated = Match.objects.filter(
+                pk=match.pk, version=match.version, status=Match.Status.SCHEDULED
+            ).update(
+                scheduled_start=placement.start,
+                field=placement.field,
+                version=match.version + 1,
+                updated_at=timezone.now(),
+            )
+            if not updated:
+                raise ScheduleChangeError(
+                    [f"{match.code} changed. Reload before trying again."], stale=True
+                )
+            # Preserve assignment IDs and timestamps when only the slot changes.
+            before = {row.referee_id: row.role for row in match.match_referees.all()}
+            after = {ref.pk: role for ref, role in placement.assignments}
+            removed = [ref_id for ref_id, role in before.items() if after.get(ref_id) != role]
+            MatchReferee.objects.filter(match=match, referee_id__in=removed).delete()
+            MatchReferee.objects.bulk_create(
+                [
+                    MatchReferee(match=match, referee=ref, role=role)
+                    for ref, role in placement.assignments
+                    if before.get(ref.pk) != role
+                ]
+            )
+            LogEntry.objects.log_create(
+                match,
+                action=LogEntry.Action.UPDATE,
+                changes={
+                    "scheduled_start": [str(match.scheduled_start), str(placement.start)],
+                    "field": [str(match.field_id), str(placement.field.pk)],
+                },
+            )
+    return placements
+
+
+def change_schedule(changes, *, actor=None, persist=True):
+    """All selected rows change together, or none do. Preview follows the same checks."""
+    if not persist:
+        return _apply_changes(changes, persist=False)
+    if not changes:
+        raise ScheduleChangeError(["Select at least one match."])
+    with transaction.atomic(), actor_context(actor):
+        _lock_tournament_rows(changes[0].match.stage)
+        return _apply_changes(changes, persist=True)
+
+
+def resolve_match(match, *, version, actor=None):
+    """Auto-place exactly this match, preserving all other fixtures and assignments."""
+    with transaction.atomic(), actor_context(actor):
+        _lock_tournament_rows(match.stage)
+        match = Match.objects.select_related("stage__league__tournament__schedule_template").get(
+            pk=match.pk
+        )
+        if match.version != version:
+            raise ScheduleChangeError(["Match changed. Reload before trying again."], stale=True)
+        if match.status != Match.Status.SCHEDULED or match.is_bye:
+            raise ScheduleChangeError(["Only scheduled, non-bye matches can be auto-resolved."])
+        template = match.stage.league.tournament.schedule_template
+        if not template.autoplace_enabled:
+            raise ScheduleChangeError(
+                ["Automatic placement is disabled in tournament schedule settings."]
+            )
+        count = template.referees_per_match
+        try:
+            _validate_inputs(match.stage, count)
+        except ValueError as exc:
+            raise ScheduleChangeError([str(exc)]) from exc
+        state = _build_preload(match.stage, exclude_match_ids=[match.pk])
+        result = _attempt_match(match, state, count)
+        if isinstance(result, Unplaced):
+            raise ScheduleChangeError(
+                [f"No automatic placement found: {result.reason.value.replace('_', ' ')}."]
+            )
+        return _apply_changes(
+            [
+                ScheduleChange(
+                    match,
+                    version,
+                    result.start,
+                    result.field,
+                    [ref for ref, _ in result.assignments],
+                )
+            ],
+            persist=True,
+        )
+
+
+def overlapping_matches(placement):
+    """Name the fixtures that block a proposed slot for the conflict preview."""
+    match, start, pitch = placement.match, placement.start, placement.field
+    end = start + effective_match_duration(match)
+    team_ids = {match.home_team_id, match.away_team_id} - {None}
+    referee_ids = {ref.pk for ref, _ in placement.assignments}
+    others = (
+        Match.objects.filter(
+            stage__league__tournament=match.stage.league.tournament,
+            scheduled_start__isnull=False,
+            is_bye=False,
+        )
+        .exclude(pk=match.pk)
+        .exclude(status__in=[Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
+        .select_related(
+            "stage__league__tournament__schedule_template",
+            "stage__league__schedule_overrides",
+            "field",
+        )
+        .prefetch_related("match_referees")
+    )
+    collisions = []
+    for other in others:
+        other_start = other.scheduled_start
+        other_end = other_start + effective_match_duration(other)
+        gap = max(effective_match_break(match), effective_match_break(other))
+        field_collision = other.field_id == pitch.pk and not (
+            end + gap <= other_start or start >= other_end + gap
+        )
+        overlap = not (end <= other_start or start >= other_end)
+        people_collision = overlap and (
+            bool(team_ids & {other.home_team_id, other.away_team_id})
+            or bool(
+                referee_ids & {assignment.referee_id for assignment in other.match_referees.all()}
+            )
+        )
+        if field_collision or people_collision:
+            collisions.append(other)
+    return collisions

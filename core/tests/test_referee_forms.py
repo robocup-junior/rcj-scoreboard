@@ -175,3 +175,63 @@ def test_availability_form_overnight_window_round_trips(tour, referee):
     assert edit.initial["date"] == tour.start_date
     assert edit.initial["end_date"] == next_day
     assert edit.initial["ends_at"] == datetime.time(2, 0)
+
+
+def test_new_referee_offers_optional_whole_event_window(tour):
+    form = RefereeForm(tournament=tour)
+    assert form.initial["availability_start"] == _local(tour, tour.start_date, 0)
+    assert form.initial["availability_end"] == _local(
+        tour, tour.end_date + datetime.timedelta(days=1), 0
+    )
+    assert form.fields["position"].label == "Priority"
+    assert "Lower numbers" in form.fields["position"].help_text
+
+
+def test_initial_availability_uses_tournament_local_time(tour):
+    form = RefereeForm(
+        data=_data(
+            add_initial_availability="on",
+            availability_start=f"{tour.start_date}T09:00",
+            availability_end=f"{tour.start_date}T17:00",
+        ),
+        tournament=tour,
+    )
+    assert form.is_valid(), form.errors
+    referee = form.save()
+    form.save_initial_availability(referee)
+    window = referee.availability.get()
+    assert window.starts_at == _local(tour, tour.start_date, 9)
+    assert window.ends_at == _local(tour, tour.start_date, 17)
+
+
+@pytest.mark.parametrize("start,end", [("09:00", ""), ("17:00", "09:00")])
+def test_initial_window_rejects_missing_or_reversed_times(tour, start, end):
+    form = RefereeForm(
+        data=_data(
+            add_initial_availability="on",
+            availability_start=f"{tour.start_date}T{start}" if start else "",
+            availability_end=f"{tour.start_date}T{end}" if end else "",
+        ),
+        tournament=tour,
+    )
+    assert not form.is_valid()
+    assert "availability_end" in form.errors
+
+
+def test_initial_window_rejects_wholly_outside_event(tour):
+    day = tour.start_date - datetime.timedelta(days=5)
+    form = RefereeForm(
+        data=_data(
+            add_initial_availability="on",
+            availability_start=f"{day}T09:00",
+            availability_end=f"{day}T17:00",
+        ),
+        tournament=tour,
+    )
+    assert not form.is_valid()
+    assert "availability_start" in form.errors
+
+
+def test_edit_referee_does_not_offer_initial_window(referee, tour):
+    form = RefereeForm(instance=referee, tournament=tour)
+    assert "add_initial_availability" not in form.fields
