@@ -84,7 +84,7 @@
                   <span class="progress-result mono">{% if r.result_label %}{{ r.result_label }}{% else %}<span class="progress-missing">—</span>{% endif %}</span>
                 </td>
                 <td class="progress-nowrap" data-label="Time">
-                  {% if r.scheduled_start %}{% timezone tournament.timezone %}{{ r.scheduled_start|date:"D j M H:i" }}{% endtimezone %}{% else %}<span class="progress-missing">Not scheduled</span>{% endif %}
+                  {% if r.scheduled_start %}{% timezone tournament.timezone %}{{ r.scheduled_start|date:"D j M H:i" }}{% endtimezone %}{% elif r.is_unplaced %}<span class="progress-missing">Not scheduled</span>{% else %}<span class="progress-missing">—</span>{% endif %}
                 </td>
                 <td data-label="Field">
                   {% if r.field_name %}<span class="mono">{{ r.field_name }}</span>{% else %}<span class="progress-missing">No field</span>{% endif %}

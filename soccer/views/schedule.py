@@ -198,6 +198,11 @@ class StageScheduleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
                     else match.version,
                 }
             )
+        # Matches still to be played without a time come first, under "Not scheduled";
+        # cancelled or finished ones without a time follow under their own heading.
+        rows.sort(
+            key=lambda row: 0 if row["match"].is_unscheduled else 1 if row["day"] is None else 2
+        )
         return render(
             self.request,
             "soccer/stage_schedule.html",

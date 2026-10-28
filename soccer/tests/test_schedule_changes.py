@@ -1,6 +1,7 @@
 """Regression tests for manual scheduling, batch changes and shared timing rules."""
 
 import datetime
+import re
 import zoneinfo
 
 import pytest
@@ -547,3 +548,23 @@ def test_match_schedule_page_for_a_finished_match_says_it_cannot_be_scheduled(ho
     page = host_client.get(url(match)).content.decode()
     assert "Only matches still to be played can be scheduled." in page
     assert "adjusted" not in page
+
+
+def test_stage_schedule_keeps_not_scheduled_for_matches_still_to_be_played(host_client, stage):
+    tournament = stage.league.tournament
+    cancelled = pending_match(stage)
+    Match.objects.filter(pk=cancelled.pk).update(status=Match.Status.CANCELLED)
+    pending = pending_match(stage)
+    placed = scheduled_match(
+        stage, field=open_field(tournament), start=at(tournament, 10).astimezone(datetime.UTC)
+    )
+    body = host_client.get(stage_url(stage)).content.decode()
+    headings = re.findall(r'<h2 class="soccer-day">([^<]*)</h2>', body)
+    assert headings[:2] == ["Not scheduled", "No time"]
+    assert len(headings) == 3  # then the placed match's day
+    # Each row sits under its own heading: the pending match first, the cancelled one after.
+    order = [body.index(f'data-match-code="{m.code}"') for m in (pending, cancelled, placed)]
+    assert order == sorted(order)
+    cancelled_row = body[order[1] : order[2]]
+    assert '<div class="soccer-fixture-time">—</div>' in cancelled_row
+    assert '<strong class="soccer-missing">Not set</strong>' not in cancelled_row

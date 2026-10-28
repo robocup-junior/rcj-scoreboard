@@ -210,6 +210,15 @@ def test_unplaced_row_shows_explicit_missing_copy(scorer_client, stage):
     assert cell(html, "Referees") == "No refs"
 
 
+@pytest.mark.parametrize("status", [Match.Status.CANCELLED, Match.Status.COMPLETED])
+def test_finished_match_without_a_time_shows_a_dash_not_not_scheduled(scorer_client, stage, status):
+    # "Not scheduled" is only for matches still to be played (#376).
+    reported(stage, status, group=1, scheduled_start=None, field=None)
+    html = get_html(scorer_client, stage)
+    assert cell(html, "Time") == "—"
+    assert "Not scheduled" not in html
+
+
 def test_schedule_button_is_called_schedule(host_client, stage):
     MatchFactory(stage=stage, group=1, scheduled_start=None, field=None)
     html = get_html(host_client, stage)
