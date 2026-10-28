@@ -10,7 +10,7 @@ from auditlog.models import LogEntry
 from django.db import transaction
 from django.utils import timezone
 
-from core.audit import log_change
+from core.audit import created_changes, log_bulk, log_change
 from core.models import Field
 from soccer.fixtures.common import actor_context
 from soccer.models import Match, MatchReferee, Referee
@@ -189,13 +189,15 @@ def _apply_changes(changes, *, persist):
             after = {ref.pk: role for ref, role in placement.assignments}
             removed = [ref_id for ref_id, role in before.items() if after.get(ref_id) != role]
             MatchReferee.objects.filter(match=match, referee_id__in=removed).delete()
-            MatchReferee.objects.bulk_create(
+            # bulk_create skips auditlog's signals; log the new rows like assign_referee does.
+            added = MatchReferee.objects.bulk_create(
                 [
                     MatchReferee(match=match, referee=ref, role=role)
                     for ref, role in placement.assignments
                     if before.get(ref.pk) != role
                 ]
             )
+            log_bulk(added, action=LogEntry.Action.CREATE, changes_for=created_changes)
             log_change(
                 match,
                 action=LogEntry.Action.UPDATE,

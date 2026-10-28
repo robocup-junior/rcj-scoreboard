@@ -172,14 +172,22 @@ def test_schedule_change_audit_entry_is_displayable(stage, host):
     tournament = stage.league.tournament
     field = open_field(tournament)
     match = scheduled_match(stage, field=field)
-    MatchRefereeFactory(match=match, referee=eligible_referee(stage.league))
+    replaced = MatchRefereeFactory(match=match, referee=eligible_referee(stage.league))
     match.refresh_from_db()
     refs = [eligible_referee(stage.league), eligible_referee(stage.league)]
     change_schedule([change(match, field, at(tournament, 10), refs=refs)], actor=host)
-    entry = LogEntry.objects.get(object_pk=str(match.pk), actor=host)
+    entries = LogEntry.objects.filter(actor=host)
+    entry = entries.get(content_type__model="match", object_pk=str(match.pk))
     assert set(entry.changes) == {"scheduled_start", "field"}
     assert all(isinstance(v, str) for pair in entry.changes.values() for v in pair)
     assert set(entry.changes_display_dict) == {"scheduled start", "field"}
+    # Referee swaps are logged per assignment row, with ids that resolve on display.
+    rows = entries.filter(content_type__model="matchreferee")
+    created = rows.filter(action=LogEntry.Action.CREATE)
+    assert sorted(e.changes["referee"][1] for e in created) == sorted(str(r.pk) for r in refs)
+    assert rows.get(action=LogEntry.Action.DELETE).object_pk == str(replaced.pk)
+    for row in rows:
+        assert isinstance(row.changes_display_dict, dict)
 
 
 @pytest.mark.parametrize("problem", ["field", "team", "referee", "window", "foreign", "league"])
