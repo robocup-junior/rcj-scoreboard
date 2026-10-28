@@ -49,6 +49,9 @@ from core.tests.factories import (
     StageFactory,
     TeamFactory,
     TournamentFactory,
+    VolunteerEventFactory,
+    VolunteerFactory,
+    VolunteerRoleFactory,
 )
 from rescue.constants import (
     RESCUE_APP_LABEL,
@@ -200,6 +203,7 @@ CAPABILITIES = {
     "tournament:schedule_settings": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:delete": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "rescue:team_portal_regenerate": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:archive": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:catigoal_refresh": CapabilityRule(Cap.TOURNAMENT_CATIGOAL_REFRESH, None),
     "tournament:league_create": CapabilityRule(Cap.TOURNAMENT_LEAGUES_MANAGE, None),
     "tournament:league_reorder": CapabilityRule(Cap.TOURNAMENT_LEAGUES_MANAGE, None),
@@ -259,6 +263,27 @@ CAPABILITIES = {
     "tournament:mail_template_create": CapabilityRule(Cap.MAIL_TEMPLATES_MANAGE, None),
     "tournament:mail_template_edit": CapabilityRule(Cap.MAIL_TEMPLATES_MANAGE, None),
     "tournament:mail_template_delete": CapabilityRule(Cap.MAIL_TEMPLATES_MANAGE, None),
+    **{
+        f"tournament:volunteer_{name}": CapabilityRule(Cap.TOURNAMENT_VOLUNTEERS_MANAGE, None)
+        for name in (
+            "list",
+            "create",
+            "detail",
+            "edit",
+            "delete",
+            "import",
+            "import_confirm",
+            "import_template",
+            "setup",
+            "inline_assign",
+            "role_create",
+            "role_edit",
+            "role_delete",
+            "event_create",
+            "event_edit",
+            "event_delete",
+        )
+    },
     "soccer:results_entry": CapabilityRule(Cap.RESULTS_ENTER, SOCCER),
     "soccer:match_result_json": CapabilityRule(Cap.RESULTS_ENTER, "league"),
     "soccer:match_reopen": CapabilityRule(Cap.RESULTS_CORRECT, "league"),
@@ -268,7 +293,7 @@ CAPABILITIES = {
     "soccer:inspection_profile": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "soccer:inspection_scan_robot": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
     "soccer:robot_inspection": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
-    "soccer:robot_module_register": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
+    "soccer:robot_module_register": CapabilityRule(Cap.SOCCER_MODULES_MANAGE, "league"),
     "soccer:robot_module_attach": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
     "soccer:robot_module_detach": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
     "soccer:robot_photo_upload": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
@@ -280,9 +305,13 @@ CAPABILITIES = {
     "soccer:advance_report": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "soccer:match_schedule": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "soccer:stage_schedule": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
-    "soccer:inspection_modules": CapabilityRule(Cap.SOCCER_INSPECT, SOCCER),
-    "soccer:inspection_module_edit": CapabilityRule(Cap.SOCCER_INSPECT, SOCCER),
-    "soccer:inspection_module_delete": CapabilityRule(Cap.SOCCER_INSPECT, SOCCER),
+    "soccer:inspection_modules": CapabilityRule(
+        Cap.SOCCER_INSPECT, SOCCER, post=Cap.SOCCER_MODULES_MANAGE
+    ),
+    "soccer:inspection_module_edit": CapabilityRule(Cap.SOCCER_MODULES_MANAGE, SOCCER),
+    "soccer:inspection_module_delete": CapabilityRule(Cap.SOCCER_MODULES_MANAGE, SOCCER),
+    "soccer:volunteers": CapabilityRule(Cap.VOLUNTEERS_MANAGE, SOCCER),
+    "rescue:volunteers": CapabilityRule(Cap.VOLUNTEERS_MANAGE, RESCUE),
     "rescue:rounds": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:round_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:fields": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
@@ -345,6 +374,7 @@ PUBLIC = frozenset(
         "soccer:league_standings",
         "soccer:stage_standings",
         "rescue:landing",
+        "soccer:landing",
         "rescue:league",
         "rescue:stage",
         "rescue:stage_ranking",
@@ -470,6 +500,7 @@ GLOBAL = {
     "accounts:verify": G_PUBLIC,
     "accounts:logout": G_LOGOUT,
     "core:my_teams": G_SIGNED_IN,  # the teams the user is a contact of
+    "core:sport_order": G_SIGNED_IN,  # the user's own sidebar order, any tournament
     "core:tournament_create": G_REGION_ADMIN,
     "core:catigoal_import": G_REGION_ADMIN,
     "core:catigoal_import_confirm": G_REGION_ADMIN,
@@ -588,6 +619,9 @@ class World:
     reservation: object
     slot: object
     shortlink: object
+    volunteer: object
+    volunteer_role: object
+    volunteer_event: object
 
 
 def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
@@ -675,11 +709,17 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
         reservation=reservation,
         slot=RescueReservationSlotFactory(reservation=reservation),
         shortlink=ShortLinkFactory(),
+        volunteer=VolunteerFactory(tournament=tournament),
+        volunteer_role=VolunteerRoleFactory(tournament=tournament),
+        volunteer_event=VolunteerEventFactory(tournament=tournament),
     )
 
 
 # What a ``pk`` kwarg means, by where it sits in the pattern (first match wins).
 _PK_KINDS = [
+    ("/volunteers/setup/roles/<int:pk>/", "volunteer_role"),
+    ("/volunteers/setup/events/<int:pk>/", "volunteer_event"),
+    ("/volunteers/<int:pk>/", "volunteer"),
     ("/stages/<int:pk>/", "stage"),
     ("/teams/<int:pk>/", "team"),
     ("/rescue/fields/<int:pk>/", "rescue_field"),
@@ -720,6 +760,9 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "module": world.module,
             "survey": world.survey,
             "reservation": world.reservation,
+            "volunteer": world.volunteer,
+            "volunteer_role": world.volunteer_role,
+            "volunteer_event": world.volunteer_event,
         }[kind].pk
 
     def file_pk():

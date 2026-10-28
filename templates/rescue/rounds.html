@@ -1,16 +1,21 @@
 {% extends "tournament/_base_tournament.html" %}
 
-{% block topbar_crumbs_extra %}
-  <span class="sep">/</span>
-  <a href="{% url 'rescue:landing' slug=tournament.slug %}">Rescue</a>
-  <span class="sep">/</span>
-  <span class="cur">Rounds</span>
-{% endblock %}
-
 {% block tournament_heading %}Rounds{% endblock %}
 
 {% block tournament_content %}
 {% include "_error_summary.html" %}
+<div class="panel">
+  <div class="panel-head"><div class="panel-title">Add numbered rounds</div></div>
+  <form method="post" class="panel-body d-flex flex-wrap gap-2 align-items-end" novalidate>
+    {% csrf_token %}
+    <input type="hidden" name="action" value="bulk">
+    {% include "_error_summary.html" with form=bulk_form %}
+    {% include "tournament/_form_field.html" with field=bulk_form.prefix %}
+    {% include "tournament/_form_field.html" with field=bulk_form.count %}
+    <button type="submit" class="btn btn-primary">Add numbered rounds</button>
+    <p class="muted">Continue after the highest existing number. Shared across this tournament's Rescue stages.</p>
+  </form>
+</div>
 <div class="panel">
   <div class="panel-head">
     <div class="panel-title">Add round</div>

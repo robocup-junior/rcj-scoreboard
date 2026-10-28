@@ -4,7 +4,6 @@ import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
 
-from core import mixins
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory
 from soccer import scheduling
 from soccer.models import RefereeTeamConflict
@@ -322,10 +321,6 @@ def test_each_conflict_change_is_logged_with_its_actor_and_no_reason(
     assert entries[2].changes_dict["reason"] == [REDACTED, REDACTED]
 
 
-@pytest.mark.skipif(
-    not hasattr(mixins, "archive_lock"),
-    reason="needs the archive write lock (#213), which this branch's base does not have yet",
-)
 @pytest.mark.parametrize(
     "name, data",
     [

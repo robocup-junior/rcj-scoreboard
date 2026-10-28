@@ -6,6 +6,7 @@ from django.urls import reverse
 from core.models import League
 from core.roles import Cap
 from core.scopes import can
+from rescue.models import RescueTeamProfile
 from rescue.portal import team_portal_url
 
 register = template.Library()
@@ -18,6 +19,9 @@ def team_portal_actions(context, team):
     if team.league.league_type != League.Type.RESCUE or not can(
         request.user, tournament, Cap.RESCUE_TEAM_SERVICES, league=team.league
     ):
+        return {}
+    if tournament.is_archived and not RescueTeamProfile.objects.filter(team=team).exists():
+        # Archived: no portal to open, and minting one on this GET would write.
         return {}
     return {
         "team": team,

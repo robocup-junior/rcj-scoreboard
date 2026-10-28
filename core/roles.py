@@ -34,6 +34,7 @@ class Cap(StrEnum):
     RANKING_VIEW_UNDISCLOSED = "ranking.view_undisclosed"
     REFEREES_MANAGE = "referees.manage"  # referee roster, availability, assignments
     STAFF_GRANT = "staff.grant"  # Users & roles panel: grant non-committee roles
+    VOLUNTEERS_MANAGE = "volunteers.manage"  # the sport's volunteers page and their roles
 
     # Rescue only.
     RESCUE_DOCS_CONFIGURE = "rescue.documents.configure"  # document + review setup
@@ -41,7 +42,8 @@ class Cap(StrEnum):
     RESCUE_TEAM_SERVICES = "rescue.team_services"  # cabinet, reservations, surveys
 
     # Soccer only.
-    SOCCER_INSPECT = "soccer.inspect"  # robot inspection desk
+    SOCCER_INSPECT = "soccer.inspect"  # robot inspection desk: checks, photos, module assignment
+    SOCCER_MODULES_MANAGE = "soccer.modules.manage"  # register, edit, delete modules
 
     # Generic mail, held by both committees; hosts see every sport.
     MAIL_SEND = "mail.send"  # compose, sent log, email detail (teams of the sport)
@@ -56,6 +58,7 @@ class Cap(StrEnum):
     TOURNAMENT_HOSTS_MANAGE = "tournament.hosts.manage"  # add / remove hosts
     TOURNAMENT_ACTIVITY_VIEW = "tournament.activity.view"  # activity log and its CSV export
     TOURNAMENT_REFEREE_CONFLICT_REASONS = "tournament.referees.conflict_reasons"  # why, per team
+    TOURNAMENT_VOLUNTEERS_MANAGE = "tournament.volunteers.manage"  # volunteer manager (PII)
 
 
 RESCUE_CAPS = frozenset(c for c in Cap if c.value.startswith("rescue."))
@@ -73,10 +76,12 @@ CAP_LABELS: dict[Cap, str] = {
     Cap.RANKING_VIEW_UNDISCLOSED: "See rankings before they are disclosed",
     Cap.REFEREES_MANAGE: "Manage referees and assign them",
     Cap.STAFF_GRANT: "Grant the sport's other roles",
+    Cap.VOLUNTEERS_MANAGE: "See and assign the sport's volunteers",
     Cap.RESCUE_DOCS_CONFIGURE: "Set up documents and reviews",
     Cap.RESCUE_DOCS_REVIEW: "Review assigned team documents",
     Cap.RESCUE_TEAM_SERVICES: "Manage cabinet, reservations and surveys",
-    Cap.SOCCER_INSPECT: "Inspect robots",
+    Cap.SOCCER_INSPECT: "Inspect robots and assign them modules",
+    Cap.SOCCER_MODULES_MANAGE: "Register, edit and delete modules",
     Cap.MAIL_SEND: "Email teams of the sport and read the sent log",
     Cap.MAIL_TEMPLATES_MANAGE: "Create, edit and delete email templates",
     Cap.TOURNAMENT_SETTINGS: "Change or delete the tournament and its schedule settings",
@@ -89,6 +94,7 @@ CAP_LABELS: dict[Cap, str] = {
     Cap.TOURNAMENT_REFEREE_CONFLICT_REASONS: (
         "See and edit why a referee has a conflict of interest with a team"
     ),
+    Cap.TOURNAMENT_VOLUNTEERS_MANAGE: "Manage volunteers, their roles and imports",
 }
 
 
@@ -141,7 +147,8 @@ ROLES: dict[str, Role] = {
             "soccer.committee",
             Sport.SOCCER,
             "Soccer committee",
-            "Runs soccer: leagues, fixtures, referees, inspection, results; grants soccer roles.",
+            "Runs soccer: leagues, fixtures, referees, inspection, module registry, results; "
+            "grants soccer roles.",
             _SOCCER_ALL,
             committee=True,
         ),
@@ -156,7 +163,8 @@ ROLES: dict[str, Role] = {
             "soccer.inspector",
             Sport.SOCCER,
             "Robot inspector",
-            "Runs the inspection desk: scans robots, records checks, modules and photos.",
+            "Runs the inspection desk: scans robots, records checks and photos, assigns "
+            "registered modules.",
             # The inspection desk is its own page; no stage progress needed.
             frozenset({Cap.SOCCER_INSPECT}),
         ),
