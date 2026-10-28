@@ -55,6 +55,8 @@
         <th scope="col">Who</th>
         <th scope="col">What</th>
         <th scope="col">Change</th>
+        <th scope="col">Before</th>
+        <th scope="col">After</th>
       </tr>
     </thead>
     <tbody>
@@ -73,6 +75,8 @@
               <span class="text-muted">&mdash;</span>
             {% endif %}
           </td>
+          {% include "activity/_record_cell.html" with record=row.before title="Before" %}
+          {% include "activity/_record_cell.html" with record=row.after title="After" %}
         </tr>
       {% endfor %}
       {% endtimezone %}
