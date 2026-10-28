@@ -1,5 +1,6 @@
 from django import forms
 
+from core.csv_import import MAX_ROWS
 from core.models import Team, TeamContact
 
 
@@ -106,7 +107,10 @@ class CsvUploadForm(forms.Form):
 
     csv_file = forms.FileField(
         label="CSV file",
-        help_text="UTF-8 CSV with a header row. Max 1 MB, 500 rows.",
+        help_text=(
+            f"UTF-8 CSV with a header row. Max 1 MB, {MAX_ROWS} lines "
+            "(a team with several contacts takes one line per contact)."
+        ),
     )
 
     def clean_csv_file(self):

@@ -250,7 +250,7 @@ class RefereeImportUploadForm(forms.Form):
 
     file = forms.FileField(
         label="CSV or JSON file",
-        help_text="UTF-8 CSV with a header row, or a JSON array. Max 1 MB, 500 rows.",
+        help_text="UTF-8 CSV with a header row, or a JSON array. Max 1 MB, 2000 rows.",
     )
 
     def clean_file(self):
