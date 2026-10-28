@@ -17,6 +17,7 @@ from core.mixins import (
     CapabilityRequiredMixin,
     LeagueScopedMixin,
     PublicOrMemberMixin,
+    TournamentLockedPostMixin,
 )
 from core.models import League, StageEntry, StageRound
 from core.roles import Cap
@@ -152,8 +153,15 @@ class _LeagueFormMixin(FormPageMixin, UniqueRaceMixin):
         return reverse("tournament:league_list", kwargs={"slug": self.tournament.slug})
 
 
+# Create and reorder lock the tournament (the order parent): they re-check the archive
+# on the locked row (#213).
 class LeagueCreateView(
-    CapabilityRequiredMixin, _LeagueOrderMixin, AppendOrderMixin, _LeagueFormMixin, CreateView
+    TournamentLockedPostMixin,
+    CapabilityRequiredMixin,
+    _LeagueOrderMixin,
+    AppendOrderMixin,
+    _LeagueFormMixin,
+    CreateView,
 ):
     required_caps = Cap.TOURNAMENT_LEAGUES_MANAGE
     submit_label = "Create"
@@ -278,5 +286,7 @@ class LeagueDeleteView(CapabilityRequiredMixin, LeagueScopedMixin, ConfirmDelete
         return self.url("tournament:league_detail")
 
 
-class LeagueReorderView(CapabilityRequiredMixin, _LeagueOrderMixin, ReorderMixin, View):
+class LeagueReorderView(
+    TournamentLockedPostMixin, CapabilityRequiredMixin, _LeagueOrderMixin, ReorderMixin, View
+):
     required_caps = Cap.TOURNAMENT_LEAGUES_MANAGE

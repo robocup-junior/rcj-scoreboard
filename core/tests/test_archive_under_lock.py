@@ -8,6 +8,7 @@ in its usual shape and writes nothing.
 """
 
 import datetime
+import json
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -15,9 +16,9 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.archive import ARCHIVED_MESSAGE, TournamentArchived, lock_tournament
-from core.models import Field, Tournament
+from core.models import Field, League, Tournament
 from core.referee_import import COLUMNS
-from core.tests.factories import FieldFactory
+from core.tests.factories import FieldFactory, LeagueFactory
 from rescue.models import RescueField, RescueRound
 from soccer.assignments import AssignmentError, assign_referee, remove_referee
 from soccer.fixtures import FixtureGenerationError, generate_single_elim
@@ -99,6 +100,35 @@ def test_field_delete_refuses_an_archive_after_dispatch(host_client, league, mon
     _archive(league.tournament)
     _assert_locked_page(host_client.post(_field_url("field_delete", league, field)))
     assert Field.objects.filter(pk=field.pk).exists()
+
+
+def test_league_create_refuses_an_archive_after_dispatch(
+    host_client, tournament, archive_after_dispatch
+):
+    url = reverse("tournament:league_create", kwargs={"slug": tournament.slug})
+    data = {
+        "name": "Late League",
+        "abbrev": "LTE",
+        "league_type": "soccer",
+        "points_win": 3,
+        "points_draw": 1,
+        "points_loss": 0,
+        "bye_home_goals": 10,
+    }
+    _assert_locked_page(host_client.post(url, data))
+    assert not tournament.leagues.filter(abbrev="LTE").exists()
+
+
+def test_league_reorder_answers_json_callers_in_their_shape(host_client, tournament, monkeypatch):
+    leagues = [LeagueFactory(tournament=tournament, abbrev=f"O{n}", order=n) for n in (1, 2, 3)]
+    monkeypatch.setattr("core.mixins.archive_lock", lambda *args, **kwargs: None)
+    _archive(tournament)
+    url = reverse("tournament:league_reorder", kwargs={"slug": tournament.slug})
+    body = json.dumps({"ordered_ids": [lg.pk for lg in reversed(leagues)]})
+    response = host_client.post(url, data=body, content_type="application/json")
+    assert response.status_code == 423
+    assert response.json() == {"ok": False, "reason": "archived"}
+    assert [League.objects.get(pk=lg.pk).order for lg in leagues] == [1, 2, 3]
 
 
 def test_tournament_delete_refuses_an_archive_after_dispatch(
