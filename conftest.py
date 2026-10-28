@@ -4,6 +4,13 @@ logged-in client per permission seat. Factories are imported lazily (they touch 
 import pytest
 
 
+def pytest_configure():
+    from django.conf import settings
+
+    # PBKDF2 costs ~0.28 s per make_password; the login views hash on every POST.
+    settings.PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
+
+
 @pytest.fixture
 def user(db):
     from core.tests.factories import UserFactory
