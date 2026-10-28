@@ -678,6 +678,9 @@ def test_import_creates_and_updates_in_one_pass(host_client, tour, vocabulary):
         "update": 1,
         "error": 0,
         "new_roles": 0,
+        "staff_grants": 0,
+        "new_accounts": 0,
+        "emails": 0,
     }
 
     response = host_client.post(_url("volunteer_import_confirm", tour), follow=True)

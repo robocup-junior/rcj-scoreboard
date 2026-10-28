@@ -93,7 +93,15 @@ def test_email_match_classifies_as_update_case_insensitively(tournament):
     )
     row = parsed.rows[0]
     assert (row.action, row.existing_pk) == ("update", existing.pk)
-    assert parsed.summary == {"create": 0, "update": 1, "error": 0, "new_roles": 0}
+    assert parsed.summary == {
+        "create": 0,
+        "update": 1,
+        "error": 0,
+        "new_roles": 0,
+        "staff_grants": 0,
+        "new_accounts": 0,
+        "emails": 0,
+    }
 
 
 def test_name_match_is_used_when_the_email_cell_is_empty(tournament):
@@ -465,7 +473,15 @@ def test_bad_values_error_but_keep_the_row_renderable(tournament, column, value,
     assert expected_field in parsed_row.errors
     # The preview renders row.data, so it must survive the error path.
     assert parsed_row.data["last_name"] == "B"
-    assert parsed.summary == {"create": 0, "update": 0, "error": 1, "new_roles": 0}
+    assert parsed.summary == {
+        "create": 0,
+        "update": 0,
+        "error": 1,
+        "new_roles": 0,
+        "staff_grants": 0,
+        "new_accounts": 0,
+        "emails": 0,
+    }
 
 
 def test_choice_labels_are_accepted_as_well_as_values(tournament):

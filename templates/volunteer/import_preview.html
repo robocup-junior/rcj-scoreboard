@@ -18,6 +18,9 @@
   an import with errors.
 </div>
 {% endif %}
+{% if confirm_error %}
+<div class="alert alert-danger" role="alert">{{ confirm_error }}</div>
+{% endif %}
 
 <div class="table-wrap">
   <table class="table table-sm">
@@ -82,13 +85,27 @@
   </table>
 </div>
 
-<div class="d-flex gap-2 mt-3">
+<div class="d-flex flex-wrap gap-2 mt-3 align-items-start">
   {% if not has_errors and summary.create|add:summary.update > 0 %}
   <form method="post"
         action="{% url 'tournament:volunteer_import_confirm' slug=tournament.slug %}"
         class="d-inline">
     {% csrf_token %}
-    <button type="submit" class="btn btn-primary">Confirm import</button>
+    {% if needs_staff_confirmation %}
+    <div class="confirm-box" data-testid="staff-confirm">
+      <h3>&#9888; This import also gives out staff roles</h3>
+      <ul>
+        <li>{{ summary.staff_grants }} staff role{{ summary.staff_grants|pluralize }} granted</li>
+        <li>{{ summary.new_accounts }} login account{{ summary.new_accounts|pluralize }} created</li>
+        <li>{{ summary.emails }} email{{ summary.emails|pluralize }} sent to tell people about their role</li>
+      </ul>
+      <label class="d-flex gap-2 align-items-center small mb-2">
+        <input type="checkbox" name="confirm_staff" id="confirm-staff" required>
+        Yes, grant these roles, create these accounts and send these emails
+      </label>
+    </div>
+    {% endif %}
+    <button type="submit" class="btn btn-primary" id="import-go"{% if needs_staff_confirmation %} disabled{% endif %}>Confirm import</button>
   </form>
   {% endif %}
   <a class="btn btn-outline-secondary"
@@ -96,4 +113,14 @@
   <a class="btn btn-outline-secondary"
      href="{% url 'tournament:volunteer_list' slug=tournament.slug %}">Cancel</a>
 </div>
+<script>
+  (function () {
+    var box = document.getElementById("confirm-staff");
+    var go = document.getElementById("import-go");
+    if (box && go) {
+      go.disabled = !box.checked;  // a browser may restore the box ticked
+      box.addEventListener("change", function () { go.disabled = !box.checked; });
+    }
+  })();
+</script>
 {% endblock %}
