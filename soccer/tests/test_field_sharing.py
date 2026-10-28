@@ -7,7 +7,7 @@ from auditlog.models import LogEntry
 from django.contrib.messages import get_messages
 from django.urls import reverse
 
-from core.models import Field
+from core.models import Field, Tournament
 from core.tests.factories import FieldFactory, LeagueFactory, StageFactory
 from soccer import scheduling
 from soccer.models import Match
@@ -123,6 +123,20 @@ def test_removing_a_league_with_unplayed_matches_is_refused(host_client, tournam
     assert "keep VIS ticked" in error
     assert set(table.leagues.all()) == {league, vis}
     assert "Not saved" in response.content.decode()
+
+
+def test_the_refusal_survives_a_corrupt_stored_timezone(host_client, tournament, league, vis):
+    """The match labels use the UTC fallback of ``tournament_tz``, not a 500."""
+    table = _shared_table(league, vis)
+    blocking = scheduled_match(StageFactory(league=vis), field=table, start=at(tournament, 9))
+    Tournament.objects.filter(pk=tournament.pk).update(timezone="Not/A/Real_Zone")
+
+    response = host_client.post(_url("field_edit", league, table), _data(league))
+
+    assert response.status_code == 400
+    [error] = response.context["form"].errors["leagues"]
+    assert f"{blocking.code} (" in error
+    assert set(table.leagues.all()) == {league, vis}
 
 
 def test_narrowing_an_any_league_field_checks_every_league_it_drops(

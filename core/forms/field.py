@@ -1,9 +1,7 @@
-import zoneinfo
-
 from django import forms
 
 from core.forms.team import PinnedParentUniqueMixin
-from core.models import Field, League
+from core.models import Field, League, tournament_tz
 from soccer.models import FieldAvailability, Match
 
 ANY_LEAGUE = "any"
@@ -116,7 +114,7 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
         matches = list(self.blocking_matches())
         if not matches:
             return
-        tz = zoneinfo.ZoneInfo(self.instance.tournament.timezone)
+        tz = tournament_tz(self.instance.tournament)
         labels = [_match_label(m, tz) for m in matches[:BLOCKING_MATCHES_SHOWN]]
         if len(matches) > len(labels):
             labels.append(f"and {len(matches) - len(labels)} more")
