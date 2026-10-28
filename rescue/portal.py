@@ -86,7 +86,7 @@ class TeamPortalMixin:
                 contact_access or staff_access
             ):
                 raise Http404
-            self.profile = get_or_create_team_profile(self.team)
+            self.profile = self._account_profile()
         else:
             try:
                 self.profile = RescueTeamProfile.objects.get(
@@ -107,6 +107,19 @@ class TeamPortalMixin:
         if locked := archive_lock(self, request, self.tournament, back_url=home):
             return locked
         return super().dispatch(request, *args, **kwargs)
+
+    def _account_profile(self):
+        """The team's profile, created on first use while the tournament is live.
+
+        Archived, nothing may be written, not even on a GET: a team that never had a
+        portal has none to open (the same as a private link that was never made).
+        """
+        if not self.tournament.is_archived:
+            return get_or_create_team_profile(self.team)
+        profile = RescueTeamProfile.objects.filter(team=self.team).first()
+        if profile is None:
+            raise Http404
+        return profile
 
     def staff_can(self, cap):
         """Whether the signed-in caller holds ``cap`` in the team's league. Such staff
