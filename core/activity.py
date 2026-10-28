@@ -163,6 +163,13 @@ def _display(entry: LogEntry, fk_names: dict | None, *, tz: datetime.tzinfo) -> 
 
         entry._get_changes_display_for_fk_field = cached
     display = entry.changes_display_dict
+    # A masked value is no choice, so auditlog's choices lookup turns it into "None" and a
+    # set value would read as blank; show what was stored ("[redacted]", "" or "None").
+    model = entry.content_type.model_class()
+    masked = auditlog.get_model_fields(model)["mask_fields"] if auditlog.contains(model) else []
+    for field, label, values in _labelled_fields(entry):
+        if field.name in masked and label in display and not _is_link(values):
+            display[label] = list(values)
     # auditlog renders datetimes in settings.TIME_ZONE (UTC); redo them from the raw values.
     for label, values in _datetime_changes(entry):
         if label in display:

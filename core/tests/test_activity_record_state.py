@@ -15,12 +15,13 @@ from django.utils import dateformat
 
 from core.activity import UNKNOWN, record_states
 from core.audit import created_changes, log_change
-from core.models import VolunteerAssignment
+from core.models import Volunteer, VolunteerAssignment
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
     UserFactory,
     VolunteerAssignmentFactory,
+    VolunteerFactory,
     VolunteerRoleFactory,
 )
 from soccer.models import Match, MatchReferee
@@ -289,3 +290,38 @@ def test_query_count_does_not_grow_with_nullable_foreign_keys(host_client, tourn
     after = {value for _, value, _ in response.context["rows"][0]["after"].rows}
     assert any(value and " Role " in value for value in after)  # "<league abbrev> Role n"
     assert len(many) == len(few)
+
+
+def test_masked_choices_read_as_redacted_on_the_page_and_in_the_csv(host_client, tournament):
+    # gender and country have choices; a masked value is none of them, and must still read
+    # as set ("[redacted]"), never as blank, while a cleared one reads as blank.
+    volunteer = VolunteerFactory(tournament=tournament, notes="Secret allergy")
+    volunteer.gender, volunteer.country = "male", "DE"
+    volunteer.save()
+    volunteer.gender = ""
+    volunteer.save()
+    url = reverse("tournament:activity", kwargs={"slug": tournament.slug})
+    volunteers_only = {"what": ContentType.objects.get_for_model(Volunteer).pk}
+
+    response = host_client.get(url, volunteers_only)
+    cleared, changed, _created = response.context["rows"]  # newest first
+    assert ("gender", "[redacted]", "[redacted]") in changed["changes"]
+    assert ("country", "[redacted]", "[redacted]") in changed["changes"]
+    assert ("gender", "[redacted]", "—") in cleared["changes"]
+    before = {label: value for label, value, _ in changed["before"].rows}
+    after = {label: value for label, value, _ in cleared["after"].rows}
+    assert before["gender"] == before["country"] == "[redacted]"
+    assert after["gender"] == "—" and after["country"] == "[redacted]"
+    html = response.content.decode()
+    for secret in ("Secret", "Female", "Male", "Slovakia", "Germany"):
+        assert secret not in html
+
+    body = b"".join(
+        host_client.get(
+            reverse("tournament:activity_csv", kwargs={"slug": tournament.slug}), volunteers_only
+        ).streaming_content
+    ).decode()
+    assert "gender: [redacted] → [redacted]" in body
+    assert "country: [redacted]" in body
+    for secret in ("Secret", "Female", "Male", "Slovakia", "Germany"):
+        assert secret not in body
