@@ -363,7 +363,8 @@ def record_states(
     an older update the rest is replayed from the object's other entries, forward from its
     create and backward from the row as it is now; a field neither direction accounts for,
     or on which they disagree, is unknown. Queries: one for the histories, one per model
-    for the current rows and one per model the foreign keys point at, however many entries.
+    for the current rows and one per model the foreign keys point at (plus one per nullable
+    foreign key of that model), however many entries.
     """
     sides = {}
     incomplete = defaultdict(set)  # model -> object pks whose history is replayed
@@ -576,7 +577,8 @@ def _merge(recorded: dict, forward: dict, backward: dict) -> dict:
 
 
 def _prefetch_fk_names(sides: Iterable[_Sides], fk_names: dict) -> None:
-    """Fill ``fk_names`` (as ``change_rows`` reads it) with one query per related model."""
+    """Fill ``fk_names`` (as ``change_rows`` reads it) with one query per related model,
+    plus one per nullable foreign key of it."""
     wanted = defaultdict(set)
     for side in sides:
         relations = {f.name: f for f in audited_fields(side.model) if f.is_relation}
