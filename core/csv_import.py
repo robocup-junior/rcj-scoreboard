@@ -13,19 +13,23 @@ from django.core.validators import EmailValidator
 from django_countries import Countries
 
 from core.models import League
-from core.team_contacts import parse_contact_lines
+from core.team_contacts import MAX_CONTACTS, clean_contact, parse_contact_lines
 
-EXPECTED_COLUMNS = frozenset(
-    {
-        "name",
-        "country",
-        "seed",
-        "start_number",
-        "mentor_name",
-        "mentor_email",
-        "members",
-    }
+CONTACT_COLUMNS = ("contact_kind", "contact_name", "contact_email")
+# Header order of the example file. Only the contact columns are optional.
+COLUMNS = (
+    "name",
+    "country",
+    "seed",
+    "start_number",
+    "mentor_name",
+    "mentor_email",
+    "members",
+    *CONTACT_COLUMNS,
 )
+EXPECTED_COLUMNS = frozenset(COLUMNS) - set(CONTACT_COLUMNS)
+# Older files may put all of a team's contacts in one quoted ``contacts`` cell instead.
+_ALLOWED_COLUMNS = frozenset(COLUMNS) | {"contacts"}
 
 MAX_ROWS = 500
 
@@ -38,13 +42,16 @@ _COUNTRY_CODES: frozenset[str] = frozenset(dict(Countries()))
 
 @dataclass
 class ParsedRow:
-    """``row_number`` counts the header as row 1; ``action`` is create / update / error."""
+    """``row_number`` counts the header as row 1; ``action`` is create / update / error,
+    or ``contact`` for a line that adds a contact to the team row above it."""
 
     row_number: int
     action: str
     data: dict
     existing_pk: int | None = None
     errors: dict[str, str] = field(default_factory=dict)
+    # Contacts read from this line, for the preview; ``data["contacts"]`` holds the team's.
+    contacts: list[dict] = field(default_factory=list)
 
 
 @dataclass
@@ -83,7 +90,7 @@ def parse_teams_csv(file_like: IO[bytes], league: League) -> ParsedImport:
         file_errors.append(f"Duplicate column(s): {', '.join(dupes)}")
     header = set(fieldnames)
     missing = sorted(EXPECTED_COLUMNS - header)
-    extra = sorted(header - EXPECTED_COLUMNS - {"contacts"})
+    extra = sorted(header - _ALLOWED_COLUMNS)
     if missing:
         file_errors.append(f"Missing columns: {', '.join(missing)}")
     if extra:
@@ -165,6 +172,7 @@ def _parse_row(raw: dict, row_number: int) -> ParsedRow:
         action="error" if errors else "create",
         data=data,
         errors=errors,
+        contacts=list(data.get("contacts", [])),
     )
 
 
@@ -184,9 +192,74 @@ def _flag_duplicates(rows: list[ParsedRow], key: str, message) -> None:
             row.errors[key] = message(value, others)
 
 
+def _is_blank(value) -> bool:
+    """``value`` is one cell, or the list of cells beyond the header width."""
+    if isinstance(value, list):
+        return all(_is_blank(item) for item in value)
+    return not (value or "").strip()
+
+
+def _add_line_contact(row: ParsedRow, entered: dict, team_contacts: list[dict]) -> None:
+    """Add the contact on ``row`` to its team's list, or record why it can't be added."""
+    try:
+        contact = clean_contact(**entered)
+    except ValidationError as exc:
+        row.contacts.append(entered)
+        row.errors["contact"] = exc.messages[0]
+    else:
+        row.contacts.append(contact)
+        if any(c["email"] == contact["email"] for c in team_contacts):
+            row.errors["contact"] = f"duplicate email {contact['email']} for this team."
+        else:
+            team_contacts.append(contact)
+    if row.errors:
+        row.action = "error"
+
+
+def _parse_lines(data_rows) -> list[ParsedRow]:
+    """A line with blank team columns adds its contact to the nearest team row above it.
+
+    A team's contact lines replace its contacts, like a filled ``contacts`` cell.
+    """
+    rows: list[ParsedRow] = []
+    teams: list[tuple[ParsedRow, list[dict]]] = []
+    for row_number, raw in enumerate(data_rows, start=2):
+        entered = {
+            key.removeprefix("contact_"): (raw.get(key) or "").strip() for key in CONTACT_COLUMNS
+        }
+        if not all(_is_blank(value) for key, value in raw.items() if key not in CONTACT_COLUMNS):
+            row = _parse_row(raw, row_number)
+            teams.append((row, []))
+        elif not any(entered.values()):
+            row = ParsedRow(row_number, "error", {"name": ""})
+            row.errors["__all__"] = "Row has neither team nor contact data."
+        elif not teams:
+            row = ParsedRow(row_number, "error", {"name": ""})
+            row.contacts.append(entered)
+            row.errors["__all__"] = "Contact line before any team row."
+        else:
+            row = ParsedRow(row_number, "contact", {"team": teams[-1][0].data["name"]})
+        rows.append(row)
+        if any(entered.values()) and teams:
+            _add_line_contact(row, entered, teams[-1][1])
+
+    for team, contacts in teams:
+        if not contacts:
+            continue
+        if "contacts" in team.data or "contacts" in team.errors:
+            team.errors["contacts"] = "Use the contacts cell or contact lines, not both."
+        elif len(contacts) > MAX_CONTACTS:
+            team.errors["contacts"] = f"At most {MAX_CONTACTS} contacts per team."
+        else:
+            team.data["contacts"] = contacts
+        if team.errors:
+            team.action = "error"
+    return rows
+
+
 def _validate_and_classify(data_rows, league):
     """Order matters: classify before create-only checks so blank cells mean "leave alone"."""
-    rows = [_parse_row(raw, row_number=idx) for idx, raw in enumerate(data_rows, start=2)]
+    rows = _parse_lines(data_rows)
 
     # Rows with non-name shape errors still get classified (and keep the pk).
     classifiable = [r for r in rows if r.data.get("name") and "name" not in r.errors]

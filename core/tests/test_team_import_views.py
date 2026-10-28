@@ -1,10 +1,14 @@
 """Team CSV import: upload + preview, and the transactional confirm."""
 
+import csv
+import io
+
 import pytest
 from auditlog.models import LogEntry
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
+from core.csv_import import COLUMNS
 from core.models import Team
 from core.tests.factories import LeagueFactory, TeamFactory
 from tests.helpers import assert_access
@@ -42,6 +46,19 @@ def _import(client, league, *rows):
 
 def _flash(response):
     return [m.message for m in response.context["messages"]]
+
+
+def _contacts_body(*rows: dict, columns=COLUMNS) -> bytes:
+    """A file with every column; ``rows`` give the nonblank cells."""
+    out = io.StringIO()
+    writer = csv.DictWriter(out, columns, restval="")
+    writer.writeheader()
+    writer.writerows(rows)
+    return out.getvalue().encode()
+
+
+def _contacts(team):
+    return set(team.contacts.values_list("kind", "name", "email"))
 
 
 def test_upload_access(client_for, league):
@@ -149,3 +166,40 @@ def test_confirm_rolls_back_when_update_target_was_deleted(host_client, league):
     assert any("deleted after preview" in m for m in _flash(response))
     assert not Team.objects.filter(league=league).exists()
     assert _stash_key(league) not in host_client.session
+
+
+def test_preview_groups_contact_lines_under_their_team(host_client, league):
+    body = _contacts_body(
+        {"name": "Alice", "country": "SK", "contact_kind": "mentor", "contact_email": "pat@x.test"},
+        {"contact_kind": "member", "contact_name": "Alex", "contact_email": "alex@x.test"},
+        {"name": "Bob", "country": "US"},
+    )
+    html = _upload(host_client, league, body=body).content.decode()
+    assert html.count('<span class="badge bg-secondary">Contact</span>') == 1
+    assert "&#8627; Alice" in html
+    assert html.index("pat@x.test") < html.index("alex@x.test") < html.index("Bob")
+    assert host_client.session[_stash_key(league)]["summary"] == {
+        "create": 2,
+        "update": 0,
+        "error": 0,
+    }
+
+
+def test_contact_lines_replace_the_teams_contacts(host_client, league):
+    team = TeamFactory(league=league, name="Team")
+    team.contacts.create(kind="mentor", name="Old", email="old@example.org")
+    body = _contacts_body(
+        {
+            "name": "Team",
+            "contact_kind": "mentor",
+            "contact_name": "Pat",
+            "contact_email": "pat@example.org",
+        },
+        {"contact_kind": "member", "contact_name": "Alex", "contact_email": "alex@example.org"},
+    )
+    _upload(host_client, league, body=body)
+    host_client.post(_url("team_import_confirm", league))
+    assert _contacts(team) == {
+        ("mentor", "Pat", "pat@example.org"),
+        ("member", "Alex", "alex@example.org"),
+    }
