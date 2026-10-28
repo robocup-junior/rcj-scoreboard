@@ -13,7 +13,7 @@ from auditlog.registry import auditlog
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import FieldDoesNotExist, ValidationError
-from django.db.models import Q, QuerySet
+from django.db.models import Prefetch, Q, QuerySet
 from django.utils import dateformat
 from django.utils.encoding import smart_str
 
@@ -586,9 +586,16 @@ def _prefetch_fk_names(sides: Iterable[_Sides], fk_names: dict) -> None:
                 pks[value] = related._meta.pk.to_python(value)
             except ValidationError:
                 continue  # auditlog shows such a value as stored
-        # select_related(): most __str__ methods name a parent (a stage's league, ...).
+        # select_related(): most __str__ methods name a parent (a stage's league, ...). It
+        # skips nullable foreign keys, so those come in one prefetch each (a volunteer
+        # role's league) rather than one query per object.
+        nullable = [
+            Prefetch(f.name, queryset=_get_manager_from_settings(f.related_model).select_related())
+            for f in related._meta.concrete_fields
+            if f.many_to_one and f.null
+        ]
         manager = _get_manager_from_settings(related)
-        found = manager.select_related().in_bulk(list(pks.values()))
+        found = manager.select_related().prefetch_related(*nullable).in_bulk(list(pks.values()))
         for value, pk in pks.items():
             obj = found.get(pk)
             fk_names[(related, value)] = (
