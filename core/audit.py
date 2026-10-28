@@ -4,6 +4,9 @@ Each audited model declares the FK path to its tournament with ``audit_scope``. 
 installed ``get_additional_data`` hook stamps signal-written entries; ``log_change``
 stamps hand-written ones. A ``pre_save`` guard on ``LogEntry`` refuses anything else.
 ``audit_context`` adds markers (and an actor) to every entry written inside it, either way.
+
+Update entries also carry ``additional_data["unchanged"]``: the record's other audited
+fields as they stood, so the Activity page can show the whole row before and after.
 """
 
 import copy
@@ -16,7 +19,7 @@ from auditlog.diff import model_instance_diff
 from auditlog.models import LogEntry
 from auditlog.registry import auditlog
 from django.contrib.contenttypes.models import ContentType
-from django.core.exceptions import ImproperlyConfigured
+from django.core.exceptions import FieldDoesNotExist, ImproperlyConfigured
 from django.db.models import SET_NULL, Model
 from django.db.models.signals import post_delete, pre_delete, pre_save
 from django.dispatch import receiver
@@ -63,6 +66,9 @@ def _get_additional_data(self) -> dict:
     return {
         **(_MARKERS.get() or {}),
         "tournament_id": tournament_id if tournament_id is not None else tournament_id_for(self),
+        # Signal-written: ``self`` holds the saved values. Trimmed to what the entry did not
+        # change (and dropped from creates and deletes) by ``_trim_record`` below.
+        "unchanged": record_state(self),
     }
 
 
@@ -80,6 +86,32 @@ def audited_fields(model: type[Model]) -> list:
         for field in model._meta.concrete_fields
         if (not include or field.name in include) and field.name not in exclude
     ]
+
+
+#: Longer values (e.g. a big JSON blob) stay out of ``unchanged``; the page reads them as
+#: unknown rather than storing the same text again on every update.
+RECORD_VALUE_LIMIT = 2000
+
+
+def record_state(obj: Model, *, limit: int | None = RECORD_VALUE_LIMIT) -> dict[str, str]:
+    """Every audited field of ``obj`` as auditlog writes it, masks applied, ``"None"`` kept.
+
+    Deferred fields are left out (reading them would cost a query each, and the page shows a
+    missing field as unknown, never as a guess), and so are values over ``limit``.
+    """
+    deferred = obj.get_deferred_fields()
+    names = [
+        field.name
+        for field in audited_fields(type(obj))
+        if not field.primary_key and field.attname not in deferred
+    ]
+    if not names:
+        return {}
+    # A diff from nothing renders and masks each value exactly as a create entry does; it
+    # only leaves out values that are None.
+    values = model_instance_diff(None, obj, fields_to_check=names) or {}
+    state = {name: values[name][1] if name in values else "None" for name in names}
+    return {k: v for k, v in state.items() if limit is None or len(v) <= limit}
 
 
 def _cache_tournament_id(sender, instance, **kwargs):
@@ -220,6 +252,9 @@ def log_change(obj, *, action: int, actor=None, changes: dict, extra: dict | Non
             **(_MARKERS.get() or {}),
             **extra,
             "tournament_id": tournament_id_for(obj),
+            # ``obj`` may still hold the pre-``update()`` values of the changed fields, which
+            # ``_trim_record`` drops; the rest of the row is the same either way.
+            "unchanged": record_state(obj),
         },
     )
 
@@ -290,3 +325,29 @@ def _require_tournament(sender, instance, **kwargs):
     if not isinstance(data, dict) or not isinstance(data.get("tournament_id"), int):
         raise AuditScopeError(f"Audit entry for {instance.object_repr!r} has no tournament_id")
 
+
+@receiver(pre_save, sender=LogEntry, dispatch_uid="audit_trim_record")
+def _trim_record(sender, instance, **kwargs):
+    """Keep ``unchanged`` on updates only, minus the fields the entry itself records.
+
+    Creates and deletes already hold every field in their changes.
+    """
+    data = instance.additional_data
+    if instance.pk or not isinstance(data, dict) or "unchanged" not in data:
+        return
+    if instance.action != LogEntry.Action.UPDATE:
+        del data["unchanged"]
+        return
+    changes = instance.changes if isinstance(instance.changes, dict) else {}
+    model = instance.content_type.model_class()
+    # Hand-written changes may name a foreign key by its attname (``reported_by_id``).
+    changed = {field_name(model, key) for key in changes}
+    data["unchanged"] = {k: v for k, v in data["unchanged"].items() if k not in changed}
+
+
+def field_name(model: type[Model] | None, key: str) -> str:
+    """The model field ``key`` names (``reported_by_id`` -> ``reported_by``), else ``key``."""
+    try:
+        return model._meta.get_field(key).name
+    except AttributeError, FieldDoesNotExist:
+        return key

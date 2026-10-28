@@ -35,6 +35,7 @@ from soccer.tests.scheduling_helpers import (
     scheduled_match,
 )
 from soccer.tests.test_catigoal_committer import _import, _republish
+from tests.helpers import entry_markers
 
 pytestmark = pytest.mark.django_db
 
@@ -283,7 +284,7 @@ def test_reopen_entry_is_scoped(stage):
     reopen_match(match=match, actor=actor, submitted_version=match.version)
 
     (entry,) = new_entries(before, Match)
-    assert entry.additional_data == {
+    assert entry_markers(entry) == {
         "event": "match_reopen",
         "tournament_id": stage.league.tournament_id,
     }

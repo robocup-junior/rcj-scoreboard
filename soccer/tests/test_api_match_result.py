@@ -25,6 +25,7 @@ from soccer.tests.factories import (
 from soccer.tests.referee_api_helpers import mint_scorer_token
 from soccer.views import match_edit
 from tests.audit_guard import unlogged_writes
+from tests.helpers import entry_markers
 
 pytestmark = pytest.mark.django_db
 
@@ -170,7 +171,7 @@ def _assert_from_the_referee_app(entry, token, match, scorer):
     """The marker, actor and address every write of a submission carries."""
     assert entry.actor_id == scorer.pk
     assert entry.remote_addr == "127.0.0.1"
-    assert entry.additional_data == {
+    assert entry_markers(entry) == {
         "via_token": {"id": token.pk, "match": match.code},
         "tournament_id": match.stage.league.tournament_id,
     }

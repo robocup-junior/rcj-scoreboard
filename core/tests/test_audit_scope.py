@@ -7,8 +7,9 @@ from django.db import transaction
 from core.audit import AuditScopeError, log_change, scoped_models
 from core.tests import factories
 from rescue.tests import factories as rescue_factories
-from soccer.models import MatchCapabilityToken
+from soccer.models import MatchCapabilityToken, Referee
 from soccer.tests import factories as soccer_factories
+from tests.helpers import entry_markers
 
 pytestmark = pytest.mark.django_db
 
@@ -193,10 +194,58 @@ def test_moving_object_within_tournament_is_allowed():
 def test_log_change_merges_extra_data():
     match = soccer_factories.MatchFactory()
     entry = log_change(match, action=LogEntry.Action.UPDATE, changes={}, extra={"event": "x"})
-    assert entry.additional_data == {
+    assert entry_markers(entry) == {
         "event": "x",
         "tournament_id": match.stage.league.tournament_id,
     }
 
     with pytest.raises(AuditScopeError):
         log_change(match, action=LogEntry.Action.UPDATE, changes={}, extra={"tournament_id": 1})
+
+
+def test_update_entries_store_the_rest_of_the_record(tournament):
+    referee = soccer_factories.RefereeFactory(
+        tournament=tournament, first_name="Ada", last_name="Lovelace"
+    )
+    referee.first_name = "Grace"
+    referee.save()
+    referee.delete()
+    created, updated, deleted = LogEntry.objects.filter(content_type__model="referee").order_by(
+        "pk"
+    )
+
+    assert "unchanged" not in created.additional_data
+    assert "unchanged" not in deleted.additional_data
+    unchanged = updated.additional_data["unchanged"]
+    assert unchanged["last_name"] == "Lovelace"
+    assert "first_name" not in unchanged  # the entry's own change, not repeated
+    assert unchanged["user"] == "None"  # None is stored, so a missing field means unknown
+
+
+def test_deferred_fields_stay_out_of_the_stored_record(tournament):
+    referee = soccer_factories.RefereeFactory(tournament=tournament, notes="private", position=3)
+    deferred = Referee.objects.defer("notes", "position").get(pk=referee.pk)
+    deferred.active = False
+    deferred.save(update_fields=["active"])
+
+    unchanged = (
+        LogEntry.objects.get_for_object(referee)
+        .get(action=LogEntry.Action.UPDATE)
+        .additional_data["unchanged"]
+    )
+    assert "notes" not in unchanged and "position" not in unchanged  # unknown, not guessed
+    assert unchanged["first_name"] == referee.first_name
+
+
+def test_hand_written_update_stores_the_rest_of_the_record_without_its_changes():
+    match = soccer_factories.MatchFactory(comment="kept")
+    # Written after an update(): ``match`` still holds the old values of the changed fields.
+    entry = log_change(
+        match,
+        action=LogEntry.Action.UPDATE,
+        changes={"home_goals": ["None", "2"], "reported_by_id": ["None", "7"]},
+    )
+    unchanged = entry.additional_data["unchanged"]
+    assert unchanged["comment"] == "kept"
+    assert "home_goals" not in unchanged and "reported_by" not in unchanged
+    assert "version" not in unchanged  # excluded from Match's registration

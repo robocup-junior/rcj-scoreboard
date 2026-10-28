@@ -15,7 +15,7 @@ from soccer.services.match_reopen import reopen_match
 from soccer.services.match_writes import resolve_downstream_placeholders_best_effort
 from soccer.tests.factories import MatchFactory
 from tests.audit_guard import unlogged_writes
-from tests.helpers import assert_access, make_scorer
+from tests.helpers import assert_access, entry_markers, make_scorer
 
 pytestmark = pytest.mark.django_db
 
@@ -134,7 +134,7 @@ def test_reopen_audit_entry_is_tagged(match, actor):
     reopen_match(match=match, actor=actor, submitted_version=pre_version)
 
     entry = LogEntry.objects.get(actor=actor)
-    assert entry.additional_data == {
+    assert entry_markers(entry) == {
         "event": "match_reopen",
         "tournament_id": match.stage.league.tournament_id,
     }
