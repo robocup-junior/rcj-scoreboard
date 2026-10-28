@@ -16,7 +16,7 @@ from django.urls import reverse
 
 from core.models import RegionAdmin, Team, Tournament
 from core.roles import Cap
-from core.tests.factories import RegionFactory, TeamFactory, UserFactory
+from core.tests.factories import TeamFactory, UserFactory
 from core.tests.test_access_matrix import (
     CALLERS,
     TOURNAMENT_ROUTES,
@@ -396,16 +396,15 @@ class TestCatigoal:
     @pytest.fixture
     def region_admin(self, client):
         user = UserFactory(email="importer@example.test")
-        region = RegionFactory(slug="europe")
-        RegionAdmin.objects.create(user=user, region=region)
+        RegionAdmin.objects.create(user=user, region="germany")
         client.force_login(user)
-        return region
+        return "germany"
 
     def _cli(self, **options):
         call_command(
             "import_catigoal",
             "RCJE26",
-            region="europe",
+            region="germany",
             actor_email="importer@example.test",
             stdout=io.StringIO(),
             **options,
@@ -415,7 +414,7 @@ class TestCatigoal:
     def _preview(self, client, region, **extra):
         data = {
             "slug": "RCJE26",
-            "region": region.pk,
+            "region": region,
             "points_win": 3,
             "points_draw": 1,
             "points_loss": 0,
