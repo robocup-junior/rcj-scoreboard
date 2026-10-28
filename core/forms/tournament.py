@@ -17,6 +17,7 @@ from core.models import (
     Team,
     Tournament,
 )
+from core.regions import timezone_regions
 from rescue.models import RescueLeagueConfig
 from soccer.models import _SOCCER_TYPE_FIELD as _STAGE_TYPE_CONFIG_FIELD
 from soccer.models import (
@@ -52,6 +53,11 @@ class TournamentCreateForm(RegionPickerMixin, forms.ModelForm):
         self.fields["slug"].widget.attrs["data-slugify-from"] = "name"
         if not self.is_bound and not self.initial.get("timezone"):
             self.fields["timezone"].widget.attrs["data-browser-timezone-default"] = ""
+        # Regions to suggest by browser timezone; on every render, as it keeps the choice.
+        region = self.fields["region"]
+        zones = timezone_regions(slug for slug, _ in region.choices if slug)
+        if zones:
+            region.widget.attrs["data-region-timezones"] = json.dumps(zones)
 
 
 class TournamentUpdateForm(forms.ModelForm):

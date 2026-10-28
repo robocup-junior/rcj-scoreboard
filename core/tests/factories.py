@@ -101,6 +101,47 @@ class StageRoundFactory(factory.django.DjangoModelFactory):
     index = factory.Sequence(lambda n: n + 1)
 
 
+class VolunteerRoleFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "core.VolunteerRole"
+
+    tournament = factory.SubFactory(TournamentFactory)
+    league = None
+    name = factory.Sequence(lambda n: f"Role {n}")
+    position = factory.Sequence(lambda n: n)
+
+
+class VolunteerEventFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "core.VolunteerEvent"
+
+    tournament = factory.SubFactory(TournamentFactory)
+    name = factory.Sequence(lambda n: f"RoboCup City {n}")
+    year = 2019
+
+
+class VolunteerFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "core.Volunteer"
+
+    tournament = factory.SubFactory(TournamentFactory)
+    first_name = factory.Sequence(lambda n: f"Vol{n}")
+    last_name = factory.Sequence(lambda n: f"Unteer{n}")
+    email = factory.Sequence(lambda n: f"volunteer{n}@example.test")
+    gender = "female"
+    age = 27
+    country = "SK"
+    english_proficiency = "fluent"
+
+
+class VolunteerAssignmentFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "core.VolunteerAssignment"
+
+    volunteer = factory.SubFactory(VolunteerFactory)
+    role = factory.LazyAttribute(lambda o: VolunteerRoleFactory(tournament=o.volunteer.tournament))
+
+
 class MailTemplateFactory(factory.django.DjangoModelFactory):
     class Meta:
         model = "core.MailTemplate"

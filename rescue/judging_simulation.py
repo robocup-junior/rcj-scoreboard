@@ -41,6 +41,7 @@ from django.shortcuts import redirect, render
 from rescue.constants import RESCUE_STAGE_TYPE_SIMULATION
 from rescue.judging import SIMULATION_MAX_TIME_SECONDS, calculate_simulation_score
 from rescue.judging_views import JudgeRunViewBase
+from rescue.workflow import validate_run_time
 
 
 class SimulationJudgeForm(forms.Form):
@@ -99,6 +100,15 @@ class RescueSimulationJudgeView(JudgeRunViewBase):
         """Score ``run`` (row-locked by the caller) from the posted form."""
         form = SimulationJudgeForm(request.POST)
         if form.is_valid():
+            try:
+                validate_run_time(
+                    form.cleaned_data["minutes"] * 60 + form.cleaned_data["seconds"], stage, None
+                )
+            except forms.ValidationError as exc:
+                form.add_error("minutes", exc)
+                return render(
+                    request, self.template_name, self._context(stage, run, form), status=400
+                )
             result = calculate_simulation_score(
                 score=form.cleaned_data["score"],
                 minutes=form.cleaned_data["minutes"],
