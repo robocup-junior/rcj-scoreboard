@@ -219,18 +219,26 @@ def test_legacy_csv_preserves_contact_names_and_mentor_kind(
 
 
 @pytest.mark.parametrize(
-    "text",
+    "text, message",
     [
-        "mentor | A | invalid",
-        "admin | A | a@example.test",
-        "mentor | A | a@example.test\nmember | B | A@example.test",
+        ("mentor | A | invalid", "Contact line 1: email: Enter a valid email address."),
+        ("admin | A | a@example.test", "Contact line 1: choose mentor or member."),
+        (
+            "mentor | A | a@example.test\nmember | B | A@example.test",
+            "Contact line 2: duplicate email a@example.test.",
+        ),
+        (
+            "mentor | A | a@example.test\nmember | B | ",
+            "Contact line 2: email: This field cannot be blank.",
+        ),
     ],
 )
-def test_contact_csv_rejects_invalid_or_duplicate_addresses(text):
+def test_contact_csv_rejects_invalid_or_duplicate_addresses(text, message):
     from django.core.exceptions import ValidationError
 
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValidationError) as excinfo:
         parse_contact_lines(text)
+    assert excinfo.value.messages == [message]
 
 
 def test_mail_sends_once_per_address_and_mentors_only(host_client, tournament, contact_team):

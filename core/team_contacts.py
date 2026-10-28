@@ -41,10 +41,14 @@ def parse_contact_lines(text):
         if len(parts) != 3:
             raise ValidationError(f"Contact line {number}: use kind | name | email.")
         kind, name, email = parts
-        contact = TeamContact(kind=kind.lower(), name=name, email=email.lower())
-        contact.full_clean(exclude=["team"], validate_unique=False, validate_constraints=False)
-        if contact.kind not in TeamContact.Kind.values:
+        if kind.lower() not in TeamContact.Kind.values:
             raise ValidationError(f"Contact line {number}: choose mentor or member.")
+        contact = TeamContact(kind=kind.lower(), name=name, email=email.lower())
+        try:
+            contact.full_clean(exclude=["team"], validate_unique=False, validate_constraints=False)
+        except ValidationError as exc:
+            problems = (f"{key}: {msg}" for key, msgs in exc.message_dict.items() for msg in msgs)
+            raise ValidationError(f"Contact line {number}: {'; '.join(problems)}") from exc
         if contact.email in seen:
             raise ValidationError(f"Contact line {number}: duplicate email {contact.email}.")
         contacts.append({"email": contact.email, "name": name, "kind": contact.kind})
