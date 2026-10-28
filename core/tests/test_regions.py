@@ -1,6 +1,7 @@
 import pytest
 from django_countries import countries
 
+from core import regions
 from core.regions import RCJ_REGIONS, REGIONS, Region, timezone_regions
 
 
@@ -47,3 +48,17 @@ def test_multi_country_region_matches_each_country(monkeypatch):
     zones = timezone_regions(["germany", "dach"])
     assert zones["Europe/Berlin"] == ["germany", "dach"]
     assert zones["Europe/Zurich"] == ["dach"]
+
+
+@pytest.mark.parametrize(
+    ("legacy", "canonical"),
+    [
+        ("Asia/Calcutta", "Asia/Kolkata"),
+        ("America/Buenos_Aires", "America/Argentina/Buenos_Aires"),
+        ("US/Eastern", "America/New_York"),
+        ("Asia/Kolkata", "Asia/Kolkata"),
+        ("Not/AZone", "Not/AZone"),
+    ],
+)
+def test_canonical_timezone(legacy, canonical):
+    assert regions.canonical_timezone(legacy) == canonical

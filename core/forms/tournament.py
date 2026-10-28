@@ -5,7 +5,7 @@ import re
 from django import forms
 from django.db import transaction
 
-from core.forms import TIMEZONE_CHOICES, RegionPickerMixin
+from core.forms import RegionPickerMixin, TimezoneField
 from core.forms.team import PinnedParentUniqueMixin
 from core.models import (
     SOCCER_POINTS_DRAW_DEFAULT,
@@ -17,7 +17,7 @@ from core.models import (
     Team,
     Tournament,
 )
-from core.regions import timezone_regions
+from core.regions import timezone_aliases, timezone_regions
 from rescue.models import RescueLeagueConfig
 from soccer.models import _SOCCER_TYPE_FIELD as _STAGE_TYPE_CONFIG_FIELD
 from soccer.models import (
@@ -44,7 +44,7 @@ class TournamentCreateForm(RegionPickerMixin, forms.ModelForm):
             "description": forms.Textarea(attrs={"rows": 3}),
         }
 
-    timezone = forms.ChoiceField(choices=TIMEZONE_CHOICES)
+    timezone = TimezoneField()
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -52,7 +52,12 @@ class TournamentCreateForm(RegionPickerMixin, forms.ModelForm):
         # fresh-form only, so a re-render keeps the zone the user picked.
         self.fields["slug"].widget.attrs["data-slugify-from"] = "name"
         if not self.is_bound and not self.initial.get("timezone"):
-            self.fields["timezone"].widget.attrs["data-browser-timezone-default"] = ""
+            tz = self.fields["timezone"]
+            tz.widget.attrs["data-browser-timezone-default"] = ""
+            # Legacy names browsers still report (Asia/Calcutta) that the list lacks.
+            aliases = timezone_aliases(value for value, _ in tz.choices)
+            if aliases:
+                tz.widget.attrs["data-timezone-aliases"] = json.dumps(aliases)
         # Regions to suggest by browser timezone; on every render, as it keeps the choice.
         region = self.fields["region"]
         zones = timezone_regions(slug for slug, _ in region.choices if slug)
@@ -88,7 +93,7 @@ class TournamentUpdateForm(forms.ModelForm):
             ),
         }
 
-    timezone = forms.ChoiceField(choices=TIMEZONE_CHOICES)
+    timezone = TimezoneField()
 
 
 _SOCCER_SCORING_DEFAULTS = {

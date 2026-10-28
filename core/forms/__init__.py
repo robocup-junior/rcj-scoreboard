@@ -3,10 +3,26 @@ import zoneinfo
 from django import forms
 from django.db.models import BLANK_CHOICE_DASH
 
-from core.regions import region_choices
+from core.regions import canonical_timezone, region_choices
 from core.scopes import can_create_tournament_in_region
 
 TIMEZONE_CHOICES = sorted((tz, tz) for tz in zoneinfo.available_timezones())
+
+
+class TimezoneField(forms.ChoiceField):
+    """A time-zone choice that also accepts a legacy IANA name and stores its canonical one."""
+
+    def __init__(self, **kwargs):
+        kwargs.setdefault("choices", TIMEZONE_CHOICES)
+        super().__init__(**kwargs)
+
+    def to_python(self, value):
+        value = super().to_python(value)
+        if value and not self.valid_value(value):
+            canonical = canonical_timezone(value)
+            if self.valid_value(canonical):
+                return canonical
+        return value
 
 
 def admin_region_choices(user):

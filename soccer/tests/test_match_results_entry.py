@@ -307,9 +307,7 @@ def test_json_draw_in_round_robin_reports_no_propagation_failure(scorer_client, 
     assert match.status == Match.Status.COMPLETED
 
 
-def test_draw_that_feeds_a_placeholder_still_fails_with_a_specific_reason(
-    scorer, match, caplog
-):
+def test_draw_that_feeds_a_placeholder_still_fails_with_a_specific_reason(scorer, match, caplog):
     # Validation stops a knockout draw at save(); this is the bulk-update shape.
     Match.objects.filter(pk=match.pk).update(
         status=Match.Status.COMPLETED, home_goals=1, away_goals=1
