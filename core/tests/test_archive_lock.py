@@ -465,10 +465,6 @@ def writer_for(route, method: str, sport, world) -> str:
 
 # Known gaps, by test id: each must keep failing until fixed (strict), then come off.
 GAPS = {
-    "rescue:document_review_team-get": (
-        "RescueDocumentReviewFormView._load get_or_creates the team profile, document and "
-        "the caller's review on GET"
-    ),
     "rescue:document_config_teams-get": (
         "RescueTeamDocumentListView: team_portal_url() creates a portal profile for every "
         "team without one on GET"
