@@ -12,6 +12,11 @@ of a tournament, never appear on a tournament's Activity page, and are read with
 
 Update entries also carry ``additional_data["unchanged"]``: the record's other audited
 fields as they stood, so the Activity page can show the whole row before and after.
+
+Many-to-many entries list the members a write really added or removed and carry
+``additional_data["links_exact"]``. auditlog's own receiver logs a ``clear()`` as removing
+every row of the target model, and a ``remove()`` of a non-member as a removal; an entry
+without the flag is such an entry (or predates this), and its removal is not a true delta.
 """
 
 import copy
@@ -22,12 +27,13 @@ from functools import wraps
 
 from auditlog.context import auditlog_value, set_extra_data
 from auditlog.diff import model_instance_diff
-from auditlog.models import LogEntry
+from auditlog.models import LogEntry, _get_manager_from_settings
+from auditlog.receivers import check_disable
 from auditlog.registry import auditlog
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import FieldDoesNotExist, ImproperlyConfigured, ValidationError
 from django.db.models import SET_NULL, Model
-from django.db.models.signals import post_delete, pre_delete, pre_save
+from django.db.models.signals import m2m_changed, post_delete, pre_delete, pre_save
 from django.dispatch import receiver
 
 _SCOPES: dict[type[Model], str] = {}
@@ -38,8 +44,10 @@ SITE_MODELS = frozenset({"core.User", "core.RegionAdmin"})
 #: ``additional_data["scope"]`` of a site entry.
 SITE_SCOPE = "site"
 _SITE: set[type[Model]] = set()
-#: Keys the scoping writes; markers and ``extra`` may not set them.
-_RESERVED = ("tournament_id", "scope")
+#: ``additional_data`` flag of a many-to-many entry that lists exactly the members changed.
+LINKS_EXACT = "links_exact"
+#: Keys the audit layer writes; markers and ``extra`` may not set them.
+_RESERVED = ("tournament_id", "scope", LINKS_EXACT)
 
 # Markers from the enclosing ``audit_context`` blocks, merged into every entry's
 # ``additional_data`` under the stamped ``tournament_id``. Kept apart from auditlog's own
@@ -202,6 +210,7 @@ def audit_scope(model: type[Model], *, tournament: str) -> None:
 def audit_register(model: type[Model], *, tournament: str, **auditlog_kwargs) -> None:
     audit_scope(model, tournament=tournament)
     auditlog.register(model, **auditlog_kwargs)
+    _log_exact_links(model)
 
 
 def audit_register_site(model: type[Model], **auditlog_kwargs) -> None:
@@ -215,6 +224,63 @@ def audit_register_site(model: type[Model], **auditlog_kwargs) -> None:
     _SITE.add(model)
     model.get_additional_data = _get_site_additional_data
     auditlog.register(model, **auditlog_kwargs)
+    _log_exact_links(model)
+
+
+def _log_exact_links(model: type[Model]) -> None:
+    """Swap auditlog's receiver for each audited many-to-many field of ``model`` for one
+    that logs the members a write really changes.
+
+    auditlog logs ``clear()`` as removing every row of the target model (it reads them after
+    the clear) and ``remove()`` as removing whatever was passed. The swap keeps auditlog's
+    dispatch uid, so ``auditlog.unregister`` still disconnects it.
+    """
+    for name in auditlog._registry[model]["m2m_fields"]:
+        field = model._meta.get_field(name)
+        through = field.remote_field.through
+        uid = auditlog._m2m_dispatch_uid(m2m_changed, through)
+        m2m_changed.disconnect(sender=through, dispatch_uid=uid)
+        m2m_changed.connect(_link_receiver(field), sender=through, dispatch_uid=uid, weak=False)
+
+
+def _link_receiver(field):
+    """``m2m_changed`` receiver for ``field``: before a remove or clear, read which of the
+    rows are members; after it, log those (and an add's new rows, which Django already
+    narrows to the missing ones). Nothing is logged when nothing changed."""
+
+    def members(instance, reverse: bool) -> set:
+        through = field.remote_field.through
+        source, target = field.m2m_field_name(), field.m2m_reverse_field_name()
+        mine, theirs = (target, source) if reverse else (source, target)
+        column = through._meta.get_field(theirs).attname
+        rows = through._base_manager.filter(**{through._meta.get_field(mine).attname: instance.pk})
+        return set(rows.values_list(column, flat=True))
+
+    @check_disable
+    def receiver(sender, instance, action, reverse, model, pk_set, **kwargs):
+        pending = instance.__dict__.setdefault("_audit_link_removals", {})
+        if action in ("pre_remove", "pre_clear"):
+            current = members(instance, reverse)
+            pending[sender] = current if action == "pre_clear" else current & set(pk_set)
+            return
+        if action == "post_add":
+            pks, operation = set(pk_set or ()), "add"
+        elif action in ("post_remove", "post_clear"):
+            pks, operation = pending.pop(sender, set()), "delete"
+        else:
+            return
+        if not pks:
+            return
+        get_data = getattr(instance, "get_additional_data", None)
+        LogEntry.objects.log_m2m_changes(
+            _get_manager_from_settings(model).filter(pk__in=pks),
+            instance,
+            operation,
+            field.name,
+            additional_data={**(get_data() if callable(get_data) else {}), LINKS_EXACT: True},
+        )
+
+    return receiver
 
 
 # Audited foreign keys that a delete of their target clears, by target model.

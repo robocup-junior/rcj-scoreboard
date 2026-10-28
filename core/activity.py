@@ -17,7 +17,13 @@ from django.db.models import Prefetch, Q, QuerySet
 from django.utils import dateformat
 from django.utils.encoding import smart_str
 
-from core.audit import RECORD_VALUE_LIMIT, audited_fields, field_name, record_state
+from core.audit import (
+    LINKS_EXACT,
+    RECORD_VALUE_LIMIT,
+    audited_fields,
+    field_name,
+    record_state,
+)
 from core.models import Tournament
 
 logger = logging.getLogger(__name__)
@@ -369,8 +375,9 @@ def record_states(
     characters, however the entry is read. A many-to-many field's membership is always replayed
     from the object's link entries (forward from its create, backward from the current
     members); a change made on the other side of the relation is not in them, so the two
-    directions then disagree and the membership reads unknown. Queries: one for the histories, one per model
-    for the current rows and one per model the foreign keys point at (plus one per nullable
+    directions then disagree and the membership reads unknown, as it does before a removal
+    that does not list exactly the members removed (``_link_deltas``). Queries: one for the
+    histories, one per model for the current rows and one per model the foreign keys point at (plus one per nullable
     foreign key of that model), however many entries.
     """
     sides = {}
@@ -407,16 +414,23 @@ def _members(names: Iterable[str]) -> str:
     return ", ".join(sorted(names)) or "None"
 
 
-def _link_deltas(entry: LogEntry, model) -> dict[str, tuple[bool, frozenset[str]]]:
-    """``field -> (added?, member names)`` for each many-to-many change in the entry."""
+def _link_deltas(entry: LogEntry, model) -> dict[str, tuple[bool, frozenset[str], bool]]:
+    """``field -> (added?, member names, exact?)`` for each many-to-many change in the entry.
+
+    An add is exact (Django logs only the rows it inserts). A removal is exact only when the
+    entry says so (``core.audit.LINKS_EXACT``): auditlog's own receiver logs a ``clear()`` as
+    removing every row of the target model, and a ``remove()`` of a non-member as removed.
+    Such a removal still leaves the right members after it, but not before it."""
     links = set(_link_names(model))
+    data = entry.additional_data if isinstance(entry.additional_data, dict) else {}
     deltas = {}
     raw = entry.changes_dict if isinstance(entry.changes_dict, dict) else {}
     for key, values in raw.items():
         name = field_name(model, key)
         if name in links and _is_link(values) and isinstance(values.get("objects"), list):
             objects = frozenset(smart_str(o) for o in values["objects"])
-            deltas[name] = (values.get("operation") == "add", objects)
+            added = values.get("operation") == "add"
+            deltas[name] = (added, objects, added or data.get(LINKS_EXACT) is True)
     return deltas
 
 
@@ -642,11 +656,16 @@ def _replay(history: list[LogEntry], model, current: dict | None) -> dict:
 
 
 def _apply(state: dict, deltas: dict, *, undo: bool = False) -> dict:
-    """``state`` after the link changes (or before them, with ``undo``)."""
-    for name, (added, objects) in deltas.items():
-        if state.get(name) is not None:
-            members = state[name]
-            state = {**state, name: members | objects if added != undo else members - objects}
+    """``state`` after the link changes (or before them, with ``undo``). Undoing a removal
+    that is not exact leaves the membership unknown: it may list rows that were never in."""
+    for name, (added, objects, exact) in deltas.items():
+        if state.get(name) is None:
+            continue
+        if undo and not exact:
+            state = {**state, name: None}
+            continue
+        members = state[name]
+        state = {**state, name: members | objects if added != undo else members - objects}
     return state
 
 

@@ -14,8 +14,8 @@ from django.urls import reverse
 from django.utils import dateformat
 
 from core.activity import UNKNOWN, record_states
-from core.audit import created_changes, log_change
-from core.models import Volunteer, VolunteerAssignment
+from core.audit import LINKS_EXACT, created_changes, log_change
+from core.models import League, Volunteer, VolunteerAssignment
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
@@ -410,3 +410,69 @@ def test_value_over_the_limit_reads_unknown_on_both_sides_also_rebuilt(stage):
     assert states(stripped)[0]["comment"] is None
     assert states(stripped)[1]["comment"] == "short"
     assert states(_strip_record(to_long))[1]["comment"] is None
+
+
+def _as_auditlog_clear(entry):
+    """The entry as auditlog's own receiver writes a ``clear()``: every league of the site
+    listed as removed, and no exactness flag."""
+    data = {k: v for k, v in entry.additional_data.items() if k != LINKS_EXACT}
+    leagues = {
+        "type": "m2m",
+        "operation": "delete",
+        "objects": [str(x) for x in League.objects.all()],
+    }
+    LogEntry.objects.filter(pk=entry.pk).update(changes={"leagues": leagues}, additional_data=data)
+    entry.refresh_from_db()
+    return entry
+
+
+def test_a_cleared_membership_reads_its_real_members(tournament):
+    first, second = LeagueFactory(tournament=tournament), LeagueFactory(tournament=tournament)
+    LeagueFactory(tournament=tournament)  # never a member
+    field = FieldFactory(tournament=tournament)
+    field.leagues.set([first, second])
+    field.leagues.clear()
+    _, added, cleared = entries_for(field)
+    both = ", ".join(sorted([str(first), str(second)]))
+    assert (states(added)[0]["leagues"], states(added)[1]["leagues"]) == ("—", both)
+    assert (states(cleared)[0]["leagues"], states(cleared)[1]["leagues"]) == (both, "—")
+
+
+def test_a_cleared_membership_logged_before_the_create_reads_from_the_row(tournament):
+    """No create entry: only the backward replay knows the membership, so it must be exact."""
+    from auditlog.context import disable_auditlog
+
+    first = LeagueFactory(tournament=tournament)
+    LeagueFactory(tournament=tournament)
+    with disable_auditlog():
+        field = FieldFactory(tournament=tournament)
+        field.leagues.add(first)
+    field.leagues.clear()
+    (cleared,) = entries_for(field)
+    assert (states(cleared)[0]["leagues"], states(cleared)[1]["leagues"]) == (str(first), "—")
+
+
+def test_an_auditlog_clear_entry_leaves_the_membership_before_it_unknown(tournament):
+    """Logged by auditlog's own receiver (as before core.audit swapped it), a clear lists
+    every league as removed. Undoing it would claim them all, so before it is unknown;
+    after it, nothing is left either way."""
+    from auditlog.context import disable_auditlog
+
+    first = LeagueFactory(tournament=tournament)
+    LeagueFactory(tournament=tournament)
+    with disable_auditlog():
+        old = FieldFactory(tournament=tournament)
+        old.leagues.add(first)
+    old.leagues.clear()
+    (cleared,) = [_as_auditlog_clear(e) for e in entries_for(old)]
+    assert (states(cleared)[0]["leagues"], states(cleared)[1]["leagues"]) == (None, "—")
+
+    field = FieldFactory(tournament=tournament)
+    field.leagues.add(first)
+    field.leagues.clear()
+    created, added, cleared = entries_for(field)
+    _as_auditlog_clear(cleared)
+    assert states(created)[1]["leagues"] == "—"
+    # Before the clear the replay from the row no longer knows, so it cannot confirm these.
+    assert (states(added)[0]["leagues"], states(added)[1]["leagues"]) == (None, None)
+    assert (states(cleared)[0]["leagues"], states(cleared)[1]["leagues"]) == (None, "—")
