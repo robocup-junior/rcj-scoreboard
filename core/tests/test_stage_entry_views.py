@@ -358,7 +358,8 @@ def se_target(public_tournament, league):
     source = StageFactory(league=league, name="Source Groups", order=1)
     target = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM, order=2)
     SoccerStageConfigFactory(stage=target, se_bracket_size=4)
-    SoccerStageConfig.objects.filter(stage=target).update(seed_source_stage=source)
+    with unlogged_writes("test data: seed from the earlier stage"):
+        SoccerStageConfig.objects.filter(stage=target).update(seed_source_stage=source)
     return target
 
 
@@ -370,13 +371,14 @@ def test_populate_button_shown_to_host_for_seeded_se_stage(client_for, se_target
 
 
 def _no_seed_source(stage):
-    SoccerStageConfig.objects.filter(stage=stage).update(seed_source_stage=None)
+    with unlogged_writes("test data: drop the seed source"):
+        SoccerStageConfig.objects.filter(stage=stage).update(seed_source_stage=None)
 
 
 def _make_round_robin(stage):
     with unlogged_writes("test data: change the stage type"):
         type(stage).objects.filter(pk=stage.pk).update(stage_type="round_robin")
-    SoccerStageConfig.objects.filter(stage=stage).update(se_bracket_size=None, rr_legs=1)
+        SoccerStageConfig.objects.filter(stage=stage).update(se_bracket_size=None, rr_legs=1)
 
 
 def _add_match(stage):

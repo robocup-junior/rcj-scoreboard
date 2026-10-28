@@ -15,7 +15,7 @@ from django.dispatch import receiver
 from django.utils.timezone import now
 from django_countries.fields import CountryField
 
-from core.audit import audit_register
+from core.audit import audit_register, audit_register_site
 from core.regions import region_choices
 from core.roles import ROLES
 
@@ -675,9 +675,14 @@ for _model, _path in (
     (StageEntry, "stage__league__tournament"),
     (StageRound, "stage__league__tournament"),
     (StaffGrant, "tournament"),
+    (TournamentMembership, "tournament"),
 ):
     audit_register(_model, tournament=_path)
 audit_register(Field, tournament="tournament", m2m_fields={"leagues"})
+# Above any tournament: their entries are site-scoped (core.audit.SITE_MODELS). The password
+# hash never reaches the log, and a login is not a change to the account.
+audit_register_site(User, exclude_fields=["password", "last_login"])
+audit_register_site(RegionAdmin)
 
 # Bare imports so migration autodetection sees models living in feature modules.
 from core.mail_models import MailTemplate, OutboundEmail  # noqa: E402, F401

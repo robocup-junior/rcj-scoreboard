@@ -12,7 +12,7 @@ from core.audit import created_changes, log_bulk
 from core.models import Stage, StageEntry, Team
 from soccer import standings
 from soccer.fixtures.common import actor_context
-from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match, SoccerStageConfig
+from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 
 logger = logging.getLogger(__name__)
 
@@ -135,7 +135,8 @@ def auto_seed_from_source(
                 raise AutoSeedTieAtCut(tied_teams=tied_run, source_rows=rows, snapshot=live)
 
         entries = _replace_target_entries(target, rows[:n])
-        SoccerStageConfig.objects.filter(pk=config.pk).update(auto_seeded_at=timezone.now())
+        config.auto_seeded_at = timezone.now()
+        config.save(update_fields=["auto_seeded_at"])  # through save(): auditlog logs it
         logger.info(
             "Auto-seed: target=%s source=%s N=%d A=%d tied_at_cut=%d confirmed=%s actor=%s",
             target.pk,

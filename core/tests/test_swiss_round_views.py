@@ -203,7 +203,8 @@ def _play_every_round(stage, teams):
 
 
 def _play_two_of_two_rounds(stage, teams):
-    SoccerStageConfig.objects.filter(stage=stage).update(swiss_rounds=2)
+    with unlogged_writes("test data: a two-round Swiss stage"):
+        SoccerStageConfig.objects.filter(stage=stage).update(swiss_rounds=2)
     for index in (1, 2):
         play_round(stage, index, [teams[:2], teams[2:]])
 

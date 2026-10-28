@@ -25,6 +25,7 @@ from soccer.models import (
     SoccerStageConfig,
 )
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
+from tests.audit_guard import unlogged_writes
 from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
@@ -480,7 +481,8 @@ def test_fixture_summary_absent_without_matches(client, public_tournament, stage
 
 def test_rr_round_count_ignores_later_config_edits(client, fixture_league):
     stage = _stage_with_fixtures(fixture_league, STAGE_TYPE_ROUND_ROBIN, 4, rr_legs=1)
-    SoccerStageConfig.objects.filter(stage=stage).update(rr_legs=2)
+    with unlogged_writes("test data: a config edit after generation"):
+        SoccerStageConfig.objects.filter(stage=stage).update(rr_legs=2)
     body = client.get(_league_url("league_detail", fixture_league)).content
     assert b"6 matches" in body
     assert b"3 rounds" in body

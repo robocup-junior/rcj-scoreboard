@@ -4,7 +4,16 @@ from auditlog.registry import auditlog
 from django.apps import apps
 from django.db import transaction
 
-from core.audit import AuditScopeError, log_change, scoped_models
+from core.audit import (
+    SITE_MODELS,
+    AuditScopeError,
+    audit_context,
+    log_change,
+    scoped_models,
+    site_entries,
+    site_models,
+)
+from core.models import RegionAdmin, User
 from core.tests import factories
 from rescue.tests import factories as rescue_factories
 from soccer.models import MatchCapabilityToken, Referee
@@ -15,30 +24,36 @@ pytestmark = pytest.mark.django_db
 
 
 def test_every_registered_model_is_scoped():
-    assert set(auditlog.get_models()) <= set(scoped_models())
+    assert set(auditlog.get_models()) <= set(scoped_models()) | site_models()
     assert MatchCapabilityToken in scoped_models()
+    assert not set(scoped_models()) & site_models()
+
+
+def test_site_scope_is_only_the_allowlist():
+    assert (
+        {m._meta.label for m in site_models()}
+        == SITE_MODELS
+        == {
+            "core.User",
+            "core.RegionAdmin",
+        }
+    )
 
 
 #: Models auditlog does not watch, and why. A new model fails the test below until it is
 #: registered (``core.audit.audit_register``) or listed here. "Not yet decided" rows hold
 #: tournament data a host may want in the trail.
 UNAUDITED = {
-    "core.User": "accounts span tournaments; the Activity page is per tournament",
-    "core.Region": "site-admin setup above any tournament",
-    "core.RegionAdmin": "site-admin grant above any tournament",
-    "core.TournamentMembership": "not yet decided: who is a host",
     "core.PendingToast": "transient UI message",
     "core.UserPreference": "personal UI state",
     "core.OutboundEmail": "the send log is its own record",
     "core.MailTemplate": "not yet decided: mail wording",
     "core.ShortLink": "redirect rule plus a click counter",
-    "soccer.SoccerStageConfig": "not yet decided: per-stage format settings",
     "soccer.MatchCapabilityToken": (
         "scoped but not registered: revokes are logged by hand and the secret hash must "
         "never reach the log"
     ),
     "soccer.ResultSubmission": "idempotency record; the match write it guards is logged",
-    "soccer.FieldAvailability": "not yet decided: scheduling input",
     "rescue.RescueTeamProfile": "team access token holder",
     "rescue.RescueLeagueConfig": "not yet decided: per-league Rescue settings",
     "rescue.RescueRankingConfig": "not yet decided: per-stage ranking settings",
@@ -63,6 +78,8 @@ UNAUDITED = {
 #: Many-to-many fields of audited models that are not in their ``m2m_fields``, and why.
 UNLOGGED_LINKS = {
     "soccer.Match.referees": "through soccer.MatchReferee, whose rows are audited",
+    "core.User.groups": "Django groups are unused: access comes from memberships and grants",
+    "core.User.user_permissions": "Django permissions are unused, as for groups",
 }
 _APPS = {"core", "soccer", "rescue"}
 
@@ -107,6 +124,7 @@ STAMPED = [
     (factories.StageEntryFactory, lambda o: o.stage.league.tournament, None),
     (factories.StageRoundFactory, lambda o: o.stage.league.tournament, None),
     (factories.FieldFactory, lambda o: o.tournament, "name"),
+    (factories.TournamentMembershipFactory, lambda o: o.tournament, None),
     (soccer_factories.MatchFactory, lambda o: o.stage.league.tournament, "comment"),
     (soccer_factories.ScheduleTemplateFactory, lambda o: o.tournament, None),
     (soccer_factories.LeagueInspectionProfileFactory, lambda o: o.league.tournament, None),
@@ -119,6 +137,8 @@ STAMPED = [
     (soccer_factories.RefereeLeagueEligibilityFactory, lambda o: o.referee.tournament, None),
     (soccer_factories.RefereeTeamConflictFactory, lambda o: o.referee.tournament, None),
     (soccer_factories.MatchRefereeFactory, lambda o: o.match.stage.league.tournament, None),
+    (soccer_factories.SoccerStageConfigFactory, lambda o: o.stage.league.tournament, None),
+    (soccer_factories.FieldAvailabilityFactory, lambda o: o.field.tournament, None),
     (rescue_factories.RescueRoundFactory, lambda o: o.tournament, "name"),
     (rescue_factories.RescueFieldFactory, lambda o: o.tournament, "name"),
     (rescue_factories.RescueMapFactory, lambda o: o.stage.league.tournament, "name"),
@@ -171,11 +191,107 @@ def test_cascade_delete_entries_are_scoped():
 
 
 def test_unscoped_entry_is_refused():
-    user = factories.UserFactory()
+    # Neither tournament-scoped nor a site model.
+    link = factories.ShortLinkFactory()
     before = LogEntry.objects.count()
     with pytest.raises(AuditScopeError), transaction.atomic():
-        LogEntry.objects.log_create(user, action=LogEntry.Action.CREATE, changes={})
+        LogEntry.objects.log_create(link, action=LogEntry.Action.CREATE, changes={})
     assert LogEntry.objects.count() == before
+
+
+def test_tournament_entry_without_its_tournament_is_refused():
+    """A tournament model can't slip out of its tournament by claiming the site scope."""
+    team = factories.TeamFactory()
+    for data in ({"scope": "site"}, {"tournament_id": team.league.tournament_id, "scope": "site"}):
+        with pytest.raises(AuditScopeError), transaction.atomic():
+            LogEntry.objects.log_create(
+                team, action=LogEntry.Action.UPDATE, changes={}, additional_data=data
+            )
+
+
+def test_site_entry_naming_a_tournament_is_refused(tournament):
+    user = factories.UserFactory()
+    with pytest.raises(AuditScopeError), transaction.atomic():
+        LogEntry.objects.log_create(
+            user,
+            action=LogEntry.Action.UPDATE,
+            changes={},
+            additional_data={"scope": "site", "tournament_id": tournament.pk},
+        )
+    with pytest.raises(AuditScopeError), transaction.atomic():
+        LogEntry.objects.log_create(
+            user, action=LogEntry.Action.UPDATE, changes={}, additional_data={}
+        )
+
+
+@pytest.mark.parametrize(
+    ("factory", "rename"),
+    [(factories.UserFactory, "first_name"), (factories.RegionAdminFactory, None)],
+    ids=["User", "RegionAdmin"],
+)
+def test_site_models_are_logged_without_a_tournament(factory, rename):
+    obj = factory()
+    if rename:
+        setattr(obj, rename, "Renamed")
+        obj.save()
+    model, pk = type(obj), obj.pk
+    obj.delete()
+
+    entries = LogEntry.objects.get_for_model(model).filter(object_pk=str(pk))
+    expected = {LogEntry.Action.CREATE, LogEntry.Action.DELETE}
+    if rename:
+        expected.add(LogEntry.Action.UPDATE)
+    assert {e.action for e in entries} == expected
+    for entry in entries:
+        assert entry.additional_data["scope"] == "site"
+        assert "tournament_id" not in entry.additional_data
+    assert set(site_entries().filter(content_type__model=model._meta.model_name)) == set(entries)
+
+
+def test_site_entries_stay_off_every_tournament_activity(host_client, tournament):
+    from django.urls import reverse
+
+    with audit_context(additional_data={"event": "x"}):
+        RegionAdmin.objects.create(user=factories.UserFactory(), region=tournament.region)
+    entry = site_entries().get(content_type__model="regionadmin")
+    assert entry.additional_data["event"] == "x"  # markers still apply
+    # The Activity page and its CSV read one tournament's entries only.
+    response = host_client.get(reverse("tournament:activity", kwargs={"slug": tournament.slug}))
+    assert entry not in [row["entry"] for row in response.context["rows"]]
+    assert not site_entries().filter(additional_data__has_key="tournament_id").exists()
+
+
+def test_user_password_and_logins_stay_out_of_the_log():
+    user = factories.UserFactory()
+    last = LogEntry.objects.latest("pk").pk
+    user.set_password("new-secret-password")
+    user.save()
+    user.last_login = user.date_joined
+    user.save(update_fields=["last_login"])
+
+    assert not LogEntry.objects.filter(pk__gt=last).exists()
+    created = LogEntry.objects.get_for_object(user).get(action=LogEntry.Action.CREATE)
+    assert "password" not in created.changes and "last_login" not in created.changes
+    assert user.password not in str(created.changes)
+
+
+def test_site_markers_cannot_be_forged():
+    user = factories.UserFactory()
+    for extra in ({"scope": "site"}, {"tournament_id": 1}):
+        with pytest.raises(AuditScopeError):
+            log_change(user, action=LogEntry.Action.UPDATE, changes={}, extra=extra)
+        with pytest.raises(AuditScopeError), audit_context(additional_data=extra):
+            pass
+
+
+def test_deleting_a_user_logs_the_hosts_it_removes(tournament):
+    membership = factories.TournamentMembershipFactory(tournament=tournament)
+    user_pk = membership.user_id
+    User.objects.get(pk=user_pk).delete()
+
+    removed = LogEntry.objects.get_for_object(membership).get(action=LogEntry.Action.DELETE)
+    assert removed.additional_data["tournament_id"] == tournament.pk
+    assert site_entries().filter(object_pk=str(user_pk), action=LogEntry.Action.DELETE).exists()
 
 
 def test_moving_object_to_other_tournament_raises():
@@ -201,6 +317,8 @@ def test_log_change_merges_extra_data():
 
     with pytest.raises(AuditScopeError):
         log_change(match, action=LogEntry.Action.UPDATE, changes={}, extra={"tournament_id": 1})
+    with pytest.raises(AuditScopeError):
+        log_change(match, action=LogEntry.Action.UPDATE, changes={}, extra={"scope": "site"})
 
 
 def test_update_entries_store_the_rest_of_the_record(tournament):

@@ -56,7 +56,9 @@ def test_detect_cut_tie(rows, n, tied):
 
 
 def _link(target, source):
-    SoccerStageConfig.objects.filter(stage=target).update(seed_source_stage=source)
+    config = SoccerStageConfig.objects.get(stage=target)
+    config.seed_source_stage = source
+    config.save()
 
 
 def _target(source, size=4, *, league=None, order=None):
@@ -99,7 +101,8 @@ class TestRefusals:
     def test_target_without_bracket_size(self):
         source, _ = _source(2)
         target = _target(source)
-        SoccerStageConfig.objects.filter(stage=target).update(se_bracket_size=None, rr_legs=1)
+        with unlogged_writes("test data: a config no form would save"):
+            SoccerStageConfig.objects.filter(stage=target).update(se_bracket_size=None, rr_legs=1)
         with pytest.raises(AutoSeedError, match="no se_bracket_size"):
             auto_seed_from_source(Stage.objects.get(pk=target.pk))
 

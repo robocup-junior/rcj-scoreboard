@@ -5,6 +5,11 @@ installed ``get_additional_data`` hook stamps signal-written entries; ``log_chan
 stamps hand-written ones. A ``pre_save`` guard on ``LogEntry`` refuses anything else.
 ``audit_context`` adds markers (and an actor) to every entry written inside it, either way.
 
+The one exception is ``SITE_MODELS``: a short, fixed list of records that sit above any
+tournament (accounts, region-admin grants). Their entries carry ``"scope": "site"`` instead
+of a tournament, never appear on a tournament's Activity page, and are read with
+``site_entries()``. Any other entry without a tournament is still refused.
+
 Update entries also carry ``additional_data["unchanged"]``: the record's other audited
 fields as they stood, so the Activity page can show the whole row before and after.
 """
@@ -26,6 +31,15 @@ from django.dispatch import receiver
 
 _SCOPES: dict[type[Model], str] = {}
 
+#: The only models whose entries may be written without a tournament, by label. Adding one
+#: is a decision, not a convenience: its entries never show on any tournament's Activity.
+SITE_MODELS = frozenset({"core.User", "core.RegionAdmin"})
+#: ``additional_data["scope"]`` of a site entry.
+SITE_SCOPE = "site"
+_SITE: set[type[Model]] = set()
+#: Keys the scoping writes; markers and ``extra`` may not set them.
+_RESERVED = ("tournament_id", "scope")
+
 # Markers from the enclosing ``audit_context`` blocks, merged into every entry's
 # ``additional_data`` under the stamped ``tournament_id``. Kept apart from auditlog's own
 # context: its ``pre_save`` receiver would overwrite the whole ``additional_data``.
@@ -38,6 +52,23 @@ class AuditScopeError(Exception):
 
 def scoped_models() -> dict[type[Model], str]:
     return dict(_SCOPES)
+
+
+def site_models() -> set[type[Model]]:
+    return set(_SITE)
+
+
+def site_entries():
+    """Entries of ``SITE_MODELS``, newest first: what a site-wide activity page would list."""
+    return LogEntry.objects.filter(additional_data__scope=SITE_SCOPE).order_by("-timestamp", "-pk")
+
+
+def scope_data(obj) -> dict:
+    """``{"tournament_id": ...}`` for a tournament-scoped object, ``{"scope": "site"}`` for a
+    site one. Raises ``AuditScopeError`` for anything else."""
+    if type(obj) in _SITE:
+        return {"scope": SITE_SCOPE}
+    return {"tournament_id": tournament_id_for(obj)}
 
 
 def tournament_id_for(obj) -> int:
@@ -69,6 +100,14 @@ def _get_additional_data(self) -> dict:
         # Signal-written: ``self`` holds the saved values. Trimmed to what the entry did not
         # change (and dropped from creates and deletes) by ``_trim_record`` below.
         "unchanged": record_state(self),
+    }
+
+
+def _get_site_additional_data(self) -> dict:
+    return {
+        **(_MARKERS.get() or {}),
+        "scope": SITE_SCOPE,
+        "unchanged": record_state(self),  # as in ``_get_additional_data``
     }
 
 
@@ -133,7 +172,7 @@ def _refuse_tournament_move(sender, instance, raw=False, **kwargs):
 
 def audit_scope(model: type[Model], *, tournament: str) -> None:
     """Record ``model``'s path to its tournament (``"self"`` or e.g. ``"league__tournament"``)."""
-    if model in _SCOPES or hasattr(model, "get_additional_data"):
+    if model in _SCOPES or model in _SITE or hasattr(model, "get_additional_data"):
         raise ImproperlyConfigured(f"{model.__name__} is already audit-scoped")
     _SCOPES[model] = tournament
     model.get_additional_data = _get_additional_data
@@ -144,6 +183,19 @@ def audit_scope(model: type[Model], *, tournament: str) -> None:
 
 def audit_register(model: type[Model], *, tournament: str, **auditlog_kwargs) -> None:
     audit_scope(model, tournament=tournament)
+    auditlog.register(model, **auditlog_kwargs)
+
+
+def audit_register_site(model: type[Model], **auditlog_kwargs) -> None:
+    """Audit ``model`` with no tournament. Only for ``SITE_MODELS``."""
+    if model._meta.label not in SITE_MODELS:
+        raise ImproperlyConfigured(
+            f"{model._meta.label} is not a site model; scope it to its tournament instead"
+        )
+    if model in _SCOPES or model in _SITE or hasattr(model, "get_additional_data"):
+        raise ImproperlyConfigured(f"{model.__name__} is already audit-scoped")
+    _SITE.add(model)
+    model.get_additional_data = _get_site_additional_data
     auditlog.register(model, **auditlog_kwargs)
 
 
@@ -167,7 +219,7 @@ def _find_set_null(sender, instance, **kwargs):
     """Before the delete: the rows its ``SET_NULL`` will clear, with their old values."""
     found = []
     for field in _SET_NULL[sender]:
-        hops = _SCOPES[field.model].split("__")[:-1]
+        hops = _SCOPES.get(field.model, "self").split("__")[:-1]
         rows = field.model._base_manager.filter(**{field.name: instance})
         if hops:
             rows = rows.select_related("__".join(hops))  # tournament_id_for without queries
@@ -219,8 +271,8 @@ def audit_context(*, additional_data: dict | None = None, **context):
     enclosing block's markers; an explicit ``log_change(extra=...)`` wins over both, and
     ``tournament_id`` always comes from the object.
     """
-    if "tournament_id" in (additional_data or {}):
-        raise AuditScopeError("tournament_id is derived from the object, not passed in")
+    if reserved := set(_RESERVED) & set(additional_data or {}):
+        raise AuditScopeError(f"{sorted(reserved)} is derived from the object, not passed in")
     if "additional_data" in context:
         raise TypeError("pass additional_data as a keyword, not inside the auditlog context")
     outer = auditlog_value.get(None)
@@ -238,8 +290,8 @@ def audit_context(*, additional_data: dict | None = None, **context):
 def log_change(obj, *, action: int, actor=None, changes: dict, extra: dict | None = None):
     """Hand-written ``LogEntry`` for writes that skip the auditlog signals."""
     extra = extra or {}
-    if "tournament_id" in extra:
-        raise AuditScopeError("tournament_id is derived from the object, not passed in")
+    if reserved := set(_RESERVED) & set(extra):
+        raise AuditScopeError(f"{sorted(reserved)} is derived from the object, not passed in")
     return LogEntry.objects.log_create(
         obj,
         action=action,
@@ -251,7 +303,7 @@ def log_change(obj, *, action: int, actor=None, changes: dict, extra: dict | Non
         additional_data={
             **(_MARKERS.get() or {}),
             **extra,
-            "tournament_id": tournament_id_for(obj),
+            **scope_data(obj),
             # ``obj`` may still hold the pre-``update()`` values of the changed fields, which
             # ``_trim_record`` drops; the rest of the row is the same either way.
             "unchanged": record_state(obj),
@@ -321,8 +373,13 @@ def _require_tournament(sender, instance, **kwargs):
     context = auditlog_value.get(None)
     if _is_live(context) and "additional_data" in context:
         raise AuditScopeError("Set audit markers with core.audit.audit_context, not auditlog's")
-    data = instance.additional_data
-    if not isinstance(data, dict) or not isinstance(data.get("tournament_id"), int):
+    data = instance.additional_data if isinstance(instance.additional_data, dict) else {}
+    if instance.content_type_id and instance.content_type.model_class() in _SITE:
+        # A site entry names no tournament, and only a site model's entry may do that.
+        if data.get("scope") != SITE_SCOPE or "tournament_id" in data:
+            raise AuditScopeError(f"Audit entry for {instance.object_repr!r} is not site-scoped")
+        return
+    if not isinstance(data.get("tournament_id"), int) or "scope" in data:
         raise AuditScopeError(f"Audit entry for {instance.object_repr!r} has no tournament_id")
 
 
