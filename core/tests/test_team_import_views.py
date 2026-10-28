@@ -5,11 +5,12 @@ import io
 
 import pytest
 from auditlog.models import LogEntry
+from django.contrib.contenttypes.models import ContentType
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
 from core.csv_import import COLUMNS
-from core.models import Team
+from core.models import Team, TeamContact
 from core.tests.factories import LeagueFactory, TeamFactory
 from tests.helpers import assert_access
 
@@ -250,3 +251,79 @@ def test_upload_page_links_to_the_example_and_column_guide(host_client, league):
     html = host_client.get(_url("team_import", league)).content.decode()
     assert _url("team_import_template", league) in html
     assert "What goes in each column" in html
+
+
+def test_team_without_contact_lines_keeps_its_contacts(host_client, league):
+    team = TeamFactory(league=league, name="Team")
+    team.contacts.create(kind="mentor", name="Pat", email="pat@example.org")
+    team.contacts.create(kind="member", name="", email="alex@example.org")
+    _upload(host_client, league, body=_contacts_body({"name": "Team", "seed": "3"}))
+    host_client.post(_url("team_import_confirm", league))
+    team.refresh_from_db()
+    assert team.seed == 3
+    assert _contacts(team) == {
+        ("mentor", "Pat", "pat@example.org"),
+        ("member", "", "alex@example.org"),
+    }
+
+
+def test_contact_import_is_audit_logged_per_contact(host_client, host, league):
+    team = TeamFactory(league=league, name="Team")
+    team.contacts.create(kind="mentor", name="Old", email="old@example.org")
+    body = _contacts_body(
+        {
+            "name": "Team",
+            "contact_kind": "mentor",
+            "contact_name": "Pat",
+            "contact_email": "pat@example.org",
+        },
+        {"contact_kind": "member", "contact_name": "Alex", "contact_email": "alex@example.org"},
+    )
+    _upload(host_client, league, body=body)
+    host_client.post(_url("team_import_confirm", league))
+    entries = LogEntry.objects.filter(
+        content_type=ContentType.objects.get_for_model(TeamContact), actor=host
+    )
+    assert sorted((e.action, e.object_repr) for e in entries) == [
+        (LogEntry.Action.CREATE, "Alex"),
+        (LogEntry.Action.CREATE, "Pat"),
+        (LogEntry.Action.DELETE, "Old"),
+    ]
+
+
+def test_unknown_contact_kind_blocks_the_import(host_client, league):
+    body = _contacts_body(
+        {"name": "Team", "country": "SK", "contact_kind": "mentor", "contact_email": "pat@x.test"},
+        {"contact_kind": "coach", "contact_name": "Sam", "contact_email": "sam@x.test"},
+    )
+    response = _upload(host_client, league, body=body)
+    assert b"choose mentor or member." in response.content
+    assert b"Confirm import" not in response.content
+    assert _stash_key(league) not in host_client.session
+
+
+def test_contacts_cell_with_windows_line_endings_still_imports(host_client, league):
+    contacts = "mentor|Pat|PAT@example.org\r\n  member  |   |  alex@example.org  \r\n"
+    body = _contacts_body(
+        {"name": "Team", "country": "SK", "contacts": contacts}, columns=(*COLUMNS, "contacts")
+    )
+    assert b"\r\n  member" in body  # inside the quoted cell, next to CRLF row ends
+    _upload(host_client, league, body=body)
+    host_client.post(_url("team_import_confirm", league))
+    assert _contacts(Team.objects.get(league=league, name="Team")) == {
+        ("mentor", "Pat", "pat@example.org"),
+        ("member", "", "alex@example.org"),
+    }
+
+
+def test_one_address_may_be_a_contact_of_several_teams(host_client, league):
+    TeamFactory(league=league, name="Elsewhere").contacts.create(email="pat@example.org")
+    contact = {"contact_kind": "mentor", "contact_email": "pat@example.org"}
+    body = _contacts_body(
+        {"name": "One", "country": "SK", **contact}, {"name": "Two", "country": "SK", **contact}
+    )
+    _upload(host_client, league, body=body)
+    assert host_client.session[_stash_key(league)]["summary"]["error"] == 0
+    host_client.post(_url("team_import_confirm", league))
+    teams = TeamContact.objects.filter(email="pat@example.org").values_list("team__name", flat=True)
+    assert sorted(teams) == ["Elsewhere", "One", "Two"]

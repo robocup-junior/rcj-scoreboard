@@ -231,6 +231,7 @@ def test_legacy_csv_preserves_contact_names_and_mentor_kind(
             "mentor | A | a@example.test\nmember | B | ",
             "Contact line 2: email: This field cannot be blank.",
         ),
+        ("mentor | a@example.test", "Contact line 1: use kind | name | email."),
     ],
 )
 def test_contact_csv_rejects_invalid_or_duplicate_addresses(text, message):
@@ -239,6 +240,15 @@ def test_contact_csv_rejects_invalid_or_duplicate_addresses(text, message):
     with pytest.raises(ValidationError) as excinfo:
         parse_contact_lines(text)
     assert excinfo.value.messages == [message]
+
+
+def test_contact_cell_tolerates_loose_separators_and_windows_line_endings():
+    assert parse_contact_lines(
+        "  Mentor|Pat|  PAT@example.test \r\n\r\nmember |  | b@example.test"
+    ) == [
+        {"email": "pat@example.test", "name": "Pat", "kind": "mentor"},
+        {"email": "b@example.test", "name": "", "kind": "member"},
+    ]
 
 
 def test_mail_sends_once_per_address_and_mentors_only(host_client, tournament, contact_team):
