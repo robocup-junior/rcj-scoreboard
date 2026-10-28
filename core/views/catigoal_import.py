@@ -68,8 +68,14 @@ def _blocking_warning(plan, params):
 _MAX_WARNINGS_SHOWN = 5
 
 
-def _report_field_warnings(request, warnings):
-    """Matches imported without their field because their league may not use it."""
+def _report_field_warnings(request, plan, result):
+    """Matches imported without their field because their league may not use it.
+
+    Confirm and refresh both plan from a fresh snapshot right before committing, so the
+    plan holds most refusals (a field restricted after the preview included) and the
+    committer only those restricted while the plan was built.
+    """
+    warnings = [w for w in plan.warnings if w.kind == FIELD_NOT_USABLE] + result.warnings
     if not warnings:
         return
     shown = " ".join(w.message for w in warnings[:_MAX_WARNINGS_SHOWN])
@@ -183,8 +189,7 @@ class CatigoalImportConfirmView(RegionAdminRequiredMixin, View):
             f"Imported {result.created.get('matches', 0)} new match(es) from "
             f"CatiGoal ({raw_slug}).",
         )
-        # The preview showed the plan's own; these are the committer's late finds.
-        _report_field_warnings(request, result.warnings)
+        _report_field_warnings(request, plan, result)
         # The committer resolves by CatiGoal identity, so a renamed tournament keeps its slug.
         return redirect("tournament:dashboard", slug=result.tournament_slug)
 
@@ -245,7 +250,5 @@ class CatigoalRefreshView(CapabilityRequiredMixin, View):
             f"{result.updated.get('matches', 0)} updated, "
             f"{result.skipped.get('matches', 0)} unchanged.",
         )
-        # A refresh has no preview, so the plan's field refusals are reported here too.
-        planned = [w for w in plan.warnings if w.kind == FIELD_NOT_USABLE]
-        _report_field_warnings(request, planned + result.warnings)
+        _report_field_warnings(request, plan, result)
         return redirect("tournament:dashboard", slug=result.tournament_slug)

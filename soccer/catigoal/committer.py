@@ -360,7 +360,7 @@ def commit_plan(plan, params, *, actor):
         league = stage.league
         pitch = field_by_name.get(pm.field_name)
         # Never place a match on a field its league may not use. The plan already unset
-        # the ones it saw; this catches a field restricted since the preview.
+        # the ones it saw; this catches a field restricted after the plan's snapshot.
         refused = pitch is not None and pitch.pk not in _usable_field_pks(league, usable_field_pks)
         if refused:
             pitch = None
