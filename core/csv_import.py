@@ -75,17 +75,34 @@ def _file_error(*messages: str) -> ParsedImport:
     )
 
 
+NUL_ERROR = "File contains NUL bytes. Save it as UTF-8 text (CSV UTF-8 in Excel) and re-upload."
+
+
+def decode_upload(file_like: IO[bytes]) -> str | ParsedImport:
+    """The upload as text, or the ``ParsedImport`` holding why it cannot be read.
+
+    NUL is refused for the whole file: no cell needs it, and PostgreSQL rejects it in
+    text, so a row carrying one would fail at confirm instead of in the preview.
+    """
+    try:
+        # utf-8-sig strips the BOM Excel puts in front of the first header.
+        text = file_like.read().decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return _file_error("File is not valid UTF-8.")
+    if "\x00" in text:
+        return _file_error(NUL_ERROR)
+    return text
+
+
 def read_csv(
     file_like: IO[bytes],
     expected_columns: frozenset[str],
     optional_columns: frozenset[str] = frozenset(),
 ):
     """Decoded data rows, or the ``ParsedImport`` holding the whole-file errors."""
-    try:
-        # utf-8-sig strips the BOM Excel puts in front of the first header.
-        text = file_like.read().decode("utf-8-sig")
-    except UnicodeDecodeError:
-        return _file_error("File is not valid UTF-8.")
+    text = decode_upload(file_like)
+    if isinstance(text, ParsedImport):
+        return text
 
     try:
         reader = csv.DictReader(io.StringIO(text), restkey=_EXTRA_CELLS_KEY)

@@ -35,6 +35,7 @@ def _parse(league, *rows):
         ((HEADER + ",extra\n").encode(), "extra"),
         (b"name,name,country,seed,start_number,mentor_name,mentor_email,members\n", "Duplicate"),
         (_csv(*[f"Team {i},SK,,,,," for i in range(501)]).getvalue(), "500"),
+        (_csv("Robo\x00nauts,SK,,,,,").getvalue(), "NUL"),
     ],
 )
 def test_whole_file_errors_short_circuit(league, body, expected):

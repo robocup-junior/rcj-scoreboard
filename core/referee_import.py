@@ -14,7 +14,15 @@ from typing import IO
 
 from django.core.exceptions import ValidationError
 
-from core.csv_import import _EXTRA_CELLS_KEY, MAX_ROWS, ParsedImport, ParsedRow, _file_error
+from core.csv_import import (
+    _EXTRA_CELLS_KEY,
+    MAX_ROWS,
+    NUL_ERROR,
+    ParsedImport,
+    ParsedRow,
+    _file_error,
+    decode_upload,
+)
 from core.models import League, Team
 from soccer.models import (
     Match,
@@ -192,11 +200,9 @@ def format_window(start: datetime.datetime, end: datetime.datetime, tz) -> str:
 
 def parse_referee_file(file_like: IO[bytes], filename: str, tournament) -> ParsedImport:
     """``.json`` is an array of objects keyed like the CSV header; anything else is CSV."""
-    try:
-        # utf-8-sig strips the BOM Excel puts in front of the first header.
-        text = file_like.read().decode("utf-8-sig")
-    except UnicodeDecodeError:
-        return _file_error("File is not valid UTF-8.")
+    text = decode_upload(file_like)
+    if isinstance(text, ParsedImport):
+        return text
 
     try:
         tz = zoneinfo.ZoneInfo(tournament.timezone)
@@ -241,8 +247,27 @@ def _load_json(text: str):
         return _file_error(f"File is not valid JSON: {exc}")
     if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
         return _file_error("JSON file must be an array of objects.")
+    # A "\u0000" escape decodes to the NUL the raw-text check already refuses.
+    if _contains_nul(items):
+        return _file_error(NUL_ERROR)
     header = list(dict.fromkeys(key for item in items for key in item))
     return header, list(enumerate(items, start=2))
+
+
+def _contains_nul(value) -> bool:
+    """Whether any string in a decoded JSON value (keys included) holds a NUL."""
+    stack = [value]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, str):
+            if "\x00" in item:
+                return True
+        elif isinstance(item, list):
+            stack.extend(item)
+        elif isinstance(item, dict):
+            stack.extend(item)
+            stack.extend(item.values())
+    return False
 
 
 def _load_csv(text: str):

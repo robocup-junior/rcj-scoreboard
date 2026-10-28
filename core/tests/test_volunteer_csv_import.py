@@ -2,7 +2,12 @@ import io
 
 import pytest
 
-from core.csv_import_volunteer import COLUMN_ORDER, csv_template, parse_volunteers_csv
+from core.csv_import_volunteer import (
+    COLUMN_ORDER,
+    _name_key,
+    csv_template,
+    parse_volunteers_csv,
+)
 from core.tests.factories import (
     LeagueFactory,
     UserFactory,
@@ -39,6 +44,17 @@ def vocabulary(tournament):
         "desk": VolunteerRoleFactory(tournament=tournament, league=None, name="Desk"),
         "event": VolunteerEventFactory(tournament=tournament, name="RoboCup Bordeaux", year=2023),
     }
+
+
+def test_nul_byte_is_a_whole_file_error(tournament):
+    parsed = parse_volunteers_csv(_csv({"first_name": "Ada\x00", "last_name": "L"}), tournament)
+    assert parsed.rows == []
+    assert "NUL" in parsed.file_errors[0]
+
+
+def test_name_key_keeps_first_and_last_name_apart():
+    assert _name_key("Ada\x00Byron", "King") != _name_key("Ada", "Byron\x00King")
+    assert _name_key(" Ada ", "LOVELACE") == _name_key("ada", "lovelace")
 
 
 def test_missing_columns_are_a_file_error(tournament):

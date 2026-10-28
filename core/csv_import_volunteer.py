@@ -53,14 +53,16 @@ _ROLE_QUALIFIERS = ("·", "/", " - ")
 _AMBIGUOUS = object()
 
 
-def _put(index: dict, key: str, value):
+def _put(index: dict, key: str | tuple, value):
     """Second entry under one key makes it ambiguous, never a silent overwrite."""
-    key = key.strip().lower()
+    if isinstance(key, str):
+        key = key.strip().lower()
     index[key] = _AMBIGUOUS if key in index else value
 
 
-def _name_key(first: str, last: str) -> str:
-    return f"{first}\x00{last}".lower()
+def _name_key(first: str, last: str) -> tuple[str, str]:
+    """A tuple, so no character inside a name can shift where first ends and last begins."""
+    return first.strip().lower(), last.strip().lower()
 
 
 def _split_role(entry: str) -> tuple[str, str]:
@@ -112,7 +114,7 @@ class _Catalog:
 
         self.by_external_id: dict[str, int] = {}
         self.by_email: dict[str, int] = {}
-        self.by_name: dict[str, object] = {}
+        self.by_name: dict[tuple[str, str], object] = {}
         for pk, first, last, email, external_id in tournament.volunteers.values_list(
             "pk", "first_name", "last_name", "email", "external_id"
         ):
