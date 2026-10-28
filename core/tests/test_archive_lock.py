@@ -675,37 +675,47 @@ def _drop_survey_answer(world):
     SurveyAnswer.objects.filter(team=world.team["rescue"]).delete()
 
 
-_LAZY = "the GET creates the row the first time it runs, archived or not"
-
 LAZY_READS = {
-    "rescue:document_config": (_drop_document_config, "RescueDocumentConfigView.get: " + _LAZY),
-    "rescue:team_document": (_drop_team_document, "RescueDocumentFormView._document: " + _LAZY),
-    "rescue:team_survey": (_drop_survey_answer, "RescueSurveyFormView._answer: " + _LAZY),
+    "rescue:document_config": _drop_document_config,
+    "rescue:team_document": _drop_team_document,
+    "rescue:team_survey": _drop_survey_answer,
 }
 
 
-@pytest.mark.parametrize(
-    "name",
-    [
-        pytest.param(name, marks=pytest.mark.xfail(strict=True, reason=reason))
-        for name, (_drop, reason) in LAZY_READS.items()
-    ],
-)
-def test_a_first_read_of_an_archived_tournament_creates_nothing(name, settings, tmp_path):
-    """Like the inspection pages (#213): reading an archived tournament must not insert the
-    rows a page normally creates on its first visit."""
+def _first_read(name, settings, tmp_path, *, archived):
     settings.MEDIA_ROOT = tmp_path
     world = build_world(False)
-    drop, _reason = LAZY_READS[name]
-    drop(world)
+    LAZY_READS[name](world)
     route = next(r for r in TOURNAMENT_ROUTES if r.name == name)
     url = url_for(route, route_kwargs(route, world, route.sports[0]))
     client = new_client("host", world)
-    set_archived(world.tournament, True)
+    set_archived(world.tournament, archived)
     snapshot = Snapshot(tmp_path)
-    response = request(client, "get", url)
-    assert response.status_code not in (423, 500), response.status_code
+    return request(client, "get", url), snapshot
+
+
+def _is_read_only(name, response):
+    if name == "rescue:document_config":
+        return response.context["read_only"] and b"Save</button>" not in response.content
+    return response.context["editable"] is False
+
+
+@pytest.mark.parametrize("name", list(LAZY_READS))
+def test_a_first_read_of_an_archived_tournament_creates_nothing(name, settings, tmp_path):
+    """Like the inspection pages (#213): reading an archived tournament must not insert the
+    rows a page normally creates on its first visit. It shows the defaults, read-only."""
+    response, snapshot = _first_read(name, settings, tmp_path, archived=True)
+    assert response.status_code == 200, response.status_code
+    assert _is_read_only(name, response)
     assert snapshot.changes() == []
+
+
+@pytest.mark.parametrize("name", list(LAZY_READS))
+def test_a_first_read_of_a_live_tournament_still_creates_the_row(name, settings, tmp_path):
+    response, snapshot = _first_read(name, settings, tmp_path, archived=False)
+    assert response.status_code == 200, response.status_code
+    assert not _is_read_only(name, response)
+    assert snapshot.changes() != []
 
 
 # ---------------------------------------------------------------------------
