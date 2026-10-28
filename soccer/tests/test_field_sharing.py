@@ -125,11 +125,14 @@ def test_removing_a_league_with_unplayed_matches_is_refused(host_client, tournam
     assert "Not saved" in response.content.decode()
 
 
-def test_the_refusal_survives_a_corrupt_stored_timezone(host_client, tournament, league, vis):
+@pytest.mark.parametrize("stored", ["Not/A/Real_Zone", ""])
+def test_the_refusal_survives_a_corrupt_stored_timezone(
+    host_client, tournament, league, vis, stored
+):
     """The match labels use the UTC fallback of ``tournament_tz``, not a 500."""
     table = _shared_table(league, vis)
     blocking = scheduled_match(StageFactory(league=vis), field=table, start=at(tournament, 9))
-    Tournament.objects.filter(pk=tournament.pk).update(timezone="Not/A/Real_Zone")
+    Tournament.objects.filter(pk=tournament.pk).update(timezone=stored)
 
     response = host_client.post(_url("field_edit", league, table), _data(league))
 
