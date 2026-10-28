@@ -1,6 +1,7 @@
-"""Scrub capability tokens carried in URL paths from log records: referee
-tokens (`/r/<selector>.<secret>`) and Rescue team portal tokens
-(`/rescue/team/<pk>/<token>/...`). `django.request` logs the path of every
+"""Scrub capability tokens carried in URLs from log records: referee
+tokens (`/r/<selector>.<secret>`), Rescue team portal tokens
+(`/rescue/team/<pk>/<token>/...`) and the login link's `token=` and
+`challenge=` query values. `django.request` logs the path of every
 4xx/5xx response, in the message and in the `request` extra (its repr)."""
 
 import copy
@@ -10,6 +11,7 @@ import re
 _TOKEN_RES = (
     (re.compile(r"/r/[^/\s\"']+"), "/r/[redacted]"),
     (re.compile(r"(/rescue/team/\d+/)[^/\s\"']+"), r"\1[redacted]"),
+    (re.compile(r"([?&](?:token|challenge)=)[^&#\s\"']+"), r"\1[redacted]"),
 )
 
 

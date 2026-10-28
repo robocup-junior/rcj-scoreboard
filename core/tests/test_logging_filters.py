@@ -44,6 +44,21 @@ def test_redacts_team_portal_token_and_keeps_the_rest_of_the_path(msg, args):
     assert "/rescue/team/7/[redacted]" in message
 
 
+@pytest.mark.parametrize(
+    "msg, args",
+    [
+        ("GET /accounts/login/verify/?token=SECRET1&challenge=SECRET2 HTTP/1.1", None),
+        ("%s", ("<WSGIRequest: GET '/accounts/login/verify/?challenge=SECRET2&token=SECRET1'>",)),
+    ],
+)
+def test_redacts_login_link_query_values(msg, args):
+    message = _filtered_message(msg, args)
+    assert "SECRET1" not in message
+    assert "SECRET2" not in message
+    assert "token=[redacted]" in message
+    assert "challenge=[redacted]" in message
+
+
 def test_leaves_non_token_paths_alone():
     message = _filtered_message("%s", ("/rescue/cabinet/team/7/",))
     assert message == "/rescue/cabinet/team/7/"

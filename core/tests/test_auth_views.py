@@ -153,11 +153,16 @@ def test_verify_logs_in_once_and_rotates_session(client, requested):
     assert _verify(client, user, challenge).status_code == 400
 
 
-def test_verify_wrong_challenge_burns_the_real_one(client, requested):
+@pytest.mark.parametrize("bad", ["attacker-supplied", "%C3%A9t%C3%A9", "%00", "a%0A", ""])
+def test_verify_bad_challenge_is_rejected_and_keeps_the_real_one(client, requested, bad):
+    """A bad challenge (wrong, non-ASCII, control characters, empty) is a 400, never a
+    500, and does not burn the genuine link the browser is still waiting on."""
     user, challenge = requested
-    assert _verify(client, user, "attacker-supplied").status_code == 400
+    assert _verify(client, user, bad).status_code == 400
     assert "_auth_user_id" not in client.session
-    assert _verify(client, user, challenge).status_code == 400
+    assert _challenge(client) == challenge
+    assert _verify(client, user, challenge).status_code == 302
+    assert int(client.session["_auth_user_id"]) == user.pk
 
 
 def test_verify_from_another_browser_is_rejected(requested):

@@ -8,6 +8,7 @@ this challenge check runs.
 """
 
 import logging
+import re
 import secrets
 import smtplib
 
@@ -32,6 +33,7 @@ User = get_user_model()
 logger = logging.getLogger(__name__)
 
 SESSION_CHALLENGE_KEY = "login_challenge"
+_CHALLENGE_RE = re.compile(r"[A-Za-z0-9_-]+")
 
 # Same text on every POST outcome so responses cannot enumerate registered emails.
 _GENERIC_SENT_MESSAGE = "If that email is registered, a login link has been sent."
@@ -145,15 +147,20 @@ def login_sent(request):
 
 @require_http_methods(["GET"])
 def verify_view(request):
-    # Popping first makes the challenge single-use.
-    session_challenge = request.session.pop(SESSION_CHALLENGE_KEY, None)
-    url_challenge = request.GET.get("challenge")
+    session_challenge = request.session.get(SESSION_CHALLENGE_KEY)
+    url_challenge = request.GET.get("challenge", "")
+    # token_urlsafe's alphabet only; compare_digest raises on non-ASCII text.
     if (
         not session_challenge
-        or not url_challenge
+        or not _CHALLENGE_RE.fullmatch(url_challenge)
         or not secrets.compare_digest(session_challenge, url_challenge)
     ):
+        # The pending challenge stays: a wrong one cannot be guessed into a match
+        # (256 bits), and burning it would let any link the browser is sent to
+        # (a cross-site navigation carries the session cookie) kill a genuine login.
         return render(request, "accounts/login_invalid.html", status=400)
+    # Popped on a match, so the challenge is still single-use.
+    del request.session[SESSION_CHALLENGE_KEY]
     user = get_user(request)
     if user is None:
         return render(request, "accounts/login_invalid.html", status=400)
