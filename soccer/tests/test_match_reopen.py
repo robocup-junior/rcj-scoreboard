@@ -14,6 +14,7 @@ from soccer.models import Match
 from soccer.services.match_reopen import reopen_match
 from soccer.services.match_writes import resolve_downstream_placeholders_best_effort
 from soccer.tests.factories import MatchFactory
+from tests.audit_guard import unlogged_writes
 from tests.helpers import assert_access, make_scorer
 
 pytestmark = pytest.mark.django_db
@@ -79,7 +80,8 @@ def test_reopen_clears_result(stage, actor, status):
 
 @pytest.mark.parametrize("status", [Match.Status.SCHEDULED, Match.Status.WITHDRAWN_FORFEIT])
 def test_non_reopenable_status_is_terminal_mismatch(match, actor, status):
-    Match.objects.filter(pk=match.pk).update(status=status)
+    with unlogged_writes("test data: a match in a non-reopenable status"):
+        Match.objects.filter(pk=match.pk).update(status=status)
     match.refresh_from_db()
     outcome = reopen_match(match=match, actor=actor, submitted_version=match.version)
     assert (outcome.ok, outcome.reason) == (False, "terminal_mismatch")
@@ -115,7 +117,8 @@ def test_no_toast_when_actor_is_reporter(match, reporter):
 
 
 def test_null_reporter_logs_and_skips_toast(match, actor, caplog):
-    Match.objects.filter(pk=match.pk).update(reported_by=None, reported_at=None)
+    with unlogged_writes("test data: a result with no reporter"):
+        Match.objects.filter(pk=match.pk).update(reported_by=None, reported_at=None)
     match.refresh_from_db()
 
     with caplog.at_level(logging.WARNING, logger="soccer.services.match_reopen"):
@@ -232,7 +235,8 @@ def test_propagation_failure_does_not_fail_reopen(host_client, match, monkeypatc
     ],
 )
 def test_reopen_button_on_edit_page(client_for, match, role, status, visible):
-    Match.objects.filter(pk=match.pk).update(status=status)
+    with unlogged_writes("test data: a reported match"):
+        Match.objects.filter(pk=match.pk).update(status=status)
     response = client_for(role).get(_url("match_edit", match))
     assert response.status_code == 200
     assert (b"Reopen match" in response.content) is visible

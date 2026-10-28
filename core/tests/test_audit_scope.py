@@ -1,6 +1,7 @@
 import pytest
 from auditlog.models import LogEntry
 from auditlog.registry import auditlog
+from django.apps import apps
 from django.db import transaction
 
 from core.audit import AuditScopeError, log_change, scoped_models
@@ -15,6 +16,85 @@ pytestmark = pytest.mark.django_db
 def test_every_registered_model_is_scoped():
     assert set(auditlog.get_models()) <= set(scoped_models())
     assert MatchCapabilityToken in scoped_models()
+
+
+#: Models auditlog does not watch, and why. A new model fails the test below until it is
+#: registered (``core.audit.audit_register``) or listed here. "Not yet decided" rows hold
+#: tournament data a host may want in the trail.
+UNAUDITED = {
+    "core.User": "accounts span tournaments; the Activity page is per tournament",
+    "core.Region": "site-admin setup above any tournament",
+    "core.RegionAdmin": "site-admin grant above any tournament",
+    "core.TournamentMembership": "not yet decided: who is a host",
+    "core.PendingToast": "transient UI message",
+    "core.UserPreference": "personal UI state",
+    "core.OutboundEmail": "the send log is its own record",
+    "core.MailTemplate": "not yet decided: mail wording",
+    "core.ShortLink": "redirect rule plus a click counter",
+    "soccer.SoccerStageConfig": "not yet decided: per-stage format settings",
+    "soccer.MatchCapabilityToken": (
+        "scoped but not registered: revokes are logged by hand and the secret hash must "
+        "never reach the log"
+    ),
+    "soccer.ResultSubmission": "idempotency record; the match write it guards is logged",
+    "soccer.FieldAvailability": "not yet decided: scheduling input",
+    "rescue.RescueTeamProfile": "team access token holder",
+    "rescue.RescueLeagueConfig": "not yet decided: per-league Rescue settings",
+    "rescue.RescueRankingConfig": "not yet decided: per-stage ranking settings",
+    "rescue.CabinetFile": "uploaded file store",
+    "rescue.RescueDocumentConfig": "not yet decided: document questionnaire setup",
+    "rescue.RescueTeamDocument": "team-authored submission, not staff activity",
+    "rescue.RescueDocumentFile": "team-authored upload",
+    "rescue.RescueDocumentAnswerImage": "team-authored upload",
+    "rescue.RescueDocumentReviewer": "not yet decided: reviewer grant",
+    "rescue.RescueDocumentReview": "not yet decided: document review scores",
+    "rescue.RescueReviewBlock": "not yet decided: review rubric setup",
+    "rescue.RescueReviewQuestion": "not yet decided: review rubric setup",
+    "rescue.RescueReviewAssignment": "not yet decided: reviewer assignment",
+    "rescue.Survey": "not yet decided: survey setup",
+    "rescue.SurveyAnswer": "team-authored answers",
+    "rescue.SurveyFileAnswer": "team-authored upload",
+    "rescue.RescueReservation": "not yet decided: booking campaign setup",
+    "rescue.RescueReservationSlot": "not yet decided: booking slots",
+    "rescue.RescueReservationBooking": "team-authored booking",
+    "rescue.RescueTechnicalChallengeScore": "not yet decided: hand-entered scores",
+}
+#: Many-to-many fields of audited models that are not in their ``m2m_fields``, and why.
+UNLOGGED_LINKS = {
+    "soccer.Match.referees": "through soccer.MatchReferee, whose rows are audited",
+}
+_APPS = {"core", "soccer", "rescue"}
+
+
+def _project_models():
+    return [
+        model
+        for model in apps.get_models()
+        if model._meta.app_label in _APPS and not model._meta.auto_created
+    ]
+
+
+def test_every_model_is_audited_or_exempt():
+    unlisted = [
+        model._meta.label
+        for model in _project_models()
+        if not auditlog.contains(model) and model._meta.label not in UNAUDITED
+    ]
+    assert not unlisted, f"Register with core.audit.audit_register or add to UNAUDITED: {unlisted}"
+    audited = [m._meta.label for m in _project_models() if auditlog.contains(m)]
+    assert not set(audited) & set(UNAUDITED), "audited models listed as exempt"
+    assert set(UNAUDITED) <= {m._meta.label for m in _project_models()}, "stale UNAUDITED rows"
+    assert all(reason.strip() for reason in UNAUDITED.values())
+
+
+def test_every_audited_link_is_logged_or_exempt():
+    links = {
+        f"{model._meta.label}.{field.name}"
+        for model in auditlog.get_models()
+        for field in model._meta.many_to_many
+        if field.name not in auditlog._registry[model]["m2m_fields"]
+    }
+    assert links == set(UNLOGGED_LINKS)
 
 
 # (factory, how to reach the tournament from the object, a CharField to rename or None)

@@ -26,6 +26,7 @@ from soccer.tests.factories import (
     make_swiss_stage_with_completed_round_1,
 )
 from soccer.views.progress import SCORE_SEPARATOR, _se_round_label
+from tests.audit_guard import unlogged_writes
 from tests.helpers import assert_access, make_scorer
 
 pytestmark = pytest.mark.django_db
@@ -117,7 +118,8 @@ def test_swiss_sections_by_round(scorer_client, league):
 
 def test_swiss_match_without_round_renders_in_fallback_section(scorer_client, stage):
     MatchFactory(stage=stage, group=1, sequence=1, code="RR-A")
-    Stage.objects.filter(pk=stage.pk).update(stage_type=STAGE_TYPE_SWISS)
+    with unlogged_writes("test data: change the stage type"):
+        Stage.objects.filter(pk=stage.pk).update(stage_type=STAGE_TYPE_SWISS)
     html = get_html(scorer_client, stage)
     assert html.index("Unscheduled round") < html.index("RR-A")
 

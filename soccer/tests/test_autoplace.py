@@ -29,6 +29,7 @@ from soccer.tests.scheduling_helpers import (
     pending_match,
     scheduled_match,
 )
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -54,7 +55,8 @@ def _disable_autoplace(stage):
 
 
 def _set_bad_timezone(stage):
-    Tournament.objects.filter(pk=stage.league.tournament_id).update(timezone="Not/A/Real_Zone")
+    with unlogged_writes("test data: a timezone save() would refuse"):
+        Tournament.objects.filter(pk=stage.league.tournament_id).update(timezone="Not/A/Real_Zone")
 
 
 def _drop_template(stage):
@@ -62,7 +64,8 @@ def _drop_template(stage):
 
 
 def _make_non_soccer(stage):
-    Stage.objects.filter(pk=stage.pk).update(league_app="not_soccer")
+    with unlogged_writes("test data: a non-soccer stage"):
+        Stage.objects.filter(pk=stage.pk).update(league_app="not_soccer")
 
 
 @pytest.mark.parametrize("run", [scheduling.autoplace_stage, scheduling.predict_autoplace])

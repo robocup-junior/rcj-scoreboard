@@ -16,6 +16,7 @@ from core.tests.factories import FieldFactory, LeagueFactory, StageFactory
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.services.match_writes import commit_match_result_cas, completion_payload
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
+from tests.audit_guard import unlogged_writes
 from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
@@ -60,7 +61,8 @@ def match(stage):
 
 def test_grid_lists_only_scheduled_rows(scorer_client, tournament, stage, match):
     completed = MatchFactory(stage=stage)
-    Match.objects.filter(pk=completed.pk).update(status=Match.Status.COMPLETED)
+    with unlogged_writes("test data: a completed match"):
+        Match.objects.filter(pk=completed.pk).update(status=Match.Status.COMPLETED)
 
     content = scorer_client.get(_grid_url(tournament)).content.decode()
 
@@ -132,7 +134,8 @@ def test_date_filter_uses_tournament_timezone(scorer_client, tournament, stage):
 
 
 def test_invalid_tournament_timezone_falls_back_to_utc(scorer_client, tournament, stage):
-    type(tournament).objects.filter(pk=tournament.pk).update(timezone="Not/A/Real/Zone")
+    with unlogged_writes("test data: a timezone save() would refuse"):
+        type(tournament).objects.filter(pk=tournament.pk).update(timezone="Not/A/Real/Zone")
     utc_today = timezone.now().astimezone(dt.UTC).date()
     today_match = MatchFactory(
         stage=stage, scheduled_start=dt.datetime.combine(utc_today, dt.time(12), tzinfo=dt.UTC)
@@ -223,7 +226,8 @@ def test_json_malformed_body_is_422(scorer_client, match):
 
 
 def test_json_unresolved_placeholder_is_422(scorer_client, match):
-    Match.objects.filter(pk=match.pk).update(home_team=None, away_team=None)
+    with unlogged_writes("test data: unresolved placeholder teams"):
+        Match.objects.filter(pk=match.pk).update(home_team=None, away_team=None)
     response = _post(scorer_client, match, _score(match))
     assert response.status_code == 422
     assert response.json()["errors"] == {"__all__": ["match has unresolved placeholders"]}
@@ -268,7 +272,8 @@ def test_json_stale_version_is_409_conflict(scorer_client, match):
     "status", [Match.Status.CANCELLED, Match.Status.COMPLETED, Match.Status.FORFEITED]
 )
 def test_json_non_scheduled_is_409_terminal(scorer_client, match, status):
-    Match.objects.filter(pk=match.pk).update(status=status, home_goals=1, away_goals=1)
+    with unlogged_writes("test data: a match that is no longer scheduled"):
+        Match.objects.filter(pk=match.pk).update(status=status, home_goals=1, away_goals=1)
 
     response = _post(scorer_client, match, _score(match, 5, 0))
 

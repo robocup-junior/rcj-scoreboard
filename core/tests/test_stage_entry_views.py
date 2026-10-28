@@ -19,6 +19,7 @@ from core.views import stage_entry as stage_entry_views
 from soccer.fixtures import generate_round_robin, generate_swiss_round
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match, SoccerStageConfig
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
+from tests.audit_guard import unlogged_writes
 from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
@@ -108,7 +109,8 @@ def test_stage_actions_are_offered_only_on_soccer_stages(client, tournament, app
         stage=stage, team=TeamFactory(league=league), frozen_at=FROZEN if frozen else None
     )
     # bulk_create skips Match.save(), which needs soccer scoring and fails in a rescue league.
-    Match.objects.bulk_create([Match(stage=stage, sequence=1, status=Match.Status.SCHEDULED)])
+    with unlogged_writes("test data: a match in a non-soccer league"):
+        Match.objects.bulk_create([Match(stage=stage, sequence=1, status=Match.Status.SCHEDULED)])
     committee = UserFactory()
     StaffGrant.objects.create(user=committee, tournament=tournament, role=f"{app}.committee")
     client.force_login(committee)
@@ -371,7 +373,8 @@ def _no_seed_source(stage):
 
 
 def _make_round_robin(stage):
-    type(stage).objects.filter(pk=stage.pk).update(stage_type="round_robin")
+    with unlogged_writes("test data: change the stage type"):
+        type(stage).objects.filter(pk=stage.pk).update(stage_type="round_robin")
     SoccerStageConfig.objects.filter(stage=stage).update(se_bracket_size=None, rr_legs=1)
 
 

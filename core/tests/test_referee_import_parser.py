@@ -21,6 +21,7 @@ from soccer.tests.factories import (
     RefereeLeagueEligibilityFactory,
     RefereeTeamConflictFactory,
 )
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -504,7 +505,8 @@ def test_assignment_problem_team_conflict(tournament, league, assigned):
 
 def test_completed_match_is_not_reported(tournament, assigned):
     _, match = assigned
-    Match.objects.filter(pk=match.pk).update(status=Match.Status.COMPLETED)
+    with unlogged_writes("test data: a completed match"):
+        Match.objects.filter(pk=match.pk).update(status=Match.Status.COMPLETED)
     row = _file_row(tournament, leagues="", active="no")
     assert (row.action, row.errors) == ("update", {})
 

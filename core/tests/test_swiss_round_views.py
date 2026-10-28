@@ -20,6 +20,7 @@ from soccer.fixtures import FixtureGenerationError
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SWISS, Match, SoccerStageConfig
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from soccer.views.swiss import build_next_round_plan
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -146,7 +147,8 @@ class TestConfirmPage:
     def test_withdrawn_team_left_out_of_standings_preview(self, host_client, swiss):
         stage, (winner, *others) = swiss(names=["A_winner", "B_active", "C_active", "D_active"])
         play_round(stage, 1, [(winner, others[0]), (others[1], others[2])])
-        stage.entries.filter(team=winner).update(status=StageEntry.Status.WITHDRAWN)
+        with unlogged_writes("test data: a withdrawn team"):
+            stage.entries.filter(team=winner).update(status=StageEntry.Status.WITHDRAWN)
         resp = host_client.get(_url(stage))
         names = [row.team_name for row in resp.context["plan"].top_standings]
         assert set(names) <= {"B_active", "C_active", "D_active"}
@@ -187,7 +189,8 @@ def _drop_config(stage, teams):
 
 
 def _leave_one_team(stage, teams):
-    stage.entries.exclude(team=teams[0]).update(status=StageEntry.Status.WITHDRAWN)
+    with unlogged_writes("test data: withdrawn teams"):
+        stage.entries.exclude(team=teams[0]).update(status=StageEntry.Status.WITHDRAWN)
 
 
 def _leave_round_1_open(stage, teams):
