@@ -78,15 +78,16 @@
     });
     var save = row.querySelector(".mre-save");
     if (save) save.textContent = "✓ Saved";
-    setStatus(row, []);
+    // The row's role="status" cell carries the warning so screen readers
+    // announce it; the meta strip below is not a live region.
+    setStatus(row, payload.propagation_failed
+      ? [el("div", "mre-warn", "⚠ downstream propagation failed")]
+      : []);
 
     var note = el("span", "mre-saved-note");
     var edit = el("a", "", "Edit");
     edit.href = safeUrl(row.dataset.editUrl, "#");
     var countdown = el("span", "mre-countdown", SCORED_ROW_SECONDS + "s");
-    if (payload.propagation_failed) {
-      note.appendChild(el("span", "mre-warn", "⚠ downstream propagation failed"));
-    }
     note.appendChild(edit);
     note.appendChild(countdown);
     var refapp = row.querySelector(".mre-refapp-link");

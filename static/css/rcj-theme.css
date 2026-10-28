@@ -1452,7 +1452,7 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   text-underline-offset: 2px;
 }
 .mre-saved-note .mre-countdown { color: var(--mute); }
-.mre-saved-note .mre-warn { color: var(--warn); font-weight: 500; }
+.mre-status .mre-warn { color: var(--warn); font-weight: 500; }
 .mre-empty { padding: 32px 18px; text-align: center; color: var(--mute); font-size: 13px; }
 @media (max-width: 760px) {
   .mre-row { grid-template-columns: 1fr; row-gap: 8px; padding: 14px 14px 12px; }
