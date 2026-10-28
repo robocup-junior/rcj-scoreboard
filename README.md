@@ -65,12 +65,14 @@ cd rcj-scoreboard
 cp .env.example .env        # dev defaults: DEBUG=1, SQLite, console email
 uv sync
 uv run python manage.py migrate
-uv run python manage.py createsuperuser
+uv run python manage.py site_admin grant you@example.com
 uv run python manage.py runserver
 ```
 
-Login emails print to the console with the default
-`EMAIL_BACKEND`; the magic link logs you in.
+Login is by magic link, so no password is needed: the email prints to the
+console with the default `EMAIL_BACKEND`, and the link logs you in.
+`site_admin grant` creates the account if needed and makes it a site admin.
+`/admin/` is only mounted with `DJANGO_ADMIN_ENABLED` (defaults to `DEBUG`).
 
 ### Docker-based development
 
