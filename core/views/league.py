@@ -23,7 +23,7 @@ from core.roles import Cap
 from core.views.ordering import AppendOrderMixin, ReorderMixin
 from rescue.league_provisioning import provision_rescue_league
 from soccer import standings
-from soccer.fixtures.single_elim import round_bucket
+from soccer.fixtures.single_elim import bracket_round_count
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
@@ -76,16 +76,9 @@ class _FixtureSummary:
 
 def _se_round_count(rows) -> int | None:
     """Bracket rounds; the third-place match shares the final's round."""
-    buckets = set()
-    for row in rows:
-        code = row["code"]
-        if not code or ":" not in code:
-            continue
-        # Split on the first colon only: labels such as "R16:3" contain another.
-        label = code.partition(":")[2]
-        if label != "3RD":
-            buckets.add(round_bucket(label))
-    return len(buckets) or None
+    # Split on the first colon only: labels such as "R16:3" contain another.
+    labels = [row["code"].partition(":")[2] for row in rows if row["code"] and ":" in row["code"]]
+    return bracket_round_count(labels) or None
 
 
 def _rr_round_count(rows) -> int | None:
