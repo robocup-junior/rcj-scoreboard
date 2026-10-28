@@ -185,8 +185,8 @@ def stage_next_step(stage, *, is_last: bool) -> NextStep | None:
     """What ``stage`` offers next on the league page, or ``None`` when nothing is due.
 
     Reads ``stage.fixture_summary`` and ``stage.advance_state`` as the league view sets them.
-    In order: the next Swiss round once the current one is reported, then Advance into the
-    following stage, then a new stage after a finished last stage. Setup steps and result
+    In order: the next Swiss round once nothing in the current one is scheduled, then Advance
+    into the following stage, then a new stage after a finished last stage. Setup steps and result
     entry are not covered yet (see #386).
     """
     summary = stage.fixture_summary
