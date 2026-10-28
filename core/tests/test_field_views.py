@@ -167,9 +167,10 @@ def test_create_pins_league_and_redirects_to_list(host_client, tournament, leagu
 
 def test_create_duplicate_name_is_a_form_error(host_client, tournament, league):
     FieldFactory(tournament=tournament, name="Field 01")
-    response = host_client.post(_url("field_create", league), FIELD_DATA)
+    response = host_client.post(_url("field_create", league), _field_data(league))
     assert response.status_code == 400
     assert response.context["form"].non_field_errors()
+    assert set(response.context["form"].errors) == {"__all__"}
 
 
 def test_invalid_post_shows_not_saved_summary_linking_each_field(host_client, league):
