@@ -35,8 +35,9 @@ def round_bucket(label: str) -> str:
 def generate_single_elim(stage, *, actor=None):
     """Generate the whole bracket for ``stage`` inside one locked transaction."""
     with transaction.atomic(), actor_context(actor):
-        # The tournament lock comes first, as in every other writer, and re-checks the
-        # archive on the locked row: one that landed after the view's check refuses.
+        # Like the other writers that lock the tournament, take that lock first and
+        # re-check the archive on the locked row: one that landed after the view's check
+        # refuses.
         try:
             lock_tournament(stage.league.tournament_id)
         except TournamentArchived as exc:

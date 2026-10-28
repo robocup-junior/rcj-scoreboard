@@ -1,4 +1,4 @@
-"""The tournament row lock every archive-sensitive writer takes (#213).
+"""The tournament row lock, with the archive re-checked on the locked row (#213).
 
 A view's archive check (``core.mixins.archive_lock``) runs at dispatch, before the
 write. ``TournamentArchiveView`` flips ``is_archived`` under the tournament row lock,
