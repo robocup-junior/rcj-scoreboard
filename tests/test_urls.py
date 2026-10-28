@@ -136,10 +136,14 @@ EXPECTED_GATES = {
     "CapabilityRequiredMixin(RESULTS_ENTER; sport=soccer; capability_league=MatchResultJSONView)": {
         "soccer:match_result_json",
     },
+    "CapabilityRequiredMixin(SCHEDULE_EDIT; capability_league=MatchScheduleView)": {
+        "soccer:match_schedule",
+    },
     "CapabilityRequiredMixin(SCHEDULE_EDIT)": {
         "soccer:advance_confirm",
         "soccer:advance_preview",
         "soccer:advance_report",
+        "soccer:stage_schedule",
         "tournament:stage_autoplace_confirm",
         "tournament:stage_autoplace_report",
         "tournament:stage_generate_fixtures_confirm",

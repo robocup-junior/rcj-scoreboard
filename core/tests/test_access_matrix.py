@@ -270,6 +270,8 @@ CAPABILITIES = {
     "soccer:advance_confirm": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "soccer:advance_preview": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "soccer:advance_report": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
+    "soccer:match_schedule": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
+    "soccer:stage_schedule": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "soccer:inspection_modules": CapabilityRule(Cap.SOCCER_INSPECT, SOCCER),
     "soccer:inspection_module_edit": CapabilityRule(Cap.SOCCER_INSPECT, SOCCER),
     "soccer:inspection_module_delete": CapabilityRule(Cap.SOCCER_INSPECT, SOCCER),
