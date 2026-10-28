@@ -7,7 +7,12 @@ from django.utils import timezone
 from core.tests.factories import UserFactory
 from soccer import assignments
 from soccer.models import Match, MatchReferee
-from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
+from soccer.tests.factories import (
+    MatchFactory,
+    MatchRefereeFactory,
+    RefereeFactory,
+    RefereeTeamConflictFactory,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -156,7 +161,7 @@ def test_invalid_result_preserves_referee_section(client_for, match, referee, wh
         assert f'<option value="{value}">{label}</option>' in body
     section = response.context["referee_section"]
     assert [item["mr"] for item in section["assignees"]] == [mr]
-    assert list(section["assignable"]) == [available]
+    assert section["assignable"] == [{"referee": available, "blocked": None}]
     match.refresh_from_db()
     assert match.status == Match.Status.SCHEDULED
     assert match.version == data["version"]
@@ -186,3 +191,21 @@ def test_referee_section_hidden_from_assigned_referee(client, match, method):
     assert resp.status_code == (200 if method == "get" else 400)
     assert "referee_section" not in resp.context
     assert "referees/assign/" not in resp.content.decode()
+
+
+def test_picker_shows_why_a_conflicted_referee_is_unavailable(host_client, match, referee):
+    RefereeTeamConflictFactory(referee=referee, team=match.home_team, reason="Private reason")
+    body = host_client.get(_url("match_edit", match)).content.decode()
+    why = f"conflict of interest with the home team ({match.home_team.name})"
+    assert f'<option value="{referee.pk}" disabled>{referee} — unavailable: {why}</option>' in body
+    assert f"{referee} can't take this match: {why}." in body
+    assert "Private reason" not in body
+
+
+def test_assigning_a_conflicted_referee_is_refused(host_client, match, referee):
+    RefereeTeamConflictFactory(referee=referee, team=match.away_team)
+    response = host_client.post(_assign_url(match), {"referee": referee.pk, "role": "main"})
+    assert response.status_code == 302
+    assert _assignments(match) == []
+    [message] = list(response.wsgi_request._messages)
+    assert "conflict of interest with the away team" in str(message)

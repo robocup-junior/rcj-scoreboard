@@ -6,8 +6,42 @@ from django.contrib.auth import get_user_model
 from django.utils import timezone as dj_timezone
 
 from core.forms.datetime import TournamentDateTimeField
-from core.models import League
-from soccer.models import Referee, RefereeAvailability, RefereeLeagueEligibility
+from core.models import League, Team
+from soccer.assignments import conflict_blocker_message, update_conflicts
+from soccer.models import (
+    Referee,
+    RefereeAvailability,
+    RefereeLeagueEligibility,
+    RefereeTeamConflict,
+)
+
+CONFLICT_HELP = (
+    "Teams this referee must not officiate, e.g. their own school's or a relative's team. "
+    "Auto-place and manual assignment never pick them for these teams' matches."
+)
+REASON_HELP = "Optional. Only hosts see this. Don't enter health or ID data."
+
+
+def conflict_team_choices(tournament, *, exclude=()):
+    """The tournament's soccer teams, grouped by league, for a conflict checkbox list."""
+    teams = (
+        Team.objects.filter(league__tournament=tournament, league__league_type=League.Type.SOCCER)
+        .exclude(pk__in=exclude)
+        .select_related("league")
+        .order_by("league__order", "league__abbrev", "name", "id")
+    )
+    groups: dict[str, list[tuple[int, str]]] = {}
+    for team in teams:
+        groups.setdefault(team.league.name, []).append((team.pk, team.name))
+    return list(groups.items())
+
+
+def _choice_ids(choices) -> set[int]:
+    return {value for _group, options in choices for value, _label in options}
+
+
+def conflict_teams_field(**kwargs):
+    return forms.TypedMultipleChoiceField(coerce=int, widget=forms.CheckboxSelectMultiple, **kwargs)
 
 
 class RefereeForm(forms.ModelForm):
@@ -32,6 +66,10 @@ class RefereeForm(forms.ModelForm):
         ),
     )
 
+    conflict_teams = conflict_teams_field(
+        required=False, label="Conflicts of interest", help_text=CONFLICT_HELP
+    )
+
     add_initial_availability = forms.BooleanField(
         required=False,
         label="Add a first availability window",
@@ -51,6 +89,7 @@ class RefereeForm(forms.ModelForm):
         self._linked_user = None
         self.fields["leagues"].queryset = tournament.leagues.order_by("order", "abbrev")
         self.fields["leagues"].label_from_instance = lambda league: league.name
+        self.fields["conflict_teams"].choices = conflict_team_choices(tournament)
         if self.instance.pk is None:
             self.instance.tournament = tournament
             tz = zoneinfo.ZoneInfo(tournament.timezone)
@@ -71,11 +110,23 @@ class RefereeForm(forms.ModelForm):
         for field in ("add_initial_availability", "availability_start", "availability_end"):
             del self.fields[field]
         self.fields["leagues"].initial = list(self._eligible_league_ids())
+        self.fields["conflict_teams"].initial = sorted(self._conflict_team_ids())
         if self.instance.user_id is not None:
             self.fields["email"].initial = self.instance.user.email
 
     def _eligible_league_ids(self):
         return self.instance.league_eligibilities.values_list("league_id", flat=True)
+
+    def _conflict_team_ids(self) -> set[int]:
+        if self.instance.pk is None:
+            return set()
+        return set(self.instance.conflicts.values_list("team_id", flat=True))
+
+    def clean_conflict_teams(self):
+        selected = set(self.cleaned_data.get("conflict_teams") or ())
+        if message := conflict_blocker_message(self.instance, selected - self._conflict_team_ids()):
+            raise forms.ValidationError(message)
+        return selected
 
     def clean_email(self):
         email = (self.cleaned_data.get("email") or "").strip().lower()
@@ -182,6 +233,16 @@ class RefereeForm(forms.ModelForm):
                 ends_at=self.cleaned_data["availability_end"],
             )
 
+    def sync_conflicts(self, referee):
+        """Add the newly ticked teams (no reason) and drop the unticked ones.
+
+        Conflicts with teams outside the offered choices are left alone.
+        """
+        selected = self.cleaned_data["conflict_teams"]
+        offered = _choice_ids(self.fields["conflict_teams"].choices)
+        existing = set(referee.conflicts.values_list("team_id", flat=True))
+        update_conflicts(referee, add=selected - existing, remove=(existing - selected) & offered)
+
     def sync_eligibility(self, referee):
         """Diff the selected leagues against the referee's eligibility rows."""
         selected = {league.pk for league in self.cleaned_data["leagues"]}
@@ -243,6 +304,53 @@ class RefereeAvailabilityForm(forms.ModelForm):
             self.instance.starts_at = start_dt
             self.instance.ends_at = end_dt
         return cleaned
+
+
+class RefereeConflictAddForm(forms.Form):
+    """Add conflicts with several teams at once; ``reason`` exists only for hosts."""
+
+    teams = conflict_teams_field(label="Teams", help_text=CONFLICT_HELP)
+    reason = forms.CharField(
+        required=False,
+        max_length=1000,
+        widget=forms.Textarea(attrs={"rows": 2}),
+        help_text=REASON_HELP,
+    )
+
+    def __init__(self, *args, referee, can_see_reasons, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.referee = referee
+        self.fields["teams"].choices = conflict_team_choices(
+            referee.tournament, exclude=referee.conflicts.values_list("team_id", flat=True)
+        )
+        if not can_see_reasons:
+            del self.fields["reason"]
+
+    def clean_teams(self):
+        teams = set(self.cleaned_data["teams"])
+        if message := conflict_blocker_message(self.referee, teams):
+            raise forms.ValidationError(message)
+        return teams
+
+    def save(self):
+        update_conflicts(
+            self.referee,
+            add=self.cleaned_data["teams"],
+            reason=self.cleaned_data.get("reason", ""),
+        )
+
+
+class RefereeConflictReasonForm(forms.ModelForm):
+    reason = forms.CharField(
+        required=False,
+        max_length=1000,
+        widget=forms.Textarea(attrs={"rows": 3}),
+        help_text=REASON_HELP,
+    )
+
+    class Meta:
+        model = RefereeTeamConflict
+        fields = ["reason"]
 
 
 class RefereeImportUploadForm(forms.Form):

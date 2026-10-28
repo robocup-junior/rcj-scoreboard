@@ -93,11 +93,21 @@ def placement_conflicts(placement, state, *, allow_unconfigured_field=False):
         if ref.pk in seen:
             problems.append("A referee may only appear once on a match.")
         seen.add(ref.pk)
-        if ref.tournament_id != tournament.pk or not _ref_eligible_for_slot(
+        conflicted = [
+            side
+            for side, team_id in (("home", match.home_team_id), ("away", match.away_team_id))
+            if team_id is not None and team_id in state.ref_team_conflicts.get(ref.pk, ())
+        ]
+        if ref.tournament_id == tournament.pk and conflicted:
+            problems.append(
+                f"{ref}: has a conflict of interest with the {' and '.join(conflicted)} "
+                f"team{'s' if len(conflicted) > 1 else ''}."
+            )
+        elif ref.tournament_id != tournament.pk or not _ref_eligible_for_slot(
             ref, match, start, duration, state
         ):
             problems.append(
-                f"{ref}: inactive, unavailable, ineligible, has a team conflict, or already assigned at this time."
+                f"{ref}: inactive, unavailable, ineligible, or already assigned at this time."
             )
     return problems
 

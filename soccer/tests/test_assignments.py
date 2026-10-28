@@ -89,3 +89,27 @@ def test_remove_referee_deletes_only_once(match, bare_ref):
     assert assignments.remove_referee(match, mr.pk) is True
     assert not MatchReferee.objects.filter(pk=mr.pk).exists()
     assert assignments.remove_referee(match, mr.pk) is False
+
+
+@pytest.mark.parametrize("sides", [("home",), ("away",), ("home", "away")])
+def test_assign_refuses_a_conflicted_referee(match, sides):
+    ref = eligible_referee(match.stage.league)
+    for side in sides:
+        RefereeTeamConflictFactory(referee=ref, team=getattr(match, f"{side}_team"))
+    with pytest.raises(assignments.AssignmentError, match="conflict of interest"):
+        assignments.assign_referee(match, ref)
+    assert not MatchReferee.objects.exists()
+
+
+def test_assign_choices_explain_a_conflict_without_the_reason(tournament, match):
+    free = eligible_referee(match.stage.league)
+    conflicted = eligible_referee(match.stage.league)
+    RefereeTeamConflictFactory(referee=conflicted, team=match.home_team, reason="Private")
+    RefereeTeamConflictFactory(referee=conflicted, team=match.away_team, reason="Private")
+    RefereeTeamConflictFactory(referee=free)  # a conflict with a team not in this match
+    choices = {choice["referee"]: choice["blocked"] for choice in assignments.assign_choices(match)}
+    assert choices[free] is None
+    assert choices[conflicted] == (
+        "conflict of interest with the home team "
+        f"({match.home_team.name}) and away team ({match.away_team.name})"
+    )

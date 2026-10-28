@@ -26,8 +26,12 @@
         <label class="form-label small mb-0">Referee</label>
         <select name="referee" class="form-select form-select-sm" required>
           <option value="">Choose…</option>
-          {% for ref in referee_section.assignable %}
-            <option value="{{ ref.pk }}">{{ ref }}</option>
+          {% for choice in referee_section.assignable %}
+            {% if choice.blocked %}
+              <option value="{{ choice.referee.pk }}" disabled>{{ choice.referee }} — unavailable: {{ choice.blocked }}</option>
+            {% else %}
+              <option value="{{ choice.referee.pk }}">{{ choice.referee }}</option>
+            {% endif %}
           {% endfor %}
         </select>
       </div>
@@ -41,5 +45,12 @@
       </div>
       <button type="submit" class="btn btn-sm btn-primary">Assign</button>
     </form>
+    {% if referee_section.blocked %}
+      <ul class="list-unstyled small text-muted mt-2 mb-0" aria-label="Referees who can't take this match">
+        {% for choice in referee_section.blocked %}
+          <li>{{ choice.referee }} can't take this match: {{ choice.blocked }}.</li>
+        {% endfor %}
+      </ul>
+    {% endif %}
   </div>
 </section>

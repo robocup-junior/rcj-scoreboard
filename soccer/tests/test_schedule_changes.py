@@ -25,7 +25,7 @@ from soccer.schedule_changes import (
 )
 from soccer.schedule_forms import MatchScheduleForm
 from soccer.scheduling import autoplace_stage, effective_match_duration, effective_match_timing
-from soccer.tests.factories import MatchRefereeFactory
+from soccer.tests.factories import MatchRefereeFactory, RefereeTeamConflictFactory
 from soccer.tests.scheduling_helpers import (
     at,
     eligible_referee,
@@ -221,6 +221,20 @@ def test_manual_rejects_conflicts_without_writing(stage, problem):
     match.refresh_from_db()
     assert match.scheduled_start is None
     assert match.version == version
+    assert not match.match_referees.exists()
+
+
+def test_manual_names_a_conflict_of_interest_and_writes_nothing(stage):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = pending_match(stage)
+    ref = eligible_referee(stage.league)
+    RefereeTeamConflictFactory(referee=ref, team=match.away_team)
+    with pytest.raises(ScheduleChangeError) as exc:
+        change_schedule([change(match, field, at(tournament, 10), refs=[ref])])
+    assert exc.value.errors == [
+        f"{match.code}: {ref}: has a conflict of interest with the away team."
+    ]
     assert not match.match_referees.exists()
 
 

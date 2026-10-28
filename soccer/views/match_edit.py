@@ -23,8 +23,8 @@ from core.models import League
 from core.roles import Cap, Sport
 from soccer.assignments import (
     AssignmentError,
+    assign_choices,
     assign_referee,
-    assignable_referees,
     assignment_warnings,
     remove_referee,
 )
@@ -110,12 +110,14 @@ class MatchEditView(MatchEditAccessMixin, View):
             assignees = match.match_referees.select_related("referee").order_by(
                 "assigned_at", "referee__last_name", "referee__first_name"
             )
+            choices = assign_choices(match)
             context["referee_section"] = {
                 "assignees": [
                     {"mr": mr, "warnings": assignment_warnings(match, mr.referee)}
                     for mr in assignees
                 ],
-                "assignable": assignable_referees(match),
+                "assignable": choices,
+                "blocked": [choice for choice in choices if choice["blocked"]],
                 "roles": MatchReferee.Role.choices,
             }
         return context

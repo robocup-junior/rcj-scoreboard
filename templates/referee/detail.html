@@ -93,4 +93,61 @@
     </div>
   </div>
 {% endif %}
+
+{% if "referees.manage" in caps %}
+<h3 class="h5 mt-4 mb-2" id="conflicts">Conflicts of interest</h3>
+<p class="text-muted">Auto-place and manual assignment never pick this referee for these teams' matches.</p>
+{% if conflicts %}
+  <div class="table-wrap">
+  <table class="table table-sm align-middle stack">
+    <thead>
+      <tr>
+        <th scope="col">Team</th>
+        <th scope="col">League</th>
+        {% if can_see_reasons %}<th scope="col">Reason <span class="text-muted fw-normal">(hosts only)</span></th>{% endif %}
+        <th scope="col" class="text-end">Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for conflict in conflicts %}
+        <tr>
+          <td class="stack-title">{{ conflict.team.name }}</td>
+          <td data-label="League"><code>{{ conflict.team.league.abbrev }}</code></td>
+          {% if can_see_reasons %}<td data-label="Reason">{% if conflict.reason %}{{ conflict.reason|linebreaksbr }}{% else %}<span class="text-muted">—</span>{% endif %}</td>{% endif %}
+          <td class="text-end stack-actions" data-label="">
+            <span class="btn-group btn-group-sm">
+              {% if can_see_reasons %}
+                <a class="btn btn-outline-secondary"
+                   href="{% url 'tournament:referee_conflict_reason' slug=tournament.slug pk=referee.pk cid=conflict.pk %}">Edit reason</a>
+              {% endif %}
+              <a class="btn btn-outline-danger"
+                 href="{% url 'tournament:referee_conflict_delete' slug=tournament.slug pk=referee.pk cid=conflict.pk %}">Remove</a>
+            </span>
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+{% else %}
+  <p class="text-muted">No conflicts recorded.</p>
+{% endif %}
+{% if conflict_form.teams.field.choices %}
+  <div class="card mt-3">
+    <div class="card-body">
+      <h4 class="h6 mb-3">Add conflicts</h4>
+      <form method="post"
+            action="{% url 'tournament:referee_conflict_create' slug=tournament.slug pk=referee.pk %}"
+            novalidate>
+        {% csrf_token %}
+        <div class="referee-conflict-teams">
+          {% include "tournament/_form_field.html" with field=conflict_form.teams %}
+        </div>
+        {% if conflict_form.reason %}{% include "tournament/_form_field.html" with field=conflict_form.reason %}{% endif %}
+        <button type="submit" class="btn btn-primary">Add conflicts</button>
+      </form>
+    </div>
+  </div>
+{% endif %}
+{% endif %}
 {% endblock %}
