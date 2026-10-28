@@ -508,7 +508,8 @@ def test_list_fixtures_show_kickoff_and_field_once_placed(
 ):
     field = FieldFactory(tournament=public_tournament, name="Pitch A")
     kickoff = datetime.datetime(2099, 4, 20, 9, 30, tzinfo=datetime.UTC)
-    Match.objects.filter(stage=swiss_stage).update(field=field, scheduled_start=kickoff)
+    with unlogged_writes("test data: place the fixtures"):
+        Match.objects.filter(stage=swiss_stage).update(field=field, scheduled_start=kickoff)
     body = client_for("host").get(_url("entry_list", swiss_stage)).content.decode()
     assert "Pitch A" in body
     assert "Not placed" not in body
