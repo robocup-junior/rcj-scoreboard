@@ -17,6 +17,7 @@ from soccer.fixtures import (
 from soccer.fixtures.swiss import _played_pairs
 from soccer.models import STAGE_TYPE_SWISS, Match
 from soccer.tests.factories import MatchFactory, make_soccer_stage, report_match
+from tests.audit_guard import unlogged_writes
 
 
 def _swiss(n, rounds=3, **kwargs):
@@ -145,7 +146,8 @@ class TestLaterRounds:
     def test_withdrawn_team_is_not_paired_and_parity_flips(self):
         stage, entries = _swiss(5)
         _play_rounds(stage, 1)
-        StageEntry.objects.filter(pk=entries[0].pk).update(status=StageEntry.Status.WITHDRAWN)
+        with unlogged_writes("test data: a withdrawn team"):
+            StageEntry.objects.filter(pk=entries[0].pk).update(status=StageEntry.Status.WITHDRAWN)
         round_2 = generate_swiss_round(stage)
         assert not round_2.matches.filter(is_bye=True).exists()
         teams = {t for m in round_2.matches.all() for t in (m.home_team_id, m.away_team_id)}

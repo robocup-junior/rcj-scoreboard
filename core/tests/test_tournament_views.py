@@ -20,6 +20,7 @@ from core.tests.factories import (
 )
 from soccer.models import ScheduleTemplate
 from soccer.tests.factories import MatchFactory
+from tests.audit_guard import unlogged_writes
 from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
@@ -87,7 +88,8 @@ class TestDashboard:
         tournament.save()
         # 23:30 UTC on the 27th is already the 28th in Tokyo.
         stamp = datetime.datetime(2026, 6, 27, 23, 30, tzinfo=datetime.UTC)
-        Tournament.objects.filter(pk=tournament.pk).update(archived_at=stamp)
+        with unlogged_writes("test data: an archived tournament"):
+            Tournament.objects.filter(pk=tournament.pk).update(archived_at=stamp)
         body = host_client.get(f"/t/{tournament.slug}/").content
         assert b'title="Archived 2026-06-28"' in body
 
@@ -341,11 +343,12 @@ class TestScheduleSettingsView:
 
     def test_untouched_sub_minute_durations_survive_a_save(self, host_client, tournament, url):
         # The form shows whole minutes; a value it did not edit must not be rounded away.
-        ScheduleTemplate.objects.filter(tournament=tournament).update(
-            default_match_duration=datetime.timedelta(seconds=1050),
-            default_period_duration=datetime.timedelta(seconds=525),
-            default_half_time_duration=datetime.timedelta(0),
-        )
+        with unlogged_writes("test data: durations the form cannot write"):
+            ScheduleTemplate.objects.filter(tournament=tournament).update(
+                default_match_duration=datetime.timedelta(seconds=1050),
+                default_period_duration=datetime.timedelta(seconds=525),
+                default_half_time_duration=datetime.timedelta(0),
+            )
         payload = _schedule_payload(match=18, period=9, half_time=0, brk=7)
         assert host_client.post(url, payload).status_code == 302
         template = ScheduleTemplate.objects.get(tournament=tournament)

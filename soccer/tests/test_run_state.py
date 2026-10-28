@@ -22,6 +22,7 @@ from soccer.models import (
 from soccer.run_state import IneligibilityReason as Reason
 from soccer.services.auto_seed import AutoSeedError, auto_seed_from_source
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 S = Match.Status
@@ -174,7 +175,8 @@ def _gate_no_seed_source(source, monkeypatch):
 
 def _gate_other_seed_source(source, monkeypatch):
     other = StageFactory(league=source.league, order=1, stage_type=STAGE_TYPE_ROUND_ROBIN)
-    Stage.objects.filter(pk=source.pk).update(order=2)
+    with unlogged_writes("test data: the stage order"):
+        Stage.objects.filter(pk=source.pk).update(order=2)
     source.refresh_from_db()
     return _se_target(source, order=3, seed_from=other)
 

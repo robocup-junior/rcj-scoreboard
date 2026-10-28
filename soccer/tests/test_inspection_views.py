@@ -30,6 +30,7 @@ from soccer.tests.factories import (
     RobotFactory,
     RobotPhotoFactory,
 )
+from tests.audit_guard import unlogged_writes
 from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
@@ -490,7 +491,8 @@ class TestRecording:
         )
         # 23:30 UTC on the 27th is 08:30 on the 28th in Tokyo.
         stamp = datetime.datetime(2026, 6, 27, 23, 30, tzinfo=datetime.UTC)
-        Inspection.objects.filter(pk=inspection.pk).update(updated_at=stamp)
+        with unlogged_writes("test data: a fixed edit time"):
+            Inspection.objects.filter(pk=inspection.pk).update(updated_at=stamp)
         page = html(inspector_client.get(robot_url(team), {"date": past.isoformat()}))
         assert "last updated 2026-06-28 08:30" in page
 
@@ -500,9 +502,10 @@ class TestRecording:
         robot = RobotFactory(team=team, number=1)
         photo = RobotPhotoFactory(robot=robot)
         stale = RobotPhotoFactory(robot=robot)
-        type(stale).objects.filter(pk=stale.pk).update(
-            created_at=stale.created_at - datetime.timedelta(days=3)
-        )
+        with unlogged_writes("test data: a photo from an earlier day"):
+            type(stale).objects.filter(pk=stale.pk).update(
+                created_at=stale.created_at - datetime.timedelta(days=3)
+            )
         entries = LogEntry.objects.get_for_object(photo)
         logged = entries.count()
 

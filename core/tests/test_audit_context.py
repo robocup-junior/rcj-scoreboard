@@ -11,6 +11,7 @@ from core.tests.factories import TeamFactory, UserFactory
 from soccer.fixtures.common import actor_context
 from soccer.services.match_writes import log_result_change, snapshot
 from soccer.tests.factories import MatchFactory
+from tests.helpers import entry_markers
 
 pytestmark = pytest.mark.django_db
 
@@ -45,7 +46,7 @@ def test_log_change_entry_gets_the_markers_and_its_tournament():
     with audit_context(additional_data={"event": "x", "via": "outer"}):
         entry = log_change(match, action=LogEntry.Action.UPDATE, changes={}, extra={"via": "own"})
     # An explicit marker wins over the context's; the tournament always comes from the object.
-    assert entry.additional_data == {
+    assert entry_markers(entry) == {
         "event": "x",
         "via": "own",
         "tournament_id": match.stage.league.tournament_id,
@@ -135,7 +136,7 @@ def test_explicit_result_marker_survives_an_active_context():
     match.home_goals = (match.home_goals or 0) + 1
     with audit_context(additional_data={"via": "app"}):
         log_result_change(match, before, None, additional_data={"event": "match_reopen"})
-    assert _latest_entry().additional_data == {
+    assert entry_markers(_latest_entry()) == {
         "via": "app",
         "event": "match_reopen",
         "tournament_id": match.stage.league.tournament_id,

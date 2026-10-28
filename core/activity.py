@@ -3,17 +3,21 @@
 import copy
 import datetime
 import logging
+from collections import defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass
 from zoneinfo import ZoneInfo
 
-from auditlog.models import LogEntry
+from auditlog.models import LogEntry, _get_manager_from_settings
 from auditlog.registry import auditlog
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
-from django.core.exceptions import FieldDoesNotExist
-from django.db.models import QuerySet
+from django.core.exceptions import FieldDoesNotExist, ValidationError
+from django.db.models import Q, QuerySet
 from django.utils import dateformat
+from django.utils.encoding import smart_str
 
+from core.audit import audited_fields, field_name, record_state
 from core.models import Tournament
 
 logger = logging.getLogger(__name__)
@@ -145,9 +149,9 @@ def change_rows(
         return _raw_rows(entry)
 
 
-def _change_rows(
-    entry: LogEntry, fk_names: dict | None, *, tz: datetime.tzinfo
-) -> list[tuple[str, str, str]]:
+def _display(entry: LogEntry, fk_names: dict | None, *, tz: datetime.tzinfo) -> dict:
+    """auditlog's ``changes_display_dict`` (label -> values), FK names memoised in
+    ``fk_names`` and datetimes in ``tz``."""
     if fk_names is not None:
         resolve = entry._get_changes_display_for_fk_field
 
@@ -163,6 +167,13 @@ def _change_rows(
     for label, values in _datetime_changes(entry):
         if label in display:
             display[label] = [_local_datetime(value, tz) for value in values]
+    return display
+
+
+def _change_rows(
+    entry: LogEntry, fk_names: dict | None, *, tz: datetime.tzinfo
+) -> list[tuple[str, str, str]]:
+    display = _display(entry, fk_names, tz=tz)
     # Auto-updated timestamps move on every save and only bury the real change.
     for field, label, _ in _labelled_fields(entry):
         if getattr(field, "auto_now", False):
@@ -277,13 +288,21 @@ def _labelled_fields(entry: LogEntry):
     model = entry.content_type.model_class()
     if model is None:
         return
-    mapping = auditlog.get_model_fields(model)["mapping_fields"] if auditlog.contains(model) else {}
     for name, values in entry.changes_dict.items():
         try:
             field = model._meta.get_field(name)
         except FieldDoesNotExist:
             continue
-        yield field, mapping.get(field.name, getattr(field, "verbose_name", field.name)), values
+        yield field, _label(model, field), values
+
+
+def _label(model, field) -> str:
+    mapping = auditlog.get_model_fields(model)["mapping_fields"] if auditlog.contains(model) else {}
+    return mapping.get(field.name, getattr(field, "verbose_name", field.name))
+
+
+def _labels(model) -> dict[str, str]:
+    return {name: _label(model, model._meta.get_field(name)) for name in _names(model)}
 
 
 def _datetime_changes(entry: LogEntry):
@@ -306,6 +325,287 @@ def _local_datetime(value, tz) -> str:
 
 def _blank(value):
     return BLANK if value is None or value in ("None", "") else value
+
+
+@dataclass(frozen=True)
+class RecordState:
+    """The record on one side of an entry: ``(label, value, changed)`` per audited field, in
+    model field order. ``value`` is ``None`` where the log cannot account for the field.
+    ``reconstructed``: some values come from the object's other entries, not this one."""
+
+    rows: list[tuple[str, str | None, bool]]
+    reconstructed: bool
+
+    def text(self) -> str:
+        """``field: value; ...`` for the CSV."""
+        values = "; ".join(f"{label}: {UNKNOWN if v is None else v}" for label, v, _ in self.rows)
+        return f"(reconstructed) {values}" if self.reconstructed else values
+
+
+#: How a field the log cannot account for reads.
+UNKNOWN = "unknown"
+
+
+def record_states(
+    entries: Iterable[LogEntry], fk_names: dict | None = None, *, tz: datetime.tzinfo
+) -> dict[int, tuple[RecordState | None, RecordState | None]]:
+    """``entry.pk -> (before, after)``: the whole audited record around each entry.
+
+    A create has no before and a delete no after; both record every field. So does an
+    update that stores the record's other fields (``unchanged``, see ``core.audit``). For
+    an older update the rest is replayed from the object's other entries, forward from its
+    create and backward from the row as it is now; a field neither direction accounts for,
+    or on which they disagree, is unknown. Queries: one for the histories, one per model
+    for the current rows and one per model the foreign keys point at, however many entries.
+    """
+    sides = {}
+    incomplete = defaultdict(set)  # model -> object pks whose history is replayed
+    for entry in entries:
+        model = entry.content_type.model_class()
+        if model is None or not _names(model):
+            continue
+        side = _Sides(entry, model, *_recorded(entry, model))
+        sides[entry.pk] = side
+        if side.incomplete():
+            incomplete[model].add(entry.object_pk)
+    replays = _replay_all(incomplete)
+    for side in sides.values():
+        if side.incomplete():
+            replay = replays.get((side.model, side.entry.object_pk))
+            side.fill(*(replay[side.entry.pk] if replay else ({}, {}, {}, {})))
+    if fk_names is not None:
+        _prefetch_fk_names(sides.values(), fk_names)
+    return {pk: side.render(fk_names, tz=tz) for pk, side in sides.items()}
+
+
+def _names(model) -> list[str]:
+    """The audited fields the Before / After columns show, in model order; like the Change
+    column, they leave out auto-updated timestamps."""
+    return [
+        f.name
+        for f in audited_fields(model)
+        if not f.primary_key and not getattr(f, "auto_now", False)
+    ]
+
+
+@dataclass
+class _Sides:
+    entry: LogEntry
+    model: type
+    before: dict | None  # field -> stored value; an unknown field is left out
+    after: dict | None
+    changed: set[str]
+    reconstructed: bool = False
+
+    def incomplete(self) -> bool:
+        """An update that does not record every field on both sides."""
+        if self.before is None or self.after is None:
+            return False
+        names = set(_names(self.model))
+        return not (names <= self.before.keys() and names <= self.after.keys())
+
+    def fill(self, fwd_before, fwd_after, bwd_before, bwd_after):
+        """Take the fields this entry does not record from the replay, where it agrees."""
+        self.before = _merge(self.before, fwd_before, bwd_before)
+        self.after = _merge(self.after, fwd_after, bwd_after)
+        self.reconstructed = True
+
+    def render(self, fk_names, *, tz) -> tuple[RecordState | None, RecordState | None]:
+        before, after = self.before or {}, self.after or {}
+        names = _names(self.model)
+        pairs = {
+            name: [before.get(name, "None"), after.get(name, "None")]
+            for name in names
+            if name in before or name in after
+        }
+        try:
+            values = _display_by_name(self.entry, pairs, fk_names, tz=tz)
+        except Exception:
+            # One malformed entry (another writer, a removed model) must not break the page.
+            logger.warning(
+                "Activity: showing LogEntry %s's record raw", self.entry.pk, exc_info=True
+            )
+            values = {name: (_blank(old), _blank(new)) for name, (old, new) in pairs.items()}
+        labels = _labels(self.model)
+
+        def side(state, index):
+            if state is None:
+                return None
+            rows = [
+                (
+                    labels.get(name, name),
+                    values[name][index] if name in state else None,
+                    name in self.changed,
+                )
+                for name in names
+            ]
+            return RecordState(rows=rows, reconstructed=self.reconstructed)
+
+        return side(self.before, 0), side(self.after, 1)
+
+
+def _recorded(entry: LogEntry, model) -> tuple[dict | None, dict | None, set[str]]:
+    """``(before, after, changed fields)`` as the entry itself records them; nothing for an
+    entry too malformed to read (a replay then starts afresh after it, as after a delete)."""
+    try:
+        return _read_recorded(entry, model)
+    except Exception:
+        logger.warning("Activity: cannot read LogEntry %s's record", entry.pk, exc_info=True)
+        return None, None, set()
+
+
+def _read_recorded(entry: LogEntry, model) -> tuple[dict | None, dict | None, set[str]]:
+    names = _names(model)
+    raw = entry.changes_dict if isinstance(entry.changes_dict, dict) else {}
+    changes = {}
+    for key, values in raw.items():
+        name = field_name(model, key)
+        if name in names and not _is_link(values):
+            changes[name] = [_canonical(model, name, value) for value in _text_pair(values)]
+    if entry.action in (LogEntry.Action.CREATE, LogEntry.Action.DELETE):
+        index = 1 if entry.action == LogEntry.Action.CREATE else 0
+        # auditlog leaves out the fields that are None, so a missing field is blank if it
+        # can be; a missing NOT NULL field means the entry is incomplete: unknown.
+        values = {}
+        for name in names:
+            if name in changes:
+                values[name] = changes[name][index]
+            elif model._meta.get_field(name).null:
+                values[name] = "None"
+        return (None, values, set()) if index else (values, None, set())
+    if entry.action != LogEntry.Action.UPDATE:
+        return None, None, set()
+    data = entry.additional_data if isinstance(entry.additional_data, dict) else {}
+    unchanged = data.get("unchanged")
+    base = {}
+    for key, value in (unchanged if isinstance(unchanged, dict) else {}).items():
+        name = field_name(model, key)
+        if name in names and isinstance(value, str):
+            base[name] = _canonical(model, name, value)
+    before = {**base, **{name: old for name, (old, _) in changes.items()}}
+    after = {**base, **{name: new for name, (_, new) in changes.items()}}
+    return before, after, set(changes)
+
+
+def _canonical(model, name, value: str) -> str:
+    """A datetime as auditlog writes it (naive UTC), whoever wrote the entry."""
+    if model._meta.get_field(name).get_internal_type() != "DateTimeField":
+        return value
+    try:
+        moment = datetime.datetime.fromisoformat(value)
+    except TypeError, ValueError:
+        return value
+    if moment.tzinfo is not None:
+        moment = moment.astimezone(datetime.UTC).replace(tzinfo=None)
+    return str(moment)
+
+
+def _replay_all(incomplete: dict) -> dict:
+    """``(model, object_pk) -> {entry.pk: (fwd_before, fwd_after, bwd_before, bwd_after)}``."""
+    if not incomplete:
+        return {}
+    query, models = Q(), {}
+    for model, pks in incomplete.items():
+        content_type = ContentType.objects.get_for_model(model)
+        models[content_type.pk] = model
+        query |= Q(content_type_id=content_type.pk, object_pk__in=pks)
+    histories = defaultdict(list)
+    for entry in (
+        LogEntry.objects.filter(query)
+        .only(
+            "action", "object_pk", "content_type_id", "changes", "changes_text", "additional_data"
+        )
+        .order_by("timestamp", "pk")
+    ):
+        histories[(models[entry.content_type_id], entry.object_pk)].append(entry)
+    current = {}
+    for model, pks in incomplete.items():
+        ids = []
+        for pk in pks:
+            try:
+                ids.append(model._meta.pk.to_python(pk))
+            except ValidationError:
+                continue
+        for obj in model._base_manager.filter(pk__in=ids):
+            current[(model, str(obj.pk))] = {
+                name: _canonical(model, name, value)
+                for name, value in record_state(obj, limit=None).items()
+            }
+    return {key: _replay(history, key[0], current.get(key)) for key, history in histories.items()}
+
+
+def _replay(history: list[LogEntry], model, current: dict | None) -> dict:
+    """Each entry's sides as the entries before it (forward) and after it plus the current
+    row (backward) leave them."""
+    recorded = [(entry.pk, *_recorded(entry, model)[:2]) for entry in history]
+    forward, state = {}, {}
+    for pk, before, after in recorded:
+        state = {} if before is None else {**state, **before}
+        state_before = state
+        state = {} if after is None else {**state, **after}
+        forward[pk] = (state_before, state)
+    backward, state = {}, dict(current or {})
+    for pk, before, after in reversed(recorded):
+        state = {} if after is None else {**state, **after}
+        state_after = state
+        state = {} if before is None else {**state, **before}
+        backward[pk] = (state, state_after)
+    return {pk: (*forward[pk], *backward[pk]) for pk, _, _ in recorded}
+
+
+_MISSING = object()
+
+
+def _merge(recorded: dict, forward: dict, backward: dict) -> dict:
+    """The entry's own values, plus each other field where the replays that know it agree."""
+    merged = dict(recorded)
+    for name in forward.keys() | backward.keys():
+        if name in merged:
+            continue
+        ahead, behind = forward.get(name, _MISSING), backward.get(name, _MISSING)
+        if ahead is _MISSING or behind is _MISSING or ahead == behind:
+            merged[name] = behind if ahead is _MISSING else ahead
+    return merged
+
+
+def _prefetch_fk_names(sides: Iterable[_Sides], fk_names: dict) -> None:
+    """Fill ``fk_names`` (as ``change_rows`` reads it) with one query per related model."""
+    wanted = defaultdict(set)
+    for side in sides:
+        relations = {f.name: f for f in audited_fields(side.model) if f.is_relation}
+        for values in (side.before or {}, side.after or {}):
+            for name, value in values.items():
+                field = relations.get(name)
+                key = (field.related_model, value) if field is not None else None
+                if key is not None and value != "None" and key not in fk_names:
+                    wanted[field.related_model].add(value)
+    for related, values in wanted.items():
+        pks = {}
+        for value in values:
+            try:
+                pks[value] = related._meta.pk.to_python(value)
+            except ValidationError:
+                continue  # auditlog shows such a value as stored
+        # select_related(): most __str__ methods name a parent (a stage's league, ...).
+        manager = _get_manager_from_settings(related)
+        found = manager.select_related().in_bulk(list(pks.values()))
+        for value, pk in pks.items():
+            obj = found.get(pk)
+            fk_names[(related, value)] = (
+                smart_str(obj) if obj is not None else f"Deleted '{related.__name__}' ({value})"
+            )
+
+
+def _display_by_name(entry, pairs, fk_names, *, tz) -> dict:
+    """``name -> (old, new)`` as the Change column shows ``pairs``."""
+    synthetic = copy.copy(entry)  # the caller's entry keeps what was stored
+    synthetic.changes, synthetic.changes_text = pairs, ""
+    display = _display(synthetic, fk_names, tz=tz) if pairs else {}
+    values = {}
+    for field, label, raw in _labelled_fields(synthetic):
+        old, new = display.get(label, raw)
+        values[field.name] = (_blank(old), _blank(new))
+    return values
 
 
 def filter_choices(tournament: Tournament) -> dict:

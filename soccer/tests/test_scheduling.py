@@ -8,6 +8,7 @@ from core.tests.factories import StageFactory
 from soccer import scheduling
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeTeamConflictFactory
 from soccer.tests.scheduling_helpers import MIN25, eligible_referee, scheduled_match
+from tests.audit_guard import unlogged_writes
 
 
 def _dt(h, m=0, s=0):
@@ -80,7 +81,8 @@ def _no_availability(ref, match):
 
 
 def _short_availability(ref, match):
-    ref.availability.update(ends_at=match.scheduled_start + datetime.timedelta(minutes=10))
+    with unlogged_writes("test data: a short availability window"):
+        ref.availability.update(ends_at=match.scheduled_start + datetime.timedelta(minutes=10))
 
 
 def _home_conflict(ref, match):

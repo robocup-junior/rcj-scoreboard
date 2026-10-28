@@ -10,6 +10,7 @@ from django.urls import reverse
 
 from soccer.models import Match, MatchCapabilityToken
 from soccer.tests.factories import MatchFactory
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -57,7 +58,8 @@ def test_post_mints_token_and_renders_handoff(scorer_client, scorer, match):
 
 
 def test_non_scheduled_match_does_not_mint(scorer_client, match):
-    Match.objects.filter(pk=match.pk).update(status=Match.Status.COMPLETED)
+    with unlogged_writes("test data: a completed match"):
+        Match.objects.filter(pk=match.pk).update(status=Match.Status.COMPLETED)
     assert scorer_client.post(_url("match_referee_app", match)).status_code == 302
     assert not MatchCapabilityToken.objects.filter(match=match).exists()
 
@@ -70,7 +72,8 @@ def test_get_is_not_allowed(scorer_client, match):
     ("status", "shown"), [(Match.Status.SCHEDULED, True), (Match.Status.FORFEITED, False)]
 )
 def test_button_only_on_scheduled_match_edit_page(scorer_client, match, status, shown):
-    Match.objects.filter(pk=match.pk).update(status=status)
+    with unlogged_writes("test data: a match that is no longer scheduled"):
+        Match.objects.filter(pk=match.pk).update(status=status)
     resp = scorer_client.get(_url("match_edit", match))
     assert resp.status_code == 200
     assert (_url("match_referee_app", match).encode() in resp.content) is shown
