@@ -45,7 +45,14 @@ House style matches `rcj-slot-manager`.
      `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for`,
      traefik and Caddy do it by default). Rate limits identify clients
      by it — the stack defaults `TRUSTED_PROXY_HOPS=1` for exactly this
-     one proxy; raise it only if you chain more proxies in front.
+     one proxy; raise it only if you chain more proxies in front. With
+     `USE_X_FORWARDED_PROTO` on, settings refuse to boot when
+     `TRUSTED_PROXY_HOPS` is 0, because every client would then share the
+     proxy's one rate-limit bucket.
+   - Login links are also capped site-wide: `LOGIN_EMAILS_PER_HOUR`
+     (default 500) bounds how many the app mails per hour in total. Past
+     it, the login page still shows its usual "link sent" reply but
+     sends nothing, and logs a warning. Raise it for a very large event.
    - **Cap the request body size.** Django enforces the per-file limits
      only after the body has been parsed to temp storage, so the proxy
      cap is the real guard against oversized uploads. Keep a small

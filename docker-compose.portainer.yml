@@ -51,6 +51,8 @@ services:
       CACHE_URL: "${CACHE_URL:-dbcache://rcj_cache_table}"
       # The TLS proxy adds exactly one X-Forwarded-For hop; raise this only if you chain more.
       TRUSTED_PROXY_HOPS: "${TRUSTED_PROXY_HOPS:-1}"
+      # Site-wide hourly ceiling on login-link emails (see docs/deploy.md).
+      LOGIN_EMAILS_PER_HOUR: "${LOGIN_EMAILS_PER_HOUR:-500}"
       MEDIA_ROOT: /data/media
       # Optional "deployed commit" badge (see start-web.sh); all three or none.
       PORTAINER_URL: "${PORTAINER_URL:-}"

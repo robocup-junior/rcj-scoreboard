@@ -22,6 +22,7 @@ from django.http import HttpResponse, HttpResponseRedirect
 from django.shortcuts import render
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods
+from django_ratelimit.core import is_ratelimited
 from django_ratelimit.decorators import ratelimit
 from sesame.utils import get_query_string, get_user
 
@@ -41,8 +42,35 @@ def _normalise_email(raw):
 
 
 def _rate_limit_email_key(_group, request):
-    # Normalised so casing / whitespace variants share one per-email bucket.
-    return _normalise_email(request.POST.get("email"))
+    """One per-address bucket for every spelling that reaches the same mailbox.
+
+    Casing, surrounding whitespace and a ``+tag`` suffix (``victim+1@x``, ``victim+2@x``)
+    all land in ``victim@x``'s bucket. Dots are kept: some providers treat them as part
+    of the address.
+    """
+    local, at, domain = _normalise_email(request.POST.get("email")).rpartition("@")
+    if not at:
+        return domain
+    return f"{local.split('+', 1)[0]}@{domain}"
+
+
+def _site_mail_key(_group, _request):
+    return "site"
+
+
+def _site_mail_rate(_group, _request):
+    return f"{settings.LOGIN_EMAILS_PER_HOUR}/h"
+
+
+def _site_mail_ceiling_reached(request) -> bool:
+    """Count one login mail against the site-wide hourly ceiling; True once it is spent."""
+    return is_ratelimited(
+        request,
+        group="login-mail-site",
+        key=_site_mail_key,
+        rate=_site_mail_rate,
+        increment=True,
+    )
 
 
 def _get_or_create_user(email):
@@ -103,7 +131,11 @@ def login_view(request):
     make_password("dummy-for-timing-parity")
     user = _get_or_create_user(email)
     if user is not None:
-        _send_login_link(request, user, email)
+        if _site_mail_ceiling_reached(request):
+            # Same reply as a sent link, so the ceiling does not reveal anything either.
+            logger.warning("login link not sent: site-wide hourly mail ceiling reached")
+        else:
+            _send_login_link(request, user, email)
     return HttpResponseRedirect(reverse("accounts:login_sent"))
 
 

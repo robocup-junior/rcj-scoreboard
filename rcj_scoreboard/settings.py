@@ -93,7 +93,14 @@ CACHES = {"default": env.cache("CACHE_URL", default="locmemcache://")}
 
 # Reverse proxies in front of the app. 0 ignores the caller-supplied X-Forwarded-For; set the
 # real hop count so rate limits bucket per client, not per proxy (see core/ratelimit.py).
+# With USE_X_FORWARDED_PROTO the app is behind a proxy, so the DEBUG=False tripwire below
+# refuses 0: every client would share the proxy's one login bucket.
 TRUSTED_PROXY_HOPS = env.int("TRUSTED_PROXY_HOPS", default=0)
+
+# Site-wide ceiling on login-link emails per hour, whoever asks for them. Past it the login
+# page still answers with the generic "sent" message but mails nothing, so a flood of fresh
+# addresses from rotating IPs cannot turn the app into a mail cannon.
+LOGIN_EMAILS_PER_HOUR = env.int("LOGIN_EMAILS_PER_HOUR", default=500)
 
 AUTH_USER_MODEL = "core.User"
 
@@ -231,6 +238,16 @@ if not DEBUG:
             "reset on every deploy. Set CACHE_URL (e.g. "
             "'dbcache://rcj_cache_table' plus `manage.py createcachetable`) for DEBUG=False."
         )
+    # Behind a proxy, REMOTE_ADDR is the proxy: with 0 hops every client shares its bucket.
+    if "SECURE_PROXY_SSL_HEADER" in globals() and TRUSTED_PROXY_HOPS < 1:
+        raise ImproperlyConfigured(
+            "USE_X_FORWARDED_PROTO is set, so the app runs behind a reverse proxy, but "
+            "TRUSTED_PROXY_HOPS is 0: rate limits would see every client as the proxy. "
+            "Set TRUSTED_PROXY_HOPS to the number of proxies that append X-Forwarded-For "
+            "(1 for a single TLS proxy)."
+        )
+    if LOGIN_EMAILS_PER_HOUR < 1:
+        raise ImproperlyConfigured("LOGIN_EMAILS_PER_HOUR must be at least 1.")
     SESSION_COOKIE_SECURE = env.bool("SESSION_COOKIE_SECURE", default=True)
     CSRF_COOKIE_SECURE = env.bool("CSRF_COOKIE_SECURE", default=True)
     # Default on only behind a trusted proxy; otherwise is_secure() is always False and

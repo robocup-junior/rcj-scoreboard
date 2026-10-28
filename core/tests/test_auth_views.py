@@ -209,6 +209,32 @@ def test_rate_limit_per_normalised_email(client):
     assert _post(client, "TaRgEt@Example.test").status_code == 429
 
 
+@pytest.mark.usefixtures("_freeze_ratelimit_window")
+def test_rate_limit_per_email_ignores_plus_tags(client):
+    for i in range(5):
+        assert _post(client, f"victim+{i}@example.test").status_code == 302
+    assert _post(client, "Victim+other@Example.test").status_code == 429
+    assert _post(client, "victim@example.test").status_code == 429
+
+
+@pytest.mark.usefixtures("_freeze_ratelimit_window")
+def test_rate_limit_per_email_keeps_dots(client):
+    for _ in range(5):
+        assert _post(client, "first.last@example.test").status_code == 302
+    assert _post(client, "firstlast@example.test").status_code == 302
+
+
+@pytest.mark.usefixtures("_freeze_ratelimit_window")
+@override_settings(LOGIN_EMAILS_PER_HOUR=2)
+def test_site_wide_mail_ceiling_keeps_generic_reply_and_sends_nothing(client):
+    for i in range(2):
+        _assert_generic(_post(Client(), f"ceiling{i}@example.test"))
+    assert len(mail.outbox) == 2
+    _assert_generic(_post(client, "ceiling-over@example.test"))
+    assert len(mail.outbox) == 2
+    assert _challenge(client) is None
+
+
 def test_logout_is_post_only_and_clears_session(client):
     client.force_login(UserFactory())
     assert client.get(LOGOUT_URL).status_code == 405

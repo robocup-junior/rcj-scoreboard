@@ -79,3 +79,20 @@ def test_shared_cache_boots_with_debug_false():
 
 def test_per_process_cache_can_be_allowed_explicitly():
     assert _boot_settings(ALLOW_PER_PROCESS_CACHE="1").returncode == 0
+
+
+def test_proxy_without_trusted_hops_refuses_to_boot():
+    """Behind the TLS proxy REMOTE_ADDR is the proxy, so 0 hops would put every client in
+    one login bucket."""
+    result = _boot_settings(
+        CACHE_URL="dbcache://rcj_cache_table", USE_X_FORWARDED_PROTO="1", TRUSTED_PROXY_HOPS="0"
+    )
+    assert result.returncode != 0
+    assert "TRUSTED_PROXY_HOPS is 0" in result.stderr
+
+
+def test_proxy_with_trusted_hops_boots():
+    result = _boot_settings(
+        CACHE_URL="dbcache://rcj_cache_table", USE_X_FORWARDED_PROTO="1", TRUSTED_PROXY_HOPS="1"
+    )
+    assert result.returncode == 0, result.stderr
