@@ -65,7 +65,12 @@ def test_audit_entries_carry_the_tournament(settings):
     tournament = Tournament.objects.get(slug=SLUG)
     entries = LogEntry.objects.all()
     assert entries.exists()
-    assert all(e.additional_data.get("tournament_id") == tournament.pk for e in entries)
+    # The host account is audited site-wide (#400): it belongs to no tournament.
+    site = [e for e in entries if e.additional_data.get("scope") == "site"]
+    assert [e.content_type.model for e in site] == ["user"]
+    assert all(
+        e.additional_data.get("tournament_id") == tournament.pk for e in entries if e not in site
+    )
     assert LogEntry.objects.filter(object_repr__contains="Berlin Bolts").exists()
 
 
