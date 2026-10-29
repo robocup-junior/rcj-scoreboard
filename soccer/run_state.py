@@ -9,14 +9,13 @@ from dataclasses import dataclass, field
 from core.models import League, Stage, StageEntry
 from soccer import ranking, standings
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, Match, SoccerStageConfig
-from soccer.services.auto_seed import _detect_cut_tie
+from soccer.services.auto_seed import _detect_cut_tie, seed_candidates, target_capacity
 
 
 class IneligibilityReason(enum.StrEnum):
     """Why the next stage can't be seeded; gates and order mirror ``auto_seed_from_source``."""
 
     NO_NEXT_STAGE = "no_next_stage"
-    TARGET_NOT_SINGLE_ELIM = "target_not_single_elim"
     TARGET_NO_CONFIG = "target_no_config"
     TARGET_NO_BRACKET_SIZE = "target_no_bracket_size"
     TARGET_NO_SEED_SOURCE = "target_no_seed_source"
@@ -32,7 +31,7 @@ class IneligibilityReason(enum.StrEnum):
 
 @dataclass(frozen=True)
 class CutInfo:
-    """Projected cut at the seed-linked single-elim target's bracket size."""
+    """Projected cut at the seed-linked target's capacity."""
 
     capacity: int
     qualifying_team_ids: tuple[int, ...]
@@ -88,13 +87,11 @@ def get_stage_run_state(stage: Stage) -> StageRunState:
 def _eligibility_reason(source, target, source_is_complete, rows) -> IneligibilityReason | None:
     if target is None:
         return IneligibilityReason.NO_NEXT_STAGE
-    if target.stage_type != STAGE_TYPE_SINGLE_ELIM:
-        return IneligibilityReason.TARGET_NOT_SINGLE_ELIM
     config: SoccerStageConfig | None = getattr(target, "soccer_config", None)
     if config is None:
         return IneligibilityReason.TARGET_NO_CONFIG
     # DB-unreachable today (config constraint / same-league next stage); kept for auto_seed parity.
-    if config.se_bracket_size is None:
+    if target.stage_type == STAGE_TYPE_SINGLE_ELIM and config.se_bracket_size is None:
         return IneligibilityReason.TARGET_NO_BRACKET_SIZE
     if config.seed_source_stage_id is None:
         return IneligibilityReason.TARGET_NO_SEED_SOURCE
@@ -114,7 +111,8 @@ def _eligibility_reason(source, target, source_is_complete, rows) -> Ineligibili
         return IneligibilityReason.SOURCE_INCOMPLETE
     if not _is_rank_ascending(rows):
         return IneligibilityReason.SOURCE_STANDINGS_UNORDERED
-    if len(rows) < config.se_bracket_size:
+    candidates = seed_candidates(target, config.seed_source_stage, rows)
+    if len(candidates) < target_capacity(target, config.seed_source_stage, candidates):
         return IneligibilityReason.UNDER_SUPPLY
     return None
 
@@ -125,14 +123,17 @@ def _is_rank_ascending(rows: list[standings.Row]) -> bool:
 
 def _compute_cut(source, target, source_standings) -> CutInfo | None:
     """Also computed when supply is short, so the advance preview can show current qualifiers."""
-    if target is None or target.stage_type != STAGE_TYPE_SINGLE_ELIM:
+    if target is None:
         return None
     config: SoccerStageConfig | None = getattr(target, "soccer_config", None)
-    if config is None or config.se_bracket_size is None:
+    if config is None or (
+        target.stage_type == STAGE_TYPE_SINGLE_ELIM and config.se_bracket_size is None
+    ):
         return None
     if config.seed_source_stage_id != source.id or not _is_rank_ascending(source_standings):
         return None
-    return cut_at(source_standings, config.se_bracket_size)
+    candidates = seed_candidates(target, source, source_standings)
+    return cut_at(candidates, target_capacity(target, source, candidates))
 
 
 def cut_at(rows: list[standings.Row], capacity: int) -> CutInfo:

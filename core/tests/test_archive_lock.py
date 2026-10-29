@@ -165,7 +165,6 @@ LOCKED = frozenset(
         "tournament:stage_delete",
         "tournament:stage_create_next",
         "tournament:entry_create",
-        "tournament:entry_copy_from_league",
         "tournament:entry_populate_from_source",
         "tournament:entry_bulk_update",
         "tournament:entry_delete",
@@ -722,8 +721,22 @@ def _seed_one_entry(world):
     return body
 
 
+def _reset_to_source(world):
+    """The world's first stage has no fixtures and misses one league team: Reset adds it."""
+    from core.models import StageEntry
+    from core.tests.factories import TeamFactory
+
+    stage = world.stage["soccer"]
+    with unlogged_writes("test data: an unfrozen stage without fixtures"):
+        stage.matches.all().delete()
+        StageEntry.objects.filter(stage=stage).update(frozen_at=None)
+    TeamFactory(league=stage.league)
+    return {}
+
+
 # route -> (body for the world, built before the snapshot; extra client kwargs)
 VALID_WRITES = {
+    "tournament:entry_populate_from_source": (_reset_to_source, {}),
     "tournament:entry_bulk_update": (_seed_one_entry, {}),
     "tournament:stage_autoplace_confirm": (_referees_needed, {}),
     "tournament:team_create": (_team_with_a_contact, {}),

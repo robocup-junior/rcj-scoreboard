@@ -175,7 +175,7 @@ class TestConfirm:
         def boom(stage, *, actor=None):
             raise FixtureGenerationError("synthetic generator failure")
 
-        monkeypatch.setattr("soccer.views.advance.generate_single_elim", boom)
+        monkeypatch.setattr("soccer.views.advance.generate_fixtures", boom)
         target = advanceable()
         report = _report(host_client, _advance(host_client, target))
         assert "<strong>generate</strong>" in report

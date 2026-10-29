@@ -1,4 +1,4 @@
-"""Seed a single-elim stage's entries from the source stage's standings (no fixtures)."""
+"""Seed a stage's entries (any type) from the source stage's standings (no fixtures)."""
 
 import logging
 from dataclasses import dataclass
@@ -13,7 +13,7 @@ from core.audit import created_changes, log_bulk
 from core.models import Stage, StageEntry, Team
 from soccer import standings
 from soccer.fixtures.common import actor_context
-from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
+from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match, SoccerStageConfig
 
 logger = logging.getLogger(__name__)
 
@@ -80,6 +80,112 @@ def _detect_cut_tie(rows, *, n):
     return [r.team for r in run]
 
 
+@dataclass(frozen=True)
+class SeedPlan:
+    """What seeding ``target`` from ``source`` would write; nothing is written to build it."""
+
+    target: Stage
+    source: Stage
+    config: SoccerStageConfig
+    rows: list[standings.Row]  # every seed candidate, in source rank order
+    capacity: int
+    tied_run: list[Team]
+    snapshot: ConfirmedCutSnapshot | None  # the live snapshot a tie at the cut needs confirmed
+
+    @property
+    def seeded_rows(self) -> list[standings.Row]:
+        return self.rows[: self.capacity]
+
+
+def candidate_rows(stage_type: str, source: Stage, rows: list[standings.Row]):
+    """The source rows that may be seeded into a stage of ``stage_type``.
+
+    A bracket keeps withdrawn teams in its pool, as the host confirms them on the tie page;
+    Swiss and round-robin targets only take teams still playing.
+    """
+    if stage_type == STAGE_TYPE_SINGLE_ELIM:
+        return rows
+    withdrawn = set(
+        source.entries.filter(status=StageEntry.Status.WITHDRAWN).values_list("team_id", flat=True)
+    )
+    return [row for row in rows if row.team.pk not in withdrawn]
+
+
+def capacity_for(stage_type: str, se_bracket_size, source: Stage, candidates: list) -> int:
+    """How many teams a stage takes from ``source``.
+
+    A bracket takes its bracket size. Any other stage takes the source's ``num_qualifiers``
+    or, when that is unset, every candidate. (#378 will add a "how many qualify" setting.)
+    """
+    if stage_type == STAGE_TYPE_SINGLE_ELIM:
+        return se_bracket_size
+    source_config = getattr(source, "soccer_config", None)
+    num_qualifiers = source_config.num_qualifiers if source_config else None
+    return num_qualifiers or len(candidates)
+
+
+def seed_candidates(target: Stage, source: Stage, rows: list[standings.Row]):
+    return candidate_rows(target.stage_type, source, rows)
+
+
+def target_capacity(target: Stage, source: Stage, candidates: list) -> int:
+    return capacity_for(target.stage_type, target.soccer_config.se_bracket_size, source, candidates)
+
+
+def _build_plan(target: Stage, source: Stage, config: SoccerStageConfig) -> SeedPlan:
+    """Validate and rank; the caller holds the locks when it matters (``auto_seed_from_source``)."""
+    _assert_source_invariants(target, source)
+    _assert_target_empty(target)
+    n_open = Match.objects.filter(stage=source, status=Match.Status.SCHEDULED).count()
+    if n_open:
+        raise AutoSeedError(
+            f"Source stage {source.name!r} has {n_open} scheduled match(es); "
+            f"finish or cancel them before seeding."
+        )
+    rows = standings.compute(source)
+    # Mirrors run_state's SOURCE_STANDINGS_UNORDERED gate.
+    if [row.rank for row in rows] != list(range(1, len(rows) + 1)):
+        raise AutoSeedError(
+            "standings.compute() returned rows out of rank order; auto-seed refuses "
+            "to seed a stage from an unordered standings list."
+        )
+    candidates = seed_candidates(target, source, rows)
+    n, a = target_capacity(target, source, candidates), len(candidates)
+    if a < n or n < 1:
+        logger.error(
+            "Auto-seed supply short: target=%s source=%s N=%d A=%d", target.pk, source.pk, n, a
+        )
+        raise AutoSeedError(
+            f"Target stage needs N={n} teams but source stage has A={a} "
+            f"available. Options: shrink the target bracket, reactivate "
+            f"a withdrawn source entry, or populate the remaining slots "
+            f"manually."
+        )
+    tied_run = _detect_cut_tie(candidates, n=n)
+    snapshot = None
+    if tied_run:
+        snapshot = ConfirmedCutSnapshot(
+            cut_position=n,
+            tied_ids=frozenset(t.pk for t in tied_run),
+            qualifying_ids=frozenset(r.team.pk for r in candidates[:n]),
+        )
+    return SeedPlan(target, source, config, candidates, n, tied_run, snapshot)
+
+
+def preview_auto_seed(target_stage: Stage, source: Stage | None = None) -> SeedPlan:
+    """The plan ``auto_seed_from_source`` would follow right now, without locks or writes.
+
+    ``source`` stands in for a seed source that is not linked yet. Raises ``AutoSeedError``
+    for the same refusals. A tie at the cut is reported on the plan (``plan.snapshot``),
+    not raised.
+    """
+    config = getattr(target_stage, "soccer_config", None)
+    if source is None or config is None:
+        config = _target_config(target_stage)
+        source = config.seed_source_stage
+    return _build_plan(target_stage, source, config)
+
+
 def auto_seed_from_source(
     target_stage: Stage,
     *,
@@ -104,69 +210,34 @@ def auto_seed_from_source(
         source = Stage.objects.select_for_update().get(pk=config.seed_source_stage_id)
         _assert_source_invariants(target, source)
         _assert_target_empty(target)
-        n_open = Match.objects.filter(stage=source, status=Match.Status.SCHEDULED).count()
-        if n_open:
-            raise AutoSeedError(
-                f"Source stage {source.name!r} has {n_open} scheduled match(es); "
-                f"finish or cancel them before seeding."
-            )
         _lock_source(source)
-
-        rows = standings.compute(source)
-        # Mirrors run_state's SOURCE_STANDINGS_UNORDERED gate.
-        if [row.rank for row in rows] != list(range(1, len(rows) + 1)):
-            raise AutoSeedError(
-                "standings.compute() returned rows out of rank order; auto-seed refuses "
-                "to seed a bracket from an unordered standings list."
-            )
-        n, a = config.se_bracket_size, len(rows)
-        if a < n:
-            logger.error(
-                "Auto-seed supply short: target=%s source=%s N=%d A=%d", target.pk, source.pk, n, a
-            )
-            raise AutoSeedError(
-                f"Target stage needs N={n} teams but source stage has A={a} "
-                f"available. Options: shrink the target bracket, reactivate "
-                f"a withdrawn source entry, or populate the remaining slots "
-                f"manually."
+        plan = _build_plan(target, source, config)
+        if plan.snapshot is not None and confirm_cut != plan.snapshot:
+            raise AutoSeedTieAtCut(
+                tied_teams=plan.tied_run, source_rows=plan.rows, snapshot=plan.snapshot
             )
 
-        tied_run = _detect_cut_tie(rows, n=n)
-        if tied_run:
-            live = ConfirmedCutSnapshot(
-                cut_position=n,
-                tied_ids=frozenset(t.pk for t in tied_run),
-                qualifying_ids=frozenset(r.team.pk for r in rows[:n]),
-            )
-            if confirm_cut != live:
-                raise AutoSeedTieAtCut(tied_teams=tied_run, source_rows=rows, snapshot=live)
-
-        entries = _replace_target_entries(target, rows[:n])
+        entries = _replace_target_entries(target, plan.seeded_rows)
         config.auto_seeded_at = timezone.now()
         config.save(update_fields=["auto_seeded_at"])  # through save(): auditlog logs it
         logger.info(
             "Auto-seed: target=%s source=%s N=%d A=%d tied_at_cut=%d confirmed=%s actor=%s",
             target.pk,
             source.pk,
-            n,
-            a,
-            len(tied_run),
+            plan.capacity,
+            len(plan.rows),
+            len(plan.tied_run),
             confirm_cut is not None,
             getattr(actor, "username", None),
         )
-        return AutoSeedResult(entries=entries, tied_at_cut=tied_run)
+        return AutoSeedResult(entries=entries, tied_at_cut=plan.tied_run)
 
 
 def _target_config(target):
-    if target.stage_type != STAGE_TYPE_SINGLE_ELIM:
-        raise AutoSeedError(
-            f"Auto-seed v1 supports single_elim targets only "
-            f"(stage {target.name!r} has stage_type={target.stage_type!r})."
-        )
     config = getattr(target, "soccer_config", None)
     if config is None:
         raise AutoSeedError(f"Stage {target.name!r} has no SoccerStageConfig.")
-    if config.se_bracket_size is None:
+    if target.stage_type == STAGE_TYPE_SINGLE_ELIM and config.se_bracket_size is None:
         raise AutoSeedError(f"Stage {target.name!r} has no se_bracket_size configured.")
     if config.seed_source_stage_id is None:
         raise AutoSeedError(

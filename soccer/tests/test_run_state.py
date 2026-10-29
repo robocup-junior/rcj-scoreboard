@@ -159,10 +159,6 @@ def _gate_no_next_stage(source, monkeypatch):
     return None
 
 
-def _gate_target_not_se(source, monkeypatch):
-    return StageFactory(league=source.league, order=1, stage_type=STAGE_TYPE_ROUND_ROBIN)
-
-
 def _gate_no_config(source, monkeypatch):
     return StageFactory(league=source.league, order=1, stage_type=STAGE_TYPE_SINGLE_ELIM)
 
@@ -224,14 +220,13 @@ def _gate_unordered_and_short(source, monkeypatch):
 
 def test_every_reason_is_covered():
     # Two reasons are DB-unreachable (config constraint / same-league next stage).
-    assert len(Reason) == 13
+    assert len(Reason) == 12
 
 
 @pytest.mark.parametrize(
     "gate, reason",
     [
         (_gate_no_next_stage, Reason.NO_NEXT_STAGE),
-        (_gate_target_not_se, Reason.TARGET_NOT_SINGLE_ELIM),
         (_gate_no_config, Reason.TARGET_NO_CONFIG),
         (_gate_no_seed_source, Reason.TARGET_NO_SEED_SOURCE),
         (_gate_other_seed_source, Reason.TARGET_SEED_SOURCE_OTHER_STAGE),
@@ -264,6 +259,20 @@ def test_eligible_source_is_accepted_by_auto_seed():
     result = auto_seed_from_source(target)
     assert [e.seed for e in result.entries] == [1, 2, 3, 4]
     assert result.tied_at_cut == []
+
+
+@pytest.mark.parametrize(
+    ("stage_type", "config"), [("swiss", {"swiss_rounds": 2}), ("round_robin", {"rr_legs": 1})]
+)
+def test_swiss_and_round_robin_targets_take_every_source_team(stage_type, config):
+    source = StageFactory(league=LeagueFactory(), order=0, stage_type=STAGE_TYPE_ROUND_ROBIN)
+    _complete_rr_source(source)
+    target = StageFactory(league=source.league, order=1, stage_type=stage_type)
+    SoccerStageConfigFactory(stage=target, seed_source_stage=source, **config)
+    rs = run_state.get_stage_run_state(source)
+    assert (rs.next_stage_eligible, rs.ineligibility_reason) == (True, None)
+    assert rs.cut.capacity == 4 and not rs.cut.nonqualifying_team_ids
+    assert [e.seed for e in auto_seed_from_source(target).entries] == [1, 2, 3, 4]
 
 
 def test_single_elim_source_keeps_parity():

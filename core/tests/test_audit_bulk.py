@@ -84,7 +84,7 @@ def test_bulk_copy_entries_logs_create_per_entry(host_client, stage, host):
     teams = [TeamFactory(league=stage.league) for _ in range(3)]
     before = snapshot()
     url = reverse(
-        "tournament:entry_copy_from_league",
+        "tournament:entry_populate_from_source",
         kwargs={
             "slug": stage.league.tournament.slug,
             "abbrev": stage.league.abbrev,
@@ -155,7 +155,7 @@ def test_bulk_copy_does_not_log_a_racing_entry_twice(host_client, stage):
         return real_bulk_create(objs, *args, **kwargs)
 
     url = reverse(
-        "tournament:entry_copy_from_league",
+        "tournament:entry_populate_from_source",
         kwargs={
             "slug": stage.league.tournament.slug,
             "abbrev": stage.league.abbrev,
