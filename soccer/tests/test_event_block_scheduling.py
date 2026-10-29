@@ -209,6 +209,43 @@ def test_manual_move_into_a_blocked_period_needs_confirmation(stage):
     assert match.scheduled_start == at(tournament, 12)
 
 
+def test_restaffing_a_match_already_in_a_blocked_period_needs_no_confirmation(stage):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = scheduled_match(stage, field=field, start=at(tournament, 9, 30))
+    block(tournament, T(9), T(9, 45))  # the match was placed there before the block existed
+
+    change_schedule([_move(match, field, 9, 30)])  # same start, same length
+
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 9, 30)
+
+
+def test_a_changed_slot_length_in_a_blocked_period_still_asks(stage):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = scheduled_match(stage, field=field, start=at(tournament, 9, 30))
+    block(tournament, T(9), T(9, 45))
+    change = ScheduleChange(match, match.version, at(tournament, 9, 30), field, None, 20 * MIN)
+
+    with pytest.raises(ScheduleChangeError) as error:
+        change_schedule([change])
+
+    assert error.value.needs_confirm and "Ceremony" in error.value.errors[0]
+
+
+def test_placing_a_pending_match_into_a_blocked_period_still_asks(stage):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = pending_match(stage)
+    block(tournament, T(9), T(9, 45))
+
+    with pytest.raises(ScheduleChangeError) as error:
+        change_schedule([_move(match, field, 9, 30)])
+
+    assert error.value.needs_confirm
+
+
 def test_confirmed_move_is_saved_and_logged(stage, host):
     tournament = stage.league.tournament
     field = open_field(tournament)

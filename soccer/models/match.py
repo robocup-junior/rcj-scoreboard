@@ -2,6 +2,7 @@
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 from core.models import Field, Stage, Team
@@ -124,6 +125,16 @@ class Match(models.Model):
         help_text=(
             "Swiss-only (v1): which round this match belongs to. "
             "Round-robin and single-elim leave this null."
+        ),
+    )
+
+    importance_override = models.FloatField(
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(0.0), MaxValueValidator(1.0)],
+        help_text=(
+            "How important the match is, 0 to 1, set by hand. Blank works it out from the "
+            "stage and the standings; 0.5 or more counts as important (soccer.importance)."
         ),
     )
 
