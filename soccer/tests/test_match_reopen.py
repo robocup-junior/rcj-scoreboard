@@ -267,7 +267,8 @@ def test_reopen_refused_when_the_field_no_longer_serves_the_league(
     other = LeagueFactory(tournament=tournament, abbrev="OTH")
     field = FieldFactory(tournament=tournament, name="Table 1")
     field.leagues.set([match.stage.league, other])
-    Match.objects.filter(pk=match.pk).update(field=field)
+    with unlogged_writes("test data: the match was played on the shared field"):
+        Match.objects.filter(pk=match.pk).update(field=field)
     field.leagues.set([other])  # the league was removed from the field afterwards
     assert not Field.usable_by(match.stage.league).filter(pk=field.pk).exists()
     match.refresh_from_db()

@@ -14,6 +14,7 @@ from soccer.models import Match
 from soccer.schedule_forms import MatchScheduleForm
 from soccer.tests.factories import FieldAvailabilityFactory
 from soccer.tests.scheduling_helpers import at, eligible_referee, pending_match, scheduled_match
+from tests.audit_guard import unlogged_writes
 from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
@@ -45,7 +46,8 @@ def sir(tournament):
 
 def _played(match):
     # The result fields don't matter here: only the status decides whether a match blocks.
-    Match.objects.filter(pk=match.pk).update(status=Match.Status.COMPLETED)
+    with unlogged_writes("test data: a played match"):
+        Match.objects.filter(pk=match.pk).update(status=Match.Status.COMPLETED)
     return match
 
 
@@ -132,7 +134,8 @@ def test_the_refusal_survives_a_corrupt_stored_timezone(
     """The match labels use the UTC fallback of ``tournament_tz``, not a 500."""
     table = _shared_table(league, vis)
     blocking = scheduled_match(StageFactory(league=vis), field=table, start=at(tournament, 9))
-    Tournament.objects.filter(pk=tournament.pk).update(timezone=stored)
+    with unlogged_writes("test data: a corrupt stored timezone"):
+        Tournament.objects.filter(pk=tournament.pk).update(timezone=stored)
 
     response = host_client.post(_url("field_edit", league, table), _data(league))
 
