@@ -376,7 +376,7 @@ def _load_map_json(upload):
         raise forms.ValidationError(" ".join(text.file_errors))
     try:
         data = json.loads(text)
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:  # RecursionError: nested too deeply
         raise forms.ValidationError("Upload a valid map JSON export.") from exc
     # A "\u0000" escape decodes to the NUL the raw-text check already refuses.
     if contains_nul(data):
