@@ -1,5 +1,6 @@
 """Stage create / edit / delete views."""
 
+import html
 from unittest import mock
 
 import pytest
@@ -8,6 +9,7 @@ from django.urls import reverse
 from core.mixins import StageScopedMixin
 from core.models import Stage
 from core.tests.factories import LeagueFactory, StageEntryFactory, StageFactory, TeamFactory
+from soccer.fixtures import generate_swiss_round
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
@@ -256,6 +258,67 @@ def test_next_stage_refuses_an_ineligible_source(host_client, played, spoil):
     assert response.redirect_chain[-1][0] == _url("league_detail", played.league)
     assert played.league.stages.count() == before
     assert len(_errors(response)) == 1
+
+
+def _swiss_with_rounds_left(league, *, report=True):
+    swiss = StageFactory(league=league, name="Swiss", stage_type=STAGE_TYPE_SWISS)
+    SoccerStageConfigFactory(stage=swiss, swiss_rounds=3)
+    for _ in range(4):
+        StageEntryFactory(stage=swiss)
+    generate_swiss_round(swiss)
+    if report:
+        for match in swiss.matches.all():
+            report_match(match, 1, 0)
+    return swiss
+
+
+def test_next_stage_ends_a_swiss_source_early_and_warns_on_the_form(host_client, league):
+    swiss = _swiss_with_rounds_left(league)
+    page = host_client.get(_next_url(swiss))
+    assert page.context["early_exit"] == "Rounds 2\u20133"
+    assert "Rounds 2\u20133 won't be played" in html.unescape(page.content.decode())
+    host_client.post(_next_url(swiss), SINGLE_ELIM)
+    assert league.stages.filter(name="Finals").exists()
+
+
+def test_next_stage_form_has_no_early_exit_warning_for_a_finished_stage(host_client, played):
+    page = host_client.get(_next_url(played))
+    assert page.context["early_exit"] is None
+    assert "be played" not in page.content.decode()
+
+
+def test_next_stage_refuses_a_swiss_source_with_matches_scheduled(host_client, league):
+    swiss = _swiss_with_rounds_left(league, report=False)
+    response = host_client.post(_next_url(swiss), SINGLE_ELIM, follow=True)
+    assert league.stages.count() == 1
+    [message] = _errors(response)
+    assert "it still has 2 match(es) scheduled" in message
+    assert "Generate next stage now" in message
+    assert "lower the Swiss rounds in Edit" in message
+
+
+@pytest.mark.parametrize(
+    ("spoil", "cause"),
+    [
+        (_make_unplayed, "no matches yet"),
+        (_make_scheduled, "still has 1 match(es) scheduled."),
+        (_make_cancelled_only, "it has no reported matches (all were cancelled)"),
+    ],
+)
+def test_next_stage_refusal_names_only_the_cause_that_applies(host_client, played, spoil, cause):
+    spoil(played)
+    response = host_client.post(_next_url(played), SINGLE_ELIM, follow=True)
+    [message] = _errors(response)
+    assert cause in message
+    assert "Swiss" not in message
+
+
+def test_next_stage_refuses_a_swiss_source_whose_round_count_is_missing(host_client, league):
+    swiss = _swiss_with_rounds_left(league)
+    SoccerStageConfig.objects.filter(stage=swiss).delete()
+    response = host_client.post(_next_url(swiss), SINGLE_ELIM, follow=True)
+    assert league.stages.count() == 1
+    assert "round count is missing" in _errors(response)[0]
 
 
 def test_next_stage_double_submit_creates_one_stage(host_client, played):

@@ -31,6 +31,11 @@ def round_bucket(label: str) -> str:
     return label
 
 
+def bracket_round_count(labels) -> int:
+    """Rounds in a bracket from its match labels; the third-place match shares the final's."""
+    return len({round_bucket(label) for label in labels if label != "3RD"})
+
+
 def generate_single_elim(stage, *, actor=None):
     """Generate the whole bracket for ``stage`` inside one locked transaction."""
     with transaction.atomic(), actor_context(actor):
