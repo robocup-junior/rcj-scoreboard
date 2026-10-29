@@ -53,10 +53,12 @@ House style matches `rcj-slot-manager`.
      `USE_X_FORWARDED_PROTO` on, settings refuse to boot when
      `TRUSTED_PROXY_HOPS` is 0, because every client would then share the
      proxy's one rate-limit bucket.
-   - Login links are also capped site-wide: `LOGIN_EMAILS_PER_HOUR`
-     (default 500) bounds how many the app mails per hour in total. Past
-     it, the login page still shows its usual "link sent" reply but
-     sends nothing, and logs a warning. Raise it for a very large event.
+   - Accounts created by login requests are capped site-wide:
+     `LOGIN_EMAILS_PER_HOUR` (default 500). Past it, an address with no
+     account gets no account and no mail, and the "link sent" page tells every
+     visitor that new addresses cannot be served right now. Existing accounts
+     are never blocked by it, and invite mails sent when a host adds a person
+     do not count. Raise it for a very large event.
    - **Cap the request body size.** Django enforces the per-file limits
      only after the body has been parsed to temp storage, so the proxy
      cap is the real guard against oversized uploads. Keep a small

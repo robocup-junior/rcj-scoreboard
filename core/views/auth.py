@@ -64,32 +64,51 @@ def _site_mail_rate(_group, _request):
     return f"{settings.LOGIN_EMAILS_PER_HOUR}/h"
 
 
-def _site_mail_ceiling_reached(request) -> bool:
-    """Count one login mail against the site-wide hourly ceiling; True once it is spent."""
+def _new_account_ceiling_reached(request, *, count: bool) -> bool:
+    """Site-wide hourly ceiling on accounts created by login requests.
+
+    Only a login request that creates its account counts (``count=True``): that is the
+    spam risk. Existing accounts are limited per address and per client only. With
+    ``count=False`` it only reports whether the ceiling is already spent.
+    """
     return is_ratelimited(
         request,
         group="login-mail-site",
         key=_site_mail_key,
         rate=_site_mail_rate,
-        increment=True,
+        increment=count,
     )
 
 
-def _get_or_create_user(email):
-    """Look up (case-insensitively) or create a passwordless user; ``None`` if invalid."""
+def _valid_email(email) -> bool:
     try:
         validate_email(email)
     except ValidationError:
-        return None
-    user = User.objects.filter(email__iexact=email).first()
-    if user is not None:
-        return user
+        return False
+    return True
+
+
+def _find_user(email):
+    return User.objects.filter(email__iexact=email).first()
+
+
+def _create_user(email):
+    """Create a passwordless user, or return the one a concurrent POST just created."""
     try:
         with transaction.atomic():
             return User.objects.create_user(email=email)
     except IntegrityError:
-        # A concurrent POST for the same new email won the insert.
-        return User.objects.filter(email__iexact=email).first()
+        return _find_user(email)
+
+
+def _get_or_create_user(email):
+    """Look up (case-insensitively) or create a passwordless user; ``None`` if invalid.
+
+    For staff-driven adds, which never count against the new-account ceiling.
+    """
+    if not _valid_email(email):
+        return None
+    return _find_user(email) or _create_user(email)
 
 
 def _send_login_link(request, user, email) -> None:
@@ -131,18 +150,30 @@ def login_view(request):
     email = _normalise_email(request.POST.get("email"))
     # Timing parity: a PBKDF2 hash on every path swamps the lookup-vs-insert delta.
     make_password("dummy-for-timing-parity")
-    user = _get_or_create_user(email)
-    if user is not None:
-        if _site_mail_ceiling_reached(request):
-            # Same reply as a sent link, so the ceiling does not reveal anything either.
-            logger.warning("login link not sent: site-wide hourly mail ceiling reached")
-        else:
+    user = None
+    if _valid_email(email):
+        user = _find_user(email)
+        if user is None:
+            if _new_account_ceiling_reached(request, count=True):
+                # No account, no mail. The sent page tells every visitor about the
+                # ceiling, so the reply does not reveal whether an account exists.
+                logger.warning("login account not created: new-account hourly ceiling reached")
+            else:
+                user = _create_user(email)
+        if user is not None:
             _send_login_link(request, user, email)
     return HttpResponseRedirect(reverse("accounts:login_sent"))
 
 
 def login_sent(request):
-    return render(request, "accounts/login_sent.html", {"message": _GENERIC_SENT_MESSAGE})
+    # Shown to every visitor while the ceiling is spent, whether or not they have an
+    # account, so it says nothing about any one address.
+    busy = _new_account_ceiling_reached(request, count=False)
+    return render(
+        request,
+        "accounts/login_sent.html",
+        {"message": _GENERIC_SENT_MESSAGE, "new_accounts_busy": busy},
+    )
 
 
 @require_http_methods(["GET"])

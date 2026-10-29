@@ -101,9 +101,10 @@ CACHES = {
 # refuses 0: every client would share the proxy's one login bucket.
 TRUSTED_PROXY_HOPS = env.int("TRUSTED_PROXY_HOPS", default=0)
 
-# Site-wide ceiling on login-link emails per hour, whoever asks for them. Past it the login
-# page still answers with the generic "sent" message but mails nothing, so a flood of fresh
-# addresses from rotating IPs cannot turn the app into a mail cannon.
+# Site-wide ceiling per hour on accounts created by login requests (the spam risk: fresh
+# addresses from rotating IPs). Existing accounts never count; they are limited per address
+# and per client only. Past the ceiling an unknown address gets no account and no mail, and
+# the "link sent" page tells every visitor that new addresses cannot be served right now.
 LOGIN_EMAILS_PER_HOUR = env.int("LOGIN_EMAILS_PER_HOUR", default=500)
 
 AUTH_USER_MODEL = "core.User"
