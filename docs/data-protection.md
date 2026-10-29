@@ -9,9 +9,17 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   emails stay in the entries written before the deletion. Decided 2026-10-29: kept for now,
   to be revisited (see Open).
 - **Team contacts' Discord/WhatsApp data** ([#384](https://github.com/robocup-junior/rcj-scoreboard/issues/384)):
-  visible to staff only, the contact's consent is recorded, and the data is not deleted with
-  the archive when the contact opted in. Two consent flags: consent to store Discord/phone at
-  all, and a separate opt-in to keep them after the archive.
+  - **Who sees it:** hosts, committees, admins and scorekeepers. Never public, never in exports.
+  - **Consent:** two flags on the contact. `consent_at` (with `consent_by` and
+    `consent_source`) records consent to store the Discord handle and phone at all; a database
+    constraint refuses a handle or phone without it. `keep_after_archive` is a separate
+    opt-in to keep them after the archive (it needs consent too).
+  - **Archive:** archiving a tournament (the Archive page or the Django admin) deletes the
+    handle, phone and consent of every contact without `keep_after_archive`, under the
+    tournament row lock, in the same transaction. Unarchiving does not bring them back. The
+    confirm page shows how many contacts are affected.
+  - **Audit log:** the values are masked (`[redacted]`); the log shows only that they were
+    set, changed or cleared, and who cleared them on archive.
 - **Team contact and mentor emails stay readable in the audit log** (host-only). Decided
   2026-10-29: it must be possible to trace, for example, why someone was not notified.
 - **Open sign-up stays.** Anyone can request a login link and gets an account; permissions
