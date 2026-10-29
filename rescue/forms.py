@@ -8,7 +8,7 @@ from django.core.exceptions import ValidationError
 from django.utils import timezone
 
 from core.csv_import import JSON_NUL_ERROR, ParsedImport, contains_nul, decode_upload
-from core.models import League, Stage, Team, tournament_tz
+from core.models import Stage, Team, tournament_tz
 from rescue.constants import (
     RESCUE_MAZE_COGNITIVE_COLOR_VALUES,
     RESCUE_MAZE_COGNITIVE_RING_COLORS,

@@ -10,6 +10,7 @@ from core.models import StaffGrant, Volunteer, VolunteerRole
 from core.roles import ROLES
 from core.tests.factories import (
     LeagueFactory,
+    StaffGrantFactory,
     UserFactory,
     VolunteerAssignmentFactory,
     VolunteerEventFactory,
@@ -102,6 +103,85 @@ def test_list_filters_narrow_the_rows(
 
     assert response.status_code == 200
     assert list(response.context["volunteers"]) == [roster[key] for key in expected]
+
+
+def _sport_url(sport, tournament):
+    return reverse(f"{sport}:volunteers", kwargs={"slug": tournament.slug})
+
+
+def _committee_client(client, tournament, sport):
+    user = UserFactory()
+    StaffGrantFactory(tournament=tournament, user=user, role=f"{sport}.committee")
+    client.force_login(user)
+    return client
+
+
+def test_a_sports_page_lists_and_counts_only_that_sports_volunteers(
+    host_client, tournament, vocabulary
+):
+    judge = VolunteerFactory(tournament=tournament, league_type="rescue")
+    VolunteerAssignmentFactory(volunteer=judge, role=vocabulary["maze"])
+    idle = VolunteerFactory(tournament=tournament, league_type="rescue")
+    keeper = VolunteerFactory(tournament=tournament, league_type="soccer")
+    VolunteerAssignmentFactory(volunteer=keeper, role=vocabulary["timekeeper"])
+    VolunteerFactory(tournament=tournament)
+
+    response = host_client.get(_sport_url("rescue", tournament), {"league_type": "soccer"})
+
+    assert set(response.context["volunteers"]) == {judge, idle}, "the sport is not a filter"
+    assert response.context["stats_totals"]["volunteers"] == 2
+    assert response.context["stats_totals"]["without_role"] == 1
+    counts = {
+        (group["label"], role["name"]): role["volunteer_count"]
+        for group in response.context["stats_groups"]
+        if group["label"] == "RES · Rescue"
+        for role in group["roles"]
+    }
+    assert counts == {("RES · Rescue", "Maze Judge"): 1}
+
+
+def test_a_committee_save_stays_within_its_sport(client, tournament, vocabulary):
+    ours = VolunteerFactory(
+        tournament=tournament, league_type="rescue", staff_roles=["soccer.scorekeeper"]
+    )
+    VolunteerAssignmentFactory(volunteer=ours, role=vocabulary["timekeeper"])
+    theirs = VolunteerFactory(tournament=tournament, league_type="soccer")
+    _committee_client(client, tournament, "rescue").post(
+        f"{_url('volunteer_inline_assign', tournament)}?sport=rescue",
+        {
+            "row": [ours.pk, theirs.pk],
+            f"row_type_{ours.pk}": "rescue",
+            # A forged committee role and the soccer roles left unticked: neither counts.
+            f"row_roles_{ours.pk}": [vocabulary["maze"].pk, "rescue.committee"],
+            f"row_type_{theirs.pk}": "rescue",
+        },
+    )
+    assert set(ours.assignments.values_list("role", flat=True)) == {
+        vocabulary["maze"].pk,
+        vocabulary["timekeeper"].pk,
+    }
+    roles = set(StaffGrant.objects.filter(user=ours.user).values_list("role", flat=True))
+    assert roles == {"soccer.scorekeeper"}
+    theirs.refresh_from_db()
+    assert theirs.league_type == "soccer", "another sport's volunteer is out of reach"
+
+
+def test_a_committee_sees_names_but_no_host_only_links(client, tournament):
+    volunteer = VolunteerFactory(tournament=tournament, league_type="rescue", last_name="Lovelace")
+    response = _committee_client(client, tournament, "rescue").get(_sport_url("rescue", tournament))
+    html = response.content.decode()
+    assert "Lovelace" in html
+    assert _url("volunteer_detail", tournament, pk=volunteer.pk) not in html
+    assert _url("volunteer_create", tournament) not in html
+
+
+def test_a_save_from_a_sports_page_returns_to_it(host_client, tournament):
+    volunteer = VolunteerFactory(tournament=tournament, league_type="rescue")
+    response = host_client.post(
+        f"{_url('volunteer_inline_assign', tournament)}?sport=rescue",
+        {"row": [volunteer.pk], f"row_type_{volunteer.pk}": "rescue", "query": "q=ada"},
+    )
+    assert response["Location"] == f"{_sport_url('rescue', tournament)}?q=ada"
 
 
 def test_the_statistics_cover_the_whole_tournament_whatever_the_filter(
@@ -566,10 +646,6 @@ def test_the_league_type_filter_reads_the_hosts_pick(host_client, tour, vocabula
     assert listed(league_type="nonsense") == {soccer, rescue, unset}
 
 
-def _sport_url(sport, tour):
-    return reverse(f"{sport}:volunteers", kwargs={"slug": tour.slug})
-
-
 def test_a_sports_page_lists_only_that_sports_volunteers(host_client, tour, vocabulary):
     soccer = VolunteerFactory(tournament=tour, last_name="Soccerly", league_type="soccer")
     rescue = VolunteerFactory(tournament=tour, last_name="Rescuely", league_type="rescue")
@@ -608,13 +684,6 @@ def test_sport_pages_are_for_hosts_and_that_sports_committee(client_for, client,
     assert client.get(_url("volunteer_list", tour)).status_code == 403
 
 
-def _committee_client(client, tour, sport):
-    committee = UserFactory()
-    StaffGrant.objects.create(tournament=tour, user=committee, role=f"{sport}.committee")
-    client.force_login(committee)
-    return client
-
-
 def test_a_committee_save_keeps_the_other_sports_roles(client, tour, vocabulary):
     volunteer = VolunteerFactory(tournament=tour, league_type="rescue", user=UserFactory())
     VolunteerAssignmentFactory(volunteer=volunteer, role=vocabulary["timekeeper"])
@@ -645,24 +714,6 @@ def test_a_committee_cannot_save_another_sports_volunteer(client, tour, vocabula
     assert response.status_code == 302
     volunteer.refresh_from_db()
     assert volunteer.league_type == "soccer"
-
-
-def test_a_committee_sees_names_but_no_host_only_links(client, tour, vocabulary):
-    volunteer = VolunteerFactory(tournament=tour, league_type="rescue", last_name="Lovelace")
-    html = _committee_client(client, tour, "rescue").get(_sport_url("rescue", tour))
-    html = html.content.decode()
-    assert "Lovelace" in html
-    assert _url("volunteer_detail", tour, pk=volunteer.pk) not in html
-    assert _url("volunteer_create", tour) not in html
-
-
-def test_a_save_from_a_sports_page_returns_to_it(host_client, tour, vocabulary):
-    volunteer = VolunteerFactory(tournament=tour, league_type="rescue")
-    response = host_client.post(
-        f"{_url('volunteer_inline_assign', tour)}?sport=rescue",
-        {"row": [volunteer.pk], f"row_type_{volunteer.pk}": "rescue", "query": "q=ada"},
-    )
-    assert response["Location"] == f"{_sport_url('rescue', tour)}?q=ada"
 
 
 def test_the_list_shows_preferences_and_every_held_role(host_client, tour, vocabulary):

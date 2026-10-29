@@ -6,14 +6,19 @@ What differs between sports lives in ``core.sports.SPORTS``, not here.
 import json
 
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.db.models import Count, Prefetch
+from django.db.models import Count
 from django.http import HttpResponse, JsonResponse
 from django.views import View
 from django.views.generic import TemplateView
 
 from core.mixins import PublicOrMemberMixin
-from core.models import Stage
-from core.sports import SPORTS_BY_KEY, reorder_sports, stage_url, tool_links
+from core.sports import (
+    SPORTS_BY_KEY,
+    STAGES_PREFETCH,
+    link_stages,
+    reorder_sports,
+    tool_links,
+)
 
 
 class SportOverviewView(PublicOrMemberMixin, TemplateView):
@@ -31,14 +36,10 @@ class SportOverviewView(PublicOrMemberMixin, TemplateView):
             self.tournament.leagues.filter(league_type=self.sport)
             .order_by("order", "name")
             .annotate(team_count=Count("teams"))
-            .prefetch_related(
-                Prefetch("stages", queryset=Stage.objects.order_by("order"), to_attr="ordered")
-            )
+            .prefetch_related(STAGES_PREFETCH)
         )
         for league in leagues:
-            caps = self.staff.caps(league)
-            for stage in league.ordered:
-                stage.url = stage_url(slug, league, stage, caps)
+            link_stages(slug, league, self.staff.caps(league))
         sport = SPORTS_BY_KEY[self.sport]
         ctx["sport"] = sport
         ctx["tools"] = tool_links(sport, self.staff.caps(sport=self.sport), slug=slug)

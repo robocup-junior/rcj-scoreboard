@@ -192,3 +192,19 @@ def test_nav_filtered_lists_defaults_empty_outside_tournament(user):
     assert nav(request)["nav_filtered_lists"] == frozenset()
     request.user = AnonymousUser()
     assert nav(request)["nav_filtered_lists"] == frozenset()
+
+
+def test_sport_tree_referees_tool_shows_saved_filter_dot(client, tournament, user):
+    LeagueFactory(tournament=tournament, league_type=League.Type.SOCCER)
+    client.force_login(user)
+    dashboard = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+    referees = reverse("tournament:referee_list", kwargs={"slug": tournament.slug})
+    dot = '<span class="dot" title="You have a filter on this list"></span>'
+
+    def referees_tool(html):
+        start = html.index(f'href="{referees}"')
+        return html[start : html.index("</a>", start)]
+
+    assert dot not in referees_tool(client.get(dashboard).content.decode())
+    get(user, tournament, make_spec(tournament), q="ann")
+    assert dot in referees_tool(client.get(dashboard).content.decode())

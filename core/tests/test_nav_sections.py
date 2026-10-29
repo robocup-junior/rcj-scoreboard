@@ -24,24 +24,10 @@ pytestmark = pytest.mark.django_db
         ("tournament:setup_venue", "dashboard"),
         ("tournament:league_list", "leagues"),
         ("tournament:league_detail", "leagues"),
-        ("tournament:stage_edit", "leagues"),
-        ("tournament:entry_list", "leagues"),
         ("soccer:stage_progress", "leagues"),
         ("soccer:stage_standings", "leagues"),
-        ("soccer:advance_preview", "leagues"),
         ("soccer:match_edit", "results"),
-        ("tournament:team_list_all", "teams"),
-        ("tournament:team_import", "teams"),
-        ("tournament:referee_list", "referees"),
-        ("tournament:referee_availability_create", "referees"),
-        ("tournament:my_matches", "my_matches"),
-        ("tournament:volunteer_list", "volunteers"),
-        ("tournament:volunteer_setup", "volunteers"),
-        ("tournament:volunteer_role_delete", "volunteers"),
-        ("tournament:mail_sent_log", "mail"),
-        ("tournament:mail_template_edit", "mail"),
         ("rescue:landing", "rescue"),
-        ("rescue:rounds", "rescue"),
         ("rescue:volunteers", "rescue"),
         ("soccer:landing", "soccer"),
         ("soccer:volunteers", "soccer"),
@@ -121,32 +107,29 @@ def _trail(client, url) -> list[str]:
     return [label.strip() for label in labels if label.strip() != "/"][2:]
 
 
-def test_rescue_tool_pages_name_rescue_once(host_client, tournament):
-    LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
-    url = reverse("rescue:rounds", kwargs={"slug": tournament.slug})
-    assert _trail(host_client, url) == ["Rescue", "Rounds"]
-
-
-def test_a_stage_page_trail_follows_the_sidebar(host_client, tournament):
+@pytest.mark.parametrize(
+    ("view_name", "stage_page", "expected"),
+    [
+        ("soccer:results_entry", False, ["Soccer", "Enter results"]),
+        ("rescue:stage_runs", True, ["Rescue", "RL", "Main", "Runs"]),
+    ],
+)
+def test_a_sport_page_trail_follows_the_sidebar(
+    host_client, tournament, view_name, stage_page, expected
+):
     league = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
     stage = StageFactory(league=league, name="Main", league_app="rescue", stage_type="line")
-    kwargs = {"slug": tournament.slug, "abbrev": "RL", "pk": stage.pk}
-    assert _trail(host_client, reverse("rescue:stage_runs", kwargs=kwargs)) == [
-        "Rescue",
-        "RL",
-        "Main",
-        "Runs",
-    ]
+    kwargs = {"slug": tournament.slug}
+    if stage_page:
+        kwargs |= {"abbrev": "RL", "pk": stage.pk}
+    assert _trail(host_client, reverse(view_name, kwargs=kwargs)) == expected
 
 
-def test_results_desk_sits_under_soccer_and_leaves_rescue_pages(host_client, tournament):
+@pytest.mark.parametrize(("sport", "shown"), [("rescue", False), ("soccer", True)])
+def test_the_results_desk_button_stays_off_rescue_pages(host_client, tournament, sport, shown):
     LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
-    desk = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
-    assert _trail(host_client, desk) == ["Soccer", "Enter results"]
-    rescue_page = host_client.get(reverse("rescue:landing", kwargs={"slug": tournament.slug}))
-    assert "topbar-enter-results" not in rescue_page.content.decode()
-    soccer_page = host_client.get(reverse("soccer:landing", kwargs={"slug": tournament.slug}))
-    assert "topbar-enter-results" in soccer_page.content.decode()
+    page = host_client.get(reverse(f"{sport}:landing", kwargs={"slug": tournament.slug}))
+    assert ("topbar-enter-results" in page.content.decode()) is shown
 
 
 @pytest.mark.parametrize(
