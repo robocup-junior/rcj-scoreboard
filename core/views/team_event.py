@@ -32,6 +32,7 @@ from core.team_events import (
     delete_team_event,
     event_league_ids,
     plan_series,
+    publish_notice,
     save_team_event,
     set_cancelled,
     set_visibility,
@@ -469,11 +470,13 @@ class TeamEventPublishView(_EventAccessMixin, TemplateView):
         ready = [e for e in events if _publishable(e)]
         refused = [e for e in events if e not in ready]
         teams = set().union(*(members[e.pk] for e in ready)) if ready else set()
+        notify = publish_notice(self.tournament, ready, self.target()) if ready else None
         ctx.update(
             events=events,
             ready=ready,
             refused=refused,
             team_total=len(teams),
+            notify=notify,
             target=self.target(),
             series=self.request.GET.get("series", ""),
             league=self.request.GET.get("league", ""),
