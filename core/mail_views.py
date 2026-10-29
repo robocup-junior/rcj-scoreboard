@@ -89,7 +89,9 @@ def render_template(text: str, variables: dict, *, html: bool = False) -> str:
 _SEND_ERRORS = (ValueError, smtplib.SMTPException, OSError)
 
 
-def send_outbound_email(outbound_email: OutboundEmail, connection=None) -> None:
+def send_outbound_email(
+    outbound_email: OutboundEmail, connection=None, *, headers: dict | None = None
+) -> None:
     """Synchronous send via ``EmailMultiAlternatives`` (HTML + plain-text
     alternative — an improvement on ``core.auth_views``'s ``send_mail``,
     which is plain-text only; fine for a one-line magic link, not for a
@@ -103,13 +105,15 @@ def send_outbound_email(outbound_email: OutboundEmail, connection=None) -> None:
     event ("sent" or "error") and advances status to match.
 
     ``connection`` lets a bulk send reuse one open backend connection; on a
-    send error it is reset so the next message starts on a fresh one.
+    send error it is reset so the next message starts on a fresh one. ``headers`` adds
+    extra message headers (notification mail sets ``List-Unsubscribe``).
     """
     message = EmailMultiAlternatives(
         subject=outbound_email.subject,
         body=outbound_email.plain_body,
         to=[outbound_email.to_email],
         connection=connection,
+        headers=headers,
     )
     message.attach_alternative(outbound_email.html_body, "text/html")
     try:
@@ -389,6 +393,11 @@ class MailSentLogView(_MailScopeMixin, TemplateView):
         qs = self.mail_emails().select_related("team")
         team_id = self.request.GET.get("team") or ""
         q = (self.request.GET.get("q") or "").strip()
+        kind = self.request.GET.get("kind") or ""
+        if kind in OutboundEmail.Kind.values:
+            qs = qs.filter(kind=kind)
+        else:
+            kind = ""
         if team_id:
             qs = qs.filter(team_id=team_id)
         if q:
@@ -398,6 +407,8 @@ class MailSentLogView(_MailScopeMixin, TemplateView):
                 "emails": qs[:500],
                 "teams": self.mail_teams().order_by("name"),
                 "selected_team": team_id,
+                "selected_kind": kind,
+                "kinds": OutboundEmail.Kind.choices,
                 "q": q,
             }
         )

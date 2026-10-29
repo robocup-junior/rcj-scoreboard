@@ -1,0 +1,219 @@
+"""Drain the notification outbox: claim due rows, send them, record the result.
+
+``drain`` is one idempotent pass. Rows are claimed under ``select_for_update(skip_locked=True)``
+(where the database supports it) and flipped to ``sending`` before any SMTP call, so two
+passes running at once never send the same row. A crash between the SMTP send and the status
+update leaves a ``sending`` row that is re-queued after ``CLAIM_TTL``: at-least-once delivery,
+so one message can rarely arrive twice.
+
+Limits, all rolling windows read from the log itself so they hold however often a pass runs:
+``NOTIFY_SEND_PER_MINUTE`` and ``NOTIFY_EMAILS_PER_HOUR`` (reminders and changes only; see
+settings). Retries wait 2, 10 and 30 minutes, then the row is ``failed``.
+"""
+
+import datetime
+import logging
+from dataclasses import dataclass, field
+
+from django.conf import settings
+from django.core.mail import get_connection
+from django.db import transaction
+from django.db.models import F
+from django.utils import timezone
+from django.utils.dateparse import parse_datetime
+
+from core.mail_views import send_outbound_email
+from core.models import (
+    NotificationDelivery,
+    NotificationSettings,
+    OutboundEmail,
+    Tournament,
+)
+from core.notifications.render import BaseUrlMissing, create_outbound, render_delivery
+
+logger = logging.getLogger(__name__)
+
+CLAIM_TTL = datetime.timedelta(minutes=10)
+RETRY_DELAYS = (
+    datetime.timedelta(minutes=2),
+    datetime.timedelta(minutes=10),
+    datetime.timedelta(minutes=30),
+)
+MAX_ATTEMPTS = len(RETRY_DELAYS) + 1
+
+Status = NotificationDelivery.Status
+Kind = NotificationDelivery.Kind
+
+
+@dataclass
+class DrainResult:
+    sent: int = 0
+    failed: int = 0
+    retried: int = 0
+    dropped: int = 0
+    requeued_stale: int = 0
+    #: Why the pass stopped early, for the heartbeat: "", "no PUBLIC_BASE_URL", "hourly fuse".
+    blocked: str = ""
+    #: Dry run only: ids that would be attempted.
+    would_send: list[int] = field(default_factory=list)
+
+
+def _retry_delay(attempts: int) -> datetime.timedelta:
+    return RETRY_DELAYS[min(max(attempts, 1), len(RETRY_DELAYS)) - 1]
+
+
+def _requeue_stale(now) -> int:
+    return NotificationDelivery.objects.filter(
+        status=Status.SENDING, claimed_at__lt=now - CLAIM_TTL
+    ).update(status=Status.QUEUED, reason="Earlier attempt did not finish; trying again.")
+
+
+def _claim(now, *, dry_run: bool) -> tuple[list[NotificationDelivery], str]:
+    minute_left = (
+        settings.NOTIFY_SEND_PER_MINUTE
+        - NotificationDelivery.objects.filter(
+            status=Status.SENT, sent_at__gt=now - datetime.timedelta(minutes=1)
+        ).count()
+    )
+    fuse_left = (
+        settings.NOTIFY_EMAILS_PER_HOUR
+        - NotificationDelivery.objects.filter(
+            status=Status.SENT,
+            kind__in=NotificationDelivery.FUSED_KINDS,
+            sent_at__gt=now - datetime.timedelta(hours=1),
+        ).count()
+    )
+    blocked = ""
+    if fuse_left <= 0:
+        blocked = "hourly fuse"
+    if minute_left <= 0:
+        return [], blocked
+    with transaction.atomic():
+        due = (
+            NotificationDelivery.objects.select_for_update(skip_locked=True)
+            .filter(status=Status.QUEUED, send_after__lte=now)
+            .order_by("send_after", "id")
+        )
+        claimed: list[NotificationDelivery] = []
+        for delivery in due[: minute_left + 50]:
+            if len(claimed) >= minute_left:
+                break
+            if delivery.kind in NotificationDelivery.FUSED_KINDS:
+                if fuse_left <= 0:
+                    blocked = "hourly fuse"
+                    continue
+                fuse_left -= 1
+            claimed.append(delivery)
+        if claimed and not dry_run:
+            NotificationDelivery.objects.filter(pk__in=[d.pk for d in claimed]).update(
+                status=Status.SENDING, claimed_at=now, attempts=F("attempts") + 1
+            )
+            for delivery in claimed:
+                delivery.attempts += 1
+    return claimed, blocked
+
+
+def _drop_reason(delivery: NotificationDelivery, now) -> str:
+    """Why a claimed row must not be sent after all, or ``""``. Read fresh at send time."""
+    tournament = Tournament.objects.get(pk=delivery.tournament_id)
+    if tournament.is_archived:
+        return "Tournament archived."
+    conf = NotificationSettings.objects.filter(tournament=tournament).first()
+    if conf is None or not conf.enabled:
+        return "Notifications are switched off for this tournament."
+    if delivery.kind == Kind.FOLLOW_CONFIRM and not conf.public_follow_enabled:
+        return "Following teams is switched off for this tournament."
+    expires = (delivery.payload or {}).get("expires_at")
+    if expires and (when := parse_datetime(expires)) and when <= now:
+        return "Too late: the item has already started."
+    return ""
+
+
+def _finish(delivery, **fields) -> None:
+    NotificationDelivery.objects.filter(pk=delivery.pk, status=Status.SENDING).update(**fields)
+
+
+def _send_one(delivery: NotificationDelivery, connection, now, result: DrainResult) -> None:
+    if reason := _drop_reason(delivery, now):
+        _finish(delivery, status=Status.DROPPED, reason=reason)
+        result.dropped += 1
+        return
+    try:
+        rendered = render_delivery(
+            delivery,
+            tracking_token=delivery.outbound_email.tracking_token
+            if delivery.outbound_email
+            else None,
+        )
+    except BaseUrlMissing:
+        _finish(delivery, status=Status.QUEUED, reason="PUBLIC_BASE_URL is not set.")
+        result.blocked = "no PUBLIC_BASE_URL"
+        return
+    outbound = delivery.outbound_email
+    if outbound is None:
+        outbound = create_outbound(delivery, rendered)
+    else:
+        outbound.record_event("retry", status=OutboundEmail.Status.QUEUED)
+    send_outbound_email(outbound, connection=connection, headers=rendered.headers)
+    if outbound.status != OutboundEmail.Status.ERROR:
+        _finish(
+            delivery,
+            status=Status.SENT,
+            sent_at=timezone.now(),
+            reason="",
+            outbound_email=outbound,
+        )
+        result.sent += 1
+    elif delivery.attempts < MAX_ATTEMPTS:
+        wait = _retry_delay(delivery.attempts)
+        _finish(
+            delivery,
+            status=Status.QUEUED,
+            send_after=now + wait,
+            outbound_email=outbound,
+            reason=f"Sending failed (attempt {delivery.attempts}); trying again at {(now + wait):%H:%M} UTC.",
+        )
+        result.retried += 1
+    else:
+        _finish(
+            delivery,
+            status=Status.FAILED,
+            outbound_email=outbound,
+            reason=f"Sending failed {delivery.attempts} times; giving up.",
+        )
+        result.failed += 1
+
+
+def drain(now=None, *, dry_run: bool = False) -> DrainResult:
+    """Send what is due. Safe to call from several processes at once."""
+    now = now or timezone.now()
+    result = DrainResult()
+    if not settings.PUBLIC_BASE_URL:
+        result.blocked = "no PUBLIC_BASE_URL"
+        return result
+    if not dry_run:
+        result.requeued_stale = _requeue_stale(now)
+    claimed, blocked = _claim(now, dry_run=dry_run)
+    result.blocked = blocked
+    if dry_run:
+        result.would_send = [d.pk for d in claimed]
+        return result
+    if not claimed:
+        return result
+    connection = get_connection()
+    try:
+        for delivery in claimed:
+            try:
+                _send_one(delivery, connection, now, result)
+            except Exception:
+                logger.exception("Notification %s could not be sent", delivery.pk)
+                _finish(
+                    delivery,
+                    status=Status.QUEUED if delivery.attempts < MAX_ATTEMPTS else Status.FAILED,
+                    send_after=now + _retry_delay(delivery.attempts),
+                    reason="Unexpected error while sending; see the server log.",
+                )
+                result.retried += 1
+    finally:
+        connection.close()
+    return result

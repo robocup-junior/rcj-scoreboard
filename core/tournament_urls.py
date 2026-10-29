@@ -3,6 +3,7 @@
 from django.urls import include, path
 
 from core import mail_views
+from core.notifications import views as notification_views
 from core.views import (
     activity,
     catigoal_import,
@@ -341,6 +342,11 @@ urlpatterns = [
         "mail/sent/<int:pk>/",
         mail_views.MailDetailView.as_view(),
         name="mail_detail",
+    ),
+    path(
+        "notifications/settings/",
+        notification_views.NotificationSettingsView.as_view(),
+        name="notification_settings",
     ),
     path(
         "mail/templates/",

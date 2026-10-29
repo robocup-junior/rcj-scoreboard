@@ -1,0 +1,25 @@
+{% extends "crud/form.html" %}
+{% comment %}
+  Notification settings. Extra context: notifier (NotifierStatus or None), notifier_stale,
+  notifier_age (seconds).
+{% endcomment %}
+
+{% block form_breadcrumb %}
+{{ block.super }}
+<div class="panel mb-3" id="notifier-status">
+  <div class="panel-body">
+    {% if notifier_stale %}
+      <span class="pill danger">Not running</span>
+      <strong>Nothing is sending.</strong>
+      {% if notifier %}The last notification run was {{ notifier_age|floatformat:0 }} seconds ago.{% else %}No notification run has been recorded yet.{% endif %}
+      Messages queue up until the server runs the notifier again (<code>manage.py send_due_notifications</code>).
+    {% else %}
+      <span class="pill ok">Running</span>
+      Last run {{ notifier_age|floatformat:0 }} seconds ago.
+    {% endif %}
+    {% if notifier.last_error %}
+      <div class="form-text">Last problem: {{ notifier.last_error }}</div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

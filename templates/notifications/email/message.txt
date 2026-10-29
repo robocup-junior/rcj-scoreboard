@@ -1,0 +1,12 @@
+{% autoescape off %}{{ heading }}
+{{ tournament.name }}
+
+{% for line in lines %}{{ line }}
+{% endfor %}{% if link_url %}
+{{ link_label }}: {{ link_url }}
+{% endif %}
+--
+You get this because your address was signed up for schedule emails for {{ tournament.name }}.
+{% if manage_url %}Change what you get, or stop these emails: {{ manage_url }}
+{% endif %}We record when this message is sent and whether it was opened, so the organisers can tell that you were informed. Opens are approximate.
+{% endautoescape %}
