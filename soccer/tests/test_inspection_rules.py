@@ -172,7 +172,9 @@ class TestRobotsAndTeams:
         assert clearance.can_play and not clearance.blocked
         assert [r.number for r in clearance.cant_play] == [1]
         assert "robot 1" in clearance.message and "may not play" in clearance.message
-        assert {c.side for c in match_block(match)} == {"away"}
+        blocks = {c.side: c for c in match_block(match)}
+        assert set(blocks) == {"home", "away"}
+        assert not blocks["home"].blocked and blocks["away"].blocked
 
     def test_both_blocked_blocks_the_team(self, stage):
         setup_profile(stage, "daily")

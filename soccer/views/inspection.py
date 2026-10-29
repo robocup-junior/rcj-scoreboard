@@ -29,7 +29,6 @@ from soccer.inspection import (
     league_inspection_robots,
     mint_robots,
     normalize_mac,
-    open_conditionals,
     rollup_status,
     sync_conditions,
     tournament_today,
@@ -306,10 +305,14 @@ class _RobotScopedMixin(CapabilityRequiredMixin, LeagueScopedMixin):
         return day
 
     def open_conditional(self):
-        """The robot's open Conditional (from any day), as a ``RobotBlock``, or None."""
-        return (
-            open_conditionals([self.robot.team]).get(self.robot.team_id, {}).get(self.robot.number)
-        )
+        """The robot's clearance when its latest inspection is an open Conditional (any day)."""
+        from soccer.inspection_rules import Need, day_clearances
+
+        clearance = day_clearances(
+            [self.robot.team], self.profile, tournament_today(self.tournament)
+        )[self.robot.team_id]
+        robot = clearance.robots[self.robot.number - 1]
+        return robot if Need.CONDITIONS in robot.needs else None
 
     def robot_context(self, **kwargs):
         numbers = range(1, self.profile.robots_per_team + 1)

@@ -34,7 +34,8 @@ from soccer.assignments import (
     required_referees,
 )
 from soccer.forms import MatchResultForm
-from soccer.inspection import block_message, confirm_conditions, match_inspection_block
+from soccer.inspection import confirm_conditions
+from soccer.inspection_rules import block_message, match_block
 from soccer.models import Match, MatchCapabilityToken, MatchReferee, Referee
 from soccer.permissions import can_edit_match
 from soccer.services.match_reopen import reopen_match
@@ -112,7 +113,7 @@ class MatchEditView(MatchEditAccessMixin, View):
                 revoked_at__isnull=True, expires_at__gt=timezone.now()
             ).exists()
         )
-        context["inspection_blocks"] = match_inspection_block(match)
+        context["inspection_blocks"] = match_block(match)
         context["can_clear_conditions"] = Cap.SOCCER_INSPECTION_OVERRIDE in context["caps"]
         if Cap.REFEREES_MANAGE in context["caps"] and match.is_assignable:
             assignees = list(
@@ -206,7 +207,7 @@ class MatchEditView(MatchEditAccessMixin, View):
     def _commit(self, request, match, form):
         # Informational only: scores are never refused for an inspection (forfeits stay possible).
         completing = form.cleaned_data["status"] == Match.Status.COMPLETED
-        blocks = match_inspection_block(match) if completing else []
+        blocks = match_block(match) if completing else []
         payload = self._build_payload(form.cleaned_data, match, request.user)
         model_errors = shadow_validate_match_payload(match, payload)
         if model_errors:

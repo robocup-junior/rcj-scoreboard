@@ -8,7 +8,7 @@
     <div class="panel-body">
       <p class="muted mb-2">Inspected {{ open_block.inspection.inspection_date }}. The match's referee ticks each one off on the match page before kick-off; the soccer committee can also clear them.</p>
       <ul class="mb-3">
-        {% for condition in open_block.conditions %}
+        {% for condition in open_block.open_conditions %}
           <li>{{ condition.text }}
             {% if condition.met_at %}<span class="pill ok">met</span>{% else %}<span class="pill warn">open</span>{% endif %}</li>
         {% endfor %}
