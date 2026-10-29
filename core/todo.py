@@ -286,3 +286,69 @@ def all_done(items: Iterable[TodoItem]) -> bool:
     dashboard (in its own section, so it can be undone)."""
     items = list(items)
     return bool(items) and all(item.state == State.DONE for item in items)
+
+
+# --- What the panels show ---------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class TodoRow:
+    """One line of a panel: the item, whether this user can do it, and its due text."""
+
+    item: TodoItem
+    actionable: bool
+    due_text: str
+
+
+@dataclass
+class TodoPanel:
+    """An item list split by state: open ones grouped by urgency, then done, then dismissed."""
+
+    groups: list[tuple[Urgency, str, list[TodoRow]]]
+    done: list[TodoRow]
+    dismissed: list[TodoRow]
+    open_count: int
+    #: The event has begun: "Before the event" reads "Later".
+    started: bool = False
+
+    @property
+    def all_done(self) -> bool:
+        return not self.open_count and not self.dismissed and bool(self.done)
+
+    @property
+    def empty(self) -> bool:
+        return not (self.open_count or self.done or self.dismissed)
+
+
+def _due_text(item: TodoItem, now: datetime) -> str:
+    if item.due is None:
+        return ""
+    local, today = item.due.astimezone(item.tz), now.astimezone(item.tz).date()
+    if local.date() == today:
+        return f"due today {local:%H:%M}"
+    if local.time() == time.min:
+        return f"due {local:%a %-d %b}"
+    return f"due {local:%a %-d %b %H:%M}"
+
+
+def build_panel(
+    items: Iterable[TodoItem], *, staff, now: datetime, started: bool = False
+) -> TodoPanel:
+    """The panel for what ``staff`` may see (:func:`visible_items`)."""
+    shown = visible_items(items, staff)
+
+    def row(item):
+        return TodoRow(item, item.actionable_by(staff), _due_text(item, now))
+
+    parts = split_by_state(shown)
+    groups = [
+        (urgency, URGENCY_LABELS[urgency], [row(i) for i in rows])
+        for urgency, rows in group_by_urgency(parts[State.OPEN], now)
+    ]
+    return TodoPanel(
+        groups=groups,
+        done=[row(i) for i in parts[State.DONE]],
+        dismissed=[row(i) for i in parts[State.DISMISSED]],
+        open_count=len(parts[State.OPEN]),
+        started=started,
+    )

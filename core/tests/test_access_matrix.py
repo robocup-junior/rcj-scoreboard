@@ -216,6 +216,8 @@ CAPABILITIES = {
     "tournament:delete": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "rescue:team_portal_regenerate": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:archive": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:todo_dismiss": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:todo_restore": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:catigoal_refresh": CapabilityRule(Cap.TOURNAMENT_CATIGOAL_REFRESH, None),
     "tournament:league_create": CapabilityRule(Cap.TOURNAMENT_LEAGUES_MANAGE, None),
     "tournament:league_reorder": CapabilityRule(Cap.TOURNAMENT_LEAGUES_MANAGE, None),

@@ -1,0 +1,237 @@
+"""The to-do panels, the dashboard list and dismiss / undo (#386)."""
+
+import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
+from django.urls import reverse
+
+from core.models import TodoDismissal
+from core.scopes import StaffSnapshot
+from core.tests.factories import LeagueFactory
+from core.todo import TodoContext
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture
+def soccer(public_tournament):
+    return LeagueFactory(
+        tournament=public_tournament, abbrev="SO", name="Soccer", league_type="soccer"
+    )
+
+
+def _league_url(league):
+    return reverse(
+        "tournament:league_detail", kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev}
+    )
+
+
+def _dashboard(tournament):
+    return reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+
+
+def _post(client, name, tournament, **data):
+    return client.post(reverse(f"tournament:{name}", kwargs={"slug": tournament.slug}), data)
+
+
+def _key(soccer, step="teams"):
+    return f"league:{soccer.pk}:{step}"
+
+
+# --- the league page ---------------------------------------------------------------------
+
+
+def test_league_page_lists_what_is_left_with_text_labels(host_client, soccer):
+    body = host_client.get(_league_url(soccer)).content.decode()
+    assert 'id="todo-panel"' in body
+    assert "Add the teams" in body
+    # Needed vs optional and the state are words, not only colours.
+    assert ">Needed<" in body and ">Optional<" in body and ">To do<" in body
+    assert "Before the event" in body
+
+
+@pytest.mark.parametrize("role", ["anon", "viewer"])
+def test_league_page_hides_the_list_from_non_staff(client_for, soccer, role):
+    body = client_for(role).get(_league_url(soccer)).content.decode()
+    assert "todo-panel" not in body
+
+
+def test_a_scorekeeper_sees_only_their_items(client_for, soccer):
+    body = client_for("scorer").get(_league_url(soccer)).content.decode()
+    assert "Add the teams" not in body
+    assert "Ask a host" not in body
+
+
+def test_a_committee_sees_the_rest_muted_with_ask_a_host(client_for, soccer):
+    body = client_for("soccer.committee").get(_league_url(soccer)).content.decode()
+    assert "Add the teams" in body
+    assert "Fields with availability" in body
+    assert "Ask a host" in body
+
+
+def test_archived_tournament_list_is_read_only(host_client, soccer):
+    soccer.tournament.is_archived = True
+    soccer.tournament.save()
+    body = host_client.get(_league_url(soccer)).content.decode()
+    assert "Archived: read-only" in body
+    assert "todo_dismiss" not in body and "/todo/dismiss/" not in body
+
+
+# --- dismiss and undo ----------------------------------------------------------------------
+
+
+def test_dismissed_items_leave_open_and_get_their_own_section(host_client, soccer):
+    url = _league_url(soccer)
+    response = _post(host_client, "todo_dismiss", soccer.tournament, key=_key(soccer), next=url)
+    assert response.status_code == 302 and response["Location"] == url
+    row = TodoDismissal.objects.get()
+    assert (row.tournament, row.key, row.dismissed_by.is_superuser) == (
+        soccer.tournament,
+        _key(soccer),
+        False,
+    )
+    body = host_client.get(url).content.decode()
+    assert "Dismissed (1)" in body
+    assert "Done (" not in body
+    section = body[body.index("Dismissed (1)") :]
+    assert "Add the teams" in section
+    assert "Undo" in section
+    assert "todo-dismissed" in body
+
+
+def test_undo_puts_the_item_back(host_client, soccer):
+    _post(host_client, "todo_dismiss", soccer.tournament, key=_key(soccer))
+    _post(host_client, "todo_restore", soccer.tournament, key=_key(soccer))
+    assert not TodoDismissal.objects.exists()
+    assert "Dismissed (" not in host_client.get(_league_url(soccer)).content.decode()
+
+
+def test_dismissing_twice_is_a_no_op(host_client, soccer):
+    for _ in range(2):
+        _post(host_client, "todo_dismiss", soccer.tournament, key=_key(soccer))
+    assert TodoDismissal.objects.count() == 1
+
+
+def test_unknown_keys_are_refused(host_client, soccer):
+    assert _post(host_client, "todo_dismiss", soccer.tournament, key="nope").status_code == 400
+    assert not TodoDismissal.objects.exists()
+
+
+def test_a_done_item_cannot_be_dismissed(host_client, soccer):
+    from core.tests.factories import TeamFactory
+
+    TeamFactory(league=soccer)
+    _post(host_client, "todo_dismiss", soccer.tournament, key=_key(soccer))
+    assert not TodoDismissal.objects.exists()
+
+
+def test_next_must_stay_on_this_site(host_client, soccer):
+    response = _post(
+        host_client, "todo_dismiss", soccer.tournament, key=_key(soccer), next="https://evil.test/"
+    )
+    assert response["Location"] == _dashboard(soccer.tournament)
+
+
+@pytest.mark.parametrize("role", ["scorer", "viewer", "soccer.committee"])
+def test_only_hosts_dismiss(client_for, soccer, role):
+    assert (
+        _post(client_for(role), "todo_dismiss", soccer.tournament, key=_key(soccer)).status_code
+        == 403
+    )
+    assert not TodoDismissal.objects.exists()
+
+
+def test_dismissing_on_an_archived_tournament_is_refused(host_client, soccer):
+    soccer.tournament.is_archived = True
+    soccer.tournament.save()
+    assert (
+        _post(host_client, "todo_dismiss", soccer.tournament, key=_key(soccer)).status_code == 423
+    )
+    assert not TodoDismissal.objects.exists()
+
+
+def test_dismissals_are_logged(host_client, soccer):
+    from auditlog.models import LogEntry
+
+    _post(host_client, "todo_dismiss", soccer.tournament, key=_key(soccer))
+    assert LogEntry.objects.filter(object_repr__contains=_key(soccer)).exists()
+
+
+# --- the dashboard ---------------------------------------------------------------------------
+
+
+def test_dashboard_groups_by_league(host_client, public_tournament):
+    one = LeagueFactory(
+        tournament=public_tournament, abbrev="S1", name="First", league_type="soccer", order=1
+    )
+    LeagueFactory(
+        tournament=public_tournament, abbrev="RL", name="Line", league_type="rescue", order=2
+    )
+    body = host_client.get(_dashboard(public_tournament)).content.decode()
+    assert 'id="todo-dashboard"' in body
+    positions = [body.index(f'data-todo-league="{key}"') for key in ("tournament", "S1", "RL")]
+    assert positions == sorted(positions)
+    assert "Whole tournament" in body
+    assert 'data-todo-league="S1"' in body and 'data-todo-league="RL"' in body
+    assert "aria-expanded" in body
+    assert one.name in body
+
+
+@pytest.mark.parametrize("role", ["anon", "viewer", "referee", "scorer"])
+def test_dashboard_list_is_for_staff_with_something_to_do(client_for, public_tournament, role):
+    LeagueFactory(tournament=public_tournament, league_type="soccer")
+    body = client_for(role).get(_dashboard(public_tournament)).content.decode()
+    if role == "scorer":
+        assert "Add the teams" not in body
+    else:
+        assert "todo-dashboard" not in body
+
+
+def test_done_items_collapse_to_a_summary_and_the_list_leaves_when_all_done(
+    host_client, public_tournament, monkeypatch
+):
+    league = LeagueFactory(tournament=public_tournament, league_type="soccer")
+    ctx = TodoContext.load(public_tournament, staff=StaffSnapshot(everything=True))
+
+    def make(done, n):
+        return [
+            ctx.item(
+                key=f"k{i}",
+                league=league,
+                stage=None,
+                phase=i,
+                title=f"Thing {i}",
+                hint="",
+                url=None,
+                cap=None,
+                required=True,
+                due=None,
+                done=done,
+            )
+            for i in range(n)
+        ]
+
+    import core.views.tournament as views
+
+    everything_done = {league: make(True, 5)}
+    monkeypatch.setattr(views, "tournament_todo", lambda *a, **k: everything_done)
+    assert "todo-dashboard" not in host_client.get(_dashboard(public_tournament)).content.decode()
+    mixed = {league: [*make(True, 3), *make(False, 1)[:1]]}
+    monkeypatch.setattr(views, "tournament_todo", lambda *a, **k: mixed)
+    body = host_client.get(_dashboard(public_tournament)).content.decode()
+    assert "Done (3)" in body
+
+
+def test_dashboard_queries_do_not_grow_with_the_leagues(host_client, public_tournament):
+    counts = []
+    for total in (2, 6):
+        for _ in range(total - public_tournament.leagues.count()):
+            LeagueFactory(
+                tournament=public_tournament,
+                league_type="soccer",
+                order=public_tournament.leagues.count() + 1,
+            )
+        with CaptureQueriesContext(connection) as ctx:
+            host_client.get(_dashboard(public_tournament))
+        counts.append(len(ctx))
+    assert counts[0] == counts[1], counts

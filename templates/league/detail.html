@@ -44,6 +44,20 @@
   {% endif %}
 </div>
 
+{% if todo_panel and not todo_panel.empty %}
+<div class="panel" id="todo-panel">
+  <div class="panel-head">
+    <div class="panel-title">
+      To do <span class="muted">· {{ todo_panel.open_count }} open</span>
+    </div>
+    {% if todo_archived %}<span class="pill mute">Archived: read-only</span>{% endif %}
+  </div>
+  <div class="panel-body">
+    {% include "todo/_list.html" with panel=todo_panel can_dismiss=todo_can_dismiss next_url=request.path %}
+  </div>
+</div>
+{% endif %}
+
 <div class="panel">
   <div class="panel-head">
     <div class="panel-title">

@@ -16,6 +16,7 @@ from core.views import (
     stage_entry,
     team,
     team_import,
+    todo,
     tournament,
     volunteer,
 )
@@ -260,6 +261,8 @@ urlpatterns = [
         catigoal_import.CatigoalRefreshView.as_view(),
         name="catigoal_refresh",
     ),
+    path("todo/dismiss/", todo.TodoDismissView.as_view(), name="todo_dismiss"),
+    path("todo/restore/", todo.TodoRestoreView.as_view(), name="todo_restore"),
     path("leagues/", league.LeagueListView.as_view(), name="league_list"),
     path("leagues/new/", league.LeagueCreateView.as_view(), name="league_create"),
     path("leagues/reorder/", league.LeagueReorderView.as_view(), name="league_reorder"),
