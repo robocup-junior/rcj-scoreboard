@@ -10,9 +10,12 @@ from core.models import EventBlock
 
 
 def team_visible(block: EventBlock) -> bool:
-    """May a team's feed show this block? Lunch and blocked periods always (team decision,
-    2026-10-29); info blocks only when they are public (#411)."""
-    return block.kind in (EventBlock.Kind.LUNCH, EventBlock.Kind.BLOCKED)
+    """May a team's feed show this block? Lunch and blocked periods always (they explain the
+    gaps in a team's day); info blocks only when they are public (decision, 2026-10-29).
+    Soft blocks are a planning aid and stay out."""
+    if block.kind in (EventBlock.Kind.LUNCH, EventBlock.Kind.BLOCKED):
+        return True
+    return block.kind == EventBlock.Kind.INFO and block.public
 
 
 def export_items(request: ExportRequest) -> list[ExportItem]:

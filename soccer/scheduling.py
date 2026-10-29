@@ -146,6 +146,8 @@ class PlannedPlacement:
     assignments: list[tuple[Referee, MatchReferee.Role]]
     # Referees the stage asked for; fewer ``assignments`` means the match is understaffed.
     required: int = 0
+    # What a host should know: "placed in a soft block: Lunch meeting" (second pass, #411).
+    warnings: tuple[str, ...] = ()
 
     @property
     def understaffed(self) -> bool:
@@ -197,6 +199,9 @@ class SchedulingState:
     )
     # Blocked periods of the tournament (all leagues; filter with ``Block.applies_to``).
     blocks: list[Block] = field(default_factory=list)
+    # Soft blocks (#411): avoided, but auto-place may use them in a second pass, with a warning.
+    # Never part of the grid: they do not restart it.
+    soft_blocks: list[Block] = field(default_factory=list)
     # Lunch windows: ``(league_id or None, start, end)``; soft, they only steer placement.
     lunches: list[tuple[int | None, datetime.datetime, datetime.datetime]] = field(
         default_factory=list
@@ -276,6 +281,24 @@ def _day_blocks(league, day, state) -> tuple[Block, ...]:
     )
 
 
+def _day_soft_blocks(league, day, state) -> tuple[Block, ...]:
+    return tuple(
+        block
+        for block in state.soft_blocks
+        if block.applies_to(league.pk) and block.start.date() == day
+    )
+
+
+def soft_overlaps(match, start, state) -> list[Block]:
+    """The soft blocks that apply to the match's league and overlap its slot at ``start``."""
+    end = start + effective_match_duration(match)
+    return [
+        block
+        for block in state.soft_blocks
+        if block.applies_to(match.stage.league_id) and block.overlaps(start, end)
+    ]
+
+
 def _grid_for(league, window_start, state, blocks=()) -> Grid | None:
     """The league's grid on the local day of ``window_start`` (None when it has no anchor)."""
     day = window_start.date()
@@ -318,7 +341,7 @@ def _keeps_lunch(match, start, state) -> bool:
     )
 
 
-def _steer_for_lunch(match, slot, state, not_before):
+def _steer_for_lunch(match, slot, state, not_before, *, allow_soft=False):
     """Prefer one of the next two grid points over a slot that takes a team's last lunch gap.
 
     Lunch is soft: with no better slot nearby the original one stands.
@@ -327,7 +350,12 @@ def _steer_for_lunch(match, slot, state, not_before):
         return slot
     probe = slot
     for _ in range(2):
-        later = _earliest_slot(match, state, not_before=probe[0] + datetime.timedelta(minutes=1))
+        later = _earliest_slot(
+            match,
+            state,
+            not_before=probe[0] + datetime.timedelta(minutes=1),
+            allow_soft=allow_soft,
+        )
         if later is None:
             break
         if not_before is not None and later[0] < not_before:
@@ -383,9 +411,9 @@ def _span(match) -> Interval:
     return (match.scheduled_start, match.scheduled_start + effective_match_duration(match))
 
 
-def _load_blocks(tournament, tz) -> list[Block]:
+def _load_blocks(tournament, tz, kind=EventBlock.Kind.BLOCKED) -> list[Block]:
     blocks = []
-    for row in EventBlock.objects.filter(tournament=tournament, kind=EventBlock.Kind.BLOCKED):
+    for row in EventBlock.objects.filter(tournament=tournament, kind=kind):
         custom = row.custom_start
         blocks.append(
             Block(
@@ -475,6 +503,7 @@ def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
         field_events=field_event_spans(tournament),
         ref_events=staff_event_spans(tournament),
         blocks=_load_blocks(tournament, tz),
+        soft_blocks=_load_blocks(tournament, tz, EventBlock.Kind.SOFT),
         lunches=[
             (
                 row.league_id,
@@ -486,7 +515,9 @@ def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
     )
 
 
-def _earliest_slot(match, state: SchedulingState, *, not_before=None, rest=True, events=True):
+def _earliest_slot(
+    match, state: SchedulingState, *, not_before=None, rest=True, events=True, allow_soft=False
+):
     """Earliest ``(start, field)`` across eligible fields, or None.
 
     A tie goes to the field that comes first in ``state.eligible_fields``: lowest number
@@ -511,6 +542,11 @@ def _earliest_slot(match, state: SchedulingState, *, not_before=None, rest=True,
     for rank, (pitch, windows) in enumerate(state.eligible_fields):
         for ws, we in windows:
             day_blocks = _day_blocks(match.stage.league, ws.date(), state)
+            # Soft blocks keep matches out like blocked ones until a second pass allows them
+            # (#411), but never reach the grid: they do not restart it.
+            avoided = day_blocks + (
+                () if allow_soft else _day_soft_blocks(match.stage.league, ws.date(), state)
+            )
             start = _earliest_valid_start(
                 window_start=max(ws, not_before) if not_before is not None else ws,
                 window_end=we,
@@ -525,7 +561,7 @@ def _earliest_slot(match, state: SchedulingState, *, not_before=None, rest=True,
                     (ts, te) for ts, te in team_combined if te > ws and ts < we
                 ],
                 grid=_grid_for(match.stage.league, ws, state, day_blocks),
-                blocked=[(block.start, block.end) for block in day_blocks],
+                blocked=[(block.start, block.end) for block in avoided],
             )
             if start is not None:
                 candidates.append((start, rank, pitch))
@@ -756,15 +792,17 @@ def _unplaced_without_slot(match, state, not_before) -> Unplaced:
 
 
 def _attempt_match(
-    match, state, n_referees_per_match, *, not_before=None
+    match, state, n_referees_per_match, *, not_before=None, allow_soft=False
 ) -> PlannedPlacement | Unplaced:
     """Decide one match without mutating state or the DB.
 
     ``not_before``: the match may not start earlier (the end of the teams' previous round).
     """
-    slot = _earliest_slot(match, state, not_before=not_before)
+    slot = _earliest_slot(match, state, not_before=not_before, allow_soft=allow_soft)
     if slot is None:
-        without_rest = _earliest_slot(match, state, not_before=not_before, rest=False)
+        without_rest = _earliest_slot(
+            match, state, not_before=not_before, rest=False, allow_soft=allow_soft
+        )
         if without_rest is None:
             return _unplaced_without_slot(match, state, not_before)
         # Only breaking a team's rest would place it: the host chooses (#388).
@@ -780,7 +818,7 @@ def _attempt_match(
                 f"({without_rest[0]:%H:%M} on {without_rest[1].name})",
             },
         )
-    start, field = _steer_for_lunch(match, slot, state, not_before)
+    start, field = _steer_for_lunch(match, slot, state, not_before, allow_soft=allow_soft)
     assignments = _pick_referees(match, start, state, n_referees_per_match)
     # A referee may become free after the earliest field slot. Try those finite
     # boundaries rather than giving up or scanning every minute of the event.
@@ -802,7 +840,10 @@ def _attempt_match(
         if len(assignments) >= n_referees_per_match:
             break
         later = _earliest_slot(
-            match, state, not_before=max(boundary, not_before) if not_before else boundary
+            match,
+            state,
+            not_before=max(boundary, not_before) if not_before else boundary,
+            allow_soft=allow_soft,
         )
         if later is None:
             break
@@ -818,7 +859,16 @@ def _attempt_match(
         field=field,
         assignments=assignments,
         required=n_referees_per_match,
+        warnings=tuple(
+            f"placed in a soft block: {block.name}" for block in soft_overlaps(match, start, state)
+        ),
     )
+
+
+# Outcomes a soft block may have caused: the second pass tries them again (#411).
+_SOFT_RETRY_REASONS = frozenset(
+    {UnplacedReason.NO_VALID_SLOT, UnplacedReason.WAITS_FOR_SCHEDULE, UnplacedReason.TEAM_REST}
+)
 
 
 def _fill(stage, n_referees_per_match, mode, persist) -> AutoplaceReport:
@@ -856,47 +906,59 @@ def _fill(stage, n_referees_per_match, mode, persist) -> AutoplaceReport:
     ordered = stage.stage_type in _RESULT_ORDERED_STAGE_TYPES
     unscheduled = [m for m in pending if not m.is_bye] if ordered else []
     source_unscheduled = _unscheduled_source_matches(stage) if ordered else []
-    for match in pending:
-        if ordered:
-            waits = _waits_for(
-                match, [m for m in unscheduled if m.pk != match.pk], source_unscheduled
-            )
-            if waits is not None:
-                outcome = Unplaced(
-                    match=match,
-                    reason=UnplacedReason.WAITS_FOR_SCHEDULE,
-                    detail={"message": f"waits for {waits} to be scheduled"},
+
+    def run_pass(batch, *, allow_soft):
+        nonlocal unscheduled
+        for match in batch:
+            if ordered:
+                waits = _waits_for(
+                    match, [m for m in unscheduled if m.pk != match.pk], source_unscheduled
                 )
+                if waits is not None:
+                    outcome = Unplaced(
+                        match=match,
+                        reason=UnplacedReason.WAITS_FOR_SCHEDULE,
+                        detail={"message": f"waits for {waits} to be scheduled"},
+                    )
+                else:
+                    outcome = None
             else:
                 outcome = None
-        else:
-            outcome = None
-        if outcome is None:
-            outcome = _attempt_match(
-                match,
-                state,
-                n_referees_per_match,
-                not_before=_floor_with_rest(match, team_ends) if ordered else None,
-            )
-        if isinstance(outcome, Unplaced):
-            # Dry runs fire on every confirm-page GET, so log them quietly.
-            (logger.warning if persist else logger.debug)(
-                "autoplace.unplaced match=%s reason=%s detail=%s dry_run=%s",
-                match.pk,
-                outcome.reason.value,
-                outcome.detail,
-                not persist,
-            )
-            report.unplaced.append(outcome)
-            continue
-        if persist:
-            _place_match(outcome)
-        state.add_placement(outcome)
-        unscheduled = [m for m in unscheduled if m.pk != match.pk]
-        if ordered:
-            _record_team_end(team_ends, match, outcome.start)
-        report.placed.append(outcome)
-        report.placed_count += 1
+            if outcome is None:
+                outcome = _attempt_match(
+                    match,
+                    state,
+                    n_referees_per_match,
+                    not_before=_floor_with_rest(match, team_ends) if ordered else None,
+                    allow_soft=allow_soft,
+                )
+            if isinstance(outcome, Unplaced):
+                # Dry runs fire on every confirm-page GET, so log them quietly.
+                (logger.warning if persist else logger.debug)(
+                    "autoplace.unplaced match=%s reason=%s detail=%s dry_run=%s",
+                    match.pk,
+                    outcome.reason.value,
+                    outcome.detail,
+                    not persist,
+                )
+                report.unplaced.append(outcome)
+                continue
+            if persist:
+                _place_match(outcome)
+            state.add_placement(outcome)
+            unscheduled = [m for m in unscheduled if m.pk != match.pk]
+            if ordered:
+                _record_team_end(team_ends, match, outcome.start)
+            report.placed.append(outcome)
+            report.placed_count += 1
+
+    run_pass(pending, allow_soft=False)
+    if state.soft_blocks:
+        # Pass 2 (#411): what pass 1 could not place may use a soft block, with a warning.
+        retry = {u.match.pk for u in report.unplaced if u.reason in _SOFT_RETRY_REASONS}
+        if retry:
+            report.unplaced = [u for u in report.unplaced if u.match.pk not in retry]
+            run_pass([m for m in pending if m.pk in retry], allow_soft=True)
     report.lunch_missed = _lunch_missed(report, state)
     used = {ref.pk: ref for placed in report.placed for ref, _ in placed.assignments}
     report.referee_loads = sorted(

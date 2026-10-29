@@ -1128,6 +1128,7 @@ class EventBlock(models.Model):
         BLOCKED = "blocked", "Blocked (nothing is placed)"
         LUNCH = "lunch", "Lunch (soft window)"
         INFO = "info", "Info (a note, no effect)"
+        SOFT = "soft", "Soft (avoided, may be used with a warning)"
 
     class GridAfter(models.TextChoices):
         RESTART = "restart", "Restart the grid at the end of the block"
@@ -1162,6 +1163,31 @@ class EventBlock(models.Model):
         blank=True,
         help_text="Where the grid restarts. Only with a custom restart.",
     )
+    # Blocks imported from an iCal feed (#411). ``source_event`` is cleared when the occurrence
+    # disappears upstream and the block is kept because a host edited it.
+    source = models.ForeignKey(
+        "core.CalendarFeed",
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="blocks",
+    )
+    source_event = models.ForeignKey(
+        "core.ImportedEvent",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="blocks",
+    )
+    locally_edited = models.BooleanField(
+        default=False,
+        help_text="A host changed this imported block; the feed no longer updates it.",
+    )
+    source_note = models.CharField(max_length=200, blank=True)
+    public = models.BooleanField(
+        default=True,
+        help_text="Public blocks may show on team calendars and public pages; turn off to keep this one staff-only.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -1173,7 +1199,7 @@ class EventBlock(models.Model):
                 name="core_eventblock_ends_after_start",
             ),
             models.CheckConstraint(
-                condition=models.Q(kind__in=["blocked", "lunch", "info"]),
+                condition=models.Q(kind__in=["blocked", "lunch", "info", "soft"]),
                 name="core_eventblock_kind_valid",
             ),
             models.CheckConstraint(
@@ -1194,6 +1220,10 @@ class EventBlock(models.Model):
                 ),
                 name="core_eventblock_custom_start_when_custom",
             ),
+            models.CheckConstraint(
+                condition=models.Q(source_event__isnull=True) | models.Q(source__isnull=False),
+                name="core_eventblock_source_event_needs_source",
+            ),
             models.UniqueConstraint(
                 fields=["tournament", "date"],
                 condition=models.Q(kind="lunch", league__isnull=True),
@@ -1212,6 +1242,10 @@ class EventBlock(models.Model):
     @property
     def blocks_placement(self) -> bool:
         return self.kind == self.Kind.BLOCKED
+
+    @property
+    def imported(self) -> bool:
+        return self.source_id is not None
 
     def applies_to(self, league_id) -> bool:
         return self.league_id is None or self.league_id == league_id
@@ -1362,7 +1396,13 @@ audit_register_site(RegionAdmin)
 audit_register_site(OrganizerRequest)
 
 # Bare imports so migration autodetection sees models living in feature modules.
-from core.ical_models import CalendarExportLink  # noqa: E402
+from core.ical_models import (  # noqa: E402
+    CalendarExportLink,
+    CalendarFeed,
+    CalendarFeedRule,
+    CalendarSyncRun,  # noqa: F401
+    ImportedEvent,  # noqa: F401
+)
 from core.mail_models import MailTemplate, OutboundEmail  # noqa: E402, F401
 from core.models_volunteer import (  # noqa: E402
     Volunteer,
@@ -1395,6 +1435,14 @@ audit_register(
 audit_register(
     CalendarExportLink, tournament="tournament", exclude_fields=["token", "last_used_at"]
 )
+# The feed URL is a secret and the sync state is written by every sync: neither reaches the log.
+audit_register(
+    CalendarFeed,
+    tournament="tournament",
+    exclude_fields=list(CalendarFeed.AUDIT_EXCLUDED),
+    m2m_fields={"leagues"},
+)
+audit_register(CalendarFeedRule, tournament="feed__tournament")
 audit_register(VolunteerRole, tournament="tournament")
 audit_register(VolunteerEvent, tournament="tournament")
 audit_register(VolunteerAssignment, tournament="volunteer__tournament")

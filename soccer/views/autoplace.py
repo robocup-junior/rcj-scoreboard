@@ -72,6 +72,8 @@ class _ProposedRow(NamedTuple):
     # How much the match matters to the referee planner, 0 to 1 (read-only, #382), and why.
     importance: str = ""
     importance_why: str = ""
+    # "placed in a soft block: Lunch meeting" when the second pass used a soft block (#411).
+    warning_label: str = ""
 
 
 def _time_label(start: datetime.datetime, tz_name: str) -> str:
@@ -96,6 +98,7 @@ def _proposed_row(placement, tz_name: str, ctx: ImportanceContext) -> _ProposedR
         match_pk=placement.match.pk,
         importance=f"{importance.value:.2f}",
         importance_why=importance.why,
+        warning_label="; ".join(placement.warnings),
     )
 
 
@@ -229,6 +232,11 @@ class _AutoplaceReport:
     def understaffed(self) -> list[dict]:
         """Placed matches that got fewer referees than the stage asked for."""
         return [row for row in self.placed if row.get("staffing_label")]
+
+    @property
+    def soft_placed(self) -> list[dict]:
+        """Placed matches that sit in a soft block (the second pass, #411)."""
+        return [row for row in self.placed if row.get("warning_label")]
 
     @property
     def all_waiting_for_teams(self) -> bool:

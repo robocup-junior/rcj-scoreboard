@@ -11,6 +11,7 @@ class EventBlockForm(forms.ModelForm):
         model = EventBlock
         fields = [
             "name",
+            "public",
             "date",
             "starts_at",
             "ends_at",
@@ -24,8 +25,16 @@ class EventBlockForm(forms.ModelForm):
             "starts_at": forms.TimeInput(format="%H:%M", attrs={"type": "time"}),
             "ends_at": forms.TimeInput(format="%H:%M", attrs={"type": "time"}),
             "custom_start": forms.TimeInput(format="%H:%M", attrs={"type": "time"}),
+            "public": forms.CheckboxInput(attrs={"role": "switch"}),
+        }
+        help_texts = {
+            "public": (
+                "Public: shown on public schedules and in team calendar feeds. "
+                "Lunch and blocked periods always appear in team feeds."
+            ),
         }
         labels = {
+            "public": "Public",
             "league": "Applies to",
             "grid_after": "After a blocked period",
             "custom_start": "Grid restarts at",
@@ -70,3 +79,10 @@ class EventBlockForm(forms.ModelForm):
                 where = league.abbrev if league else "all leagues"
                 self.add_error("kind", f"There is already a lunch window on this day for {where}.")
         return cleaned
+
+    def save(self, commit=True):
+        # A hand edit of an imported block keeps the edit: the feed stops overwriting it and
+        # flags upstream changes instead (#411). "Re-sync this block" clears the flag.
+        if self.instance.pk and self.instance.source_id and self.changed_data:
+            self.instance.locally_edited = True
+        return super().save(commit=commit)
