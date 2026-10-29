@@ -26,6 +26,7 @@
             <th scope="col">Section</th>
             <th scope="col">Home</th>
             <th scope="col">Away</th>
+            {% if preview.proposal.fills_count %}<th scope="col">Planned slot</th>{% endif %}
           </tr>
         </thead>
         <tbody>
@@ -48,6 +49,12 @@
                   <span class="pill warn" title="{{ text }}">⚠ {{ text }}</span>
                 {% endfor %}
               </td>
+              {% if preview.proposal.fills_count %}
+                <td>
+                  {% if row.fills %}{{ row.keeps|default:"planned, no time yet" }}
+                  {% elif not row.is_bye %}<span class="muted">new, no time yet</span>{% endif %}
+                </td>
+              {% endif %}
             </tr>
           {% endfor %}
         </tbody>
@@ -59,6 +66,23 @@
       <a class="btn btn-outline-secondary" href="{{ page_url }}">Reset pairings</a>
       <span id="fixture-preview-status" class="form-actions-help" role="status" aria-live="polite"></span>
     </div>
+    {% if preview.proposal.fills_count %}
+      <p class="muted">
+        {{ preview.proposal.fills_count }} planned row{{ preview.proposal.fills_count|pluralize }}
+        {{ preview.proposal.fills_count|pluralize:"is,are" }} filled with these pairings and keep their time, table and referees.
+      </p>
+    {% endif %}
+    {% if preview.proposal.dropped %}
+      <p class="muted" id="fixture-preview-dropped">
+        Planned rows not needed, deleted on Generate: {{ preview.proposal.dropped_notes|join:"; " }}.
+      </p>
+    {% endif %}
+    {% if preview.proposal.later_rounds %}
+      <p class="muted">
+        {{ preview.proposal.later_rounds }} later round{{ preview.proposal.later_rounds|pluralize }}
+        will be planned ahead as pairing-pending rows, ready to schedule.
+      </p>
+    {% endif %}
   </div>
 
   <div class="panel" id="fixture-roster">

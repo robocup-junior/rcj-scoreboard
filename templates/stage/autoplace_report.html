@@ -59,10 +59,10 @@
         {% if fix.cap in caps %}<a class="btn btn-sm" href="{{ fix.url }}">{{ fix.label }}</a>{% else %}<span class="muted">Ask a host to {{ fix.label|lower }}.</span>{% endif %}
       {% endfor %}
       {% if report.all_waiting_for_teams %}
-        <span class="muted">These matches are placed once earlier results are in.</span>
+        <span class="muted">These matches are placed once the matches before them have a time.</span>
       {% else %}
         <a class="btn btn-sm" href="{% url 'soccer:stage_schedule' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Schedule them by hand</a>
-        {% if not autoplace_fixes %}<span class="muted">Matches waiting for teams are placed once earlier results are in.</span>{% endif %}
+        {% if not autoplace_fixes %}<span class="muted">Matches that wait for earlier matches are placed once those have a time.</span>{% endif %}
       {% endif %}
     {% elif report.placed %}
       <strong>Next:</strong>

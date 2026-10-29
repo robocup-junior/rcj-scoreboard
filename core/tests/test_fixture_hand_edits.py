@@ -47,7 +47,7 @@ def _stage(league, stage_type, n, groups=None, **config):
 def _pairs(stage):
     return {
         frozenset({m.home_team.name, m.away_team.name})
-        for m in Match.objects.filter(stage=stage, is_bye=False)
+        for m in Match.objects.filter(stage=stage, is_bye=False, home_team__isnull=False)
     }
 
 
@@ -108,7 +108,8 @@ class TestSwissRoundOne:
         shown = host_client.get(_gen_url(stage), data)
         host_client.post(_gen_url(stage), _post_data(shown, **data))
         assert not stage.entries.filter(team=teams[4]).exists()
-        assert Match.objects.filter(stage=stage, is_bye=False).count() == 2
+        # Swiss rounds planned ahead (#378) are pending rows without teams.
+        assert Match.objects.filter(stage=stage, is_bye=False, home_team__isnull=False).count() == 2
 
     def test_bringing_in_a_team_enters_it(self, host_client, league):
         stage, _teams = _stage(league, STAGE_TYPE_SWISS, 3, swiss_rounds=2)
@@ -119,7 +120,8 @@ class TestSwissRoundOne:
         host_client.post(_gen_url(stage), _post_data(shown, **data))
         entry = stage.entries.get(team=extra)
         assert entry.frozen_at is not None
-        assert Match.objects.filter(stage=stage, is_bye=False).count() == 2
+        # Swiss rounds planned ahead (#378) are pending rows without teams.
+        assert Match.objects.filter(stage=stage, is_bye=False, home_team__isnull=False).count() == 2
 
     def test_a_roster_edit_after_the_preview_is_a_stale_preview(self, host_client, league):
         stage, teams = _stage(league, STAGE_TYPE_SWISS, 4, swiss_rounds=2)

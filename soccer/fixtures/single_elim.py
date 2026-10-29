@@ -1,6 +1,7 @@
 """Single-elim (seeded bracket) fixture generator."""
 
 import logging
+import zoneinfo
 from typing import NamedTuple
 
 from django.db import transaction
@@ -14,8 +15,10 @@ from soccer.fixtures.edits import commit_review, review
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.fixtures.proposal import (
     FixtureProposal,
+    PlannedRow,
     ProposedMatch,
     Seat,
+    describe_planned,
     load_roster,
 )
 from soccer.models import (
@@ -26,6 +29,7 @@ from soccer.models import (
     PAGE_PLAYOFF_SIZES,
     STAGE_TYPE_SINGLE_ELIM,
     SUPPORTED_SE_BRACKET_SIZES,
+    Match,
 )
 
 logger = logging.getLogger(__name__)
@@ -72,11 +76,32 @@ def _section(label: str) -> str:
     return f"Round of {bucket[1:]}" if bucket.startswith("R") else bucket
 
 
-def plan_single_elim(stage, config, roster=None) -> FixtureProposal:
+def is_planned_row(match) -> bool:
+    """A bracket row planned ahead: not played, no team in it, not a bye (#378)."""
+    return (
+        match.status == Match.Status.SCHEDULED
+        and not match.is_bye
+        and match.home_team_id is None
+        and match.away_team_id is None
+    )
+
+
+def _seed_label(seed) -> str:
+    return f"Seed {seed}"
+
+
+def planned_rows(stage) -> list:
+    """The stage's rows when all of them are a bracket planned ahead, else ``[]`` (#378)."""
+    rows = list(Match.objects.filter(stage=stage).select_related("field").order_by("pk"))
+    return rows if rows and all(is_planned_row(m) for m in rows) else []
+
+
+def propose_single_elim(stage, config, roster=None) -> FixtureProposal:
     """The bracket ``stage`` would generate, without writing anything.
 
     One seat per bracket seed 1..t (the roster in seed order); byes are simply seats that
-    skip round one.
+    skip round one. When the bracket was planned ahead (``plan_single_elim``) each match
+    that has a planned row fills it by label, and the rows no longer needed are dropped.
     """
     if roster is None:
         roster = load_roster(stage)
@@ -111,18 +136,51 @@ def plan_single_elim(stage, config, roster=None) -> FixtureProposal:
         has_bronze=config.third_place_match,
         code_prefix=code_prefix,
     )
+    existing = planned_rows(stage)
+    by_code = {m.code: m for m in existing}
+    tz = zoneinfo.ZoneInfo(stage.league.tournament.timezone)
+    next_seq = max((m.sequence for m in existing), default=0) + 1
     seats = [Seat(key=f"s{i}", team=row.team, seed=i) for i, row in enumerate(roster, start=1)]
-    matches = [
-        ProposedMatch(
-            sequence=spec.sequence,
-            code=f"{code_prefix}{spec.label}",
-            section=_section(spec.label),
-            home_seat=f"s{spec.home_seed}" if spec.home_seed else None,
-            away_seat=f"s{spec.away_seed}" if spec.away_seed else None,
-            home_placeholder=spec.home_placeholder,
-            away_placeholder=spec.away_placeholder,
+    matches, planned, wanted = [], {}, set()
+    for spec in specs:
+        code = f"{code_prefix}{spec.label}"
+        wanted.add(code)
+        row = by_code.get(code)
+        sequence = spec.sequence
+        if existing:
+            sequence = row.sequence if row is not None else next_seq
+            next_seq += row is None
+        if row is not None:
+            planned[row.pk] = PlannedRow(
+                pk=row.pk,
+                code=code,
+                label=spec.label,
+                planned_as=(row.home_placeholder, row.away_placeholder),
+                note=describe_planned(row, tz),
+            )
+        matches.append(
+            ProposedMatch(
+                sequence=sequence,
+                code=code,
+                section=_section(spec.label),
+                home_seat=f"s{spec.home_seed}" if spec.home_seed else None,
+                away_seat=f"s{spec.away_seed}" if spec.away_seed else None,
+                home_placeholder=spec.home_placeholder,
+                away_placeholder=spec.away_placeholder,
+                fills=row.pk if row is not None else None,
+                label=spec.label,
+            )
         )
-        for spec in specs
+    dropped = [
+        PlannedRow(
+            pk=m.pk,
+            code=m.code,
+            label=m.code.removeprefix(code_prefix),
+            planned_as=(m.home_placeholder, m.away_placeholder),
+            note=describe_planned(m, tz),
+        )
+        for m in existing
+        if m.code not in wanted
     ]
     return FixtureProposal(
         stage=stage,
@@ -130,11 +188,17 @@ def plan_single_elim(stage, config, roster=None) -> FixtureProposal:
         seats=seats,
         matches=matches,
         roster=list(roster),
+        planned=planned,
+        dropped=dropped,
     )
 
 
-def generate_single_elim(stage, *, actor=None, fingerprint=None, edits=None):
-    """Generate the whole bracket for ``stage`` inside one locked transaction."""
+def plan_single_elim(stage, *, actor=None):
+    """Create the whole bracket of ``se_bracket_size`` as pairing-pending rows (no teams yet).
+
+    Times, tables and referees can be set on them before the stage's teams are known;
+    ``generate_single_elim`` later fills the seeds in by label.
+    """
     with transaction.atomic(), actor_context(actor):
         stage, config = lock_stage(
             stage,
@@ -143,10 +207,66 @@ def generate_single_elim(stage, *, actor=None, fingerprint=None, edits=None):
             lock_parents=("league",),
         )
         assert_no_existing_matches(stage)
+        size = config.se_bracket_size
+        if size not in _SIZES_BY_FORMAT.get(config.knockout_format, ()):
+            raise FixtureGenerationError(
+                f"SoccerStageConfig for stage {stage.name!r} has se_bracket_size={size}, "
+                f"not in {sorted(_SIZES_BY_FORMAT.get(config.knockout_format, ()))} "
+                f"for knockout_format={config.knockout_format!r}."
+            )
+        code_prefix = f"{stage.league.abbrev}#{stage.order}:"
+        specs = plan_knockout(
+            config.knockout_format,
+            t=size,
+            bracket_size=size,
+            has_bronze=config.third_place_match,
+            code_prefix=code_prefix,
+        )
+        return [
+            Match.objects.create(
+                stage=stage,
+                sequence=spec.sequence,
+                code=f"{code_prefix}{spec.label}",
+                home_placeholder=spec.home_placeholder or _seed_label(spec.home_seed),
+                away_placeholder=spec.away_placeholder or _seed_label(spec.away_seed),
+            )
+            for spec in specs
+        ]
+
+
+def generate_single_elim(stage, *, actor=None, fingerprint=None, edits=None):
+    """Generate the whole bracket for ``stage`` inside one locked transaction.
+
+    A bracket planned ahead (``plan_single_elim``) is filled by label instead: the seeds
+    go into the first-round rows, every row keeps its time, table and referees, labels the
+    teams no longer need are deleted and missing ones are created.
+    """
+    with transaction.atomic(), actor_context(actor):
+        stage, config = lock_stage(
+            stage,
+            STAGE_TYPE_SINGLE_ELIM,
+            supported=(*SUPPORTED_SE_BRACKET_SIZES, *PAGE_PLAYOFF_SIZES),
+            lock_parents=("league",),
+        )
+        existing = list(
+            Match.objects.select_for_update(of=("self",)).filter(stage=stage).order_by("pk")
+        )
+        if existing and not all(is_planned_row(m) for m in existing):
+            assert_no_existing_matches(stage)
         # Entries are locked too: admin paths that re-point a team do not take the Stage lock.
-        result = review(stage, config, plan_single_elim, load_roster(stage, for_update=True), edits)
+        result = review(
+            stage, config, propose_single_elim, load_roster(stage, for_update=True), edits
+        )
         roster = result.proposal.roster
         matches = commit_review(stage, result, edits, fingerprint)
+        if matches.deleted or matches.changed:
+            logger.info(
+                "Planned bracket filled: stage=%s (pk=%s) deleted=%s changed=%s",
+                stage.name,
+                stage.pk,
+                matches.deleted,
+                matches.changed,
+            )
         logger.info(
             "Single-elim fixtures generated: stage=%s (pk=%s) team_count=%d bracket_size=%d "
             "match_count=%d has_third_place_match=%s bronze_emitted=%s actor=%s",

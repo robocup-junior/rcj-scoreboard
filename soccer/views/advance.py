@@ -14,6 +14,8 @@ from core.roles import Cap
 from soccer import standings
 from soccer.fixtures import GENERATED_MATCH_COUNT_ATTR, generate_fixtures
 from soccer.fixtures.errors import FixtureGenerationError
+from soccer.fixtures.proposal import GeneratedBracket
+from soccer.fixtures.single_elim import is_planned_row
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.run_state import CutInfo, cut_at
 from soccer.run_state import IneligibilityReason as Reason
@@ -78,7 +80,8 @@ def _advance_state(target: Stage) -> _AdvanceState:
     )
     if following is None or following.pk != target.pk:
         return state.block(Reason.TARGET_SOURCE_INVARIANTS_BROKEN, _NON_ADJACENT_ERROR)
-    if Match.objects.filter(stage=target).exists():
+    # A bracket planned ahead (rows without teams) is filled by Advance.
+    if any(not is_planned_row(m) for m in Match.objects.filter(stage=target)):
         return state.block(
             Reason.TARGET_HAS_MATCHES, "Target already has fixtures. Cannot re-advance."
         )
@@ -91,9 +94,12 @@ def _advance_state(target: Stage) -> _AdvanceState:
     if target.entries.filter(frozen_at__isnull=False).exists():
         return state.block(Reason.TARGET_FROZEN, "Target has frozen entries. Unfreeze first.")
 
-    state.blocking_count = Match.objects.filter(
-        stage=source, is_bye=False, status=Match.Status.SCHEDULED
-    ).count()
+    # Swiss rounds planned ahead and never paired are not outstanding: advancing drops them.
+    state.blocking_count = (
+        Match.objects.filter(stage=source, is_bye=False, status=Match.Status.SCHEDULED)
+        .exclude(stage_round__isnull=False, stage_round__paired_at__isnull=True)
+        .count()
+    )
     if state.blocking_count:
         return state.block(
             Reason.SOURCE_INCOMPLETE,
@@ -186,6 +192,9 @@ class AdvanceConfirmView(
             report.matches = _match_rows(target)
         except FixtureGenerationError as exc:
             return self._fail(report, "generate", str(exc))
+        # A bracket planned ahead was filled by label: say which planned rows went or changed.
+        if isinstance(generated, GeneratedBracket) and (notes := generated.notes()):
+            messages.warning(request, notes)
 
         return self._finish(report)
 

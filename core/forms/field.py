@@ -72,7 +72,7 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
 
     class Meta:
         model = Field
-        fields = ["name", "short_name", "table_type"]
+        fields = ["name", "short_name", "table_type", "feature_table"]
         widgets = {"table_type": forms.RadioSelect}
 
     def __init__(self, *args, tournament=None, league=None, writable_leagues=None, **kwargs):

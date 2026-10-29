@@ -1,12 +1,13 @@
 """Team timelines contain places and times, never maps, contacts or portal tokens."""
 
+import zoneinfo
 from dataclasses import dataclass
 from datetime import datetime
 
 from django.db.models import Q
 from django.utils import timezone
 
-from core.models import Stage
+from core.models import Stage, StageEntry, StageRound
 from rescue.models import RescueRun
 from soccer.models import Match
 
@@ -65,6 +66,7 @@ def team_schedule(team, *, include_results=False, public=False):
                 result=result,
             )
         )
+    rows.extend(_planned_rounds(team, public=public, include_results=include_results))
     runs = RescueRun.objects.filter(team=team, stage__league=team.league).select_related(
         "field", "round", "stage"
     )
@@ -99,3 +101,61 @@ def team_schedule(team, *, include_results=False, public=False):
         (r for r in rows if r.finished), key=lambda r: (r.when is not None, r.when), reverse=True
     )
     return {"upcoming": upcoming, "unscheduled": unscheduled, "past": past}
+
+
+def _planned_rounds(team, *, public, include_results):
+    """Swiss rounds planned ahead that the team will play in: a window, not an opponent.
+
+    "Round 3 · between 10:00 and 11:30, opponent and table to be decided". Without times
+    the round is listed as not yet scheduled.
+    """
+    from soccer.scheduling import effective_match_duration
+
+    rounds = StageRound.objects.filter(
+        stage__league=team.league,
+        paired_at__isnull=True,
+        stage__entries__team=team,
+        stage__entries__status=StageEntry.Status.ACTIVE,
+    ).select_related("stage")
+    if public:
+        rounds = rounds.exclude(stage__status=Stage.Status.DRAFT)
+    appointments = []
+    for round_ in rounds.distinct():
+        matches = list(
+            Match.objects.filter(stage_round=round_, is_bye=False)
+            .exclude(status=Match.Status.CANCELLED)
+            .exclude(scheduled_start__isnull=True)
+            .select_related("stage__league__tournament__schedule_template")
+        )
+        label = f"Round {round_.index}"
+        title = f"Soccer {label.lower()}: opponent and table to be decided"
+        if not matches:
+            appointments.append(
+                TeamAppointment(
+                    when=None,
+                    title=title,
+                    venue="To be decided",
+                    stage=round_.stage.name,
+                    round=f"{label} (not yet scheduled)",
+                    status="Pairing pending" if include_results else "",
+                    finished=False,
+                )
+            )
+            continue
+        tz = zoneinfo.ZoneInfo(round_.stage.league.tournament.timezone)
+        first = min(m.scheduled_start for m in matches)
+        last = max(m.scheduled_start + effective_match_duration(m) for m in matches)
+        appointments.append(
+            TeamAppointment(
+                when=first,
+                title=title,
+                venue="To be decided",
+                stage=round_.stage.name,
+                round=(
+                    f"{label} · between {first.astimezone(tz):%H:%M} and {last.astimezone(tz):%H:%M}"
+                ),
+                status="Pairing pending" if include_results else "",
+                finished=public and last < timezone.now(),
+            )
+        )
+    return appointments
