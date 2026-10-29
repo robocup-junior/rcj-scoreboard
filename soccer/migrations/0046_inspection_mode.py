@@ -5,10 +5,10 @@ from django.conf import settings
 from django.db import migrations, models
 
 
-def rescue_and_onstage_stay_daily(apps, schema_editor):
-    """Before every game is soccer only: other leagues' profiles keep the once-a-day rule."""
+def offer_every_game_to_existing_soccer_profiles(apps, schema_editor):
+    """Existing profiles keep once a day; soccer hosts get a one-time note offering the switch."""
     Profile = apps.get_model("soccer", "LeagueInspectionProfile")
-    Profile.objects.exclude(league__league_type="soccer").update(mode="daily")
+    Profile.objects.filter(league__league_type="soccer").update(every_game_offer_dismissed=False)
 
 
 class Migration(migrations.Migration):
@@ -27,12 +27,22 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='inspection',
             name='for_match',
-            field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='pregame_inspections', to='soccer.match'),
+            field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.CASCADE, related_name='pregame_inspections', to='soccer.match'),
         ),
         migrations.AddField(
             model_name='leagueinspectionprofile',
             name='mode',
+            field=models.CharField(choices=[('once', 'Once per event'), ('daily', 'Once a day'), ('every_game', 'Before every game')], default='daily', max_length=12),
+        ),
+        migrations.AlterField(
+            model_name='leagueinspectionprofile',
+            name='mode',
             field=models.CharField(choices=[('once', 'Once per event'), ('daily', 'Once a day'), ('every_game', 'Before every game')], default='every_game', max_length=12),
+        ),
+        migrations.AddField(
+            model_name='leagueinspectionprofile',
+            name='every_game_offer_dismissed',
+            field=models.BooleanField(default=True),
         ),
         migrations.AddConstraint(
             model_name='inspection',
@@ -42,7 +52,7 @@ class Migration(migrations.Migration):
             model_name='inspection',
             constraint=models.UniqueConstraint(condition=models.Q(('for_match__isnull', False)), fields=('robot', 'for_match'), name='soccer_inspection_robot_match_uniq'),
         ),
-        migrations.RunPython(rescue_and_onstage_stay_daily, migrations.RunPython.noop),
+        migrations.RunPython(offer_every_game_to_existing_soccer_profiles, migrations.RunPython.noop),
         migrations.AddConstraint(
             model_name='leagueinspectionprofile',
             constraint=models.CheckConstraint(condition=models.Q(('mode__in', ['once', 'daily', 'every_game'])), name='soccer_inspectionprofile_mode_valid'),
