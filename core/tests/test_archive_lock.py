@@ -222,6 +222,8 @@ LOCKED = frozenset(
         "rescue:stage_run_judge_simulation",
         "rescue:stage_technical_challenge",
         "rescue:stage_ranking",
+        "materials:hub",
+        "materials:config",
         "rescue:document_config",
         "rescue:document_config_teams",
         "rescue:document_review_config",
@@ -736,6 +738,12 @@ def _drop_document_config(world):
     RescueDocumentConfig.objects.filter(league=world.league["rescue"]).delete()
 
 
+def _drop_material_config(world):
+    from rescue.documents import RescueDocumentConfig
+
+    RescueDocumentConfig.objects.filter(league=world.league["soccer"], kind="tdp").delete()
+
+
 def _drop_team_document(world):
     from rescue.documents import RescueTeamDocument
 
@@ -750,6 +758,7 @@ def _drop_survey_answer(world):
 
 LAZY_READS = {
     "rescue:document_config": _drop_document_config,
+    "materials:config": _drop_material_config,
     "rescue:team_document": _drop_team_document,
     "rescue:team_survey": _drop_survey_answer,
 }
@@ -768,7 +777,7 @@ def _first_read(name, settings, tmp_path, *, archived):
 
 
 def _is_read_only(name, response):
-    if name == "rescue:document_config":
+    if name in ("rescue:document_config", "materials:config"):
         return response.context["read_only"] and b"Save</button>" not in response.content
     return response.context["editable"] is False
 

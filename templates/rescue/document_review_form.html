@@ -38,7 +38,7 @@
           {% if question.type != "explanationOnly" %}
             <div class="mb-2">
               <div class="muted">{{ question.title }}</div>
-              {% if question.type == "picture" or question.type == "movie" or question.type == "pdf" or question.type == "zip" %}
+              {% if question.type == "picture" or question.type == "movie" or question.type == "pdf" or question.type == "zip" or question.type == "file" %}
                 {% if question.file %}
                   <a href="{% url 'rescue:document_review_file' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk file_pk=question.file.pk %}">{{ question.file.original_name }}</a>
                 {% else %}

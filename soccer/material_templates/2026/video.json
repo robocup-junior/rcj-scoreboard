@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "year": 2026,
+  "kind": "video",
+  "label": "Short-form video TDP",
+  "scoring": {
+    "max_points": 1,
+    "bonus_points": 0,
+    "levels": [
+      0,
+      1
+    ]
+  },
+  "blocks": [
+    {
+      "client_key": "video-rubric",
+      "title": "Video rubric",
+      "weight": 1,
+      "questions": [
+        {
+          "client_key": "video",
+          "title": "Short-form video (under 3 minutes) presenting the team and robot",
+          "description": "",
+          "levels": [
+            {
+              "label": "No",
+              "points": 0
+            },
+            {
+              "label": "Yes",
+              "points": 1
+            }
+          ],
+          "bonus": false
+        }
+      ]
+    }
+  ]
+}

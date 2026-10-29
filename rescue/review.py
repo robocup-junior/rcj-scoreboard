@@ -376,6 +376,11 @@ def sync_review_blocks(league, payload, config=None):
                 "required": bool(question.get("required", True)),
                 "order": qorder,
             }
+            # The Rescue builder posts neither: leave a rubric's levels and bonus flags alone.
+            if "levels" in question:
+                fields["levels"] = question["levels"] or None
+            if "bonus" in question:
+                fields["bonus"] = bool(question["bonus"])
             qrow = existing_questions.get(qkey)
             if qrow is None:
                 RescueReviewQuestion.objects.create(review_block=row, client_key=qkey, **fields)
