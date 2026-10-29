@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from urllib.parse import quote
 
 from auditlog.models import LogEntry
@@ -307,7 +308,7 @@ class MatchRefereeAssignView(_RefereeAssignmentView):
     def change(self, request, match):
         raw_id = (request.POST.get("referee") or "").strip()
         referee = None
-        if raw_id.isdigit():
+        if re.fullmatch("[0-9]+", raw_id):
             referee = Referee.objects.filter(pk=int(raw_id), tournament=self.tournament).first()
         if referee is None:
             messages.error(request, "Choose a referee to assign.")
@@ -511,9 +512,9 @@ class MatchCapabilityTokenRevokeView(MatchEditAccessMixin, View):
 class MatchInspectionConfirmView(TournamentLockedPostMixin, MatchEditAccessMixin, View):
     """POST: the match's referee ticks off open inspection conditions before kick-off."""
 
-    def post(self, request, *args, **kwargs):
+    def locked_post(self, request, *args, **kwargs):
         match = self.get_match()
-        ids = [pk for pk in request.POST.getlist("condition") if pk.isdigit()]
+        ids = [pk for pk in request.POST.getlist("condition") if re.fullmatch("[0-9]+", pk)]
         if match.status != Match.Status.SCHEDULED:
             messages.error(request, "Conditions can only be confirmed before the match is played.")
         elif not ids:

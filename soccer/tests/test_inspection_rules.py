@@ -9,7 +9,7 @@ from django.test.utils import CaptureQueriesContext
 
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, TournamentFactory
 from soccer.inspection_rules import Need, day_clearances, match_block, match_clearances
-from soccer.models import Match
+from soccer.models import Inspection, Match
 from soccer.tests.factories import (
     InspectionFactory,
     LeagueInspectionProfileFactory,
@@ -123,6 +123,30 @@ class TestEveryGame:
         InspectionFactory(robot=robot(a), inspection_date=DAY1, for_match=a)
         assert needs(a) == () and home(a).robots[0].pregame_inspected is True
         assert needs(b) == (Need.PREGAME_INSPECTION,)
+
+    def test_a_conditional_registered_ahead_for_a_later_game_does_not_block_an_earlier_one(
+        self, stage
+    ):
+        setup_profile(stage, "every_game")
+        a = make_match(stage, DAY1, hour=9)
+        b = make_match(stage, DAY1, hour=11)
+        b.home_team = a.home_team
+        b.save()
+        InspectionFactory(robot=robot(a), inspection_date=DAY1, for_match=a)
+        InspectionFactory(robot=robot(a), inspection_date=DAY1, for_match=b, result=COND)
+        assert needs(a) == ()
+        assert needs(b) == (Need.CONDITIONS,)
+
+    def test_deleting_matches_takes_their_pregame_inspections_with_them(self, stage):
+        setup_profile(stage, "every_game")
+        a = make_match(stage, DAY1, hour=9)
+        b = make_match(stage, DAY1, hour=11)
+        b.home_team = a.home_team
+        b.save()
+        for match in (a, b):
+            InspectionFactory(robot=robot(a), inspection_date=DAY1, for_match=match)
+        stage.delete()  # two games of one robot on one day must not collide as plain records
+        assert not Inspection.objects.exists()
 
     def test_an_earlier_day_does_not_count(self, stage):
         setup_profile(stage, "every_game")

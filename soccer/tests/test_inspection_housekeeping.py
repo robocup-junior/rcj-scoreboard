@@ -111,6 +111,10 @@ class TestSurplusRobots:
     def test_needs_league_configure(self, inspector_client, team):
         assert inspector_client.get(self.surplus_url(team.league)).status_code == 403
 
+    def test_a_non_ascii_digit_is_ignored_not_a_500(self, host_client, profile, team):
+        resp = host_client.post(self.surplus_url(team.league), {"robot": ["\u00b2"]})
+        assert resp.status_code == 302
+
     def test_lowering_the_profile_redirects_to_the_surplus_page(self, host_client, profile, team):
         RobotFactory(team=team, number=2)
         resp = host_client.post(

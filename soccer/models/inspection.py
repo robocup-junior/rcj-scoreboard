@@ -61,7 +61,10 @@ class LeagueInspectionProfile(models.Model):
     league = models.OneToOneField(
         League, on_delete=models.CASCADE, related_name="inspection_profile"
     )
+    # New profiles check every game. Profiles that existed before #403 stay on once a day.
     mode = models.CharField(max_length=12, choices=Mode.choices, default=Mode.EVERY_GAME)
+    # False only on profiles that predate every-game mode, until the host dismisses the offer.
+    every_game_offer_dismissed = models.BooleanField(default=True)
     # mint_robots() inserts rows per team from a GET, so a typo here must not mass-insert.
     MAX_ROBOTS_PER_TEAM = 10
 
@@ -234,7 +237,9 @@ class Inspection(models.Model):
     # Before-every-game mode: the match this full inspection was done right before.
     for_match = models.ForeignKey(
         "soccer.Match",
-        on_delete=models.SET_NULL,
+        # A pre-game inspection belongs to its match and goes with it (each row is audit logged).
+        # SET_NULL would turn two of one robot's games on a day into colliding plain records.
+        on_delete=models.CASCADE,
         null=True,
         blank=True,
         related_name="pregame_inspections",
