@@ -187,7 +187,7 @@ class InspectionSurplusRobotsView(
             robots=robots, profile=self.league.inspection_profile, **kwargs
         )
 
-    def post(self, request, *args, **kwargs):
+    def locked_post(self, request, *args, **kwargs):
         ids = [pk for pk in request.POST.getlist("robot") if re.fullmatch("[0-9]+", pk)]
         deleted = 0
         for robot in self.surplus().filter(pk__in=ids):
@@ -525,7 +525,7 @@ class RobotInspectionClearView(TournamentLockedPostMixin, _RobotScopedMixin, Vie
 class RobotRenameView(TournamentLockedPostMixin, _RobotScopedMixin, View):
     """Give a robot a name (shown as "Robot 2 · Striker"); blank removes it."""
 
-    def post(self, request, *args, **kwargs):
+    def locked_post(self, request, *args, **kwargs):
         name = " ".join((request.POST.get("name") or "").split())
         if len(name) > Robot._meta.get_field("name").max_length:
             messages.error(request, "That name is too long.")
@@ -545,7 +545,7 @@ class RobotInspectionDeleteView(TournamentLockedPostMixin, _RobotScopedMixin, Vi
 
     required_caps = Cap.SOCCER_INSPECTION_OVERRIDE
 
-    def post(self, request, *args, **kwargs):
+    def locked_post(self, request, *args, **kwargs):
         today = tournament_today(self.tournament)
         day = self.posted_day(today)
         inspection = self.robot.inspections.filter(inspection_date=day).first()
