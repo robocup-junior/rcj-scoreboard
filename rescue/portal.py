@@ -7,6 +7,7 @@ It never returns a team's reusable private token to a contact's account.
 import secrets
 
 from django.contrib import messages
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
@@ -163,14 +164,15 @@ class TeamPortalHomeView(TeamPortalMixin, View):
         )
 
 
-class TeamPortalCreateView(CapabilityRequiredMixin, View):
-    """Host-only POST that makes a team's portal profile (and private link) on demand.
+class TeamPortalCreateView(TeamServicesRequiredMixin, View):
+    """POST for hosts and the rescue committee that makes a team's portal profile (and
+    private link) on demand. The committee is limited to the leagues it holds team
+    services in.
 
     Pages that list teams only read, so this is the one place a link gets minted for a
     team that has none. The archive lock answers 423 for an archived tournament.
     """
 
-    required_caps = Cap.TOURNAMENT_SETTINGS
     http_method_names = ["post", "options"]
 
     def post(self, request, *args, **kwargs):
@@ -180,6 +182,10 @@ class TeamPortalCreateView(CapabilityRequiredMixin, View):
             league__tournament=self.tournament,
             league__league_type=League.Type.RESCUE,
         )
+        if not self.can_use_league(team.league):
+            raise PermissionDenied(
+                f"You do not manage team portals for {team.league.name} in {self.tournament.name}."
+            )
         _profile, created = RescueTeamProfile.objects.get_or_create(team=team)
         if created:
             messages.success(request, f"Portal link created for {team.name}.")

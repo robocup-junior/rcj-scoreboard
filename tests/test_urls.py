@@ -118,6 +118,7 @@ EXPECTED_GATES = {
         "rescue:survey_answers",
         "rescue:survey_edit",
         "rescue:survey_list",
+        "rescue:team_portal_create",
     },
     "CapabilityRequiredMixin(RESULTS_CORRECT; capability_league=MatchReopenView)": {
         "soccer:match_reopen",
@@ -236,7 +237,6 @@ EXPECTED_GATES = {
         "rescue:stage_map_save_as",
     },
     "CapabilityRequiredMixin(TOURNAMENT_SETTINGS)": {
-        "rescue:team_portal_create",
         "rescue:team_portal_regenerate",
         "tournament:archive",
         "tournament:delete",

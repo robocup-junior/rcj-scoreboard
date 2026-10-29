@@ -76,6 +76,6 @@ def team_portal_actions(context, team):
             kwargs={"slug": slug, "team_pk": team.pk, "token": "account"},
         ),
         "can_regenerate": is_host,
-        "can_create": is_host and not tournament.is_archived,
+        "can_create": not tournament.is_archived,
         "csrf_token": context.get("csrf_token"),
     }

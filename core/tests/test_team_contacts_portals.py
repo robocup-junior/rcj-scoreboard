@@ -894,7 +894,7 @@ def test_live_team_list_offers_create_link_to_hosts_only(client_for, contact_tea
     assert b"Copy portal link" in body and b"Create portal link" not in body
 
 
-def test_portal_create_action_is_host_only_logged_and_idempotent(
+def test_portal_create_action_is_staff_only_logged_and_idempotent(
     client_for, contact_team, client, user
 ):
     from auditlog.models import LogEntry
@@ -910,6 +910,10 @@ def test_portal_create_action_is_host_only_logged_and_idempotent(
     client.force_login(user)
     assert client.post(url).status_code == 403
     assert RescueTeamProfile.objects.count() == 0
+    assert client_for("anon").post(url).status_code in (302, 401, 403)
+    for kind in ("referee", "soccer.committee"):
+        assert client_for(kind).post(url).status_code == 403
+    assert RescueTeamProfile.objects.count() == 0
 
     host = client_for("host")
     assert host.post(url).status_code == 302
@@ -923,6 +927,31 @@ def test_portal_create_action_is_host_only_logged_and_idempotent(
     profile.refresh_from_db()
     assert profile.access_token == token
     assert LogEntry.objects.get_for_object(profile).count() == 1
+
+
+def test_rescue_committee_creates_portal_link_and_sees_button(client_for, contact_team):
+    from auditlog.models import LogEntry
+
+    from rescue.models import RescueTeamProfile
+
+    team = contact_team
+    slug = team.league.tournament.slug
+    url = reverse("rescue:team_portal_create", kwargs={"slug": slug, "team_pk": team.pk})
+    committee = client_for("rescue.committee")
+    page = reverse("rescue:cabinet_team", kwargs={"slug": slug, "team_pk": team.pk})
+    assert b"Create portal link" in committee.get(page).content
+    assert RescueTeamProfile.objects.count() == 0
+    assert committee.post(url).status_code == 302
+    profile = RescueTeamProfile.objects.get(team=team)
+    assert LogEntry.objects.get_for_object(profile).get().action == LogEntry.Action.CREATE
+    assert b"Create portal link" not in committee.get(page).content
+
+
+def test_soccer_committee_gets_no_portal_create_button(client_for, contact_team):
+    team = contact_team
+    slug = team.league.tournament.slug
+    page = reverse("rescue:cabinet_team", kwargs={"slug": slug, "team_pk": team.pk})
+    assert client_for("soccer.committee").get(page).status_code == 403
 
 
 def test_portal_create_action_is_locked_when_archived(client_for, contact_team):
