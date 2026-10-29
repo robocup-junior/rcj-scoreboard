@@ -68,6 +68,8 @@ class ParsedImport:
     summary: dict
     # Referee import: the columns the file has, so absent ones can be left unchanged.
     columns: frozenset[str] = frozenset()
+    # Whole-file notes that block nothing, e.g. a column that is read but no longer used.
+    file_warnings: list[str] = field(default_factory=list)
 
 
 def _file_error(*messages: str) -> ParsedImport:

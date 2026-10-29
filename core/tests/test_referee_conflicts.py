@@ -382,8 +382,8 @@ def test_referee_list_shows_a_conflict_count_to_managers(client_for, tour, refer
 def test_a_conflict_added_in_the_app_steers_auto_place(host_client, tour, league):
     stage = StageFactory(league=league)
     open_field(tour)
-    preferred = eligible_referee(league, position=1)
-    fallback = eligible_referee(league, position=2)
+    preferred = eligible_referee(league, experience_level=5)
+    fallback = eligible_referee(league, experience_level=4)
     match = pending_match(stage)
     response = host_client.post(
         _url("referee_conflict_create", tour, pk=preferred.pk), {"teams": [match.away_team_id]}

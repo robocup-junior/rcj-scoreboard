@@ -103,9 +103,9 @@ def test_disqualified_referee_is_passed_over_for_the_next_one(
     tournament, league, stage, disqualify
 ):
     open_field(tournament)
-    # position 1 makes the disqualified referee the first choice on equal workload.
-    preferred = eligible_referee(league, position=1)
-    fallback = eligible_referee(league, position=2)
+    # the highest experience makes the disqualified referee the first choice on equal workload.
+    preferred = eligible_referee(league, experience_level=5)
+    fallback = eligible_referee(league, experience_level=4)
     match = pending_match(stage)
     disqualify(preferred, match)
 
@@ -185,8 +185,8 @@ def test_referees_per_match_from_the_schedule_settings(tournament, league, stage
     template.referees_per_match = n
     template.save()
     open_field(tournament)
-    for position in (1, 2, 3):
-        eligible_referee(league, position=position)
+    for level in (1, 2, 3):
+        eligible_referee(league, experience_level=level)
     match = pending_match(stage)
 
     assert scheduling.autoplace_stage(stage).placed_count == 1  # n comes from the template

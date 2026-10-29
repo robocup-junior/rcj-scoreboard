@@ -2,12 +2,14 @@ import datetime
 import io
 import json
 import zoneinfo
+from decimal import Decimal
 
 import pytest
 
 from core.csv_import import JSON_NUL_ERROR
 from core.referee_import import (
     COLUMNS,
+    LEGACY_POSITION_WARNING,
     normalize_name,
     parse_referee_file,
     parse_windows,
@@ -26,7 +28,8 @@ from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
-HEADER = ",".join(COLUMNS)
+# The layout most tests write their rows in; ``past_events`` has its own tests below.
+HEADER = ",".join(c for c in COLUMNS if c != "past_events")
 EMPTY_SUMMARY = {"create": 0, "update": 0, "error": 0}
 
 
@@ -78,7 +81,8 @@ def test_valid_row_creates(tournament, league, vis):
         "first_name": "Mia",
         "last_name": "Schulz",
         "active": True,
-        "position": 2,
+        "experience": "2.0",
+        "past_events": None,
         "league_ids": [league.pk, vis.pk],
         "windows": expected_windows,
         "conflict_team_ids": [team.pk],
@@ -253,10 +257,10 @@ def test_overnight_window_on_last_day_is_allowed(tournament):
     assert row.errors == {}
 
 
-def test_blank_active_is_true_and_blank_position_is_none(tournament):
+def test_blank_active_is_true_and_blank_experience_is_none(tournament):
     (row,) = _parse(tournament, "Mia,Schulz,,,,,").rows
     assert row.data["active"] is True
-    assert row.data["position"] is None
+    assert row.data["experience"] is None
     assert row.data["league_ids"] == row.data["windows"] == row.data["conflict_team_ids"] == []
 
 
@@ -269,11 +273,11 @@ def test_active_values(tournament, cell, expected):
     assert row.data["active"] is expected
 
 
-def test_bad_active_and_position(tournament):
-    result = _parse(tournament, "Mia,Schulz,maybe,,,,", "Jon,Doe,,0,,,", "Eve,Roe,,x,,,")
+def test_bad_active_and_experience(tournament):
+    result = _parse(tournament, "Mia,Schulz,maybe,,,,", "Jon,Doe,,5.1,,,", "Eve,Roe,,x,,,")
     assert "yes/no" in result.rows[0].errors["active"]
-    assert "positive integer" in result.rows[1].errors["position"]
-    assert "positive integer" in result.rows[2].errors["position"]
+    assert "from 0 to 5" in result.rows[1].errors["experience"]
+    assert "from 0 to 5" in result.rows[2].errors["experience"]
 
 
 def test_bom_and_trailing_spaces_tolerated(tournament):
@@ -281,10 +285,10 @@ def test_bom_and_trailing_spaces_tolerated(tournament):
     result = parse_referee_file(io.BytesIO(raw), "refs.csv", tournament)
     assert result.file_errors == []
     (row,) = result.rows
-    assert (row.data["first_name"], row.data["last_name"], row.data["position"]) == (
+    assert (row.data["first_name"], row.data["last_name"], row.data["experience"]) == (
         "Mia",
         "Schulz",
-        3,
+        "3.0",
     )
 
 
@@ -298,7 +302,11 @@ def test_only_required_columns_needed(tournament, league):
 
 def test_missing_columns_leave_existing_values_alone_on_update(tournament, league):
     ref = RefereeFactory(
-        tournament=tournament, first_name="Mia", last_name="Schulz", active=False, position=4
+        tournament=tournament,
+        first_name="Mia",
+        last_name="Schulz",
+        active=False,
+        experience_level=Decimal("4"),
     )
     RefereeLeagueEligibilityFactory(referee=ref, league=league)
     avail = RefereeAvailabilityFactory(referee=ref)
@@ -309,7 +317,7 @@ def test_missing_columns_leave_existing_values_alone_on_update(tournament, leagu
     (row,) = result.rows
     assert row.action == "unchanged"
     assert row.data["active"] is False
-    assert row.data["position"] == 4
+    assert row.data["experience"] == "4.0"
     assert row.data["league_ids"] == [league.pk]
     assert row.data["conflict_team_ids"] == [conflict.team_id]
     assert row.data["windows"] == [
@@ -354,7 +362,7 @@ def test_diff_omits_unchanged_and_shows_none(tournament, league):
 
 
 def test_semicolon_separated_file_gives_one_file_error(tournament):
-    raw = b"first_name;last_name;active;position\nMia;Schulz;yes;1\n"
+    raw = b"first_name;last_name;active;experience\nMia;Schulz;yes;1\n"
     result = parse_referee_file(io.BytesIO(raw), "refs.csv", tournament)
     assert result.file_errors == ["File looks semicolon-separated; save it as comma-separated CSV."]
     assert (result.rows, result.summary) == ([], EMPTY_SUMMARY)
@@ -395,7 +403,7 @@ def test_json_array_parsed_like_csv(tournament, league):
             "first_name": "Mia",
             "last_name": "Schulz",
             "active": False,
-            "position": 2,
+            "experience": "2",
             "eligible_leagues": ["IR"],
             "available_windows": [f"{day} 09:00-12:00"],
             "cannot_host": ["Robonauts"],
@@ -407,11 +415,11 @@ def test_json_array_parsed_like_csv(tournament, league):
     first, second = result.rows
     assert first.action == "create"
     assert first.data["active"] is False
-    assert first.data["position"] == 2
+    assert first.data["experience"] == "2.0"
     assert first.data["league_ids"] == [league.pk]
     assert first.data["conflict_team_ids"] == [team.pk]
     assert len(first.data["windows"]) == 1
-    assert (second.row_number, second.data["active"], second.data["position"]) == (3, True, None)
+    assert (second.row_number, second.data["active"], second.data["experience"]) == (3, True, None)
 
 
 @pytest.mark.parametrize(
@@ -691,9 +699,9 @@ def assigned_without_checks(tournament, league, stage):
 
 
 def test_preexisting_assignment_problems_do_not_block(tournament, assigned_without_checks):
-    # Position changes, so the row is an update and its assignments are re-checked.
+    # Experience changes, so the row is an update and its assignments are re-checked.
     (row,) = _parse(
-        tournament, "Mia,Schulz,,4", header="first_name,last_name,eligible_leagues,position"
+        tournament, "Mia,Schulz,,4", header="first_name,last_name,eligible_leagues,experience"
     ).rows
     assert (row.action, row.errors) == ("update", {})
 
@@ -709,28 +717,30 @@ def test_only_the_problem_the_file_introduces_blocks(tournament, league, assigne
     )
 
 
-# --- diff covers active / position / name -------------------------------------------
+# --- diff covers active / experience / name -------------------------------------------
 
 
-def test_diff_shows_active_position_and_name_casing(tournament):
-    RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz", position=3)
+def test_diff_shows_active_experience_and_name_casing(tournament):
+    RefereeFactory(
+        tournament=tournament, first_name="Mia", last_name="Schulz", experience_level=Decimal("3")
+    )
     (row,) = _parse(
-        tournament, "mia,SCHULZ,no,", header="first_name,last_name,active,position"
+        tournament, "mia,SCHULZ,no,", header="first_name,last_name,active,experience"
     ).rows
     assert row.action == "update"
     assert row.diff == {
         "name": "Mia Schulz → mia SCHULZ",
         "active": "yes → no",
-        "position": "3 → (none)",
+        "experience": "3.0 → (none)",
     }
 
 
-def test_diff_position_set_from_none(tournament):
+def test_diff_experience_set_from_none(tournament):
     RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz", active=False)
     (row,) = _parse(
-        tournament, "Mia,Schulz,yes,4", header="first_name,last_name,active,position"
+        tournament, "Mia,Schulz,yes,4", header="first_name,last_name,active,experience"
     ).rows
-    assert row.diff == {"active": "no → yes", "position": "(none) → 4"}
+    assert row.diff == {"active": "no → yes", "experience": "(none) → 4.0"}
 
 
 # --- QA fixes -------------------------------------------------------------------------
@@ -752,7 +762,9 @@ def test_header_only_file_is_a_file_error(tournament):
 
 
 def test_existing_referee_without_changes_is_unchanged(tournament, league):
-    ref = RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz", position=2)
+    ref = RefereeFactory(
+        tournament=tournament, first_name="Mia", last_name="Schulz", experience_level=2
+    )
     RefereeLeagueEligibilityFactory(referee=ref, league=league)
     RefereeAvailabilityFactory(referee=ref)  # 09:00-12:00 on day one
     day = _day(tournament)
@@ -787,17 +799,17 @@ def test_columns_may_come_in_any_order(tournament, league):
     (row,) = _parse(
         tournament,
         f'Robonauts,"{day} 09:00-12:00",IR,3,no,Schulz,Mia',
-        header=",".join(reversed(COLUMNS)),
+        header=",".join(reversed(HEADER.split(","))),
     ).rows
     assert (row.action, row.errors) == ("create", {})
     assert (row.data["first_name"], row.data["last_name"]) == ("Mia", "Schulz")
-    assert (row.data["active"], row.data["position"]) == (False, 3)
+    assert (row.data["active"], row.data["experience"]) == (False, "3.0")
     assert row.data["league_ids"] == [league.pk]
     assert row.data["conflict_team_ids"] == [team.pk]
     assert len(row.data["windows"]) == 1
 
 
-@pytest.mark.parametrize("column", ["email", "notes", "priority", "experience"])
+@pytest.mark.parametrize("column", ["email", "notes", "priority", "level"])
 def test_columns_the_format_does_not_have_are_refused(tournament, column):
     raw = f"first_name,last_name,{column}\nMia,Schulz,x\n".encode()
     result = parse_referee_file(io.BytesIO(raw), "refs.csv", tournament)
@@ -850,14 +862,67 @@ def test_decomposed_team_name_matches(tournament, league):
 
 @pytest.mark.parametrize(
     "cell, expected",
-    [("-3", None), ("1.5", None), ("2147483648", None), ("2147483647", 2147483647), ("01", 1)],
+    [
+        ("-3", None),
+        ("5.1", None),
+        ("2.55", None),
+        ("abc", None),
+        ("nan", None),
+        ("0", "0.0"),
+        ("5", "5.0"),
+        ("2,5", "2.5"),
+        ("2.5", "2.5"),
+        ("03", "3.0"),
+    ],
 )
-def test_position_bounds(tournament, cell, expected):
-    (row,) = _parse(tournament, f"Mia,Schulz,{cell}", header="first_name,last_name,position").rows
+def test_experience_bounds(tournament, cell, expected):
+    (row,) = _parse(
+        tournament, f'Mia,Schulz,"{cell}"', header="first_name,last_name,experience"
+    ).rows
     if expected is None:
-        assert "positive integer" in row.errors["position"]
+        assert "from 0 to 5" in row.errors["experience"]
     else:
-        assert (row.errors, row.data["position"]) == ({}, expected)
+        assert (row.errors, row.data["experience"]) == ({}, expected)
+
+
+@pytest.mark.parametrize(
+    "cell, expected",
+    [("0", 0), ("12", 12), ("32767", 32767), ("-1", None), ("2.5", None), ("32768", None)],
+)
+def test_past_events_bounds(tournament, cell, expected):
+    (row,) = _parse(
+        tournament, f"Mia,Schulz,{cell}", header="first_name,last_name,past_events"
+    ).rows
+    if expected is None:
+        assert "whole number" in row.errors["past_events"]
+    else:
+        assert (row.errors, row.data["past_events"]) == ({}, expected)
+
+
+def test_position_column_is_accepted_ignored_and_warned_about(tournament):
+    result = _parse(tournament, "Mia,Schulz,3", header="first_name,last_name,position")
+    assert result.file_errors == []
+    (row,) = result.rows
+    assert (row.action, row.errors) == ("create", {})
+    assert "position" not in row.data
+    assert "position" not in result.columns
+    assert result.file_warnings == [LEGACY_POSITION_WARNING]
+
+
+def test_position_cell_never_changes_an_existing_referee(tournament):
+    RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
+    (row,) = _parse(tournament, "Mia,Schulz,9", header="first_name,last_name,position").rows
+    assert (row.action, row.diff) == ("unchanged", {})
+
+
+def test_no_warning_without_the_position_column(tournament):
+    assert _parse(tournament, "Mia,Schulz", header="first_name,last_name").file_warnings == []
+
+
+def test_diff_shows_past_events_change(tournament):
+    RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz", past_events=2)
+    (row,) = _parse(tournament, "Mia,Schulz,5", header="first_name,last_name,past_events").rows
+    assert row.diff == {"past_events": "2 → 5"}
 
 
 def test_windows_are_read_in_the_tournament_time_zone(tournament):
@@ -959,7 +1024,7 @@ def test_every_unknown_league_is_named(tournament, league):
 def test_existing_referee_named_twice_in_the_file_is_not_overwritten(tournament):
     ref = RefereeFactory(tournament=tournament, first_name="Test", last_name="Ref 2")
     result = _parse(
-        tournament, "Test,Ref 2,1", "TEST,ref 2,2", header="first_name,last_name,position"
+        tournament, "Test,Ref 2,1", "TEST,ref 2,2", header="first_name,last_name,experience"
     )
     assert [r.action for r in result.rows] == ["error", "error"]
     assert all(r.errors["name"].startswith("Duplicate of row") for r in result.rows)
@@ -1046,5 +1111,5 @@ def test_no_window_warning_without_the_column(tournament):
                 tournament.start_date, datetime.time(hours[1]), tzinfo=_tz(tournament)
             ),
         )
-    (row,) = _parse(tournament, "Mia,Schulz,3", header="first_name,last_name,position").rows
+    (row,) = _parse(tournament, "Mia,Schulz,3", header="first_name,last_name,experience").rows
     assert row.warnings == {}

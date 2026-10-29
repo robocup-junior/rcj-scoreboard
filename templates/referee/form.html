@@ -60,8 +60,11 @@
   </fieldset>
   {% endif %}
   <fieldset class="setup-section">
-    <legend>Assignment preferences</legend>
-    <div class="setup-priority">{% include "soccer/_setup_field.html" with field=form.position %}</div>
+    <legend>Experience and notes</legend>
+    <div class="setup-grid">
+      {% include "soccer/_setup_field.html" with field=form.experience_level %}
+      {% include "soccer/_setup_field.html" with field=form.past_events %}
+    </div>
     {% include "soccer/_setup_field.html" with field=form.notes %}
   </fieldset>
   </div>

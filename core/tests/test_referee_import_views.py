@@ -5,6 +5,7 @@ import datetime
 import io
 import json
 import zoneinfo
+from decimal import Decimal
 
 import pytest
 from auditlog.models import LogEntry
@@ -13,7 +14,7 @@ from django.test import Client
 from django.urls import reverse
 
 from core.models import StaffGrant
-from core.referee_import import COLUMNS
+from core.referee_import import COLUMNS, LEGACY_POSITION_WARNING
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
 from soccer.models import Match, Referee, RefereeAvailability
 from soccer.tests.factories import (
@@ -29,7 +30,8 @@ from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
-HEADER = ",".join(COLUMNS)
+# The layout most tests write their rows in; ``past_events`` has its own tests below.
+HEADER = ",".join(c for c in COLUMNS if c != "past_events")
 
 
 def _url(name, tournament):
@@ -101,7 +103,7 @@ def test_upload_preview_and_confirm_creates(host_client, tournament, league, vis
     assert response.redirect_chain == [(_url("referee_list", tournament), 302)]
     assert "Import complete: 2 created, 0 overwritten." in _flash(response)
     mia = Referee.objects.get(tournament=tournament, first_name="Mia")
-    assert (mia.last_name, mia.active, mia.position) == ("Schulz", True, 2)
+    assert (mia.last_name, mia.active, mia.experience_level) == ("Schulz", True, 2)
     assert set(mia.league_eligibilities.values_list("league__abbrev", flat=True)) == {"IR", "VIS"}
     tz = zoneinfo.ZoneInfo(tournament.timezone)
     assert [
@@ -157,7 +159,11 @@ def test_errors_block_confirm(host_client, tournament, league):
 
 def _existing_mia(tournament, league, vis):
     mia = RefereeFactory(
-        tournament=tournament, first_name="Mia", last_name="Schulz", notes="keep me", position=5
+        tournament=tournament,
+        first_name="Mia",
+        last_name="Schulz",
+        notes="keep me",
+        experience_level=4,
     )
     RefereeLeagueEligibilityFactory(referee=mia, league=league)
     RefereeLeagueEligibilityFactory(referee=mia, league=vis)
@@ -183,14 +189,14 @@ def test_overwrite_requires_tick(host_client, tournament, league, vis):
     assert b"confirm the overwrite" in response.content
     assert _stash_key(tournament) in host_client.session  # still there to tick and retry
     mia.refresh_from_db()
-    assert mia.position == 5
+    assert mia.experience_level == 4
     assert mia.league_eligibilities.count() == 2
     assert mia.conflicts.count() == 1
 
     response = _confirm(host_client, tournament, confirm_overwrite="on")
     assert "Import complete: 0 created, 1 overwritten." in _flash(response)
     mia.refresh_from_db()
-    assert (mia.position, mia.notes) == (3, "keep me")
+    assert (mia.experience_level, mia.notes) == (3, "keep me")
     assert list(mia.league_eligibilities.values_list("league__abbrev", flat=True)) == ["IR"]
     assert mia.conflicts.count() == 0
     tz = zoneinfo.ZoneInfo(tournament.timezone)
@@ -204,11 +210,11 @@ def test_overwrite_keeps_user_link_and_absent_columns(host_client, tournament, l
     mia = _existing_mia(tournament, league, vis)
     mia.user = UserFactory()
     mia.save()
-    # Only names + position: leagues, windows and conflicts are not in the file.
-    _upload(host_client, tournament, "Mia,Schulz,7", header="first_name,last_name,position")
+    # Only names + experience: leagues, windows and conflicts are not in the file.
+    _upload(host_client, tournament, "Mia,Schulz,2", header="first_name,last_name,experience")
     _confirm(host_client, tournament, confirm_overwrite="on")
     mia.refresh_from_db()
-    assert mia.position == 7
+    assert mia.experience_level == 2
     assert mia.user is not None
     assert mia.league_eligibilities.count() == 2
     assert mia.availability.count() == 1
@@ -218,11 +224,11 @@ def test_overwrite_keeps_user_link_and_absent_columns(host_client, tournament, l
 def test_hand_edits_to_absent_columns_survive_confirm(host_client, tournament, league, vis):
     mia = _existing_mia(tournament, league, vis)
     # The file has no active, leagues, windows or cannot_host columns.
-    _upload(host_client, tournament, "Mia,Schulz,7", header="first_name,last_name,position")
+    _upload(host_client, tournament, "Mia,Schulz,2", header="first_name,last_name,experience")
     assert host_client.session[_stash_key(tournament)]["columns"] == [
+        "experience",
         "first_name",
         "last_name",
-        "position",
     ]
 
     # Hand edits between preview and confirm, on fields the file never had.
@@ -236,7 +242,7 @@ def test_hand_edits_to_absent_columns_survive_confirm(host_client, tournament, l
 
     _confirm(host_client, tournament, confirm_overwrite="on")
     mia.refresh_from_db()
-    assert mia.position == 7
+    assert mia.experience_level == 2
     assert mia.active is False
     assert mia.availability.count() == 2
     assert list(mia.league_eligibilities.values_list("league__abbrev", flat=True)) == ["IR"]
@@ -529,7 +535,10 @@ def test_preexisting_assignment_problem_does_not_block_confirm(host_client, tour
     assign_referee(match, mia)  # no window, no eligibility: invalid before the import
 
     response = _upload(
-        host_client, tournament, "Mia,Schulz,,4", header="first_name,last_name,cannot_host,position"
+        host_client,
+        tournament,
+        "Mia,Schulz,,4",
+        header="first_name,last_name,cannot_host,experience",
     )
     assert b"Match assignments" not in response.content
     response = _confirm(host_client, tournament, confirm_overwrite="on")
@@ -539,10 +548,10 @@ def test_preexisting_assignment_problem_does_not_block_confirm(host_client, tour
 def _ten_referee_file(tournament, *, last_window="13:00-17:00"):
     day = _day(tournament)
     rows = [
-        f'Ref{i},Same,yes,{i + 1},IR,"{day} 09:00-12:00; {day} 13:00-17:00",Robonauts'
+        f'Ref{i},Same,yes,{i % 6},IR,"{day} 09:00-12:00; {day} 13:00-17:00",Robonauts'
         for i in range(9)
     ]
-    rows.append(f'Ref9,Same,yes,10,IR,"{day} 09:00-12:00; {day} {last_window}",Robonauts')
+    rows.append(f'Ref9,Same,yes,4,IR,"{day} 09:00-12:00; {day} {last_window}",Robonauts')
     return rows
 
 
@@ -589,14 +598,14 @@ def test_reimport_with_one_window_changed_logs_only_that_window(host_client, tou
     assert len(kept & set(ref9.availability.values_list("pk", flat=True))) == 1
 
 
-def test_overwrite_box_shows_active_and_position_changes(host_client, tournament):
-    RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz", position=3)
+def test_overwrite_box_shows_active_and_experience_changes(host_client, tournament):
+    RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz", experience_level=3)
     response = _upload(
-        host_client, tournament, "Mia,Schulz,no,", header="first_name,last_name,active,position"
+        host_client, tournament, "Mia,Schulz,no,", header="first_name,last_name,active,experience"
     )
     html = response.content.decode()
     assert "active yes → no" in html
-    assert "position 3 → (none)" in html
+    assert "experience 3.0 → (none)" in html
 
 
 def test_confirm_from_an_older_preview_is_refused(host_client, tournament, league):
@@ -659,7 +668,8 @@ def _state(referee):
         referee.first_name,
         referee.last_name,
         referee.active,
-        referee.position,
+        referee.experience_level,
+        referee.past_events,
         referee.notes,
         sorted(referee.league_eligibilities.values_list("pk", "league_id")),
         sorted(referee.availability.values_list("pk", "starts_at", "ends_at")),
@@ -669,11 +679,15 @@ def _state(referee):
 
 def test_overwrite_changes_only_the_confirmed_referee(host_client, tournament, league, vis):
     mia = _existing_mia(tournament, league, vis)
-    tim = RefereeFactory(tournament=tournament, first_name="Tim", last_name="Roth", position=2)
+    tim = RefereeFactory(
+        tournament=tournament, first_name="Tim", last_name="Roth", experience_level=2
+    )
     RefereeLeagueEligibilityFactory(referee=tim, league=league)
     RefereeAvailabilityFactory(referee=tim)
     RefereeTeamConflictFactory(referee=tim, team=TeamFactory(league=league, name="Robonauts"))
-    ana = RefereeFactory(tournament=tournament, first_name="Ana", last_name="Lang", position=4)
+    ana = RefereeFactory(
+        tournament=tournament, first_name="Ana", last_name="Lang", experience_level=4
+    )
     RefereeLeagueEligibilityFactory(referee=ana, league=league)
     tim_before, ana_before = _state(tim), _state(ana)
     before = LogEntry.objects.order_by("-pk").values_list("pk", flat=True).first()
@@ -693,7 +707,7 @@ def test_overwrite_changes_only_the_confirmed_referee(host_client, tournament, l
     assert _state(tim) == tim_before
     assert _state(ana) == ana_before
     mia.refresh_from_db()
-    assert (mia.active, mia.position, mia.notes) == (False, 3, "keep me")
+    assert (mia.active, mia.experience_level, mia.notes) == (False, 3, "keep me")
     # Child rows log as "<referee> ...", so this also covers Tim's and Ana's windows etc.
     logged = [e.object_repr for e in _logged_since(before)]
     assert logged
@@ -775,7 +789,9 @@ def test_every_written_row_is_logged_once_with_the_host_as_actor(
 ):
     TeamFactory(league=league, name="Robonauts")
     TeamFactory(league=vis, name="Seekers")
-    eva = RefereeFactory(tournament=tournament, first_name="Eva", last_name="Berg", position=5)
+    eva = RefereeFactory(
+        tournament=tournament, first_name="Eva", last_name="Berg", experience_level=2
+    )
     RefereeLeagueEligibilityFactory(referee=eva, league=league)
     before = LogEntry.objects.order_by("-pk").values_list("pk", flat=True).first()
     day = _day(tournament)
@@ -786,8 +802,8 @@ def test_every_written_row_is_logged_once_with_the_host_as_actor(
         f'Mia,Schulz,yes,1,"IR, VIS","{day} 09:00-12:00; {day} 13:00-17:00","Robonauts; Seekers"',
         # 1 referee, nothing else
         "Tim,Roth,no,,,,",
-        # overwrite: position 5 -> 6 and one new window; eligibility stays
-        f'Eva,Berg,yes,6,IR,"{day} 10:00-11:00",',
+        # overwrite: experience 2 -> 3 and one new window; eligibility stays
+        f'Eva,Berg,yes,3,IR,"{day} 10:00-11:00",',
     )
     _confirm(host_client, tournament, confirm_overwrite="on")
 
@@ -845,28 +861,28 @@ def test_confirm_by_a_caller_without_referees_manage_writes_nothing(
     assert not Referee.objects.filter(tournament=tournament, first_name="Mia").exists()
 
 
-def test_preview_shows_active_and_position_for_every_row(host_client, tournament, league):
-    RefereeFactory(tournament=tournament, first_name="Eva", last_name="Berg", position=5)
+def test_preview_shows_active_and_experience_for_every_row(host_client, tournament, league):
+    RefereeFactory(tournament=tournament, first_name="Eva", last_name="Berg", experience_level=2)
     response = _upload(
         host_client,
         tournament,
         "Mia,Schulz,no,2,IR,,",
         "Tim,Roth,,,IR,,",
-        "Eva,Berg,no,6,IR,,",
+        "Eva,Berg,no,3,IR,,",
     )
     assert response.status_code == 200
     rows = {row["name"]: row for row in response.context["rows"]}
-    assert (rows["Mia Schulz"]["active"], rows["Mia Schulz"]["position"]) == (False, 2)
-    assert (rows["Tim Roth"]["active"], rows["Tim Roth"]["position"]) == (True, None)
+    assert (rows["Mia Schulz"]["active"], rows["Mia Schulz"]["experience"]) == (False, "2.0")
+    assert (rows["Tim Roth"]["active"], rows["Tim Roth"]["experience"]) == (True, None)
     assert rows["Eva Berg"]["active_change"] == "yes → no"
-    assert rows["Eva Berg"]["position_change"] == "5 → 6"
+    assert rows["Eva Berg"]["experience_change"] == "2.0 → 3.0"
     html = response.content.decode()
     assert '<th scope="col">Active</th>' in html
-    assert '<th scope="col">Position</th>' in html
+    assert '<th scope="col">Experience</th>' in html
     assert "2 will be inactive" in html
     assert html.count('<span class="badge bg-secondary">Inactive</span>') == 2
     assert "yes → no" in html.split("<tbody>", 1)[1]  # in the table, not only the box
-    assert "5 → 6" in html.split("<tbody>", 1)[1]
+    assert "2.0 → 3.0" in html.split("<tbody>", 1)[1]
 
 
 def test_preview_has_no_inactive_badge_when_everyone_is_active(host_client, tournament, league):
@@ -951,3 +967,58 @@ def test_upload_guide_explains_midnight_and_unmerged_windows(host_client, tourna
     day = tournament.start_date
     assert f"<code>{day} 20:00 - {day + datetime.timedelta(days=1)} 00:00</code>" in html
     assert "Windows are kept as written, not merged" in html
+
+
+def test_experience_and_past_events_import_round_trip(host_client, tournament, league):
+    _upload(
+        host_client,
+        tournament,
+        'Mia,Schulz,"2,5",4',
+        "Tim,Roth,,",
+        header="first_name,last_name,experience,past_events",
+    )
+    _confirm(host_client, tournament)
+    mia = Referee.objects.get(tournament=tournament, first_name="Mia")
+    tim = Referee.objects.get(tournament=tournament, first_name="Tim")
+    assert (mia.experience_level, mia.past_events) == (Decimal("2.5"), 4)
+    assert (tim.experience_level, tim.past_events) == (None, None)
+
+    # The same file again changes nothing; a new value overwrites and shows before -> after.
+    response = _upload(
+        host_client,
+        tournament,
+        'Mia,Schulz,"2,5",4',
+        "Tim,Roth,,",
+        header="first_name,last_name,experience,past_events",
+    )
+    assert b"Nothing to import" in response.content
+    response = _upload(
+        host_client,
+        tournament,
+        "Mia,Schulz,3.5,6",
+        header="first_name,last_name,experience,past_events",
+    )
+    html = response.content.decode()
+    assert "experience 2.5 → 3.5" in html
+    assert "past events 4 → 6" in html
+    _confirm(host_client, tournament, confirm_overwrite="on")
+    mia.refresh_from_db()
+    assert (mia.experience_level, mia.past_events) == (Decimal("3.5"), 6)
+
+
+def test_position_column_warns_on_the_preview_and_is_ignored(host_client, tournament):
+    response = _upload(
+        host_client, tournament, "Mia,Schulz,4", header="first_name,last_name,position"
+    )
+    assert response.status_code == 200
+    assert LEGACY_POSITION_WARNING in response.content.decode()
+    _confirm(host_client, tournament)
+    mia = Referee.objects.get(tournament=tournament, first_name="Mia")
+    assert mia.experience_level is None
+
+
+def test_template_has_experience_and_no_position_column(host_client, tournament):
+    response = host_client.get(_url("referee_import_template", tournament))
+    header = response.content.decode().splitlines()[0].split(",")
+    assert "experience" in header and "past_events" in header
+    assert "position" not in header

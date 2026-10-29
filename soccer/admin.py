@@ -145,13 +145,18 @@ class MatchAdmin(admin.ModelAdmin):
 @admin.register(Referee)
 class RefereeAdmin(HostOnlyFieldMixin, admin.ModelAdmin):
     host_only_field = "notes"
-    list_display = ("last_name", "first_name", "tournament", "position", "active")
+    list_display = ("last_name", "first_name", "tournament", "experience_level", "active")
     list_filter = ("tournament", "active")
     list_select_related = ("tournament",)
     search_fields = ("last_name", "first_name")  # never `notes`: host-only
     autocomplete_fields = ("tournament",)
     readonly_fields = ("created_at",)
-    ordering = (models.F("position").asc(nulls_last=True), "last_name", "first_name", "id")
+    ordering = (
+        models.F("experience_level").desc(nulls_last=True),
+        "last_name",
+        "first_name",
+        "id",
+    )
 
 
 @admin.register(RefereeAvailability)

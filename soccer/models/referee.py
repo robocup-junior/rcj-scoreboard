@@ -2,11 +2,16 @@
 
 import datetime
 import zoneinfo
+from decimal import Decimal
 
 from auditlog.models import LogEntry
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.core.validators import MaxLengthValidator, MinValueValidator
+from django.core.validators import (
+    MaxLengthValidator,
+    MaxValueValidator,
+    MinValueValidator,
+)
 from django.db import models
 from django.db.models.functions import Lower
 from django.db.models.signals import m2m_changed
@@ -18,6 +23,9 @@ from soccer.models.match import Match
 
 __all__ = ["REDACTED", "redact_for_audit"]  # moved to core.audit; kept importable here
 
+#: 3.0 and up counts as experienced; the auto-placer and the labels read this one value.
+EXPERIENCED_LEVEL = Decimal("3.0")
+
 
 class Referee(models.Model):
     """``notes`` is host-only free text; keep it out of list/search views."""
@@ -28,12 +36,19 @@ class Referee(models.Model):
     first_name = models.CharField(max_length=100)
     last_name = models.CharField(max_length=100)
     active = models.BooleanField(default=True)
-    position = models.PositiveIntegerField(
+    experience_level = models.DecimalField(
+        max_digits=3,
+        decimal_places=1,
         null=True,
         blank=True,
-        validators=[MinValueValidator(1)],
-        verbose_name="Priority",
-        help_text="Lower numbers come first when auto-place workloads are equal (ties allowed).",
+        validators=[MinValueValidator(Decimal("0")), MaxValueValidator(Decimal("5"))],
+        help_text="0–5, decimals allowed; 3.0 or more counts as experienced",  # noqa: RUF001
+    )
+    past_events = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        verbose_name="Past events refereed",
+        help_text="How many events this person has refereed before. For information only.",
     )
     notes = models.TextField(
         blank=True,
@@ -68,8 +83,18 @@ class Referee(models.Model):
 
     class Meta:
         # nulls_last pinned explicitly so SQLite and PostgreSQL order alike.
-        ordering = [models.F("position").asc(nulls_last=True), "last_name", "first_name", "id"]
+        ordering = [
+            models.F("experience_level").desc(nulls_last=True),
+            "last_name",
+            "first_name",
+            "id",
+        ]
         constraints = [
+            models.CheckConstraint(
+                condition=models.Q(experience_level__isnull=True)
+                | models.Q(experience_level__gte=0, experience_level__lte=5),
+                name="referee_experience_level_0_to_5",
+            ),
             models.UniqueConstraint(
                 fields=["tournament", "user"],
                 condition=models.Q(user__isnull=False),
@@ -87,6 +112,10 @@ class Referee(models.Model):
 
     def __str__(self):
         return f"{self.last_name}, {self.first_name}"
+
+    @property
+    def is_experienced(self) -> bool:
+        return self.experience_level is not None and self.experience_level >= EXPERIENCED_LEVEL
 
 
 class RefereeAvailability(models.Model):

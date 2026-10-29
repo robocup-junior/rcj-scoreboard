@@ -67,7 +67,6 @@
   padding: 10px 0;
   cursor: pointer;
 }
-.soccer-setup .setup-priority { max-width: 32rem; }
 .soccer-setup .setup-conflicts { max-height: 24rem; overflow-y: auto; }
 .soccer-setup .setup-conflicts .form-label { margin: 8px 0 0; font-weight: 600; }
 .soccer-setup .setup-window[hidden] { display: none; }

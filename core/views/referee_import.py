@@ -9,6 +9,7 @@ import io
 import logging
 import uuid
 import zoneinfo
+from decimal import Decimal
 
 from django.contrib import messages
 from django.core.exceptions import ValidationError
@@ -49,7 +50,8 @@ logger = logging.getLogger(__name__)
 _DIFF_LABELS = {
     "name": "name",
     "active": "active",
-    "position": "position",
+    "experience": "experience",
+    "past_events": "past events",
     "eligible_leagues": "leagues",
     "available_windows": "available",
     "cannot_host": "can't referee",
@@ -59,7 +61,8 @@ _ERROR_LABELS = {
     "first_name": "First name",
     "last_name": "Last name",
     "active": "Active",
-    "position": "Position",
+    "experience": "Experience",
+    "past_events": "Past events",
     "eligible_leagues": "Leagues",
     "available_windows": "Available",
     "cannot_host": "Can't referee",
@@ -71,7 +74,8 @@ _ERROR_LABELS = {
 # ``ParsedRow.data`` key -> the file column that supplies it.
 _COLUMN_OF = {
     "active": "active",
-    "position": "position",
+    "experience": "experience",
+    "past_events": "past_events",
     "league_ids": "eligible_leagues",
     "windows": "available_windows",
     "conflict_team_ids": "cannot_host",
@@ -114,8 +118,10 @@ def _display_rows(rows, tournament) -> list[dict]:
                 # carries "before → after" when the file changes the value.
                 "active": data.get("active"),
                 "active_change": row.diff.get("active", ""),
-                "position": data.get("position"),
-                "position_change": row.diff.get("position", ""),
+                "experience": data.get("experience"),
+                "experience_change": row.diff.get("experience", ""),
+                "past_events": data.get("past_events"),
+                "past_events_change": row.diff.get("past_events", ""),
                 "errors": [(_ERROR_LABELS.get(key, key), text) for key, text in row.errors.items()],
                 "warnings": [
                     (_ERROR_LABELS.get(key, key), text) for key, text in row.warnings.items()
@@ -160,8 +166,17 @@ def template_rows(tournament) -> list[list[str]]:
         windows.append(f"{day_one + datetime.timedelta(days=1):%Y-%m-%d} 09:00-12:00")
     # League codes are host-typed; everything else here is a literal or a date.
     return [
-        ["Mia", "Schulz", "yes", "1", csv_safe(", ".join(codes[:2])), "; ".join(windows), ""],
-        ["Tim", "Roth", "yes", "", csv_safe(", ".join(codes[:1])), "", ""],
+        [
+            "Mia",
+            "Schulz",
+            "yes",
+            "3.5",
+            "4",
+            csv_safe(", ".join(codes[:2])),
+            "; ".join(windows),
+            "",
+        ],
+        ["Tim", "Roth", "yes", "", "", csv_safe(", ".join(codes[:1])), "", ""],
     ]
 
 
@@ -221,7 +236,13 @@ class RefereeImportUploadView(FormPageMixin, _RefereeImportAccessMixin, FormView
 
         display_rows = _display_rows(parsed.rows, self.tournament)
         preview_id = uuid.uuid4().hex
-        context = _preview_context(self, display_rows, parsed.summary, preview_id=preview_id)
+        context = _preview_context(
+            self,
+            display_rows,
+            parsed.summary,
+            preview_id=preview_id,
+            file_warnings=parsed.file_warnings,
+        )
         if not context["has_errors"] and context["importable"]:
             self.request.session[_session_key_for(self.tournament)] = {
                 "preview_id": preview_id,
@@ -375,9 +396,13 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
             is_new = referee.pk is None
             fields = {"first_name": data["first_name"], "last_name": data["last_name"]}
             # A column the file lacks leaves that field as it is now, not as it was at preview.
-            for field in ("active", "position"):
+            for field in ("active", "experience", "past_events"):
                 if is_new or field in columns:
                     fields[field] = data[field]
+            if fields.get("experience") is not None:
+                fields["experience"] = Decimal(fields["experience"])
+            if "experience" in fields:
+                fields["experience_level"] = fields.pop("experience")
             changed = (
                 fields if is_new else {k: v for k, v in fields.items() if getattr(referee, k) != v}
             )

@@ -194,10 +194,37 @@ def test_list_links_carry_next(host_client, tour, referee):
     assert f"{detail}?next={BACK}".encode() in response.content
 
 
-def test_list_orders_positionless_referee_last(host_client, tour):
-    RefereeFactory(tournament=tour, position=None, last_name="Zzz")
-    RefereeFactory(tournament=tour, position=1, last_name="Aaa")
+def test_list_orders_most_experienced_first_and_unrated_last(host_client, tour):
+    RefereeFactory(tournament=tour, experience_level=None, last_name="Zzz")
+    RefereeFactory(tournament=tour, experience_level="2.5", last_name="Aaa")
     html = host_client.get(_url("referee_list", tour)).content
+    assert html.index(b"Aaa") < html.index(b"Zzz")
+
+
+@pytest.fixture
+def rated(tour):
+    return RefereeFactory(
+        tournament=tour, first_name="Rae", last_name="Rated", experience_level="2.5", past_events=7
+    )
+
+
+@pytest.mark.parametrize("who, sees", [("anon", False), ("viewer", False), ("host", True)])
+def test_experience_is_staff_only_on_list_and_detail(client_for, tour, rated, who, sees):
+    client = client_for(who)
+    listing = client.get(_url("referee_list", tour))
+    detail = client.get(_url("referee_detail", tour, pk=rated.pk))
+    assert b"Rated" in listing.content and b"Rated" in detail.content
+    assert (b"Experience" in listing.content) is sees
+    assert (b"2.5" in listing.content) is sees
+    assert (b"Experience:" in detail.content) is sees
+    assert (b"2.5" in detail.content) is sees
+    assert (b"7 past events" in detail.content) is sees
+
+
+def test_list_order_does_not_reveal_experience_to_non_managers(client_for, tour):
+    RefereeFactory(tournament=tour, experience_level="4.0", last_name="Zzz")
+    RefereeFactory(tournament=tour, experience_level=None, last_name="Aaa")
+    html = client_for("anon").get(_url("referee_list", tour)).content
     assert html.index(b"Aaa") < html.index(b"Zzz")
 
 
