@@ -23,6 +23,7 @@ from soccer import standings
 from soccer.fixtures import (
     DELETED_ROW_COUNT_ATTR,
     NEEDS_SLOT_COUNT_ATTR,
+    UNASSIGNED_REFEREE_COUNT_ATTR,
     FixtureGenerationError,
     first_message_of,
     generate_swiss_round,
@@ -248,6 +249,12 @@ class StageNextRoundView(StageActionView):
             message += (
                 f" {deleted} planned match{pluralize(deleted, 'es')} no longer needed "
                 f"{pluralize(deleted, 'was,were')} deleted."
+            )
+        if unassigned := getattr(round_, UNASSIGNED_REFEREE_COUNT_ATTR, 0):
+            message += (
+                f" {unassigned} referee{pluralize(unassigned)} "
+                f"{pluralize(unassigned, 'was,were')} unassigned (conflict of interest "
+                f"with a paired team); those matches need a referee."
             )
         if needs_slot := getattr(round_, NEEDS_SLOT_COUNT_ATTR, 0):
             message += (

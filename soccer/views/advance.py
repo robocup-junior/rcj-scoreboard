@@ -180,9 +180,12 @@ class AdvanceConfirmView(
         report.tied_at_cut_names = [team.name for team in seeded.tied_at_cut]
 
         try:
-            report.generated_count = len(generate_single_elim(target, actor=request.user))
+            generated = generate_single_elim(target, actor=request.user)
         except FixtureGenerationError as exc:
             return self._fail(report, "generate", str(exc))
+        report.generated_count = len(generated)
+        if notes := generated.notes():
+            messages.warning(request, notes)
 
         # A bracket planned ahead already has its times: Advance only fills in the teams.
         if not Match.objects.filter(
