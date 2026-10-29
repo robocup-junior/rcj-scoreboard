@@ -36,3 +36,19 @@ def test_cascade_levels():
 def test_keeps_lunch_only_cares_about_a_lunch_that_is_still_there():
     assert not keeps_lunch([], (t(12, 15), t(12, 45)), WINDOW, datetime.timedelta(minutes=40))
     assert keeps_lunch([(t(12), t(13))], (t(12, 15), t(12, 45)), WINDOW, SLOT)
+
+
+def test_the_night_between_two_days_is_not_a_free_lunch_interval():
+    day_two = datetime.timedelta(days=1)
+    busy = [(t(9), t(17)), (t(9) + day_two, t(17) + day_two)]
+    # Back to back across the lunch window on day one: no free slot at all that day.
+    lunch = assess(busy, WINDOW, SLOT)
+    assert lunch.level == 3
+    assert lunch.longest_run == datetime.timedelta(hours=8)
+
+
+def test_another_days_matches_do_not_count_on_this_day():
+    day_two = datetime.timedelta(days=1)
+    busy = [(t(12), t(13)), (t(12) + day_two, t(13) + day_two)]
+    assert assess(busy, (t(12) + day_two, t(13) + day_two), SLOT).level == 3
+    assert assess([(t(9), t(10)), *busy[1:]], WINDOW, SLOT).level == 1
