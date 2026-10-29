@@ -31,7 +31,7 @@ from tests.helpers import assert_access
 pytestmark = pytest.mark.django_db
 
 # The layout most tests write their rows in; the newer columns have tests of their own.
-LATER_COLUMNS = ("past_events", "organizations", "regions")
+LATER_COLUMNS = ("past_events", "organizations", "regions", "notify_consent")
 HEADER = ",".join(c for c in COLUMNS if c not in LATER_COLUMNS)
 
 
@@ -97,7 +97,7 @@ def test_upload_preview_and_confirm_creates(host_client, tournament, league, vis
     assert b"2 new" in response.content
     assert b"Yes, overwrite" not in response.content
     stash = host_client.session[_stash_key(tournament)]
-    assert stash["overwrite_count"] == 0
+    assert stash["summary"]["update"] == 0
     assert stash["summary"] == {"create": 2, "update": 0, "unchanged": 0, "error": 0}
 
     response = _confirm(host_client, tournament)
@@ -254,7 +254,7 @@ def test_assignment_conflict_detected_at_confirm(host_client, tournament, league
     mia = RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
     day = _day(tournament)
     _upload(host_client, tournament, f'Mia,Schulz,yes,,IR,"{day} 09:00-12:00",')
-    assert host_client.session[_stash_key(tournament)]["overwrite_count"] == 1
+    assert host_client.session[_stash_key(tournament)]["summary"]["update"] == 1
 
     start = datetime.datetime.combine(
         tournament.start_date, datetime.time(14, 0), tzinfo=zoneinfo.ZoneInfo(tournament.timezone)
@@ -491,7 +491,7 @@ def test_unchanged_referees_need_no_tick(host_client, tournament, league):
     assert "1 will be overwritten" in html
     assert "Yes, overwrite this referee" in html
     assert "Mia Schulz" not in html.split("confirm-box", 1)[1].split("</div>", 1)[0]
-    assert host_client.session[_stash_key(tournament)]["overwrite_count"] == 1
+    assert host_client.session[_stash_key(tournament)]["summary"]["update"] == 1
     response = _confirm(host_client, tournament, confirm_overwrite="on")
     assert "Import complete: 0 created, 1 overwritten, 1 unchanged." in _flash(response)
     assert [(e.content_type.model, e.object_repr) for e in _logged_since(before)] == [
@@ -1023,3 +1023,49 @@ def test_template_has_experience_and_no_position_column(host_client, tournament)
     header = response.content.decode().splitlines()[0].split(",")
     assert "experience" in header and "past_events" in header
     assert "position" not in header
+
+
+# --- notify consent column (#184) -----------------------------------------------------------
+
+
+def _consent_upload(host_client, tournament, *rows):
+    return _upload(host_client, tournament, *rows, header="first_name,last_name,notify_consent")
+
+
+def test_notify_consent_yes_records_a_csv_consent_for_a_referee_with_a_login_email(
+    host_client, tournament
+):
+    from core.models import NotificationOptIn
+
+    mia = RefereeFactory(
+        tournament=tournament, first_name="Mia", last_name="Schulz", login_email="mia@example.test"
+    )
+    response = _consent_upload(host_client, tournament, "Mia,Schulz,yes")
+    assert "schedule emails" in response.content.decode()
+    _confirm(host_client, tournament, confirm_overwrite="on")
+    row = NotificationOptIn.objects.get(email="mia@example.test")
+    assert row.source == "host" and row.recorded_by is not None and row.active
+    assert "notify_consent" in row.consent_note
+    mia.refresh_from_db()
+
+
+def test_notify_consent_without_a_login_email_warns_and_records_nothing(host_client, tournament):
+    from core.models import NotificationOptIn
+
+    RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
+    response = _consent_upload(host_client, tournament, "Mia,Schulz,yes", "New,Person,yes")
+    assert response.content.decode().count("has no login email") == 2
+    _confirm(host_client, tournament, confirm_overwrite="on")
+    assert not NotificationOptIn.objects.exists()
+
+
+def test_notify_consent_no_or_blank_changes_nothing_and_junk_is_an_error(host_client, tournament):
+    from core.models import NotificationOptIn
+
+    RefereeFactory(
+        tournament=tournament, first_name="Mia", last_name="Schulz", login_email="mia@example.test"
+    )
+    response = _consent_upload(host_client, tournament, "Mia,Schulz,no", "Tim,Roth,maybe")
+    assert "Not a yes/no value" in response.content.decode()
+    _consent_upload(host_client, tournament, "Mia,Schulz,")
+    assert not NotificationOptIn.objects.exists()

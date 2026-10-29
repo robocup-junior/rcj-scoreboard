@@ -29,7 +29,7 @@ from tests.audit_guard import unlogged_writes
 pytestmark = pytest.mark.django_db
 
 # The layout most tests write their rows in; the newer columns have tests of their own.
-LATER_COLUMNS = ("past_events", "organizations", "regions")
+LATER_COLUMNS = ("past_events", "organizations", "regions", "notify_consent")
 HEADER = ",".join(c for c in COLUMNS if c not in LATER_COLUMNS)
 EMPTY_SUMMARY = {"create": 0, "update": 0, "error": 0}
 
@@ -785,6 +785,13 @@ def test_moving_a_word_between_first_and_last_name_is_a_change(tournament):
     assert row.diff == {"name": "Anna / van Berg → Anna van / Berg"}
 
 
+def test_moving_a_word_out_of_an_empty_last_name_is_shown_as_a_move(tournament):
+    RefereeFactory(tournament=tournament, first_name="Anna Berg", last_name="")
+    (row,) = _parse(tournament, "Anna,Berg", header="first_name,last_name").rows
+    assert row.action == "update"
+    assert row.diff == {"name": "Anna Berg /  → Anna / Berg"}
+
+
 # --- more file shapes, names and windows ------------------------------------------------
 
 
@@ -1204,3 +1211,14 @@ def test_an_identical_organization_list_is_unchanged(
     RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz", organizations=["A"])
     (row,) = _parse(tournament, "Mia,Schulz,A", header="first_name,last_name,organizations").rows
     assert (row.action, row.diff) == ("unchanged", {})
+
+
+def test_notify_consent_column_reads_yes_no_and_flags_junk(tournament):
+    header = "first_name,last_name,notify_consent"
+    rows = _parse(
+        tournament, "Mia,Schulz,yes", "Tim,Roth,no", "Eva,Berg,", "Joe,Doe,maybe", header=header
+    ).rows
+    assert [row.data.get("notify_consent") for row in rows[:3]] == [False, False, False]
+    # A new referee has no login email yet, so a "yes" is dropped with a warning.
+    assert "notify_consent" in rows[0].warnings
+    assert "notify_consent" in rows[3].errors

@@ -35,8 +35,7 @@ from core.roles import Cap, Sport
 from core.saved_filters import (
     FilterSpec,
     clean_text,
-    count_label,
-    filter_chips,
+    filter_bar_context,
     league_cleaner,
     resolve_filters,
 )
@@ -121,27 +120,18 @@ class RefereeListView(NextUrlMixin, PublicOrMemberMixin, ListView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        state = self.filter_state
-        values = state.values
-        active = {}
-        if "league" in values:
-            league = values["league"]
-            active["league"] = ("League", league.abbrev, str(league.pk))
-        if "q" in values:
-            active["q"] = ("Name", values["q"], values["q"])
-        if "status" in values:
-            active["status"] = ("Status", STATUS_LABELS[values["status"]], values["status"])
         ctx.update(
-            state=state,
-            chips=filter_chips(self.filter_spec, active, ctx.get("next_url")),
+            filter_bar_context(
+                self.filter_spec,
+                self.filter_state,
+                shown=len(ctx["referees"]),
+                total=self.tournament.referees.count(),
+                noun="referee",
+                choices=(("status", "Status", STATUS_LABELS),),
+                next_url=ctx.get("next_url"),
+            ),
             leagues=self.tournament.leagues.order_by("order", "abbrev"),
             status_choices=list(STATUS_LABELS.items()),
-            count_label=count_label(
-                len(ctx["referees"]),
-                self.tournament.referees.count(),
-                "referee",
-                filtered=bool(values),
-            ),
         )
         return ctx
 
@@ -229,7 +219,11 @@ class _RefereeFormMixin(
     capability_sport = Sport.SOCCER
 
     def get_form_kwargs(self):
-        return {**super().get_form_kwargs(), "tournament": self.tournament}
+        return {
+            **super().get_form_kwargs(),
+            "tournament": self.tournament,
+            "recorded_by": self.request.user,
+        }
 
     def form_valid(self, form):
         before = form.instance.user_id
@@ -242,6 +236,7 @@ class _RefereeFormMixin(
                 form.sync_eligibility(self.object)
                 form.sync_conflicts(self.object)
                 form.save_initial_availability(self.object)
+                form.record_notification_choice(self.object)
                 if self.object.user_id not in (None, before):
                     # An existing account was linked just now: it gets the default roles the
                     # person saving may grant, as on the other add forms. After the conflict

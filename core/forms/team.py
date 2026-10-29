@@ -113,31 +113,19 @@ class TeamContactForm(forms.ModelForm):
 
     def record_notification_choice(self, contact):
         """Called after the contact row exists; hosts only reach this through the team form."""
-        from core.models import NotificationOptIn
         from core.notifications import optin
 
         if "notify" not in self.changed_data and not (
             self.cleaned_data.get("notify") and not self._had_optin
         ):
             return
-        tournament = contact.team.league.tournament
-        if self.cleaned_data.get("notify"):
-            if self._had_optin:
-                return
-            row, _ = optin.record_optin(
-                tournament,
-                contact.email,
-                source=NotificationOptIn.Source.HOST,
-                recorded_by=self.recorded_by,
-                note="Agreed to receive schedule emails (ticked on the team form)",
-            )
-            optin.queue_welcome(row)
-        else:
-            existing = NotificationOptIn.objects.filter(
-                tournament=tournament, email__iexact=contact.email
-            ).first()
-            if existing is not None:
-                optin.opt_out(existing)
+        optin.apply_host_choice(
+            contact.team.league.tournament,
+            contact.email,
+            notify=bool(self.cleaned_data.get("notify")),
+            recorded_by=self.recorded_by,
+            note="Agreed to receive schedule emails (ticked on the team form)",
+        )
 
     def clean_email(self):
         return self.cleaned_data["email"].strip().lower()
