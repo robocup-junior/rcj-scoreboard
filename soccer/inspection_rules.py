@@ -359,3 +359,39 @@ def match_block(match) -> list:
 
 def block_message(blocks) -> str:
     return " ".join(block.message for block in blocks)
+
+
+def upcoming_matches(team) -> list:
+    """The team's matches that can still be played, soonest first (byes and cancelled ones out)."""
+    from django.db.models import F, Q
+
+    from soccer.models import Match
+
+    return list(
+        Match.objects.filter(
+            Q(home_team=team) | Q(away_team=team), status=Match.Status.SCHEDULED, is_bye=False
+        )
+        .select_related("stage__league__tournament", "field")
+        .order_by(F("scheduled_start").asc(nulls_last=True), "stage__order", "sequence", "pk")
+    )
+
+
+def pregame_match_error(robot, profile, match, *, correcting=False) -> str | None:
+    """Why a full inspection cannot be recorded for ``match`` (None when it can).
+
+    The league must be in every-game mode, the match unplayed, not cancelled and not a bye,
+    and it must be one of the robot's team's matches with the robot fielded. Registering it
+    ahead of a later match is allowed (a deliberate choice); it is never done by default.
+    ``correcting``: the committee fixing a record that already exists, so a played match is fine.
+    """
+    from soccer.models import Match
+
+    if profile.mode != profile.Mode.EVERY_GAME:
+        return "This league does not inspect before every game."
+    if match.is_bye or (not correcting and match.status != Match.Status.SCHEDULED):
+        return f"Match {match.code} is not an upcoming game."
+    if robot.team_id not in (match.home_team_id, match.away_team_id):
+        return f"Match {match.code} is not a game of this team."
+    if match.stage.league_id != robot.team.league_id or robot.number > profile.robots_per_team:
+        return "This robot does not play that match."
+    return None

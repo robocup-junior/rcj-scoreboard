@@ -17,9 +17,11 @@
        href="{% url 'soccer:inspection_dashboard' slug=tournament.slug abbrev=league.abbrev %}{{ date_query }}">Back to dashboard</a>
   </div>
 
+  {% for entry in entries %}
+    {% with inspection=entry.inspection %}
   <div class="panel">
     <div class="panel-head">
-      <div class="panel-title">Inspection</div>
+      <div class="panel-title">{{ entry.label }}</div>
       {% if inspection %}
         {% if inspection.result == "pass" %}<span class="pill ok">✓ Pass</span>
         {% elif inspection.result == "fail" %}<span class="pill danger">✕ Fail</span>
@@ -28,16 +30,14 @@
       {% endif %}
     </div>
 
-    {% if not inspection %}
-      <div class="panel-empty muted">No inspection recorded on {{ view_date }}.</div>
-    {% else %}
+    {% if False %}{% else %}
       <div class="table-wrap">
         <table class="table mb-0">
           <thead>
             <tr><th scope="col">Criterion</th><th scope="col">Recorded</th><th scope="col">Result</th></tr>
           </thead>
           <tbody>
-            {% for row in crit_rows %}
+            {% for row in entry.crit_rows %}
               <tr>
                 <td>{{ row.crit.label }}{% if row.crit.unit %} ({{ row.crit.unit }}){% endif %}</td>
                 <td>
@@ -92,4 +92,8 @@
       </div>
     {% endif %}
   </div>
+    {% endwith %}
+  {% empty %}
+    <div class="panel"><div class="panel-empty muted">No inspection recorded on {{ view_date }}.</div></div>
+  {% endfor %}
 {% endblock %}

@@ -416,14 +416,18 @@ class _RobotScopedMixin(CapabilityRequiredMixin, LeagueScopedMixin):
         robot, _ = Robot.objects.get_or_create(team=team, number=number)
         return robot
 
-    def redirect_to_robot(self, saved=None, anchor=None, date=None):
+    def redirect_to_robot(self, saved=None, anchor=None, date=None, match=None):
         """Back to the robot page; ``saved`` flashes that section, ``anchor`` scrolls to it.
 
         ``date`` (a past day the committee corrected) keeps that day on screen.
         """
         kwargs = {"team_pk": self.kwargs["team_pk"], "number": self.kwargs["number"]}
         url = self.url("soccer:robot_inspection", **kwargs)
-        query = {key: value for key, value in (("saved", saved), ("date", date)) if value}
+        query = {
+            key: value
+            for key, value in (("saved", saved), ("date", date), ("match", match))
+            if value
+        }
         if query:
             url += "?" + urlencode(query)
         if anchor:
@@ -448,6 +452,55 @@ class _RobotScopedMixin(CapabilityRequiredMixin, LeagueScopedMixin):
         if not self.can_edit_day(day, today):
             raise PermissionDenied("Only the soccer committee can change a past day.")
         return day
+
+    def requested_match(self, code):
+        """The match a pre-game inspection is for: ``(match, error)``; ``(None, None)`` without one."""
+        from soccer.inspection_rules import pregame_match_error
+        from soccer.models import Match
+
+        if not code:
+            return None, None
+        match = (
+            Match.objects.filter(stage__league__tournament=self.tournament, code=code)
+            .select_related("stage__league")
+            .first()
+        )
+        if match is None:
+            return None, f"No match {code} in this tournament."
+        correcting = (
+            self.holds(Cap.SOCCER_INSPECTION_OVERRIDE)
+            and self.robot.inspections.filter(for_match=match).exists()
+        )
+        error = pregame_match_error(self.robot, self.profile, match, correcting=correcting)
+        return (None, error) if error else (match, None)
+
+    def day_inspection(self, day, match=None):
+        """The robot's record for ``day`` (the plain one), or the one for ``match``."""
+        records = self.robot.inspections.all()
+        if match is not None:
+            return records.filter(for_match=match).first()
+        return records.filter(inspection_date=day, for_match__isnull=True).first()
+
+    def day_entries(self, day):
+        """Every inspection of the robot on ``day``, labelled: the plain one, then per match."""
+        records = list(
+            self.robot.inspections.filter(inspection_date=day)
+            .select_related("for_match__home_team", "for_match__away_team")
+            .order_by("for_match__scheduled_start", "pk")
+        )
+        every_game = self.profile.mode == self.profile.Mode.EVERY_GAME
+        entries = []
+        for record in records:
+            match = record.for_match
+            if match is not None:
+                label = f"Before match {match.code}"
+                teams = " vs ".join(t.name for t in (match.home_team, match.away_team) if t)
+                label += f" ({teams})" if teams else ""
+            else:
+                label = "Extra inspection" if every_game else "Daily inspection"
+            entries.append({"inspection": record, "label": label, "match": match})
+        entries.sort(key=lambda e: e["match"] is not None)
+        return entries
 
     def open_conditional(self):
         """The robot's clearance when its latest inspection is an open Conditional (any day)."""
@@ -505,18 +558,26 @@ class RobotInspectionView(TournamentLockedPostMixin, _RobotScopedMixin, Template
         if not self.can_edit_day(view_date, today):
             return self._render_readonly(view_date, today)
         form_class = build_inspection_form_class(self.profile.category, self.league)
-        return self._render(form_class(initial=self._initial_for(view_date)), day=view_date)
+        match, error = self.requested_match(request.GET.get("match"))
+        if error:
+            messages.error(request, error)
+        return self._render(
+            form_class(initial=self._initial_for(view_date, match)), day=view_date, match=match
+        )
 
     def locked_post(self, request, *args, **kwargs):
         form = build_inspection_form_class(self.profile.category, self.league)(request.POST)
         today = tournament_today(self.tournament)
         day = self.posted_day(today)
-        if not form.is_valid():
-            return self._render(form, status=400, day=day)
+        match, error = self.requested_match(request.POST.get("match"))
+        if error:
+            form.add_error(None, error)
+        if error or not form.is_valid():
+            return self._render(form, status=400, day=day, match=match)
         result = form.cleaned_data["result"]
         conditional = result == Inspection.Result.CONDITIONAL
         with transaction.atomic():
-            previous = self.robot.inspections.filter(inspection_date=day).first()
+            previous = self.day_inspection(day, match)
             was_cleared = (
                 previous is not None
                 and previous.result == Inspection.Result.CONDITIONAL
@@ -529,9 +590,16 @@ class RobotInspectionView(TournamentLockedPostMixin, _RobotScopedMixin, Template
             }
             if not conditional:  # only a Conditional can be cleared
                 defaults.update(cleared_at=None, cleared_by=None, cleared_how="", clear_note="")
-            inspection, _ = Inspection.objects.update_or_create(
-                robot=self.robot, inspection_date=day, defaults=defaults
-            )
+            if match is not None:  # one full inspection per robot and match
+                inspection, _ = Inspection.objects.update_or_create(
+                    robot=self.robot,
+                    for_match=match,
+                    defaults={**defaults, "inspection_date": day},
+                )
+            else:
+                inspection, _ = Inspection.objects.update_or_create(
+                    robot=self.robot, inspection_date=day, for_match=None, defaults=defaults
+                )
             for crit, values, passed, inputs in form.measurement_rows():
                 InspectionMeasurement.objects.update_or_create(
                     inspection=inspection,
@@ -557,7 +625,10 @@ class RobotInspectionView(TournamentLockedPostMixin, _RobotScopedMixin, Template
         messages.success(request, self._saved_message(inspection))
         # Stay put: inspectors check the robot's photos before moving on (#201).
         return self.redirect_to_robot(
-            saved="checklist", anchor="checklist", date=day.isoformat() if day != today else None
+            saved="checklist",
+            anchor="checklist",
+            date=day.isoformat() if day != today else None,
+            match=match.code if match else None,
         )
 
     def _saved_message(self, inspection):
@@ -576,8 +647,8 @@ class RobotInspectionView(TournamentLockedPostMixin, _RobotScopedMixin, Template
     def photo_context(self, day):
         return photo_context(self.robot, day)
 
-    def _initial_for(self, today):
-        inspection = self.robot.inspections.filter(inspection_date=today).first()
+    def _initial_for(self, today, match=None):
+        inspection = self.day_inspection(today, match)
         if inspection is None:
             return {}
         initial = {
@@ -604,13 +675,21 @@ class RobotInspectionView(TournamentLockedPostMixin, _RobotScopedMixin, Template
                 initial[key] = value
         return initial
 
-    def _render(self, form, status=200, day=None):
+    def _render(self, form, status=200, day=None, match=None):
+        from soccer.inspection_rules import upcoming_matches
+
         today = tournament_today(self.tournament)
         day = day or today
+        every_game = self.profile.mode == self.profile.Mode.EVERY_GAME
+        upcoming = upcoming_matches(self.robot.team) if every_game and day == today else []
         context = self.robot_context(
             form=form,
+            pregame_match=match,
+            upcoming_matches=upcoming,
+            next_match=upcoming[0] if upcoming else None,
             today=day,
             is_past_day=day != today,
+            day_entries=self.day_entries(day),
             **self.photo_context(day),
             saved=self.request.GET.get("saved", ""),
             modules=self.robot.modules.order_by("mac_address"),
@@ -621,38 +700,40 @@ class RobotInspectionView(TournamentLockedPostMixin, _RobotScopedMixin, Template
         )
         return render(self.request, self.template_name, context, status=status)
 
-    def _render_readonly(self, view_date, today):
-        inspection = self.robot.inspections.filter(inspection_date=view_date).first()
-        measurements = (
-            {m.criterion_key: m for m in inspection.measurements.all()} if inspection else {}
-        )
-        criteria, notices, off = checklist_for(
-            self.league,
-            self.profile.category,
-            recorded_keys=set(measurements),
-            with_switched_off=True,
-        )
+    def _crit_rows(self, inspection, criteria, off):
+        measurements = {m.criterion_key: m for m in inspection.measurements.all()}
         # An item switched off since still shows its recorded answer.
         criteria = (*criteria, *(c for c in off if c.key in measurements))
+        return [
+            {
+                "crit": crit,
+                "measurement": measurements.get(crit.key),
+                "choice_label": dict(crit.choices).get(measurements[crit.key].value_choice, "")
+                if crit.kind == CHOICE and crit.key in measurements
+                else "",
+                "how": describe_battery(
+                    measurements[crit.key].inputs, measurements[crit.key].value_number
+                )
+                if crit.kind == BATTERY and crit.key in measurements
+                else "",
+            }
+            for crit in criteria
+        ]
+
+    def _render_readonly(self, view_date, today):
+        entries = self.day_entries(view_date)
+        recorded = {
+            m.criterion_key for entry in entries for m in entry["inspection"].measurements.all()
+        }
+        criteria, notices, off = checklist_for(
+            self.league, self.profile.category, recorded_keys=recorded, with_switched_off=True
+        )
+        for entry in entries:
+            entry["crit_rows"] = self._crit_rows(entry["inspection"], criteria, off)
         context = self.robot_context(
-            inspection=inspection,
+            entries=entries,
             notices=notices,
-            switched_off=[c for c in off if c.key not in measurements],
-            crit_rows=[
-                {
-                    "crit": crit,
-                    "measurement": measurements.get(crit.key),
-                    "choice_label": dict(crit.choices).get(measurements[crit.key].value_choice, "")
-                    if crit.kind == CHOICE and crit.key in measurements
-                    else "",
-                    "how": describe_battery(
-                        measurements[crit.key].inputs, measurements[crit.key].value_number
-                    )
-                    if crit.kind == BATTERY and crit.key in measurements
-                    else "",
-                }
-                for crit in criteria
-            ],
+            switched_off=[c for c in off if c.key not in recorded],
             **self.photo_context(view_date),
             view_date=view_date,
             date_query=f"?date={view_date.isoformat()}",
@@ -706,12 +787,21 @@ class RobotInspectionDeleteView(TournamentLockedPostMixin, _RobotScopedMixin, Vi
     def locked_post(self, request, *args, **kwargs):
         today = tournament_today(self.tournament)
         day = self.posted_day(today)
-        inspection = self.robot.inspections.filter(inspection_date=day).first()
+        raw = (request.POST.get("inspection") or "").strip()
+        if re.fullmatch("[0-9]+", raw):  # one of the day's records, e.g. a pre-game one
+            inspection = self.robot.inspections.filter(pk=int(raw), inspection_date=day).first()
+        else:
+            inspection = self.day_inspection(day)
         if inspection is None:
             messages.info(request, f"No inspection of robot {self.robot.number} on {day}.")
         else:
+            what = (
+                f"pre-game inspection for match {inspection.for_match.code}"
+                if inspection.for_match_id
+                else "inspection"
+            )
             inspection.delete()  # measurements and conditions cascade; photos keep their files
-            messages.success(request, f"Deleted the {day} inspection of robot {self.robot.number}.")
+            messages.success(request, f"Deleted the {day} {what} of robot {self.robot.number}.")
         return self.redirect_to_robot()
 
 

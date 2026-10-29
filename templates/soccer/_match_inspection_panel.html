@@ -17,6 +17,9 @@
             {% csrf_token %}
             <strong>Robot {{ robot.number }} may not play</strong>
             <span class="muted">({{ robot.reasons }})</span>
+            {% if robot.status == "pregame" and can_inspect %}
+              <a class="btn btn-sm btn-outline-primary" href="{% url 'soccer:robot_inspection' slug=tournament.slug abbrev=match.stage.league.abbrev team_pk=block.team.pk number=robot.number %}?match={{ match.code|urlencode }}#checklist">Inspect robot {{ robot.number }} now</a>
+            {% endif %}
             {% for condition in robot.open_conditions %}
               <div class="form-check">
                 <input class="form-check-input" type="checkbox" name="condition" value="{{ condition.pk }}"
