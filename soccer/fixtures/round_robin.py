@@ -7,19 +7,17 @@ from django.db import transaction
 from soccer.fixtures.common import (
     actor_context,
     assert_no_existing_matches,
-    freeze_active_entries,
     group_sort_key,
     lock_stage,
 )
+from soccer.fixtures.edits import commit_review, review
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.fixtures.proposal import (
     FixtureProposal,
     ProposedMatch,
     Seat,
-    check_fingerprint,
     load_roster,
     match_code,
-    write_matches,
 )
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, SUPPORTED_RR_LEGS
 
@@ -35,7 +33,7 @@ def plan_round_robin(stage, config, roster=None) -> FixtureProposal:
         roster = load_roster(stage)
     declared = set(stage.entries.values_list("group", flat=True)) | {r.group for r in roster}
     groups = {group: [] for group in sorted(declared, key=group_sort_key)}
-    for row in roster:
+    for row in sorted(roster, key=lambda r: (r.seed is None, r.seed or 0, r.entry_id or 10**12)):
         groups[row.group].append(row)
     if not groups:
         raise FixtureGenerationError(
@@ -58,7 +56,7 @@ def plan_round_robin(stage, config, roster=None) -> FixtureProposal:
                 key=f"{'x' if group is None else group}:{pos}",
                 team=r.team,
                 group=group,
-                seed=r.seed,
+                seed=pos + 1,
             )
             for pos, r in enumerate(rows)
         ]
@@ -87,15 +85,13 @@ def plan_round_robin(stage, config, roster=None) -> FixtureProposal:
     )
 
 
-def generate_round_robin(stage, *, actor=None, fingerprint=None):
+def generate_round_robin(stage, *, actor=None, fingerprint=None, edits=None):
     """Generate every round-robin match for ``stage`` inside one locked transaction."""
     with transaction.atomic(), actor_context(actor):
         stage, config = lock_stage(stage, STAGE_TYPE_ROUND_ROBIN, supported=SUPPORTED_RR_LEGS)
         assert_no_existing_matches(stage)
-        proposal = plan_round_robin(stage, config, load_roster(stage, for_update=True))
-        check_fingerprint(proposal, fingerprint)
-        matches = write_matches(stage, proposal)
-        freeze_active_entries(stage)
+        result = review(stage, config, plan_round_robin, load_roster(stage, for_update=True), edits)
+        matches = commit_review(stage, result, edits, fingerprint)
     return matches
 
 

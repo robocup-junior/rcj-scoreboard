@@ -9,19 +9,17 @@ from django.db import transaction
 from soccer.fixtures.common import (
     actor_context,
     assert_no_existing_matches,
-    freeze_active_entries,
     lock_stage,
 )
+from soccer.fixtures.edits import commit_review, review
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.fixtures.proposal import (
     FixtureProposal,
     PlannedRow,
     ProposedMatch,
     Seat,
-    check_fingerprint,
     describe_planned,
     load_roster,
-    write_matches,
 )
 from soccer.models import (
     FINAL_THIRD_SIZE,
@@ -236,7 +234,7 @@ def plan_single_elim(stage, *, actor=None):
         ]
 
 
-def generate_single_elim(stage, *, actor=None, fingerprint=None):
+def generate_single_elim(stage, *, actor=None, fingerprint=None, edits=None):
     """Generate the whole bracket for ``stage`` inside one locked transaction.
 
     A bracket planned ahead (``plan_single_elim``) is filled by label instead: the seeds
@@ -256,11 +254,11 @@ def generate_single_elim(stage, *, actor=None, fingerprint=None):
         if existing and not all(is_planned_row(m) for m in existing):
             assert_no_existing_matches(stage)
         # Entries are locked too: admin paths that re-point a team do not take the Stage lock.
-        roster = load_roster(stage, for_update=True)
-        proposal = propose_single_elim(stage, config, roster)
-        check_fingerprint(proposal, fingerprint)
-        matches = write_matches(stage, proposal)
-        freeze_active_entries(stage)
+        result = review(
+            stage, config, propose_single_elim, load_roster(stage, for_update=True), edits
+        )
+        roster = result.proposal.roster
+        matches = commit_review(stage, result, edits, fingerprint)
         if matches.deleted or matches.changed:
             logger.info(
                 "Planned bracket filled: stage=%s (pk=%s) deleted=%s changed=%s",

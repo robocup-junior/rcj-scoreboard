@@ -1,0 +1,6 @@
+<select name="seat-{{ seat }}" form="action-confirm-form" class="seat-select"
+        aria-label="{{ side|title }} team of {{ seat }}">
+  {% for team in preview.roster_teams %}
+    <option value="{{ team.pk }}" {% if team.pk == current %}selected{% endif %}>{{ team.name }}</option>
+  {% endfor %}
+</select>

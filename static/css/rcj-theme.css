@@ -2625,3 +2625,7 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .team-reach-name { color: var(--bs-secondary-color, #6c757d); }
 .team-reach-list { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 6px; }
 .team-reach-list li { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+
+/* Fixture preview (#375): a seat's team is a button that swaps with the next one tapped. */
+.seat-chip.is-selected { outline: 2px solid var(--accent, currentColor); outline-offset: 1px; }
+.seat-chip { min-height: 32px; }

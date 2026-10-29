@@ -132,6 +132,8 @@ class StageActionView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixi
     submit_label = ""
     cancel_url_name = "tournament:entry_list"
     post_url_name = ""
+    # The confirm page's own (GET) URL, for forms that re-render it with new parameters.
+    page_url_name = ""
 
     def build_plan(self):
         raise NotImplementedError
@@ -148,6 +150,7 @@ class StageActionView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixi
             error_title=self.error_title,
             submit_label=self.get_submit_label(plan),
             post_url=self.url(self.post_url_name),
+            page_url=self.url(self.page_url_name or self.post_url_name),
             cancel_url=self.url(self.cancel_url_name),
         )
         return ctx
