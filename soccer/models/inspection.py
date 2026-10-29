@@ -23,11 +23,18 @@ class LeagueInspectionProfile(models.Model):
     class Category(models.TextChoices):
         VISION = "vision", "Soccer Vision"
         INFRARED = "infrared", "Soccer Infrared"
+        ENTRY_STANDARD_KIT = "entry_sk", "Soccer Entry Standard Kit"
+        ENTRY_INFRARED = "entry_ir", "Soccer Entry Infrared"
         RESCUE = "rescue", "Rescue"
         ONSTAGE = "onstage", "OnStage"
 
     CATEGORY_CHOICES_BY_LEAGUE_TYPE = {
-        League.Type.SOCCER: (Category.VISION, Category.INFRARED),
+        League.Type.SOCCER: (
+            Category.VISION,
+            Category.INFRARED,
+            Category.ENTRY_STANDARD_KIT,
+            Category.ENTRY_INFRARED,
+        ),
         League.Type.RESCUE: (Category.RESCUE,),
         League.Type.ONSTAGE: (Category.ONSTAGE,),
     }
@@ -35,6 +42,8 @@ class LeagueInspectionProfile(models.Model):
         League.Type.RESCUE: 1,
         League.Type.ONSTAGE: 1,
     }
+    # The Entry leagues are 1v1: one robot per team.
+    ROBOTS_PER_TEAM_BY_CATEGORY = {Category.ENTRY_STANDARD_KIT: 1, Category.ENTRY_INFRARED: 1}
 
     league = models.OneToOneField(
         League, on_delete=models.CASCADE, related_name="inspection_profile"
@@ -53,7 +62,16 @@ class LeagueInspectionProfile(models.Model):
     class Meta:
         constraints = [
             models.CheckConstraint(
-                condition=models.Q(category__in=["vision", "infrared", "rescue", "onstage"]),
+                condition=models.Q(
+                    category__in=[
+                        "vision",
+                        "infrared",
+                        "entry_sk",
+                        "entry_ir",
+                        "rescue",
+                        "onstage",
+                    ]
+                ),
                 name="soccer_inspectionprofile_category_valid",
             ),
             models.CheckConstraint(
@@ -79,6 +97,10 @@ class LeagueInspectionProfile(models.Model):
     @classmethod
     def default_robots_per_team_for_league_type(cls, league_type):
         return cls.ROBOTS_PER_TEAM_BY_LEAGUE_TYPE.get(league_type)
+
+    @classmethod
+    def default_robots_per_team_for_category(cls, category):
+        return cls.ROBOTS_PER_TEAM_BY_CATEGORY.get(category)
 
 
 class Robot(models.Model):
@@ -198,6 +220,9 @@ class InspectionMeasurement(models.Model):
     value_number = models.DecimalField(max_digits=7, decimal_places=2, null=True, blank=True)
     value_bool = models.BooleanField(null=True, blank=True)
     passed = models.BooleanField(null=True, blank=True)
+    # How a battery voltage was entered (cells, nominal or measured + tolerance), so an
+    # edit shows the inspector's own inputs again. Empty for other criteria.
+    inputs = models.JSONField(default=dict, blank=True)
 
     class Meta:
         ordering = ["inspection", "id"]
