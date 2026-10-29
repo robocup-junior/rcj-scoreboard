@@ -13,7 +13,7 @@ from django.urls import reverse
 
 from core.ical import links
 from core.ical_models import CalendarExportLink
-from core.models import Stage, StageRound, TeamContact
+from core.models import EventBlock, Stage, StageRound, TeamContact
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, UserFactory
 from rescue.tests.factories import RescueRunFactory
 from soccer.models import Match, ScheduleTemplate
@@ -339,3 +339,44 @@ def test_no_mail_is_sent_and_the_log_has_no_tokens(world):
     assert mail.outbox == []
     text = " ".join(f"{e.changes} {e.object_repr}" for e in LogEntry.objects.all())
     assert token not in text
+
+
+# --- event blocks in a team feed ---------------------------------------------------------------
+
+
+def _block(world, name, kind, league=None, **extra):
+    t = world["t"]
+    return EventBlock.objects.create(
+        tournament=t,
+        name=name,
+        date=t.start_date,
+        starts_at=dt.time(12),
+        ends_at=dt.time(13),
+        kind=kind,
+        league=league,
+        grid_after="restart" if kind == "blocked" else "",
+        **extra,
+    )
+
+
+def test_team_feed_shows_lunch_and_blocked_periods_for_its_league_only(world):
+    other_league = LeagueFactory(tournament=world["t"], abbrev="OTH")
+    _block(world, "Lunch", "lunch")
+    _block(world, "Ceremony", "blocked", league=world["league"])
+    _block(world, "Other league ceremony", "blocked", league=other_league)
+    response, events = feed(team_link(world))
+    assert response.status_code == 200
+    names = {str(e["SUMMARY"]) for e in events}
+    assert {"Lunch", "Ceremony"} <= names
+    assert "Other league ceremony" not in names
+
+
+def test_team_feed_hides_info_blocks_and_referee_feed_has_no_blocks(world):
+    _block(world, "Staff note", "info")
+    _block(world, "Lunch", "lunch")
+    _, events = feed(team_link(world))
+    assert "Staff note" not in {str(e["SUMMARY"]) for e in events}
+    referee = RefereeFactory(tournament=world["t"])
+    link = links.get_or_create_link(world["t"], "referee", referee=referee)[0]
+    _, ref_events = feed(link)
+    assert "Lunch" not in {str(e["SUMMARY"]) for e in ref_events}

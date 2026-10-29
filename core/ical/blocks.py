@@ -9,15 +9,27 @@ from core.ical.export import ExportItem, ExportRequest
 from core.models import EventBlock
 
 
+def team_visible(block: EventBlock) -> bool:
+    """May a team's feed show this block? Lunch and blocked periods always (team decision,
+    2026-10-29); info blocks only when they are public (#411)."""
+    return block.kind in (EventBlock.Kind.LUNCH, EventBlock.Kind.BLOCKED)
+
+
 def export_items(request: ExportRequest) -> list[ExportItem]:
-    """Event and league feeds list every block of the event (a staff view of the venue); the
-    team and referee feeds are wider-shared and list none of them yet."""
-    if request.scope not in ("event", "league"):
+    """Event and league feeds list every block of the event (a staff view of the venue). A team
+    feed lists the lunch and blocked periods that apply to its league, since they explain the
+    gaps in its day (``team_visible``); the referee feed lists none."""
+    if request.scope not in ("event", "league", "team"):
         return []
     tz = zoneinfo.ZoneInfo(request.tournament.timezone)
     blocks = EventBlock.objects.filter(tournament=request.tournament).select_related("league")
     if request.scope == "league":
         blocks = [b for b in blocks if b.league_id in (None, request.leagues[0].pk)]
+    elif request.scope == "team":
+        league_id = request.team.league_id if request.team else None
+        blocks = [
+            b for b in blocks if team_visible(b) and b.league_id in (None, league_id)
+        ]
     items = []
     for block in blocks:
         start = dt.datetime.combine(block.date, block.starts_at, tzinfo=tz)
