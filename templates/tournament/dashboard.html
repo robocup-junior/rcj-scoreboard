@@ -114,6 +114,26 @@
   </form>
 </div>
 {% endif %}
+{% if other_events %}
+<div class="panel" id="other-events">
+  <div class="panel-head"><div class="panel-title">Other events <span class="muted">· {{ other_events|length }}</span></div></div>
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless stack" aria-label="Other events">
+      <thead><tr><th>When</th><th>Event</th><th>Where</th><th>For</th></tr></thead>
+      <tbody>
+        {% for event in other_events %}
+          <tr>
+            <td class="mono">{% timezone tournament.timezone %}{{ event.starts_at|date:"D j M H:i" }}&ndash;{{ event.ends_at|date:"H:i" }}{% endtimezone %}</td>
+            <td class="stack-title">{{ event.name }} <span class="pill mute">{{ event.get_kind_display }}</span></td>
+            <td>{{ event.place_label|default:"–" }}</td>
+            <td>{% for league in event.leagues.all %}{{ league.abbrev }}{% if not forloop.last or event.teams.all %}, {% endif %}{% endfor %}{% for team in event.teams.all %}{{ team.name }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
 {% if "results.enter" in nav_soccer_caps %}
   <div class="mb-3">
     <a class="btn btn-primary"

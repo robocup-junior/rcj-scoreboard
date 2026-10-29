@@ -107,6 +107,9 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             .order_by("league__order", "name")
         )
         ctx["todo_groups"] = self._todo_groups() if self.has_staff_role else []
+        from core.team_events import public_events
+
+        ctx["other_events"] = list(public_events(self.tournament))
         ctx["is_catigoal_import"] = bool(
             (self.tournament.external_ref or {}).get("catigoal", {}).get("slug")
         )

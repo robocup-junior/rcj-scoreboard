@@ -12,6 +12,10 @@
   <p class="text-muted">No upcoming matches.</p>
 {% endif %}
 
+{% if events %}
+  {% include "referee/_staff_events.html" %}
+{% endif %}
+
 {% if unscheduled %}
   <h3 class="h5 mt-4 mb-2">Unscheduled</h3>
   {% include "referee/_match_rows.html" with assignments=unscheduled %}
