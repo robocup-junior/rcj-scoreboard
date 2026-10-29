@@ -46,6 +46,7 @@ _UNPLACED_REASON_LABELS = {
     UnplacedReason.INSUFFICIENT_REFEREES.value: "Not enough eligible referees",
     UnplacedReason.WAITS_FOR_SCHEDULE.value: "Waits for earlier matches to get a time",
     UnplacedReason.TEAM_REST.value: "Would break a team's rest",
+    UnplacedReason.TEAM_EVENT.value: "Would overlap a team event",
 }
 
 
@@ -98,7 +99,11 @@ class _UnplacedRow(NamedTuple):
 
 
 def _unplaced_detail_text(reason: str, detail: dict) -> str:
-    if reason in (UnplacedReason.WAITS_FOR_SCHEDULE.value, UnplacedReason.TEAM_REST.value):
+    if reason in (
+        UnplacedReason.WAITS_FOR_SCHEDULE.value,
+        UnplacedReason.TEAM_REST.value,
+        UnplacedReason.TEAM_EVENT.value,
+    ):
         return str(detail.get("message", ""))
     if reason != UnplacedReason.INSUFFICIENT_REFEREES.value:
         return ""

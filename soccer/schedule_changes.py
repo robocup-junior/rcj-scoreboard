@@ -231,6 +231,31 @@ def rest_slots_label(match) -> str:
     return f"{slots} free slot{'s' if slots != 1 else ''}"
 
 
+def team_event_overlaps(placement, state, tz) -> list[str]:
+    """Team events in the way of a proposed slot: a team of the match, or the table.
+
+    A warning, not a refusal: hosts sometimes put a game over an interview on purpose.
+    """
+    match = placement.match
+    start = placement.start
+    end = start + effective_match_duration(match)
+    found = []
+    for label, team_id in (("Home", match.home_team_id), ("Away", match.away_team_id)):
+        for e_start, e_end, name in state.team_events.get(team_id, []):
+            if start < e_end and e_start < end:
+                found.append(
+                    f"the {label.lower()} team is in {name} ({e_start.astimezone(tz):%H:%M}-"
+                    f"{e_end.astimezone(tz):%H:%M})"
+                )
+    for e_start, e_end, name in state.field_events.get(placement.field.pk, []):
+        if start < e_end and e_start < end:
+            found.append(
+                f"{placement.field.name} is held by {name} ({e_start.astimezone(tz):%H:%M}-"
+                f"{e_end.astimezone(tz):%H:%M})"
+            )
+    return found
+
+
 def _block_label(block, tz):
     start, end = block.start.astimezone(tz), block.end.astimezone(tz)
     return f"{block.name} ({start:%H:%M}-{end:%H:%M})"
@@ -259,23 +284,34 @@ def _apply_changes(changes, *, persist, confirm_blocked=False):
     tz = zoneinfo.ZoneInfo(placements[0].match.stage.league.tournament.timezone)
     confirmed = {}
     rest_confirmed = {}
+    event_confirmed = {}
     for placement in placements:
+        if event_overlaps := team_event_overlaps(placement, state, tz):
+            event_confirmed[placement.match.pk] = "; ".join(event_overlaps)
         overlaps = blocked_overlaps(placement, state)
         if overlaps:
             confirmed[placement.match.pk] = ", ".join(_block_label(b, tz) for b in overlaps)
     for pk, who in rest_short.items():
         rest_confirmed[pk] = who
-    if (confirmed or rest_confirmed) and not confirm_blocked:
+    if (confirmed or rest_confirmed or event_confirmed) and not confirm_blocked:
         by_pk = {p.match.pk: p.match for p in placements}
-        warnings = [
-            f"{by_pk[pk].code}: this is during a blocked period: {label}. "
-            "Confirm to place it there anyway."
-            for pk, label in confirmed.items()
-        ] + [
-            f"{by_pk[pk].code}: the {who} would get less rest than the {rest_slots_label(by_pk[pk])} "
-            "between matches. Confirm to place it there anyway."
-            for pk, who in rest_confirmed.items()
-        ]
+        warnings = (
+            [
+                f"{by_pk[pk].code}: this is during a blocked period: {label}. "
+                "Confirm to place it there anyway."
+                for pk, label in confirmed.items()
+            ]
+            + [
+                f"{by_pk[pk].code}: the {who} would get less rest than the {rest_slots_label(by_pk[pk])} "
+                "between matches. Confirm to place it there anyway."
+                for pk, who in rest_confirmed.items()
+            ]
+            + [
+                f"{by_pk[pk].code}: this overlaps a team event: {what}. "
+                "Confirm to place it there anyway."
+                for pk, what in event_confirmed.items()
+            ]
+        )
         raise ScheduleChangeError(warnings, needs_confirm=True)
     if persist:
         for placement in placements:
@@ -314,6 +350,8 @@ def _apply_changes(changes, *, persist, confirm_blocked=False):
                 slot_change["confirmed_blocked_period"] = ["", confirmed[match.pk]]
             if match.pk in rest_confirmed:
                 slot_change["confirmed_team_rest"] = ["", rest_confirmed[match.pk]]
+            if match.pk in event_confirmed:
+                slot_change["confirmed_team_event"] = ["", event_confirmed[match.pk]]
             previous = getattr(match, "previous_duration", match.duration)
             if previous != match.duration:
                 slot_change["duration"] = [str(previous), str(match.duration)]
