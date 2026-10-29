@@ -39,6 +39,20 @@ class TeamServicesRequiredMixin(CapabilityRequiredMixin):
         return Cap.RESCUE_TEAM_SERVICES in self.staff.caps(league)
 
 
+class TeamResourcesRequiredMixin(CapabilityRequiredMixin):
+    """Staff pages for the Cabinet and surveys (#402): hosts and the committee of any sport.
+
+    ``Cap.TEAM_RESOURCES`` is checked anywhere in the tournament; pages that show or change
+    one league's data narrow it with ``can_use_league``, so a committee only reaches the
+    leagues of its own sport. Rescue's committee holds it as before."""
+
+    required_caps = Cap.TEAM_RESOURCES
+    capability_sport = None
+
+    def can_use_league(self, league):
+        return Cap.TEAM_RESOURCES in self.staff.caps(league)
+
+
 def get_or_create_team_profile(team):
     """Lazily create a RescueTeamProfile the first time a self-service
     feature needs one for ``team``. Teams created through the normal Team
@@ -92,7 +106,7 @@ class TeamPortalMixin:
             # documents capability (soccer materials).
             staff_access = any(
                 can(request.user, self.tournament, cap, league=self.team.league)
-                for cap in (Cap.RESCUE_TEAM_SERVICES, Cap.DOCS_CONFIGURE)
+                for cap in (Cap.RESCUE_TEAM_SERVICES, Cap.TEAM_RESOURCES, Cap.DOCS_CONFIGURE)
             )
             if not (contact_access or staff_access):
                 raise Http404

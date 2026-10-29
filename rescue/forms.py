@@ -1226,10 +1226,12 @@ class RescueSurveyBuilderForm(forms.ModelForm):
     ``RescueDocumentConfigForm``: ``questions`` is edited as raw JSON in a
     textarea with strict server-side shape validation on save
     (``validate_questions_shape``), not a rich client-side builder.
-    ``leagues``/``teams`` are scoped to this survey's tournament's Rescue
-    leagues/teams -- both may be left empty, which targets the whole
+    ``leagues``/``teams`` are scoped to this survey's tournament's leagues/teams
+    (of any sport, #402) -- both may be left empty, which targets the whole
     tournament (see ``Survey.targets_team``); ``require_targets`` (set for
-    callers who are not hosts) makes at least one of them mandatory."""
+    callers who are not hosts) makes at least one of them mandatory, and
+    ``allowed_leagues`` (a League queryset, set for them too) narrows the choices to
+    the leagues they manage, so a committee never targets another sport's teams."""
 
     questions_json = forms.CharField(
         required=False,
@@ -1261,7 +1263,7 @@ class RescueSurveyBuilderForm(forms.ModelForm):
             "top_description": forms.Textarea(attrs={"rows": 3}),
         }
 
-    def __init__(self, *args, tournament, require_targets=False, **kwargs):
+    def __init__(self, *args, tournament, require_targets=False, allowed_leagues=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.tournament = tournament
         self.require_targets = require_targets
@@ -1272,14 +1274,15 @@ class RescueSurveyBuilderForm(forms.ModelForm):
         # afterwards would silently discard them (widget.choices stays
         # empty, rendering an empty checkbox list with no error).
         self.fields["leagues"].widget = forms.CheckboxSelectMultiple()
-        self.fields["leagues"].queryset = tournament.leagues.filter(
-            league_type=League.Type.RESCUE
-        ).order_by("abbrev")
+        leagues = tournament.leagues.all()
+        if allowed_leagues is not None:
+            leagues = leagues.filter(pk__in=[league.pk for league in allowed_leagues])
+        self.fields["leagues"].queryset = leagues.order_by("abbrev")
         self.fields["leagues"].required = False
         self.fields["teams"].widget = forms.CheckboxSelectMultiple()
-        self.fields["teams"].queryset = Team.objects.filter(
-            league__tournament=tournament, league__league_type=League.Type.RESCUE
-        ).order_by("league__abbrev", "name")
+        self.fields["teams"].queryset = Team.objects.filter(league__in=leagues).order_by(
+            "league__abbrev", "name"
+        )
         self.fields["teams"].required = False
         if self.instance.pk and not self.is_bound:
             self.fields["questions_json"].initial = json.dumps(self.instance.questions, indent=2)

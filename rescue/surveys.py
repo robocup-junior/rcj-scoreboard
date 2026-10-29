@@ -82,7 +82,7 @@ from core.models import League, Team
 from core.roles import Cap
 from core.storage import delete_storage_file_on_commit
 from rescue.documents import QUESTION_ID_MAX_LENGTH, UPLOAD_PATH_QUESTION_ID_CHARS
-from rescue.portal import TeamPortalMixin, TeamServicesRequiredMixin
+from rescue.portal import TeamPortalMixin, TeamResourcesRequiredMixin
 
 #: Mirrors ``models/survey.js``'s ``QUESTION_TYPES``.
 SURVEY_QUESTION_TYPES = frozenset(
@@ -333,11 +333,11 @@ def _delete_survey_file_answer(sender, instance, **kwargs):
 # ---------------------------------------------------------------------------
 
 
-class RescueSurveyStaffMixin(TeamServicesRequiredMixin):
+class RescueSurveyStaffMixin(TeamResourcesRequiredMixin):
     """Staff survey pages. Hosts manage every survey. Anyone else (the rescue committee)
     only manages surveys whose every target is a league they hold the capability in:
-    an untargeted survey reaches every team of the tournament, soccer included, so it
-    stays host-only, as does one that targets another sport's teams."""
+    an untargeted survey reaches every team of the tournament, so it stays host-only, as
+    does one that targets another sport's teams."""
 
     def can_manage_survey(self, survey):
         if self.staff.everything:
@@ -390,14 +390,12 @@ class RescueSurveyListView(RescueSurveyStaffMixin, TemplateView):
 
         form = RescueSurveyCreateForm(request.POST, tournament=self.tournament)
         # A new survey starts untargeted (every team), which only hosts may manage.
-        # Anyone else starts it on the rescue leagues they manage.
+        # Anyone else starts it on the leagues they manage (their sport's).
         start_leagues = [
-            league
-            for league in self.tournament.leagues.filter(league_type=League.Type.RESCUE)
-            if self.can_use_league(league)
+            league for league in self.tournament.leagues.all() if self.can_use_league(league)
         ]
         if not self.staff.everything and not start_leagues:
-            form.add_error(None, "There is no rescue league to target a survey at yet.")
+            form.add_error(None, "There is no league you manage to target a survey at yet.")
         if form.is_valid():
             survey = form.save()
             if not self.staff.everything:
@@ -430,6 +428,9 @@ class RescueSurveyBuilderView(RescueSurveyStaffMixin, View):
             instance=survey,
             tournament=self.tournament,
             require_targets=not self.staff.everything,
+            allowed_leagues=None
+            if self.staff.everything
+            else [lg for lg in self.tournament.leagues.all() if self.can_use_league(lg)],
         )
 
     def get(self, request, *args, **kwargs):
@@ -710,7 +711,7 @@ class RescueSurveyFormView(TeamPortalMixin, View):
         answer = self._answer(survey)
         # Team-services staff bypass the opens_at/deadline/fixed gates (see
         # ``TeamPortalMixin.staff_can``).
-        is_staff = self.staff_can(Cap.RESCUE_TEAM_SERVICES)
+        is_staff = self.staff_can(Cap.TEAM_RESOURCES)
         if not is_staff and not survey.is_open():
             return self._render_not_open(request, survey)
         editable = not self.tournament.is_archived and (
@@ -721,7 +722,7 @@ class RescueSurveyFormView(TeamPortalMixin, View):
     def post(self, request, *args, **kwargs):
         survey = self._survey()
         answer = self._answer(survey)
-        is_staff = self.staff_can(Cap.RESCUE_TEAM_SERVICES)
+        is_staff = self.staff_can(Cap.TEAM_RESOURCES)
         if not is_staff and not survey.is_open():
             return HttpResponseForbidden("This survey is not open yet.")
 

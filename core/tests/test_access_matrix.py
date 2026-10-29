@@ -387,16 +387,16 @@ CAPABILITIES = {
     "rescue:stage_runs": CapabilityRule(Cap.SCHEDULE_VIEW, "league", post=Cap.SCHEDULE_EDIT),
     "rescue:stage_run_edit": CapabilityRule(Cap.RESULTS_ENTER, "league"),
     "rescue:stage_technical_challenge": CapabilityRule(Cap.RESULTS_ENTER, "league"),
-    "rescue:cabinet_browse": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
-    "rescue:cabinet_league": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
-    "rescue:cabinet_team": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
+    "rescue:cabinet_browse": CapabilityRule(Cap.TEAM_RESOURCES, None),
+    "rescue:cabinet_league": CapabilityRule(Cap.TEAM_RESOURCES, None),
+    "rescue:cabinet_team": CapabilityRule(Cap.TEAM_RESOURCES, None),
     "rescue:team_portal_create": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
-    "rescue:cabinet_file": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
+    "rescue:cabinet_file": CapabilityRule(Cap.TEAM_RESOURCES, None),
     "rescue:document_config": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
-    "rescue:survey_list": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
-    "rescue:survey_edit": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
-    "rescue:survey_answers": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
-    "rescue:survey_answer_file": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
+    "rescue:survey_list": CapabilityRule(Cap.TEAM_RESOURCES, None),
+    "rescue:survey_edit": CapabilityRule(Cap.TEAM_RESOURCES, None),
+    "rescue:survey_answers": CapabilityRule(Cap.TEAM_RESOURCES, None),
+    "rescue:survey_answer_file": CapabilityRule(Cap.TEAM_RESOURCES, None),
     "rescue:reservation_list": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
     "rescue:reservation_edit": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
     "rescue:reservation_slots": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
@@ -472,6 +472,21 @@ EMPTY_POST_404 = frozenset(
 # the capability (a committee only reads mail sent to teams of its sport). The world's one email
 # goes to a soccer team.
 OBJECT_SPORT_404 = {"tournament:mail_detail": (Cap.MAIL_SEND, SOCCER)}
+
+# The Cabinet and surveys are open to the committee of every sport (#402), but one folder or
+# survey belongs to a league: past the gate, a caller without the capability in the object's
+# sport (the world's folders and survey are Rescue's) gets a 403.
+OBJECT_SPORT_403 = {
+    name: (Cap.TEAM_RESOURCES, RESCUE)
+    for name in (
+        "rescue:cabinet_league",
+        "rescue:cabinet_team",
+        "rescue:cabinet_file",
+        "rescue:survey_edit",
+        "rescue:survey_answers",
+        "rescue:survey_answer_file",
+    )
+}
 
 # The portal link of one team, or a document image's unguessable key, is the whole credential:
 # no visibility check, no sign-in, identical for every caller. A wrong token is a 404.
@@ -1057,6 +1072,12 @@ def expected_outcome(
         cap, object_sport = OBJECT_SPORT_404[route.name]
         if cap not in caller.caps(object_sport):
             return Outcome.NOT_FOUND
+    if outcome is Outcome.ALLOW and route.name in OBJECT_SPORT_403:
+        cap, object_sport = OBJECT_SPORT_403[route.name]
+        # The file downloads take no POST: the gate lets it through to a 405.
+        file_post = route.name.endswith("_file") and method == "POST"
+        if cap not in caller.caps(object_sport) and not file_post:
+            return Outcome.FORBIDDEN
     return outcome
 
 
@@ -1271,7 +1292,7 @@ def _wrong_abbrev_expected(route, caller, method, *, public, sport):
         policy = CAPABILITIES[route.name]
         if policy.cap(method) not in caller.caps(_scope_sport(route, sport)):
             return Outcome.FORBIDDEN
-    if route.name == "rescue:cabinet_league" and Cap.RESCUE_TEAM_SERVICES not in caller.caps(sport):
+    if route.name == "rescue:cabinet_league" and Cap.TEAM_RESOURCES not in caller.caps(sport):
         return Outcome.FORBIDDEN
     return _WRONG_ABBREV_HANDLER_STATUS.get(route.name, {}).get(method, 404)
 
