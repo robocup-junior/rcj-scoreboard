@@ -59,6 +59,7 @@ COLUMNS = (
     "eligible_leagues",
     "available_windows",
     "cannot_host",
+    "notify_consent",
 )
 #: Columns old files still carry: accepted so they import, ignored, and warned about.
 LEGACY_COLUMNS = ("position",)
@@ -533,6 +534,14 @@ def _parse_row(raw: dict, row_number: int, present: set, lookups: _Lookups, tour
             warnings["available_windows"] = warning
     if "cannot_host" in present:
         _parse_teams(cell("cannot_host"), lookups, errors, data)
+    if "notify_consent" in present:
+        consent = cell("notify_consent").casefold()
+        if not consent or consent in _FALSE:
+            data["notify_consent"] = False
+        elif consent in _TRUE:
+            data["notify_consent"] = True
+        else:
+            errors["notify_consent"] = f"Not a yes/no value: {cell('notify_consent')!r}"
 
     return ParsedRow(
         row_number=row_number,
@@ -557,7 +566,7 @@ def _validate_and_classify(records, present: set, tournament, tz) -> list[Parsed
     named = [r for r in rows if not ({"first_name", "last_name"} & r.errors.keys())]
     existing_by_name: dict[str, list[Referee]] = defaultdict(list)
     if named:
-        for referee in Referee.objects.filter(tournament=tournament):
+        for referee in Referee.objects.filter(tournament=tournament).select_related("user"):
             existing_by_name[normalize_name(f"{referee.first_name} {referee.last_name}")].append(
                 referee
             )
@@ -584,6 +593,7 @@ def _validate_and_classify(records, present: set, tournament, tz) -> list[Parsed
         if row.action == "create":
             for key, default in _DEFAULTS.items():
                 row.data.setdefault(key, list(default) if isinstance(default, list) else default)
+            _check_notify_consent(row, None)
         elif row.action == "update":
             _fill_from_existing(row, existing[row.existing_pk], state, lookups, tz)
             if not row.diff:
@@ -729,6 +739,34 @@ def _fill_from_existing(row: ParsedRow, referee: Referee, state, lookups: _Looku
     for key, (before, after) in changes.items():
         if before != after:
             row.diff[key] = f"{_show(before, tz)} → {_show(after, tz)}"
+    _check_notify_consent(row, referee)
+
+
+def referee_email(referee: Referee) -> str:
+    """The address schedule emails go to: the linked account's, else the login email."""
+    return (referee.user.email if referee.user_id else referee.login_email or "").strip().lower()
+
+
+def _check_notify_consent(row: ParsedRow, referee: Referee | None) -> None:
+    """A "yes" in the consent column records the referee's agreement to schedule emails.
+
+    The file carries no address, so it works on the referee's login email; without one the
+    consent cannot be recorded and the row says so. A "no" or blank cell changes nothing
+    (the referee, or a host on the form, switches emails off).
+    """
+    if not row.data.get("notify_consent"):
+        return
+    email = referee_email(referee) if referee is not None else ""
+    if not email:
+        row.warnings["notify_consent"] = (
+            "Schedule emails not switched on: this referee has no login email yet."
+        )
+        row.data["notify_consent"] = False
+        return
+    from core.notifications.optin import has_active_optin
+
+    if not has_active_optin(referee.tournament, email):
+        row.diff["notify_consent"] = "no → yes (schedule emails)"
 
 
 def _level_text(level) -> str | None:

@@ -28,6 +28,7 @@ from core.csv_safe import csv_safe
 from core.forms.referee import RefereeImportUploadForm
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import League, Team
+from core.notifications import optin
 from core.referee_import import (
     COLUMNS,
     assignment_problems,
@@ -35,6 +36,7 @@ from core.referee_import import (
     full_name,
     normalize_name,
     parse_referee_file,
+    referee_email,
     windows_from_iso,
 )
 from core.roles import Cap, Sport
@@ -59,6 +61,7 @@ _DIFF_LABELS = {
     "eligible_leagues": "leagues",
     "available_windows": "available",
     "cannot_host": "can't referee",
+    "notify_consent": "schedule emails",
 }
 # ``ParsedRow.errors`` keys: the file's columns plus the row-level checks.
 _ERROR_LABELS = {
@@ -72,6 +75,7 @@ _ERROR_LABELS = {
     "eligible_leagues": "Leagues",
     "available_windows": "Available",
     "cannot_host": "Can't referee",
+    "notify_consent": "Notify consent",
     "name": "Name",
     "assignments": "Match assignments",
     "unassign": "Unassigned",
@@ -178,8 +182,9 @@ def template_rows(tournament) -> list[list[str]]:
             csv_safe(", ".join(codes[:2])),
             "; ".join(windows),
             "",
+            "",
         ],
-        ["Tim", "Roth", "yes", "", "", "", "", csv_safe(", ".join(codes[:1])), "", ""],
+        ["Tim", "Roth", "yes", "", "", "", "", csv_safe(", ".join(codes[:1])), "", "", ""],
     ]
 
 
@@ -413,6 +418,21 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
             if changed:
                 referee.save()
             self.sync_children(referee, data, columns, is_new=is_new)
+            if data.get("notify_consent") and (is_new or "notify_consent" in columns):
+                self.record_notify_consent(referee)
+
+    def record_notify_consent(self, referee):
+        """The file's "yes": the referee agreed to schedule emails (recorded as a CSV import)."""
+        email = referee_email(referee)
+        if not email:
+            return
+        optin.apply_host_choice(
+            self.tournament,
+            email,
+            notify=True,
+            recorded_by=self.request.user,
+            note="Agreed to receive schedule emails (notify_consent column of the referee CSV)",
+        )
 
     @staticmethod
     def check_windows(tournament, rows, columns):

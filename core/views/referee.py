@@ -219,7 +219,11 @@ class _RefereeFormMixin(
     capability_sport = Sport.SOCCER
 
     def get_form_kwargs(self):
-        return {**super().get_form_kwargs(), "tournament": self.tournament}
+        return {
+            **super().get_form_kwargs(),
+            "tournament": self.tournament,
+            "recorded_by": self.request.user,
+        }
 
     def form_valid(self, form):
         before = form.instance.user_id
@@ -232,6 +236,7 @@ class _RefereeFormMixin(
                 form.sync_eligibility(self.object)
                 form.sync_conflicts(self.object)
                 form.save_initial_availability(self.object)
+                form.record_notification_choice(self.object)
                 if self.object.user_id not in (None, before):
                     # An existing account was linked just now: it gets the default roles the
                     # person saving may grant, as on the other add forms. After the conflict
