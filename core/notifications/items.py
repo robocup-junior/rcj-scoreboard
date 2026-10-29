@@ -37,6 +37,10 @@ class Item:
     #: A reminder is pointless once the item is cancelled.
     cancelled: bool = False
     extra: dict = field(default_factory=dict)
+    #: Minutes before the start to remind; ``None``: the tournament's own lead (#435).
+    lead_minutes: int | None = None
+    #: ``False``: not for people who only follow a team (they get public items only).
+    public: bool = True
 
 
 def _iso(dt) -> str | None:
