@@ -32,9 +32,10 @@ from core.referee_import import (
     COLUMNS,
     assignment_problems,
     current_data,
-    format_window,
+    full_name,
     normalize_name,
     parse_referee_file,
+    windows_from_iso,
 )
 from core.roles import Cap, Sport
 from soccer.assignments import UnassignNeedsConfirmation, update_conflicts
@@ -43,7 +44,7 @@ from soccer.models import (
     RefereeAvailability,
     RefereeLeagueEligibility,
 )
-from soccer.models.referee import check_window_in_tournament
+from soccer.models.referee import check_window_in_tournament, format_window
 
 logger = logging.getLogger(__name__)
 
@@ -94,10 +95,6 @@ def _session_key_for(tournament):
     return f"referee_import:{tournament.pk}"
 
 
-def _full_name(data) -> str:
-    return f"{data['first_name']} {data['last_name']}".strip()
-
-
 def _display_rows(rows, tournament) -> list[dict]:
     """JSON-safe preview rows: league codes, team names and windows already spelled out."""
     tz = zoneinfo.ZoneInfo(tournament.timezone)
@@ -110,15 +107,11 @@ def _display_rows(rows, tournament) -> list[dict]:
             {
                 "row_number": row.row_number,
                 "action": row.action,
-                "name": _full_name(data),
+                "name": full_name(data),
                 "leagues": [leagues.get(pk, f"#{pk}") for pk in data.get("league_ids", [])],
                 "windows": [
-                    format_window(
-                        datetime.datetime.fromisoformat(start),
-                        datetime.datetime.fromisoformat(end),
-                        tz,
-                    )
-                    for start, end in data.get("windows", [])
+                    format_window(start, end, tz)
+                    for start, end in windows_from_iso(data.get("windows", []))
                 ],
                 "teams": [teams.get(pk, f"#{pk}") for pk in data.get("conflict_team_ids", [])],
                 # ``None`` when the row could not be read that far; an overwrite also
@@ -144,23 +137,20 @@ def _display_rows(rows, tournament) -> list[dict]:
 
 
 def _preview_context(view, display_rows, summary, **extra) -> dict:
-    overwrites = [row for row in display_rows if row["action"] == "update"]
-    # Stashed preview rows from before warnings existed have no "warnings" key.
-    warned = [row for row in display_rows if row.get("warnings")]
-    inactive = [
-        row
-        for row in display_rows
-        if row["action"] in ("create", "update") and row.get("active") is False
-    ]
     return {
         **view.scope_context(),
         "rows": display_rows,
         "summary": summary,
         "has_errors": summary["error"] > 0,
-        "overwrites": overwrites,
+        "overwrites": [row for row in display_rows if row["action"] == "update"],
         "importable": summary["create"] + summary["update"],
-        "warned_count": len(warned),
-        "inactive_count": len(inactive),
+        # Stashed preview rows from before warnings existed have no "warnings" key.
+        "warned_count": sum(1 for row in display_rows if row.get("warnings")),
+        "inactive_count": sum(
+            1
+            for row in display_rows
+            if row["action"] in ("create", "update") and row.get("active") is False
+        ),
         **extra,
     }
 
@@ -271,7 +261,6 @@ class RefereeImportUploadView(FormPageMixin, _RefereeImportAccessMixin, FormView
                 ],
                 "summary": parsed.summary,
                 "columns": sorted(parsed.columns),
-                "overwrite_count": parsed.summary["update"],
                 "preview_rows": display_rows,
             }
         return render(self.request, "referee/import_preview.html", context)
@@ -310,7 +299,7 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
                 "Please upload the file again."
             )
 
-        if stash["overwrite_count"] and request.POST.get("confirm_overwrite") != "on":
+        if stash["summary"]["update"] and request.POST.get("confirm_overwrite") != "on":
             # The stash stays, so ticking the box and retrying works.
             return render(
                 request,
@@ -376,7 +365,7 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
         for row in updates:
             referee = referees.get(row["existing_pk"])
             if referee is None:
-                raise _ImportAborted(f"{_full_name(row['data'])} was deleted after the preview.")
+                raise _ImportAborted(f"{full_name(row['data'])} was deleted after the preview.")
             current = current_data(referee)
             data = self.effective_data(row["data"], current, columns)
             problems.extend(assignment_problems(referee, data, current))
@@ -394,9 +383,9 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
                 )
             }
             for row in creates:
-                if normalize_name(_full_name(row["data"])) in taken:
+                if normalize_name(full_name(row["data"])) in taken:
                     raise _ImportAborted(
-                        f"{_full_name(row['data'])} was added after the preview. "
+                        f"{full_name(row['data'])} was added after the preview. "
                         "Please re-upload so it is treated as an overwrite."
                     )
 
@@ -432,17 +421,13 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
         for row in rows:
             if row["action"] != "create" and "available_windows" not in columns:
                 continue
-            for start, end in row["data"]["windows"]:
+            for start, end in windows_from_iso(row["data"]["windows"]):
                 try:
-                    check_window_in_tournament(
-                        tournament,
-                        datetime.datetime.fromisoformat(start),
-                        datetime.datetime.fromisoformat(end),
-                    )
+                    check_window_in_tournament(tournament, start, end)
                 except ValidationError:
                     raise _ImportAborted(
                         "Tournament dates changed since preview; an availability window for "
-                        f"{_full_name(row['data'])} is now outside them. Please re-upload."
+                        f"{full_name(row['data'])} is now outside them. Please re-upload."
                     ) from None
 
     @staticmethod
@@ -470,10 +455,7 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
             _sync(
                 referee.availability.all(),
                 key=lambda row: (row.starts_at, row.ends_at),
-                wanted=[
-                    (datetime.datetime.fromisoformat(start), datetime.datetime.fromisoformat(end))
-                    for start, end in data["windows"]
-                ],
+                wanted=windows_from_iso(data["windows"]),
                 create=lambda window: RefereeAvailability.objects.create(
                     referee=referee, starts_at=window[0], ends_at=window[1]
                 ),
