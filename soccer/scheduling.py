@@ -259,6 +259,11 @@ def lunch_window(league, day, state) -> Interval | None:
     return windows.get(league.pk) or windows.get(None)
 
 
+def lunch_need(league, window) -> datetime.timedelta:
+    """The free gap a lunch asks for: one slot, or the whole block when that is shorter."""
+    return min(league_slot(league), window[1] - window[0])
+
+
 def _keeps_lunch(match, start, state) -> bool:
     """False when the slot takes the last lunch gap of one of the match's teams."""
     league = match.stage.league
@@ -266,7 +271,7 @@ def _keeps_lunch(match, start, state) -> bool:
     if window is None:
         return True
     added = (start, start + effective_match_duration(match))
-    slot = league_slot(league)
+    slot = lunch_need(league, window)
     return all(
         keeps_lunch(state.team_occupancy.get(tid, []), added, window, slot)
         for tid in (match.home_team_id, match.away_team_id)
@@ -494,7 +499,7 @@ def _pick_referees(match, start, state: SchedulingState, n_referees_per_match):
     important = match_is_important(match, state.importance_ctx)
     window = lunch_window(match.stage.league, start.date(), state)
     added = (start, start + duration)
-    slot = league_slot(match.stage.league)
+    slot = lunch_need(match.stage.league, window) if window is not None else None
     eligible.sort(
         key=lambda r: (
             # A referee who would lose their last lunch gap goes after those who keep it.
@@ -829,13 +834,18 @@ def _lunch_missed(report, state) -> list[str]:
             if match_team is not None
         ] + [(("referee", ref.pk), str(ref), state.ref_occupancy) for ref, _ in placed.assignments]
         for (kind, pk), name, occupancy in people:
-            seen[(kind, pk, day)] = (name, occupancy.get(pk, []), window, league_slot(league))
+            seen[(kind, pk, day)] = (
+                name,
+                occupancy.get(pk, []),
+                window,
+                lunch_need(league, window),
+            )
     missed = []
     for (_kind, _pk, day), (name, busy, window, slot) in sorted(
         seen.items(), key=lambda item: (item[0][2], item[1][0])
     ):
         # A lunch block shorter than a slot can only ask for the block's own length.
-        lunch = assess(busy, window, min(slot, window[1] - window[0]))
+        lunch = assess(busy, window, slot)
         if lunch.has_lunch:
             continue
         how = (
