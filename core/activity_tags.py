@@ -153,6 +153,7 @@ TAGS: dict[str, Tags] = {
     "core.TeamContact": Tags(SETUP, leagues=("team__league_id",), teams=("team_id",)),
     # One query for the current leagues, on update entries only: a new field has no leagues
     # yet (they are set after the insert, by a link entry that names them).
+    "core.EventBlock": Tags(SETUP, leagues=("league_id",)),
     "core.Field": Tags(
         SETUP,
         leagues=("leagues__id",),
