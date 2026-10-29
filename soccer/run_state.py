@@ -7,7 +7,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 from core.models import League, Stage, StageEntry
-from soccer import standings
+from soccer import ranking, standings
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, Match, SoccerStageConfig
 from soccer.services.auto_seed import _detect_cut_tie
 
@@ -55,6 +55,8 @@ class StageRunState:
     next_stage_eligible: bool = False
     ineligibility_reason: IneligibilityReason | None = None
     cut: CutInfo | None = None
+    #: Knockout stages only: places, in place of a points table.
+    final_ranking: ranking.FinalRanking | None = None
 
 
 def get_stage_run_state(stage: Stage) -> StageRunState:
@@ -77,6 +79,9 @@ def get_stage_run_state(stage: Stage) -> StageRunState:
         next_stage_eligible=next_stage is not None and reason is None,
         ineligibility_reason=reason,
         cut=_compute_cut(stage, next_stage, seed_source_rows),
+        final_ranking=(
+            ranking.final_ranking(stage) if stage.stage_type == STAGE_TYPE_SINGLE_ELIM else None
+        ),
     )
 
 

@@ -83,7 +83,7 @@ def test_refuses_config_whose_type_field_was_nulled_by_update(stage_type):
 def test_refuses_unsupported_config_value(stage_type, field, value):
     """The DB CHECK blocks these values, so the config is faked in memory."""
     stage, _ = make_soccer_stage(stage_type, entries=3)
-    fake = mock.MagicMock(spec=stage.soccer_config, **{field: value})
+    fake = mock.MagicMock(spec=stage.soccer_config, knockout_format="bracket", **{field: value})
     with (
         mock.patch.object(
             Stage, "soccer_config", new_callable=mock.PropertyMock, return_value=fake

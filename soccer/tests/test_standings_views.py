@@ -262,3 +262,35 @@ def test_standings_headers_explain_their_abbreviations(client, public_tournament
         ("Pts", "Points"),
     ]:
         assert f'<abbr title="{title}">{abbr}</abbr>' in body
+
+
+def _played_final(public_tournament, *, finish=True):
+    """A generated two-team knockout; the first team wins the final when ``finish``."""
+    from soccer.fixtures import generate_single_elim
+    from soccer.tests.factories import report_match
+
+    stage = StageFactory(
+        league=LeagueFactory(tournament=public_tournament), stage_type="single_elim", name="Finals"
+    )
+    SoccerStageConfigFactory(stage=stage, se_bracket_size=2)
+    for seed, name in enumerate(("Alpha", "Beta"), start=1):
+        StageEntryFactory(stage=stage, team=TeamFactory(league=stage.league, name=name), seed=seed)
+    (final,) = generate_single_elim(stage)
+    if finish:
+        report_match(final, 3, 1)
+    return stage
+
+
+def test_finished_knockout_shows_its_final_ranking(client, public_tournament):
+    stage = _played_final(public_tournament)
+    html = body(client, stage)
+    assert "Final ranking" in html and "Ranking so far" not in html
+    assert "No standings to show" not in html
+    assert html.index("Alpha") < html.index("Beta")
+    assert "Won the final" in html and "Lost the final" in html
+
+
+def test_knockout_without_results_keeps_the_empty_state(client, public_tournament):
+    html = body(client, _played_final(public_tournament, finish=False))
+    assert "No results recorded yet" in html
+    assert "Final ranking" not in html and "Ranking so far" not in html
