@@ -220,6 +220,9 @@ class MatchEditView(MatchEditAccessMixin, View):
             return self.dashboard(
                 f"Result saved, but downstream bracket propagation failed for "
                 f"{match.code}. Please contact the host."
+                if not _archived_meanwhile(match)
+                else f"Result saved, but the tournament was archived just now, so the "
+                f"bracket after {match.code} was not updated. Ask the host to unarchive it."
             )
         messages.success(request, f"Result saved for {match.code}.")
         return self.dashboard()
@@ -396,9 +399,18 @@ class MatchReopenView(MatchMixin, CapabilityRequiredMixin, View):
             messages.warning(
                 request,
                 f"Downstream bracket propagation failed for {match.code}. "
-                f"Please check dependent matches.",
+                f"Please check dependent matches."
+                if not _archived_meanwhile(match)
+                else f"The tournament was archived just now, so the bracket after "
+                f"{match.code} was not updated. Ask the host to unarchive it.",
             )
         return self.dashboard()
+
+
+def _archived_meanwhile(match) -> bool:
+    """Whether the tournament is archived now: propagation then skips by design (#213), which
+    is not the failure that "contact the host" means."""
+    return League.objects.filter(pk=match.stage.league_id, tournament__is_archived=True).exists()
 
 
 def _lock_league_for_tokens(match):

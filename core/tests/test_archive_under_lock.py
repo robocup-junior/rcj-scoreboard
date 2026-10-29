@@ -667,6 +667,33 @@ def test_match_edit_result_rechecks_the_archive_under_the_lock(
         assert _result(match)[:3] == (Match.Status.COMPLETED, 2, 1)
 
 
+def test_a_result_saved_just_before_an_archive_says_the_bracket_was_not_updated(
+    host_client, stage, dispatch_sees_live, monkeypatch
+):
+    match = MatchFactory(stage=stage)
+
+    def archived_before_propagation(*args, **kwargs):
+        _archive(stage.league.tournament)
+        return False
+
+    monkeypatch.setattr(
+        "soccer.views.match_edit.resolve_downstream_placeholders_best_effort",
+        archived_before_propagation,
+    )
+    data = {
+        "version": match.version,
+        "status": "completed",
+        "home_goals": "2",
+        "away_goals": "1",
+        "forfeit_side": "",
+        "comment": "",
+    }
+    response = host_client.post(_soccer_url("match_edit", match), data, follow=True)
+    text = response.content.decode()
+    assert "was archived just now" in text and "Please contact the host" not in text
+    assert _result(match)[:3] == (Match.Status.COMPLETED, 2, 1)
+
+
 @both
 def test_results_grid_rechecks_the_archive_under_the_lock(
     host_client, stage, dispatch_sees_live, archived
