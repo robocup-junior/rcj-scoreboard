@@ -36,6 +36,7 @@ from core.setup_apply import apply_template
 from core.team_contacts import linked_teams
 from core.views.join import join_link
 from core.views.volunteer_request import volunteer_link
+from core.volunteer_requests import decidable_requests
 
 
 class HomeView(TemplateView):
@@ -108,6 +109,11 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             ctx["pending_volunteer_requests"] = self.tournament.volunteer_requests.filter(
                 status=VolunteerRequest.Status.PENDING
             ).count()
+        elif self.request.user.is_authenticated:
+            # Committees and other volunteers who may decide requests see them here.
+            ctx["decidable_requests"] = decidable_requests(
+                self.request.user, self.tournament, self.staff
+            )
         ctx["join_link"] = self._member_join_link()
         ctx["volunteer_link"] = volunteer_link(self.request, self.tournament)
         return ctx
