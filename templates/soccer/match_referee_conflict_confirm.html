@@ -9,7 +9,7 @@
 {% block confirm_heading %}Assign {{ referee }} to {{ match.code }}?{% endblock %}
 
 {% block confirm_lead %}
-  <p>{{ match.home_team|default:match.home_placeholder }} vs {{ match.away_team|default:match.away_placeholder }}</p>
+  <p>{{ match.home_label }} vs {{ match.away_label }}</p>
 {% endblock %}
 
 {% block confirm_warning %}

@@ -22,20 +22,20 @@
   </form>
 {% elif m.row_state == "scored" or m.row_state == "readonly" %}
   <div class="mre-row is-scored" data-code="{{ m.code }}">
-    <div class="mre-team mre-team-home">{{ m.home_team.name|default:m.home_placeholder|default:"—" }}</div>
+    <div class="mre-team mre-team-home">{{ m.home_label }}</div>
     <div class="mre-score">
       <span class="mre-result">{{ m.result_label|default:"—" }}</span>
     </div>
-    <div class="mre-team mre-team-away">{{ m.away_team.name|default:m.away_placeholder|default:"—" }}</div>
+    <div class="mre-team mre-team-away">{{ m.away_label }}</div>
     <span class="pill {% if m.row_state == "readonly" %}mute{% else %}ok{% endif %} mre-state">{{ m.status_display }}</span>
 
     {% include "soccer/_match_results_entry_meta.html" %}
   </div>
 {% else %}
   <div class="mre-row is-locked" data-code="{{ m.code }}">
-    <div class="mre-team mre-team-home">{{ m.home_placeholder|default:"—" }}</div>
+    <div class="mre-team mre-team-home">{{ m.home_label }}</div>
     <div class="mre-score"><span class="mre-colon" aria-hidden="true">—</span></div>
-    <div class="mre-team mre-team-away">{{ m.away_placeholder|default:"—" }}</div>
+    <div class="mre-team mre-team-away">{{ m.away_label }}</div>
     <span class="pill mute mre-state">Waiting for teams</span>
 
     {% include "soccer/_match_results_entry_meta.html" %}
