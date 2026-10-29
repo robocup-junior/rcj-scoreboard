@@ -151,7 +151,7 @@ def test_category_filters_and_imports_are_ored_in(world, host_client):
     assert gameplay < both
 
 
-def test_a_team_or_match_shows_every_line_whatever_the_category(world, host_client):
+def test_a_team_referee_or_match_shows_every_line_whatever_the_category(world, host_client):
     """The decision of 2026-10-29: the game's setup-category lines stay in view."""
     t = world
     for params in ({"match": t["match"].code}, {"team": t["match"].home_team_id}):
@@ -159,6 +159,13 @@ def test_a_team_or_match_shows_every_line_whatever_the_category(world, host_clie
         assert t["swap"].pk in pks
         assert response.context["filter"].category_ignored
         assert "whatever its category" in response.content.decode()
+    # A referee ignores the category too: the same lines whichever category is ticked.
+    referee = {"referee": t["referee"].pk}
+    pks, response = entry_pks(t, host_client, cat="gameplay", **referee)
+    assert pks == entry_pks(t, host_client, cat="setup", **referee)[0]
+    assert pks
+    assert response.context["filter"].category_ignored
+    assert "chosen team, referee or match" in response.content.decode()
     # A league does not widen: its category filter still applies.
     pks, _ = entry_pks(t, host_client, cat="gameplay", league=t["a"].pk)
     assert t["swap"].pk not in pks

@@ -258,9 +258,11 @@ class ActivityFilter:
 
     @property
     def category_ignored(self) -> bool:
-        """Whether the categories are not applied: looking at a team or a game shows every
-        line about it, whatever its category (#399, 2026-10-29)."""
-        return bool(self.categories) and (self.team is not None or self.match is not None)
+        """Whether the categories are not applied: looking at a team, a referee or a game shows
+        every line about it, whatever its category (#399, 2026-10-29)."""
+        return bool(self.categories) and (
+            self.team is not None or self.referee is not None or self.match is not None
+        )
 
 
 def _midnight(day: datetime.date, tz, *, days_after: int = 0) -> datetime.datetime | None:
