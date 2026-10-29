@@ -3,6 +3,7 @@
 import django.db.models.deletion
 from django.conf import settings
 from django.db import migrations, models
+from django.db.models.functions import Lower
 
 
 class Migration(migrations.Migration):
@@ -17,6 +18,10 @@ class Migration(migrations.Migration):
             model_name='referee',
             name='login_email',
             field=models.EmailField(blank=True, default='', help_text='Email the referee logs in with. The account is linked (``user``) when they first log in with it; an existing account is linked at once.', max_length=254),
+        ),
+        migrations.AddConstraint(
+            model_name='referee',
+            constraint=models.UniqueConstraint(models.F('tournament'), Lower('login_email'), condition=models.Q(('login_email', ''), _negated=True), name='referee_one_login_email_per_tournament'),
         ),
         migrations.AlterField(
             model_name='referee',

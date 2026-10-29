@@ -5,6 +5,7 @@ from django import forms
 from django.contrib.auth import get_user_model
 from django.utils import timezone as dj_timezone
 
+from core.csv_import import MAX_ROWS
 from core.forms.datetime import TournamentDateTimeField
 from core.models import League
 from soccer.models import Referee, RefereeAvailability, RefereeLeagueEligibility
@@ -94,6 +95,18 @@ class RefereeForm(forms.ModelForm):
             if clash:
                 raise forms.ValidationError(
                     "That account is already linked to another referee in this tournament."
+                )
+        if email:
+            other = (
+                Referee.objects.filter(tournament=self._tournament, login_email__iexact=email)
+                .exclude(pk=self.instance.pk or 0)
+                .first()
+            )
+            if other is not None:
+                raise forms.ValidationError(
+                    "That login email is already set on another referee in this "
+                    "tournament (%(name)s). Only one referee can use it.",
+                    params={"name": f"{other.first_name} {other.last_name}"},
                 )
         return email
 
@@ -253,7 +266,7 @@ class RefereeImportUploadForm(forms.Form):
 
     file = forms.FileField(
         label="CSV or JSON file",
-        help_text="UTF-8 CSV with a header row, or a JSON array. Max 1 MB, 2000 rows.",
+        help_text=f"UTF-8 CSV with a header row, or a JSON array. Max 1 MB, {MAX_ROWS} rows.",
     )
 
     def clean_file(self):

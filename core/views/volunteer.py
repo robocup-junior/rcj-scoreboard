@@ -27,6 +27,7 @@ from core.builtin_roles import (
     without_roles,
 )
 from core.crud import ConfirmDeleteView, FormPageMixin
+from core.csv_import import MAX_ROWS
 from core.csv_import_volunteer import (
     CSV_TEMPLATE_HEADER,
     csv_template,
@@ -501,7 +502,11 @@ class VolunteerImportUploadView(FormPageMixin, _VolunteerManagerMixin, FormView)
         return self.url("tournament:volunteer_list")
 
     def get_context_data(self, **kwargs):
-        return {**super().get_context_data(**kwargs), "csv_header": CSV_TEMPLATE_HEADER}
+        return {
+            **super().get_context_data(**kwargs),
+            "csv_header": CSV_TEMPLATE_HEADER,
+            "max_rows": MAX_ROWS,
+        }
 
     def form_valid(self, form):
         # A stash from an earlier upload must never outlive a newer, failing one: the old
