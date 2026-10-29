@@ -90,6 +90,7 @@ class SoccerStageConfigAdmin(FrozenOneToOneMixin, admin.ModelAdmin):
         "swiss_rounds",
         "se_bracket_size",
         "num_qualifiers",
+        "referees_per_match",
         "seed_source_stage",
     )
     list_filter = ("stage__league__tournament",)

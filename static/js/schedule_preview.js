@@ -53,7 +53,7 @@
       pending = new AbortController();
       output.removeAttribute('aria-busy');
       if (!form.querySelector('[name="scheduled_start"]').value || !form.querySelector('[name="field"]').value) {
-        show('idle', 'Choose a kickoff and field', 'Then check this slot against the rest of the schedule.');
+        show('idle', 'Choose a time and field', 'Then check this slot against the rest of the schedule.');
         return;
       }
       show('pending', 'Checking this slot…', 'Looking for field, team and referee conflicts.');
@@ -95,7 +95,7 @@
       pending?.abort();
       ++requestNumber;
       output.removeAttribute('aria-busy');
-      show('idle', 'Check before you save', 'Kickoff, field and referees are checked as you edit.');
+      show('idle', 'Check before you save', 'Time, field and referees are checked as you edit.');
     });
   });
 })();

@@ -203,6 +203,11 @@ class StageScheduleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
                     else match.version,
                 }
             )
+        # Matches still to be played without a time come first, under "Not scheduled";
+        # cancelled or finished ones without a time follow under their own heading.
+        rows.sort(
+            key=lambda row: 0 if row["match"].is_unscheduled else 1 if row["day"] is None else 2
+        )
         return render(
             self.request,
             "soccer/stage_schedule.html",
@@ -214,7 +219,7 @@ class StageScheduleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
                 can_manage_referees=manage_refs,
                 shiftable_count=sum(row["can_shift"] for row in rows),
                 selected_count=sum(row["selected"] for row in rows),
-                unscheduled_count=sum(row["match"].scheduled_start is None for row in rows),
+                unscheduled_count=sum(row["match"].is_unscheduled for row in rows),
                 needs_referee_count=sum(row["needs_referee"] for row in rows),
             ),
             status=status,
