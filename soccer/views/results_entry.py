@@ -35,6 +35,46 @@ from soccer.views.match_edit import MatchMixin
 from soccer.views.progress import SCORE_SEPARATOR
 
 
+def annotate_entry_rows(tournament, rows, tz):
+    """Per-row ``row_state``, ``is_submittable``, ``time_label``, result text and soft
+    inspection flags.
+
+    ``row_state`` is ``enterable`` (scheduled, both teams), ``waiting`` (scheduled, a team
+    still a placeholder) or ``scored`` (anything reported).
+
+    Only profiled leagues are flagged, and only up to today: recording is today-only,
+    so a future row could never be cleared.
+    """
+    profiles = {
+        p.league_id: p
+        for p in LeagueInspectionProfile.objects.filter(league__tournament=tournament)
+    }
+    today = tournament_today(tournament)
+    pairs, profile_by_team = set(), {}
+    for m in rows:
+        scheduled = m.status == Match.Status.SCHEDULED
+        m.is_submittable = scheduled and bool(m.home_team_id and m.away_team_id)
+        m.row_state = "scored" if not scheduled else "enterable" if m.is_submittable else "waiting"
+        has_result = m.home_goals is not None and m.away_goals is not None
+        m.result_label = f"{m.home_goals}{SCORE_SEPARATOR}{m.away_goals}" if has_result else ""
+        m.status_display = m.get_status_display()
+        local = m.scheduled_start.astimezone(tz) if m.scheduled_start else None
+        m.time_label = local.strftime("%H:%M") if local else "Unscheduled"
+        m.inspection_date = None
+        profile = profiles.get(m.stage.league_id)
+        if profile and local and local.date() <= today and m.is_submittable:
+            m.inspection_date = local.date()
+            for team_id in (m.home_team_id, m.away_team_id):
+                profile_by_team[team_id] = profile
+                pairs.add((team_id, m.inspection_date))
+    statuses = team_inspection_statuses(pairs, profile_by_team) if pairs else {}
+    for m in rows:
+        m.home_inspection = m.away_inspection = None
+        if m.inspection_date is not None:
+            m.home_inspection = statuses[(m.home_team_id, m.inspection_date)]
+            m.away_inspection = statuses[(m.away_team_id, m.inspection_date)]
+
+
 class DashboardJumpToMatchView(CapabilityRequiredMixin, View):
     """Match code -> its edit page; a miss goes back to ``next`` (else the grid) with a message.
 
@@ -86,7 +126,7 @@ class MatchResultsEntryView(CapabilityRequiredMixin, View):
             .select_related("home_team", "away_team", "field", "stage__league")
             .order_by("scheduled_start", "stage__order", "sequence", "pk")
         )
-        self._annotate_rows(all_rows, tz)
+        annotate_entry_rows(tournament, all_rows, tz)
         # The counter and the empty text speak about the whole filter, not the toggle.
         total_count = len(all_rows)
         remaining_count = sum(1 for m in all_rows if m.is_submittable)
@@ -156,47 +196,6 @@ class MatchResultsEntryView(CapabilityRequiredMixin, View):
         }
         return values, lookups
 
-    def _annotate_rows(self, rows, tz):
-        """Per-row ``row_state``, ``is_submittable``, ``time_label``, result text and soft
-        inspection flags.
-
-        ``row_state`` is ``enterable`` (scheduled, both teams), ``waiting`` (scheduled, a team
-        still a placeholder) or ``scored`` (anything reported).
-
-        Only profiled leagues are flagged, and only up to today: recording is today-only,
-        so a future row could never be cleared.
-        """
-        profiles = {
-            p.league_id: p
-            for p in LeagueInspectionProfile.objects.filter(league__tournament=self.tournament)
-        }
-        today = tournament_today(self.tournament)
-        pairs, profile_by_team = set(), {}
-        for m in rows:
-            scheduled = m.status == Match.Status.SCHEDULED
-            m.is_submittable = scheduled and bool(m.home_team_id and m.away_team_id)
-            m.row_state = (
-                "scored" if not scheduled else "enterable" if m.is_submittable else "waiting"
-            )
-            has_result = m.home_goals is not None and m.away_goals is not None
-            m.result_label = f"{m.home_goals}{SCORE_SEPARATOR}{m.away_goals}" if has_result else ""
-            m.status_display = m.get_status_display()
-            local = m.scheduled_start.astimezone(tz) if m.scheduled_start else None
-            m.time_label = local.strftime("%H:%M") if local else "Unscheduled"
-            m.inspection_date = None
-            profile = profiles.get(m.stage.league_id)
-            if profile and local and local.date() <= today and m.is_submittable:
-                m.inspection_date = local.date()
-                for team_id in (m.home_team_id, m.away_team_id):
-                    profile_by_team[team_id] = profile
-                    pairs.add((team_id, m.inspection_date))
-        statuses = team_inspection_statuses(pairs, profile_by_team) if pairs else {}
-        for m in rows:
-            m.home_inspection = m.away_inspection = None
-            if m.inspection_date is not None:
-                m.home_inspection = statuses[(m.home_team_id, m.inspection_date)]
-                m.away_inspection = statuses[(m.away_team_id, m.inspection_date)]
-
     @staticmethod
     def _time_groups(rows):
         """Consecutive rows sharing a ``time_label`` (rows arrive ordered by start)."""
@@ -259,3 +258,28 @@ class MatchResultJSONView(MatchMixin, CapabilityRequiredMixin, View):
             match, actor=request.user, expected_feeder_version=match.version
         )
         return JsonResponse(result_body(match, propagation_failed))
+
+
+class MatchEntryRowView(MatchMixin, CapabilityRequiredMixin, View):
+    """GET: one match as the results-entry row, for the Ctrl+K popup.
+
+    The row is enterable, scored or waiting, as on the results page. An archived
+    tournament renders it read-only. 404 for an unknown code or another tournament's match.
+    """
+
+    required_caps = Cap.RESULTS_ENTER
+    capability_sport = Sport.SOCCER
+    match_select_related = ("stage__league__tournament", "home_team", "away_team", "field")
+
+    def capability_league(self):
+        return self.get_match().stage.league
+
+    def get(self, request, *args, **kwargs):
+        match = self.get_match()
+        tz = tournament_tz(self.tournament)
+        annotate_entry_rows(self.tournament, [match], tz)
+        if self.tournament.is_archived and match.row_state == "enterable":
+            match.row_state = "readonly"
+            match.status_display = "Archived \u00b7 read-only"
+        context = self.get_context_data(m=match, display_tz=tz, refapp_prefix="popup-refapp-")
+        return render(request, "soccer/_match_entry_popup.html", context)

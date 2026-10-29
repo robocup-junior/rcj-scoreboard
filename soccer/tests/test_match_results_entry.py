@@ -648,11 +648,19 @@ def test_topbar_jump_hidden_for_non_scorers(client_for, public_tournament, role)
     assert _jump_url(public_tournament) not in topbar
 
 
-def test_topbar_jump_yields_to_the_grids_own_jump(scorer_client, tournament):
-    # The grid has its own jump field (and "/" shortcut); one box per page.
+def test_grid_has_the_topbar_box_and_its_own_field_and_both_open_the_popup(
+    scorer_client, tournament
+):
+    # The top-bar box is hidden on phones, so the page keeps its own field. Both open the popup.
     topbar = _topbar(scorer_client, _grid_url(tournament))
+    content = scorer_client.get(_grid_url(tournament)).content.decode()
 
-    assert "kbar" not in topbar
+    assert "kbar" in topbar
+    assert "data-kbar-input" in topbar
+    template = _entry_row_url(tournament, "__CODE__")
+    assert f'data-popup-url="{template}"' in topbar
+    assert content.count(f'data-popup-url="{template}"') == 2  # top-bar box + in-page field
+    assert 'id="mre-jump-code"' in content
 
 
 def test_js_locked_row_is_not_reenabled_by_release():
@@ -669,3 +677,146 @@ def test_js_locked_row_is_not_reenabled_by_release():
     assert 'row.dataset.locked = "1"' in lock_body
     assert 'row.dataset.locked === "1"' in release_body
     assert release_body.index('dataset.locked === "1"') < release_body.index("disabled = false")
+
+
+# Ctrl+K popup: the row fragment endpoint, the dialog in the base template and the JS contract.
+
+
+def _entry_row_url(tournament, code):
+    return reverse("soccer:match_entry_row", kwargs={"slug": tournament.slug, "code": code})
+
+
+def _row(client, match):
+    return client.get(_entry_row_url(match.stage.league.tournament, match.code))
+
+
+def test_entry_row_fragment_for_an_enterable_match(scorer_client, match):
+    response = _row(scorer_client, match)
+    content = response.content.decode()
+
+    assert response.status_code == 200
+    assert response["Content-Type"].startswith("text/html")
+    assert "<html" not in content  # a fragment, not a page
+    assert f'data-code="{match.code}"' in content
+    assert f'data-submit-url="{_json_url(match)}"' in content
+    assert 'name="home_goals"' in content and 'name="away_goals"' in content
+    assert "To score" in content
+    # Its referee-app form gets its own id: the page behind may carry the same row.
+    assert f'id="popup-refapp-{match.code}"' in content
+    assert f'form="popup-refapp-{match.code}"' in content
+    assert f'id="refapp-{match.code}"' not in content
+
+
+def test_entry_row_fragment_for_a_scored_match(scorer_client, match):
+    Match.objects.filter(pk=match.pk).update(
+        status=Match.Status.COMPLETED, home_goals=4, away_goals=2
+    )
+
+    content = _row(scorer_client, match).content.decode()
+
+    assert "4\u20132" in content and "Completed" in content
+    assert f'href="{_edit_url(match)}"' in content
+    assert "data-submit-url" not in content
+    assert 'name="home_goals"' not in content
+
+
+def test_entry_row_fragment_for_a_match_waiting_for_teams(scorer_client, match):
+    Match.objects.filter(pk=match.pk).update(
+        home_team=None, away_team=None, home_placeholder="Winner A", away_placeholder="Winner B"
+    )
+
+    content = _row(scorer_client, match).content.decode()
+
+    assert "Waiting for teams" in content and "Winner A" in content
+    assert "data-submit-url" not in content
+
+
+def test_entry_row_fragment_is_read_only_on_an_archived_tournament(
+    scorer_client, tournament, match
+):
+    tournament.is_archived = True
+    tournament.save(update_fields=["is_archived"])
+
+    response = _row(scorer_client, match)
+    content = response.content.decode()
+
+    assert response.status_code == 200
+    assert "Archived" in content
+    assert "data-submit-url" not in content
+    assert 'name="home_goals"' not in content
+    assert "popup-refapp" not in content
+
+
+def test_entry_row_fragment_404s_for_unknown_and_foreign_codes(scorer_client, tournament, match):
+    from core.tests.factories import TournamentFactory
+
+    foreign_stage = StageFactory(league=LeagueFactory(tournament=TournamentFactory()))
+    foreign = MatchFactory(stage=foreign_stage)
+
+    assert scorer_client.get(_entry_row_url(tournament, "NOPE#1:01")).status_code == 404
+    assert scorer_client.get(_entry_row_url(tournament, foreign.code)).status_code == 404
+
+
+def test_entry_row_fragment_access(client_for, match, tournament):
+    url = _entry_row_url(tournament, match.code)
+    assert_access(client_for, url, anon=404, viewer=403, scorer=200, host=200)
+    tournament.is_public = True
+    tournament.save(update_fields=["is_public"])
+    assert_access(client_for, url, anon="login", viewer=403, scorer=200)
+
+
+def test_entry_row_fragment_is_get_only_and_writes_nothing(scorer_client, tournament, match):
+    response = scorer_client.post(_entry_row_url(tournament, match.code))
+
+    assert response.status_code == 405
+    match.refresh_from_db()
+    assert match.status == Match.Status.SCHEDULED
+
+
+def test_popup_dialog_is_in_the_base_for_scorers_only(scorer_client, client_for, tournament):
+    page = scorer_client.get(f"/t/{tournament.slug}/").content.decode()
+
+    assert '<dialog id="match-popup"' in page
+    assert 'aria-labelledby="match-popup-title"' in page
+    assert 'id="match-popup-title"' in page
+    # Tab order: the body (home, away, Save) comes before the close button.
+    assert page.index('id="match-popup-body"') < page.index("data-popup-close")
+    assert page.count("js/match_results_entry.js") == 1
+    assert page.count("js/match_stepper.js") == 1
+    viewer = client_for("viewer").get(f"/t/{tournament.slug}/")
+    assert "match-popup" not in viewer.content.decode()
+
+
+def test_grid_loads_the_row_scripts_once(scorer_client, tournament, match):
+    content = scorer_client.get(_grid_url(tournament)).content.decode()
+
+    assert content.count("js/match_results_entry.js") == 1
+    assert content.count("js/match_stepper.js") == 1
+
+
+def _static(name):
+    from pathlib import Path
+
+    from django.conf import settings
+
+    return (Path(settings.BASE_DIR) / "static/js" / name).read_text()
+
+
+def test_js_kbar_popup_contract():
+    # No JS runner: pin the behaviour the manual headless check covers.
+    src = _static("kbar.js")
+    assert "showModal()" in src
+    assert "res.status === 404" in src  # a miss is shown inline...
+    assert "form.submit()" in src  # ...any other failure falls back to the plain form
+    assert 'role", "alert"' in src or 'setAttribute("role", "alert")' in src
+    assert "opener.focus()" in src  # Esc / close returns focus to the box
+    assert "text/html" in src  # only HTML fragments are inserted
+    assert 'dialog.addEventListener("close"' in src
+
+
+def test_js_row_handlers_are_delegated_and_count_a_code_once():
+    src = _static("match_results_entry.js")
+    assert 'document.addEventListener("submit"' in src
+    assert "countedCodes.has(code)" in src
+    assert "markPageRowBehindPopup" in src
+    assert "SCORED_ROW_SECONDS" not in src

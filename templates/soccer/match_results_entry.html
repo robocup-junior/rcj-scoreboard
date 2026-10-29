@@ -7,9 +7,6 @@
   {% include "_crumbs.html" %}
 {% endblock %}
 
-{# The toolbar below has its own jump field. #}
-{% block topbar_jump %}{% endblock %}
-
 {% block content %}
 <div class="main-head">
   <div>
@@ -66,7 +63,9 @@
 
   <div class="mre-toolbar-spacer"></div>
 
-  <form method="post" action="{% url 'soccer:dashboard_jump_to_match' slug=tournament.slug %}" class="mre-jump">
+  {# The top-bar box is hidden on phones, so this field stays. Both open the match popup. #}
+  <form method="post" action="{% url 'soccer:dashboard_jump_to_match' slug=tournament.slug %}" class="mre-jump"
+        data-popup-url="{% url 'soccer:match_entry_row' slug=tournament.slug code='__CODE__' %}">
     {% csrf_token %}
     <span class="mre-jump-prefix">Jump</span>
     <input id="mre-jump-code" name="code" autocomplete="off" type="text" placeholder="L030#1:01" aria-label="Match code">
@@ -137,6 +136,4 @@
   {% endif %}{% endfor %}{% endfor %}
 </div>
 
-<script src="{% static 'js/match_stepper.js' %}" defer></script>
-<script src="{% static 'js/match_results_entry.js' %}" defer></script>
 {% endblock %}
