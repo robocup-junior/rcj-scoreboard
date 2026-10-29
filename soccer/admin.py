@@ -1,7 +1,9 @@
+from django import forms
 from django.contrib import admin
 from django.db import models
 
 from core.models import TournamentMembership
+from soccer.assignments import scheduled_assignments_against
 from soccer.models import (
     FieldAvailability,
     Inspection,
@@ -88,6 +90,7 @@ class SoccerStageConfigAdmin(FrozenOneToOneMixin, admin.ModelAdmin):
         "swiss_rounds",
         "se_bracket_size",
         "num_qualifiers",
+        "referees_per_match",
         "seed_source_stage",
     )
     list_filter = ("stage__league__tournament",)
@@ -170,8 +173,41 @@ class RefereeLeagueEligibilityAdmin(admin.ModelAdmin):
     readonly_fields = ("created_at",)
 
 
+class RefereeTeamConflictAdminForm(forms.ModelForm):
+    """Refuse a new conflict with a team of an upcoming match the referee is assigned to.
+
+    The app and the CSV import unassign those matches after a confirmation; admin is a
+    superuser break-glass, so it names the matches and leaves the unassigning to the app.
+    """
+
+    class Meta:
+        model = RefereeTeamConflict
+        fields = ("referee", "team", "reason")
+
+    def clean(self):
+        cleaned = super().clean()
+        referee, team = cleaned.get("referee"), cleaned.get("team")
+        if referee is None or team is None:
+            return cleaned
+        if self.instance.pk and (self.instance.referee_id, self.instance.team_id) == (
+            referee.pk,
+            team.pk,
+        ):
+            return cleaned  # an existing conflict (reason edit): nothing new
+        matches = scheduled_assignments_against(referee, {team.pk})
+        if matches:
+            codes = ", ".join(match.code for match in matches)
+            raise forms.ValidationError(
+                f"{referee.first_name} {referee.last_name} is still assigned to {codes} with "
+                f"{team.name}. Unassign those matches first (or add the conflict on the "
+                "referee page, which offers to unassign them)."
+            )
+        return cleaned
+
+
 @admin.register(RefereeTeamConflict)
 class RefereeTeamConflictAdmin(HostOnlyFieldMixin, admin.ModelAdmin):
+    form = RefereeTeamConflictAdminForm
     host_only_field = "reason"  # may carry relationship PII: never listed/searched
     list_display = ("referee", "team")
     list_filter = ("team__league__tournament",)

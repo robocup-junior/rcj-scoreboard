@@ -63,7 +63,7 @@ __all__ = [
 ]
 
 # Host-only free text (``HostOnlyFieldMixin`` in admin): an edit is logged, its text is not.
-_REDACT = "soccer.models.referee.redact_for_audit"
+_REDACT = "core.audit.redact_for_audit"
 _AUDIT_OPTIONS = {
     # ``version`` is an optimistic-lock counter bumped on every save; logging it is noise.
     Match: {"exclude_fields": ["version"]},
@@ -86,6 +86,8 @@ for model, path in (
     (RefereeLeagueEligibility, "referee__tournament"),
     (RefereeTeamConflict, "referee__tournament"),
     (MatchReferee, "match__stage__league__tournament"),
+    (SoccerStageConfig, "stage__league__tournament"),
+    (FieldAvailability, "field__tournament"),
 ):
     audit_register(model, tournament=path, **_AUDIT_OPTIONS.get(model, {}))
 

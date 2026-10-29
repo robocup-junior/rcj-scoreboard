@@ -6,6 +6,7 @@ from django.urls import reverse
 
 from core.models import StageEntry, StageRound
 from core.tests.factories import StageEntryFactory, StageFactory, StageRoundFactory
+from core.views.league import _fixture_summaries
 from soccer.fixtures import (
     FixtureGenerationError,
     generate_round_robin,
@@ -117,9 +118,10 @@ class TestSingleElimPlan:
     @pytest.mark.parametrize(
         "bracket,n,bronze,matches,rounds",
         [
-            (4, 4, True, 4, 3),
+            # The third-place match shares the final's round, as on the league page.
+            (4, 4, True, 4, 2),
             (8, 8, False, 7, 3),
-            (8, 8, True, 8, 4),
+            (8, 8, True, 8, 3),
             # Undersized: early rounds collapse, so log2(bracket) would overcount.
             (8, 2, False, 1, 1),
             (8, 5, False, 4, 3),
@@ -138,6 +140,8 @@ class TestSingleElimPlan:
         assert (plan.predicted_match_count, plan.predicted_round_count) == (matches, rounds)
         generate_single_elim(stage)
         assert Match.objects.filter(stage=stage).count() == matches
+        # The league page counts the generated bracket the same way.
+        assert _fixture_summaries(stage.league, [stage])[stage.pk].round_count == rounds
 
     @pytest.mark.parametrize("n", [0, 1, 8])
     def test_entry_count_outside_bracket_fails(self, make_stage, n):

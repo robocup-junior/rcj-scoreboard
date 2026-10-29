@@ -37,10 +37,15 @@
     <a class="btn btn-outline-warning"
        href="{% url 'tournament:stage_unfreeze' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Unfreeze…</a>
   {% endif %}
-  {% if stage.league_app == "soccer" and "schedule.edit" in caps and is_frozen and has_matches %}
+  {% if stage.league_app == "soccer" and "schedule.edit" in caps and is_frozen and unplaced_count %}
     <a class="btn btn-primary"
        href="{% url 'tournament:stage_autoplace_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
       Auto-place schedule
+    </a>
+  {% elif stage.league_app == "soccer" and "schedule.edit" in caps and is_frozen and rerunnable_count %}
+    <a class="btn"
+       href="{% url 'tournament:stage_autoplace_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
+      Re-run auto-place
     </a>
   {% endif %}
 {% endblock %}
@@ -205,10 +210,15 @@
     {% if unplaced_count %}
       <div class="alert alert-info" role="status" style="margin:0 0 10px">
         {{ unplaced_count }} match{{ unplaced_count|pluralize:"es" }} {{ unplaced_count|pluralize:"has,have" }}
-        no kickoff or field yet: fixture generation only pairs teams.
+        no time or field yet: fixture generation only pairs teams.
         {% if stage.league_app == "soccer" and "schedule.edit" in caps %}
           <a href="{{ autoplace_url }}">Auto-place schedule</a> to assign times, fields, and referees.
         {% endif %}
+      </div>
+    {% elif rerunnable_count and stage.league_app == "soccer" and "schedule.edit" in caps %}
+      <div class="alert alert-info" role="status" id="rerun-autoplace" style="margin:0 0 10px">
+        Every match has a time.
+        <a href="{{ autoplace_url }}">Re-run auto-place</a> to clear the schedule and place the matches again.
       </div>
     {% endif %}
     {% for title, rows in fixture_sections %}
@@ -221,7 +231,7 @@
           <thead>
             <tr>
               <th scope="col">Match</th><th scope="col">Teams</th><th scope="col">Status / result</th>
-              <th scope="col">Kickoff</th><th scope="col">Field</th>
+              <th scope="col">Time</th><th scope="col">Field</th>
             </tr>
           </thead>
           <tbody>
@@ -235,7 +245,7 @@
                 </td>
                 {% if r.is_unplaced %}
                   <td colspan="2" class="muted">
-                    {% if stage.league_app == "soccer" and "schedule.edit" in caps %}Not placed; <a href="{{ autoplace_url }}">run Auto-place</a>{% else %}Not placed yet{% endif %}
+                    {% if stage.league_app == "soccer" and "schedule.edit" in caps %}Not scheduled; <a href="{{ autoplace_url }}">run Auto-place</a>{% else %}Not scheduled yet{% endif %}
                   </td>
                 {% else %}
                   <td class="mono">

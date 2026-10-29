@@ -13,6 +13,7 @@ from soccer.models import MatchCapabilityToken, MatchReferee, Referee
 from soccer.permissions import can_edit_match
 from soccer.tests.factories import MatchRefereeFactory, RefereeFactory
 from soccer.tests.scheduling_helpers import scheduled_match
+from tests.audit_guard import unlogged_writes
 from tests.helpers import make_scorer
 
 pytestmark = pytest.mark.django_db
@@ -59,7 +60,8 @@ def _make_user(kind, match):
 
 
 def _withdraw(user):
-    Referee.objects.filter(user=user).update(active=False)
+    with unlogged_writes("test data: a withdrawn referee"):
+        Referee.objects.filter(user=user).update(active=False)
 
 
 def _deactivate(user):

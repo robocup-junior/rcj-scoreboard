@@ -121,6 +121,25 @@ class StageCreateView(
         return super().form_valid(form)
 
 
+def _next_stage_problem(summary) -> str | None:
+    """Why a last stage cannot seed a next one, naming only the cause that applies."""
+    if next_stage_ready(summary) or (summary is not None and summary.can_end_early):
+        return None
+    if summary is None:
+        return "it has no matches yet"
+    if summary.outstanding_count:
+        problem = f"it still has {summary.outstanding_count} match(es) scheduled"
+        if summary.rounds_left:
+            problem += (
+                ". Once none are scheduled, use Generate next stage now under More, "
+                "or lower the Swiss rounds in Edit"
+            )
+        return problem
+    if not summary.reported_count:
+        return "it has no reported matches (all were cancelled)"
+    return "its Swiss round count is missing; set it in Edit"
+
+
 class _NextStageMixin:
     """Placed after ``AppendOrderMixin`` so ``form_valid`` runs under the league lock.
 
@@ -135,10 +154,9 @@ class _NextStageMixin:
         last_pk = self.league.stages.order_by("order").values_list("pk", flat=True).last()
         if last_pk != source.pk:
             problem = "it is no longer the last stage of the league"
-        elif not next_stage_ready(_fixture_summaries(self.league, [source]).get(source.pk)):
-            problem = "it has no reported matches or still has matches scheduled"
         else:
-            problem = None
+            summary = _fixture_summaries(self.league, [source]).get(source.pk)
+            problem = _next_stage_problem(summary)
         if problem:
             messages.error(
                 self.request, f"Cannot generate a next stage from {source.name}: {problem}."
@@ -147,7 +165,10 @@ class _NextStageMixin:
 
         response = super().form_valid(form)
         if self.object.stage_type == STAGE_TYPE_SINGLE_ELIM:
-            SoccerStageConfig.objects.filter(stage=self.object).update(seed_source_stage=source)
+            # Through save(), not update(): auditlog logs the seed source.
+            for config in SoccerStageConfig.objects.filter(stage=self.object):
+                config.seed_source_stage = source
+                config.save(update_fields=["seed_source_stage"])
         else:
             messages.info(
                 self.request,
@@ -184,7 +205,12 @@ class StageCreateNextView(
         return f"Next stage after {self.stage.name}"
 
     def get_context_data(self, **kwargs):
-        return super().get_context_data(source_stage=self.stage, **kwargs)
+        summary = _fixture_summaries(self.league, [self.stage]).get(self.stage.pk)
+        early_exit = None
+        if summary is not None and summary.can_end_early:
+            first, last = summary.current_round + 1, summary.round_count
+            early_exit = f"Round {first}" if first == last else f"Rounds {first}\u2013{last}"
+        return super().get_context_data(source_stage=self.stage, early_exit=early_exit, **kwargs)
 
     def get_cancel_url(self):
         return _league_url(self)

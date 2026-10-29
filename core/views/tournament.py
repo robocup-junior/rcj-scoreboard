@@ -7,6 +7,7 @@ from django.shortcuts import get_object_or_404, redirect
 from django.views.generic import TemplateView
 from django.views.generic.edit import FormView, UpdateView
 
+from core.archive_views import TournamentLockedPostMixin
 from core.crud import (
     ConfirmDeleteView,
     FailedSaveStatusMixin,
@@ -69,8 +70,12 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["leagues"] = self.tournament.leagues.order_by("order", "name")
+        # Staff reach a team's schedule from the Teams lists and the team page (#384);
+        # the finder is for teams and visitors. ``?team=`` still redirects for everyone.
         ctx["schedule_teams"] = (
-            Team.objects.filter(league__tournament=self.tournament)
+            Team.objects.none()
+            if self.has_staff_role
+            else Team.objects.filter(league__tournament=self.tournament)
             .select_related("league")
             .order_by("league__order", "name")
         )
@@ -109,7 +114,11 @@ class TournamentCreateView(RegionAdminRequiredMixin, FailedSaveStatusMixin, Form
         return redirect("tournament:dashboard", slug=tournament.slug)
 
 
-class TournamentUpdateView(CapabilityRequiredMixin, FormPageMixin, UniqueRaceMixin, UpdateView):
+# The form saves the tournament loaded at dispatch, is_archived included: under the
+# lock, an archive that committed since refuses instead of being written back (#213).
+class TournamentUpdateView(
+    TournamentLockedPostMixin, CapabilityRequiredMixin, FormPageMixin, UniqueRaceMixin, UpdateView
+):
     required_caps = Cap.TOURNAMENT_SETTINGS
     form_class = TournamentUpdateForm
     submit_label = "Save changes"
@@ -146,7 +155,8 @@ class ScheduleSettingsView(CapabilityRequiredMixin, NextUrlMixin, FormPageMixin,
         return self.get_next_url() or self.url("tournament:dashboard")
 
 
-class TournamentDeleteView(CapabilityRequiredMixin, ConfirmDeleteView):
+# The delete re-checks the archive on the locked tournament row (#213).
+class TournamentDeleteView(TournamentLockedPostMixin, CapabilityRequiredMixin, ConfirmDeleteView):
     required_caps = Cap.TOURNAMENT_SETTINGS
     confirm_field = "confirm_slug"
     submit_label = "Confirm delete"

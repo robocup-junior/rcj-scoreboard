@@ -10,6 +10,7 @@ from django.urls import reverse
 
 from soccer.models import Match, MatchCapabilityToken
 from soccer.tests.factories import MatchFactory
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -57,7 +58,8 @@ def test_post_mints_token_and_renders_handoff(scorer_client, scorer, match):
 
 
 def test_non_scheduled_match_does_not_mint(scorer_client, match):
-    Match.objects.filter(pk=match.pk).update(status=Match.Status.COMPLETED)
+    with unlogged_writes("test data: a completed match"):
+        Match.objects.filter(pk=match.pk).update(status=Match.Status.COMPLETED)
     assert scorer_client.post(_url("match_referee_app", match)).status_code == 302
     assert not MatchCapabilityToken.objects.filter(match=match).exists()
 
@@ -70,7 +72,8 @@ def test_get_is_not_allowed(scorer_client, match):
     ("status", "shown"), [(Match.Status.SCHEDULED, True), (Match.Status.FORFEITED, False)]
 )
 def test_button_only_on_scheduled_match_edit_page(scorer_client, match, status, shown):
-    Match.objects.filter(pk=match.pk).update(status=status)
+    with unlogged_writes("test data: a match that is no longer scheduled"):
+        Match.objects.filter(pk=match.pk).update(status=status)
     resp = scorer_client.get(_url("match_edit", match))
     assert resp.status_code == 200
     assert (_url("match_referee_app", match).encode() in resp.content) is shown
@@ -109,3 +112,22 @@ def test_apple_app_site_association_shape(client):
             "details": [{"appID": "TEAMID.com.example.app", "paths": ["/r/*"]}],
         }
     }
+
+
+def test_minting_a_link_is_audited_without_the_secret(scorer_client, scorer, match):
+    from auditlog.models import LogEntry
+    from django.contrib.contenttypes.models import ContentType
+
+    resp = scorer_client.post(_url("match_referee_app", match))
+    token = MatchCapabilityToken.objects.get(match=match)
+    entry = LogEntry.objects.get(
+        content_type=ContentType.objects.get_for_model(MatchCapabilityToken),
+        object_pk=str(token.pk),
+    )
+    assert (entry.action, entry.actor_id) == (LogEntry.Action.CREATE, scorer.pk)
+    assert entry.additional_data["tournament_id"] == match.stage.league.tournament_id
+    assert set(entry.changes_dict) == {"match", "expires_at"}
+    raw = re.search(r"/r/([^/\"]+)/", resp.content.decode()).group(1)
+    stored = f"{entry.changes} {entry.additional_data} {entry.object_repr}"
+    for secret in (raw, raw.split(".")[1], token.selector, token.verifier_hash):
+        assert secret not in stored

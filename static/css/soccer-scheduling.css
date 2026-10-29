@@ -47,6 +47,8 @@
 .soccer-status { display: inline-flex; align-items: center; width: fit-content; padding: 4px 8px; border: 1px solid var(--line-2); border-radius: 4px; font-size: 11px; font-weight: 500; line-height: 1.4; background: var(--surface); }
 .soccer-status[data-status="completed"] { color: var(--ok); background: var(--ok-soft); border-color: #b3d6bd; }
 .soccer-status[data-status="cancelled"], .soccer-status[data-status="withdrawn_forfeit"] { color: var(--ink-2); }
+a.soccer-status[data-status="unscheduled"] { color: var(--schedule-action); text-decoration: underline; text-underline-offset: 2px; }
+a.soccer-status[data-status="unscheduled"]:hover { text-decoration-thickness: 2px; }
 .soccer-fixture-action .btn { width: 100%; font-size: 12px; gap: 6px; }
 .soccer-finished-mark { color: var(--ok); font-size: 17px; }
 .soccer-missing { font-size: 13px; font-weight: 500; color: var(--schedule-action); }

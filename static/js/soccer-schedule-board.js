@@ -25,7 +25,7 @@
           ? 'Reload the latest schedule before shifting these matches.'
           : selected.length
             ? 'Use a negative number to start earlier. All selected matches move together.'
-            : checks.length ? 'Select scheduled matches below to shift them together.' : 'Set a kickoff and field on a match before shifting it.';
+            : checks.length ? 'Select scheduled matches below to shift them together.' : 'Set a time and field on a match before shifting it.';
         checks.forEach((check) => check.closest('[data-schedule-row]').classList.toggle('is-selected', check.checked));
       }
       checks.forEach((check) => check.addEventListener('change', updateSelection));

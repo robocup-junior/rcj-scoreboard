@@ -83,7 +83,15 @@
                         style="font-family:'Geist Mono',monospace;user-select:none">⋮⋮</span></td>
             {% endif %}
             <td class="mono hide-sm" data-label="#" style="color:var(--mute)">{{ forloop.counter }}</td>
-            <td class="stack-title" style="color:var(--ink);font-weight:500">{{ stage.name }}</td>
+            <td class="stack-title" style="color:var(--ink);font-weight:500">
+              {% if stage.league_app == "rescue" %}
+                <a href="{% url 'rescue:stage' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{{ stage.name }}</a>
+              {% elif "schedule.view" in caps %}
+                <a href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{{ stage.name }}</a>
+              {% else %}
+                <a href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{{ stage.name }}</a>
+              {% endif %}
+            </td>
             <td data-label="Type">
               <span class="pill mute">{{ stage.get_stage_type_display|default:stage.stage_type }}</span>
             </td>
@@ -92,14 +100,26 @@
               {% if not stage.fixture_summary %}
                 <span class="pill mute" title="Generate fixtures from Teams &amp; fixtures">○ Pending fixtures</span>
               {% elif stage.fixture_summary.outstanding_count %}
-                <span class="pill accent" title="{{ stage.fixture_summary.outstanding_count }} match(es) still scheduled">● {{ stage.fixture_summary.reported_count }}/{{ stage.fixture_summary.match_count }} done</span>
-              {% else %}
+                <span class="pill accent" title="{{ stage.fixture_summary.outstanding_count }} match(es) still scheduled">● {{ stage.fixture_summary.reported_count }}/{{ stage.fixture_summary.progress_total }} done</span>
+              {% elif stage.fixture_summary.rounds_left %}
+                <span class="pill accent" title="{{ stage.fixture_summary.rounds_left }} round{{ stage.fixture_summary.rounds_left|pluralize }} still to generate">● Round {{ stage.fixture_summary.current_round }} of {{ stage.fixture_summary.round_count }} done</span>
+              {% elif stage.fixture_summary.round_plan_unknown %}
+                <span class="pill mute" title="This Swiss stage has no round count; set one in Edit">Rounds unknown</span>
+              {% elif stage.fixture_summary.is_complete %}
                 <span class="pill ok" title="Every match in this stage has a result">● Complete</span>
+              {% else %}
+                <span class="pill mute" title="Every match in this stage was cancelled">No results</span>
               {% endif %}
             </td>
-            <td data-label="Fixtures" style="white-space:nowrap">
+            <td data-label="Fixtures">
               {% if stage.fixture_summary %}
-                <span class="mono" style="color:var(--mute)">{{ stage.fixture_summary.match_count }} match{{ stage.fixture_summary.match_count|pluralize:"es" }}{% if stage.fixture_summary.round_count %} · {{ stage.fixture_summary.round_count }} round{{ stage.fixture_summary.round_count|pluralize }}{% endif %}</span>
+                {% with summary=stage.fixture_summary %}
+                  {% if summary.current_round is not None %}
+                    <span class="mono" style="color:var(--mute)">{{ summary.generated_match_count }} of {{ summary.planned_match_count }} match{{ summary.planned_match_count|pluralize:"es" }} · round {{ summary.current_round }}{% if summary.round_count %} of {{ summary.round_count }}{% endif %}</span>
+                  {% else %}
+                    <span class="mono" style="color:var(--mute)">{{ summary.match_count }} match{{ summary.match_count|pluralize:"es" }}{% if summary.round_count %} · {{ summary.round_count }} round{{ summary.round_count|pluralize }}{% endif %}</span>
+                  {% endif %}
+                {% endwith %}
                 {% if stage.has_frozen_entries %}
                   <span class="pill warn" title="Teams are locked — fixtures generated" style="margin-left:6px">❄</span>
                 {% endif %}
@@ -123,15 +143,8 @@
                   {% endif %}
                   <a class="btn btn-sm"
                      href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Standings</a>
-                  {% if "schedule.edit" in caps and stage.advance_state %}{% with state=stage.advance_state %}{% if state.is_eligible %}
-                    <a class="btn btn-sm btn-primary"
-                       href="{% url 'soccer:advance_preview' slug=tournament.slug abbrev=league.abbrev pk=stage.advance_target_pk %}">
-                      Advance to {{ stage.advance_target_name }}
-                    </a>
-                  {% endif %}{% endwith %}{% endif %}
-                  {% if stage.can_generate_next %}
-                    <a class="btn btn-sm btn-primary"
-                       href="{% url 'tournament:stage_create_next' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Generate next stage</a>
+                  {% if stage.next_step %}
+                    <a class="btn btn-sm btn-primary" href="{{ stage.next_step.url }}">{{ stage.next_step.label }}</a>
                   {% endif %}
                 {% endif %}
               </span>
@@ -144,8 +157,18 @@
                     <a class="btn btn-sm"
                        href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Teams &amp; fixtures</a>
                   {% endif %}
+                  {% if stage.can_end_early and "league.configure" in caps %}
+                    <a class="btn btn-sm"
+                       href="{% url 'tournament:stage_create_next' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}"
+                       title="Ends {{ stage.name }} before its remaining rounds">Generate next stage now</a>
+                  {% endif %}
                   {% if "schedule.edit" in caps and stage.advance_state %}{% with state=stage.advance_state %}
-                    {% if state.reason == "source_incomplete" %}
+                    {% if state.is_eligible and stage.next_step.kind == "swiss_round" %}
+                      {# Swiss rounds remain: advancing now ends this stage early. #}
+                      <a class="btn btn-sm"
+                         href="{% url 'soccer:advance_preview' slug=tournament.slug abbrev=league.abbrev pk=stage.advance_target_pk %}"
+                         title="Ends {{ stage.name }} before its remaining rounds">Advance to {{ stage.advance_target_name }} now</a>
+                    {% elif state.reason == "source_incomplete" %}
                       <a class="btn btn-sm btn-outline-muted"
                          href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}"
                          title="{{ state.blocking_count }} match(es) outstanding — open Progress">

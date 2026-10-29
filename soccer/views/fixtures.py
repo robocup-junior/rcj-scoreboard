@@ -25,7 +25,7 @@ from soccer.fixtures import (
     predict_single_elim_specs,
 )
 from soccer.fixtures.common import group_sort_key
-from soccer.fixtures.single_elim import round_bucket
+from soccer.fixtures.single_elim import bracket_round_count
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
@@ -192,7 +192,7 @@ def _plan_single_elim(stage, config, group_sizes, checks):
             bracket_size=size,
             has_bronze=stage.league.tournament.has_third_place_match,
         )
-        return len(specs), len({round_bucket(spec.label) for spec in specs})
+        return len(specs), bracket_round_count(spec.label for spec in specs)
     return 0, None
 
 

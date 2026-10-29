@@ -13,7 +13,7 @@ from django.http import JsonResponse
 from django.utils import timezone
 
 from core.audit import log_change
-from core.models import Stage
+from core.models import Stage, Tournament
 from soccer.fixtures import resolve_downstream_placeholders
 from soccer.models import Match
 
@@ -52,6 +52,9 @@ def resolve_downstream_placeholders_best_effort(
     """Propagate a committed result to dependent bracket rows; False only on an exception."""
     try:
         with transaction.atomic():
+            # Tournament before match rows, the order every referee assignment write takes:
+            # propagation may unassign a referee whose conflict a filled slot reveals.
+            Tournament.objects.select_for_update().get(pk=match.stage.league.tournament_id)
             try:
                 fresh = Match.objects.select_for_update().get(pk=match.pk)
             except Match.DoesNotExist:

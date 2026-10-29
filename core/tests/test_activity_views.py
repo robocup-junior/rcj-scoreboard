@@ -193,9 +193,18 @@ def test_csv_matches_filtered_rows(host_client, tournament, team, host):
     assert response["Content-Type"].startswith("text/csv")
     assert "attachment" in response["Content-Disposition"]
     rows = list(csv.reader(io.StringIO(b"".join(response.streaming_content).decode())))
-    assert rows[0] == ["when", "who", "action", "kind", "object", "changes"]
+    assert rows[0] == [
+        "when",
+        "who",
+        "action",
+        "kind",
+        "object",
+        "changes",
+        "before",
+        "after",
+    ]
     assert len(rows) - 1 == page.context["page_obj"].paginator.count == 1
-    when, who, action, kind, obj, changes = rows[1]
+    when, who, action, kind, obj, changes, _before, _after = rows[1]
     assert who == host.email
     assert action == "updated"
     assert kind == "team"

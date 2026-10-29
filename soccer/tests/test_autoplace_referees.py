@@ -20,7 +20,7 @@ from core.tests.factories import (
 )
 from soccer import scheduling
 from soccer.models import MatchReferee
-from soccer.scheduling import UnplacedReason, effective_match_duration
+from soccer.scheduling import effective_match_duration
 from soccer.tests.factories import (
     FieldAvailabilityFactory,
     RefereeAvailabilityFactory,
@@ -33,6 +33,7 @@ from soccer.tests.scheduling_helpers import (
     open_field,
     pending_match,
 )
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -113,7 +114,7 @@ def test_disqualified_referee_is_passed_over_for_the_next_one(
 
 
 @pytest.mark.parametrize("disqualify", DISQUALIFIERS)
-def test_disqualified_referee_alone_leaves_the_match_unplaced(
+def test_disqualified_referee_alone_places_the_match_understaffed(
     tournament, league, stage, disqualify
 ):
     open_field(tournament)
@@ -123,12 +124,11 @@ def test_disqualified_referee_alone_leaves_the_match_unplaced(
 
     report = scheduling.autoplace_stage(stage, n_referees_per_match=1)
 
-    assert report.placed_count == 0
-    [unplaced] = report.unplaced
-    assert unplaced.reason == UnplacedReason.INSUFFICIENT_REFEREES
+    assert report.placed_count == 1 and report.unplaced == []
+    assert [p.match for p in report.understaffed] == [match]
     assert not MatchReferee.objects.exists()
     match.refresh_from_db()
-    assert (match.scheduled_start, match.field) == (None, None)
+    assert match.scheduled_start is not None and match.field is not None
 
 
 def test_match_moves_to_the_window_that_holds_it_whole(tournament, league, stage):
@@ -196,7 +196,7 @@ def test_referees_per_match_from_the_schedule_settings(tournament, league, stage
     assert roles == ["main", *["assistant"] * (n - 1)][:n]
 
 
-def test_too_few_referees_for_the_setting_leaves_the_match_unplaced(tournament, league, stage):
+def test_too_few_referees_for_the_setting_places_the_match_understaffed(tournament, league, stage):
     template = tournament.schedule_template
     template.referees_per_match = 3
     template.save()
@@ -207,11 +207,11 @@ def test_too_few_referees_for_the_setting_leaves_the_match_unplaced(tournament, 
 
     report = scheduling.autoplace_stage(stage)
 
-    [unplaced] = report.unplaced
-    assert unplaced.reason == UnplacedReason.INSUFFICIENT_REFEREES
-    assert (unplaced.detail["available"], unplaced.detail["required"]) == (2, 3)
-    assert unplaced.detail["attempted_field_id"] == field.pk
-    assert not MatchReferee.objects.filter(match=match).exists()
+    assert report.unplaced == []
+    [placement] = report.understaffed
+    assert (len(placement.assignments), placement.required) == (2, 3)
+    assert placement.field == field
+    assert MatchReferee.objects.filter(match=match).count() == 2
 
 
 @pytest.mark.parametrize("n", [4, -1])
@@ -253,7 +253,7 @@ def test_every_assignment_of_a_busy_day_respects_every_referee_rule(tournament, 
 
     assert report.placed_count > 0
     rows = list(MatchReferee.objects.filter(match__stage=stage).select_related("match"))
-    assert len(rows) == 2 * report.placed_count
+    assert len(rows) == sum(len(p.assignments) for p in report.placed)
     for row in rows:
         row.full_clean()
     assert refs[4].pk not in {row.referee_id for row in rows}
@@ -297,3 +297,24 @@ def test_windows_are_compared_in_the_tournament_time_zone_on_a_dst_day():
     assert match.scheduled_start.astimezone(datetime.UTC).hour == 8
     assert match.field == field
     assert _assigned(match) == [ref.pk]
+
+
+def test_stage_override_wins_over_the_tournament_setting(tournament, league, stage):
+    from soccer.models import SoccerStageConfig
+
+    template = tournament.schedule_template
+    template.referees_per_match = 2
+    template.save()
+    assert scheduling.referees_per_match_for(stage) == (2, "tournament")
+
+    SoccerStageConfig.objects.update_or_create(stage=stage, defaults={"rr_legs": 1})
+    with unlogged_writes("test data: the stage asks for no referees"):
+        SoccerStageConfig.objects.filter(stage=stage).update(referees_per_match=0)
+    assert scheduling.referees_per_match_for(stage) == (0, "stage")
+
+    open_field(tournament)
+    match = pending_match(stage)
+    assert scheduling.predict_autoplace(stage).placed[0].assignments == []
+    assert scheduling.autoplace_stage(stage).placed_count == 1  # no referees needed or booked
+    assert not MatchReferee.objects.filter(match=match).exists()
+    assert template.referees_per_match == 2  # the tournament setting is untouched

@@ -20,6 +20,7 @@ from soccer.tests.factories import (
     RobotFactory,
 )
 from soccer.tests.referee_api_helpers import mint_scorer_token
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -197,7 +198,8 @@ def test_inspection_notes_and_robots_per_fielded_robot(stage, get_detail):
 def test_inspection_fields_reflect_the_current_day_only(stage, get_detail):
     match = _inspected_match(stage, [PASS], [PASS], home_notes=["seen yesterday"])
     yesterday = tournament_today(stage.league.tournament) - dt.timedelta(days=1)
-    Inspection.objects.filter(robot__team=match.home_team).update(inspection_date=yesterday)
+    with unlogged_writes("test data: an inspection from yesterday"):
+        Inspection.objects.filter(robot__team=match.home_team).update(inspection_date=yesterday)
     body = get_detail(match)
     assert body["home_inspection_status"] == "missing"
     assert body["home_inspection_notes"] == []

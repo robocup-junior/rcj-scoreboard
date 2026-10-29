@@ -3,6 +3,7 @@
 import datetime as dt
 import json
 import zoneinfo
+from html.parser import HTMLParser
 
 import pytest
 from auditlog.models import LogEntry
@@ -16,6 +17,7 @@ from core.tests.factories import FieldFactory, LeagueFactory, StageFactory
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.services.match_writes import commit_match_result_cas, completion_payload
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
+from tests.audit_guard import unlogged_writes
 from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
@@ -60,7 +62,8 @@ def match(stage):
 
 def test_grid_lists_only_scheduled_rows(scorer_client, tournament, stage, match):
     completed = MatchFactory(stage=stage)
-    Match.objects.filter(pk=completed.pk).update(status=Match.Status.COMPLETED)
+    with unlogged_writes("test data: a completed match"):
+        Match.objects.filter(pk=completed.pk).update(status=Match.Status.COMPLETED)
 
     content = scorer_client.get(_grid_url(tournament)).content.decode()
 
@@ -132,7 +135,8 @@ def test_date_filter_uses_tournament_timezone(scorer_client, tournament, stage):
 
 
 def test_invalid_tournament_timezone_falls_back_to_utc(scorer_client, tournament, stage):
-    type(tournament).objects.filter(pk=tournament.pk).update(timezone="Not/A/Real/Zone")
+    with unlogged_writes("test data: a timezone save() would refuse"):
+        type(tournament).objects.filter(pk=tournament.pk).update(timezone="Not/A/Real/Zone")
     utc_today = timezone.now().astimezone(dt.UTC).date()
     today_match = MatchFactory(
         stage=stage, scheduled_start=dt.datetime.combine(utc_today, dt.time(12), tzinfo=dt.UTC)
@@ -223,7 +227,8 @@ def test_json_malformed_body_is_422(scorer_client, match):
 
 
 def test_json_unresolved_placeholder_is_422(scorer_client, match):
-    Match.objects.filter(pk=match.pk).update(home_team=None, away_team=None)
+    with unlogged_writes("test data: unresolved placeholder teams"):
+        Match.objects.filter(pk=match.pk).update(home_team=None, away_team=None)
     response = _post(scorer_client, match, _score(match))
     assert response.status_code == 422
     assert response.json()["errors"] == {"__all__": ["match has unresolved placeholders"]}
@@ -268,7 +273,8 @@ def test_json_stale_version_is_409_conflict(scorer_client, match):
     "status", [Match.Status.CANCELLED, Match.Status.COMPLETED, Match.Status.FORFEITED]
 )
 def test_json_non_scheduled_is_409_terminal(scorer_client, match, status):
-    Match.objects.filter(pk=match.pk).update(status=status, home_goals=1, away_goals=1)
+    with unlogged_writes("test data: a match that is no longer scheduled"):
+        Match.objects.filter(pk=match.pk).update(status=status, home_goals=1, away_goals=1)
 
     response = _post(scorer_client, match, _score(match, 5, 0))
 
@@ -310,6 +316,82 @@ def test_sequential_submits_leave_the_grid(scorer_client, tournament, stage):
         m.refresh_from_db()
         assert (m.status, m.home_goals, m.away_goals) == (Match.Status.COMPLETED, 1, 0)
         assert m.code.encode() not in grid
+
+
+class _Tags(HTMLParser):
+    """Start tags as ``(tag, attrs)``, in document order."""
+
+    def __init__(self, content):
+        super().__init__()
+        self.tags = []
+        self.feed(content)
+
+    def handle_starttag(self, tag, attrs):
+        self.tags.append((tag, dict(attrs)))
+
+
+def _grid_tags(client, tournament):
+    return _Tags(client.get(_grid_url(tournament)).content.decode()).tags
+
+
+def test_grid_steppers_are_out_of_the_tab_order(scorer_client, tournament, match):
+    tags = _grid_tags(scorer_client, tournament)
+
+    steppers = [a for t, a in tags if t == "button" and "js-stepper" in a.get("class", "")]
+    assert len(steppers) == 4  # -/+ for home and away
+    assert all(a.get("tabindex") == "-1" for a in steppers)
+    # Tab goes home score -> away score -> Save, so those stay focusable in that order.
+    in_row = [
+        a.get("name") or a.get("class")
+        for t, a in tags
+        if t in ("input", "button")
+        and a.get("type") != "hidden"
+        and "tabindex" not in a
+        and ("mre-save" in a.get("class", "") or a.get("type") == "number")
+    ]
+    assert in_row == ["home_goals", "away_goals", "btn btn-primary mre-save"]
+
+
+def _counter(client, tournament):
+    return next(
+        (a for t, a in _grid_tags(client, tournament) if a.get("id") == "mre-remaining"), None
+    )
+
+
+def test_grid_counter_carries_the_counts_the_js_decrements(scorer_client, tournament, stage):
+    MatchFactory(stage=stage)
+    MatchFactory(stage=stage)
+    placeholder = MatchFactory(stage=stage)
+    with unlogged_writes("test data: a match still waiting for its teams"):
+        Match.objects.filter(pk=placeholder.pk).update(home_team=None, away_team=None)
+
+    counter = _counter(scorer_client, tournament)
+
+    assert counter["data-remaining"] == "2"
+    assert counter["data-total"] == "3"
+    assert counter["role"] == "status"  # the live update is announced
+    assert "warn" in counter["class"].split()
+    assert "2 of 3 left to score" in scorer_client.get(_grid_url(tournament)).content.decode()
+
+
+def test_grid_counter_reads_all_scored_with_only_placeholder_rows(scorer_client, tournament, match):
+    with unlogged_writes("test data: a match still waiting for its teams"):
+        Match.objects.filter(pk=match.pk).update(home_team=None, away_team=None)
+
+    counter = _counter(scorer_client, tournament)
+
+    assert (counter["data-remaining"], counter["data-total"]) == ("0", "1")
+    assert "ok" in counter["class"].split()
+    assert "All scored" in scorer_client.get(_grid_url(tournament)).content.decode()
+
+
+def test_grid_without_rows_has_no_counter(scorer_client, tournament):
+    assert _counter(scorer_client, tournament) is None
+
+
+def test_grid_has_no_separate_saved_list(scorer_client, tournament, match):
+    # A saved row stays in its slot (match_results_entry.js); nothing moves to a list below.
+    assert 'id="mre-ghost"' not in scorer_client.get(_grid_url(tournament)).content.decode()
 
 
 def test_commit_cas_takes_stage_lock(scorer, match, monkeypatch):
@@ -460,3 +542,19 @@ def test_topbar_jump_yields_to_the_grids_own_jump(scorer_client, tournament):
     topbar = _topbar(scorer_client, _grid_url(tournament))
 
     assert "kbar" not in topbar
+
+
+def test_js_locked_row_is_not_reenabled_by_release():
+    # No JS runner: pin the contract that a 409-locked row stays locked.
+    # lockRow() flags the row and release() must honour the flag, otherwise Save
+    # re-enables and re-posts the stale version.
+    from pathlib import Path
+
+    from django.conf import settings
+
+    src = (Path(settings.BASE_DIR) / "static/js/match_results_entry.js").read_text()
+    lock_body = src.split("function lockRow", 1)[1].split("\n  }\n", 1)[0]
+    release_body = src.split("function release()", 1)[1].split("\n    }\n", 1)[0]
+    assert 'row.dataset.locked = "1"' in lock_body
+    assert 'row.dataset.locked === "1"' in release_body
+    assert release_body.index('dataset.locked === "1"') < release_body.index("disabled = false")

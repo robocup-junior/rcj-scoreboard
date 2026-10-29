@@ -15,6 +15,7 @@ from core.tests.factories import (
 )
 from soccer.models import Match, MatchReferee
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
+from tests.audit_guard import unlogged_writes
 from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
@@ -46,11 +47,13 @@ def test_partition_splits_and_orders():
     sooner = assign(ref, at(1, 1))
     # MatchReferee.clean() rejects unscheduled or finished matches, so bypass it.
     unscheduled_match = match_in(ref.tournament, None)
-    [unscheduled] = MatchReferee.objects.bulk_create(
-        [MatchReferee(match=unscheduled_match, referee=ref)]
-    )
+    with unlogged_writes("test data: an assignment clean() would refuse"):
+        [unscheduled] = MatchReferee.objects.bulk_create(
+            [MatchReferee(match=unscheduled_match, referee=ref)]
+        )
     done = assign(ref, at(1, 1, year=2025))
-    Match.objects.filter(pk=done.match_id).update(status=Match.Status.COMPLETED)
+    with unlogged_writes("test data: a completed match"):
+        Match.objects.filter(pk=done.match_id).update(status=Match.Status.COMPLETED)
 
     upcoming, unplaced, past = partition_assignments(referee_assignments_qs([ref.pk]))
     assert [a.pk for a in upcoming] == [sooner.pk, later.pk]
