@@ -6,14 +6,21 @@ from typing import NamedTuple
 from django.db import transaction
 
 from soccer.fixtures.common import (
-    active_entries_by_seed,
     actor_context,
     assert_no_existing_matches,
     freeze_active_entries,
     lock_stage,
 )
 from soccer.fixtures.errors import FixtureGenerationError
-from soccer.models import STAGE_TYPE_SINGLE_ELIM, SUPPORTED_SE_BRACKET_SIZES, Match
+from soccer.fixtures.proposal import (
+    FixtureProposal,
+    ProposedMatch,
+    Seat,
+    check_fingerprint,
+    load_roster,
+    write_matches,
+)
+from soccer.models import STAGE_TYPE_SINGLE_ELIM, SUPPORTED_SE_BRACKET_SIZES
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +43,65 @@ def bracket_round_count(labels) -> int:
     return len({round_bucket(label) for label in labels if label != "3RD"})
 
 
-def generate_single_elim(stage, *, actor=None):
+_SECTION_NAMES = {"F": "Final", "SF": "Semi-finals", "QF": "Quarter-finals", "3RD": "Third place"}
+
+
+def _section(label: str) -> str:
+    bucket = round_bucket(label)
+    if bucket in _SECTION_NAMES:
+        return _SECTION_NAMES[bucket]
+    return f"Round of {bucket[1:]}" if bucket.startswith("R") else bucket
+
+
+def plan_single_elim(stage, config, roster=None) -> FixtureProposal:
+    """The bracket ``stage`` would generate, without writing anything.
+
+    One seat per bracket seed 1..t (the roster in seed order); byes are simply seats that
+    skip round one.
+    """
+    if roster is None:
+        roster = load_roster(stage)
+    roster = sorted(roster, key=lambda r: (r.seed is None, r.seed or 0, r.entry_id or 0))
+    bracket_size = config.se_bracket_size
+    t = len(roster)
+    if t == 0:
+        raise FixtureGenerationError("Stage has no active StageEntry rows; add participants first.")
+    if t == 1:
+        raise FixtureGenerationError(
+            "Single-elim stage needs at least 2 teams; a 1-team bracket is degenerate."
+        )
+    if t > bracket_size:
+        raise FixtureGenerationError(
+            f"Stage has {t} teams but bracket size is {bracket_size}; "
+            f"widen se_bracket_size or withdraw teams before generating."
+        )
+    code_prefix = f"{stage.league.abbrev}#{stage.order}:"
+    specs = _bracket_plan(
+        t=t, bracket_size=bracket_size, has_bronze=config.third_place_match, code_prefix=code_prefix
+    )
+    seats = [Seat(key=f"s{i}", team=row.team, seed=i) for i, row in enumerate(roster, start=1)]
+    matches = [
+        ProposedMatch(
+            sequence=spec.sequence,
+            code=f"{code_prefix}{spec.label}",
+            section=_section(spec.label),
+            home_seat=f"s{spec.home_seed}" if spec.home_seed else None,
+            away_seat=f"s{spec.away_seed}" if spec.away_seed else None,
+            home_placeholder=spec.home_placeholder,
+            away_placeholder=spec.away_placeholder,
+        )
+        for spec in specs
+    ]
+    return FixtureProposal(
+        stage=stage,
+        kind=STAGE_TYPE_SINGLE_ELIM,
+        seats=seats,
+        matches=matches,
+        roster=list(roster),
+    )
+
+
+def generate_single_elim(stage, *, actor=None, fingerprint=None):
     """Generate the whole bracket for ``stage`` inside one locked transaction."""
     with transaction.atomic(), actor_context(actor):
         stage, config = lock_stage(
@@ -47,51 +112,21 @@ def generate_single_elim(stage, *, actor=None):
         )
         assert_no_existing_matches(stage)
         # Entries are locked too: admin paths that re-point a team do not take the Stage lock.
-        entries = list(active_entries_by_seed(stage, for_update=True))
-        bracket_size = config.se_bracket_size
-        t = len(entries)
-        if t == 0:
-            raise FixtureGenerationError(
-                "Stage has no active StageEntry rows; add participants first."
-            )
-        if t == 1:
-            raise FixtureGenerationError(
-                "Single-elim stage needs at least 2 teams; a 1-team bracket is degenerate."
-            )
-        if t > bracket_size:
-            raise FixtureGenerationError(
-                f"Stage has {t} teams but bracket size is {bracket_size}; "
-                f"widen se_bracket_size or withdraw teams before generating."
-            )
-
-        code_prefix = f"{stage.league.abbrev}#{stage.order}:"
-        has_bronze = config.third_place_match
-        specs = _bracket_plan(
-            t=t, bracket_size=bracket_size, has_bronze=has_bronze, code_prefix=code_prefix
-        )
-        matches = [
-            Match.objects.create(
-                stage=stage,
-                sequence=spec.sequence,
-                code=f"{code_prefix}{spec.label}",
-                home_team=entries[spec.home_seed - 1].team if spec.home_seed else None,
-                away_team=entries[spec.away_seed - 1].team if spec.away_seed else None,
-                home_placeholder=spec.home_placeholder,
-                away_placeholder=spec.away_placeholder,
-            )
-            for spec in specs
-        ]
+        roster = load_roster(stage, for_update=True)
+        proposal = plan_single_elim(stage, config, roster)
+        check_fingerprint(proposal, fingerprint)
+        matches = write_matches(stage, proposal)
         freeze_active_entries(stage)
         logger.info(
             "Single-elim fixtures generated: stage=%s (pk=%s) team_count=%d bracket_size=%d "
             "match_count=%d has_third_place_match=%s bronze_emitted=%s actor=%s",
             stage.name,
             stage.pk,
-            t,
-            bracket_size,
+            len(roster),
+            config.se_bracket_size,
             len(matches),
-            has_bronze,
-            specs[-1].label == "3RD",
+            config.third_place_match,
+            matches[-1].code.endswith(":3RD"),
             getattr(actor, "username", None),
         )
         return matches

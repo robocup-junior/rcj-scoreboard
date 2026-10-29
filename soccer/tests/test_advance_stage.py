@@ -167,7 +167,7 @@ class TestConfirm:
         assert not Match.objects.filter(stage=target).exists()
 
     def test_generator_failure_keeps_seeded_entries(self, host_client, advanceable, monkeypatch):
-        def boom(stage, *, actor=None):
+        def boom(stage, *, actor=None, fingerprint=None):
             raise FixtureGenerationError("synthetic generator failure")
 
         monkeypatch.setattr("soccer.views.advance.generate_fixtures", boom)

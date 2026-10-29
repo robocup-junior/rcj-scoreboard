@@ -24,10 +24,12 @@ from soccer.fixtures import (
     FixtureGenerationError,
     first_message_of,
     generate_swiss_round,
+    plan_swiss_round,
     previous_round_status,
     prior_bye_team_ids,
     select_bye,
 )
+from soccer.fixtures.proposal import FixtureProposal
 from soccer.models import STAGE_TYPE_SWISS, max_rounds_for
 from soccer.views.fixtures import generated_match_count
 
@@ -52,6 +54,11 @@ class NextRoundPlan(ActionPlan):
     predicted_match_count: int
     bye_recipient_name: str | None = None
     top_standings: list[_StandingsLine] = field(default_factory=list)
+    proposal: FixtureProposal | None = None
+
+    @property
+    def fingerprint(self) -> str:
+        return self.proposal.fingerprint() if self.proposal else ""
 
     @property
     def top_standings_has_results(self) -> bool:
@@ -68,7 +75,10 @@ class NextRoundPlan(ActionPlan):
             ),
             ("Target round", self.target_round_index),
             ("Active teams", self.active_entry_count),
-            ("Matches to create", self.predicted_match_count),
+            (
+                "Matches to create",
+                self.proposal.match_count if self.proposal else self.predicted_match_count,
+            ),
         ]
 
 
@@ -175,7 +185,15 @@ def build_next_round_plan(stage) -> NextRoundPlan:
             **manage_teams_fix(stage),
         )
 
+    proposal = None
+    if checks.passes:
+        try:
+            proposal = plan_swiss_round(stage, config)
+        except FixtureGenerationError as exc:
+            checks.fail("Pairings", first_message_of(exc), **manage_teams_fix(stage))
+
     return NextRoundPlan(
+        proposal=proposal,
         stage_name=stage.name,
         current_round_index=current,
         target_round_index=target,
@@ -212,7 +230,9 @@ class StageNextRoundView(StageActionView):
                 "Submission blocked: see the failing precondition below.", plan=plan
             )
         try:
-            round_ = generate_swiss_round(stage, actor=request.user)
+            round_ = generate_swiss_round(
+                stage, actor=request.user, fingerprint=request.POST.get("fingerprint")
+            )
         except ValidationError as exc:
             # A plain ValidationError (not the domain FixtureGenerationError) is a
             # generator bug, e.g. from Match.save(); log it but still re-render.

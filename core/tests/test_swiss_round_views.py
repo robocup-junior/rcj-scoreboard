@@ -318,7 +318,7 @@ class TestPostRefusesFailingPreconditions:
 
 class TestPostGeneratorErrors:
     def _boom(self, monkeypatch, exc):
-        def boom(stage, *, actor=None):
+        def boom(stage, *, actor=None, fingerprint=None):
             raise exc
 
         monkeypatch.setattr("soccer.views.swiss.generate_swiss_round", boom)
@@ -357,4 +357,39 @@ class TestPostGeneratorErrors:
             "IntegrityError" in r.getMessage() and "secret-schema-detail" in r.getMessage()
             for r in caplog.records
         )
+        assert not StageRound.objects.filter(stage=stage, index=2).exists()
+
+
+class TestRoundPreview:
+    @pytest.fixture
+    def preview(self, host_client, swiss):
+        stage, teams = swiss(4)
+        play_round(stage, 1, pairs=[(teams[0], teams[1]), (teams[2], teams[3])])
+        return stage, teams, host_client.get(_url(stage))
+
+    def test_lists_the_real_pairings_and_no_rematch(self, preview):
+        _stage, teams, resp = preview
+        body = resp.content.decode()
+        assert 'id="fixture-preview"' in body
+        assert "Round 2" in body
+        proposal = resp.context["plan"].proposal
+        pairs = {
+            frozenset({proposal.team_at(m.home_seat).pk, proposal.team_at(m.away_seat).pk})
+            for m in proposal.matches
+        }
+        assert pairs == {
+            frozenset({teams[0].pk, teams[2].pk}),
+            frozenset({teams[1].pk, teams[3].pk}),
+        }
+
+    def test_stale_fingerprint_writes_nothing(self, host_client, preview):
+        stage, teams, resp = preview
+        fingerprint = resp.context["plan"].fingerprint
+        entry = stage.entries.get(team=teams[0])
+        entry.status = StageEntry.Status.WITHDRAWN
+        entry.save(update_fields=["status"])
+        url = _url(stage, "tournament:stage_next_round")
+        again = host_client.post(url, {"fingerprint": fingerprint})
+        assert again.status_code == 200
+        assert "changed since this preview" in again.context["error_message"]
         assert not StageRound.objects.filter(stage=stage, index=2).exists()
