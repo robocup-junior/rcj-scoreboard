@@ -252,7 +252,8 @@ def format_suggestion_inputs(league) -> dict:
     """``suggest_formats`` kwargs for ``league``, sized by the fields that may host it.
 
     Field time is summed from every availability window, as auto-placement reads them;
-    other leagues sharing a field are not subtracted. The slot is rounded up to whole
+    other leagues sharing a field are not subtracted. The slot (``ScheduleTemplate`` or the
+    league's own override, buffer included) is rounded up to whole
     minutes because auto-placement starts matches on the minute.
     """
     tournament = league.tournament
@@ -264,7 +265,9 @@ def format_suggestion_inputs(league) -> dict:
     total = sum(minutes_by_field.values())
     n_fields = len(minutes_by_field)
     template = ScheduleTemplate.objects.filter(tournament=tournament).first() or ScheduleTemplate()
-    slot = template.default_match_duration + template.break_between_matches
+    # The slot already includes the buffer; a league may override it.
+    override = getattr(getattr(league, "schedule_overrides", None), "match_duration", None)
+    slot = override or template.default_match_duration
     return {
         "n_teams": league.teams.count(),
         "n_fields": n_fields,

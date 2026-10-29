@@ -69,6 +69,7 @@ EXPECTED_GATES = {
         "tournament:entry_bulk_update",
         "tournament:entry_withdraw",
         "tournament:league_edit",
+        "tournament:stage_apply_suggestion",
         "tournament:stage_create",
         "tournament:stage_create_next",
         "tournament:stage_delete",

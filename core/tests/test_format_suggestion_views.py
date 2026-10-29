@@ -53,8 +53,8 @@ def test_inputs_without_fields_leave_the_fit_unknown(league):
         "n_teams": 3,
         "n_fields": 0,
         "available_minutes": None,
-        # ScheduleTemplate defaults: 25 min match + 5 min break.
-        "slot_minutes": 30,
+        # The ScheduleTemplate default slot (buffer included).
+        "slot_minutes": 40,
         "third_place_match": True,
     }
 
@@ -84,8 +84,7 @@ def test_inputs_sum_windows_of_fields_that_may_host_the_league(league):
 
 def test_inputs_read_the_schedule_template_and_bronze_setting(league):
     template = league.tournament.schedule_template
-    template.default_match_duration = datetime.timedelta(minutes=30, seconds=30)
-    template.break_between_matches = datetime.timedelta(minutes=4)
+    template.default_match_duration = datetime.timedelta(minutes=34, seconds=30)
     template.save()
     league.tournament.has_third_place_match = False
     league.tournament.save()
@@ -96,7 +95,7 @@ def test_inputs_read_the_schedule_template_and_bronze_setting(league):
 # --- panel ---------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(("role", "shown"), [("anon", False), ("editor", False), ("host", True)])
+@pytest.mark.parametrize(("role", "shown"), [("anon", False), ("scorer", False), ("host", True)])
 def test_panel_is_host_only(client_for, public_tournament, league, role, shown):
     _teams(league, 6)
     body = client_for(role).get(_detail_url(league)).content
@@ -128,15 +127,15 @@ def test_panel_is_soccer_only(host_client, league):
 def test_panel_lists_suggestions_with_apply_forms(host_client, league):
     _teams(league, 8)
     field = FieldFactory(tournament=league.tournament)
-    # 8 h: only groups + knockout fits (16 matches * 30 min).
-    FieldAvailabilityFactory(field=field, ends_at=datetime.time(17, 0))
+    # 11 h: only groups + knockout fits (16 matches * 40 min).
+    FieldAvailabilityFactory(field=field, ends_at=datetime.time(20, 0))
     response = host_client.get(_detail_url(league))
     keys = [s.key for s in response.context["format_suggestions"]]
     assert keys == ["groups2-se4", "rr1", "swiss4-se4"]
     body = response.content.decode()
     assert 'name="key" value="groups2-se4"' in body
     assert _apply_url(league) in body
-    assert "8 h of pitch time on 1 field" in body
+    assert "11 h of pitch time on 1 field" in body
     assert "fits" in body and "too long" in body
 
 
@@ -159,7 +158,7 @@ def test_apply_access(client_for, public_tournament, league):
         data={"key": "rr1"},
         anon="login",
         viewer=403,
-        editor=403,
+        scorer=403,
     )
     assert not league.stages.exists()
 
@@ -167,7 +166,7 @@ def test_apply_access(client_for, public_tournament, league):
 def test_apply_hides_a_private_tournament(client_for, league):
     _teams(league, 4)
     assert_access(
-        client_for, _apply_url(league), method="post", data={"key": "rr1"}, anon=404, viewer=404
+        client_for, _apply_url(league), method="post", data={"key": "rr1"}, anon=404, viewer=403
     )
 
 
