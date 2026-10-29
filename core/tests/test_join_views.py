@@ -13,7 +13,12 @@ from django.db import IntegrityError
 from django.urls import reverse
 
 from core.models import PendingToast, StaffGrant, TournamentMembership
-from core.tests.factories import LeagueFactory, TournamentMembershipFactory, UserFactory
+from core.tests.factories import (
+    LeagueFactory,
+    TeamFactory,
+    TournamentMembershipFactory,
+    UserFactory,
+)
 from core.views import join as join_views
 from core.views.join import JoinView
 from soccer.models import Referee
@@ -157,6 +162,28 @@ class TestJoinPage:
         assert toasts[0].text == f"Grace Hopper joined {tournament.name} as a referee."
         # The private tournament is now visible to the new referee.
         assert client.get(_my_matches(tournament)).status_code == 200
+
+    def test_the_hosts_join_toast_renders_as_info_not_error(self, client, joiner, tournament, code):
+        host = TournamentMembershipFactory(tournament=tournament, role="host").user
+        client.post(_join_url(code), {"first_name": "Grace", "last_name": "Hopper"})
+        client.force_login(host)
+        html = client.get(reverse("core:home")).content.decode()
+        assert '<div class="alert alert-info"' in html
+        assert f"Grace Hopper joined {tournament.name} as a referee." in html
+        assert "alert-danger" not in html
+
+    def test_the_sidebar_has_no_tournament_section_for_a_non_member(
+        self, client, joiner, public_tournament, code
+    ):
+        """/join/ is not a tournament page: no nav counts or links that only members get."""
+        league = LeagueFactory(tournament=public_tournament, abbrev="IR")
+        TeamFactory(league=league)
+        html = client.get(_join_url(code)).content.decode()
+        start = html.index('<aside class="sidebar"')
+        sidebar = html[start : html.index("</aside>", start)]
+        assert f'<div class="side-section">{public_tournament.name}</div>' not in sidebar
+        assert '<span class="count">' not in sidebar
+        assert public_tournament.name in html  # the page itself still names it
 
     def test_an_existing_role_is_kept_and_a_joining_host_gets_no_toast(
         self, client, joiner, tournament, code

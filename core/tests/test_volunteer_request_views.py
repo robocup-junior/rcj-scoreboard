@@ -275,6 +275,24 @@ class TestStatus:
             VolunteerRequest.objects.filter(user=volunteer).values_list("status", flat=True)
         ) == ["pending", "denied"]
 
+    def test_asking_again_prefills_the_last_requests_leagues_and_note(
+        self, client, volunteer, public_tournament
+    ):
+        ir = LeagueFactory(tournament=public_tournament, abbrev="IR")
+        LeagueFactory(tournament=public_tournament, abbrev="VIS")
+        req = VolunteerRequestFactory(
+            tournament=public_tournament, user=volunteer, status="denied", note="Refereed 2025."
+        )
+        req.leagues.set([ir])
+        response = client.get(_url(public_tournament))
+        form = response.context["form"]
+        assert list(form.initial["leagues"]) == [ir]
+        assert form.initial["note"] == "Refereed 2025."
+        assert (form.initial["first_name"], form.initial["last_name"]) == ("Grace", "Hopper")
+        html = response.content.decode()
+        assert re.search(rf'value="{ir.pk}"[^>]*checked', html)
+        assert "Refereed 2025.</textarea>" in html
+
     def test_a_denial_shows_when_requests_are_closed(self, client, volunteer, public_tournament):
         VolunteerRequestFactory(tournament=public_tournament, user=volunteer, status="denied")
         public_tournament.accept_volunteer_requests = False
@@ -483,6 +501,59 @@ class TestDecide:
         assert not PendingToast.objects.filter(recipient=req.user).exists()
         assert not mail.outbox
         assert b"who is already a referee" in response.content
+
+    def test_the_denial_email_invites_a_new_request(self, host_client, public_tournament):
+        req = VolunteerRequestFactory(
+            tournament=public_tournament, user=UserFactory(email="grace@example.test")
+        )
+        host_client.post(_decide_url(req), {"action": "deny"})
+        [message] = mail.outbox
+        assert "send a new request" in message.body
+        assert f"http://testserver{_url(public_tournament)}" in message.body
+
+    def test_the_denial_email_has_no_link_once_requests_are_closed(
+        self, host_client, public_tournament
+    ):
+        req = VolunteerRequestFactory(
+            tournament=public_tournament, user=UserFactory(email="grace@example.test")
+        )
+        public_tournament.accept_volunteer_requests = False
+        public_tournament.save()
+        host_client.post(_decide_url(req), {"action": "deny"})
+        [message] = mail.outbox
+        assert "send a new request" not in message.body
+        assert _url(public_tournament) not in message.body
+        assert "Contact the organizers" in message.body
+
+    @pytest.mark.parametrize(
+        ("action", "toast", "inline"),
+        [
+            ("deny", "was declined.", "declined your request"),
+            ("approve", "You are now a referee", "approved your request"),
+        ],
+    )
+    def test_the_status_page_shows_the_decision_once(
+        self, host_client, public_tournament, action, toast, inline
+    ):
+        user = UserFactory()
+        req = VolunteerRequestFactory(tournament=public_tournament, user=user)
+        host_client.post(_decide_url(req), {"action": action})
+        requester = Client()
+        requester.force_login(user)
+        html = requester.get(_url(public_tournament)).content.decode()
+        assert inline in html
+        assert toast not in html
+        # Consumed by the page, so it does not pop up on the next one either.
+        assert toast not in requester.get(reverse("core:home")).content.decode()
+
+    def test_the_decision_toast_still_shows_on_other_pages(self, host_client, public_tournament):
+        user = UserFactory()
+        req = VolunteerRequestFactory(tournament=public_tournament, user=user)
+        host_client.post(_decide_url(req), {"action": "deny"})
+        requester = Client()
+        requester.force_login(user)
+        html = requester.get(reverse("core:home")).content.decode()
+        assert f"Your request to volunteer at {public_tournament.name} was declined." in html
 
     def test_after_a_denial_the_user_may_ask_again(self, host_client, public_tournament):
         user = UserFactory()

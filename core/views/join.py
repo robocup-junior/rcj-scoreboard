@@ -167,7 +167,9 @@ class JoinView(FormView):
         return {**super().get_form_kwargs(), "tournament": self.tournament}
 
     def get_context_data(self, **kwargs):
-        return super().get_context_data(tournament=self.tournament, **kwargs)
+        # Not ``tournament``: that key draws the sidebar's tournament section, whose nav
+        # counts only /t/<slug>/ pages fill, and a join code may open a private tournament.
+        return super().get_context_data(join_tournament=self.tournament, **kwargs)
 
     def form_valid(self, form):
         user, tournament = self.request.user, self.tournament

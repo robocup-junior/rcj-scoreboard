@@ -43,6 +43,13 @@ def volunteer_link(request, tournament) -> dict | None:
     return {"url": url, "qr_svg": qr_svg(url, title="QR code for the volunteer request link")}
 
 
+def _decision_toast_text(tournament, status) -> str:
+    """The requester's toast for a decision; the status page matches on it to consume it."""
+    if status == VolunteerRequest.Status.APPROVED:
+        return f"You are now a referee at {tournament.name}."
+    return f"Your request to volunteer at {tournament.name} was declined."
+
+
 class VolunteerRequestForm(JoinForm):
     note = forms.CharField(
         label="Note to the hosts",
@@ -122,7 +129,13 @@ class VolunteerRequestView(LoginRequiredVisibleMixin, FormView):
 
     def get_initial(self):
         user = self.request.user
-        return {"first_name": user.first_name, "last_name": user.last_name}
+        initial = {"first_name": user.first_name, "last_name": user.last_name}
+        latest = self.latest_request
+        if latest is not None and latest.status == VolunteerRequest.Status.DENIED:
+            # Asking again starts from what they sent last time.
+            initial["leagues"] = list(latest.leagues.filter(tournament=self.tournament))
+            initial["note"] = latest.note
+        return initial
 
     def get_form_kwargs(self):
         return {**super().get_form_kwargs(), "tournament": self.tournament}
@@ -131,7 +144,18 @@ class VolunteerRequestView(LoginRequiredVisibleMixin, FormView):
         latest = self.latest_request
         if latest is not None and latest.status == VolunteerRequest.Status.DENIED:
             kwargs.setdefault("denied_request", latest)
+        shown = kwargs.get("denied_request") or kwargs.get("volunteer_request")
+        if shown is not None and shown.status != VolunteerRequest.Status.PENDING:
+            self._consume_decision_toast(shown)
         return super().get_context_data(**kwargs)
+
+    def _consume_decision_toast(self, volunteer_request):
+        """Mark the decision's undelivered toast delivered: this page already says it."""
+        PendingToast.objects.filter(
+            recipient=self.request.user,
+            delivered_at__isnull=True,
+            text=_decision_toast_text(self.tournament, volunteer_request.status),
+        ).update(delivered_at=timezone.now())
 
     def form_valid(self, form):
         user, tournament = self.request.user, self.tournament
@@ -262,7 +286,7 @@ class VolunteerRequestDecideView(CapabilityRequiredMixin, View):
         _notify_requester(
             req,
             level=PendingToast.Level.SUCCESS,
-            text=f"You are now a referee at {tournament.name}.",
+            text=_decision_toast_text(tournament, VolunteerRequest.Status.APPROVED),
             subject=f"You are a referee at {tournament.name}",
             body=(
                 f"Your request to volunteer at {tournament.name} was approved, and you are "
@@ -273,13 +297,19 @@ class VolunteerRequestDecideView(CapabilityRequiredMixin, View):
 
     def _notify_denied(self, req):
         tournament = self.tournament
+        body = f"Your request to volunteer at {tournament.name} was declined.\n"
+        if tournament.accepts_volunteer_requests:
+            # The same offer the volunteer page makes after a decline.
+            volunteer_url = self.request.build_absolute_uri(
+                reverse("tournament:volunteer_request", kwargs={"slug": tournament.slug})
+            )
+            body += f"You can send a new request here:\n{volunteer_url}\n"
+        else:
+            body += "Contact the organizers for details.\n"
         _notify_requester(
             req,
             level=PendingToast.Level.WARNING,
-            text=f"Your request to volunteer at {tournament.name} was declined.",
+            text=_decision_toast_text(tournament, VolunteerRequest.Status.DENIED),
             subject=f"Volunteer request declined: {tournament.name}",
-            body=(
-                f"Your request to volunteer at {tournament.name} was declined. "
-                "Contact the organizers for details.\n"
-            ),
+            body=body,
         )
