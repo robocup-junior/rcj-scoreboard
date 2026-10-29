@@ -255,6 +255,22 @@ class Match(models.Model):
             "away_points": 0,
         }
 
+    @property
+    def home_label(self) -> str:
+        """The home team's name, else a readable placeholder ("Winner SF1"), else "TBD"."""
+        return self._side_label("home")
+
+    @property
+    def away_label(self) -> str:
+        return self._side_label("away")
+
+    def _side_label(self, side):
+        # Imported here: soccer.fixtures imports this module.
+        from soccer.fixtures.labels import humanize_placeholder
+
+        team = getattr(self, f"{side}_team")
+        return team.name if team else humanize_placeholder(getattr(self, f"{side}_placeholder"))
+
     def _generate_code(self):
         base = f"{self.stage.league.abbrev}#{self.stage.order}:{self.sequence:02d}"
         return f"{base}:BYE" if self.is_bye else base

@@ -1,11 +1,8 @@
-import datetime as dt
-
 import pytest
 from django.urls import reverse
 from django.utils import timezone
 
 from core.tests.factories import (
-    FieldFactory,
     StageEntryFactory,
     StageFactory,
     TeamFactory,
@@ -14,11 +11,7 @@ from core.tests.factories import (
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.tests.factories import (
-    FieldAvailabilityFactory,
     MatchFactory,
-    RefereeAvailabilityFactory,
-    RefereeFactory,
-    RefereeLeagueEligibilityFactory,
     SoccerStageConfigFactory,
 )
 from soccer.views.advance import _advance_state
@@ -132,7 +125,9 @@ class TestConfirm:
         assert Match.objects.filter(stage=target).count() == 3
         assert "4 entries seeded." in report
         assert "3 matches generated." in report
-        assert "0 matches placed." in report
+        assert "Schedule these matches" in report
+        assert "Open fixtures" in report
+        assert "#1</span> Team1" in report
 
     @pytest.mark.parametrize("data", [{}, {"confirmed_cut_token": "not-a-valid-signed-token"}])
     def test_tie_without_valid_token_returns_to_preview(self, host_client, advanceable, data):
@@ -183,44 +178,30 @@ class TestConfirm:
         assert target.entries.count() == 4
         assert not Match.objects.filter(stage=target).exists()
 
-    def test_autoplace_value_error_keeps_seed_and_fixtures(
-        self, host_client, advanceable, monkeypatch
-    ):
-        def boom(stage, *, mode="fill", actor=None):
-            raise ValueError("auto-placement disabled in template")
-
-        monkeypatch.setattr("soccer.views.advance.autoplace_stage", boom)
+    def test_advancing_does_not_place_matches(self, host_client, advanceable, monkeypatch):
+        calls = []
+        monkeypatch.setattr("soccer.scheduling.autoplace_stage", lambda *a, **k: calls.append(1))
         target = advanceable()
         report = _report(host_client, _advance(host_client, target))
-        assert "<strong>autoplace</strong>" in report
-        assert "auto-placement disabled in template" in report
-        assert target.entries.count() == 4
-        assert Match.objects.filter(stage=target).count() == 3
+        assert not calls
+        assert not Match.objects.filter(stage=target, scheduled_start__isnull=False).exists()
+        assert not Match.objects.filter(stage=target, field__isnull=False).exists()
+        assert "2 matches placed" not in report
 
-    def test_places_semis_and_reports_unresolved_final(
-        self, host_client, advanceable, tournament, league
-    ):
+    def test_report_lists_every_match_with_readable_placeholders(self, host_client, advanceable):
         target = advanceable()
-        FieldAvailabilityFactory(
-            field=FieldFactory(tournament=tournament),
-            date=tournament.start_date,
-            starts_at=dt.time(9, 0),
-            ends_at=dt.time(17, 0),
-        )
-        ref = RefereeFactory(tournament=tournament)
-        RefereeLeagueEligibilityFactory(referee=ref, league=league)
-        day_start = timezone.make_aware(dt.datetime.combine(tournament.start_date, dt.time(9, 0)))
-        RefereeAvailabilityFactory(
-            referee=ref,
-            starts_at=day_start - dt.timedelta(hours=1),
-            ends_at=day_start + dt.timedelta(hours=8),
-        )
         report = _report(host_client, _advance(host_client, target))
-        placed = Match.objects.filter(stage=target, scheduled_start__isnull=False)
-        assert placed.filter(field__isnull=False).count() == 2
-        assert Match.objects.filter(stage=target, scheduled_start__isnull=True).count() == 1
-        assert "2 matches placed." in report
-        assert "teams_not_resolved" in report
+        assert "Team1 vs Team4" in report
+        assert "Winner SF1 vs Winner SF2" in report
+        assert "Winner of" not in report
+
+    def test_report_ignores_unknown_keys_from_an_older_deploy(self, host_client, advanceable):
+        target = advanceable()
+        session = host_client.session
+        session[f"advance_report_{target.pk}"] = {"seeded_count": 4, "placed_count": 2}
+        session.save()
+        html = host_client.get(_url(target, "soccer:advance_report")).content.decode()
+        assert "4 entries seeded." in html
 
     def test_report_is_consumed_once(self, host_client, advanceable):
         target = advanceable()

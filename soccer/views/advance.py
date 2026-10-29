@@ -1,5 +1,5 @@
-"""Advance a source stage into its target stage: preview, confirm (seed, generate,
-auto-place), report. Each step commits on its own, so a later failure keeps earlier writes."""
+"""Advance a source stage into its target stage: preview, confirm (seed, generate),
+report. Placing the matches in the schedule is a separate, explicit step. Each step commits on its own, so a later failure keeps earlier writes."""
 
 from dataclasses import dataclass, field
 
@@ -17,7 +17,6 @@ from soccer.fixtures.errors import FixtureGenerationError
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.run_state import CutInfo, cut_at
 from soccer.run_state import IneligibilityReason as Reason
-from soccer.scheduling import autoplace_stage
 from soccer.services.auto_seed import (
     AutoSeedError,
     AutoSeedTieAtCut,
@@ -127,8 +126,9 @@ class _AdvanceReport:
     seeded_count: int = 0
     tied_at_cut_names: list[str] = field(default_factory=list)
     generated_count: int = 0
-    placed_count: int = 0
-    unplaced: list[dict] = field(default_factory=list)
+    # {code, section, home, away} per generated match, readable ("Winner SF1 vs Winner SF2").
+    matches: list[dict] = field(default_factory=list)
+    seeded: list[dict] = field(default_factory=list)  # {seed, team}
     failed_step: str | None = None
     failure_message: str = ""
 
@@ -175,6 +175,7 @@ class AdvanceConfirmView(
         except AutoSeedError as exc:
             return self._fail(report, "seed", str(exc))
         report.seeded_count = len(seeded.entries)
+        report.seeded = [{"seed": e.seed, "team": e.team.name} for e in seeded.entries]
         report.tied_at_cut_names = [team.name for team in seeded.tied_at_cut]
 
         try:
@@ -182,19 +183,10 @@ class AdvanceConfirmView(
             report.generated_count = getattr(generated, GENERATED_MATCH_COUNT_ATTR, None) or len(
                 generated
             )
+            report.matches = _match_rows(target)
         except FixtureGenerationError as exc:
             return self._fail(report, "generate", str(exc))
 
-        # ValueError is autoplace's config rejection (disabled, bad timezone); other
-        # exceptions are bugs and should still 500.
-        try:
-            placement = autoplace_stage(target, mode="fill", actor=request.user)
-        except ValueError as exc:
-            return self._fail(report, "autoplace", str(exc))
-        report.placed_count = placement.placed_count
-        report.unplaced = [
-            {"match_code": u.match.code, "reason": u.reason.value} for u in placement.unplaced
-        ]
         return self._finish(report)
 
     def _fail(self, report, step, message):
@@ -205,6 +197,22 @@ class AdvanceConfirmView(
     def _finish(self, report):
         self.stash_report(report)
         return redirect(self.url("soccer:advance_report"))
+
+
+def _match_rows(stage) -> list[dict]:
+    """Every match of ``stage`` in play order, as the report lists it."""
+    matches = Match.objects.filter(stage=stage).select_related(
+        "home_team", "away_team", "stage_round"
+    )
+    return [
+        {
+            "code": m.code,
+            "section": m.stage_round.index if m.stage_round_id else m.group,
+            "home": m.home_label,
+            "away": "bye" if m.is_bye else m.away_label,
+        }
+        for m in matches.order_by("sequence")
+    ]
 
 
 class AdvanceReportView(StageReportView):

@@ -240,6 +240,6 @@ class StageNextRoundView(StageActionView):
             )
         self.flash_autoplace_link(
             f"Generated round {round_.index} with {match_count(generated_match_count(round_))}.",
-            "Auto-place the new matches.",
+            "Schedule these matches.",
         )
         return redirect(self.url("soccer:stage_progress"))

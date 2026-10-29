@@ -1,6 +1,6 @@
 """Bases for stage actions (``schedule.edit``): a precondition-checklist confirm page, then a POST."""
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from typing import NamedTuple
 
 from django.contrib import messages
@@ -156,7 +156,7 @@ class StageActionView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixi
         return self.render_to_response(self.get_context_data(plan=plan, error_message=message))
 
     def flash_autoplace_link(self, text: str, link_text: str, *, fixtures_url: str = "") -> None:
-        """Success flash ending in an Auto-place link, optionally after a "View fixtures" one."""
+        """Success flash ending in a "Schedule these matches" link, optionally after a "View fixtures" one."""
         view = (
             format_html('<a href="{}">View fixtures</a> · ', fixtures_url) if fixtures_url else ""
         )
@@ -185,7 +185,11 @@ class SessionReportMixin:
 
     def pop_report(self, report_cls):
         payload = self.request.session.pop(self.session_key(), None)
-        return report_cls(**payload) if payload else None
+        if not payload:
+            return None
+        # Unknown keys (a report stashed by an older deploy) are dropped, not a crash.
+        known = {f.name for f in fields(report_cls)}
+        return report_cls(**{k: v for k, v in payload.items() if k in known})
 
 
 class StageReportView(

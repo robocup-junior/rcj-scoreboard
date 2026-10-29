@@ -239,7 +239,7 @@ def test_unresolved_teams_show_placeholders(scorer_client, league):
         away_placeholder="Winner of SF2",
     )
     html = get_html(scorer_client, stage)
-    assert cell(html, "Teams") == "Winner of SF1 vs Winner of SF2"
+    assert cell(html, "Teams") == "Winner SF1 vs Winner SF2"
 
 
 def test_query_count_does_not_grow_per_match(scorer_client, stage, django_assert_max_num_queries):
