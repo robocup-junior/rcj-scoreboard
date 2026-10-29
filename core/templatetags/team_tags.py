@@ -1,4 +1,9 @@
-"""Private portal controls only render for authorized staff in Rescue leagues."""
+"""Private portal controls only render for authorized staff in Rescue leagues.
+
+These tags run on GET pages, so they only read: a team without a portal profile gets a
+"Create portal link" form (a host-only POST) instead of one minted while rendering.
+Permissions and the set of existing profiles are worked out once per request, not per row.
+"""
 
 from django import template
 from django.urls import reverse
@@ -7,33 +12,70 @@ from core.models import League
 from core.roles import Cap
 from core.scopes import can
 from rescue.models import RescueTeamProfile
-from rescue.portal import team_portal_url
 
 register = template.Library()
+
+
+def _cached(request, key, compute):
+    cache = request.__dict__.setdefault("_team_portal_cache", {})
+    if key not in cache:
+        cache[key] = compute()
+    return cache[key]
+
+
+def _tokens(request, tournament):
+    """``{team_id: access_token}`` for every team of ``tournament`` that has a profile."""
+    return _cached(
+        request,
+        ("tokens", tournament.pk),
+        lambda: dict(
+            RescueTeamProfile.objects.filter(team__league__tournament=tournament).values_list(
+                "team_id", "access_token"
+            )
+        ),
+    )
 
 
 @register.inclusion_tag("team/_portal_actions.html", takes_context=True)
 def team_portal_actions(context, team):
     request = context["request"]
-    tournament = team.league.tournament
-    if team.league.league_type != League.Type.RESCUE or not can(
-        request.user, tournament, Cap.RESCUE_TEAM_SERVICES, league=team.league
+    league = team.league
+    tournament = league.tournament
+    if league.league_type != League.Type.RESCUE:
+        return {}
+    if not _cached(
+        request,
+        ("services", league.pk),
+        lambda: can(request.user, tournament, Cap.RESCUE_TEAM_SERVICES, league=league),
     ):
         return {}
-    if tournament.is_archived and not RescueTeamProfile.objects.filter(team=team).exists():
-        # Archived: no portal to open, and minting one on this GET would write.
+    token = _tokens(request, tournament).get(team.pk)
+    if tournament.is_archived and token is None:
+        # Archived: no portal to open, and nothing may be created.
         return {}
+    slug = tournament.slug
+    private_portal_url = None
+    if token is not None:
+        private_portal_url = request.build_absolute_uri(
+            reverse(
+                "rescue:team_portal_home",
+                kwargs={"slug": slug, "team_pk": team.pk, "token": token},
+            )
+        )
+    is_host = _cached(
+        request,
+        ("settings", tournament.pk),
+        lambda: can(request.user, tournament, Cap.TOURNAMENT_SETTINGS),
+    )
     return {
         "team": team,
         "tournament": tournament,
-        "private_portal_url": team_portal_url(request, team),
+        "private_portal_url": private_portal_url,
         "account_portal_url": reverse(
             "rescue:team_portal_home",
-            kwargs={
-                "slug": tournament.slug,
-                "team_pk": team.pk,
-                "token": "account",
-            },
+            kwargs={"slug": slug, "team_pk": team.pk, "token": "account"},
         ),
-        "can_regenerate": can(request.user, tournament, Cap.TOURNAMENT_SETTINGS),
+        "can_regenerate": is_host,
+        "can_create": not tournament.is_archived,
+        "csrf_token": context.get("csrf_token"),
     }

@@ -11,6 +11,7 @@ from django.apps import apps
 from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError, connection, transaction
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -407,6 +408,7 @@ def test_host_rotation_revokes_all_previous_private_service_links(
 
 def test_staff_portal_buttons_and_scope(client_for, contact_team):
     team = contact_team
+    get_or_create_team_profile(team)
     slug = team.league.tournament.slug
     url = reverse("rescue:cabinet_team", kwargs={"slug": slug, "team_pk": team.pk})
     body = client_for("host").get(url).content
@@ -854,3 +856,139 @@ def test_archived_team_lists_link_only_existing_portals(client_for, contact_team
     )
     assert host.get(edit).status_code == 200
     assert not RescueTeamProfile.objects.filter(team=unlinked).exists()
+
+
+def _portal_pages(league):
+    slug = league.tournament.slug
+    return [
+        reverse("tournament:team_list", kwargs={"slug": slug, "abbrev": league.abbrev}),
+        reverse("tournament:team_list_all", kwargs={"slug": slug}),
+        reverse("rescue:cabinet_league", kwargs={"slug": slug, "abbrev": league.abbrev}),
+    ]
+
+
+@pytest.mark.parametrize("archived", [False, True])
+def test_team_pages_create_no_portal_profiles_on_get(client_for, contact_team, archived):
+    from rescue.models import RescueTeamProfile
+
+    league = contact_team.league
+    TeamFactory(league=league)
+    if archived:
+        _archive(league.tournament)
+    host = client_for("host")
+    for url in _portal_pages(league):
+        assert host.get(url).status_code == 200, url
+    edit = reverse(
+        "tournament:team_edit",
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": contact_team.pk},
+    )
+    assert host.get(edit).status_code == 200
+    assert RescueTeamProfile.objects.count() == 0
+
+
+def test_live_team_list_offers_create_link_to_hosts_only(client_for, contact_team):
+    league = contact_team.league
+    url = _portal_pages(league)[0]
+    body = client_for("host").get(url).content
+    assert b"Create portal link" in body and b"Copy portal link" not in body
+    get_or_create_team_profile(contact_team)
+    body = client_for("host").get(url).content
+    assert b"Copy portal link" in body and b"Create portal link" not in body
+
+
+def test_portal_create_action_is_staff_only_logged_and_idempotent(
+    client_for, contact_team, client, user
+):
+    from auditlog.models import LogEntry
+
+    from rescue.models import RescueTeamProfile
+
+    team = contact_team
+    url = reverse(
+        "rescue:team_portal_create",
+        kwargs={"slug": team.league.tournament.slug, "team_pk": team.pk},
+    )
+    assert client_for("host").get(url).status_code == 405
+    client.force_login(user)
+    assert client.post(url).status_code == 403
+    assert RescueTeamProfile.objects.count() == 0
+    assert client_for("anon").post(url).status_code in (302, 401, 403, 404)
+    for kind in ("referee", "soccer.committee"):
+        assert client_for(kind).post(url).status_code == 403
+    assert RescueTeamProfile.objects.count() == 0
+
+    host = client_for("host")
+    assert host.post(url).status_code == 302
+    profile = RescueTeamProfile.objects.get(team=team)
+    entry = LogEntry.objects.get_for_object(profile).get()
+    assert entry.action == LogEntry.Action.CREATE
+    assert entry.additional_data["tournament_id"] == team.league.tournament_id
+    assert profile.access_token not in str(entry.changes)
+    token = profile.access_token
+    assert host.post(url).status_code == 302
+    profile.refresh_from_db()
+    assert profile.access_token == token
+    assert LogEntry.objects.get_for_object(profile).count() == 1
+
+
+def test_rescue_committee_creates_portal_link_and_sees_button(client_for, contact_team):
+    from auditlog.models import LogEntry
+
+    from rescue.models import RescueTeamProfile
+
+    team = contact_team
+    slug = team.league.tournament.slug
+    url = reverse("rescue:team_portal_create", kwargs={"slug": slug, "team_pk": team.pk})
+    committee = client_for("rescue.committee")
+    page = reverse("rescue:cabinet_team", kwargs={"slug": slug, "team_pk": team.pk})
+    assert b"Create portal link" in committee.get(page).content
+    assert RescueTeamProfile.objects.count() == 0
+    assert committee.post(url).status_code == 302
+    profile = RescueTeamProfile.objects.get(team=team)
+    assert LogEntry.objects.get_for_object(profile).get().action == LogEntry.Action.CREATE
+    assert b"Create portal link" not in committee.get(page).content
+
+
+def test_soccer_committee_gets_no_portal_create_button(client_for, contact_team):
+    team = contact_team
+    slug = team.league.tournament.slug
+    page = reverse("rescue:cabinet_team", kwargs={"slug": slug, "team_pk": team.pk})
+    assert client_for("soccer.committee").get(page).status_code == 403
+
+
+def test_portal_create_action_is_locked_when_archived(client_for, contact_team):
+    from rescue.models import RescueTeamProfile
+
+    _archive(contact_team.league.tournament)
+    url = reverse(
+        "rescue:team_portal_create",
+        kwargs={"slug": contact_team.league.tournament.slug, "team_pk": contact_team.pk},
+    )
+    assert client_for("host").post(url).status_code == 423
+    assert RescueTeamProfile.objects.count() == 0
+
+
+def test_first_account_visit_to_the_portal_home_writes_nothing(client, user, contact_team):
+    from rescue.models import RescueTeamProfile
+
+    client.force_login(user)
+    assert client.get(portal_url(contact_team)).status_code == 200
+    assert RescueTeamProfile.objects.count() == 0
+
+
+def test_team_list_query_count_does_not_grow_per_row(
+    client_for, contact_team, django_assert_max_num_queries
+):
+    league = contact_team.league
+    url = _portal_pages(league)[0]
+    host = client_for("host")
+    host.get(url)  # warm caches
+    with CaptureQueriesContext(connection) as few:
+        host.get(url)
+    for _ in range(5):
+        TeamFactory(league=league)
+    with CaptureQueriesContext(connection) as many:
+        host.get(url)
+    portal = lambda ctx: [q for q in ctx.captured_queries if "rescueteamprofile" in q["sql"]]  # noqa: E731
+    assert len(portal(many)) == len(portal(few)) == 1
+    assert len(many) <= len(few) + 5  # unrelated per-row work is not this fix's concern

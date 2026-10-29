@@ -120,6 +120,7 @@ EXPECTED_GATES = {
         "rescue:survey_answers",
         "rescue:survey_edit",
         "rescue:survey_list",
+        "rescue:team_portal_create",
     },
     "CapabilityRequiredMixin(RESULTS_CORRECT; capability_league=MatchReopenView)": {
         "soccer:match_reopen",

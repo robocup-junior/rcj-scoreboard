@@ -7,10 +7,12 @@ It never returns a team's reusable private token to a contact's account.
 import secrets
 
 from django.contrib import messages
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.generic import View
 
 from core.mixins import CapabilityRequiredMixin, archive_lock
@@ -46,8 +48,8 @@ def get_or_create_team_profile(team):
 
 
 def team_portal_url(request, team):
-    """Absolute portal-home URL for ``team``, for host-facing "copy link"
-    buttons. Creates the profile on first use."""
+    """Absolute portal-home URL for ``team``. Creates the profile on first use, so only
+    call it from a write (a POST); GET pages read tokens themselves."""
     profile = get_or_create_team_profile(team)
     path = reverse(
         "rescue:team_portal_home",
@@ -108,18 +110,25 @@ class TeamPortalMixin:
             return locked
         return super().dispatch(request, *args, **kwargs)
 
+    #: A view that renders without touching the profile sets this, so a first visit
+    #: through an account does not write on a GET (see ``TeamPortalHomeView``).
+    read_only_profile = False
+
     def _account_profile(self):
         """The team's profile, created on first use while the tournament is live.
 
         Archived, nothing may be written, not even on a GET: a team that never had a
-        portal has none to open (the same as a private link that was never made).
+        portal has none to open (the same as a private link that was never made). A
+        read-only view (the portal home) never creates one on a GET either.
         """
-        if not self.tournament.is_archived:
-            return get_or_create_team_profile(self.team)
         profile = RescueTeamProfile.objects.filter(team=self.team).first()
-        if profile is None:
+        if profile is not None:
+            return profile
+        if self.tournament.is_archived:
             raise Http404
-        return profile
+        if self.read_only_profile and self.request.method in ("GET", "HEAD"):
+            return RescueTeamProfile(team=self.team)  # unsaved placeholder
+        return get_or_create_team_profile(self.team)
 
     def staff_can(self, cap):
         """Whether the signed-in caller holds ``cap`` in the team's league. Such staff
@@ -137,6 +146,7 @@ class TeamPortalHomeView(TeamPortalMixin, View):
     """
 
     template_name = "rescue/portal_home.html"
+    read_only_profile = True
 
     def get(self, request, *args, **kwargs):
         from core.team_schedule import team_schedule
@@ -151,6 +161,43 @@ class TeamPortalHomeView(TeamPortalMixin, View):
                 "portal_token": self.portal_token,
                 "schedule": team_schedule(self.team, include_results=True),
             },
+        )
+
+
+class TeamPortalCreateView(TeamServicesRequiredMixin, View):
+    """POST for hosts and the rescue committee that makes a team's portal profile (and
+    private link) on demand. The committee is limited to the leagues it holds team
+    services in.
+
+    Pages that list teams only read, so this is the one place a link gets minted for a
+    team that has none. The archive lock answers 423 for an archived tournament.
+    """
+
+    http_method_names = ["post", "options"]
+
+    def post(self, request, *args, **kwargs):
+        team = get_object_or_404(
+            Team,
+            pk=self.kwargs["team_pk"],
+            league__tournament=self.tournament,
+            league__league_type=League.Type.RESCUE,
+        )
+        if not self.can_use_league(team.league):
+            raise PermissionDenied(
+                f"You do not manage team portals for {team.league.name} in {self.tournament.name}."
+            )
+        _profile, created = RescueTeamProfile.objects.get_or_create(team=team)
+        if created:
+            messages.success(request, f"Portal link created for {team.name}.")
+        else:
+            messages.info(request, f"{team.name} already has a portal link.")
+        back = request.META.get("HTTP_REFERER", "")
+        if back and url_has_allowed_host_and_scheme(
+            back, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+        ):
+            return redirect(back)
+        return redirect(
+            "tournament:team_edit", slug=self.tournament.slug, abbrev=team.league.abbrev, pk=team.pk
         )
 
 
