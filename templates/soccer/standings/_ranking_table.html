@@ -1,0 +1,23 @@
+{# Places of a knockout stage. `ranking` is a soccer.ranking.FinalRanking. #}
+{% if ranking.rows %}
+  <div class="table-wrap">
+  <table class="table standings ranking">
+    <thead>
+      <tr>
+        <th style="width:48px">Place</th><th>Team</th><th>Decided by</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in ranking.rows %}
+        <tr{% if row.place is None %} data-playing="true"{% endif %}>
+          <td class="mono st-rank">{% if row.place is None %}–{% else %}{{ row.place }}{% if row.shared %}<abbr title="Shared place: the teams could not be separated on sporting criteria">=</abbr>{% endif %}{% endif %}</td>
+          <td class="st-team">{{ row.team.name }}</td>
+          <td class="muted">{{ row.how }}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+{% else %}
+  <div class="panel-empty">No ranking to show.</div>
+{% endif %}

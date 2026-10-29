@@ -1,4 +1,5 @@
 from django import forms
+from django.core.files.uploadedfile import SimpleUploadedFile
 from PIL import Image
 
 from soccer.inspection import normalize_mac
@@ -11,7 +12,12 @@ from soccer.inspection_criteria import (
     resolve_battery,
     template_for,
 )
-from soccer.inspection_photos import ROBOT_PHOTO_MAX_BYTES, make_thumbnail, validate_original
+from soccer.inspection_photos import (
+    ROBOT_PHOTO_MAX_BYTES,
+    make_thumbnail,
+    strip_metadata,
+    validate_original,
+)
 from soccer.models import Inspection, LeagueInspectionProfile, Module, RobotPhoto
 
 MODE_HELP = (
@@ -131,6 +137,12 @@ class RobotPhotoForm(forms.ModelForm):
             )
         validate_original(image)
         try:
+            # GPS, camera and owner metadata are dropped before anything is stored; the
+            # pixels are untouched. The thumbnail is made from the stripped bytes too.
+            image.seek(0)
+            image = SimpleUploadedFile(
+                image.name, strip_metadata(image.read()), content_type=image.content_type
+            )
             self.thumbnail = make_thumbnail(image)
         except Image.DecompressionBombError as exc:
             raise forms.ValidationError("Photo has too many pixels.") from exc

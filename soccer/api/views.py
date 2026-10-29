@@ -342,7 +342,13 @@ class MatchResultAPIView(View):
         # Every write of the submission (the result, propagated bracket placeholders,
         # reconciled module MACs) names the link it came through: the actor alone is
         # ``token.created_by``, the same as a web-UI edit by the token's issuer.
-        marker = {"via_token": {"id": token.pk, "match": token.match.code}}
+        # The app runs during a game: robot lines it writes are gameplay and everything it
+        # touches (a reconciled module) involves this match.
+        marker = {
+            "via_token": {"id": token.pk, "match": token.match.code},
+            "context": "gameplay",
+            "context_match": {"id": token.match_id, "code": token.match.code},
+        }
         try:
             with audit_context(actor=token.created_by, additional_data=marker):
                 return self._submit(token, sub)
