@@ -185,6 +185,13 @@ class TestResolve:
         with pytest.raises(FixtureGenerationError, match="no winner could be determined"):
             resolve_downstream_placeholders(*_fresh(sf1))
 
+    def test_tied_feeder_without_dependents_is_a_noop(self):
+        match = MatchFactory()
+        Match.objects.filter(pk=match.pk).update(
+            status=S.COMPLETED, home_goals=1, away_goals=1, home_points=1, away_points=1
+        )
+        assert resolve_downstream_placeholders(*_fresh(match)) == 0
+
     def test_does_not_cross_into_another_tournament_with_colliding_codes(self):
         a = _bracket(abbrev="LW", stage_order=1)
         b = _bracket(abbrev="LW", stage_order=1)

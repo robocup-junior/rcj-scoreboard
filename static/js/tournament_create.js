@@ -41,7 +41,17 @@
 
   const zone = browserTimezone();
   const tz = document.querySelector("[data-browser-timezone-default]");
-  if (tz && [...tz.options].some((option) => option.value === zone)) tz.value = zone;
+  if (tz) {
+    // Browsers may report a legacy name (Asia/Calcutta) that the list lacks; the
+    // server sends its canonical name (Asia/Kolkata) in data-timezone-aliases.
+    let aliases = {};
+    try {
+      aliases = JSON.parse(tz.dataset.timezoneAliases || "{}");
+    } catch (e) {}
+    const has = (value) => [...tz.options].some((option) => option.value === value);
+    const choice = has(zone) ? zone : aliases[zone];
+    if (choice && has(choice)) tz.value = choice;
+  }
 
   // Move the matching regions into a "Suggested" group above the others, in
   // their usual order. No option is dropped and the choice is kept; without a

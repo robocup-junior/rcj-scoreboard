@@ -93,12 +93,44 @@ def _zone_countries():
             code, _coordinates, zone, *_ = line.split("\t")
             countries[zone] = code
     # Old names that browsers still report, such as Asia/Calcutta for Asia/Kolkata.
+    for link, target in _zone_links().items():
+        if target in countries:
+            countries.setdefault(link, countries[target])
+    return countries
+
+
+@functools.cache
+def _zone_links():
+    """``{old name: canonical name}`` from the ``L`` lines of ``tzdata.zi`` (tzdata's ``backward``)."""
+    links = {}
     for line in _tz_file("tzdata.zi").splitlines():
         if line.startswith("L "):
             _, target, link = line.split()
-            if target in countries:
-                countries.setdefault(link, countries[target])
-    return countries
+            links[link] = target
+    return links
+
+
+def canonical_timezone(name):
+    """The canonical IANA name for a legacy ``name`` (Asia/Calcutta -> Asia/Kolkata).
+
+    Debian/Ubuntu ship the legacy names only in tzdata-legacy, which the production image
+    lacks, while browsers still report them. Unknown names come back unchanged.
+    """
+    seen = set()
+    while name in _zone_links() and name not in seen:
+        seen.add(name)
+        name = _zone_links()[name]
+    return name
+
+
+def timezone_aliases(canonical_names):
+    """``{legacy name: canonical}`` for the aliases of ``canonical_names``, for the browser."""
+    names = set(canonical_names)
+    return {
+        link: canonical
+        for link in _zone_links()
+        if link not in names and (canonical := canonical_timezone(link)) in names
+    }
 
 
 def _tz_file(name):

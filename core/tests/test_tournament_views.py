@@ -299,6 +299,37 @@ class TestTournamentCreateView:
         assert b"data-browser-timezone-default" in body
         assert b"js/tournament_create.js" in body
 
+    @pytest.fixture
+    def debian_slim_zones(self, monkeypatch):
+        """The zone list without the legacy names, as on Debian without tzdata-legacy."""
+        field = TournamentCreateForm.base_fields["timezone"]
+        legacy = ("Asia/Calcutta", "America/Buenos_Aires", "US/Eastern")
+        monkeypatch.setattr(field, "choices", [c for c in field.choices if c[0] not in legacy])
+
+    def test_fresh_form_tells_the_browser_script_the_canonical_zone(
+        self, client, region_admin, debian_slim_zones
+    ):
+        # js/tournament_create.js pre-fills aliases["Asia/Calcutta"] when the list lacks it.
+        client.force_login(region_admin)
+        attrs = client.get(CREATE_URL).context["form"].fields["timezone"].widget.attrs
+        aliases = json.loads(attrs["data-timezone-aliases"])
+        assert aliases["Asia/Calcutta"] == "Asia/Kolkata"
+        assert aliases["America/Buenos_Aires"] == "America/Argentina/Buenos_Aires"
+        assert aliases["US/Eastern"] == "America/New_York"
+
+    def test_legacy_timezone_validates_as_the_canonical_one(
+        self, client, region_admin, tournament, debian_slim_zones
+    ):
+        client.force_login(region_admin)
+        payload = _create_payload(tournament.region, timezone="Asia/Calcutta")
+        assert client.post(CREATE_URL, payload).status_code == 302
+        assert Tournament.objects.get(slug="my-tournament").timezone == "Asia/Kolkata"
+
+    def test_unknown_timezone_is_still_rejected(self, client, region_admin, tournament):
+        client.force_login(region_admin)
+        payload = _create_payload(tournament.region, timezone="Mars/Olympus")
+        assert client.post(CREATE_URL, payload).status_code == 400
+
     def test_re_render_keeps_slug_suggestion_but_not_timezone_default(
         self, client, region_admin, tournament
     ):

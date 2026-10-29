@@ -15,7 +15,11 @@ from django.utils import timezone
 from core.models import Stage
 from core.tests.factories import FieldFactory, LeagueFactory, StageFactory
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
-from soccer.services.match_writes import commit_match_result_cas, completion_payload
+from soccer.services.match_writes import (
+    commit_match_result_cas,
+    completion_payload,
+    resolve_downstream_placeholders_best_effort,
+)
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from tests.audit_guard import unlogged_writes
 from tests.helpers import assert_access
@@ -296,6 +300,34 @@ def test_json_propagation_failure_still_commits(scorer_client, match, monkeypatc
     assert response.json()["propagation_failed"] is True
     match.refresh_from_db()
     assert match.status == Match.Status.COMPLETED
+
+
+def test_json_draw_in_round_robin_reports_no_propagation_failure(scorer_client, match, caplog):
+    # A 1:1 draw feeds no placeholder, so there is no winner to resolve and nothing failed.
+    response = _post(scorer_client, match, _score(match, 1, 1))
+
+    assert response.status_code == 200
+    assert response.json()["propagation_failed"] is False
+    assert "no winner could be determined" not in caplog.text
+    match.refresh_from_db()
+    assert match.status == Match.Status.COMPLETED
+
+
+def test_draw_that_feeds_a_placeholder_still_fails_with_a_specific_reason(scorer, match, caplog):
+    # Validation stops a knockout draw at save(); this is the bulk-update shape.
+    Match.objects.filter(pk=match.pk).update(
+        status=Match.Status.COMPLETED, home_goals=1, away_goals=1
+    )
+    match.refresh_from_db()
+    MatchFactory(stage=match.stage, home_placeholder=f"Winner of {match.code}")
+
+    ok = resolve_downstream_placeholders_best_effort(
+        match, actor=scorer, expected_feeder_version=match.version
+    )
+
+    assert ok is False
+    assert "no winner could be determined" in caplog.text
+    assert "depend on it" in caplog.text
 
 
 def test_json_requires_csrf(scorer, match):
