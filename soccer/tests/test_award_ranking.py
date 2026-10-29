@@ -125,13 +125,22 @@ def test_the_conversion_is_configurable_per_tournament(league):
     assert [ar.gameplay_points(p, scoring) for p in (1, 2, 3, 10)] == [10, 5, 17, 10]
 
 
-def test_gameplay_places_fall_back_to_the_last_finished_stage(league):
+def test_gameplay_places_come_from_the_last_finished_stage(league):
     from core.models import Stage
     from core.tests.factories import StageFactory
 
     assert ar.gameplay_places(league) == {}
     StageFactory(league=league, status=Stage.Status.DRAFT)
     assert ar.gameplay_places(league) == {}
+    from core.tests.factories import StageEntryFactory
+
+    stage = StageFactory(league=league, status=Stage.Status.COMPLETE, order=5)
+    teams = TeamFactory.create_batch(2, league=league)
+    for team in teams:
+        StageEntryFactory(stage=stage, team=team)
+    assert sorted(ar.gameplay_places(league).values()) == [1, 2] or set(
+        ar.gameplay_places(league).values()
+    ) == {1}
 
 
 def test_the_page_is_hidden_until_disclosed(client, league):

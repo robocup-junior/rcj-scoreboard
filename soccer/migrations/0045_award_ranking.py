@@ -8,7 +8,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ('core', '0037_award_ranking'),
-        ('soccer', '0043_referees_per_match_max_5'),
+        ('soccer', '0044_soccerstageconfig_knockout_format'),
     ]
 
     operations = [
