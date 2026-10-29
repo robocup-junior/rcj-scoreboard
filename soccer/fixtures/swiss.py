@@ -4,17 +4,28 @@ No-rematch is a hard invariant; a dead end raises rather than falling back.
 """
 
 import logging
+import zoneinfo
 from dataclasses import dataclass
 
 from django.db import transaction
 from django.utils import timezone
 
-from core.models import StageEntry, StageRound
+from core.models import StageRound
 from core.numbering import natural_name_key
 from soccer import standings
-from soccer.assignments import unassign_conflicted_referees
 from soccer.fixtures.common import actor_context, freeze_active_entries, lock_stage
 from soccer.fixtures.errors import FixtureGenerationError
+from soccer.fixtures.proposal import (
+    FixtureProposal,
+    PlannedRow,
+    ProposedMatch,
+    Seat,
+    check_fingerprint,
+    describe_planned,
+    load_roster,
+    match_code,
+    write_matches,
+)
 from soccer.models import STAGE_TYPE_SWISS, Match
 
 logger = logging.getLogger(__name__)
@@ -35,77 +46,163 @@ UNASSIGNED_REFEREE_COUNT_ATTR = "_unassigned_referee_count"
 _DFS_PAIR_CALL_LIMIT = 100_000
 
 
-def generate_swiss_round(stage, *, actor=None) -> StageRound:
-    """Generate the next Swiss round for ``stage`` inside one locked transaction."""
-    with transaction.atomic(), actor_context(actor):
-        stage, config = lock_stage(stage, STAGE_TYPE_SWISS, lock_parents=("league",))
-        next_index = _next_round_index(stage, config)
-        _assert_previous_round_complete(stage, next_index)
-        n = stage.entries.filter(status=StageEntry.Status.ACTIVE).count()
-        if n < 2:
-            raise FixtureGenerationError(
-                f"Stage {stage.name!r}: Swiss needs at least 2 active entries, has {n}."
-            )
-        where = f"Swiss round {next_index} for stage {stage.name!r}"
+def plan_swiss_round(stage, config, roster=None) -> FixtureProposal:
+    """The next Swiss round of ``stage``, without writing anything.
 
-        active_ranked = _active_ranked(stage)
-        bye_team = None
-        if len(active_ranked) % 2 == 1:
-            bye_team = select_bye(active_ranked, prior_bye_team_ids=prior_bye_team_ids(stage))
-            if bye_team is None:
-                raise FixtureGenerationError(
-                    f"{where}: all remaining active teams have already received a bye; "
-                    f"host must intervene (drop a team, or finish the Swiss stage early)."
-                )
+    One seat per match side plus a bye seat. ``roster`` defaults to the active entries; a
+    row without an entry yet (a team brought in) is ranked after every team with results.
+    """
+    if roster is None:
+        roster = load_roster(stage)
+    next_index = _next_round_index(stage, config)
+    _assert_previous_round_complete(stage, next_index)
+    if len(roster) < 2:
+        raise FixtureGenerationError(
+            f"Stage {stage.name!r}: Swiss needs at least 2 active entries, has {len(roster)}."
+        )
+    where = f"Swiss round {next_index} for stage {stage.name!r}"
 
-        to_pair = [team for team in active_ranked if team is not bye_team]
-        played_pairs = _played_pairs(stage)
-        try:
-            pairing = _dfs_pair(to_pair, played_pairs)
-        except _DfsBudgetExceeded as exc:
-            logger.error(
-                "Swiss DFS budget exhausted for stage %s round %s; N=%d, prior pairs=%d.",
-                stage.pk,
-                next_index,
-                len(to_pair),
-                len(played_pairs),
-            )
+    ranked = _rank_roster(stage, roster, first_round=next_index == 1)
+    bye_team = None
+    if len(ranked) % 2 == 1:
+        bye_team = select_bye(ranked, prior_bye_team_ids=prior_bye_team_ids(stage))
+        if bye_team is None:
             raise FixtureGenerationError(
-                f"{where}: pairing search exceeded its iteration budget (likely a corrupted "
-                f"played-pairs set). Contact an operator to inspect the stage's match rows."
-            ) from exc
-        if pairing is None:
-            raise FixtureGenerationError(
-                f"{where}: cannot be paired without rematches. Options: finish the "
-                f"stage early, add teams, or reduce swiss_rounds."
+                f"{where}: all remaining active teams have already received a bye; "
+                f"host must intervene (drop a team, or finish the Swiss stage early)."
             )
 
-        round_, planned = _round_to_pair(stage, next_index)
-        if planned:
-            created, needs_slot, deleted, unassigned = _fill_planned_round(
-                stage, round_, bye_team, pairing, next_index
+    to_pair = [team for team in ranked if team is not bye_team]
+    played_pairs = _played_pairs(stage)
+    try:
+        pairing = _dfs_pair(to_pair, played_pairs)
+    except _DfsBudgetExceeded as exc:
+        logger.error(
+            "Swiss DFS budget exhausted for stage %s round %s; N=%d, prior pairs=%d.",
+            stage.pk,
+            next_index,
+            len(to_pair),
+            len(played_pairs),
+        )
+        raise FixtureGenerationError(
+            f"{where}: pairing search exceeded its iteration budget (likely a corrupted "
+            f"played-pairs set). Contact an operator to inspect the stage's match rows."
+        ) from exc
+    if pairing is None:
+        raise FixtureGenerationError(
+            f"{where}: cannot be paired without rematches. Options: finish the "
+            f"stage early, add teams, or reduce swiss_rounds."
+        )
+
+    pairs = list(_home_away(pairing))
+    # A round planned ahead (#378): its pending rows take the pairings, keeping their times,
+    # tables and referees; rows beyond what is needed go, pairings beyond the rows get new ones.
+    planned_round = StageRound.objects.filter(stage=stage, index=next_index).first()
+    slots, surplus = [], []
+    if planned_round is not None:
+        rows = list(
+            Match.objects.filter(
+                stage_round=planned_round, is_bye=False, status=Match.Status.SCHEDULED
+            )
+            .select_related("field", "stage__league")
+            .order_by("sequence")
+        )
+        slots, surplus = _slots_for_pairings(rows, len(pairs))
+    dropped_pks = {m.pk for m in surplus}
+    last = (
+        Match.objects.filter(stage=stage).exclude(pk__in=dropped_pks).order_by("-sequence").first()
+    )
+    next_seq = (last.sequence if last else 0) + 1
+    abbrev, order = stage.league.abbrev, stage.order
+    tz = zoneinfo.ZoneInfo(stage.league.tournament.timezone)
+    seats, matches, planned = [], [], {}
+    section = f"Round {next_index}"
+
+    def add(home_team, away_team, is_bye, slot=None):
+        nonlocal next_seq
+        n = len(matches)
+        home = Seat(key="bye" if is_bye else f"m{n}h", team=home_team)
+        away = None if is_bye else Seat(key=f"m{n}a", team=away_team)
+        seats.extend(seat for seat in (home, away) if seat)
+        if slot is not None:
+            sequence, code = slot.sequence, slot.code
+            planned[slot.pk] = PlannedRow(
+                pk=slot.pk,
+                code=slot.code,
+                label=slot.code,
+                planned_as=(slot.home_placeholder, slot.away_placeholder),
+                note=describe_planned(slot, tz),
             )
         else:
-            created = _create_round_rows(stage, round_, bye_team, pairing)
-            needs_slot = deleted = unassigned = 0
+            sequence = next_seq
+            code = match_code(abbrev, order, sequence, is_bye)
+            next_seq += 1
+        matches.append(
+            ProposedMatch(
+                sequence=sequence,
+                code=code,
+                section=section,
+                home_seat=home.key,
+                away_seat=away.key if away else None,
+                is_bye=is_bye,
+                in_round=True,
+                fills=slot.pk if slot is not None else None,
+            )
+        )
+
+    if bye_team is not None:
+        add(bye_team, None, True)
+    for pair_index, (home, away) in enumerate(pairs):
+        add(home, away, False, slots[pair_index] if pair_index < len(slots) else None)
+    return FixtureProposal(
+        stage=stage,
+        kind=STAGE_TYPE_SWISS,
+        seats=seats,
+        matches=matches,
+        roster=list(roster),
+        round_index=next_index,
+        planned=planned,
+        dropped=[
+            PlannedRow(
+                pk=m.pk,
+                code=m.code,
+                label=m.code,
+                planned_as=(m.home_placeholder, m.away_placeholder),
+                note=describe_planned(m, tz),
+            )
+            for m in surplus
+        ],
+        # Round 1 paired from scratch: rounds 2..R are planned ahead as pending rows (#378).
+        later_rounds=(
+            max(0, (config.swiss_rounds or 0) - 1)
+            if next_index == 1 and planned_round is None and pairs
+            else 0
+        ),
+    )
+
+
+def generate_swiss_round(stage, *, actor=None, fingerprint=None) -> StageRound:
+    """Generate the next Swiss round for ``stage`` inside one locked transaction.
+
+    A round planned ahead (#378) is filled instead of created: its pending rows take the
+    pairings and keep their times, tables and referees.
+    """
+    with transaction.atomic(), actor_context(actor):
+        stage, config = lock_stage(stage, STAGE_TYPE_SWISS, lock_parents=("league",))
+        proposal = plan_swiss_round(stage, config, load_roster(stage, for_update=True))
+        check_fingerprint(proposal, fingerprint)
+        written = write_matches(stage, proposal)
+        round_ = proposal.written_round
         round_.paired_at = timezone.now()
         round_.save(update_fields=["paired_at"])
-        if next_index == 1 and not planned:
-            _plan_later_rounds(stage, config, len(pairing))
+        if proposal.later_rounds:
+            _plan_later_rounds(stage, config, sum(not m.is_bye for m in proposal.matches))
         freeze_active_entries(stage)
-        setattr(round_, GENERATED_MATCH_COUNT_ATTR, created)
-        setattr(round_, NEEDS_SLOT_COUNT_ATTR, needs_slot)
-        setattr(round_, DELETED_ROW_COUNT_ATTR, deleted)
-        setattr(round_, UNASSIGNED_REFEREE_COUNT_ATTR, unassigned)
+        setattr(round_, GENERATED_MATCH_COUNT_ATTR, len(written))
+        setattr(round_, NEEDS_SLOT_COUNT_ATTR, written.needs_slot)
+        setattr(round_, DELETED_ROW_COUNT_ATTR, len(written.deleted))
+        setattr(round_, UNASSIGNED_REFEREE_COUNT_ATTR, written.unassigned)
     return round_
-
-
-def _round_to_pair(stage, index):
-    """``(round, planned)``: the planned round row for ``index`` (locked), or a new one."""
-    planned = StageRound.objects.select_for_update().filter(stage=stage, index=index).first()
-    if planned is not None:
-        return planned, True
-    return StageRound.objects.create(stage=stage, index=index), False
 
 
 def _next_sequence(stage) -> int:
@@ -116,23 +213,6 @@ def _next_sequence(stage) -> int:
 def _home_away(pairing):
     for pair_index, (a, b) in enumerate(pairing):
         yield (a, b) if pair_index % 2 == 0 else (b, a)
-
-
-def _create_round_rows(stage, round_, bye_team, pairing) -> int:
-    """A round paired right away (round 1, or a stage planned before rounds were pre-created)."""
-    next_seq = _next_sequence(stage)
-    rows = [(bye_team, None, True)] if bye_team is not None else []
-    rows += [(home, away, False) for home, away in _home_away(pairing)]
-    for offset, (home, away, is_bye) in enumerate(rows):
-        Match.objects.create(
-            stage=stage,
-            stage_round=round_,
-            sequence=next_seq + offset,
-            home_team=home,
-            away_team=away,
-            is_bye=is_bye,
-        )
-    return len(rows)
 
 
 def _plan_later_rounds(stage, config, per_round) -> None:
@@ -182,51 +262,6 @@ def _slots_for_pairings(rows, count):
     return ordered[:count], ordered[count:]
 
 
-def _fill_planned_round(stage, round_, bye_team, pairing, index):
-    """Write the pairings into the round's planned rows; keep their times, fields and referees.
-
-    Returns ``(rows written, pairings left without a row, planned rows deleted, referees
-    unassigned for a conflict of interest)``.
-    """
-    # The tournament lock is held (lock_stage); take the stage's match rows in pk order, the
-    # order every schedule writer uses.
-    list(Match.objects.select_for_update(of=("self",)).filter(stage=stage).order_by("pk"))
-    rows = list(
-        Match.objects.filter(stage_round=round_, is_bye=False, status=Match.Status.SCHEDULED)
-        .select_related("field", "stage__league")
-        .order_by("sequence")
-    )
-    slots, surplus = _slots_for_pairings(rows, len(pairing))
-    unassigned = 0
-    for match, (home, away) in zip(slots, _home_away(pairing), strict=False):
-        match.home_team, match.away_team = home, away
-        match.home_placeholder = match.away_placeholder = ""
-        # A referee already on the row that has a conflict against a team just placed there.
-        unassigned += len(unassign_conflicted_referees(match, {home.pk, away.pk}))
-        match.save()
-    # One at a time, so each deletion is its own audit entry.
-    for match in surplus:
-        match.delete()
-    missing = len(pairing) - len(slots)
-    next_seq = _next_sequence(stage)
-    if bye_team is not None:
-        Match.objects.create(
-            stage=stage, stage_round=round_, sequence=next_seq, home_team=bye_team, is_bye=True
-        )
-        next_seq += 1
-    for home, away in list(_home_away(pairing))[len(slots) :]:
-        Match.objects.create(
-            stage=stage,
-            stage_round=round_,
-            sequence=next_seq,
-            home_team=home,
-            away_team=away,
-        )
-        next_seq += 1
-    created = len(slots) + missing + (1 if bye_team is not None else 0)
-    return created, missing, len(surplus), unassigned
-
-
 def discard_unpaired_rounds(stage, *, above=None) -> int:
     """Delete the planned rows and round rows of rounds that will not be played (stage ended
     early, or ``swiss_rounds`` lowered: ``above`` keeps rounds up to that index). One audit
@@ -244,31 +279,30 @@ def discard_unpaired_rounds(stage, *, above=None) -> int:
     return deleted
 
 
-def _active_ranked(stage):
-    """Active teams ordered by standings; entries are row-locked against admin edits."""
-    active = dict(
-        stage.entries.select_for_update()
-        .filter(status=StageEntry.Status.ACTIVE)
-        .values_list("team_id", "seed")
-    )
-    active_team_ids = set(active)
-    ranked = [row.team for row in standings.compute(stage) if row.team.pk in active_team_ids]
+def _rank_roster(stage, roster, *, first_round):
+    """Roster teams ordered by standings; round 1 (all level) follows the entries' seeds."""
+    by_id = {row.team.pk: row for row in roster}
+    ranked = [row.team for row in standings.compute(stage) if row.team.pk in by_id]
     ranked_ids = {team.pk for team in ranked}
     if len(ranked_ids) != len(ranked):
         raise FixtureGenerationError(
             f"Stage {stage.name!r}: standings returned duplicate team ids "
             f"for active entries ({[team.pk for team in ranked]}); aborting round generation."
         )
-    if ranked_ids != active_team_ids:
+    unranked = [row for row in roster if row.team.pk not in ranked_ids]
+    if any(row.entry_id is not None for row in unranked):
+        missing = sorted(row.team.pk for row in unranked if row.entry_id is not None)
         raise FixtureGenerationError(
             f"Stage {stage.name!r}: active-entry set disagrees with "
-            f"standings (missing={sorted(active_team_ids - ranked_ids)}, "
-            f"extra={sorted(ranked_ids - active_team_ids)}); aborting round generation."
+            f"standings (missing={missing}, extra=[]); aborting round generation."
         )
-    if not StageRound.objects.filter(stage=stage).exists():
-        # Round 1: every team is level, so the entries' seeds (nulls last) decide; the
-        # standings order (start number, team seed) breaks seed ties. Stable sort.
-        ranked.sort(key=lambda team: (active[team.pk] is None, active[team.pk] or 0))
+    # A team brought in has no standings row yet: it starts at the bottom, with 0 points.
+    ranked += [row.team for row in unranked]
+    if first_round:
+        # Every team is level: the entries' seeds (nulls last) decide, and the standings
+        # order (start number, team seed) breaks seed ties. Stable sort.
+        seeds = {pk: row.seed for pk, row in by_id.items()}
+        ranked.sort(key=lambda team: (seeds[team.pk] is None, seeds[team.pk] or 0))
     return ranked
 
 

@@ -14,6 +14,7 @@ from core.roles import Cap
 from soccer import standings
 from soccer.fixtures import GENERATED_MATCH_COUNT_ATTR, generate_fixtures
 from soccer.fixtures.errors import FixtureGenerationError
+from soccer.fixtures.proposal import GeneratedBracket
 from soccer.fixtures.single_elim import is_planned_row
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.run_state import CutInfo, cut_at
@@ -201,9 +202,10 @@ class AdvanceConfirmView(
             report.matches = _match_rows(target)
         except FixtureGenerationError as exc:
             return self._fail(report, "generate", str(exc))
-        # A bracket planned ahead (#378) says which planned rows it deleted or changed.
-        if notes := getattr(generated, "notes", lambda: "")():
+        # A bracket planned ahead was filled by label: say which planned rows went or changed.
+        if isinstance(generated, GeneratedBracket) and (notes := generated.notes()):
             messages.warning(request, notes)
+
         return self._finish(report)
 
     def _fail(self, report, step, message):

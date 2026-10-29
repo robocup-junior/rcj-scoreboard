@@ -743,8 +743,22 @@ def _reset_to_source(world):
     return {}
 
 
+def _generate_fixtures(world):
+    """The world's soccer stage without fixtures: Generate commits the previewed plan."""
+    from core.models import StageEntry
+
+    stage = world.stage["soccer"]
+    with unlogged_writes("test data: an unfrozen stage without fixtures"):
+        stage.matches.all().delete()
+        StageEntry.objects.filter(stage=stage).update(frozen_at=None)
+    from soccer.fixtures import plan_fixtures
+
+    return {"fingerprint": plan_fixtures(stage).fingerprint()}
+
+
 # route -> (body for the world, built before the snapshot; extra client kwargs)
 VALID_WRITES = {
+    "tournament:stage_generate_fixtures_confirm": (_generate_fixtures, {}),
     "tournament:entry_populate_from_source": (_reset_to_source, {}),
     "tournament:entry_bulk_update": (_seed_one_entry, {}),
     "tournament:stage_autoplace_confirm": (_referees_needed, {}),
