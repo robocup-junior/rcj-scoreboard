@@ -6,6 +6,7 @@ from core import mail_views
 from core.views import (
     activity,
     catigoal_import,
+    event_block,
     field,
     league,
     referee,
@@ -263,6 +264,16 @@ urlpatterns = [
     path("leagues/new/", league.LeagueCreateView.as_view(), name="league_create"),
     path("leagues/reorder/", league.LeagueReorderView.as_view(), name="league_reorder"),
     path("leagues/<str:abbrev>/", include(league_patterns)),
+    path("blocks/", event_block.EventBlockListView.as_view(), name="event_block_list"),
+    path("blocks/new/", event_block.EventBlockCreateView.as_view(), name="event_block_create"),
+    path(
+        "blocks/<int:pk>/edit/", event_block.EventBlockUpdateView.as_view(), name="event_block_edit"
+    ),
+    path(
+        "blocks/<int:pk>/delete/",
+        event_block.EventBlockDeleteView.as_view(),
+        name="event_block_delete",
+    ),
     path("teams/", team.TournamentTeamListView.as_view(), name="team_list_all"),
     path("fields/", include(tournament_field_patterns)),
     path("referees/", include(referee_patterns)),

@@ -120,6 +120,7 @@ READ_ONLY = frozenset(
         "tournament:volunteer_import_template",
         "tournament:activity",
         "tournament:activity_csv",
+        "tournament:event_block_list",
         "soccer:landing",
         "soccer:volunteers",
         "rescue:volunteers",
@@ -256,6 +257,9 @@ LOCKED = frozenset(
         "tournament:volunteer_event_create",
         "tournament:volunteer_event_edit",
         "tournament:volunteer_event_delete",
+        "tournament:event_block_create",
+        "tournament:event_block_edit",
+        "tournament:event_block_delete",
         "soccer:match_schedule",
         "soccer:stage_schedule",
     }

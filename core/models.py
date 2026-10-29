@@ -662,6 +662,140 @@ class StageRound(models.Model):
         return f"{self.stage} round {self.index}"
 
 
+class EventBlock(models.Model):
+    """A period on the event calendar: a hard block, a soft lunch window, or a note.
+
+    ``date`` and the times are naive wall-clock values in the tournament's time zone, like
+    ``FieldAvailability``. ``league`` empty means the block applies to every league (the
+    default); a league limits it to that one. Only ``blocked`` stops auto-place; ``lunch``
+    is a soft window for meal breaks; ``info`` is a calendar note with no effect.
+    """
+
+    class Kind(models.TextChoices):
+        BLOCKED = "blocked", "Blocked (nothing is placed)"
+        LUNCH = "lunch", "Lunch (soft window)"
+        INFO = "info", "Info (a note, no effect)"
+
+    class GridAfter(models.TextChoices):
+        RESTART = "restart", "Restart the grid at the end of the block"
+        KEEP = "keep", "Keep the day's rhythm"
+        CUSTOM = "custom", "Restart the grid at a time I choose"
+
+    tournament = models.ForeignKey(
+        Tournament, on_delete=models.CASCADE, related_name="event_blocks"
+    )
+    name = models.CharField(max_length=100)
+    date = models.DateField()
+    starts_at = models.TimeField()
+    ends_at = models.TimeField()
+    kind = models.CharField(max_length=10, choices=Kind.choices, default=Kind.BLOCKED)
+    league = models.ForeignKey(
+        "core.League",
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="event_blocks",
+        help_text="Leave empty for a block that applies to every league.",
+    )
+    grid_after = models.CharField(
+        max_length=10,
+        choices=GridAfter.choices,
+        blank=True,
+        default="",
+        help_text="Blocked periods only: where the slot grid continues once the block ends.",
+    )
+    custom_start = models.TimeField(
+        null=True,
+        blank=True,
+        help_text="Where the grid restarts. Only with a custom restart.",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["date", "starts_at", "id"]
+        indexes = [models.Index(fields=["tournament", "date"], name="core_eventblock_tourn_date")]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(ends_at__gt=models.F("starts_at")),
+                name="core_eventblock_ends_after_start",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(kind__in=["blocked", "lunch", "info"]),
+                name="core_eventblock_kind_valid",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(kind="blocked", grid_after__in=["restart", "keep", "custom"])
+                    | (~models.Q(kind="blocked") & models.Q(grid_after=""))
+                ),
+                name="core_eventblock_grid_after_only_when_blocked",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(
+                        grid_after="custom",
+                        custom_start__isnull=False,
+                        custom_start__gte=models.F("ends_at"),
+                    )
+                    | (models.Q(custom_start__isnull=True) & ~models.Q(grid_after="custom"))
+                ),
+                name="core_eventblock_custom_start_when_custom",
+            ),
+            models.UniqueConstraint(
+                fields=["tournament", "date"],
+                condition=models.Q(kind="lunch", league__isnull=True),
+                name="core_eventblock_one_global_lunch_per_day",
+            ),
+            models.UniqueConstraint(
+                fields=["tournament", "date", "league"],
+                condition=models.Q(kind="lunch", league__isnull=False),
+                name="core_eventblock_one_league_lunch_per_day",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.name} ({self.date} {self.starts_at:%H:%M}-{self.ends_at:%H:%M})"
+
+    @property
+    def blocks_placement(self) -> bool:
+        return self.kind == self.Kind.BLOCKED
+
+    def applies_to(self, league_id) -> bool:
+        return self.league_id is None or self.league_id == league_id
+
+    def clean(self):
+        super().clean()
+        errors = {}
+        if self.starts_at and self.ends_at and self.ends_at <= self.starts_at:
+            errors["ends_at"] = "End time must be after start time."
+        tournament = self.tournament if self.tournament_id else None
+        if (
+            tournament is not None
+            and self.date
+            and not tournament.start_date <= self.date <= tournament.end_date
+        ):
+            errors["date"] = (
+                f"The date must be within the tournament "
+                f"({tournament.start_date} to {tournament.end_date})."
+            )
+        if self.league_id and tournament is not None and self.league.tournament_id != tournament.pk:
+            errors["league"] = "Choose a league of this tournament."
+        if self.kind == self.Kind.BLOCKED:
+            if not self.grid_after:
+                errors["grid_after"] = "Choose where the grid continues after this block."
+        elif self.grid_after:
+            errors["grid_after"] = "Only blocked periods have a grid restart."
+        if self.grid_after == self.GridAfter.CUSTOM:
+            if self.custom_start is None:
+                errors["custom_start"] = "Enter the time the grid restarts."
+            elif self.ends_at and self.custom_start < self.ends_at:
+                errors["custom_start"] = "The grid cannot restart before the block ends."
+        elif self.custom_start is not None:
+            errors["custom_start"] = "Only a custom restart has a start time."
+        if errors:
+            raise ValidationError(errors)
+
+
 class PendingToast(models.Model):
     """Cross-user flash message, drained on the recipient's next request."""
 
@@ -727,6 +861,7 @@ for _model, _path in (
     (StageRound, "stage__league__tournament"),
     (StaffGrant, "tournament"),
     (TournamentMembership, "tournament"),
+    (EventBlock, "tournament"),
 ):
     audit_register(_model, tournament=_path)
 audit_register(Field, tournament="tournament", m2m_fields={"leagues"})

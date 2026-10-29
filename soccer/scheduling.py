@@ -16,10 +16,10 @@ from django.utils import timezone
 
 from core.archive import TournamentArchived, lock_tournament
 from core.audit import created_changes, log_bulk, updated_changes
-from core.models import Field, Stage, User
+from core.models import EventBlock, Field, Stage, User
 from core.numbering import natural_name_key
 from soccer.fixtures.common import actor_context
-from soccer.grid import Grid, resolve_anchor
+from soccer.grid import Block, Grid, resolve_anchor
 from soccer.models import (
     SOCCER_LEAGUE_APP,
     FieldAvailability,
@@ -151,6 +151,8 @@ class SchedulingState:
     ref_eligible_league_ids: dict[int, list[int]]
     ref_availability: dict[int, list[Interval]]
     ref_team_conflicts: dict[int, list[int]]
+    # Blocked periods of the tournament (all leagues; filter with ``Block.applies_to``).
+    blocks: list[Block] = field(default_factory=list)
 
     def add_placement(self, placement: PlannedPlacement) -> None:
         match, field = placement.match, placement.field
@@ -197,7 +199,14 @@ def field_slot_blockers(start, end, occupancy):
     ]
 
 
-def _grid_for(league, window_start, state) -> Grid | None:
+def _day_blocks(league, day, state) -> tuple[Block, ...]:
+    """The blocked periods that apply to ``league`` on the local ``day``."""
+    return tuple(
+        block for block in state.blocks if block.applies_to(league.pk) and block.start.date() == day
+    )
+
+
+def _grid_for(league, window_start, state, blocks=()) -> Grid | None:
     """The league's grid on the local day of ``window_start`` (None when it has no anchor)."""
     day = window_start.date()
     starts = [
@@ -209,9 +218,8 @@ def _grid_for(league, window_start, state) -> Grid | None:
     anchor = league_grid_anchor(league, starts)
     if anchor is None:
         return None
-    return Grid(
-        datetime.datetime.combine(day, anchor, tzinfo=window_start.tzinfo), league_slot(league)
-    )
+    start = datetime.datetime.combine(day, anchor, tzinfo=window_start.tzinfo)
+    return Grid(start, league_slot(league), blocks)
 
 
 def _round_up_to_minute(dt: datetime.datetime) -> datetime.datetime:
@@ -228,8 +236,9 @@ def _earliest_valid_start(
     field_occupancy_in_window: list[Interval],
     team_occupancy_combined: list[Interval],
     grid: Grid | None = None,
+    blocked: list[Interval] | None = None,
 ) -> datetime.datetime | None:
-    """Earliest start in the window clear of field and team blockers.
+    """Earliest start in the window clear of field, team and blocked-period blockers.
 
     On the ``grid`` when there is one, else on whole minutes.
     """
@@ -239,6 +248,7 @@ def _earliest_valid_start(
         end = start + duration
         blockers = field_slot_blockers(start, end, field_occupancy_in_window)
         blockers.extend(te for ts, te in team_occupancy_combined if not (end <= ts or start >= te))
+        blockers.extend(be for bs, be in blocked or () if not (end <= bs or start >= be))
         if not blockers:
             return start
         start = snap(max(blockers))
@@ -255,6 +265,26 @@ def _grouped(pairs) -> dict:
 
 def _span(match) -> Interval:
     return (match.scheduled_start, match.scheduled_start + effective_match_duration(match))
+
+
+def _load_blocks(tournament, tz) -> list[Block]:
+    blocks = []
+    for row in EventBlock.objects.filter(tournament=tournament, kind=EventBlock.Kind.BLOCKED):
+        custom = row.custom_start
+        blocks.append(
+            Block(
+                name=row.name,
+                league_id=row.league_id,
+                start=datetime.datetime.combine(row.date, row.starts_at, tzinfo=tz),
+                end=datetime.datetime.combine(row.date, row.ends_at, tzinfo=tz),
+                grid_after=row.grid_after,
+                custom_start=(
+                    datetime.datetime.combine(row.date, custom, tzinfo=tz) if custom else None
+                ),
+                id=row.pk,
+            )
+        )
+    return blocks
 
 
 def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
@@ -326,6 +356,7 @@ def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
             )
         ),
         ref_team_conflicts=_grouped(conflicts.values_list("referee_id", "team_id")),
+        blocks=_load_blocks(tournament, tz),
     )
 
 
@@ -342,6 +373,7 @@ def _earliest_slot(match, state: SchedulingState, *, not_before=None):
     candidates = []
     for rank, (pitch, windows) in enumerate(state.eligible_fields):
         for ws, we in windows:
+            day_blocks = _day_blocks(match.stage.league, ws.date(), state)
             start = _earliest_valid_start(
                 window_start=max(ws, not_before) if not_before is not None else ws,
                 window_end=we,
@@ -350,7 +382,8 @@ def _earliest_slot(match, state: SchedulingState, *, not_before=None):
                 team_occupancy_combined=[
                     (ts, te) for ts, te in team_combined if te > ws and ts < we
                 ],
-                grid=_grid_for(match.stage.league, ws, state),
+                grid=_grid_for(match.stage.league, ws, state, day_blocks),
+                blocked=[(block.start, block.end) for block in day_blocks],
             )
             if start is not None:
                 candidates.append((start, rank, pitch))

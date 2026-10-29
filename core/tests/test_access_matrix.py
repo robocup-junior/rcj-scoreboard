@@ -37,7 +37,7 @@ from django.urls import URLPattern, URLResolver, get_resolver, reverse
 from PIL import Image
 
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
-from core.models import League
+from core.models import EventBlock, League
 from core.roles import REVIEWER_ROLE, ROLES, Cap, Sport
 from core.tests.factories import (
     FieldFactory,
@@ -136,6 +136,8 @@ class Route:
         shared league views both, everything else runs once (``None``)."""
         if self.name in SOCCER_ONLY:
             return (SOCCER,)
+        if self.name in BLOCK_OWNER_ROUTES:
+            return (SOCCER, RESCUE)
         module = self.view.__module__ if self.view else ""
         if module.startswith("soccer."):
             return (SOCCER,)
@@ -184,6 +186,10 @@ SOCCER_ONLY = frozenset(
 )
 
 
+# Routes whose league is the one the object (an event block) belongs to, not one in the URL.
+BLOCK_OWNER_ROUTES = frozenset({"tournament:event_block_edit", "tournament:event_block_delete"})
+
+
 @dataclass(frozen=True)
 class CapabilityRule:
     """Reviewed route policy, independent of the view declaration being tested."""
@@ -201,6 +207,12 @@ class CapabilityRule:
 CAPABILITIES = {
     "tournament:edit": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:schedule_settings": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:event_block_list": CapabilityRule(Cap.SCHEDULE_VIEW, None, post=Cap.SCHEDULE_EDIT),
+    "tournament:event_block_create": CapabilityRule(Cap.SCHEDULE_EDIT, None),
+    # A block's own league decides who may change it (a block for every league: hosts only,
+    # tested in test_event_blocks.py); the matrix world's blocks are one per league.
+    "tournament:event_block_edit": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
+    "tournament:event_block_delete": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "tournament:delete": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "rescue:team_portal_regenerate": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:archive": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
@@ -632,6 +644,19 @@ class World:
     volunteer: object
     volunteer_role: object
     volunteer_event: object
+    event_block: dict  # sport -> a block scoped to that sport's league
+
+
+def _event_block(tournament, league):
+    return EventBlock.objects.create(
+        tournament=tournament,
+        league=league,
+        name="Block",
+        date=tournament.start_date,
+        starts_at=datetime.time(9),
+        ends_at=datetime.time(10),
+        grid_after="keep",
+    )
 
 
 def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
@@ -722,11 +747,16 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
         volunteer=VolunteerFactory(tournament=tournament),
         volunteer_role=VolunteerRoleFactory(tournament=tournament),
         volunteer_event=VolunteerEventFactory(tournament=tournament),
+        event_block={
+            SOCCER: _event_block(tournament, so),
+            RESCUE: _event_block(tournament, rl),
+        },
     )
 
 
 # What a ``pk`` kwarg means, by where it sits in the pattern (first match wins).
 _PK_KINDS = [
+    ("/blocks/<int:pk>/", "event_block"),
     ("/volunteers/setup/roles/<int:pk>/", "volunteer_role"),
     ("/volunteers/setup/events/<int:pk>/", "volunteer_event"),
     ("/volunteers/<int:pk>/", "volunteer"),
@@ -773,6 +803,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "volunteer": world.volunteer,
             "volunteer_role": world.volunteer_role,
             "volunteer_event": world.volunteer_event,
+            "event_block": world.event_block[sport],
         }[kind].pk
 
     def file_pk():
