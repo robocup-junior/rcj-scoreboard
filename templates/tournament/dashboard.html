@@ -6,6 +6,7 @@
   {% if "tournament.settings" in caps %}
     <a class="btn" href="{% url 'tournament:edit' slug=tournament.slug %}">Edit</a>
     <a class="btn" href="{% url 'tournament:schedule_settings' slug=tournament.slug %}">Schedule</a>
+    <a class="btn" href="{% url 'tournament:setup' slug=tournament.slug %}">Setup wizard</a>
     <a class="btn" href="{% url 'tournament:event_block_list' slug=tournament.slug %}">Event blocks</a>
     {% if setup_incomplete and not setup_steps %}
       <form method="post" action="{% url 'tournament:setup_checklist_toggle' slug=tournament.slug %}"

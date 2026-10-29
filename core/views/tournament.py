@@ -199,6 +199,9 @@ class TournamentCreateView(RegionAdminRequiredMixin, FailedSaveStatusMixin, Form
         except IntegrityError:
             form.add_error("slug", SLUG_RACE_MESSAGE)
             return self.form_invalid(form)
+        if tournament.setup_template:
+            # Started from a template: on to the setup wizard (#310).
+            return redirect("tournament:setup_leagues", slug=tournament.slug)
         return redirect("tournament:dashboard", slug=tournament.slug)
 
 

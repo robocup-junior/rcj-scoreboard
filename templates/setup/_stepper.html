@@ -1,0 +1,12 @@
+<nav aria-label="Setup steps" class="setup-stepper">
+  <ol class="setup-steps-nav">
+    {% for item in steps %}
+      <li{% if item.step.key == current %} aria-current="step"{% endif %} class="{% if item.done %}done{% endif %}">
+        <a href="{{ item.url }}">
+          <span class="setup-step-mark" aria-hidden="true">{% if item.done %}✓{% else %}{{ forloop.counter }}{% endif %}</span>
+          {{ item.step.label }}{% if item.done %}<span class="visually-hidden"> (done)</span>{% endif %}
+        </a>
+      </li>
+    {% endfor %}
+  </ol>
+</nav>
