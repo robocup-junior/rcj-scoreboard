@@ -251,8 +251,8 @@ class InspectionSurplusRobotsView(
             robots=robots, profile=self.league.inspection_profile, **kwargs
         )
 
-    def post(self, request, *args, **kwargs):
-        ids = [pk for pk in request.POST.getlist("robot") if pk.isdigit()]
+    def locked_post(self, request, *args, **kwargs):
+        ids = [pk for pk in request.POST.getlist("robot") if re.fullmatch("[0-9]+", pk)]
         deleted = 0
         for robot in self.surplus().filter(pk__in=ids):
             robot.delete()  # per row: the cascade is logged
@@ -387,7 +387,11 @@ class _RobotScopedMixin(CapabilityRequiredMixin, LeagueScopedMixin):
         )
         if match is None:
             return None, f"No match {code} in this tournament."
-        error = pregame_match_error(self.robot, self.profile, match)
+        correcting = (
+            self.holds(Cap.SOCCER_INSPECTION_OVERRIDE)
+            and self.robot.inspections.filter(for_match=match).exists()
+        )
+        error = pregame_match_error(self.robot, self.profile, match, correcting=correcting)
         return (None, error) if error else (match, None)
 
     def day_inspection(self, day, match=None):
@@ -396,6 +400,27 @@ class _RobotScopedMixin(CapabilityRequiredMixin, LeagueScopedMixin):
         if match is not None:
             return records.filter(for_match=match).first()
         return records.filter(inspection_date=day, for_match__isnull=True).first()
+
+    def day_entries(self, day):
+        """Every inspection of the robot on ``day``, labelled: the plain one, then per match."""
+        records = list(
+            self.robot.inspections.filter(inspection_date=day)
+            .select_related("for_match__home_team", "for_match__away_team")
+            .order_by("for_match__scheduled_start", "pk")
+        )
+        every_game = self.profile.mode == self.profile.Mode.EVERY_GAME
+        entries = []
+        for record in records:
+            match = record.for_match
+            if match is not None:
+                label = f"Before match {match.code}"
+                teams = " vs ".join(t.name for t in (match.home_team, match.away_team) if t)
+                label += f" ({teams})" if teams else ""
+            else:
+                label = "Extra inspection" if every_game else "Daily inspection"
+            entries.append({"inspection": record, "label": label, "match": match})
+        entries.sort(key=lambda e: e["match"] is not None)
+        return entries
 
     def open_conditional(self):
         """The robot's clearance when its latest inspection is an open Conditional (any day)."""
@@ -442,7 +467,7 @@ def photo_context(robot, day):
     }
 
 
-class RobotInspectionView(_RobotScopedMixin, TemplateView):
+class RobotInspectionView(TournamentLockedPostMixin, _RobotScopedMixin, TemplateView):
     """Record today's inspection for one robot; ``?date=`` shows another day read-only."""
 
     template_name = "soccer/inspection/robot.html"
@@ -460,7 +485,7 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
             form_class(initial=self._initial_for(view_date, match)), day=view_date, match=match
         )
 
-    def post(self, request, *args, **kwargs):
+    def locked_post(self, request, *args, **kwargs):
         form = build_inspection_form_class(self.profile.category)(request.POST)
         today = tournament_today(self.tournament)
         day = self.posted_day(today)
@@ -584,6 +609,7 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
             next_match=upcoming[0] if upcoming else None,
             today=day,
             is_past_day=day != today,
+            day_entries=self.day_entries(day),
             **self.photo_context(day),
             saved=self.request.GET.get("saved", ""),
             modules=self.robot.modules.order_by("mac_address"),
@@ -594,28 +620,30 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
         )
         return render(self.request, self.template_name, context, status=status)
 
+    def _crit_rows(self, inspection):
+        measurements = {m.criterion_key: m for m in inspection.measurements.all()}
+        return [
+            {
+                "crit": crit,
+                "measurement": measurements.get(crit.key),
+                "choice_label": dict(crit.choices).get(measurements[crit.key].value_choice, "")
+                if crit.kind == CHOICE and crit.key in measurements
+                else "",
+                "how": describe_battery(
+                    measurements[crit.key].inputs, measurements[crit.key].value_number
+                )
+                if crit.kind == BATTERY and crit.key in measurements
+                else "",
+            }
+            for crit in template_for(self.profile.category)
+        ]
+
     def _render_readonly(self, view_date, today):
-        inspection = self.day_inspection(view_date)
-        measurements = (
-            {m.criterion_key: m for m in inspection.measurements.all()} if inspection else {}
-        )
+        entries = self.day_entries(view_date)
+        for entry in entries:
+            entry["crit_rows"] = self._crit_rows(entry["inspection"])
         context = self.robot_context(
-            inspection=inspection,
-            crit_rows=[
-                {
-                    "crit": crit,
-                    "measurement": measurements.get(crit.key),
-                    "choice_label": dict(crit.choices).get(measurements[crit.key].value_choice, "")
-                    if crit.kind == CHOICE and crit.key in measurements
-                    else "",
-                    "how": describe_battery(
-                        measurements[crit.key].inputs, measurements[crit.key].value_number
-                    )
-                    if crit.kind == BATTERY and crit.key in measurements
-                    else "",
-                }
-                for crit in template_for(self.profile.category)
-            ],
+            entries=entries,
             **self.photo_context(view_date),
             view_date=view_date,
             date_query=f"?date={view_date.isoformat()}",
@@ -629,8 +657,8 @@ class RobotInspectionClearView(TournamentLockedPostMixin, _RobotScopedMixin, Vie
 
     required_caps = Cap.SOCCER_INSPECTION_OVERRIDE
 
-    def post(self, request, *args, **kwargs):
-        note = (request.POST.get("clear_note") or "").strip()
+    def locked_post(self, request, *args, **kwargs):
+        note = (request.POST.get("clear_note") or "").strip()[:500]
         block = self.open_conditional()
         if block is None:
             messages.info(request, f"Robot {self.robot.number} has no open conditions.")
@@ -646,7 +674,7 @@ class RobotInspectionClearView(TournamentLockedPostMixin, _RobotScopedMixin, Vie
 class RobotRenameView(TournamentLockedPostMixin, _RobotScopedMixin, View):
     """Give a robot a name (shown as "Robot 2 · Striker"); blank removes it."""
 
-    def post(self, request, *args, **kwargs):
+    def locked_post(self, request, *args, **kwargs):
         name = " ".join((request.POST.get("name") or "").split())
         if len(name) > Robot._meta.get_field("name").max_length:
             messages.error(request, "That name is too long.")
@@ -666,15 +694,24 @@ class RobotInspectionDeleteView(TournamentLockedPostMixin, _RobotScopedMixin, Vi
 
     required_caps = Cap.SOCCER_INSPECTION_OVERRIDE
 
-    def post(self, request, *args, **kwargs):
+    def locked_post(self, request, *args, **kwargs):
         today = tournament_today(self.tournament)
         day = self.posted_day(today)
-        inspection = self.day_inspection(day)
+        raw = (request.POST.get("inspection") or "").strip()
+        if re.fullmatch("[0-9]+", raw):  # one of the day's records, e.g. a pre-game one
+            inspection = self.robot.inspections.filter(pk=int(raw), inspection_date=day).first()
+        else:
+            inspection = self.day_inspection(day)
         if inspection is None:
             messages.info(request, f"No inspection of robot {self.robot.number} on {day}.")
         else:
+            what = (
+                f"pre-game inspection for match {inspection.for_match.code}"
+                if inspection.for_match_id
+                else "inspection"
+            )
             inspection.delete()  # measurements and conditions cascade; photos keep their files
-            messages.success(request, f"Deleted the {day} inspection of robot {self.robot.number}.")
+            messages.success(request, f"Deleted the {day} {what} of robot {self.robot.number}.")
         return self.redirect_to_robot()
 
 

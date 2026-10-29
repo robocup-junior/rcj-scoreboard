@@ -137,7 +137,7 @@ class _Request:
 
 def _resolve(requests) -> dict:
     """``{request.key: TeamClearance}`` for ``requests`` in a constant number of queries."""
-    from soccer.models import Inspection, InspectionCondition, Robot
+    from soccer.models import Inspection, InspectionCondition, Match, Robot
 
     requests = list(requests)
     profiled = [r for r in requests if r.profile is not None]
@@ -156,6 +156,14 @@ def _resolve(requests) -> dict:
             by_robot.setdefault(inspection.robot_id, []).append(inspection)
             if inspection.is_open_conditional:
                 open_ids.append(inspection.pk)
+    # When each game a record was made for starts (one query, only if there are such records).
+    tied = {i.for_match_id for rows in by_robot.values() for i in rows if i.for_match_id}
+    starts = (
+        dict(Match.objects.filter(pk__in=tied).values_list("pk", "scheduled_start")) if tied else {}
+    )
+    for rows in by_robot.values():
+        for i in rows:
+            i.for_match_start = starts.get(i.for_match_id)
     conditions = {}
     if open_ids:
         for condition in InspectionCondition.objects.filter(inspection_id__in=open_ids).order_by(
@@ -193,6 +201,20 @@ def _resolve(requests) -> dict:
     return out
 
 
+def _counts_for(inspection, match) -> bool:
+    """Whether ``inspection`` can carry over to ``match``.
+
+    A record made for a game later than ``match`` (registered ahead of time) must not block
+    an earlier game, even on the same day; one for this or an earlier game does.
+    """
+    if inspection.for_match_id is None or match is None or inspection.for_match_id == match.pk:
+        return True
+    start = inspection.for_match_start
+    if start is None or match.scheduled_start is None:
+        return False
+    return start <= match.scheduled_start
+
+
 def _robot_clearance(req, number, robots, by_robot, conditions, pregame) -> RobotClearance:
     from soccer.models import Inspection
 
@@ -200,7 +222,10 @@ def _robot_clearance(req, number, robots, by_robot, conditions, pregame) -> Robo
     Mode = req.profile.Mode
     robot = robots.get(number)
     history = by_robot.get(robot.pk, []) if robot else []
-    latest = next((i for i in history if i.inspection_date <= req.date), None)
+    latest = next(
+        (i for i in history if i.inspection_date <= req.date and _counts_for(i, req.match)),
+        None,
+    )
     needs = []
     open_conditions = ()
     pregame_inspected = None
@@ -351,18 +376,19 @@ def upcoming_matches(team) -> list:
     )
 
 
-def pregame_match_error(robot, profile, match) -> str | None:
+def pregame_match_error(robot, profile, match, *, correcting=False) -> str | None:
     """Why a full inspection cannot be recorded for ``match`` (None when it can).
 
     The league must be in every-game mode, the match unplayed, not cancelled and not a bye,
     and it must be one of the robot's team's matches with the robot fielded. Registering it
     ahead of a later match is allowed (a deliberate choice); it is never done by default.
+    ``correcting``: the committee fixing a record that already exists, so a played match is fine.
     """
     from soccer.models import Match
 
     if profile.mode != profile.Mode.EVERY_GAME:
         return "This league does not inspect before every game."
-    if match.is_bye or match.status != Match.Status.SCHEDULED:
+    if match.is_bye or (not correcting and match.status != Match.Status.SCHEDULED):
         return f"Match {match.code} is not an upcoming game."
     if robot.team_id not in (match.home_team_id, match.away_team_id):
         return f"Match {match.code} is not a game of this team."

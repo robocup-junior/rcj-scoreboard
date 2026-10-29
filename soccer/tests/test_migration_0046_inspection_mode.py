@@ -1,4 +1,4 @@
-"""0046 gives existing soccer profiles "before every game"; other leagues keep once a day."""
+"""0046: existing profiles keep once a day; soccer hosts get the one-time every-game offer."""
 
 import pytest
 from django.db import connection
@@ -24,7 +24,7 @@ def old_apps():
     _migrate(MigrationExecutor(connection).loader.graph.leaf_nodes())
 
 
-def test_existing_profiles_get_every_game_except_outside_soccer(old_apps):
+def test_existing_profiles_keep_daily_and_soccer_ones_get_the_offer(old_apps):
     Tournament = old_apps.get_model("core", "Tournament")
     League = old_apps.get_model("core", "League")
     Profile = old_apps.get_model("soccer", "LeagueInspectionProfile")
@@ -46,8 +46,14 @@ def test_existing_profiles_get_every_game_except_outside_soccer(old_apps):
 
     new_apps = _migrate(AFTER)
 
-    modes = {
-        league_type: new_apps.get_model("soccer", "LeagueInspectionProfile").objects.get(pk=pk).mode
+    profiles = new_apps.get_model("soccer", "LeagueInspectionProfile").objects
+    rows = {
+        league_type: (profile.mode, profile.every_game_offer_dismissed)
         for league_type, pk in ids.items()
+        for profile in [profiles.get(pk=pk)]
     }
-    assert modes == {"soccer": "every_game", "rescue": "daily", "onstage": "daily"}
+    assert rows == {
+        "soccer": ("daily", False),
+        "rescue": ("daily", True),
+        "onstage": ("daily", True),
+    }

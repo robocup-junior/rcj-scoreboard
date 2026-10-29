@@ -21,6 +21,36 @@
       </div>
     </div>
   {% endif %}
+  {% if day_entries %}
+    <div class="panel" id="day-inspections">
+      <div class="panel-head"><div class="panel-title">Inspections on {{ today|date:'Y-m-d' }}</div></div>
+      <div class="table-wrap">
+        <table class="table mb-0">
+          <tbody>
+            {% for entry in day_entries %}
+              <tr>
+                <td>{{ entry.label }}</td>
+                <td>{{ entry.inspection.get_result_display }}{% if entry.inspection.result == "conditional" %}{% if entry.inspection.cleared_at %} (cleared){% else %} (open){% endif %}{% endif %}</td>
+                <td class="text-end">
+                  <span class="row-actions">
+                    {% if entry.match %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'soccer:robot_inspection' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number %}?match={{ entry.match.code|urlencode }}{% if is_past_day %}&amp;date={{ today|date:'Y-m-d' }}{% endif %}#checklist">Edit</a>{% endif %}
+                    {% if can_clear_conditions %}
+                      <form method="post" action="{% url 'soccer:robot_inspection_delete' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="date" value="{{ today|date:'Y-m-d' }}">
+                        <input type="hidden" name="inspection" value="{{ entry.inspection.pk }}">
+                        <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                      </form>
+                    {% endif %}
+                  </span>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  {% endif %}
   <div class="panel{% if saved == 'checklist' %} just-saved{% endif %}" id="checklist">
     <div class="panel-head">
       <div class="panel-title">Checklist{% if pregame_match %} · for match {{ pregame_match.code }}{% endif %}</div>

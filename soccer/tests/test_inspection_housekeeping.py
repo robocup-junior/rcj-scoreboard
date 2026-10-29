@@ -1,6 +1,7 @@
 """Inspection corrections without Django admin (#396): rename, surplus robots, past days."""
 
 import datetime as dt
+from unittest import mock
 
 import pytest
 from auditlog.models import LogEntry
@@ -88,6 +89,13 @@ class TestRename:
         assert robot.name == ""
 
 
+def test_rename_and_surplus_posts_run_under_the_tournament_lock(host_client, team):
+    with mock.patch("core.archive_views.lock_tournament") as lock:
+        host_client.post(url("soccer:robot_rename", team), {"name": "Striker"})
+        host_client.post(league_url("soccer:inspection_surplus_robots", team.league), {})
+    assert lock.call_count == 2
+
+
 class TestSurplusRobots:
     def surplus_url(self, league):
         return league_url("soccer:inspection_surplus_robots", league)
@@ -110,6 +118,10 @@ class TestSurplusRobots:
 
     def test_needs_league_configure(self, inspector_client, team):
         assert inspector_client.get(self.surplus_url(team.league)).status_code == 403
+
+    def test_a_non_ascii_digit_is_ignored_not_a_500(self, host_client, profile, team):
+        resp = host_client.post(self.surplus_url(team.league), {"robot": ["\u00b2"]})
+        assert resp.status_code == 302
 
     def test_lowering_the_profile_redirects_to_the_surplus_page(self, host_client, profile, team):
         RobotFactory(team=team, number=2)
