@@ -143,3 +143,37 @@ def test_linked_account_sees_events_it_runs(client, tournament, team):
         reverse("tournament:my_matches", kwargs={"slug": tournament.slug})
     ).content.decode()
     assert "Award desk" in html and referee
+
+
+def test_a_mixed_league_and_sport_event_shows_on_every_audience_team_once(
+    client, tournament, league, team
+):
+    tournament.is_public = True
+    tournament.save(update_fields=["is_public"])
+    rescue_league = LeagueFactory(tournament=tournament, league_type="rescue", abbrev="RES")
+    rescue_team = TeamFactory(league=rescue_league, name="Rescuers")
+    third = LeagueFactory(tournament=tournament, abbrev="EV")
+    single = TeamFactory(league=third, name="Single")
+    bystander = TeamFactory(league=third, name="Bystander")
+    make(
+        tournament,
+        leagues=[league, rescue_league],
+        teams=[single],
+        name="Joint recap",
+        kind="recap",
+    )
+    for member in (team, rescue_team, single):
+        found = [
+            r
+            for r in team_schedule(member)["upcoming"] + team_schedule(member)["past"]
+            if r.kind == "event"
+        ]
+        assert [r.title for r in found] == ["Joint recap"], member
+        page = reverse(
+            "tournament:team_schedule",
+            kwargs={"slug": tournament.slug, "abbrev": member.league.abbrev, "team_pk": member.pk},
+        )
+        assert b"Joint recap" in client.get(page).content
+    assert "Joint recap" not in titles(team_schedule(bystander))
+    dashboard = client.get(reverse("tournament:dashboard", kwargs={"slug": tournament.slug}))
+    assert dashboard.content.decode().count("Joint recap") == 1
