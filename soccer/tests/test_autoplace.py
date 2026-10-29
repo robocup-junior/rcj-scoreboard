@@ -28,6 +28,7 @@ from soccer.tests.scheduling_helpers import (
     open_field,
     pending_match,
     scheduled_match,
+    slot_25,
 )
 from soccer.views.autoplace import _field_window_summary
 from tests.audit_guard import unlogged_writes
@@ -229,6 +230,7 @@ def test_insufficient_referees(tournament, stage, field, with_ineligible_ref):
 
 
 def test_sweeps_past_team_busy_in_another_stage(tournament, league, stage, field, ref):
+    slot_25(tournament)
     team = TeamFactory(league=league)
     scheduled_match(
         StageFactory(league=league), home_team=team, field=FieldFactory(tournament=tournament)
@@ -242,6 +244,7 @@ def test_sweeps_past_team_busy_in_another_stage(tournament, league, stage, field
 
 
 def test_matches_run_back_to_back_on_a_field(tournament, stage, field, ref):
+    slot_25(tournament)
     """The slot includes any buffer, so nothing is left between two slots."""
     matches = [pending_match(stage), pending_match(stage)]
 

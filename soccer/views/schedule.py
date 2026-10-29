@@ -14,6 +14,7 @@ from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
 from core.roles import Cap
 from soccer.assignments import needs_referee, required_referees
 from soccer.schedule_changes import (
+    KEEP_SLOT,
     ScheduleChange,
     ScheduleChangeError,
     change_schedule,
@@ -47,7 +48,12 @@ def stage_schedule_url(stage):
 def _change(form):
     data = form.cleaned_data
     return ScheduleChange(
-        form.match, data["version"], data["scheduled_start"], data["field"], list(data["referees"])
+        form.match,
+        data["version"],
+        data["scheduled_start"],
+        data["field"],
+        list(data["referees"]),
+        data["slot_minutes"],
     )
 
 
@@ -136,6 +142,8 @@ class MatchScheduleView(MatchMixin, CapabilityRequiredMixin, View):
             overlaps = []
             if form.is_valid():
                 change = _change(form)
+                if change.duration is not KEEP_SLOT:
+                    change.match.duration = change.duration  # unsaved: the overlap check sees it
                 from soccer.scheduling import PlannedPlacement
 
                 placement = PlannedPlacement(

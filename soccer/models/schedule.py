@@ -53,6 +53,15 @@ class ScheduleTemplate(models.Model):
     default_half_time_duration = models.DurationField(
         default=datetime.timedelta(minutes=5), validators=[MinValueValidator(datetime.timedelta(0))]
     )
+    grid_anchor = models.TimeField(
+        null=True,
+        blank=True,
+        verbose_name="Grid start",
+        help_text=(
+            "The first slot of each playing day starts here, in every league that has no start "
+            "of its own. Blank: the earliest opening of a field the league can use that day."
+        ),
+    )
     referees_per_match = models.PositiveSmallIntegerField(
         default=1,
         validators=[MaxValueValidator(3)],
@@ -127,6 +136,12 @@ class LeagueScheduleOverrides(models.Model):
         null=True,
         blank=True,
         validators=[MinValueValidator(datetime.timedelta(seconds=1))],
+    )
+    grid_anchor = models.TimeField(
+        null=True,
+        blank=True,
+        verbose_name="Grid start",
+        help_text="Overrides the tournament's grid start for this league. Blank inherits it.",
     )
 
     class Meta:

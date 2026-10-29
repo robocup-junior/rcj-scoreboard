@@ -19,7 +19,7 @@ from core.tests.factories import (
     TournamentFactory,
 )
 from soccer import scheduling
-from soccer.models import MatchReferee
+from soccer.models import LeagueScheduleOverrides, MatchReferee
 from soccer.scheduling import effective_match_duration
 from soccer.tests.factories import (
     FieldAvailabilityFactory,
@@ -32,6 +32,7 @@ from soccer.tests.scheduling_helpers import (
     eligible_referee,
     open_field,
     pending_match,
+    slot_25,
 )
 from tests.audit_guard import unlogged_writes
 
@@ -132,7 +133,8 @@ def test_disqualified_referee_alone_places_the_match_understaffed(
 
 
 def test_match_moves_to_the_window_that_holds_it_whole(tournament, league, stage):
-    """09:00-09:15 cannot hold the match; the adjacent 09:15-10:00 window can."""
+    """09:00-09:15 cannot hold the match; the adjacent 09:15-10:00 window can (next grid point 09:25)."""
+    slot_25(tournament)
     open_field(tournament)
     ref = eligible_referee(league, starts_at=at(tournament, 9), ends_at=at(tournament, 9, 15))
     RefereeAvailabilityFactory(
@@ -142,11 +144,12 @@ def test_match_moves_to_the_window_that_holds_it_whole(tournament, league, stage
 
     assert scheduling.autoplace_stage(stage).placed_count == 1
     match.refresh_from_db()
-    assert match.scheduled_start == at(tournament, 9, 15)
+    assert match.scheduled_start == at(tournament, 9, 25)
     assert _assigned(match) == [ref.pk]
 
 
 def test_one_referee_is_not_double_booked_across_fields(tournament, league, stage):
+    slot_25(tournament)
     first_field = open_field(tournament)
     open_field(tournament)
     ref = eligible_referee(league)
@@ -165,6 +168,7 @@ def test_one_referee_is_not_double_booked_across_fields(tournament, league, stag
 
 def test_referee_can_work_back_to_back_slots_on_two_fields(tournament, league, stage):
     """Referees switching tables between consecutive slots is fine."""
+    slot_25(tournament)
     open_field(tournament)
     open_field(tournament)
     eligible_referee(league)
@@ -274,7 +278,11 @@ def test_windows_are_compared_in_the_tournament_time_zone_on_a_dst_day():
         start_date=datetime.date(2027, 3, 27),
         end_date=datetime.date(2027, 3, 29),
     )
+    # A 20-minute grid from 09:00 has a point at exactly 10:00 local.
     league = LeagueFactory(tournament=tournament)
+    LeagueScheduleOverrides.objects.create(
+        league=league, match_duration=datetime.timedelta(minutes=20)
+    )
     stage = StageFactory(league=league)
     day = datetime.date(2027, 3, 28)
     field = FieldFactory(tournament=tournament)

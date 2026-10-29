@@ -19,6 +19,7 @@ from core.audit import created_changes, log_bulk, updated_changes
 from core.models import Field, Stage, User
 from core.numbering import natural_name_key
 from soccer.fixtures.common import actor_context
+from soccer.grid import Grid, resolve_anchor
 from soccer.models import (
     SOCCER_LEAGUE_APP,
     FieldAvailability,
@@ -59,6 +60,23 @@ def effective_match_duration(match: Match) -> datetime.timedelta:
     if override is not None and override.match_duration is not None:
         return override.match_duration
     return league.tournament.schedule_template.default_match_duration
+
+
+def league_slot(league) -> datetime.timedelta:
+    """The league's own slot length: the grid step. A per-match slot never changes it."""
+    override = getattr(league, "schedule_overrides", None)
+    if override is not None and override.match_duration is not None:
+        return override.match_duration
+    return league.tournament.schedule_template.default_match_duration
+
+
+def league_grid_anchor(league, window_starts: list[datetime.time]) -> datetime.time | None:
+    override = getattr(league, "schedule_overrides", None)
+    return resolve_anchor(
+        league_anchor=override.grid_anchor if override is not None else None,
+        tournament_anchor=league.tournament.schedule_template.grid_anchor,
+        window_starts=window_starts,
+    )
 
 
 def effective_match_timing(match: Match) -> MatchTiming:
@@ -179,6 +197,23 @@ def field_slot_blockers(start, end, occupancy):
     ]
 
 
+def _grid_for(league, window_start, state) -> Grid | None:
+    """The league's grid on the local day of ``window_start`` (None when it has no anchor)."""
+    day = window_start.date()
+    starts = [
+        ws.timetz().replace(tzinfo=None)
+        for _pitch, windows in state.eligible_fields
+        for ws, _we in windows
+        if ws.date() == day
+    ]
+    anchor = league_grid_anchor(league, starts)
+    if anchor is None:
+        return None
+    return Grid(
+        datetime.datetime.combine(day, anchor, tzinfo=window_start.tzinfo), league_slot(league)
+    )
+
+
 def _round_up_to_minute(dt: datetime.datetime) -> datetime.datetime:
     if dt.second == 0 and dt.microsecond == 0:
         return dt
@@ -192,16 +227,21 @@ def _earliest_valid_start(
     duration: datetime.timedelta,
     field_occupancy_in_window: list[Interval],
     team_occupancy_combined: list[Interval],
+    grid: Grid | None = None,
 ) -> datetime.datetime | None:
-    """Earliest whole-minute start in the window clear of field and team blockers."""
-    start = _round_up_to_minute(window_start)
+    """Earliest start in the window clear of field and team blockers.
+
+    On the ``grid`` when there is one, else on whole minutes.
+    """
+    snap = grid.snap_up if grid is not None else _round_up_to_minute
+    start = snap(window_start)
     while start + duration <= window_end:
         end = start + duration
         blockers = field_slot_blockers(start, end, field_occupancy_in_window)
         blockers.extend(te for ts, te in team_occupancy_combined if not (end <= ts or start >= te))
         if not blockers:
             return start
-        start = _round_up_to_minute(max(blockers))
+        start = snap(max(blockers))
     return None
 
 
@@ -310,6 +350,7 @@ def _earliest_slot(match, state: SchedulingState, *, not_before=None):
                 team_occupancy_combined=[
                     (ts, te) for ts, te in team_combined if te > ws and ts < we
                 ],
+                grid=_grid_for(match.stage.league, ws, state),
             )
             if start is not None:
                 candidates.append((start, rank, pitch))
