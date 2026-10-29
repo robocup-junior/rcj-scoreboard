@@ -31,6 +31,8 @@ def backfill_configs(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-    dependencies = [("rescue", "0003_document_kinds")]
+    dependencies = [
+        ("rescue", "0003_document_kinds"),
+    ]
 
     operations = [migrations.RunPython(backfill_configs, migrations.RunPython.noop)]

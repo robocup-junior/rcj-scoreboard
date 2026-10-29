@@ -5,7 +5,7 @@ from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 
 BEFORE = [
-    ("core", "0034_tournament_default_roles"),
+    ("core", "0035_tournament_default_roles"),
     ("soccer", "0036_soccerstageconfig_third_place_match"),
 ]
 AFTER = [("soccer", "0037_referee_experience")]

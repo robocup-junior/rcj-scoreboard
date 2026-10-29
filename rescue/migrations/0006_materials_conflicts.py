@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('rescue', '0005_document_config_required'),
+        ("rescue", "0005_document_config_required"),
     ]
 
     operations = [
