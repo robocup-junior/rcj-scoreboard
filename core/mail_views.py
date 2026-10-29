@@ -221,13 +221,36 @@ class _MailScopeMixin(CapabilityRequiredMixin):
 # ---------------------------------------------------------------------------
 
 
+CONFIRM_FIELD = "confirm_recipients"
+
+
+def _recipients(teams, *, mentors_only) -> tuple[dict, int]:
+    """``({(team pk, lower-cased address): team}, teams without a matching contact)``.
+
+    Preserves each team's variables and private portal link. Shared contacts receive one
+    message for each selected team, never duplicate copies for one.
+    """
+    recipients = {}
+    skipped = 0
+    for team in teams:
+        contacts = [c for c in team.contacts.all() if not mentors_only or c.kind == "mentor"]
+        if not contacts:
+            skipped += 1
+        for contact in contacts:
+            recipients[(team.pk, contact.email.lower())] = team
+    return recipients, skipped
+
+
 class MailComposeView(_MailScopeMixin, View):
     """GET: team picker (plain multi-select checkboxes — Teams' filter-chip
     UI has not landed in ``templates/team/list_all.html`` yet, so there is
     no chip markup to reuse; this is the documented fallback) + template
     picker (``?template=<pk>`` prefills subject/body) + subject/body
     fields. POST sends one email per unique selected contact address. Each
-    selected team keeps its own variables and private portal link.
+    selected team keeps its own variables and private portal link. A send to
+    more than one team first shows a confirm page with the recipient count; the
+    server re-checks that count (``CONFIRM_FIELD``) before sending. A send to
+    one team's contacts needs no confirm.
 
     Each SMTP operation is bounded by ``EMAIL_TIMEOUT``; the whole batch by
     ``MAIL_BATCH_SECONDS`` (kept below the gunicorn worker timeout). Teams
@@ -236,6 +259,24 @@ class MailComposeView(_MailScopeMixin, View):
     """
 
     template_name = "mail/compose.html"
+    confirm_template_name = "mail/compose_confirm.html"
+
+    def _confirm_context(self, form, teams, recipients, skipped):
+        resent = [
+            (key, values)
+            for key, values in self.request.POST.lists()
+            if key not in ("csrfmiddlewaretoken", CONFIRM_FIELD)
+        ]
+        return {
+            "tournament": self.tournament,
+            "form": form,
+            "teams": teams,
+            "recipient_count": len(recipients),
+            "address_count": len({email for _team, email in recipients}),
+            "skipped": skipped,
+            "confirm_field": CONFIRM_FIELD,
+            "hidden_fields": [(key, value) for key, values in resent for value in values],
+        }
 
     def _initial(self, request):
         template_id = request.GET.get("template")
@@ -266,23 +307,20 @@ class MailComposeView(_MailScopeMixin, View):
         subject_raw = form.cleaned_data["subject"]
         html_raw = sanitize_host_html(form.cleaned_data["html_body"])
         plain_raw = form.cleaned_data["plain_body"] or strip_tags(html_raw)
-        sent = errors = skipped = unsent = 0
+        sent = errors = unsent = 0
+
+        recipients, skipped = _recipients(teams, mentors_only=form.cleaned_data["mentors_only"])
+        # Mass mail: more than one team's worth of recipients needs an explicit confirm.
+        # The count is recomputed here and must match what the confirm page showed, so a
+        # forged or stale confirmation (contacts changed meanwhile) is shown again.
+        if len(teams) > 1 and request.POST.get(CONFIRM_FIELD) != str(len(recipients)):
+            return render(
+                request,
+                self.confirm_template_name,
+                self._confirm_context(form, teams, recipients, skipped),
+            )
+
         deadline = time.monotonic() + settings.MAIL_BATCH_SECONDS
-
-        # Preserve each team's variables and private portal link. Shared contacts
-        # receive one message for each selected team, never duplicate copies for one.
-        recipients = {}
-        for team in teams:
-            contacts = [
-                c
-                for c in team.contacts.all()
-                if not form.cleaned_data["mentors_only"] or c.kind == "mentor"
-            ]
-            if not contacts:
-                skipped += 1
-            for contact in contacts:
-                recipients[(team.pk, contact.email.lower())] = team
-
         connection = get_connection()
         _open_connection(connection)
         try:
