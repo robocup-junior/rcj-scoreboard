@@ -81,9 +81,26 @@ class LeagueInspectionProfileView(
         kwargs["instance"] = LeagueInspectionProfile.objects.filter(league=self.league).first()
         return kwargs
 
+    def post(self, request, *args, **kwargs):
+        if "dismiss_offer" in request.POST:  # "Not now" on the one-time every-game offer
+            profile = LeagueInspectionProfile.objects.filter(league=self.league).first()
+            if profile is not None and not profile.every_game_offer_dismissed:
+                profile.every_game_offer_dismissed = True
+                profile.save(update_fields=["every_game_offer_dismissed"])
+            return redirect(request.path)
+        return super().post(request, *args, **kwargs)
+
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         saved = ctx["form"].instance
+        # Profiles that predate every-game mode get a one-time, dismissible offer to switch.
+        ctx["every_game_offer"] = (
+            saved.pk is not None
+            and not saved.every_game_offer_dismissed
+            and saved.mode != LeagueInspectionProfile.Mode.EVERY_GAME
+            and LeagueInspectionProfile.Mode.EVERY_GAME
+            in [value for value, _label in ctx["form"].fields["mode"].choices]
+        )
         already = saved.pk is not None and saved.mode == LeagueInspectionProfile.Mode.EVERY_GAME
         # Shown while "before every game" is selected and not yet saved (JS follows the radios).
         ctx["pregame_today"] = 0 if already else pregame_matches_today(self.league)
@@ -98,6 +115,7 @@ class LeagueInspectionProfileView(
                 pk=form.instance.pk, mode=LeagueInspectionProfile.Mode.EVERY_GAME
             ).exists()
         )
+        form.instance.every_game_offer_dismissed = True  # saving the profile settles the offer
         form.save()
         messages.success(self.request, "Inspection profile saved.")
         if form.instance.mode == LeagueInspectionProfile.Mode.EVERY_GAME and not was_every_game:

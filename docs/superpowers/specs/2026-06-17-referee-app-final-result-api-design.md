@@ -191,6 +191,10 @@ auto-configure its screen.
     `pregame_inspected` (`null` outside `every_game`). All of it is computed for the
     **match's** date, not today. `*_inspection_status` can also be `"pregame"`.
 
+  - `inspection_notices` (#403): the texts of the hosts' active inspection notices for the
+    match's league (`[]` when there are none), for the referee to read out at the table. They
+    are written on the inspection items page of #379.
+
   - From #403 the pre-kick-off gate (`blocked`, `block_message`, `*_inspection_conditions`)
     comes from the same resolver: a robot is also blocked by a missing, stale (daily mode) or
     failed inspection, or by no inspection recorded for this match (every-game mode); the

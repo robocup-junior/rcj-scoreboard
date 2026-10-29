@@ -7,6 +7,15 @@
 {% endblock %}
 
 {% block form_fields %}
+  {% if every_game_offer %}
+    <div class="alert alert-info" role="status" id="every-game-offer">
+      <strong>New: inspection before every game.</strong>
+      This profile stays on "{{ form.instance.get_mode_display }}". Leagues set up from now on check every robot right before each game, and robots without that inspection show as blocked.
+      {% if pregame_today %}If you switch, {{ pregame_today }} match{{ pregame_today|pluralize:"es" }} today {{ pregame_today|pluralize:"needs,will need" }} a pre-game inspection.{% endif %}
+      Choose "Before every game" below and save to switch.
+      <button type="submit" name="dismiss_offer" value="1" formnovalidate class="btn btn-sm btn-outline-secondary ms-2">Not now</button>
+    </div>
+  {% endif %}
   {% for field in form %}
     {% include "tournament/_form_field.html" with field=field %}
   {% endfor %}
