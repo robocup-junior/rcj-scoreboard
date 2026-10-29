@@ -48,7 +48,12 @@
 
 /* Base */
 *, *::before, *::after { box-sizing: border-box; }
-html { scroll-padding-top: 120px; scroll-padding-bottom: 96px; }
+/* Heights of what covers the viewport edges: the 48px site header plus the sticky .main-head
+   (22+14 padding, eyebrow, wrapped title and actions), and the sticky bottom bar (a wrapped
+   status line, the batch rows and the safe-area inset). Generous on purpose: a focused field
+   scrolled into view must clear them. */
+:root { --head-h: 160px; --bar-h: 144px; }
+html { scroll-padding-top: var(--head-h); scroll-padding-bottom: var(--bar-h); }
 html, body {
   background: var(--bg);
   color: var(--ink);
@@ -854,7 +859,13 @@ main .table:not(.table-borderless) {
   text-align: right;
   padding-right: 4px;
 }
+/* A phone in landscape is wider than 760px but too short for two sticky bars. */
+@media (max-height: 600px) {
+  .main-head { position: static; }
+  :root { --head-h: 60px; --bar-h: 100px; }
+}
 @media (max-width: 760px) {
+  :root { --head-h: 72px; --bar-h: 144px; }
   .page-actions { padding-left: 14px; padding-right: 14px; flex-wrap: wrap; }
   .page-actions .page-actions-status { flex: 0 0 100%; order: -1; text-align: left; }
   .main-head { position: static; padding: 12px 14px 8px; gap: 8px; }

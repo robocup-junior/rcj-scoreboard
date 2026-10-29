@@ -157,6 +157,17 @@ class TestCss:
         assert "viewport-fit=cover" in (ROOT / "templates/base.html").read_text()
 
 
+def test_scroll_padding_uses_bar_heights_and_landscape_phones_get_a_static_head():
+    assert re.search(r"scroll-padding-top:\s*var\(--head-h\)", CSS)
+    assert re.search(r"scroll-padding-bottom:\s*var\(--bar-h\)", CSS)
+    top = int(re.search(r":root\s*\{\s*--head-h:\s*(\d+)px;\s*--bar-h:\s*(\d+)px", CSS).group(1))
+    bar = int(re.search(r"--bar-h:\s*(\d+)px", CSS).group(1))
+    # The old hard-coded 120/96 were smaller than the real bars (~150 and ~130).
+    assert top >= 150 and bar >= 130
+    short = re.search(r"@media \(max-height: 600px\)\s*\{(.*?)\n\}", CSS, re.S)
+    assert short and re.search(r"\.main-head\s*\{\s*position:\s*static", short.group(1))
+
+
 def test_scroll_hint_arrows_are_decorative():
     js = (ROOT / "static/js/scroll_hints.js").read_text()
     assert js.count('setAttribute("aria-hidden", "true")') >= 2
