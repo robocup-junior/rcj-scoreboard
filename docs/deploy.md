@@ -53,7 +53,8 @@ House style matches `rcj-slot-manager`.
 
      | Route (under `/t/<slug>/`) | Largest file (form limit) | Proxy cap |
      |---|---|---|
-     | everything else (robot photos 10 MB, answer images 5 MB) | 10 MB | `12m` |
+     | everything else (answer images 5 MB) | 10 MB | `12m` |
+     | `leagues/<abbrev>/inspection/teams/<pk>/robots/<n>/photos/` (robot photos, kept as originals) | 20 MB | `25m` |
      | `rescue/team/<pk>/<token>/survey/<pk>/` (survey file) | 20 MB | `25m` |
      | `rescue/cabinet/league/<abbrev>/`, `rescue/cabinet/team/<pk>/` (host Cabinet) | 100 MB | `105m` |
      | `rescue/team/<pk>/<token>/document/` (document portal: picture 5, pdf 20, zip 50, movie 500 MB) | 500 MB | `520m` |
@@ -80,10 +81,23 @@ House style matches `rcj-slot-manager`.
          client_max_body_size 25m;
          proxy_pass http://127.0.0.1:8000;
      }
+     location ~ ^/t/[^/]+/leagues/[^/]+/inspection/teams/\d+/robots/\d+/photos/$ {
+         client_max_body_size 25m;       # robot photos: 20 MB limit in the app
+         proxy_pass http://127.0.0.1:8000;
+     }
      location / {
          proxy_pass http://127.0.0.1:8000;
      }
      ```
+
+     Robot photos are stored as the originals (JPEG/PNG/WebP, up to 20 MB
+     each, EXIF kept) with a 480 px thumbnail beside them; the pages show
+     the thumbnails. Files above `FILE_UPLOAD_MAX_MEMORY_SIZE` (set
+     explicitly since #407) are spooled to a temp file by Django, which is
+     fine. Plan the `MEDIA_ROOT` volume and its backups for 3-12 MB per
+     photo. After deploying the thumbnail feature, run
+     `python manage.py backfill_robot_photo_thumbnails` once (`--dry-run`
+     first to count); it is idempotent.
 
      Leave nginx request buffering on (the default,
      `proxy_request_buffering on`): the proxy receives the whole upload
