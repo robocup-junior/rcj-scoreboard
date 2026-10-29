@@ -27,8 +27,9 @@ class RefereeForm(forms.ModelForm):
         required=False,
         label="Login email",
         help_text=(
-            "Optional. Links this referee to a login account so they can "
-            "see their own schedule. Leave blank to keep them unlinked."
+            "Optional. The referee's login account is linked when they first log in "
+            "with this email, so they can see their own schedule. Leave blank to keep "
+            "them unlinked."
         ),
     )
 
@@ -73,6 +74,8 @@ class RefereeForm(forms.ModelForm):
         self.fields["leagues"].initial = list(self._eligible_league_ids())
         if self.instance.user_id is not None:
             self.fields["email"].initial = self.instance.user.email
+        elif self.instance.login_email:
+            self.fields["email"].initial = self.instance.login_email
 
     def _eligible_league_ids(self):
         return self.instance.league_eligibilities.values_list("league_id", flat=True)
@@ -162,15 +165,15 @@ class RefereeForm(forms.ModelForm):
 
     def save(self, commit=True):
         email = self.cleaned_data.get("email", "")
+        self.instance.login_email = email
         if not email:
             self.instance.user = None
         else:
-            # Re-check: the address may have signed up since clean() ran.
-            users = get_user_model().objects
+            # Never create an account here: an existing one is linked now (re-checked, it
+            # may have signed up since clean() ran); otherwise ``link_referees`` links the
+            # referee at their first login.
             self.instance.user = (
-                self._linked_user
-                or users.filter(email__iexact=email).first()
-                or users.create_user(email=email)
+                self._linked_user or get_user_model().objects.filter(email__iexact=email).first()
             )
         return super().save(commit=commit)
 
