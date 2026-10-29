@@ -1,0 +1,28 @@
+{% comment %}
+  The sticky bottom bar for flow pages (#386). Include it inside {% block page_actions %}.
+  Back/Cancel is first (left), optional status text in the middle, the one primary last (right).
+  Parameters:
+    back_url, back_label        Back/Cancel link (label defaults to "Cancel")
+    status                      optional text between them
+    status_id                   optional id for the status (for aria-describedby)
+    primary_label               text of the primary action
+    primary_url                 link primary; or
+    form_id                     submit primary for the <form id=...> in the page (form attribute)
+    primary_name, primary_value optional name/value of the submit button
+    primary_id                  optional id of the submit button
+    primary_start_disabled      true to render the submit button disabled (a script enables it)
+    primary_disabled            true to show it disabled (the status says why)
+{% endcomment %}
+<div class="page-actions" role="group" aria-label="Page actions">
+  {% if back_url %}<a class="btn btn-outline-secondary page-actions-back" href="{{ back_url }}">{{ back_label|default:"Cancel" }}</a>{% endif %}
+  {% if status %}<span{% if status_id %} id="{{ status_id }}"{% endif %} class="page-actions-status">{{ status }}</span>{% endif %}
+  {% if primary_label %}
+    {% if primary_url and not primary_disabled %}
+      <a class="btn btn-primary page-actions-primary" href="{{ primary_url }}">{{ primary_label }}</a>
+    {% elif primary_disabled %}
+      <button type="button" class="btn btn-primary page-actions-primary" disabled aria-disabled="true"{% if status_id %} aria-describedby="{{ status_id }}"{% endif %}>{{ primary_label }}</button>
+    {% else %}
+      <button type="submit" class="btn btn-primary page-actions-primary"{% if form_id %} form="{{ form_id }}"{% endif %}{% if primary_id %} id="{{ primary_id }}"{% endif %}{% if primary_start_disabled %} disabled{% endif %}{% if primary_name %} name="{{ primary_name }}" value="{{ primary_value }}"{% endif %}>{{ primary_label }}</button>
+    {% endif %}
+  {% endif %}
+</div>
