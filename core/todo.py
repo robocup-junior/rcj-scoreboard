@@ -249,16 +249,19 @@ def next_step(items: Iterable[TodoItem], staff) -> TodoItem | None:
 
 def stage_step(items: Iterable[TodoItem], stage: Stage, staff) -> TodoItem | None:
     """The progression step (next round, Advance, Final ranking) a stage's row links to."""
-    return next_step(
-        (
-            item
-            for item in items
-            if item.stage is not None
-            and item.stage.pk == stage.pk
-            and item.step in PROGRESSION_STEPS
-        ),
-        staff,
-    )
+    mine = [
+        item
+        for item in items
+        if item.stage is not None and item.stage.pk == stage.pk and item.step in PROGRESSION_STEPS
+    ]
+    step = next_step(mine, staff)
+    if step is None:
+        # A finished league keeps a plain link to its final ranking, though it is done.
+        step = next(
+            (i for i in mine if i.step == "final_ranking" and i.done and i.actionable_by(staff)),
+            None,
+        )
+    return step
 
 
 PROGRESSION_STEPS = frozenset({"swiss_round", "advance", "final_ranking"})

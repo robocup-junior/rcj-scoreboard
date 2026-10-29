@@ -23,8 +23,8 @@ from core.stage_summary import fixture_summaries
 from core.todo import TodoContext, league_todo, stage_step
 from core.views.ordering import AppendOrderMixin, ReorderMixin
 from rescue.league_provisioning import provision_rescue_league
-from soccer import standings
-from soccer.models import Match
+from soccer import ranking, standings
+from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.views.advance import _advance_state
 
 #: How many upcoming matches the league-detail "Up next" panel shows.
@@ -117,7 +117,7 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
             # The row's one plain link: next round, Advance or Final ranking (the engine).
             stage.next_step = stage_step(todo_items, stage, self.staff)
             stage.can_end_early = False
-            stage.can_generate_next = False
+            stage.can_add_after = False
         # The Advance CTA needs schedule rights; skip its standings compute for everyone else.
         if can_schedule_edit:
             for stage, nxt in pairwise(stages):
@@ -128,17 +128,22 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
                 stage.advance_target_name = nxt.name
         # Only the last stage can end early into a new stage; earlier ones use Advance.
         if stages and stages[-1].fixture_summary is not None:
-            last = stages[-1].fixture_summary
-            stages[-1].can_end_early = last.can_end_early
-            # Under More until #378 plans later stages itself: also after the last stage is done.
-            stages[-1].can_generate_next = last.can_end_early or last.is_complete
+            stages[-1].can_end_early = stages[-1].fixture_summary.can_end_early
+        # Only a finished last stage can take a new one after it, through "More".
+        last = stages[-1] if stages else None
+        if last is not None and last.league_app == "soccer" and last.fixture_summary is not None:
+            last.can_add_after = last.fixture_summary.is_complete
         ctx["stages"] = stages
 
         # Standings panel for the latest stage that has matches.
         featured = next((s for s in reversed(stages) if s.fixture_summary), None)
         if featured is not None:
             ctx["featured_stage"] = featured
-            ctx["featured_standings_rows"] = standings.compute(featured)
+            if featured.stage_type == STAGE_TYPE_SINGLE_ELIM:
+                featured_ranking = ranking.final_ranking(featured)
+                ctx["featured_ranking"] = featured_ranking if featured_ranking.has_results else None
+            else:
+                ctx["featured_standings_rows"] = standings.compute(featured)
 
         upcoming = list(
             Match.objects.filter(
