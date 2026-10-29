@@ -27,6 +27,7 @@ from soccer.inspection_criteria import (
 from soccer.inspection_forms import LeagueInspectionProfileForm, build_inspection_form_class
 from soccer.models import Inspection, InspectionMeasurement, LeagueInspectionProfile
 from soccer.tests.factories import LeagueInspectionProfileFactory
+from tests.audit_guard import unlogged_writes
 
 ENTRY = ("entry_sk", "entry_ir")
 SHARED_KEYS = [
@@ -461,7 +462,8 @@ class TestPages:
         again = inspector_client.get(url).content.decode()
         assert 'name="crit_battery_v_cells"' in again and 'value="2"' in again
         yesterday = Inspection.objects.get().inspection_date - datetime.timedelta(days=1)
-        Inspection.objects.update(inspection_date=yesterday)
+        with unlogged_writes("test data: the inspection is moved to yesterday"):
+            Inspection.objects.update(inspection_date=yesterday)
         history = inspector_client.get(url, {"date": yesterday.isoformat()}).content.decode()
         assert "2 x LiPo" in history and "7.40 V nominal" in history
 
