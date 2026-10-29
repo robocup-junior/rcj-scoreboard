@@ -93,7 +93,7 @@
               {% endif %}
             </td>
             <td data-label="Type">
-              <span class="pill mute">{{ stage.get_stage_type_display|default:stage.stage_type }}</span>
+              <span class="pill mute">{% if stage.stage_type == "single_elim" %}Knockout{% if stage.soccer_config.knockout_format != "bracket" %} · {{ stage.soccer_config.get_knockout_format_display }}{% endif %}{% else %}{{ stage.get_stage_type_display|default:stage.stage_type }}{% endif %}</span>
             </td>
             <td data-label="Status" style="white-space:nowrap">
               {# Derived from fixture_summary: stage.status is never advanced by any view. #}

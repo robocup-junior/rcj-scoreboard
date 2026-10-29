@@ -49,6 +49,8 @@ def _rows(*specs):
             3,
             "BCD",
         ),
+        # A page playoff cuts at 3: the tie sits across the 3rd/4th boundary.
+        (_rows(("A", 9, 3), ("B", 6, 1), ("C", 4, 0), ("D", 4, 0, True), ("E", 0, -3)), 3, "CD"),
     ],
 )
 def test_detect_cut_tie(rows, n, tied):
@@ -61,13 +63,13 @@ def _link(target, source):
     config.save()
 
 
-def _target(source, size=4, *, league=None, order=None):
+def _target(source, size=4, *, league=None, order=None, **config):
     target = StageFactory(
         stage_type=STAGE_TYPE_SINGLE_ELIM,
         league=league or source.league,
         order=source.order + 1 if order is None else order,
     )
-    SoccerStageConfigFactory(stage=target, se_bracket_size=size)
+    SoccerStageConfigFactory(stage=target, se_bracket_size=size, **config)
     _link(target, source)
     return target
 
@@ -165,6 +167,13 @@ class TestSeeding:
         assert result.tied_at_cut == []
         target.soccer_config.refresh_from_db()
         assert target.soccer_config.auto_seeded_at is not None
+
+    @pytest.mark.parametrize(("size", "third"), [(3, False), (4, True)])
+    def test_seeds_a_page_playoff_with_three_or_four_teams(self, size, third):
+        source, _ = _source(6)
+        target = _target(source, size=size, knockout_format="page_playoff", third_place_match=third)
+        result = auto_seed_from_source(target)
+        assert [name for name, _seed in _seeded(result)] == [f"T{i}" for i in range(1, size + 1)]
 
     def test_source_with_only_cancelled_matches_is_complete(self):
         source, _ = _source(2)
