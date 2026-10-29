@@ -515,10 +515,10 @@ class TestRecording:
         InspectionMeasurement.objects.create(
             inspection=inspection, criterion_key="weight_g", value_number=1400, passed=True
         )
-        photo = RobotPhotoFactory(robot=robot, inspection=inspection)
+        photo = RobotPhotoFactory(robot=robot, inspection=inspection, photo_date=past)
         page = html(inspector_client.get(robot_url(team), {"date": past.isoformat()}))
         assert "read-only" in page
-        assert "Save inspection" not in page
+        assert "Save checklist" not in page
         assert "1400" in page and "looked good" in page
         assert robot_url(team, name="soccer:robot_photo_image", photo_pk=photo.pk) in page
 
@@ -566,9 +566,9 @@ class TestRecording:
         profile.robots_per_team = 2
         profile.save()
         resp = inspector_client.post(robot_url(team), FULL_PASS, follow=True)
-        assert resp.redirect_chain == [(robot_url(team), 302)]
+        assert resp.redirect_chain == [(robot_url(team) + "?saved=checklist#checklist", 302)]
         page = html(resp)
-        assert "Inspection saved for robot 1." in page
+        assert "Checklist saved for robot 1" in page
         assert robot_url(team, 2) in page
         # The breadcrumb's bare <a href>; the sidebar's dashboard link carries a class.
         dashboard = league_url("soccer:inspection_dashboard", profile.league)

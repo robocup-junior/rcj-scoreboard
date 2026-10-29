@@ -616,7 +616,7 @@ VALID_WRITES = {
         lambda w: {"home_goals": 1, "away_goals": 0, "version": w.match.version},
         {"content_type": "application/json"},
     ),
-    "soccer:robot_photo_upload": (lambda w: {"image": _png()}, {}),
+    "soccer:robot_photo_upload": (lambda w: {"image": _png(), "slot": "front"}, {}),
     "soccer:robot_module_register": (
         lambda w: {"mac_address": "11:22:33:44:55:66", "module_type": "comm"},
         {},

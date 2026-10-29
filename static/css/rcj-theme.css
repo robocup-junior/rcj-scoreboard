@@ -1530,6 +1530,24 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .photo-item { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .photo-item img { border-radius: 6px; border: 1px solid var(--line); display: block; }
 
+/* Photo slots (Top/Front/Bottom) */
+.photo-hint { margin: 0; padding: 10px 16px 0; font-size: 13px; }
+.photo-slots { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; padding: 10px 16px 14px; }
+.photo-tile { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
+.photo-tile-head { display: flex; gap: 8px; align-items: center; justify-content: space-between; width: 100%; }
+.photo-thumb { display: block; max-width: 100%; height: auto; max-height: 220px; border-radius: 6px; border: 1px solid var(--line); }
+.photo-empty { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 110px; border: 1px dashed var(--line); border-radius: 6px; font-size: 13px; }
+.photo-slot-form { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.photo-slot-form .form-control { max-width: none; }
+.photo-list-flush { padding: 8px 0 14px; }
+.photo-num { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; border-radius: 11px; background: var(--ink, #1a1a1a); color: #fff; font-size: 12px; font-weight: 600; }
+.just-saved { animation: just-saved-flash 3s ease-out 1; border-radius: 8px; }
+@keyframes just-saved-flash {
+  0%, 40% { box-shadow: 0 0 0 3px rgba(26, 140, 70, 0.75); background-color: rgba(26, 140, 70, 0.12); }
+  100% { box-shadow: 0 0 0 3px rgba(26, 140, 70, 0); background-color: transparent; }
+}
+@media (prefers-reduced-motion: reduce) { .just-saved { animation: none; box-shadow: 0 0 0 3px rgba(26, 140, 70, 0.75); } }
+
 /* Row actions */
 .row-actions { display: inline-flex; gap: 6px; align-items: center; justify-content: flex-end; }
 .row-actions form { display: inline; margin: 0; }
