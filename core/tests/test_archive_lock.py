@@ -64,6 +64,7 @@ UNSAFE = ("post", "put", "patch", "delete")
 READ_ONLY = frozenset(
     {
         "soccer:match_entry_row",
+        "soccer:referee_plan_preview",
         "tournament:dashboard",
         "tournament:setup",
         "tournament:setup_people",
@@ -207,6 +208,8 @@ LOCKED = frozenset(
         "soccer:match_referee_assign",
         "soccer:match_referee_remove",
         "soccer:match_referee_pin",
+        "soccer:referee_plan",
+        "soccer:referee_plan_apply",
         "soccer:match_result_json",
         "soccer:match_reopen",
         "soccer:match_reopen_confirm",

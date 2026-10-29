@@ -43,7 +43,7 @@ from soccer.models.referee import (
     RefereeTeamConflict,
 )
 from soccer.models.referee_app import MatchCapabilityToken, ResultSubmission
-from soccer.models.refplan import RefereePlanSettings
+from soccer.models.refplan import RefereePlanDraft, RefereePlanSettings
 from soccer.models.schedule import FieldAvailability, LeagueScheduleOverrides, ScheduleTemplate
 
 __all__ = [
@@ -74,6 +74,7 @@ __all__ = [
     "Referee",
     "RefereeAvailability",
     "RefereeLeagueEligibility",
+    "RefereePlanDraft",
     "RefereePlanSettings",
     "RefereeTeamConflict",
     "ResultSubmission",
