@@ -24,6 +24,10 @@ class Criterion:
     expected: bool = True
     # Rule section shown as help text on the inspection form, e.g. "Entry rules 8.5.1".
     rule: str = ""
+    # BATTERY only: what a *measured* voltage may reach. "full_charge" (default): the full-charge
+    # voltage of the largest allowed nominal pack of the chosen chemistry. "percent": the limit
+    # plus a tolerance the inspector types. A typed tolerance overrides "full_charge".
+    measured_allowance: str = "full_charge"
 
     @property
     def is_numeric(self):
@@ -37,11 +41,11 @@ class Criterion:
             "value_bool": None if is_number else raw,
         }
 
-    def evaluate(self, *, value_number=None, value_bool=None, tolerance_pct=None):
+    def evaluate(self, *, value_number=None, value_bool=None, tolerance_pct=None, max_allowed=None):
         """True/False, or None when the value is missing.
 
-        ``tolerance_pct`` widens a numeric limit (a measured, freshly charged battery reads
-        above its nominal voltage).
+        ``max_allowed`` replaces the limit (a measured battery may read above its nominal
+        voltage); ``tolerance_pct`` widens it by a percentage.
         """
         if self.kind == BOOL:
             return None if value_bool is None else value_bool == self.expected
@@ -49,48 +53,87 @@ class Criterion:
             return None
         if self.limit is None:
             return True
-        allowed = self.limit * (1 + float(tolerance_pct or 0) / 100)
+        allowed = (
+            float(max_allowed)
+            if max_allowed is not None
+            else self.limit * (1 + float(tolerance_pct or 0) / 100)
+        )
         return float(value_number) <= allowed
 
 
-# Nominal volts per cell. A charged cell reads higher; the rules limit the *nominal* voltage.
+# Volts per cell: (label, nominal, full charge). The rules limit the *nominal* voltage, but a
+# freshly charged pack reads higher, so a measured voltage is compared with the full-charge
+# voltage of the largest pack whose nominal voltage is within the limit.
+# Full charge: LiPo/Li-ion 4.2 V, LiFePO4 3.65 V, NiMH/NiCd about 1.45 V, alkaline 1.6 V.
 CELL_TYPES = {
-    "lipo": ("LiPo / Li-ion (3.7 V per cell)", Decimal("3.7")),
-    "lifepo4": ("LiFePO4 (3.2 V per cell)", Decimal("3.2")),
-    "nimh": ("NiMH / NiCd (1.2 V per cell)", Decimal("1.2")),
-    "alkaline": ("Alkaline (1.5 V per cell)", Decimal("1.5")),
+    "lipo": ("LiPo / Li-ion (3.7 V per cell)", Decimal("3.7"), Decimal("4.2")),
+    "lifepo4": ("LiFePO4 (3.2 V per cell)", Decimal("3.2"), Decimal("3.65")),
+    "nimh": ("NiMH / NiCd (1.2 V per cell)", Decimal("1.2"), Decimal("1.45")),
+    "alkaline": ("Alkaline (1.5 V per cell)", Decimal("1.5"), Decimal("1.6")),
 }
 MAX_BATTERY_CELLS = 12
 
 
-def resolve_battery(*, nominal=None, cell_type="", cells=None, measured=None, tolerance_pct=None):
+def full_charge_limit(limit, cell_type):
+    """Highest measured voltage of the largest allowed pack of ``cell_type`` (full charge).
+
+    11.1 V nominal limit with LiPo: 3 cells, 12.6 V.
+    """
+    _label, nominal, full = CELL_TYPES[cell_type]
+    cells = int(Decimal(str(limit)) // nominal)
+    return full * cells if cells else Decimal(str(limit))
+
+
+def resolve_battery(
+    *,
+    nominal=None,
+    cell_type="",
+    cells=None,
+    measured=None,
+    tolerance_pct=None,
+    limit=None,
+    measured_allowance="full_charge",
+):
     """The battery voltage from whichever of the three inputs was filled in.
 
-    1. ``cell_type`` and ``cells``: the nominal voltage is computed.
+    1. ``cells`` with ``cell_type``: the nominal voltage is computed.
     2. ``nominal``: the nominal voltage typed from the pack's label.
-    3. ``measured`` with ``tolerance_pct``: a meter reading that may exceed the limit by
-       the tolerance.
+    3. ``measured``: a meter reading. It may reach the full-charge voltage of the allowed
+       pack (``cell_type`` gives the chemistry) or, as an alternative, the limit plus
+       ``tolerance_pct``. ``measured_allowance="percent"`` makes the tolerance required.
 
-    Returns ``(volts, tolerance_pct, inputs)``, or ``(None, None, {})`` when nothing was
-    entered. Raises ``ValueError`` when the inputs mix methods or are incomplete.
+    Returns ``(volts, tolerance_pct, max_allowed, inputs)``, or ``(None, None, None, {})``
+    when nothing was entered. Raises ``ValueError`` when the inputs mix methods or are
+    incomplete.
     """
-    by_cells = bool(cell_type) or cells is not None
+    by_cells = cells is not None
     by_nominal = nominal is not None
-    by_measured = measured is not None or tolerance_pct is not None
+    by_measured = measured is not None
     if by_cells + by_nominal + by_measured > 1:
         raise ValueError("Enter the battery one way only: cells, nominal voltage or measured.")
     if by_cells:
-        if not cell_type or cells is None:
-            raise ValueError("Give both the cell type and the number of cells.")
+        if not cell_type or tolerance_pct is not None:
+            raise ValueError("Give the cell type with the number of cells.")
         volts = CELL_TYPES[cell_type][1] * int(cells)
-        return volts, None, {"mode": "cells", "cell_type": cell_type, "cells": int(cells)}
+        return volts, None, None, {"mode": "cells", "cell_type": cell_type, "cells": int(cells)}
     if by_nominal:
-        return nominal, None, {"mode": "nominal"}
+        if cell_type or tolerance_pct is not None:
+            raise ValueError("A nominal voltage needs no cell type or tolerance.")
+        return nominal, None, None, {"mode": "nominal"}
     if by_measured:
-        if measured is None or tolerance_pct is None:
-            raise ValueError("Give both the measured voltage and the tolerance.")
-        return measured, tolerance_pct, {"mode": "measured", "tolerance_pct": str(tolerance_pct)}
-    return None, None, {}
+        inputs = {"mode": "measured"}
+        if tolerance_pct is not None:
+            inputs["tolerance_pct"] = str(tolerance_pct)
+            return measured, tolerance_pct, None, inputs
+        if measured_allowance == "percent" or limit is None:
+            raise ValueError("Give the tolerance of the measurement.")
+        if not cell_type:
+            raise ValueError("Give the cell type (to know the full-charge voltage) or a tolerance.")
+        inputs["cell_type"] = cell_type
+        return measured, None, full_charge_limit(limit, cell_type), inputs
+    if cell_type or tolerance_pct is not None:
+        raise ValueError("Give a number of cells or a measured voltage with the cell type.")
+    return None, None, None, {}
 
 
 def describe_battery(inputs, volts):
@@ -102,7 +145,10 @@ def describe_battery(inputs, volts):
         name = CELL_TYPES.get(inputs.get("cell_type"), (inputs.get("cell_type"),))[0]
         return f"{inputs.get('cells')} x {name} = {volts} V nominal"
     if mode == "measured":
-        return f"{volts} V measured, tolerance {inputs.get('tolerance_pct')}%"
+        if "tolerance_pct" in inputs:
+            return f"{volts} V measured, tolerance {inputs['tolerance_pct']}%"
+        name = CELL_TYPES.get(inputs.get("cell_type"), (inputs.get("cell_type"),))[0]
+        return f"{volts} V measured, up to full charge of {name}"
     return f"{volts} V nominal"
 
 

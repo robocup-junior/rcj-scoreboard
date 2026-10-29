@@ -18,7 +18,9 @@ from soccer.inspection_criteria import (
     BOOL,
     NUMBER,
     TEMPLATES,
+    Criterion,
     describe_battery,
+    full_charge_limit,
     resolve_battery,
     template_for,
 )
@@ -169,8 +171,9 @@ class TestBattery:
     """[Entry rules 8.5.1, 8.5.4, 8.5.5] nominal battery voltage: 9 V (SK), 12 V (IR)."""
 
     def verdict(self, category, **inputs):
-        volts, tolerance, _inputs = resolve_battery(**inputs)
-        return crit(category, "battery_v").evaluate(value_number=volts, tolerance_pct=tolerance)
+        c = crit(category, "battery_v")
+        volts, tolerance, max_allowed, _inputs = resolve_battery(limit=c.limit, **inputs)
+        return c.evaluate(value_number=volts, tolerance_pct=tolerance, max_allowed=max_allowed)
 
     @pytest.mark.parametrize(
         "category, cell_type, cells, volts, passes",
@@ -188,7 +191,7 @@ class TestBattery:
     def test_by_cell_type_and_count_computes_the_nominal_voltage(
         self, category, cell_type, cells, volts, passes
     ):
-        computed, tolerance, inputs = resolve_battery(cell_type=cell_type, cells=cells)
+        computed, tolerance, _max, inputs = resolve_battery(cell_type=cell_type, cells=cells)
         assert (computed, tolerance) == (Decimal(volts), None)
         assert inputs == {"mode": "cells", "cell_type": cell_type, "cells": cells}
         assert self.verdict(category, cell_type=cell_type, cells=cells) is passes
@@ -222,8 +225,55 @@ class TestBattery:
             is passes
         )
 
+    @pytest.mark.parametrize(
+        "cell_type, limit, expected",
+        [
+            ("lipo", 11.1, "12.6"),  # 3 cells at 4.2 V
+            ("lipo", 12.0, "12.6"),
+            ("lipo", 9.0, "8.4"),  # 2 cells
+            ("lifepo4", 12.0, "10.95"),  # 3 cells at 3.65 V
+            ("nimh", 9.0, "10.15"),  # 7 cells at 1.45 V
+        ],
+    )
+    def test_full_charge_voltage_of_the_allowed_pack(self, cell_type, limit, expected):
+        assert full_charge_limit(limit, cell_type) == Decimal(expected)
+
+    @pytest.mark.parametrize("measured, passes", [(12.5, True), (12.6, True), (12.8, False)])
+    def test_measured_defaults_to_the_full_charge_voltage(self, measured, passes):
+        """A 3S LiPo (11.1 V nominal limit) may read up to 12.6 V when fully charged."""
+        limit_11_1 = Criterion("battery_v", "Battery", BATTERY, "V", limit=11.1)
+        volts, tolerance, max_allowed, inputs = resolve_battery(
+            measured=Decimal(str(measured)), cell_type="lipo", limit=11.1
+        )
+        assert inputs == {"mode": "measured", "cell_type": "lipo"}
+        verdict = limit_11_1.evaluate(
+            value_number=volts, tolerance_pct=tolerance, max_allowed=max_allowed
+        )
+        assert verdict is passes
+
+    def test_measured_without_cell_type_or_tolerance_is_refused(self):
+        with pytest.raises(ValueError):
+            resolve_battery(measured=Decimal("12.5"), limit=11.1)
+
+    def test_percent_setting_requires_the_tolerance(self):
+        with pytest.raises(ValueError):
+            resolve_battery(
+                measured=Decimal("12.5"), cell_type="lipo", limit=11.1, measured_allowance="percent"
+            )
+        assert resolve_battery(
+            measured=Decimal("12.5"),
+            tolerance_pct=Decimal("15"),
+            limit=11.1,
+            measured_allowance="percent",
+        )[1] == Decimal("15")
+
+    def test_a_typed_tolerance_overrides_the_full_charge_default(self):
+        assert self.verdict(
+            "entry_ir", measured=Decimal("12.6"), cell_type="", tolerance_pct=Decimal("5")
+        )
+
     def test_nothing_entered_is_not_recorded(self):
-        assert resolve_battery() == (None, None, {})
+        assert resolve_battery() == (None, None, None, {})
         assert crit("entry_sk", "battery_v").evaluate(value_number=None) is None
 
     @pytest.mark.parametrize(
@@ -235,6 +285,8 @@ class TestBattery:
             {"cells": 2},
             {"measured": 8.0},
             {"tolerance_pct": 5},
+            {"cells": 2, "cell_type": "lipo", "tolerance_pct": 5},
+            {"nominal": 7.4, "cell_type": "lipo"},
         ],
     )
     def test_mixed_or_incomplete_entries_are_refused(self, inputs):
@@ -248,6 +300,9 @@ class TestBattery:
         )
         assert "tolerance 10%" in describe_battery(
             {"mode": "measured", "tolerance_pct": "10"}, Decimal("9.60")
+        )
+        assert "full charge of LiPo" in describe_battery(
+            {"mode": "measured", "cell_type": "lipo"}, Decimal("12.50")
         )
 
     def test_battery_is_a_battery_kind(self):
@@ -289,8 +344,23 @@ class TestRecordForm:
         form = entry_form(
             "entry_ir",
             crit_battery_v_measured="12.6",
-            crit_battery_v_tolerance="5",
+            crit_battery_v_cell_type="lipo",
             result="pass",
+        )
+        assert form.is_valid()
+
+    def test_pass_refused_for_a_measured_battery_above_full_charge(self):
+        form = entry_form(
+            "entry_ir",
+            crit_battery_v_measured="12.8",
+            crit_battery_v_cell_type="lipo",
+            result="pass",
+        )
+        assert not form.is_valid()
+
+    def test_pass_allowed_for_a_measured_battery_within_a_percent_tolerance(self):
+        form = entry_form(
+            "entry_ir", crit_battery_v_measured="12.6", crit_battery_v_tolerance="5", result="pass"
         )
         assert form.is_valid()
 
@@ -401,11 +471,11 @@ class TestPages:
         url = self.url("soccer:robot_inspection", league, team_pk=team.pk, number=1)
         data = {
             "crit_battery_v_measured": "12.60",
-            "crit_battery_v_tolerance": "5",
+            "crit_battery_v_cell_type": "lipo",
             "result": "pass",
         }
         assert inspector_client.post(url, data).status_code == 302
         battery = InspectionMeasurement.objects.get(criterion_key="battery_v")
         assert (battery.value_number, battery.passed) == (Decimal("12.60"), True)
         again = inspector_client.get(url).content.decode()
-        assert 'name="crit_battery_v_tolerance"' in again and 'value="5"' in again
+        assert 'value="lipo" selected' in again or 'selected value="lipo"' in again

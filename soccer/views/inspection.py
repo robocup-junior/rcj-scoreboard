@@ -278,7 +278,8 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
                 initial[f"{key}_cells"] = m.inputs["cells"]
             elif mode == "measured":
                 initial[f"{key}_measured"] = value
-                initial[f"{key}_tolerance"] = m.inputs["tolerance_pct"]
+                initial[f"{key}_cell_type"] = m.inputs.get("cell_type", "")
+                initial[f"{key}_tolerance"] = m.inputs.get("tolerance_pct")
             else:
                 initial[key] = value
         return initial

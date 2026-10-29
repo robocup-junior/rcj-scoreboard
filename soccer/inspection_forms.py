@@ -104,12 +104,13 @@ def _battery_fields(crit):
     key = f"crit_{crit.key}"
     return {
         f"{key}_cell_type": forms.ChoiceField(
-            label="Battery: cell type",
+            label="Battery: cell type (chemistry)",
             required=False,
-            choices=[("", "---------"), *((k, label) for k, (label, _v) in CELL_TYPES.items())],
+            choices=[("", "---------"), *((k, label) for k, (label, _n, _f) in CELL_TYPES.items())],
             help_text=(
                 f"Enter the battery one way only. {crit.rule}. By cells the nominal voltage "
-                "is computed from the cell type and count."
+                "is computed from the cell type and count. A measured voltage may reach the "
+                "full-charge voltage of the allowed pack of that cell type."
             ),
         ),
         f"{key}_cells": forms.IntegerField(
@@ -134,15 +135,15 @@ def _battery_fields(crit):
             decimal_places=2,
         ),
         f"{key}_tolerance": forms.DecimalField(
-            label="Battery: tolerance of the measurement (%)",
+            label="Battery: tolerance of the measurement (%), instead of the cell type",
             required=False,
             min_value=0,
             max_value=50,
             max_digits=5,
             decimal_places=2,
             help_text=(
-                "The measured voltage may exceed the limit by this much, "
-                "e.g. a fully charged pack reads above its nominal voltage."
+                "Optional alternative to the cell type: the measured voltage may exceed the "
+                "limit by this percentage."
             ),
         ),
     }
@@ -188,6 +189,8 @@ def build_inspection_form_class(category: str):
                     cells=data.get(f"{key}_cells"),
                     measured=data.get(f"{key}_measured"),
                     tolerance_pct=data.get(f"{key}_tolerance"),
+                    limit=crit.limit,
+                    measured_allowance=crit.measured_allowance,
                 )
             except ValueError as exc:
                 self.add_error(key, str(exc))
@@ -196,13 +199,22 @@ def build_inspection_form_class(category: str):
         """``(criterion, values, passed, inputs)`` per criterion of the validated form."""
         rows = []
         for crit in template_for(category):
-            tolerance, inputs = None, {}
+            tolerance, max_allowed, inputs = None, None, {}
             if crit.kind == BATTERY:
-                raw, tolerance, inputs = self.batteries.get(crit.key, (None, None, {}))
+                raw, tolerance, max_allowed, inputs = self.batteries.get(
+                    crit.key, (None, None, None, {})
+                )
             else:
                 raw = self.cleaned_data.get(f"crit_{crit.key}")
             values = crit.values(raw)
-            rows.append((crit, values, crit.evaluate(**values, tolerance_pct=tolerance), inputs))
+            rows.append(
+                (
+                    crit,
+                    values,
+                    crit.evaluate(**values, tolerance_pct=tolerance, max_allowed=max_allowed),
+                    inputs,
+                )
+            )
         return rows
 
     def clean(self):
