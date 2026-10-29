@@ -59,19 +59,135 @@ def match(stage):
     return MatchFactory(stage=stage)
 
 
-def test_grid_lists_only_scheduled_rows(scorer_client, tournament, stage, match):
+def test_grid_lists_every_playable_match(scorer_client, tournament, stage, match):
     completed = MatchFactory(stage=stage)
-    Match.objects.filter(pk=completed.pk).update(status=Match.Status.COMPLETED)
+    Match.objects.filter(pk=completed.pk).update(
+        status=Match.Status.COMPLETED, home_goals=3, away_goals=1
+    )
+    forfeited = MatchFactory(stage=stage)
+    Match.objects.filter(pk=forfeited.pk).update(status=Match.Status.FORFEITED)
+    cancelled = MatchFactory(stage=stage)
+    Match.objects.filter(pk=cancelled.pk).update(status=Match.Status.CANCELLED)
+    bye = MatchFactory(stage=stage)
+    Match.objects.filter(pk=bye.pk).update(is_bye=True, status=Match.Status.COMPLETED)
 
     content = scorer_client.get(_grid_url(tournament)).content.decode()
 
     assert match.code in content
-    assert completed.code not in content
     assert f'data-submit-url="{_json_url(match)}"' in content
     assert 'name="version"' in content
+    assert completed.code in content and forfeited.code in content
+    assert f'href="{_edit_url(completed)}"' in content
+    assert "3\u20131" in content
+    assert "Completed" in content and "Forfeited" in content
+    assert cancelled.code not in content
+    assert bye.code not in content
+    # Only the unscored row is a form; the scored ones carry no submit URL.
+    assert f'data-submit-url="{_json_url(completed)}"' not in content
     jump = reverse("soccer:dashboard_jump_to_match", kwargs={"slug": tournament.slug})
     assert f'action="{jump}"' in content
     assert 'name="code"' in content
+
+
+def test_grid_rows_have_their_state_in_text(scorer_client, tournament, stage, match):
+    scored = MatchFactory(stage=stage)
+    Match.objects.filter(pk=scored.pk).update(
+        status=Match.Status.COMPLETED, home_goals=0, away_goals=0
+    )
+    waiting = MatchFactory(stage=stage)
+    Match.objects.filter(pk=waiting.pk).update(home_team=None, away_team=None)
+
+    content = scorer_client.get(_grid_url(tournament)).content.decode()
+
+    assert content.count("To score") == 1
+    assert 'class="mre-row is-unscored"' in content
+    assert "Waiting for teams" in content
+    assert f'data-code="{scored.code}"' in content and f'data-code="{waiting.code}"' in content
+    # Only the enterable row gets a referee-app form.
+    assert f'id="refapp-{match.code}"' in content
+    assert f'id="refapp-{scored.code}"' not in content
+    assert f'id="refapp-{waiting.code}"' not in content
+
+
+def test_grid_unscored_toggle_hides_scored_rows_but_not_the_counts(
+    scorer_client, tournament, stage, match
+):
+    scored = MatchFactory(stage=stage)
+    Match.objects.filter(pk=scored.pk).update(
+        status=Match.Status.COMPLETED, home_goals=2, away_goals=2
+    )
+
+    everything = scorer_client.get(_grid_url(tournament)).content.decode()
+    only = scorer_client.get(_grid_url(tournament), {"unscored": "1"}).content.decode()
+
+    assert scored.code in everything and scored.code not in only
+    assert match.code in only
+    counter = _counter(scorer_client, tournament)
+    assert (counter["data-remaining"], counter["data-total"]) == ("1", "2")
+    only_counter = _counter(scorer_client, tournament, {"unscored": "1"})
+    assert (only_counter["data-remaining"], only_counter["data-total"]) == ("1", "2")
+    toggle = next(
+        a
+        for t, a in _grid_tags(scorer_client, tournament, {"unscored": "1"})
+        if a.get("name") == "unscored"
+    )
+    assert "checked" in toggle
+    assert "1 of 2 left to score" in only
+
+
+def test_grid_unscored_toggle_has_a_label_and_auto_submits(scorer_client, tournament, match):
+    content = scorer_client.get(_grid_url(tournament)).content.decode()
+
+    assert "Only unscored" in content
+    assert "data-auto-submit" in content
+    assert "js/auto-submit.js" in content
+
+
+def test_grid_all_scored_with_the_toggle_on_offers_show_all(scorer_client, tournament, stage):
+    for _ in range(3):
+        m = MatchFactory(stage=stage)
+        Match.objects.filter(pk=m.pk).update(
+            status=Match.Status.COMPLETED, home_goals=1, away_goals=0
+        )
+
+    response = scorer_client.get(
+        _grid_url(tournament), {"unscored": "1", "league": stage.league.abbrev}
+    )
+    content = response.content.decode()
+
+    assert "All 3 matches here are scored" in content
+    assert 'href="?league=' + stage.league.abbrev + '"' in content
+    assert "All scored" in content  # the counter
+
+
+def test_grid_with_nothing_in_the_filter_says_so(scorer_client, tournament, match):
+    content = scorer_client.get(_grid_url(tournament), {"league": "NOPE"}).content.decode()
+
+    assert "No matches match these filters" in content
+    assert "are scored" not in content
+
+
+def test_grid_next_match_day_looks_at_scored_matches_too(scorer_client, tournament, stage):
+    later = _today(tournament) + dt.timedelta(5)
+    m = MatchFactory(stage=stage, scheduled_start=_at(tournament, later))
+    Match.objects.filter(pk=m.pk).update(status=Match.Status.COMPLETED, home_goals=1, away_goals=0)
+
+    content = scorer_client.get(_grid_url(tournament), {"date": _today(tournament).isoformat()})
+
+    assert f"?date={later.isoformat()}" in content.content.decode()
+
+
+def test_grid_order_is_stable_across_a_save(scorer_client, tournament, stage):
+    start = _at(tournament, _today(tournament))
+    matches = [MatchFactory(stage=stage, scheduled_start=start) for _ in range(4)]
+
+    def order():
+        content = scorer_client.get(_grid_url(tournament)).content.decode()
+        return sorted(matches, key=lambda m: content.index(f'data-code="{m.code}"'))
+
+    before = order()
+    assert _post(scorer_client, matches[2], _score(matches[2])).json()["ok"] is True
+    assert order() == before
 
 
 @pytest.fixture
@@ -299,7 +415,7 @@ def test_json_requires_csrf(scorer, match):
     assert _post(client, match, _score(match)).status_code == 403
 
 
-def test_sequential_submits_leave_the_grid(scorer_client, tournament, stage):
+def test_sequential_submits_keep_their_rows_listed(scorer_client, tournament, stage):
     matches = [MatchFactory(stage=stage) for _ in range(3)]
     assert all(m.code.encode() in scorer_client.get(_grid_url(tournament)).content for m in matches)
 
@@ -310,7 +426,8 @@ def test_sequential_submits_leave_the_grid(scorer_client, tournament, stage):
     for m in matches:
         m.refresh_from_db()
         assert (m.status, m.home_goals, m.away_goals) == (Match.Status.COMPLETED, 1, 0)
-        assert m.code.encode() not in grid
+        assert f'data-code="{m.code}"'.encode() in grid
+        assert f'data-submit-url="{_json_url(m)}"'.encode() not in grid  # now read-only
 
 
 class _Tags(HTMLParser):
@@ -325,8 +442,8 @@ class _Tags(HTMLParser):
         self.tags.append((tag, dict(attrs)))
 
 
-def _grid_tags(client, tournament):
-    return _Tags(client.get(_grid_url(tournament)).content.decode()).tags
+def _grid_tags(client, tournament, params=None):
+    return _Tags(client.get(_grid_url(tournament), params or {}).content.decode()).tags
 
 
 def test_grid_steppers_are_out_of_the_tab_order(scorer_client, tournament, match):
@@ -347,9 +464,10 @@ def test_grid_steppers_are_out_of_the_tab_order(scorer_client, tournament, match
     assert in_row == ["home_goals", "away_goals", "btn btn-primary mre-save"]
 
 
-def _counter(client, tournament):
+def _counter(client, tournament, params=None):
     return next(
-        (a for t, a in _grid_tags(client, tournament) if a.get("id") == "mre-remaining"), None
+        (a for t, a in _grid_tags(client, tournament, params) if a.get("id") == "mre-remaining"),
+        None,
     )
 
 
