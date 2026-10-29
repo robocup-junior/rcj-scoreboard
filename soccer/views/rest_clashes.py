@@ -1,0 +1,132 @@
+"""Rest-clash resolution (``schedule.edit``): ranked slots for a match that only fits by
+breaking a team's rest, plus the schedule problems the scan finds (#388 B4b).
+
+Nothing is placed until the host confirms one option; the confirmation goes through
+``change_schedule`` with only that match's rest warning accepted, and is logged on the match.
+"""
+
+import datetime
+
+from django.contrib import messages
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.views import View
+
+from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
+from core.models import Field
+from core.roles import Cap
+from soccer import schedule_problems
+from soccer.models import Match
+from soccer.rest_resolution import rest_clashes
+from soccer.schedule_changes import ScheduleChange, ScheduleChangeError, change_schedule
+from soccer.scheduling import _build_preload, _pick_referees, referees_per_match_for
+from soccer.services.match_writes import parse_version
+from soccer.views.schedule import schedule_url
+
+PROBLEM_LABELS = {
+    schedule_problems.FIELD_OVERLAP: "Field used twice at once",
+    schedule_problems.TEAM_OVERLAP: "Team plays twice at once",
+    schedule_problems.TEAM_REST: "Less rest than the league's rule",
+    schedule_problems.REFEREE_OVERLAP: "Referee on two matches at once",
+    schedule_problems.BLOCKED_PERIOD: "During a blocked period",
+    schedule_problems.BEFORE_FEEDERS: "Starts before the matches it waits for",
+}
+
+
+def rest_clashes_url(stage):
+    return reverse(
+        "soccer:stage_rest_clashes",
+        kwargs={
+            "slug": stage.league.tournament.slug,
+            "abbrev": stage.league.abbrev,
+            "pk": stage.pk,
+        },
+    )
+
+
+class StageRestClashesView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, View):
+    required_caps = Cap.SCHEDULE_EDIT
+
+    def stage_problems(self):
+        rows = []
+        for problem in schedule_problems.detect(self.tournament):
+            mine = problem.match.stage_id == self.stage.pk or (
+                problem.other is not None and problem.other.stage_id == self.stage.pk
+            )
+            if mine:
+                rows.append(
+                    {
+                        "label": PROBLEM_LABELS.get(problem.kind, problem.kind),
+                        "kind": problem.kind,
+                        "match": problem.match,
+                        "other": problem.other,
+                        "detail": problem.detail,
+                        "url": schedule_url(problem.match),
+                    }
+                )
+        return rows
+
+    def render_page(self, *, errors=(), status=200):
+        error = ""
+        clashes = []
+        try:
+            clashes = rest_clashes(self.stage)
+        except (
+            ValueError
+        ) as exc:  # no schedule template, bad timezone: the same refusals as auto-place
+            error = str(exc)
+        template = self.tournament.schedule_template
+        return render(
+            self.request,
+            "soccer/rest_clashes.html",
+            self.get_context_data(
+                clashes=clashes,
+                problems=self.stage_problems(),
+                clash_error=error,
+                clash_errors=errors,
+                template=template,
+                rest_slots=template.rest_free_slots,
+                tz_name=self.tournament.timezone,
+                settings_url=reverse(
+                    "tournament:schedule_settings", kwargs={"slug": self.tournament.slug}
+                ),
+            ),
+            status=status,
+        )
+
+    def get(self, request, *args, **kwargs):
+        return self.render_page()
+
+    def post(self, request, *args, **kwargs):
+        if request.POST.get("confirm") != "1":
+            return self.render_page(errors=["Nothing was placed: confirm one of the options."])
+        match = get_object_or_404(
+            Match.objects.select_related("stage__league__tournament__schedule_template"),
+            pk=request.POST.get("match") or 0,
+            stage=self.stage,
+        )
+        version = parse_version(request.POST)
+        try:
+            start = datetime.datetime.fromisoformat(request.POST.get("start", ""))
+        except ValueError:
+            start = None
+        pitch = Field.objects.filter(
+            pk=request.POST.get("field") or 0, tournament=self.tournament
+        ).first()
+        if version is None or start is None or start.tzinfo is None or pitch is None:
+            return self.render_page(errors=["Reload this page before trying again."], status=400)
+        try:
+            state = _build_preload(self.stage, exclude_match_ids=[match.pk])
+            count = referees_per_match_for(self.stage)[0]
+            referees = [ref for ref, _ in _pick_referees(match, start, state, count)]
+            change_schedule(
+                [ScheduleChange(match, version, start, pitch, referees)],
+                actor=request.user,
+                accepted_problems={(match.pk, schedule_problems.TEAM_REST)},
+            )
+        except ScheduleChangeError as exc:
+            return self.render_page(errors=exc.errors, status=409 if exc.stale else 400)
+        except ValueError as exc:
+            return self.render_page(errors=[str(exc)], status=400)
+        messages.success(request, f"{match.code} placed, with less rest for the teams named.")
+        return redirect(rest_clashes_url(self.stage))

@@ -110,6 +110,26 @@ class ScheduleTemplate(models.Model):
             "asking to break it by hand needs a confirmation. 0 turns the rule off."
         ),
     )
+    rest_suggest_candidates = models.BooleanField(
+        default=True,
+        verbose_name="Suggest other slots for a rest clash",
+        help_text=(
+            "When a match only fits by breaking a team's rest, list several slots to choose "
+            "from, not just the earliest."
+        ),
+    )
+    rest_spread_evenly = models.BooleanField(
+        default=True,
+        verbose_name="Spread rest clashes evenly",
+        help_text="Prefer the slot that hits teams with the fewest back-to-back matches so far.",
+    )
+    rest_prefer_low_stakes = models.BooleanField(
+        default=False,
+        verbose_name="Prefer low-stakes teams",
+        help_text=(
+            "Prefer the slot that hits teams far from the qualification line in the standings."
+        ),
+    )
     autoplace_enabled = models.BooleanField(
         default=True,
         help_text=(
