@@ -6,48 +6,83 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('core', '0035_eventblock'),
+        ("core", "0035_eventblock"),
     ]
 
     operations = [
         migrations.AddField(
-            model_name='teamcontact',
-            name='consent_at',
+            model_name="teamcontact",
+            name="consent_at",
             field=models.DateTimeField(blank=True, null=True),
         ),
         migrations.AddField(
-            model_name='teamcontact',
-            name='consent_by',
-            field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to=settings.AUTH_USER_MODEL),
+            model_name="teamcontact",
+            name="consent_by",
+            field=models.ForeignKey(
+                blank=True,
+                null=True,
+                on_delete=django.db.models.deletion.SET_NULL,
+                related_name="+",
+                to=settings.AUTH_USER_MODEL,
+            ),
         ),
         migrations.AddField(
-            model_name='teamcontact',
-            name='consent_source',
-            field=models.CharField(blank=True, choices=[('registration', 'Registration'), ('csv_import', 'CSV import'), ('in_person', 'In person')], default='', max_length=12),
+            model_name="teamcontact",
+            name="consent_source",
+            field=models.CharField(
+                blank=True,
+                choices=[
+                    ("registration", "Registration"),
+                    ("csv_import", "CSV import"),
+                    ("in_person", "In person"),
+                ],
+                default="",
+                max_length=12,
+            ),
         ),
         migrations.AddField(
-            model_name='teamcontact',
-            name='discord_handle',
-            field=models.CharField(blank=True, default='', max_length=40),
+            model_name="teamcontact",
+            name="discord_handle",
+            field=models.CharField(blank=True, default="", max_length=40),
         ),
         migrations.AddField(
-            model_name='teamcontact',
-            name='keep_after_archive',
-            field=models.BooleanField(default=False, help_text='Keep the Discord handle and phone after the tournament is archived.'),
+            model_name="teamcontact",
+            name="keep_after_archive",
+            field=models.BooleanField(
+                default=False,
+                help_text="Keep the Discord handle and phone after the tournament is archived.",
+            ),
         ),
         migrations.AddField(
-            model_name='teamcontact',
-            name='phone',
-            field=models.CharField(blank=True, default='', help_text='With country code.', max_length=20, verbose_name='Phone / WhatsApp'),
+            model_name="teamcontact",
+            name="phone",
+            field=models.CharField(
+                blank=True,
+                default="",
+                help_text="With country code.",
+                max_length=20,
+                verbose_name="Phone / WhatsApp",
+            ),
         ),
         migrations.AddConstraint(
-            model_name='teamcontact',
-            constraint=models.CheckConstraint(condition=models.Q(models.Q(('discord_handle', ''), ('phone', '')), ('consent_at__isnull', False), _connector='OR'), name='core_teamcontact_messaging_needs_consent'),
+            model_name="teamcontact",
+            constraint=models.CheckConstraint(
+                condition=models.Q(
+                    models.Q(("discord_handle", ""), ("phone", "")),
+                    ("consent_at__isnull", False),
+                    _connector="OR",
+                ),
+                name="core_teamcontact_messaging_needs_consent",
+            ),
         ),
         migrations.AddConstraint(
-            model_name='teamcontact',
-            constraint=models.CheckConstraint(condition=models.Q(('keep_after_archive', False), ('consent_at__isnull', False), _connector='OR'), name='core_teamcontact_keep_needs_consent'),
+            model_name="teamcontact",
+            constraint=models.CheckConstraint(
+                condition=models.Q(
+                    ("keep_after_archive", False), ("consent_at__isnull", False), _connector="OR"
+                ),
+                name="core_teamcontact_keep_needs_consent",
+            ),
         ),
     ]
