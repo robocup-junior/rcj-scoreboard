@@ -1,6 +1,6 @@
 """Scrub capability tokens carried in URLs from log records: referee
 tokens (`/r/<selector>.<secret>`), Rescue team portal tokens
-(`/rescue/team/<pk>/<token>/...`) and the login link's `token=` and
+(`/rescue/team/<pk>/<token>/...`), calendar export links (`/ical/<token>.ics`) and the login link's `token=` and
 `challenge=` query values. `django.request` logs the path of every
 4xx/5xx response, in the message and in the `request` extra (its repr)."""
 
@@ -14,6 +14,8 @@ from django.conf import settings
 _TOKEN_RES = (
     (re.compile(r"/r/[^/\s\"']+"), "/r/[redacted]"),
     (re.compile(r"(/rescue/team/\d+/)[^/\s\"']+"), r"\1[redacted]"),
+    # Calendar export links (#411): ``/ical/<token>.ics`` is a bearer URL.
+    (re.compile(r"/ical/[^/\s\"']+"), "/ical/[redacted]"),
 )
 
 # A query pair; the key is matched after percent-decoding, as Django reads it, so
