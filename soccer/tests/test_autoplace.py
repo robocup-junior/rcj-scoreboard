@@ -8,7 +8,7 @@ import pytest
 from auditlog.models import LogEntry
 from django.utils import timezone
 
-from core.models import Stage, Tournament
+from core.models import Stage, StageRound, Tournament
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
@@ -413,3 +413,73 @@ def test_local_field_time_survives_non_utc_timezone():
     match.refresh_from_db()
     tz = zoneinfo.ZoneInfo("Europe/Bratislava")
     assert match.scheduled_start.astimezone(tz) == datetime.datetime(2026, 5, 1, 9, tzinfo=tz)
+
+
+def _rounds(stage, n):
+    """StageRound rows 1..n for a Swiss stage (other stage types get ``None``)."""
+    if stage.stage_type != "swiss":
+        return [None] * n
+    return [StageRound.objects.create(stage=stage, index=i) for i in range(1, n + 1)]
+
+
+@pytest.mark.parametrize(
+    "stage_type, expected",
+    [
+        # Paired from the earlier round / fed by the earlier match: after it ends (#385).
+        ("swiss", (10, 55)),
+        ("single_elim", (10, 55)),
+        # No dependency between round-robin matches: the earliest free slot, as before.
+        ("round_robin", (9, 0)),
+    ],
+)
+def test_dependent_match_starts_after_the_teams_earlier_match(
+    tournament, league, field, ref, stage_type, expected
+):
+    stage = StageFactory(league=league, stage_type=stage_type)
+    team, other = TeamFactory(league=league), TeamFactory(league=league)
+    rounds = _rounds(stage, 2)
+    # The host put the earlier match at 10:30 by hand on another table; ``field`` is free.
+    scheduled_match(
+        stage,
+        sequence=1,
+        start=at(tournament, 10, 30),
+        home_team=team,
+        field=FieldFactory(tournament=tournament),
+        stage_round=rounds[0],
+    )
+    later = pending_match(stage, sequence=2, home_team=team, away_team=other, stage_round=rounds[1])
+
+    for run in (scheduling.predict_autoplace, scheduling.autoplace_stage):
+        report = run(stage)
+        assert report.placed[0].start == at(tournament, *expected)
+    later.refresh_from_db()
+    assert later.scheduled_start == at(tournament, *expected)
+
+
+def test_dependency_floor_ignores_later_and_cancelled_matches(tournament, league, field, ref):
+    stage = StageFactory(league=league, stage_type="swiss")
+    team = TeamFactory(league=league)
+    first, second, third = _rounds(stage, 3)
+    other_field = FieldFactory(tournament=tournament)
+    scheduled_match(
+        stage,
+        sequence=5,
+        start=at(tournament, 11),
+        home_team=team,
+        field=other_field,
+        stage_round=third,
+    )
+    scheduled_match(
+        stage,
+        sequence=1,
+        start=at(tournament, 10, 30),
+        home_team=team,
+        field=other_field,
+        stage_round=first,
+        status=Match.Status.CANCELLED,
+    )
+    match = pending_match(stage, sequence=2, home_team=team, stage_round=second)
+
+    assert scheduling.autoplace_stage(stage).placed_count == 1
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 9)

@@ -22,6 +22,8 @@ from soccer.fixtures.common import actor_context
 from soccer.grid import Block, Grid, resolve_anchor
 from soccer.models import (
     SOCCER_LEAGUE_APP,
+    STAGE_TYPE_SINGLE_ELIM,
+    STAGE_TYPE_SWISS,
     FieldAvailability,
     Match,
     MatchReferee,
@@ -36,6 +38,10 @@ from soccer.models import (
 logger = logging.getLogger(__name__)
 
 Interval = tuple[datetime.datetime, datetime.datetime]
+
+# Stage types whose later matches depend on earlier results: a Swiss round is paired from
+# the previous round, a knockout match is fed by the earlier ones. Round robin is not.
+_RESULT_ORDERED_STAGE_TYPES = frozenset({STAGE_TYPE_SWISS, STAGE_TYPE_SINGLE_ELIM})
 
 
 @dataclass(frozen=True)
@@ -434,11 +440,49 @@ def _place_match(placement: PlannedPlacement) -> None:
     log_bulk(rows, action=LogEntry.Action.CREATE, changes_for=created_changes)
 
 
-def _attempt_match(match, state, n_referees_per_match) -> PlannedPlacement | Unplaced:
-    """Decide one match without mutating state or the DB."""
+def _stage_team_ends(stage) -> dict[int, list[tuple[int, datetime.datetime]]]:
+    """``{team_id: [(sequence, end), ...]}`` of the stage's placed matches, for ordering."""
+    ends: dict[int, list[tuple[int, datetime.datetime]]] = {}
+    placed = (
+        Match.objects.filter(stage=stage, scheduled_start__isnull=False, is_bye=False)
+        .exclude(status__in=[Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
+        .select_related(
+            "stage__league__tournament__schedule_template", "stage__league__schedule_overrides"
+        )
+    )
+    for m in placed:
+        _record_team_end(ends, m, m.scheduled_start)
+    return ends
+
+
+def _record_team_end(ends, match, start) -> None:
+    end = start + effective_match_duration(match)
+    for tid in (match.home_team_id, match.away_team_id):
+        if tid is not None:
+            ends.setdefault(tid, []).append((match.sequence, end))
+
+
+def _dependency_floor(match, ends) -> datetime.datetime | None:
+    """Latest end of either team's earlier-sequence matches in the stage (#385)."""
+    floors = [
+        end
+        for tid in (match.home_team_id, match.away_team_id)
+        for sequence, end in ends.get(tid, ())
+        if sequence < match.sequence
+    ]
+    return max(floors, default=None)
+
+
+def _attempt_match(
+    match, state, n_referees_per_match, *, not_before=None
+) -> PlannedPlacement | Unplaced:
+    """Decide one match without mutating state or the DB.
+
+    ``not_before``: the match may not start earlier (the end of the teams' previous round).
+    """
     if match.home_team_id is None or match.away_team_id is None:
         return Unplaced(match=match, reason=UnplacedReason.TEAMS_NOT_RESOLVED)
-    slot = _earliest_slot(match, state)
+    slot = _earliest_slot(match, state, not_before=not_before)
     if slot is None:
         return Unplaced(match=match, reason=UnplacedReason.NO_VALID_SLOT)
     start, field = slot
@@ -458,7 +502,9 @@ def _attempt_match(match, state, n_referees_per_match) -> PlannedPlacement | Unp
     for boundary in boundaries:
         if len(assignments) >= n_referees_per_match:
             break
-        later = _earliest_slot(match, state, not_before=boundary)
+        later = _earliest_slot(
+            match, state, not_before=max(boundary, not_before) if not_before else boundary
+        )
         if later is None:
             break
         later_start, later_field = later
@@ -505,8 +551,15 @@ def _fill(stage, n_referees_per_match, mode, persist) -> AutoplaceReport:
         .order_by("sequence", "id")
     )
     report = AutoplaceReport(placed_count=0, unplaced=[])
+    ordered = stage.stage_type in _RESULT_ORDERED_STAGE_TYPES
+    team_ends = _stage_team_ends(stage) if ordered else {}
     for match in pending:
-        outcome = _attempt_match(match, state, n_referees_per_match)
+        outcome = _attempt_match(
+            match,
+            state,
+            n_referees_per_match,
+            not_before=_dependency_floor(match, team_ends) if ordered else None,
+        )
         if isinstance(outcome, Unplaced):
             # Dry runs fire on every confirm-page GET, so log them quietly.
             (logger.warning if persist else logger.debug)(
@@ -521,6 +574,8 @@ def _fill(stage, n_referees_per_match, mode, persist) -> AutoplaceReport:
         if persist:
             _place_match(outcome)
         state.add_placement(outcome)
+        if ordered:
+            _record_team_end(team_ends, match, outcome.start)
         report.placed.append(outcome)
         report.placed_count += 1
     return report
