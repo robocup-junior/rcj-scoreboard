@@ -1150,6 +1150,32 @@ class UserPreference(models.Model):
         return f"UserPreference({self.user_id}, {self.tournament_id}, {self.key})"
 
 
+class TodoDismissal(models.Model):
+    """A to-do item a host chose not to do (#386). ``key`` is the engine's stable item key.
+
+    Stored per tournament, so every host sees the same list. Deleting the row undoes it.
+    """
+
+    tournament = models.ForeignKey(
+        Tournament, on_delete=models.CASCADE, related_name="todo_dismissals"
+    )
+    key = models.CharField(max_length=160)
+    dismissed_by = models.ForeignKey(
+        "core.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    dismissed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tournament", "key"], name="core_tododismissal_tournament_key"
+            )
+        ]
+
+    def __str__(self):
+        return f"TodoDismissal({self.tournament_id}, {self.key})"
+
+
 for _model, _path in (
     (Tournament, "self"),
     (League, "tournament"),
@@ -1161,6 +1187,7 @@ for _model, _path in (
     (StaffGrant, "tournament"),
     (TournamentMembership, "tournament"),
     (EventBlock, "tournament"),
+    (TodoDismissal, "tournament"),
 ):
     audit_register(_model, tournament=_path)
 audit_register(Field, tournament="tournament", m2m_fields={"leagues"})

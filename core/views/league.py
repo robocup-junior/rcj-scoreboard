@@ -2,7 +2,7 @@
 
 import datetime
 import math
-from collections import Counter, defaultdict
+from collections import Counter
 from dataclasses import dataclass
 from fractions import Fraction
 from itertools import pairwise
@@ -29,17 +29,16 @@ from core.mixins import (
     PublicOrMemberMixin,
     archived_response,
 )
-from core.models import League, StageEntry, StageRound
+from core.models import League, StageEntry
 from core.roles import Cap
+from core.stage_summary import fixture_summaries
+from core.todo import TodoContext, league_todo, stage_step
 from core.views.ordering import AppendOrderMixin, ReorderMixin
 from rescue.league_provisioning import provision_rescue_league
 from soccer import ranking, standings
-from soccer.fixtures.single_elim import bracket_round_count
 from soccer.format_suggestions import format_minutes, suggest_formats
 from soccer.models import (
-    STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
-    STAGE_TYPE_SWISS,
     FieldAvailability,
     Match,
     ScheduleTemplate,
@@ -48,199 +47,6 @@ from soccer.views.advance import _advance_state
 
 #: How many upcoming matches the league-detail "Up next" panel shows.
 UPCOMING_MATCHES_LIMIT = 6
-
-
-@dataclass
-class _FixtureSummary:
-    match_count: int
-    #: Total rounds the stage runs: ``swiss_rounds`` for Swiss, bracket rounds for knockout.
-    round_count: int | None
-    # Counted like soccer.run_state's Progress header: byes excluded,
-    # cancelled matches in neither bucket.
-    reported_count: int = 0
-    outstanding_count: int = 0
-    # Swiss only: rounds generated so far, and non-bye matches generated / planned
-    # across all ``swiss_rounds`` rounds (later rounds assume the latest round's size).
-    current_round: int | None = None
-    generated_match_count: int | None = None
-    planned_match_count: int | None = None
-
-    @property
-    def rounds_left(self) -> int:
-        """Swiss rounds still to generate; 0 for every other stage type."""
-        if self.current_round is None or self.round_count is None:
-            return 0
-        # _swiss_fields never plans fewer rounds than were generated.
-        return self.round_count - self.current_round
-
-    @property
-    def round_reported(self) -> bool:
-        """Every generated match has a result (cancelled ones are closed out)."""
-        return self.reported_count > 0 and self.outstanding_count == 0
-
-    @property
-    def round_plan_unknown(self) -> bool:
-        """A Swiss stage whose round count is missing (its config row was deleted)."""
-        return self.current_round is not None and self.round_count is None
-
-    @property
-    def is_complete(self) -> bool:
-        """Every round is generated and reported; Swiss needs all ``swiss_rounds`` rounds."""
-        return self.round_reported and not self.rounds_left and not self.round_plan_unknown
-
-    @property
-    def can_end_early(self) -> bool:
-        """Swiss rounds remain, but nothing is scheduled and something was reported."""
-        return bool(self.rounds_left) and self.round_reported
-
-    @property
-    def progress_total(self) -> int:
-        """Denominator for "N/M done": the planned matches where known."""
-        return self.planned_match_count or self.match_count
-
-
-def _se_round_count(rows) -> int | None:
-    """Bracket rounds; the third-place match shares the final's round."""
-    # Split on the first colon only: labels such as "R16:3" contain another.
-    labels = [row["code"].partition(":")[2] for row in rows if row["code"] and ":" in row["code"]]
-    return bracket_round_count(labels) or None
-
-
-def _rr_round_count(rows) -> int | None:
-    # Derived from the generated matches rather than the mutable rr_legs
-    # config, so a post-freeze config edit cannot shift the displayed count.
-    group_teams = defaultdict(set)
-    for row in rows:
-        if row["home_team_id"] is not None and row["away_team_id"] is not None:
-            group_teams[row["group"]].update((row["home_team_id"], row["away_team_id"]))
-    sizes = {len(teams) for teams in group_teams.values()}
-    if len(sizes) != 1:
-        return None
-    n = sizes.pop()
-    if n < 2:
-        return None
-    legs, remainder = divmod(len(rows), len(group_teams) * n * (n - 1) // 2)
-    if remainder or legs not in (1, 2):
-        return None
-    return legs * (n if n % 2 else n - 1)
-
-
-def _swiss_fields(stage, played, round_ids) -> dict:
-    """Swiss summary fields from the stage's non-bye rows and ``[round_id, ...]`` by index."""
-    current = len(round_ids)
-    config = getattr(stage, "soccer_config", None)
-    configured = (config.swiss_rounds if config else None) or None
-    planned_rounds = max(current, configured or 0)
-    latest = round_ids[-1] if round_ids else None
-    per_round = sum(row["stage_round_id"] == latest for row in played)
-    return {
-        # Unknown (not "the generated rounds") when the config row is missing.
-        "round_count": planned_rounds if configured else None,
-        "current_round": current,
-        "generated_match_count": len(played),
-        "planned_match_count": len(played) + (planned_rounds - current) * per_round,
-    }
-
-
-def _summarise(stage, rows, round_ids) -> _FixtureSummary:
-    played = [row for row in rows if not row["is_bye"]]
-    fields = {"round_count": None}
-    if stage.stage_type == STAGE_TYPE_SWISS:
-        fields = _swiss_fields(stage, played, round_ids)
-    elif stage.stage_type == STAGE_TYPE_SINGLE_ELIM:
-        fields["round_count"] = _se_round_count(rows)
-    elif stage.stage_type == STAGE_TYPE_ROUND_ROBIN:
-        fields["round_count"] = _rr_round_count(rows)
-    return _FixtureSummary(
-        match_count=len(rows),
-        reported_count=sum(row["status"] in Match.REPORTED_STATUSES for row in played),
-        outstanding_count=sum(row["status"] == Match.Status.SCHEDULED for row in played),
-        **fields,
-    )
-
-
-def _fixture_summaries(league, stages) -> dict[int, _FixtureSummary]:
-    """``{stage_id: summary}`` for stages with matches, in two queries for the whole league."""
-    rows_by_stage = defaultdict(list)
-    for row in Match.objects.filter(stage__league=league).values(
-        "stage_id",
-        "stage_round_id",
-        "code",
-        "group",
-        "home_team_id",
-        "away_team_id",
-        "status",
-        "is_bye",
-    ):
-        rows_by_stage[row["stage_id"]].append(row)
-    round_ids_by_stage = defaultdict(list)
-    for stage_id, round_id in (
-        StageRound.objects.filter(stage__league=league)
-        .order_by("index")
-        .values_list("stage_id", "id")
-    ):
-        round_ids_by_stage[stage_id].append(round_id)
-    return {
-        stage.id: _summarise(stage, rows_by_stage[stage.id], round_ids_by_stage[stage.id])
-        for stage in stages
-        if rows_by_stage.get(stage.id)
-    }
-
-
-def next_stage_ready(summary) -> bool:
-    """A source stage can seed a next stage once every planned round has results."""
-    return summary is not None and summary.is_complete
-
-
-@dataclass(frozen=True)
-class NextStep:
-    """The one primary action a stage offers next; ``kind`` names the step for templates."""
-
-    kind: str
-    label: str
-    url: str
-
-
-def stage_next_step(stage, *, is_last: bool) -> NextStep | None:
-    """What ``stage`` offers next on the league page, or ``None`` when nothing is due.
-
-    Reads ``stage.fixture_summary`` and ``stage.advance_state`` as the league view sets them.
-    In order: the next Swiss round once nothing in the current one is scheduled, then Advance
-    into the following stage, then the final ranking of a finished last stage. Adding a stage
-    after it stays a secondary action (setup, #378). Result entry is not covered yet (see #386).
-    """
-    if stage.league_app != "soccer":
-        return None
-    summary = stage.fixture_summary
-    league = stage.league
-    kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk}
-    # Advance does not need fixtures in the source, so a stage without any keeps it.
-    if summary is not None and summary.rounds_left:
-        # Like the Swiss generator, a round with nothing scheduled is closed even when
-        # every match in it was cancelled.
-        if summary.outstanding_count:
-            return None
-        target = summary.current_round + 1
-        return NextStep(
-            kind="swiss_round",
-            label=f"Generate round {target} of {summary.round_count}",
-            url=reverse("tournament:stage_next_round_confirm", kwargs=kwargs),
-        )
-    state = stage.advance_state
-    if state is not None and state.is_eligible:
-        return NextStep(
-            kind="advance",
-            label=f"Advance to {stage.advance_target_name}",
-            url=reverse("soccer:advance_preview", kwargs={**kwargs, "pk": stage.advance_target_pk}),
-        )
-    if is_last and summary is not None and summary.is_complete:
-        # Whatever the type, the finished last stage's standings or ranking are the result.
-        return NextStep(
-            kind="final_ranking",
-            label="Final ranking",
-            url=reverse("soccer:stage_standings", kwargs=kwargs),
-        )
-    return None
 
 
 def _window_minutes(starts_at, ends_at) -> int:
@@ -354,12 +160,19 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
             )
             .order_by("order")
         )
-        summaries = _fixture_summaries(self.league, stages)
+        todo_ctx = TodoContext.load(self.tournament, staff=self.staff, leagues=[self.league])
+        todo_items = league_todo(self.league, ctx=todo_ctx)
+        summaries = (
+            todo_ctx.data["soccer"].summaries
+            if "soccer" in todo_ctx.data
+            else fixture_summaries(stages)
+        )
         can_schedule_edit = Cap.SCHEDULE_EDIT in self.staff.caps(self.league)
         for stage in stages:
             stage.fixture_summary = summaries.get(stage.id)
             stage.advance_state = None
-            stage.next_step = None
+            # The row's one plain link: next round, Advance or Final ranking (the engine).
+            stage.next_step = stage_step(todo_items, stage, self.staff)
             stage.can_end_early = False
             stage.can_add_after = False
         # The Advance CTA needs schedule rights; skip its standings compute for everyone else.
@@ -370,8 +183,6 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
                 stage.advance_state = _advance_state(nxt)
                 stage.advance_target_pk = nxt.pk
                 stage.advance_target_name = nxt.name
-            for stage in stages:
-                stage.next_step = stage_next_step(stage, is_last=stage is stages[-1])
         # Only the last stage can end early into a new stage; earlier ones use Advance.
         if stages and stages[-1].fixture_summary is not None:
             stages[-1].can_end_early = stages[-1].fixture_summary.can_end_early
