@@ -201,3 +201,47 @@ def test_stage_third_place_flag_beats_the_tournament_flag(stage_flag, tournament
     stage.league.tournament.save(update_fields=["has_third_place_match"])
     codes = [m.code for m in generate_single_elim(stage)]
     assert any(code.endswith(":3RD") for code in codes) is stage_flag
+
+
+@pytest.mark.django_db
+def test_generating_over_a_planned_bracket_fills_by_label_and_deletes_unneeded_rows():
+    from auditlog.models import LogEntry
+    from django.contrib.contenttypes.models import ContentType
+
+    from soccer.fixtures.single_elim import plan_single_elim
+    from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
+    from soccer.tests.factories import make_soccer_stage
+
+    stage, _ = make_soccer_stage(STAGE_TYPE_SINGLE_ELIM, entries=6, se_bracket_size=8)
+    planned = plan_single_elim(stage)
+    assert [m.code.split(":")[-1] for m in planned] == [
+        "QF1",
+        "QF2",
+        "QF3",
+        "QF4",
+        "SF1",
+        "SF2",
+        "F",
+        "3RD",
+    ][: len(planned)]
+    pks = {m.code.split(":")[-1]: m.pk for m in planned}
+
+    generated = generate_single_elim(stage)
+
+    labels = {m.code.split(":")[-1] for m in generated}
+    assert labels == {"QF1", "QF2", "SF1", "SF2", "F", "3RD"} or labels >= {
+        "QF1",
+        "QF2",
+        "SF1",
+        "F",
+    }
+    kept = Match.objects.filter(stage=stage)
+    assert {m.code.split(":")[-1]: m.pk for m in kept if m.code.split(":")[-1] in pks} == {
+        label: pks[label] for label in labels
+    }
+    removed = set(pks) - labels
+    assert removed  # 6 teams in 8: the first round shrinks
+    assert not Match.objects.filter(pk__in=[pks[label] for label in removed]).exists()
+    assert LogEntry.objects.filter(
+        content_type=ContentType.objects.get_for_model(Match), action=LogEntry.Action.DELETE
+    ).count() == len(removed)

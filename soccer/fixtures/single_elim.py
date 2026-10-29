@@ -5,6 +5,7 @@ from typing import NamedTuple
 
 from django.db import transaction
 
+from soccer.assignments import unassign_conflicted_referees
 from soccer.fixtures.common import (
     active_entries_by_seed,
     actor_context,
@@ -36,8 +37,26 @@ def bracket_round_count(labels) -> int:
     return len({round_bucket(label) for label in labels if label != "3RD"})
 
 
-def generate_single_elim(stage, *, actor=None):
-    """Generate the whole bracket for ``stage`` inside one locked transaction."""
+def is_planned_row(match) -> bool:
+    """A bracket row planned ahead: not played, no team in it, not a bye (#378)."""
+    return (
+        match.status == Match.Status.SCHEDULED
+        and not match.is_bye
+        and match.home_team_id is None
+        and match.away_team_id is None
+    )
+
+
+def _seed_label(seed) -> str:
+    return f"Seed {seed}"
+
+
+def plan_single_elim(stage, *, actor=None):
+    """Create the whole bracket of ``se_bracket_size`` as pairing-pending rows (no teams yet).
+
+    Times, tables and referees can be set on them before the stage's teams are known;
+    ``generate_single_elim`` later fills the seeds in by label.
+    """
     with transaction.atomic(), actor_context(actor):
         stage, config = lock_stage(
             stage,
@@ -46,6 +65,42 @@ def generate_single_elim(stage, *, actor=None):
             lock_parents=("league",),
         )
         assert_no_existing_matches(stage)
+        size = config.se_bracket_size
+        code_prefix = f"{stage.league.abbrev}#{stage.order}:"
+        specs = _bracket_plan(
+            t=size, bracket_size=size, has_bronze=config.third_place_match, code_prefix=code_prefix
+        )
+        return [
+            Match.objects.create(
+                stage=stage,
+                sequence=spec.sequence,
+                code=f"{code_prefix}{spec.label}",
+                home_placeholder=spec.home_placeholder or _seed_label(spec.home_seed),
+                away_placeholder=spec.away_placeholder or _seed_label(spec.away_seed),
+            )
+            for spec in specs
+        ]
+
+
+def generate_single_elim(stage, *, actor=None):
+    """Generate the whole bracket for ``stage`` inside one locked transaction.
+
+    A bracket planned ahead (``plan_single_elim``) is filled by label instead: the seeds
+    go into the first-round rows, every row keeps its time, table and referees, labels the
+    teams no longer need are deleted and missing ones are created.
+    """
+    with transaction.atomic(), actor_context(actor):
+        stage, config = lock_stage(
+            stage,
+            STAGE_TYPE_SINGLE_ELIM,
+            supported=SUPPORTED_SE_BRACKET_SIZES,
+            lock_parents=("league",),
+        )
+        existing = list(
+            Match.objects.select_for_update(of=("self",)).filter(stage=stage).order_by("pk")
+        )
+        if existing and not all(is_planned_row(m) for m in existing):
+            assert_no_existing_matches(stage)
         # Entries are locked too: admin paths that re-point a team do not take the Stage lock.
         entries = list(active_entries_by_seed(stage, for_update=True))
         bracket_size = config.se_bracket_size
@@ -69,18 +124,7 @@ def generate_single_elim(stage, *, actor=None):
         specs = _bracket_plan(
             t=t, bracket_size=bracket_size, has_bronze=has_bronze, code_prefix=code_prefix
         )
-        matches = [
-            Match.objects.create(
-                stage=stage,
-                sequence=spec.sequence,
-                code=f"{code_prefix}{spec.label}",
-                home_team=entries[spec.home_seed - 1].team if spec.home_seed else None,
-                away_team=entries[spec.away_seed - 1].team if spec.away_seed else None,
-                home_placeholder=spec.home_placeholder,
-                away_placeholder=spec.away_placeholder,
-            )
-            for spec in specs
-        ]
+        matches = _write_bracket(stage, specs, entries, existing, code_prefix)
         freeze_active_entries(stage)
         logger.info(
             "Single-elim fixtures generated: stage=%s (pk=%s) team_count=%d bracket_size=%d "
@@ -95,6 +139,35 @@ def generate_single_elim(stage, *, actor=None):
             getattr(actor, "username", None),
         )
         return matches
+
+
+def _write_bracket(stage, specs, entries, existing, code_prefix):
+    """Create the rows, or fill the planned ones by label (see ``generate_single_elim``)."""
+    by_code = {m.code: m for m in existing}
+    wanted = {f"{code_prefix}{spec.label}" for spec in specs}
+    # One at a time, so each deletion is its own audit entry.
+    for match in existing:
+        if match.code not in wanted:
+            match.delete()
+    next_seq = max((m.sequence for m in existing), default=0) + 1
+    matches = []
+    for spec in specs:
+        code = f"{code_prefix}{spec.label}"
+        home = entries[spec.home_seed - 1].team if spec.home_seed else None
+        away = entries[spec.away_seed - 1].team if spec.away_seed else None
+        match = by_code.get(code)
+        if match is None:
+            match = Match(stage=stage, sequence=next_seq if existing else spec.sequence, code=code)
+            next_seq += 1
+        match.home_team, match.away_team = home, away
+        match.home_placeholder = spec.home_placeholder
+        match.away_placeholder = spec.away_placeholder
+        if match.pk is not None:
+            # A referee on a planned row may have a conflict against a team just placed there.
+            unassign_conflicted_referees(match, {t.pk for t in (home, away) if t})
+        match.save()
+        matches.append(match)
+    return matches
 
 
 def _round_labels(round_size):

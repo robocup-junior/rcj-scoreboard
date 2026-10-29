@@ -160,6 +160,7 @@ EXPECTED_GATES = {
         "tournament:stage_autoplace_confirm",
         "tournament:stage_autoplace_report",
         "tournament:stage_generate_fixtures_confirm",
+        "tournament:stage_plan_fixtures_confirm",
         "tournament:stage_next_round",
         "tournament:stage_next_round_confirm",
     },

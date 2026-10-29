@@ -274,3 +274,74 @@ def test_preview_query_count_bounded(host_client, advanceable, django_assert_max
     host_client.get(url)
     with django_assert_max_num_queries(45):
         assert host_client.get(url).status_code == 200
+
+
+class TestPlannedBracket:
+    """#378: the knockout exists as pairing-pending rows before its teams are known."""
+
+    def _setup(self, host_client, advanceable, tournament):
+        target = advanceable()
+        # Plan first: the source is complete here, but the bracket rows come before the seeds.
+        FieldAvailabilityFactory(
+            field=FieldFactory(tournament=tournament),
+            date=tournament.start_date,
+            starts_at=dt.time(9, 0),
+            ends_at=dt.time(17, 0),
+        )
+        resp = host_client.post(_url(target, "tournament:stage_plan_fixtures_confirm"))
+        assert resp.status_code == 302
+        return target
+
+    def test_plan_creates_all_rows_without_teams(self, host_client, advanceable, tournament):
+        target = self._setup(host_client, advanceable, tournament)
+        rows = list(Match.objects.filter(stage=target).order_by("sequence"))
+        assert len(rows) == 3
+        assert all(m.is_pairing_pending and m.status_label == "Not scheduled" for m in rows)
+        assert [(m.home_placeholder, m.away_placeholder) for m in rows[:2]] == [
+            ("Seed 1", "Seed 4"),
+            ("Seed 2", "Seed 3"),
+        ]
+        assert rows[2].home_placeholder.startswith("Winner of ")
+        assert not target.entries.exists()
+
+    def test_advance_fills_the_planned_rows_and_keeps_their_times(
+        self, host_client, advanceable, tournament, league
+    ):
+        target = self._setup(host_client, advanceable, tournament)
+        ref = RefereeFactory(tournament=tournament)
+        RefereeLeagueEligibilityFactory(referee=ref, league=league)
+        day_start = timezone.make_aware(dt.datetime.combine(tournament.start_date, dt.time(9, 0)))
+        RefereeAvailabilityFactory(
+            referee=ref,
+            starts_at=day_start - dt.timedelta(hours=1),
+            ends_at=day_start + dt.timedelta(hours=8),
+        )
+        from soccer.scheduling import autoplace_stage
+
+        autoplace_stage(target)
+        before = {m.code: (m.pk, m.scheduled_start, m.field_id) for m in target.matches.all()}
+        assert all(start is not None for _pk, start, _f in before.values())
+
+        _report(host_client, _advance(host_client, target))
+
+        after = {m.code: (m.pk, m.scheduled_start, m.field_id) for m in target.matches.all()}
+        assert after == before
+        semi = Match.objects.get(stage=target, code__endswith="SF1")
+        assert semi.home_team.name == "Team1" and semi.away_team.name == "Team4"
+        assert not semi.is_pairing_pending
+        final = Match.objects.get(stage=target, code__endswith=":F")
+        assert final.is_pairing_pending
+
+    def test_under_supply_keeps_the_planned_rows(self, host_client, advanceable, tournament):
+        target = advanceable(n=3, size=4)
+        host_client.post(_url(target, "tournament:stage_plan_fixtures_confirm"))
+        assert target.matches.count() == 3
+
+        _advance(host_client, target)  # under-supply: refused, nothing changes
+        assert target.matches.count() == 3
+        assert not target.entries.exists()
+
+    def test_planned_rows_do_not_block_advance(self, host_client, advanceable, tournament):
+        target = self._setup(host_client, advanceable, tournament)
+        state = _advance_state(target)
+        assert state.is_eligible
