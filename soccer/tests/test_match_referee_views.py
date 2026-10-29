@@ -7,13 +7,14 @@ from django.utils import timezone
 
 from core.tests.factories import UserFactory
 from soccer import assignments
-from soccer.models import Match, MatchReferee
+from soccer.models import Match, MatchReferee, SoccerStageConfig
 from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,
     RefereeFactory,
     RefereeTeamConflictFactory,
 )
+from soccer.views.schedule import stage_schedule_url
 from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
@@ -258,3 +259,23 @@ def test_match_page_flags_a_match_that_needs_a_referee(host_client, match, refer
     assignments.assign_referee(match, referee)
     body = host_client.get(_url("match_edit", match)).content.decode()
     assert "Needs a referee." not in body
+
+
+def test_the_stages_own_referee_count_decides_whether_a_match_needs_one(
+    host_client, match, referee
+):
+    """A stage's referees per match (#376) overrides the tournament's for the flag too."""
+    config, _ = SoccerStageConfig.objects.update_or_create(
+        stage=match.stage, defaults={"rr_legs": 1, "referees_per_match": 0}
+    )
+    schedule = stage_schedule_url(match.stage)
+    assert "Needs a referee." not in host_client.get(_url("match_edit", match)).content.decode()
+    assert "data-needs-referee" not in host_client.get(schedule).content.decode()
+
+    config.referees_per_match = 2
+    config.save()
+    assignments.assign_referee(match, referee)
+    body = host_client.get(_url("match_edit", match)).content.decode()
+    assert "Needs a referee." in body
+    assert "1 of 2 assigned." in body
+    assert "data-needs-referee" in host_client.get(schedule).content.decode()

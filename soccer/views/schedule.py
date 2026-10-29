@@ -174,7 +174,7 @@ class StageScheduleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
             set(self.request.POST.getlist("matches")) if self.request.method == "POST" else set()
         )
         tz = zoneinfo.ZoneInfo(self.tournament.timezone)
-        required = required_referees(self.tournament)
+        required = required_referees(self.stage)
         rows = []
         for match in self.get_matches():
             can_shift = (

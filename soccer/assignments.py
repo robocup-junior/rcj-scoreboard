@@ -15,7 +15,14 @@ from django.db.models import F, Q
 
 from core.archive import TournamentArchived, lock_tournament
 from core.audit import audit_context, created_changes, log_bulk
-from soccer.models import Match, MatchReferee, Referee, RefereeTeamConflict, ScheduleTemplate
+from soccer.models import (
+    Match,
+    MatchReferee,
+    Referee,
+    RefereeTeamConflict,
+    ScheduleTemplate,
+    SoccerStageConfig,
+)
 from soccer.models.referee import conflict_of_interest_label, has_covering_availability
 
 # ``additional_data["event"]`` of the audit entries written for a conflict.
@@ -201,16 +208,27 @@ def unassign_conflicted_referees(match, team_ids) -> list[MatchReferee]:
     return rows
 
 
-def required_referees(tournament) -> int:
-    """Referees each match should have: the schedule template's count (1 without one)."""
+def required_referees(stage) -> int:
+    """Referees each match of ``stage`` should have, as auto-place counts them.
+
+    The stage's own ``SoccerStageConfig.referees_per_match`` (#376) wins, so a stage set
+    to 0 never needs one; else the schedule template's count (1 without one).
+    """
+    own = (
+        SoccerStageConfig.objects.filter(stage=stage)
+        .values_list("referees_per_match", flat=True)
+        .first()
+    )
+    if own is not None:
+        return own
     try:
-        return tournament.schedule_template.referees_per_match
+        return stage.league.tournament.schedule_template.referees_per_match
     except ScheduleTemplate.DoesNotExist:
         return 1
 
 
 def needs_referee(match, assigned: int, required: int) -> bool:
-    """A scheduled, non-bye match with fewer referees than the tournament asks for."""
+    """A scheduled, non-bye match with fewer referees than its stage asks for."""
     return match.status == Match.Status.SCHEDULED and not match.is_bye and assigned < required
 
 

@@ -116,7 +116,7 @@ class MatchEditView(MatchEditAccessMixin, View):
                 )
             )
             choices = assign_choices(match)
-            required = required_referees(match.stage.league.tournament)
+            required = required_referees(match.stage)
             context["referee_section"] = {
                 "assignees": [
                     {"mr": mr, "warnings": assignment_warnings(match, mr.referee)}
