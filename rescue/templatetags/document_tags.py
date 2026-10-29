@@ -66,3 +66,14 @@ def team_materials(team, portal_token):
             }
         )
     return rows
+
+
+@register.simple_tag(takes_context=True)
+def review_url(context, page, league, **extra):
+    """URL of a review page of the material the current request is about (Rescue's own names
+    for its document, ``materials:review_*`` for a soccer material)."""
+    from rescue.review import review_path
+
+    match = getattr(context.get("request"), "resolver_match", None)
+    kind = extra.pop("kind", None) or (match.kwargs.get("kind") if match else None) or "document"
+    return review_path(page, context["tournament"], league, kind=kind, **extra)

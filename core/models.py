@@ -230,6 +230,9 @@ class Tournament(models.Model):
     # membership, never a role, so it is never a default. Unknown keys are ignored.
     default_roles_excluded = models.JSONField(default=list, blank=True)
     default_roles_for_self_added = models.BooleanField(default=True)
+    # Reviewer conflict-of-interest rules switched OFF for the team materials (#402), by key
+    # (``rescue.conflicts.RULES``); stored as exclusions so a new rule is on by default.
+    materials_conflicts_off = models.JSONField(default=list, blank=True)
     is_archived = models.BooleanField(default=False)
     archived_at = models.DateTimeField(null=True, blank=True)
     setup_checklist_hidden = models.BooleanField(

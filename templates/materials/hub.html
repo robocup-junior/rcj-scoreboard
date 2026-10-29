@@ -49,4 +49,19 @@
 {% else %}
   <p class="muted">This tournament has no soccer leagues.</p>
 {% endif %}
+
+{% if not tournament.is_archived %}
+<form method="post" class="panel mt-3">
+  {% csrf_token %}
+  <input type="hidden" name="action" value="conflict_rules">
+  <div class="panel-head"><div class="panel-title">Reviewer conflicts of interest</div></div>
+  <div class="panel-body">
+    <p class="muted">A reviewer never sees, scores or opens the files of a team they have a conflict with. A host can still assign them to one team on purpose and confirm it.</p>
+    {% for key, text, on in conflict_rules %}
+      <label class="d-block"><input type="checkbox" name="rules" value="{{ key }}"{% if on %} checked{% endif %}> {{ text }}</label>
+    {% endfor %}
+    <button type="submit" class="btn btn-primary mt-2">Save</button>
+  </div>
+</form>
+{% endif %}
 {% endblock %}

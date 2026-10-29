@@ -119,6 +119,9 @@ EXPECTED_GATES = {
         "materials:team_portal_create",
     },
     "CapabilityRequiredMixin(DOCS_CONFIGURE)": {
+        "materials:review_assignments",
+        "materials:review_config",
+        "materials:review_status",
         "materials:config",
         "rescue:document_config",
         "rescue:document_review_assignments",
@@ -369,6 +372,9 @@ EXPECTED_GATES = {
         "rescue:document_review_file",
         "rescue:document_review_queue",
         "rescue:document_review_team",
+        "materials:review_file",
+        "materials:review_queue",
+        "materials:review_team",
     },
     # Public pages, the login flow, and views that check access themselves (API tokens,
     # signed mail links).
@@ -389,6 +395,7 @@ EXPECTED_GATES = {
         "referee_app_link",
         "rescue:document_answer_image",
         "rescue:my_reviews",
+        "materials:my_reviews",
         "soccer_api:match_detail",
         "soccer_api:match_result",
     },

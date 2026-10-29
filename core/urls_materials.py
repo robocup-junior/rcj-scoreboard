@@ -5,7 +5,7 @@ engineering journal per league. Rescue keeps its own ``rescue:`` names."""
 
 from django.urls import path
 
-from rescue import documents, materials, portal
+from rescue import documents, materials, portal, review
 
 app_name = "materials"
 
@@ -15,6 +15,41 @@ urlpatterns = [
         "leagues/<str:abbrev>/materials/<slug:kind>/",
         materials.MaterialConfigView.as_view(),
         name="config",
+    ),
+    path(
+        "materials/my-reviews/",
+        materials.MaterialsMyReviewsView.as_view(),
+        name="my_reviews",
+    ),
+    path(
+        "leagues/<str:abbrev>/materials/<slug:kind>/review-config/",
+        review.RescueReviewConfigView.as_view(),
+        name="review_config",
+    ),
+    path(
+        "leagues/<str:abbrev>/materials/<slug:kind>/review-assignments/",
+        review.RescueReviewAssignmentView.as_view(),
+        name="review_assignments",
+    ),
+    path(
+        "leagues/<str:abbrev>/materials/<slug:kind>/review-status/",
+        review.RescueReviewStatusView.as_view(),
+        name="review_status",
+    ),
+    path(
+        "leagues/<str:abbrev>/materials/<slug:kind>/review/",
+        review.RescueDocumentReviewQueueView.as_view(),
+        name="review_queue",
+    ),
+    path(
+        "leagues/<str:abbrev>/materials/<slug:kind>/review/<int:team_pk>/",
+        review.RescueDocumentReviewFormView.as_view(),
+        name="review_team",
+    ),
+    path(
+        "leagues/<str:abbrev>/materials/<slug:kind>/review/<int:team_pk>/files/<int:file_pk>/",
+        review.RescueDocumentFileServeView.as_view(),
+        name="review_file",
     ),
     # The team portal for every sport. Rescue's own ``rescue/team/...`` links keep working.
     path(

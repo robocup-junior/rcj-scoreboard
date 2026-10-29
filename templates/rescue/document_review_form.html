@@ -1,9 +1,9 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static tz %}
+{% load static tz document_tags %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
-  <a href="{% url 'rescue:document_review_queue' slug=tournament.slug abbrev=league.abbrev %}">Review queue</a>
+  <a href="{% review_url 'queue' league %}">Review queue</a>
   <span class="sep">/</span>
   <span class="cur">{{ team.name }}</span>
 {% endblock %}
@@ -40,7 +40,7 @@
               <div class="muted">{{ question.title }}</div>
               {% if question.type == "picture" or question.type == "movie" or question.type == "pdf" or question.type == "zip" or question.type == "file" %}
                 {% if question.file %}
-                  <a href="{% url 'rescue:document_review_file' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk file_pk=question.file.pk %}">{{ question.file.original_name }}</a>
+                  <a href="{% review_url 'file' league team_pk=team.pk file_pk=question.file.pk %}">{{ question.file.original_name }}</a>
                 {% else %}
                   <span class="muted">No file uploaded.</span>
                 {% endif %}
@@ -90,6 +90,20 @@
                   <div class="muted" style="font-size: .85em;">{{ row.question.description|safe }}</div>
                 {% endif %}
               </div>
+              {% if row.question.levels %}
+              <div class="col-md-4">
+                <fieldset class="level-picker" aria-label="{{ row.question.title }}">
+                  {% for level in row.question.levels %}
+                    <label class="level-option">
+                      <input type="radio" name="{{ row.question.id }}" value="{{ level.points }}"{% if row.value|stringformat:"s" == level.points|stringformat:"s" %} checked{% endif %}>
+                      {{ level.label }} <span class="text-muted">({{ level.points }})</span>
+                    </label>
+                  {% endfor %}
+                </fieldset>
+                {% if row.errors %}<div class="text-danger">{{ row.errors|join:", " }}</div>{% endif %}
+                {% if row.question.bonus %}<div class="muted">Bonus item</div>{% endif %}
+              </div>
+              {% else %}
               <div class="col-md-2">
                 <div class="d-flex align-items-center gap-2">
                   <input
@@ -106,6 +120,7 @@
                   <div class="text-danger">{{ row.errors|join:", " }}</div>
                 {% endif %}
               </div>
+              {% endif %}
             </div>
           {% endfor %}
         </div>

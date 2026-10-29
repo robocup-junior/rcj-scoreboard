@@ -38,7 +38,7 @@ from rescue.models import (
     RescueRound,
     RescueRun,
 )
-from rescue.review import RescueReviewBlock
+from rescue.review import RescueReviewBlock, current_kind
 from rescue.schedule_generator import SCHEDULE_MODE_FIXED_MAP, SCHEDULE_MODE_SCRAMBLED
 from rescue.surveys import Survey, validate_questions_shape
 from rescue.workflow import (
@@ -952,7 +952,7 @@ class RescueReviewAssignmentForm(forms.Form):
     def __init__(self, *args, league, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["review_block"].queryset = RescueReviewBlock.objects.filter(
-            league=league, config__kind="document"
+            league=league, config__kind=current_kind()
         )
         self.fields["reviewer"].queryset = RescueDocumentReviewer.objects.filter(
             league=league
