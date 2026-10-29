@@ -358,9 +358,8 @@ def test_the_view_and_league_are_remembered_per_user(host_client, tournament, le
 
 
 def test_an_archived_tournament_still_shows_the_calendar(host_client, tournament, soccer_day):
-    from django.utils import timezone
 
-    tournament.archived_at = timezone.now()
+    tournament.is_archived = True
     tournament.save()
     response = host_client.get(url(tournament, view="day", date=tournament.start_date))
     assert response.status_code == 200

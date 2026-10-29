@@ -35,8 +35,12 @@ import datetime
 import zoneinfo
 from dataclasses import dataclass, field
 from typing import Protocol
+from urllib.parse import urlencode
+
+from django.urls import reverse
 
 from core.models import EventBlock
+from core.roles import Cap
 
 STEP_MINUTES = 5
 ALL_LANES = "*"
@@ -82,6 +86,7 @@ class CalendarContext:
     staff: object
     leagues: list  # leagues the caller may see the schedule of, after the league filter
     league_filter: object | None = None
+    return_to: str = ""  # this page's own URL, for links that come back to it
     stage: object | None = None
     cache: dict = field(default_factory=dict)
     notes: list = field(default_factory=list)
@@ -153,6 +158,7 @@ class Tick:
     row: int
     label: str
     hour: bool
+    end_label: str = ""  # an hour later, to pre-fill a block started at this tick
 
 
 @dataclass
@@ -178,6 +184,22 @@ class BlockProvider:
     def lanes(self, ctx):
         return []
 
+    @staticmethod
+    def can_edit(ctx, block) -> bool:
+        """The same rule as the block list: hosts change global blocks, a league's
+        schedule editors change that league's."""
+        if block.league_id is None:
+            return Cap.TOURNAMENT_SETTINGS in ctx.staff.caps()
+        return Cap.SCHEDULE_EDIT in ctx.staff.caps(block.league)
+
+    def _edit_url(self, ctx, block):
+        if not self.can_edit(ctx, block) or ctx.tournament.is_archived:
+            return None
+        url = reverse(
+            "tournament:event_block_edit", kwargs={"slug": ctx.tournament.slug, "pk": block.pk}
+        )
+        return f"{url}?{urlencode({'next': ctx.return_to})}" if ctx.return_to else url
+
     def items(self, ctx):
         blocks = ctx.tournament.event_blocks.filter(date__in=ctx.dates).select_related("league")
         items = []
@@ -200,6 +222,7 @@ class BlockProvider:
                     end=ctx.at(block.date, block.ends_at),
                     label=label,
                     detail=_block_detail(block),
+                    url=self._edit_url(ctx, block),
                     source=self.key,
                     obj_id=block.pk,
                     state="" if block.league_id is None else "scoped",
@@ -320,5 +343,13 @@ def build_calendar(ctx: CalendarContext, *, only=None) -> CalGrid:
     ticks = []
     for index in range(0, rows_total, 3):  # a label every 15 minutes
         minutes = first_minutes + index * STEP_MINUTES
-        ticks.append(Tick(index + 1, f"{minutes // 60:02d}:{minutes % 60:02d}", minutes % 60 == 0))
+        end = min(minutes + 60, 24 * 60 - 5)
+        ticks.append(
+            Tick(
+                index + 1,
+                f"{minutes // 60:02d}:{minutes % 60:02d}",
+                minutes % 60 == 0,
+                f"{end // 60:02d}:{end % 60:02d}",
+            )
+        )
     return CalGrid(first, rows_total, columns, day_heads, placed, ticks, list(ctx.notes))

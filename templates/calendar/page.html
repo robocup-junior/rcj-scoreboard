@@ -4,6 +4,7 @@
 {% block title %}Calendar · {{ tournament.name }}{% endblock %}
 {% block tournament_heading %}Calendar{% endblock %}
 {% block tournament_actions %}
+  {% if block_add_url %}<a class="btn" href="{{ block_add_url }}">Add a block</a>{% endif %}
   <a class="btn" href="{% url 'tournament:event_block_list' slug=tournament.slug %}">Event blocks</a>
 {% endblock %}
 
@@ -61,6 +62,7 @@
   {% endif %}
 
   {% include "calendar/_legend.html" %}
+  {% if block_add_url %}<p class="cal-tz">To add a block, choose an hour on the time column, or use Add a block. Choose a block's name to change it.</p>{% endif %}
   <p class="cal-tz">All times in <strong>{{ tournament.timezone }}</strong>.{% if view_name == "week" %} Choose a band to open that league's day.{% endif %}</p>
 </div>
 <script src="{% static 'js/auto-submit.js' %}" defer></script>
