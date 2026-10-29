@@ -51,9 +51,10 @@ def _save(client, tournament, ticked=(), page=None):
 
 def test_catalog_lists_every_league_and_only_soccer_is_selectable():
     assert [(entry.abbrev, entry.selectable) for entry in CATALOG] == [
-        ("OPEN", True),
-        ("LW", True),
-        ("ENTRY", True),
+        ("SIR", True),
+        ("SV", True),
+        ("SESK", True),
+        ("SEIR", True),
         ("LINE", False),
         ("LINEE", False),
         ("MAZE", False),
@@ -76,36 +77,66 @@ def test_access(client_for, tournament):
 def test_get_shows_soccer_enabled_and_the_rest_coming_soon(host_client, tournament):
     response = host_client.get(_url(tournament))
     rows = _rows(response)
-    assert not rows["OPEN"].disabled
-    assert not rows["OPEN"].checked
+    assert not rows["SV"].disabled
+    assert not rows["SV"].checked
     assert rows["LINE"].disabled
     assert b"coming soon" in response.content
 
 
 def test_ticking_creates_leagues_after_existing_ones_in_catalog_order(host_client, tournament):
     LeagueFactory(tournament=tournament, abbrev="CUSTOM", order=7)
-    response = host_client.post(_url(tournament), {"leagues": ["LW", "OPEN"]})
+    response = host_client.post(_url(tournament), {"leagues": ["SIR", "SV"]})
     assert response.url == reverse("tournament:league_list", kwargs={"slug": tournament.slug})
-    assert _abbrevs(tournament) == ["CUSTOM", "OPEN", "LW"]
-    open_league = tournament.leagues.get(abbrev="OPEN")
-    assert (open_league.name, open_league.order) == ("Soccer Open", 8)
-    assert _messages(response) == ["Added OPEN, LW."]
+    assert _abbrevs(tournament) == ["CUSTOM", "SIR", "SV"]
+    vision = tournament.leagues.get(abbrev="SV")
+    assert (vision.name, vision.order) == ("Soccer Vision", 9)
+    assert _messages(response) == ["Added SIR, SV."]
+
+
+def test_ticking_a_league_sets_it_up_from_the_catalog(host_client, tournament):
+    host_client.post(_url(tournament), {"leagues": ["SIR", "SESK"]})
+    infrared = tournament.leagues.get(abbrev="SIR")
+    assert (infrared.catalog_key, infrared.league_type, infrared.table_type) == (
+        "soccer_infrared",
+        "soccer",
+        "2v2",
+    )
+    assert (infrared.inspection_profile.category, infrared.inspection_profile.robots_per_team) == (
+        "infrared",
+        2,
+    )
+    entry = tournament.leagues.get(abbrev="SESK")
+    assert (entry.table_type, entry.inspection_profile.category) == ("1v1", "entry_sk")
+    assert entry.inspection_profile.robots_per_team == 1
+
+
+def test_a_league_made_by_hand_under_a_retired_name_is_recognised(host_client, tournament):
+    LeagueFactory(tournament=tournament, abbrev="LW", name="Soccer Lightweight")
+    row = _rows(host_client.get(_url(tournament)))["SIR"]
+    assert row.checked and row.league.abbrev == "LW"
+    # A key beats a name: this league says it is Vision whatever it is called.
+    LeagueFactory(
+        tournament=tournament, abbrev="X", name="Soccer Infrared", catalog_key="soccer_vision"
+    )
+    rows = _rows(host_client.get(_url(tournament)))
+    assert rows["SV"].league.abbrev == "X"
+    assert rows["SIR"].league.abbrev == "LW"
 
 
 def test_existing_catalog_leagues_show_ticked_and_resubmitting_is_a_no_op(host_client, tournament):
-    LeagueFactory(tournament=tournament, abbrev="OPEN", name="Soccer Open")
-    assert _rows(host_client.get(_url(tournament)))["OPEN"].checked
-    response = host_client.post(_url(tournament), {"leagues": ["OPEN"]})
-    assert _abbrevs(tournament) == ["OPEN"]
+    LeagueFactory(tournament=tournament, abbrev="SV", name="Soccer Vision")
+    assert _rows(host_client.get(_url(tournament)))["SV"].checked
+    response = host_client.post(_url(tournament), {"leagues": ["SV"]})
+    assert _abbrevs(tournament) == ["SV"]
     assert _messages(response) == ["No changes to the leagues."]
 
 
 def test_unticking_an_unused_league_deletes_it(host_client, tournament):
-    LeagueFactory(tournament=tournament, abbrev="OPEN", name="Soccer Open")
-    LeagueFactory(tournament=tournament, abbrev="LW", name="Soccer Lightweight")
-    response = _save(host_client, tournament, ["LW"])
-    assert _abbrevs(tournament) == ["LW"]
-    assert _messages(response) == ["Removed OPEN."]
+    LeagueFactory(tournament=tournament, abbrev="SV", name="Soccer Vision")
+    LeagueFactory(tournament=tournament, abbrev="SIR", name="Soccer Infrared")
+    response = _save(host_client, tournament, ["SIR"])
+    assert _abbrevs(tournament) == ["SIR"]
+    assert _messages(response) == ["Removed SV."]
 
 
 @pytest.mark.parametrize(
@@ -121,59 +152,59 @@ def test_unticking_an_unused_league_deletes_it(host_client, tournament):
     ],
 )
 def test_a_league_in_use_is_locked(host_client, tournament, make_usage, reason):
-    league = LeagueFactory(tournament=tournament, abbrev="OPEN", name="Soccer Open")
+    league = LeagueFactory(tournament=tournament, abbrev="SV", name="Soccer Vision")
     make_usage(league)
-    row = _rows(host_client.get(_url(tournament)))["OPEN"]
+    row = _rows(host_client.get(_url(tournament)))["SV"]
     assert row.checked
     assert row.disabled
     assert f"In use: {reason}." in row.blocked
     # A disabled box is never posted: the league must survive its absence.
     _save(host_client, tournament)
-    assert _abbrevs(tournament) == ["OPEN"]
+    assert _abbrevs(tournament) == ["SV"]
 
 
 def test_a_league_locked_when_the_page_loaded_survives_once_it_is_free(host_client, tournament):
-    league = LeagueFactory(tournament=tournament, abbrev="OPEN", name="Soccer Open")
+    league = LeagueFactory(tournament=tournament, abbrev="SV", name="Soccer Vision")
     field = FieldFactory(tournament=tournament)
     field.leagues.add(league)
     referee = RefereeFactory(tournament=tournament)
     referee.league_eligibilities.create(league=league)
     page = host_client.get(_url(tournament))
-    assert _rows(page)["OPEN"].disabled
-    field.delete()  # e.g. in another tab: OPEN is free now, but its box was locked
-    response = _save(host_client, tournament, ["LW"], page=page)
-    assert _abbrevs(tournament) == ["OPEN", "LW"]
+    assert _rows(page)["SV"].disabled
+    field.delete()  # e.g. in another tab: SV is free now, but its box was locked
+    response = _save(host_client, tournament, ["SIR"], page=page)
+    assert _abbrevs(tournament) == ["SV", "SIR"]
     assert referee.league_eligibilities.count() == 1
-    assert _messages(response) == ["Added LW."]
+    assert _messages(response) == ["Added SIR."]
 
 
 def test_unticking_a_league_that_got_a_team_since_the_page_loaded_says_why_it_stays(
     host_client, tournament
 ):
-    league = LeagueFactory(tournament=tournament, abbrev="OPEN", name="Soccer Open")
+    league = LeagueFactory(tournament=tournament, abbrev="SV", name="Soccer Vision")
     page = host_client.get(_url(tournament))
-    assert not _rows(page)["OPEN"].disabled
+    assert not _rows(page)["SV"].disabled
     TeamFactory(league=league)
     response = _save(host_client, tournament, page=page)
-    assert _abbrevs(tournament) == ["OPEN"]
-    assert _messages(response) == ["Kept OPEN: in use since the page loaded."]
+    assert _abbrevs(tournament) == ["SV"]
+    assert _messages(response) == ["Kept SV: in use since the page loaded."]
 
 
 def test_a_league_added_since_the_page_loaded_is_kept(host_client, tournament):
     page = host_client.get(_url(tournament))
-    assert not _rows(page)["OPEN"].checked
-    # A co-host makes it by hand; it matches the OPEN row by name.
-    league = LeagueFactory(tournament=tournament, abbrev="SO", name="Soccer Open")
+    assert not _rows(page)["SV"].checked
+    # A co-host makes it by hand; it matches the SV row by name.
+    league = LeagueFactory(tournament=tournament, abbrev="SO", name="Soccer Vision")
     referee = RefereeFactory(tournament=tournament)
     referee.league_eligibilities.create(league=league)
-    response = _save(host_client, tournament, ["LW"], page=page)
-    assert _abbrevs(tournament) == ["SO", "LW"]
+    response = _save(host_client, tournament, ["SIR"], page=page)
+    assert _abbrevs(tournament) == ["SO", "SIR"]
     assert referee.league_eligibilities.count() == 1
-    assert _messages(response) == ["Added LW.", "Kept SO: added since the page loaded."]
+    assert _messages(response) == ["Added SIR.", "Kept SO: added since the page loaded."]
 
 
 def test_referee_eligibility_does_not_lock(host_client, tournament):
-    league = LeagueFactory(tournament=tournament, abbrev="OPEN", name="Soccer Open")
+    league = LeagueFactory(tournament=tournament, abbrev="SV", name="Soccer Vision")
     RefereeFactory(tournament=tournament).league_eligibilities.create(league=league)
     _save(host_client, tournament)
     assert _abbrevs(tournament) == []
@@ -182,7 +213,7 @@ def test_referee_eligibility_does_not_lock(host_client, tournament):
 def test_a_team_added_after_the_counts_were_read_keeps_the_league(
     host_client, tournament, monkeypatch
 ):
-    league = LeagueFactory(tournament=tournament, abbrev="OPEN", name="Soccer Open")
+    league = LeagueFactory(tournament=tournament, abbrev="SV", name="Soccer Vision")
     page = host_client.get(_url(tournament))
     real_picker_rows = league_views._picker_rows
 
@@ -193,18 +224,18 @@ def test_a_team_added_after_the_counts_were_read_keeps_the_league(
 
     monkeypatch.setattr(league_views, "_picker_rows", picker_rows_then_a_team_arrives)
     response = _save(host_client, tournament, page=page)
-    assert _abbrevs(tournament) == ["OPEN"]
-    assert _messages(response) == ["Kept OPEN: in use since the page loaded."]
+    assert _abbrevs(tournament) == ["SV"]
+    assert _messages(response) == ["Kept SV: in use since the page loaded."]
 
 
 def test_a_league_matches_by_name_when_its_abbrev_differs(host_client, tournament):
     LeagueFactory(tournament=tournament, abbrev="SO", name="soccer open")
     response = host_client.get(_url(tournament))
-    row = _rows(response)["OPEN"]
+    row = _rows(response)["SV"]
     assert row.checked
     assert row.abbrev == "SO"
     assert response.context["custom_leagues"] == []
-    _save(host_client, tournament, ["OPEN"], page=response)
+    _save(host_client, tournament, ["SV"], page=response)
     assert _abbrevs(tournament) == ["SO"]
 
 
@@ -217,17 +248,19 @@ def test_custom_leagues_are_listed_and_left_alone(host_client, tournament):
 
 
 def test_a_taken_name_blocks_the_entry_and_a_forced_tick_creates_nothing(host_client, tournament):
-    # Claimed by LW through its abbrev, so OPEN's name is taken by another entry's league.
-    LeagueFactory(tournament=tournament, abbrev="LW", name="Soccer Open")
-    row = _rows(host_client.get(_url(tournament)))["OPEN"]
+    # Claimed by Infrared through its key, so the SV code is taken by another entry's league.
+    LeagueFactory(
+        tournament=tournament, abbrev="SV", name="My league", catalog_key="soccer_infrared"
+    )
+    row = _rows(host_client.get(_url(tournament)))["SV"]
     assert row.disabled
-    assert "LW (Soccer Open) already uses" in row.blocked
+    assert "SV (My league) already uses" in row.blocked
 
-    response = host_client.post(_url(tournament), {"leagues": ["OPEN", "ENTRY"]})
+    response = host_client.post(_url(tournament), {"leagues": ["SV", "SESK"]})
     assert response.status_code == 200
-    assert "Can't add Soccer Open" in response.context["errors"][0]
-    assert _rows(response)["ENTRY"].checked  # the host's ticks survive the re-render
-    assert _abbrevs(tournament) == ["LW"]
+    assert "Can't add Soccer Vision" in response.context["errors"][0]
+    assert _rows(response)["SESK"].checked  # the host's ticks survive the re-render
+    assert _abbrevs(tournament) == ["SV"]
 
 
 def test_tampered_ticks_for_disabled_or_unknown_entries_are_ignored(host_client, tournament):
@@ -261,7 +294,7 @@ def test_a_create_race_re_renders_instead_of_500(host_client, tournament, monkey
         raise IntegrityError
 
     monkeypatch.setattr(League, "save", raise_integrity_error)
-    response = host_client.post(_url(tournament), {"leagues": ["OPEN"]})
+    response = host_client.post(_url(tournament), {"leagues": ["SV"]})
     assert response.status_code == 200
     assert "just happened" in response.context["errors"][0]
     assert _abbrevs(tournament) == []
