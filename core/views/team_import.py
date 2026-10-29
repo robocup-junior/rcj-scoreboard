@@ -22,6 +22,12 @@ from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
 from core.models import League, Team
 from core.roles import Cap
 from core.team_contacts import legacy_contacts
+from soccer.assignments import (
+    ImportNeedsConfirmation,
+    affiliation_conflicts_if,
+    conflicted_assignments,
+    settle_affiliation_conflicts,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -119,6 +125,14 @@ class TeamImportUploadView(FormPageMixin, CapabilityRequiredMixin, LeagueScopedM
             )
 
         has_errors = any(row.action == "error" for row in parsed.rows)
+        # New organizations or regions can put assigned referees in conflict with the team.
+        affiliation_conflicts = (
+            []
+            if has_errors
+            else affiliation_conflicts_if(
+                self.tournament.pk, lambda: _write_affiliations(self.league, parsed.rows)
+            )
+        )
         if not has_errors:
             self.request.session[_session_key_for(self.league)] = {
                 "rows": [
@@ -141,8 +155,23 @@ class TeamImportUploadView(FormPageMixin, CapabilityRequiredMixin, LeagueScopedM
                 "rows": parsed.rows,
                 "summary": parsed.summary,
                 "has_errors": has_errors,
+                "affiliation_conflicts": affiliation_conflicts,
             },
         )
+
+
+def _write_affiliations(league, rows) -> None:
+    """The organization and region cells of the update rows, as the confirm would save them."""
+    for row in rows:
+        if row.action != "update":
+            continue
+        values = {k: row.data[k] for k in ("organizations", "regions") if row.data.get(k)}
+        if not values:  # a blank cell leaves the team alone
+            continue
+        team = Team.objects.get(pk=row.existing_pk, league=league)
+        for field_name, value in values.items():
+            setattr(team, field_name, value)
+        team.save()
 
 
 def failure_reason(exc, duplicate_reason: str = DUPLICATE_REASON) -> str:
@@ -180,8 +209,21 @@ class TeamImportConfirmView(CapabilityRequiredMixin, LeagueScopedMixin, View):
                 # concurrent confirms on the same league.
                 lock_tournament(self.tournament.pk)
                 League.objects.select_for_update().get(pk=self.league.pk)
+                before = conflicted_assignments(tournament_id=self.tournament.pk, lock=True)
                 for row in stash["rows"]:
                     self.apply_row(row)
+                # Referees assigned to a team the file now puts in conflict with them are
+                # unassigned, only when the host ticked the box in the preview.
+                settle_affiliation_conflicts(
+                    before,
+                    tournament_id=self.tournament.pk,
+                    confirm_all=request.POST.get("confirm_unassign") == "on",
+                )
+        except ImportNeedsConfirmation as exc:
+            return self.fail(
+                f"Import refused: {exc} Upload the file again and tick the box to unassign "
+                "them. No rows were committed."
+            )
         except Team.DoesNotExist:
             return self.fail(f"Import failed{_where(row)}: team was deleted after preview.")
         except (IntegrityError, ValidationError) as exc:

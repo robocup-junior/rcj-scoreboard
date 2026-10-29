@@ -91,6 +91,20 @@
           action="{% url 'tournament:team_import_confirm' slug=tournament.slug abbrev=league.abbrev %}"
           class="d-inline">
       {% csrf_token %}
+      {% if affiliation_conflicts %}
+        <div class="confirm-box mb-3" role="alert">
+          <h3>&#9888; {{ affiliation_conflicts|length }} assigned referee{{ affiliation_conflicts|length|pluralize }} would conflict with these teams</h3>
+          <p class="small mb-1">After this import the organizations or regions below match. They will be unassigned from these upcoming matches.</p>
+          <ul>
+            {% for c in affiliation_conflicts %}
+              <li><strong>{{ c.referee }}</strong> in {{ c.match }}: {{ c.reason }}</li>
+            {% endfor %}
+          </ul>
+          <label class="d-flex gap-2 align-items-center small">
+            <input type="checkbox" name="confirm_unassign" required> Yes, unassign {% if affiliation_conflicts|length == 1 %}this referee{% else %}these {{ affiliation_conflicts|length }} referees{% endif %}
+          </label>
+        </div>
+      {% endif %}
       <button type="submit" class="btn btn-primary">Confirm import</button>
     </form>
   {% endif %}
