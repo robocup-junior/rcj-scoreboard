@@ -16,7 +16,14 @@ from core.models import Field
 from soccer.fixtures.common import actor_context
 from soccer.models import Match, MatchReferee, Referee
 from soccer.models.referee import conflict_of_interest_label
-from soccer.schedule_problems import BLOCKED_PERIOD, TEAM_REST
+from soccer.schedule_problems import (
+    BLOCKED_PERIOD,
+    FIELD_OVERLAP,
+    OUTSIDE_WINDOW,
+    REFEREE_OVERLAP,
+    TEAM_OVERLAP,
+    TEAM_REST,
+)
 from soccer.scheduling import (
     PlannedPlacement,
     Unplaced,
@@ -61,15 +68,26 @@ class ScheduleChange:
 
 def placement_conflicts(placement, state, *, allow_unconfigured_field=False):
     """Report all hard conflicts, including the match's existing referee assignments."""
+    return [
+        message
+        for _kind, message in placement_problems(
+            placement, state, allow_unconfigured_field=allow_unconfigured_field
+        )
+    ]
+
+
+def placement_problems(placement, state, *, allow_unconfigured_field=False):
+    """``(kind, message)`` per hard conflict. ``kind`` is a ``schedule_problems`` kind a host may
+    accept (field, team or referee overlap, outside a window) or ``None`` for one that never is."""
     match, pitch, start = placement.match, placement.field, placement.start
     duration = effective_match_duration(match)
     end = start + duration
     problems = []
     tournament = match.stage.league.tournament
     if duration <= datetime.timedelta(0):
-        return ["Match duration must be positive."]
+        return [(None, "Match duration must be positive.")]
     if match.is_bye or match.status != Match.Status.SCHEDULED:
-        problems.append("Only scheduled, non-bye matches can be rescheduled.")
+        problems.append((None, "Only scheduled, non-bye matches can be rescheduled."))
     windows = next(
         (windows for field, windows in state.eligible_fields if field.pk == pitch.pk), None
     )
@@ -79,11 +97,13 @@ def placement_conflicts(placement, state, *, allow_unconfigured_field=False):
         or pitch.tournament_id != tournament.pk
         or (field_leagues and match.stage.league_id not in field_leagues)
     ):
-        problems.append("Choose a field in this tournament that accepts this league.")
+        problems.append((None, "Choose a field in this tournament that accepts this league."))
     elif not (allow_unconfigured_field and not windows) and not any(
         ws <= start and end <= we for ws, we in windows
     ):
-        problems.append("The whole match must fit inside one field availability window.")
+        problems.append(
+            (OUTSIDE_WINDOW, "The whole match must fit inside one field availability window.")
+        )
     tournament = match.stage.league.tournament
     tz = zoneinfo.ZoneInfo(tournament.timezone)
     first = datetime.datetime.combine(tournament.start_date, datetime.time(), tzinfo=tz)
@@ -92,29 +112,32 @@ def placement_conflicts(placement, state, *, allow_unconfigured_field=False):
     )
     if start < first or end > last:
         problems.append(
-            f"The whole match must fit within the tournament dates ({tournament.timezone})."
+            (None, f"The whole match must fit within the tournament dates ({tournament.timezone}).")
         )
     if field_slot_blockers(start, end, state.field_occupancy.get(pitch.pk, [])):
-        problems.append("Field overlaps another match.")
+        problems.append((FIELD_OVERLAP, "Field overlaps another match."))
     for label, team_id in (("Home", match.home_team_id), ("Away", match.away_team_id)):
         if team_id is not None and _overlaps(start, end, state.team_occupancy.get(team_id, [])):
-            problems.append(f"{label} team already has a match at this time.")
+            problems.append((TEAM_OVERLAP, f"{label} team already has a match at this time."))
     seen = set()
     # A conflicted referee already on the match was confirmed on the match page: keep them.
     assigned = {row.referee_id for row in match.match_referees.all()}
     for ref, _ in placement.assignments:
         if ref.pk in seen:
-            problems.append("A referee may only appear once on a match.")
+            problems.append((None, "A referee may only appear once on a match."))
         seen.add(ref.pk)
         confirmed = ref.pk in assigned
         conflict = conflict_of_interest_label(match, state.ref_team_conflicts.get(ref.pk, ()))
         if ref.tournament_id == tournament.pk and conflict and not confirmed:
-            problems.append(f"{ref}: {conflict}.")
+            problems.append((None, f"{ref}: {conflict}."))
         elif ref.tournament_id != tournament.pk or not _ref_eligible_for_slot(
             ref, match, start, duration, state, ignore_conflicts=confirmed
         ):
             problems.append(
-                f"{ref}: inactive, unavailable, ineligible, or already assigned at this time."
+                (
+                    REFEREE_OVERLAP,
+                    f"{ref}: inactive, unavailable, ineligible, or already assigned at this time.",
+                )
             )
     return problems
 
@@ -246,11 +269,15 @@ def _apply_changes(changes, *, persist, confirm_blocked=False, accepted_problems
     )
     errors = []
     rest_short = {}
+    flagged: dict[int, list[str]] = {}
     for placement in placements:
-        errors.extend(
-            f"{placement.match.code}: {error}"
-            for error in placement_conflicts(placement, state, allow_unconfigured_field=True)
-        )
+        pk = placement.match.pk
+        for kind, error in placement_problems(placement, state, allow_unconfigured_field=True):
+            if kind is not None and (pk, kind) in accepted_problems:
+                # The host accepted this one (a ripple's "leave flagged"): it passes, logged.
+                flagged.setdefault(pk, []).append(kind)
+            else:
+                errors.append(f"{placement.match.code}: {error}")
         if short := rest_shortfalls(placement, state):
             rest_short[placement.match.pk] = " and ".join(short).lower() + " team"
         state.add_placement(placement)
@@ -325,6 +352,8 @@ def _apply_changes(changes, *, persist, confirm_blocked=False, accepted_problems
                 slot_change["confirmed_blocked_period"] = ["", confirmed[match.pk]]
             if match.pk in rest_confirmed:
                 slot_change["confirmed_team_rest"] = ["", rest_confirmed[match.pk]]
+            if match.pk in flagged:
+                slot_change["accepted_problems"] = ["", ", ".join(sorted(set(flagged[match.pk])))]
             previous = getattr(match, "previous_duration", match.duration)
             if previous != match.duration:
                 slot_change["duration"] = [str(previous), str(match.duration)]
@@ -348,8 +377,28 @@ def _lock_schedule(stage):
         raise ScheduleChangeError([str(exc)]) from exc
 
 
+def _check_expected(expected_versions):
+    """Under the lock: every match in ``{pk: version}`` is still at that version."""
+    if not expected_versions:
+        return
+    current = dict(
+        Match.objects.filter(pk__in=expected_versions).order_by("pk").values_list("pk", "version")
+    )
+    if any(current.get(pk) != version for pk, version in expected_versions.items()):
+        raise ScheduleChangeError(
+            ["A match this change was checked against has changed. Reload and preview again."],
+            stale=True,
+        )
+
+
 def change_schedule(
-    changes, *, actor=None, persist=True, confirm_blocked=False, accepted_problems=frozenset()
+    changes,
+    *,
+    actor=None,
+    persist=True,
+    confirm_blocked=False,
+    accepted_problems=frozenset(),
+    expected_versions=None,
 ):
     """All selected rows change together, or none do. Preview follows the same checks.
 
@@ -357,6 +406,8 @@ def change_schedule(
     ``confirm_blocked``; a confirmed placement is logged on the match. ``accepted_problems`` is
     a set of ``(match pk, kind)`` pairs (``schedule_problems.TEAM_REST`` or ``BLOCKED_PERIOD``)
     the host confirmed: those pass, any other warning still stops the change.
+    ``expected_versions`` (``{match pk: version}``) names other matches the change was checked
+    against (a ripple's flagged ones); one that moved since is refused as stale.
     """
     kwargs = {"confirm_blocked": confirm_blocked, "accepted_problems": frozenset(accepted_problems)}
     if not persist:
@@ -365,6 +416,7 @@ def change_schedule(
         raise ScheduleChangeError(["Select at least one match."])
     with transaction.atomic(), actor_context(actor):
         _lock_schedule(changes[0].match.stage)
+        _check_expected(expected_versions)
         return _apply_changes(changes, persist=True, **kwargs)
 
 

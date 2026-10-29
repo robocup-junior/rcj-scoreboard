@@ -158,6 +158,7 @@ EXPECTED_GATES = {
         "soccer:advance_report",
         "soccer:stage_schedule",
         "soccer:stage_rest_clashes",
+        "soccer:stage_ripple",
         "tournament:stage_autoplace_confirm",
         "tournament:stage_autoplace_report",
         "tournament:stage_generate_fixtures_confirm",

@@ -87,6 +87,7 @@ def test_change_form_post_cannot_swap_one_to_one_target(admin_client, model):
             "default_period_duration": "00:10:00",
             "default_half_time_duration": "00:05:00",
             "referees_per_match": 1,
+            "rest_free_slots": 1,
             "autoplace_enabled": "on",
         }
     url = reverse(f"admin:soccer_{model}_change", args=[obj.pk])
