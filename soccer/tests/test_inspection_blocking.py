@@ -391,6 +391,26 @@ class TestModeGate:
         page = scorer_client.get(edit_url(match)).content.decode()
         assert "Before kick-off" in page and "Robot 1 may not play" in page
 
+    def test_a_default_profile_blocks_every_robot_not_inspected_for_the_match(
+        self, client, scorer_client, bare
+    ):
+        """No mode chosen: the default is before every game, so robots show blocked (#403)."""
+        match = bare("daily")
+        LeagueInspectionProfile.objects.filter(league=match.stage.league).delete()
+        profile = LeagueInspectionProfile.objects.create(
+            league=match.stage.league, category="infrared", robots_per_team=2
+        )
+        assert profile.mode == "every_game"
+        _t, raw, _ = mint_scorer_token(match)
+        body = client.get(
+            reverse("soccer_api:match_detail"), HTTP_AUTHORIZATION=f"Bearer {raw}"
+        ).json()
+        assert body["blocked"] is True and body["inspection_mode"] == "every_game"
+        assert body["home_inspection_robots"][0]["needs"] == ["pregame_inspection"]
+        assert "Robot 1 may not play" in scorer_client.get(edit_url(match)).content.decode()
+        url = reverse("soccer:results_entry", kwargs={"slug": match.stage.league.tournament.slug})
+        assert "Needs inspection before this match" in scorer_client.get(url).content.decode()
+
     def test_one_inspected_robot_lets_the_team_play(self, client, bare):
         match = bare("daily")
         InspectionFactory(robot=match.home_team.robots.get(number=2))
