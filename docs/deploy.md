@@ -147,6 +147,11 @@ House style matches `rcj-slot-manager`.
 - **Logs** are structured JSON on stdout (`docker logs`-friendly;
   spec §15). `DJANGO_LOG_LEVEL` controls verbosity; `LOG_JSON=0`
   switches back to plain lines if needed.
+- **Referee planner** (#382): runs OR-Tools CP-SAT inside the web process. The
+  `ortools` wheel (about 80 MB installed, plus numpy and pandas) has CPython 3.14
+  builds for linux x86_64 and aarch64, so the `python:3.14-slim` image needs no
+  compiler. `REFEREE_SOLVER_ENABLED=0` hides the planner; it also hides itself, with
+  the reason, if the library fails to import.
 - **Uploaded files** (robot photos, Rescue cabinet, document and survey
   uploads) live in the `media_data` volume mounted at `/data/media`
   (`MEDIA_ROOT`). They are private tournament content served through
