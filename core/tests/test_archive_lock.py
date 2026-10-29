@@ -690,7 +690,9 @@ def _generate_fixtures(world):
     with unlogged_writes("test data: an unfrozen stage without fixtures"):
         stage.matches.all().delete()
         StageEntry.objects.filter(stage=stage).update(frozen_at=None)
-    return {}
+    from soccer.fixtures import plan_fixtures
+
+    return {"fingerprint": plan_fixtures(stage).fingerprint()}
 
 
 # route -> (body for the world, built before the snapshot; extra client kwargs)

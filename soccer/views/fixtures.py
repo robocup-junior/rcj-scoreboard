@@ -27,7 +27,7 @@ from soccer.fixtures import (
 )
 from soccer.fixtures.common import group_sort_key
 from soccer.fixtures.edits import FixtureEdits
-from soccer.fixtures.proposal import GeneratedBracket
+from soccer.fixtures.proposal import GeneratedBracket, require_fingerprint
 from soccer.fixtures.single_elim import (
     bracket_round_count,
     is_planned_row,
@@ -329,7 +329,7 @@ class StageGenerateFixturesView(StageActionView):
             result = generate_fixtures(
                 self.stage,
                 actor=request.user,
-                fingerprint=request.POST.get("fingerprint"),
+                fingerprint=require_fingerprint(request.POST.get("fingerprint")),
                 edits=edits,
             )
         except StaleProposal as exc:

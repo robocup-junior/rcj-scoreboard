@@ -172,3 +172,21 @@ def test_the_confirm_page_with_a_swap_posts_into_the_planned_rows(host_client, l
     assert {c: _kept(m) for c, m in after.items()} == {c: _kept(m) for c, m in before.items()}
     semi = next(m for c, m in after.items() if c.endswith("SF1"))
     assert semi.home_team == teams[2]
+
+
+def test_a_swap_posted_without_the_preview_fingerprint_is_refused(host_client, league):
+    stage, entries = make_soccer_stage(
+        STAGE_TYPE_SINGLE_ELIM, entries=4, league=league, se_bracket_size=4, third_place_match=True
+    )
+    teams = _by_seed(entries)
+    before = _planned_bracket(stage)
+    kwargs = {"slug": stage.league.tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk}
+    url = reverse("tournament:stage_generate_fixtures_confirm", kwargs=kwargs)
+
+    response = host_client.post(url, {"seat-s1": teams[2].pk, "seat-s2": teams[1].pk})
+
+    assert "preview is outdated, please review again" in response.context["error_message"]
+    assert {m.code: _kept(m) for m in Match.objects.filter(stage=stage)} == {
+        c: _kept(m) for c, m in before.items()
+    }
+    assert not Match.objects.filter(stage=stage, home_team__isnull=False).exists()

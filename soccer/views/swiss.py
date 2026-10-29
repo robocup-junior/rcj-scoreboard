@@ -32,6 +32,7 @@ from soccer.fixtures import (
     select_bye,
 )
 from soccer.fixtures.edits import FixtureEdits
+from soccer.fixtures.proposal import require_fingerprint
 from soccer.fixtures.swiss import _rank_roster
 from soccer.models import STAGE_TYPE_SWISS, max_rounds_for
 from soccer.views.fixture_preview import PreviewData, build_preview, parse_edits, roster_for_checks
@@ -242,7 +243,7 @@ class StageNextRoundView(StageActionView):
             round_ = generate_swiss_round(
                 stage,
                 actor=request.user,
-                fingerprint=request.POST.get("fingerprint"),
+                fingerprint=require_fingerprint(request.POST.get("fingerprint")),
                 edits=edits,
             )
         except ValidationError as exc:

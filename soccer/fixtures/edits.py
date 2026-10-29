@@ -229,9 +229,9 @@ def commit_review(stage, review_: EditReview, edits, fingerprint):
     from soccer.fixtures.common import freeze_active_entries
     from soccer.fixtures.proposal import check_fingerprint, write_matches
 
-    check_fingerprint(review_.proposal, fingerprint)
-    if review_.errors:
+    if review_.errors:  # the host's own mistake first: it is what they need to fix
         raise FixtureGenerationError(" ".join(review_.errors))
+    check_fingerprint(review_.proposal, fingerprint)
     with edit_audit_context(stage, review_):
         if edits:
             apply_entry_edits(stage, review_)

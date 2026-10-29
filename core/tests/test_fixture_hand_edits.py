@@ -78,7 +78,7 @@ class TestSwissRoundOne:
         resp = host_client.get(_gen_url(stage), data)
         assert not resp.context["plan"].can_run
         assert "T2 is seated twice." in resp.content.decode()
-        posted = host_client.post(_gen_url(stage), data)
+        posted = host_client.post(_gen_url(stage), {**data, "fingerprint": "x"})
         assert "seated twice" in posted.context["error_message"]
         assert not Match.objects.filter(stage=stage).exists()
 
@@ -91,15 +91,15 @@ class TestSwissRoundOne:
         assert "no longer applies" in swap.content.decode()  # dropped with a notice
         bring = host_client.get(_gen_url(stage), {"bring": foreign.pk})
         assert not bring.context["plan"].can_run
-        host_client.post(_gen_url(stage), {"bring": foreign.pk})
+        host_client.post(_gen_url(stage), {"bring": foreign.pk, "fingerprint": "x"})
         assert not Match.objects.filter(stage=stage).exists()
 
     def test_unknown_ids_are_refused(self, host_client, league):
         stage, _teams = _stage(league, STAGE_TYPE_SWISS, 4, swiss_rounds=2)
-        resp = host_client.post(_gen_url(stage), {"bench": "9999999"})
+        resp = host_client.post(_gen_url(stage), {"bench": "9999999", "fingerprint": "x"})
         assert resp.status_code == 200
         assert not Match.objects.filter(stage=stage).exists()
-        resp = host_client.post(_gen_url(stage), {"bring": "not-a-number"})
+        resp = host_client.post(_gen_url(stage), {"bring": "not-a-number", "fingerprint": "x"})
         assert not Match.objects.filter(stage=stage).exists()
 
     def test_benching_before_freezing_deletes_the_entry(self, host_client, league):

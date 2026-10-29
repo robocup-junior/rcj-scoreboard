@@ -19,6 +19,9 @@ from soccer.fixtures.errors import FixtureGenerationError
 from soccer.models import Match, MatchReferee
 from soccer.models.match import match_code
 
+#: What the host reads when the preview they confirm is not the current one (stale or missing).
+OUTDATED_PREVIEW = "This preview is outdated, please review again."
+
 
 class StaleProposal(FixtureGenerationError):
     """The stage changed since the proposal was shown; nothing was written."""
@@ -199,12 +202,23 @@ def load_roster(stage, *, for_update=False) -> list[RosterRow]:
     return [RosterRow(team=e.team, group=e.group, seed=e.seed, entry_id=e.pk) for e in entries]
 
 
+def require_fingerprint(fingerprint: str | None) -> str:
+    """The fingerprint a confirm POST must carry; a missing one is as outdated as a stale one."""
+    if not fingerprint:
+        raise StaleProposal(f"{OUTDATED_PREVIEW} Nothing was generated.")
+    return fingerprint
+
+
 def check_fingerprint(proposal: FixtureProposal, fingerprint: str | None) -> None:
-    """Refuse a proposal whose inputs changed since it was shown. ``None`` skips the check."""
+    """Refuse a proposal whose inputs changed since it was shown. ``None`` skips the check.
+
+    The views never pass ``None`` (``require_fingerprint``); service callers that commit
+    "whatever the stage plans now" (Advance, tests) do.
+    """
     if fingerprint and fingerprint != proposal.fingerprint():
         raise StaleProposal(
-            "The stage changed since this preview was shown (teams, results or fixtures). "
-            "Review the new preview and confirm again; nothing was generated."
+            f"{OUTDATED_PREVIEW} The stage changed since this preview was shown (teams, "
+            "results or fixtures); nothing was generated."
         )
 
 
@@ -333,5 +347,6 @@ __all__ = [
     "describe_planned",
     "load_roster",
     "match_code",
+    "require_fingerprint",
     "write_matches",
 ]

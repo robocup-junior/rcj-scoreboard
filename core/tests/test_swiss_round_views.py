@@ -16,7 +16,7 @@ from core.tests.factories import (
     TeamFactory,
     UserFactory,
 )
-from soccer.fixtures import FixtureGenerationError
+from soccer.fixtures import FixtureGenerationError, plan_fixtures
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SWISS, Match, SoccerStageConfig
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from soccer.views.swiss import build_next_round_plan
@@ -83,8 +83,13 @@ def _url(stage, name="tournament:stage_next_round_confirm"):
     return reverse(name, kwargs={**kwargs, "pk": stage.pk})
 
 
-def _post(client, stage):
-    return client.post(_url(stage, "tournament:stage_next_round"))
+def _post(client, stage, fingerprint=None):
+    if fingerprint is None:
+        try:
+            fingerprint = plan_fixtures(stage).fingerprint()
+        except FixtureGenerationError:
+            fingerprint = "x"  # the generator refuses before the preview matters
+    return client.post(_url(stage, "tournament:stage_next_round"), {"fingerprint": fingerprint})
 
 
 def _row(plan, label):
@@ -393,3 +398,21 @@ class TestRoundPreview:
         assert again.status_code == 200
         assert "changed since this preview" in again.context["error_message"]
         assert not StageRound.objects.filter(stage=stage, index=2).exists()
+
+
+class TestFingerprintIsRequired:
+    @pytest.mark.parametrize("fingerprint", ["", "0" * 24])
+    def test_a_missing_or_stale_fingerprint_writes_nothing(self, host_client, ready, fingerprint):
+        stage, _teams = ready
+        resp = host_client.post(
+            _url(stage, "tournament:stage_next_round"), {"fingerprint": fingerprint}
+        )
+        assert resp.status_code == 200
+        assert "preview is outdated, please review again" in resp.context["error_message"]
+        assert not StageRound.objects.filter(stage=stage, index=2, paired_at__isnull=False).exists()
+
+    def test_a_post_with_no_fingerprint_field_at_all_is_refused(self, host_client, ready):
+        stage, _teams = ready
+        resp = host_client.post(_url(stage, "tournament:stage_next_round"))
+        assert "preview is outdated, please review again" in resp.context["error_message"]
+        assert not StageRound.objects.filter(stage=stage, index=2, paired_at__isnull=False).exists()
