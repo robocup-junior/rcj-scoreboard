@@ -103,6 +103,11 @@ class StaffSnapshot:
             caps |= ROLES[REVIEWER_ROLE].caps
         return frozenset(caps)
 
+    @property
+    def has_role(self) -> bool:
+        """Any staff seat here: admin, host, a role grant or a reviewer row (not referees)."""
+        return self.everything or bool(self.grants) or bool(self.reviewed)
+
     def role_labels(self) -> list[str]:
         keys = set(self.grants)
         if self.reviewed:
@@ -219,3 +224,16 @@ def grantable_roles(user_or_token, tournament: Tournament) -> list[Role]:
         return list(ROLES.values())
     chair_sports = _chair_sports(user, tournament)
     return [r for r in ROLES.values() if r.sport in chair_sports and not r.committee]
+
+
+def is_linked_referee(user, slug: str) -> bool:
+    """Whether ``user`` is linked to a Referee of the tournament ``slug``.
+
+    Remembered on the user object, so the view and the nav context processor share one query.
+    """
+    from soccer.models import Referee
+
+    cache = user.__dict__.setdefault("_linked_referee", {})
+    if slug not in cache:
+        cache[slug] = Referee.objects.filter(tournament__slug=slug, user=user).exists()
+    return cache[slug]

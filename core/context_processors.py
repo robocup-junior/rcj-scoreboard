@@ -25,7 +25,7 @@ from core.models import (
 )
 from core.nav_sections import resolve_section
 from core.roles import Cap
-from core.scopes import staff_snapshot, tournaments_visible_to
+from core.scopes import is_linked_referee, staff_snapshot, tournaments_visible_to
 from core.sports import sport_tree
 
 logger = logging.getLogger(__name__)
@@ -81,7 +81,6 @@ def _tournament_context(user, slug, is_region_admin, match, section_key):
     """Signed-in tournament context, plus the page's league and the per-league caps lookup
     (both reused by the breadcrumb trail)."""
     from rescue.models import RescueDocumentReviewer
-    from soccer.models import Referee
 
     membership_role = (
         TournamentMembership.objects.filter(user=user, tournament__slug=slug)
@@ -133,7 +132,7 @@ def _tournament_context(user, slug, is_region_admin, match, section_key):
         ).values_list("key", "value")
         if value
     }
-    is_referee = Referee.objects.filter(tournament__slug=slug, user=user).exists()
+    is_referee = is_linked_referee(user, slug)
     if snapshot.everything:
         # A host's snapshot skips grants, but a host may still hold a reviewer grant.
         is_reviewer = bool(rescue_league_ids) and (

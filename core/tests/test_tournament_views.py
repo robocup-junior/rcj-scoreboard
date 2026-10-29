@@ -12,6 +12,7 @@ from django.urls import reverse
 from core.forms.tournament import TournamentCreateForm, TournamentUpdateForm
 from core.models import RegionAdmin, Tournament, TournamentMembership
 from core.regions import region_choices
+from core.roles import ROLES
 from core.tests.factories import (
     LeagueFactory,
     RegionAdminFactory,
@@ -20,6 +21,7 @@ from core.tests.factories import (
     TeamFactory,
     TournamentFactory,
     UserFactory,
+    VolunteerFactory,
 )
 from soccer.models import ScheduleTemplate
 from soccer.tests.factories import MatchFactory, RefereeFactory
@@ -56,6 +58,94 @@ class TestHomeView:
     def test_create_button_only_for_region_admins(self, client_for, role, shown):
         body = client_for(role).get("/").content
         assert (reverse("core:tournament_create").encode() in body) is shown
+
+
+FINDER = b"Find your team's schedule"
+STAFF_KINDS = [
+    "host",
+    "region_admin",
+    "superuser",
+    "scorer",
+    *ROLES,
+    "reviewer_row",
+    "referee",
+]
+
+
+class TestScheduleFinder:
+    """#384: the finder is for teams and visitors; staff use the Teams lists instead."""
+
+    @pytest.fixture(autouse=True)
+    def team(self, tournament):
+        # A rescue league too, so ``reviewer_row`` gets its reviewer rows.
+        LeagueFactory(tournament=tournament, league_type="rescue", abbrev="RL")
+        return TeamFactory(league=LeagueFactory(tournament=tournament, abbrev="SC"))
+
+    @pytest.mark.parametrize("role", STAFF_KINDS)
+    def test_staff_do_not_see_the_finder(self, client_for, public_tournament, role):
+        response = client_for(role).get(f"/t/{public_tournament.slug}/")
+        assert response.status_code == 200
+        assert FINDER not in response.content
+        assert not response.context["schedule_teams"]
+
+    def test_linked_volunteer_does_not_see_the_finder(self, client, public_tournament):
+        user = UserFactory()
+        VolunteerFactory(tournament=public_tournament, user=user)
+        client.force_login(user)
+        response = client.get(f"/t/{public_tournament.slug}/")
+        assert FINDER not in response.content
+        assert not response.context["schedule_teams"]
+
+    def test_volunteer_linked_elsewhere_sees_the_finder(self, client, public_tournament):
+        user = UserFactory()
+        VolunteerFactory(tournament=TournamentFactory(), user=user)
+        VolunteerFactory(tournament=public_tournament, user=None)
+        client.force_login(user)
+        assert FINDER in client.get(f"/t/{public_tournament.slug}/").content
+
+    def test_referee_check_is_shared_with_the_sidebar(self, client_for, public_tournament):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        with CaptureQueriesContext(connection) as ctx:
+            client_for("referee").get(f"/t/{public_tournament.slug}/")
+        referee_queries = [
+            q for q in ctx if 'FROM "soccer_referee"' in q["sql"] and "LIMIT 1" in q["sql"]
+        ]
+        assert len(referee_queries) == 1
+
+    @pytest.mark.parametrize("role", ["anon", "viewer", "foreign_admin"])
+    def test_visitors_see_the_finder(self, client_for, public_tournament, team, role):
+        body = client_for(role).get(f"/t/{public_tournament.slug}/").content
+        assert FINDER in body
+        assert team.name.encode() in body
+
+    def test_team_contact_sees_the_finder(self, client, public_tournament, team):
+        contact = UserFactory()
+        team.contacts.create(email=contact.email, kind="mentor")
+        client.force_login(contact)
+        assert FINDER in client.get(f"/t/{public_tournament.slug}/").content
+
+    def test_private_tournament_behaves_as_before(self, client_for, tournament, team):
+        url = f"/t/{tournament.slug}/"
+        assert client_for("anon").get(url).status_code == 404
+        assert client_for("anon").get(url, {"team": team.pk}).status_code == 404
+        assert FINDER in client_for("viewer").get(url).content
+        assert FINDER not in client_for("host").get(url).content
+
+    @pytest.mark.parametrize("role", ["anon", "host"])
+    def test_team_query_still_redirects_to_the_schedule(
+        self, client_for, public_tournament, team, role
+    ):
+        response = client_for(role).get(f"/t/{public_tournament.slug}/", {"team": team.pk})
+        assert response["Location"] == reverse(
+            "tournament:team_schedule",
+            kwargs={
+                "slug": public_tournament.slug,
+                "abbrev": team.league.abbrev,
+                "team_pk": team.pk,
+            },
+        )
 
 
 class TestDashboard:
