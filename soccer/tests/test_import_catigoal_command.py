@@ -9,6 +9,7 @@ from core.tests.factories import TournamentFactory, UserFactory
 from soccer.catigoal.client import CatigoalError
 from soccer.models import Match
 from soccer.tests.catigoal_fixtures import fake_fetch
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -80,8 +81,9 @@ def test_every_audit_entry_names_the_importer():
 
 def test_archived_tournament_is_not_reimported():
     _run("RCJE26")
-    Tournament.objects.filter(slug="rcje26").update(
-        is_archived=True, archived_at="2026-06-01T00:00Z"
-    )
+    with unlogged_writes("test data: archive the imported tournament"):
+        Tournament.objects.filter(slug="rcje26").update(
+            is_archived=True, archived_at="2026-06-01T00:00Z"
+        )
     with pytest.raises(CommandError, match="archived"):
         _run("RCJE26")

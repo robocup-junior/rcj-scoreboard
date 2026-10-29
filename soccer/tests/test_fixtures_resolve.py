@@ -15,6 +15,7 @@ from soccer.fixtures import (
 from soccer.fixtures.resolve import _winner_loser
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.tests.factories import MatchFactory, make_soccer_stage, report_match
+from tests.audit_guard import unlogged_writes
 
 S = Match.Status
 _CLEARED = {
@@ -39,13 +40,14 @@ _CLEARED = {
 def test_winner_loser(status, goals, points, expected):
     """Shapes are written with ``update()`` since several are invalid for ``save()``."""
     match = MatchFactory()
-    Match.objects.filter(pk=match.pk).update(
-        status=status,
-        home_goals=goals[0],
-        away_goals=goals[1],
-        home_points=points[0],
-        away_points=points[1],
-    )
+    with unlogged_writes("test data: result shapes save() would refuse"):
+        Match.objects.filter(pk=match.pk).update(
+            status=status,
+            home_goals=goals[0],
+            away_goals=goals[1],
+            home_points=points[0],
+            away_points=points[1],
+        )
     match.refresh_from_db()
     home, away = match.home_team, match.away_team
     want = {"home": (home, away), "away": (away, home), None: (None, None)}[expected]
@@ -60,7 +62,8 @@ def _bracket(size=4, *, bronze=True, abbrev=None, stage_order=None):
         STAGE_TYPE_SINGLE_ELIM, entries=size, se_bracket_size=size, league=league
     )
     if stage_order is not None:
-        Stage.objects.filter(pk=stage.pk).update(order=stage_order)
+        with unlogged_writes("test data: the stage order"):
+            Stage.objects.filter(pk=stage.pk).update(order=stage_order)
     return {m.code.rsplit(":", 1)[1]: m for m in generate_single_elim(stage)}
 
 
@@ -134,7 +137,8 @@ class TestResolve:
         m = _bracket()
         report_match(m["SF1"], 3, 1)
         resolve_downstream_placeholders(m["SF1"])
-        Match.objects.filter(pk=m["SF1"].pk).update(**rollback)
+        with unlogged_writes("test data: a reopened or cancelled feeder"):
+            Match.objects.filter(pk=m["SF1"].pk).update(**rollback)
         assert resolve_downstream_placeholders(*_fresh(m["SF1"])) == 2
         final, bronze = _fresh(m["F"], m["3RD"])
         assert final.home_team is None
@@ -147,21 +151,24 @@ class TestResolve:
         resolve_downstream_placeholders(m["SF1"])
         resolve_downstream_placeholders(m["SF2"])
         report_match(*_fresh(m["F"]), 1, 0)
-        Match.objects.filter(pk=m["SF1"].pk).update(status=S.SCHEDULED, **_CLEARED)
+        with unlogged_writes("test data: a feeder put back to scheduled"):
+            Match.objects.filter(pk=m["SF1"].pk).update(status=S.SCHEDULED, **_CLEARED)
         with pytest.raises(FixtureGenerationError, match="reopen it first"):
             resolve_downstream_placeholders(*_fresh(m["SF1"]))
 
     def test_refuses_bye_feeder(self):
         sf1 = _bracket()["SF1"]
-        Match.objects.filter(pk=sf1.pk).update(is_bye=True)
+        with unlogged_writes("test data: a bye feeder"):
+            Match.objects.filter(pk=sf1.pk).update(is_bye=True)
         with pytest.raises(FixtureGenerationError, match="bye feeder"):
             resolve_downstream_placeholders(*_fresh(sf1))
 
     def test_refuses_reported_feeder_without_a_winner(self):
         sf1 = _bracket()["SF1"]
-        Match.objects.filter(pk=sf1.pk).update(
-            status=S.COMPLETED, home_goals=2, away_goals=2, home_points=1, away_points=1
-        )
+        with unlogged_writes("test data: a reported feeder without a winner"):
+            Match.objects.filter(pk=sf1.pk).update(
+                status=S.COMPLETED, home_goals=2, away_goals=2, home_points=1, away_points=1
+            )
         with pytest.raises(FixtureGenerationError, match="no winner could be determined"):
             resolve_downstream_placeholders(*_fresh(sf1))
 

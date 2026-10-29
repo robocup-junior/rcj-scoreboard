@@ -34,6 +34,7 @@ from soccer.tests.scheduling_helpers import (
     scheduled_match,
 )
 from soccer.views.autoplace import build_plan
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 MIN = datetime.timedelta(minutes=1)
@@ -210,7 +211,8 @@ def test_manual_rejects_conflicts_without_writing(stage, problem):
         MatchRefereeFactory(match=existing, referee=ref)
         refs = [ref]
     if problem == "window":
-        field.availability.update(ends_at=datetime.time(10, 10))
+        with unlogged_writes("test data: a shorter field window"):
+            field.availability.update(ends_at=datetime.time(10, 10))
     if problem == "foreign":
         field = FieldFactory()
     if problem == "league":

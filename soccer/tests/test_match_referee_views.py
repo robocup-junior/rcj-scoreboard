@@ -8,6 +8,7 @@ from core.tests.factories import UserFactory
 from soccer import assignments
 from soccer.models import Match, MatchReferee
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -81,7 +82,8 @@ def _make_non_scheduled(match, status):
     if status == Match.Status.COMPLETED:
         win = match.stage.league.scoring().points_win
         updates.update(home_goals=1, away_goals=0, home_points=win, away_points=0)
-    Match.objects.filter(pk=match.pk).update(**updates)
+    with unlogged_writes("test data: a match that is no longer scheduled"):
+        Match.objects.filter(pk=match.pk).update(**updates)
 
 
 @pytest.mark.parametrize("status", [Match.Status.COMPLETED, Match.Status.CANCELLED])

@@ -17,6 +17,7 @@ from soccer.tests.factories import (
     RefereeLeagueEligibilityFactory,
     RobotFactory,
 )
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -231,7 +232,8 @@ def test_inspection_status_uses_todays_date_in_tournament_zone(
     import datetime
 
     robot = inspected["Ok"].robots.get()
-    robot.inspections.update(inspection_date=datetime.date(2001, 1, 1))
+    with unlogged_writes("test data: an inspection from another day"):
+        robot.inspections.update(inspection_date=datetime.date(2001, 1, 1))
     response = client_as("inspector").get(
         teams_url(tournament), {"league": league.pk, "inspection": "ok"}
     )

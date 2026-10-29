@@ -20,6 +20,7 @@ from core.views import stage_entry as stage_entry_views
 from soccer.fixtures import generate_round_robin, generate_swiss_round
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match, SoccerStageConfig
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
+from tests.audit_guard import unlogged_writes
 from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
@@ -109,7 +110,8 @@ def test_stage_actions_are_offered_only_on_soccer_stages(client, tournament, app
         stage=stage, team=TeamFactory(league=league), frozen_at=FROZEN if frozen else None
     )
     # bulk_create skips Match.save(), which needs soccer scoring and fails in a rescue league.
-    Match.objects.bulk_create([Match(stage=stage, sequence=1, status=Match.Status.SCHEDULED)])
+    with unlogged_writes("test data: a match in a non-soccer league"):
+        Match.objects.bulk_create([Match(stage=stage, sequence=1, status=Match.Status.SCHEDULED)])
     committee = UserFactory()
     StaffGrant.objects.create(user=committee, tournament=tournament, role=f"{app}.committee")
     client.force_login(committee)
@@ -356,7 +358,8 @@ def se_target(public_tournament, league):
     source = StageFactory(league=league, name="Source Groups", order=1)
     target = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM, order=2)
     SoccerStageConfigFactory(stage=target, se_bracket_size=4)
-    SoccerStageConfig.objects.filter(stage=target).update(seed_source_stage=source)
+    with unlogged_writes("test data: seed from the earlier stage"):
+        SoccerStageConfig.objects.filter(stage=target).update(seed_source_stage=source)
     return target
 
 
@@ -368,12 +371,14 @@ def test_populate_button_shown_to_host_for_seeded_se_stage(client_for, se_target
 
 
 def _no_seed_source(stage):
-    SoccerStageConfig.objects.filter(stage=stage).update(seed_source_stage=None)
+    with unlogged_writes("test data: drop the seed source"):
+        SoccerStageConfig.objects.filter(stage=stage).update(seed_source_stage=None)
 
 
 def _make_round_robin(stage):
-    type(stage).objects.filter(pk=stage.pk).update(stage_type="round_robin")
-    SoccerStageConfig.objects.filter(stage=stage).update(se_bracket_size=None, rr_legs=1)
+    with unlogged_writes("test data: change the stage type"):
+        type(stage).objects.filter(pk=stage.pk).update(stage_type="round_robin")
+        SoccerStageConfig.objects.filter(stage=stage).update(se_bracket_size=None, rr_legs=1)
 
 
 def _add_match(stage):
@@ -505,7 +510,8 @@ def test_list_fixtures_show_kickoff_and_field_once_placed(
 ):
     field = FieldFactory(tournament=public_tournament, name="Pitch A")
     kickoff = datetime.datetime(2099, 4, 20, 9, 30, tzinfo=datetime.UTC)
-    Match.objects.filter(stage=swiss_stage).update(field=field, scheduled_start=kickoff)
+    with unlogged_writes("test data: place the fixtures"):
+        Match.objects.filter(stage=swiss_stage).update(field=field, scheduled_start=kickoff)
     body = client_for("host").get(_url("entry_list", swiss_stage)).content.decode()
     assert "Pitch A" in body
     assert "Not placed" not in body

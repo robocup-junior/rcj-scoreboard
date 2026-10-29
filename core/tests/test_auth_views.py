@@ -15,6 +15,7 @@ from sesame.utils import get_query_string
 
 from core.tests.factories import UserFactory
 from core.views.auth import SESSION_CHALLENGE_KEY
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -85,7 +86,8 @@ def test_post_mails_a_link_carrying_the_session_challenge(client):
 
 def test_post_finds_user_stored_with_unnormalised_casing(client):
     # update() bypasses the lowercasing in save().
-    User.objects.filter(pk=UserFactory().pk).update(email="MixedCase@Example.Test")
+    with unlogged_writes("test data: an address stored before save() lowercased it"):
+        User.objects.filter(pk=UserFactory().pk).update(email="MixedCase@Example.Test")
     _assert_generic(_post(client, "mixedcase@example.test"))
     assert len(mail.outbox) == 1
     assert User.objects.filter(email__iexact="mixedcase@example.test").count() == 1

@@ -1697,6 +1697,30 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   .photo-upload-row .btn { width: 100%; justify-content: center; }
 }
 
+/* Activity: the whole record before / after an entry, in the table's last two columns */
+.record > summary { white-space: nowrap; }
+.record-fields { margin: 0; padding-top: 8px; min-width: 18rem; font-size: 12.5px; }
+.record-fields > div {
+  display: grid;
+  grid-template-columns: minmax(7rem, max-content) 1fr;
+  gap: 0 10px;
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+.record-fields dt { font-weight: 500; color: var(--ink-2); }
+.record-fields dd { margin: 0; overflow-wrap: anywhere; }
+.record-fields > .record-changed { background: var(--accent-soft); }
+.record-fields > .record-changed dt { color: var(--ink); font-weight: 600; }
+.record-unknown { color: var(--mute); font-style: italic; }
+@media (max-width: 760px) {
+  /* On a card: two collapsed sections at the bottom, full width. */
+  /* :not(.hide-sm): a side the entry has no record for stays hidden on a card. */
+  .table.stack > tbody > tr > td.record-cell:not(.hide-sm) { display: block; text-align: left; }
+  .record-fields { min-width: 0; }
+  /* One flex item, so the change reads as a sentence instead of a row of fragments. */
+  .activity-change { text-align: left; }
+}
+
 /* MAC QR scanner */
 .mac-scan-btn { margin-left: 0.5rem; }
 /* The flex gap already spaces the button; a margin would overflow the mobile row. */

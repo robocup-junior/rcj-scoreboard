@@ -24,6 +24,7 @@ from soccer.tests.factories import (
     RefereeLeagueEligibilityFactory,
 )
 from soccer.views.autoplace import _UNPLACED_REASON_LABELS, _unplaced_detail_text, build_plan
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -171,7 +172,8 @@ class TestConfirmPage:
 
 
 def _unfreeze(stage):
-    stage.entries.update(frozen_at=None)
+    with unlogged_writes("test data: unfreeze the entries"):
+        stage.entries.update(frozen_at=None)
 
 
 def _delete_matches(stage):

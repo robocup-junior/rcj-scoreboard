@@ -34,6 +34,7 @@ from soccer.tests.scheduling_helpers import (
     scheduled_match,
 )
 from soccer.tests.test_catigoal_committer import _import, _republish
+from tests.helpers import entry_markers
 
 pytestmark = pytest.mark.django_db
 
@@ -321,7 +322,7 @@ def test_reopen_entry_is_scoped(stage):
     reopen_match(match=match, actor=actor, submitted_version=match.version)
 
     (entry,) = new_entries(before, Match)
-    assert entry.additional_data == {
+    assert entry_markers(entry) == {
         "event": "match_reopen",
         "tournament_id": stage.league.tournament_id,
     }
@@ -393,3 +394,38 @@ def test_catigoal_referee_sync_logs_create_and_role_change():
     for entry in (created, updated):
         assert entry.additional_data["tournament_id"] == tournament_id
         assert entry.actor == actor
+
+
+def test_field_delete_logs_the_cleared_match_field(host_client, tournament, stage, host):
+    field = open_field(tournament)
+    field.leagues.add(stage.league)
+    match = scheduled_match(stage, field=field)
+    other = MatchFactory(stage=stage)  # not on the field: untouched
+    before = snapshot()
+
+    response = host_client.post(
+        reverse(
+            "tournament:field_delete",
+            kwargs={"slug": tournament.slug, "abbrev": stage.league.abbrev, "pk": field.pk},
+        )
+    )
+
+    assert response.status_code == 302
+    (entry,) = new_entries(before, Match, LogEntry.Action.UPDATE)
+    assert entry.object_pk == str(match.pk) != str(other.pk)
+    assert entry.changes_dict == {"field": [str(field.pk), "None"]}
+    assert entry.additional_data["tournament_id"] == tournament.pk
+    assert entry.actor == host
+
+
+def test_m2m_add_logs_the_new_referee_rows(stage, league):
+    match = scheduled_match(stage)
+    referee = eligible_referee(league)
+    before = snapshot()
+
+    match.referees.add(referee, through_defaults={"role": MatchReferee.Role.MAIN})
+
+    row = MatchReferee.objects.get(match=match, referee=referee)
+    (entry,) = _match_referee_entries(before, LogEntry.Action.CREATE)
+    assert entry.object_pk == str(row.pk)
+    assert entry.changes_dict["role"] == ["None", "main"]

@@ -18,6 +18,7 @@ from soccer.models import (
     SoccerStageConfig,
 )
 from soccer.tests.factories import make_soccer_stage
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -69,7 +70,8 @@ def test_refuses_config_whose_type_field_was_nulled_by_update(stage_type):
     stage, _ = make_soccer_stage(stage_type, entries=4)
     # Swap to another type field so the exactly-one CheckConstraint still holds.
     other_field = "swiss_rounds" if field != "swiss_rounds" else "rr_legs"
-    SoccerStageConfig.objects.filter(stage=stage).update(**{field: None, other_field: 1})
+    with unlogged_writes("test data: a config no form would save"):
+        SoccerStageConfig.objects.filter(stage=stage).update(**{field: None, other_field: 1})
     with pytest.raises(FixtureGenerationError, match=f"no {field}"):
         generate_fixtures(Stage.objects.get(pk=stage.pk))
 

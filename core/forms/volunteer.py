@@ -7,9 +7,11 @@ inside its transaction; assignments go through ``core.builtin_roles``, which tur
 staff role into a ``StaffGrant``.
 """
 
+from auditlog.models import LogEntry
 from django import forms
 from django.contrib.auth import get_user_model
 
+from core.audit import created_changes, log_bulk
 from core.builtin_roles import (
     BUILTIN_BY_LABEL,
     account_for_email,
@@ -143,7 +145,7 @@ class VolunteerRoleCreateForm(forms.Form):
 
     def save(self) -> list[VolunteerRole]:
         data = self.cleaned_data
-        return VolunteerRole.objects.bulk_create(
+        roles = VolunteerRole.objects.bulk_create(
             VolunteerRole(
                 tournament=self.tournament,
                 league=league,
@@ -152,6 +154,9 @@ class VolunteerRoleCreateForm(forms.Form):
             )
             for league in (list(data["leagues"]) or [None])
         )
+        # bulk_create skips auditlog: one CREATE entry per league's role.
+        log_bulk(roles, action=LogEntry.Action.CREATE, changes_for=created_changes)
+        return roles
 
 
 class VolunteerEventForm(_TournamentPinnedForm):
