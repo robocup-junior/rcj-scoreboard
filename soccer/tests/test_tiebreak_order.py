@@ -130,3 +130,20 @@ def test_validation_and_form_field():
     assert field.clean("") == ["goal_difference", "head_to_head"]
     with pytest.raises(ValidationError):
         field.clean("coin_toss")
+
+
+def test_goals_scored_tiebreak_uses_the_counted_goals():
+    """Decided (#432/#433): "goals scored" reads the goals as counted (capped), not actual."""
+    from core.models import League
+
+    if "goal_diff_cap" not in {f.name for f in League._meta.fields}:
+        pytest.skip("needs the goal difference cap (#433)")
+    stage, teams = _stage(["goal_difference", "goals_scored"])
+    stage.league.goal_diff_cap = 10
+    stage.league.save()
+    # A won 13:2 (counts 12:2), B won 12:2: level on counted goal difference AND goals
+    # scored, although A scored more in fact.
+    _play(stage, teams, ("A", "C", 13, 2), ("B", "D", 12, 2))
+    rows = {r.team.name: r for r in compute(stage)}
+    assert rows["A"].goals_for == rows["B"].goals_for == 12
+    assert rows["A"].place == rows["B"].place
