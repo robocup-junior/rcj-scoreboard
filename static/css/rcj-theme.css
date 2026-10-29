@@ -2467,3 +2467,10 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 @media (prefers-reduced-motion: no-preference) {
   html { scroll-behavior: smooth; }
 }
+
+/* "Reach team": staff-only Discord / phone of a team's contacts (#384). */
+.team-reach { font-size: 0.85rem; margin-top: 4px; text-align: left; }
+.team-reach > summary { cursor: pointer; }
+.team-reach-name { color: var(--bs-secondary-color, #6c757d); }
+.team-reach-list { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 6px; }
+.team-reach-list li { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }

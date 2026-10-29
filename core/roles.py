@@ -28,6 +28,7 @@ class Cap(StrEnum):
     LEAGUE_CONFIGURE = "league.configure"  # league settings, stages, entries, teams, maps, fields
     TEAMS_PII_VIEW = "teams.pii.view"  # team member names, emails
     TEAMS_AFFILIATION_VIEW = "teams.affiliation.view"  # team school / region (not public)
+    TEAMS_REACH_VIEW = "teams.reach.view"  # contacts' Discord handle and phone, not their emails
     SCHEDULE_VIEW = "schedule.view"  # internal schedule, run list, stage progress
     SCHEDULE_EDIT = "schedule.edit"  # generate fixtures / schedules, delete runs
     RESULTS_ENTER = "results.enter"  # score matches and runs, judge screens
@@ -71,6 +72,7 @@ CAP_LABELS: dict[Cap, str] = {
     Cap.LEAGUE_CONFIGURE: "Set up leagues, stages, entries, teams, maps and fields",
     Cap.TEAMS_PII_VIEW: "See team members and contacts",
     Cap.TEAMS_AFFILIATION_VIEW: "See each team's school and region",
+    Cap.TEAMS_REACH_VIEW: "See contacts' Discord handles and phone numbers",
     Cap.SCHEDULE_VIEW: "See the internal schedule and run list",
     Cap.SCHEDULE_EDIT: "Generate and change schedules",
     Cap.RESULTS_ENTER: "Enter scores",
@@ -158,8 +160,16 @@ ROLES: dict[str, Role] = {
             "soccer.scorekeeper",
             Sport.SOCCER,
             "Scorekeeper",
-            "Results desk: enters and corrects unsigned match results for every match.",
-            frozenset({Cap.RESULTS_ENTER, Cap.SCHEDULE_VIEW, Cap.TEAMS_AFFILIATION_VIEW}),
+            "Results desk: enters and corrects unsigned match results for every match; sees how to "
+            "reach a team (Discord, phone).",
+            frozenset(
+                {
+                    Cap.RESULTS_ENTER,
+                    Cap.SCHEDULE_VIEW,
+                    Cap.TEAMS_AFFILIATION_VIEW,
+                    Cap.TEAMS_REACH_VIEW,
+                }
+            ),
         ),
         Role(
             "soccer.inspector",
