@@ -18,7 +18,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from soccer import scheduling
-from soccer.models import Match, MatchReferee, ScheduleTemplate
+from soccer.models import Match, MatchReferee, ScheduleTemplate, SoccerStageConfig
 from soccer.scheduling import UnplacedReason
 from soccer.tests.factories import MatchRefereeFactory
 from soccer.tests.scheduling_helpers import (
@@ -483,3 +483,47 @@ def test_dependency_floor_ignores_later_and_cancelled_matches(tournament, league
     assert scheduling.autoplace_stage(stage).placed_count == 1
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 9)
+
+
+def test_swiss_round_starts_after_the_whole_previous_round(tournament, league, field, ref):
+    stage = StageFactory(league=league, stage_type="swiss")
+    a, b, c, d = (TeamFactory(league=league) for _ in range(4))
+    first, second = _rounds(stage, 2)
+    elsewhere = FieldFactory(tournament=tournament)
+    scheduled_match(
+        stage,
+        sequence=1,
+        start=at(tournament, 10, 30),
+        home_team=a,
+        away_team=b,
+        field=elsewhere,
+        stage_round=first,
+    )
+    # The round's last match ends at 11:25; round 2 is paired from its result too.
+    scheduled_match(
+        stage,
+        sequence=2,
+        start=at(tournament, 11),
+        home_team=c,
+        away_team=d,
+        field=FieldFactory(tournament=tournament),
+        stage_round=first,
+    )
+    match = pending_match(stage, sequence=3, home_team=a, away_team=b, stage_round=second)
+
+    assert scheduling.autoplace_stage(stage).placed_count == 1
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 11, 25)
+
+
+def test_stage_seeded_from_another_starts_after_the_source_stage(tournament, league, field, ref):
+    source = StageFactory(league=league, stage_type="round_robin", order=1)
+    final = StageFactory(league=league, stage_type="single_elim", order=2)
+    SoccerStageConfig.objects.create(stage=final, se_bracket_size=2, seed_source_stage=source)
+    # The source stage's last match decides who plays the final: it ends at 11:25.
+    scheduled_match(source, start=at(tournament, 11), field=FieldFactory(tournament=tournament))
+    match = pending_match(final, sequence=1)
+
+    assert scheduling.autoplace_stage(final).placed_count == 1
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 11, 25)

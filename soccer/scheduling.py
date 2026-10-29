@@ -440,14 +440,33 @@ def _place_match(placement: PlannedPlacement) -> None:
     log_bulk(rows, action=LogEntry.Action.CREATE, changes_for=created_changes)
 
 
-def _stage_team_ends(stage) -> dict[int, list[tuple[int, datetime.datetime]]]:
-    """``{team_id: [(sequence, end), ...]}`` of the stage's placed matches, for ordering."""
-    ends: dict[int, list[tuple[int, datetime.datetime]]] = {}
+def _stage_team_ends(stage) -> dict:
+    """Ends of the stage's placed matches, for ordering (#385).
+
+    ``{team_id: [(sequence, end), ...]}`` per team, ``{("round", index): [end, ...]}`` per
+    Swiss round, and ``{"source": [end, ...]}`` for the stage the stage is seeded from.
+    """
+    ends: dict = {}
+    config = SoccerStageConfig.objects.filter(stage=stage).only("seed_source_stage").first()
+    if config is not None and config.seed_source_stage_id is not None:
+        ends["source"] = [
+            _span(m)[1]
+            for m in Match.objects.filter(
+                stage_id=config.seed_source_stage_id, scheduled_start__isnull=False, is_bye=False
+            )
+            .exclude(status__in=[Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
+            .select_related(
+                "stage__league__tournament__schedule_template",
+                "stage__league__schedule_overrides",
+            )
+        ]
     placed = (
         Match.objects.filter(stage=stage, scheduled_start__isnull=False, is_bye=False)
         .exclude(status__in=[Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
         .select_related(
-            "stage__league__tournament__schedule_template", "stage__league__schedule_overrides"
+            "stage_round",
+            "stage__league__tournament__schedule_template",
+            "stage__league__schedule_overrides",
         )
     )
     for m in placed:
@@ -460,16 +479,31 @@ def _record_team_end(ends, match, start) -> None:
     for tid in (match.home_team_id, match.away_team_id):
         if tid is not None:
             ends.setdefault(tid, []).append((match.sequence, end))
+    if match.stage_round_id is not None:
+        ends.setdefault(("round", match.stage_round.index), []).append(end)
 
 
 def _dependency_floor(match, ends) -> datetime.datetime | None:
-    """Latest end of either team's earlier-sequence matches in the stage (#385)."""
-    floors = [
+    """When the match may start at the earliest (#385).
+
+    After either team's earlier-sequence matches in the stage (a knockout match's feeders),
+    for a Swiss round after every match of the earlier rounds (it is paired from their
+    results), and after every match of the stage this stage is seeded from.
+    """
+    floors = list(ends.get("source", ()))
+    floors += [
         end
         for tid in (match.home_team_id, match.away_team_id)
         for sequence, end in ends.get(tid, ())
         if sequence < match.sequence
     ]
+    if match.stage_round_id is not None:
+        floors += [
+            end
+            for key, round_ends in ends.items()
+            if isinstance(key, tuple) and key[0] == "round" and key[1] < match.stage_round.index
+            for end in round_ends
+        ]
     return max(floors, default=None)
 
 
@@ -545,14 +579,15 @@ def _fill(stage, n_referees_per_match, mode, persist) -> AutoplaceReport:
         .select_related(
             "stage__league__tournament",
             "stage__league__schedule_overrides",
+            "stage_round",
             "home_team",
             "away_team",
         )
         .order_by("sequence", "id")
     )
     report = AutoplaceReport(placed_count=0, unplaced=[])
-    ordered = stage.stage_type in _RESULT_ORDERED_STAGE_TYPES
-    team_ends = _stage_team_ends(stage) if ordered else {}
+    team_ends = _stage_team_ends(stage)
+    ordered = stage.stage_type in _RESULT_ORDERED_STAGE_TYPES or "source" in team_ends
     for match in pending:
         outcome = _attempt_match(
             match,

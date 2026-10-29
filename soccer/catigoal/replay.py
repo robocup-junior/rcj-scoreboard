@@ -377,6 +377,8 @@ class Replay:
                     entries=None,
                     se_bracket_size=2,
                     third_place_match=False,
+                    # Seeded by hand from Swiss places 3-4, but still after the Swiss stage.
+                    seed_source_stage=lg.swiss,
                     referees_per_match=refs,
                 )
                 order += 2
