@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from core.models import tournament_tz
-from soccer.inspection import tournament_today
+from soccer.inspection import day_bounds, tournament_today
 
 
 class Need(StrEnum):
@@ -395,3 +395,43 @@ def pregame_match_error(robot, profile, match, *, correcting=False) -> str | Non
     if match.stage.league_id != robot.team.league_id or robot.number > profile.robots_per_team:
         return "This robot does not play that match."
     return None
+
+
+def pregame_warning_text(count: int) -> str:
+    noun = "match" if count == 1 else "matches"
+    verb = "needs" if count == 1 else "will need"
+    return f"{count} {noun} today {verb} a pre-game inspection."
+
+
+def pregame_matches_today(league, *, today=None) -> int:
+    """How many matches of ``league`` on its local day need a pre-game inspection (#403).
+
+    Scheduled matches with a team on each side that are not yet cleared by a full inspection
+    recorded for that match: what switching the league to every-game mode puts in front of the
+    inspection desk.
+    """
+    from soccer.models import Inspection, Match
+
+    tournament = league.tournament
+    today = today or tournament_today(tournament)
+    start, end = day_bounds(today, tournament_tz(tournament))
+    matches = list(
+        Match.objects.filter(
+            stage__league=league,
+            status=Match.Status.SCHEDULED,
+            scheduled_start__gte=start,
+            scheduled_start__lt=end,
+            home_team__isnull=False,
+            away_team__isnull=False,
+        ).exclude(is_bye=True)
+    )
+    if not matches:
+        return 0
+    cleared = {}
+    for match_id, team_id in Inspection.objects.filter(
+        for_match_id__in=[m.pk for m in matches]
+    ).values_list("for_match_id", "robot__team_id"):
+        cleared.setdefault(match_id, set()).add(team_id)
+    return sum(
+        1 for m in matches if not {m.home_team_id, m.away_team_id} <= cleared.get(m.pk, set())
+    )

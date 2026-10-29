@@ -1459,6 +1459,8 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .inspection-marker.inspection-conditional { color: var(--warn); font-weight: 700; }
 .inspection-marker.inspection-blocked { color: var(--danger); font-weight: 700; text-decoration: none; white-space: normal; }
 .inspection-marker.inspection-pregame { color: var(--warn); }
+.inspection-reasons { display: inline-block; font-size: 11px; font-weight: 400; margin-left: 4px; }
+.inspection-reasons summary { cursor: pointer; display: inline; color: var(--mute); }
 .inspection-marker.inspection-ok { color: var(--ok); }
 .mre-score { display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; }
 .mre-row .match-stepper {

@@ -16,6 +16,7 @@ from core.archive import TournamentArchived, lock_tournament
 from core.audit import audit_context
 from core.ratelimit import client_ip
 from soccer.inspection import confirm_conditions
+from soccer.inspection_notices import notices_for_league
 from soccer.inspection_rules import block_message, match_block, match_clearances
 from soccer.models import Match, MatchCapabilityToken, Module, ResultSubmission
 from soccer.scheduling import effective_match_timing
@@ -256,6 +257,7 @@ def _match_payload(match):
         )
         payload[f"{side}_can_play"] = clearance.can_play if clearance else True
     payload["inspection_mode"] = mode
+    payload["inspection_notices"] = notices_for_league(match.stage.league)
     payload.update(_block_payload(match))
     payload.update(
         field=match.field.short_name if match.field_id else None,
