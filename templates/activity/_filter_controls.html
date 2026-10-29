@@ -1,0 +1,107 @@
+{# Activity filter controls (#399), inside templates/_saved_filter_bar.html. Needs filter (an ActivityFilter), choices and state. #}
+<div>
+  <label for="fbar-league">League</label>
+  <select id="fbar-league" name="league" class="form-select form-select-sm{% if filter.league %} set{% endif %}">
+    <option value="">All leagues</option>
+    {% for league in choices.leagues %}
+      <option value="{{ league.pk }}"{% if filter.league == league.pk %} selected{% endif %}>{{ league.abbrev }} · {{ league.name }}</option>
+    {% endfor %}
+  </select>
+</div>
+<div>
+  <label for="fbar-team">Team</label>
+  <select id="fbar-team" name="team" class="form-select form-select-sm{% if filter.team %} set{% endif %}">
+    <option value="">Any team</option>
+    {% for league, teams in choices.teams %}
+      <optgroup label="{{ league.abbrev }}">
+        {% for team in teams %}
+          <option value="{{ team.pk }}"{% if filter.team == team.pk %} selected{% endif %}>{{ team.name }}</option>
+        {% endfor %}
+      </optgroup>
+    {% endfor %}
+  </select>
+</div>
+<div>
+  <label for="fbar-referee">Referee</label>
+  <select id="fbar-referee" name="referee" class="form-select form-select-sm{% if filter.referee %} set{% endif %}">
+    <option value="">Any referee</option>
+    {% for referee in choices.referees %}
+      <option value="{{ referee.pk }}"{% if filter.referee == referee.pk %} selected{% endif %}>{{ referee }}</option>
+    {% endfor %}
+  </select>
+</div>
+<div>
+  <label for="fbar-match">Match</label>
+  <input id="fbar-match" name="match" type="search" class="form-control form-control-sm{% if filter.match %} set{% endif %}"
+         placeholder="Code, e.g. SE-12" value="{{ filter.match|default:'' }}" autocomplete="off">
+</div>
+<div>
+  <label for="fbar-field">Field</label>
+  <select id="fbar-field" name="field" class="form-select form-select-sm{% if filter.field %} set{% endif %}">
+    <option value="">Any field</option>
+    {% for field in choices.fields %}
+      <option value="{{ field.pk }}"{% if filter.field == field.pk %} selected{% endif %}>{{ field.name }}</option>
+    {% endfor %}
+  </select>
+</div>
+<div>
+  <label for="fbar-event">Event</label>
+  <select id="fbar-event" name="event" class="form-select form-select-sm{% if filter.event %} set{% endif %}">
+    <option value="">Any event</option>
+    <optgroup label="Action">
+      {% for value, label in choices.actions %}
+        <option value="{{ value }}"{% if filter.event == value %} selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </optgroup>
+    {% if choices.events %}
+      <optgroup label="Named events">
+        {% for value, label in choices.events %}
+          <option value="{{ value }}"{% if filter.event == value %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </optgroup>
+    {% endif %}
+  </select>
+</div>
+<div>
+  <label for="fbar-source">Source</label>
+  <select id="fbar-source" name="source" class="form-select form-select-sm{% if filter.source %} set{% endif %}">
+    <option value="">Any source</option>
+    {% for value, label in choices.sources %}
+      <option value="{{ value }}"{% if filter.source == value %} selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select>
+</div>
+<div>
+  <label for="fbar-who">Who</label>
+  <select id="fbar-who" name="who" class="form-select form-select-sm{% if filter.actor_id %} set{% endif %}">
+    <option value="">Anyone</option>
+    {% for actor in choices.actors %}
+      <option value="{{ actor.pk }}"{% if actor.pk == filter.actor_id %} selected{% endif %}>{{ actor.email }}</option>
+    {% endfor %}
+  </select>
+</div>
+<div>
+  <label for="fbar-what">What</label>
+  <select id="fbar-what" name="what" class="form-select form-select-sm{% if filter.kind %} set{% endif %}">
+    <option value="">Everything</option>
+    {% for pk, name in choices.kinds %}
+      <option value="{{ pk }}"{% if pk == filter.kind %} selected{% endif %}>{{ name|capfirst }}</option>
+    {% endfor %}
+  </select>
+</div>
+<div>
+  <label for="fbar-from">From</label>
+  <input id="fbar-from" name="from" type="date" class="form-control form-control-sm{% if filter.date_from %} set{% endif %}"
+         value="{{ filter.date_from|date:'Y-m-d' }}">
+</div>
+<div>
+  <label for="fbar-to">To</label>
+  <input id="fbar-to" name="to" type="date" class="form-control form-control-sm{% if filter.date_to %} set{% endif %}"
+         value="{{ filter.date_to|date:'Y-m-d' }}">
+</div>
+<fieldset class="fbar-cats">
+  <legend>Category</legend>
+  {% for value, label in choices.categories %}
+    <label class="form-check-label"><input class="form-check-input" type="checkbox" name="cat" value="{{ value }}"{% if value in filter.categories %} checked{% endif %}> {{ label }}</label>
+  {% endfor %}
+</fieldset>
