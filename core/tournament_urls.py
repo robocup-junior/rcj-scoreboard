@@ -349,6 +349,16 @@ urlpatterns = [
         name="notification_settings",
     ),
     path(
+        "notifications/",
+        notification_views.NotificationLogView.as_view(),
+        name="notification_log",
+    ),
+    path(
+        "notifications/lookup/",
+        notification_views.NotificationLookupView.as_view(),
+        name="notification_lookup",
+    ),
+    path(
         "notifications/me/",
         notification_views.MyNotificationsView.as_view(),
         name="my_notifications",

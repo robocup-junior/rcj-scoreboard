@@ -1,0 +1,127 @@
+"""The delivery log and the "Why wasn't I notified?" lookup (#184, PR 4)."""
+
+import pytest
+from django.urls import reverse
+
+from core.models import NotificationDelivery, NotificationSettings
+from core.notifications import optin as optins
+from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
+from tests.helpers import make_caller
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture
+def world(client):
+    tournament = TournamentFactory()
+    NotificationSettings.objects.create(tournament=tournament, enabled=True)
+    so = LeagueFactory(tournament=tournament, abbrev="SO", league_type="soccer")
+    rl = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
+    soccer_team, rescue_team = TeamFactory(league=so), TeamFactory(league=rl)
+    soccer_team.contacts.create(email="s@example.test", kind="mentor")
+    rescue_team.contacts.create(email="r@example.test", kind="mentor")
+    for team, email in ((soccer_team, "s@example.test"), (rescue_team, "r@example.test")):
+        d = NotificationDelivery.objects.create(
+            tournament=tournament,
+            email=email,
+            kind="reminder",
+            subject=f"for {team.name}",
+            status="sent",
+        )
+        d.teams.add(team)
+    ref = NotificationDelivery.objects.create(
+        tournament=tournament,
+        email="ref@example.test",
+        kind="change",
+        subject="ref",
+        for_referee=True,
+    )
+    follow = NotificationDelivery.objects.create(
+        tournament=tournament, email="stranger@example.test", kind="follow_confirm", subject="f"
+    )
+
+    class W:
+        pass
+
+    w = W()
+    w.__dict__.update(
+        tournament=tournament, soccer=soccer_team, rescue=rescue_team, ref=ref, follow=follow
+    )
+    w.log = reverse("tournament:notification_log", kwargs={"slug": tournament.slug})
+    w.lookup = reverse("tournament:notification_lookup", kwargs={"slug": tournament.slug})
+    return w
+
+
+def login(client, kind, w):
+    client.force_login(make_caller(kind, w.tournament))
+
+
+def test_host_sees_everything_including_follower_addresses(client, world):
+    login(client, "host", world)
+    html = client.get(world.log).content.decode()
+    for needle in ("s@example.test", "r@example.test", "ref@example.test", "stranger@example.test"):
+        assert needle in html
+
+
+def test_a_committee_sees_only_its_sport_and_never_followers(client, world):
+    login(client, "soccer.committee", world)
+    html = client.get(world.log).content.decode()
+    assert "s@example.test" in html
+    assert "r@example.test" not in html and "stranger@example.test" not in html
+    assert "ref@example.test" in html  # referees.manage in soccer
+
+
+def test_log_filters(client, world):
+    login(client, "host", world)
+    html = client.get(world.log, {"team": world.rescue.pk}).content.decode()
+    assert "r@example.test" in html and "s@example.test" not in html
+    html = client.get(world.log, {"kind": "change"}).content.decode()
+    assert "ref@example.test" in html and "r@example.test" not in html
+
+
+def test_lookup_explains_each_reason(client, world):
+    login(client, "host", world)
+
+    def page(email):
+        return client.get(world.lookup, {"email": email}).content.decode()
+
+    assert "not opted in" in page("s@example.test")
+    assert "not a team contact" in page("nobody@example.test")
+    optin = optins.record_optin(world.tournament, "s@example.test", source="host")[0]
+    html = page("s@example.test")
+    assert "opted in" in html and "recorded by" not in html
+    optins.opt_out(optin)
+    assert "They opted out on" in page("s@example.test")
+    world.soccer.contacts.all().delete()
+    optins.record_optin(world.tournament, "s@example.test", source="self")
+    assert "not a team contact" in page("s@example.test")
+
+
+def test_lookup_runs_the_planner_and_shows_tracked_items(client, world):
+    import datetime as dt
+
+    from core.tests.factories import StageFactory
+    from soccer.tests.factories import MatchFactory
+
+    optins.record_optin(world.tournament, "s@example.test", source="host")
+    MatchFactory(
+        stage=StageFactory(league=world.soccer.league, status="open"),
+        home_team=world.soccer,
+        away_team=TeamFactory(league=world.soccer.league, name="Rivals"),
+        scheduled_start=dt.datetime.now(dt.UTC) + dt.timedelta(hours=5),
+    )
+    login(client, "host", world)
+    html = client.get(world.lookup, {"email": "s@example.test"}).content.decode()
+    assert "Rivals" in html and "reminder due at" in html
+
+
+def test_lookup_hides_roles_outside_the_committees_scope(client, world):
+    login(client, "soccer.committee", world)
+    html = client.get(world.lookup, {"email": "r@example.test"}).content.decode()
+    assert "contact of" not in html and "not a team contact" in html
+
+
+def test_a_viewer_is_refused(client, world):
+    login(client, "viewer", world)
+    assert client.get(world.log).status_code == 403
+    assert client.get(world.lookup).status_code == 403

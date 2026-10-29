@@ -232,6 +232,8 @@ EXPECTED_GATES = {
         "tournament:staff_roles",
     },
     "CapabilityRequiredMixin(MAIL_SEND)": {
+        "tournament:notification_log",
+        "tournament:notification_lookup",
         "tournament:mail_compose",
         "tournament:mail_detail",
         "tournament:mail_sent_log",

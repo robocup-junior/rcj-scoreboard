@@ -3,6 +3,7 @@
 {% block tournament_heading %}Mail &middot; sent log{% endblock %}
 
 {% block tournament_actions %}
+  <a class="btn btn-outline-secondary" href="{% url 'tournament:notification_log' slug=tournament.slug %}">Notification log</a>
   <a class="btn btn-outline-secondary" href="{% url 'tournament:notification_settings' slug=tournament.slug %}">Notifications</a>
   <a class="btn btn-outline-secondary" href="{% url 'tournament:mail_template_list' slug=tournament.slug %}">Templates</a>
   <a class="btn btn-primary" href="{% url 'tournament:mail_compose' slug=tournament.slug %}">Compose</a>
