@@ -137,11 +137,6 @@ class RegionAdmin(models.Model):
         return f"{self.user} — {self.get_region_display()}"
 
 
-def default_role_keys() -> list[str]:
-    """Every staff role: the default role set of a new tournament."""
-    return list(ROLES)
-
-
 class Tournament(models.Model):
     name = models.CharField(max_length=200)
     slug = models.SlugField(max_length=200, unique=True)
@@ -164,9 +159,10 @@ class Tournament(models.Model):
     points_draw = models.PositiveSmallIntegerField(default=1)
     points_loss = models.PositiveSmallIntegerField(default=0)
     has_third_place_match = models.BooleanField(default=True)
-    # Roles pre-ticked wherever a person is added (#413); never holds "host", which is a
-    # membership. Keys outside ``core.roles.ROLES`` are ignored when read.
-    default_roles = models.JSONField(default=default_role_keys, blank=True)
+    # Roles NOT given by default to people added to the tournament (#413). Stored as
+    # exclusions so a role added to the code later is a default automatically. Host is a
+    # membership, never a role, so it is never a default. Unknown keys are ignored.
+    default_roles_excluded = models.JSONField(default=list, blank=True)
     default_roles_for_self_added = models.BooleanField(default=True)
     is_archived = models.BooleanField(default=False)
     archived_at = models.DateTimeField(null=True, blank=True)

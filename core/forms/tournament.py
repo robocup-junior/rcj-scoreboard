@@ -76,7 +76,6 @@ class TournamentUpdateForm(forms.ModelForm):
             "has_third_place_match",
             "is_public",
             "description",
-            "default_roles",
             "default_roles_for_self_added",
         ]
         widgets = {
@@ -120,9 +119,11 @@ class TournamentUpdateForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         self.initial["default_roles"] = configured_keys(self.instance)
 
-    def clean_default_roles(self):
+    def save(self, commit=True):
+        # The checklist shows the roles given by default; the unticked ones are stored.
         chosen = set(self.cleaned_data["default_roles"])
-        return [key for key in ROLES if key in chosen]
+        self.instance.default_roles_excluded = [key for key in ROLES if key not in chosen]
+        return super().save(commit=commit)
 
 
 _SOCCER_SCORING_DEFAULTS = {

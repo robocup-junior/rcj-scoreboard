@@ -11,6 +11,7 @@ from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, UpdateView
 
 from core.crud import ConfirmDeleteView, FormPageMixin
+from core.default_roles import grant_default_roles
 from core.forms.referee import RefereeAvailabilityForm, RefereeForm
 from core.mixins import (
     CapabilityRequiredMixin,
@@ -191,10 +192,21 @@ class _RefereeFormMixin(FormPageMixin, NextUrlMixin, CapabilityRequiredMixin):
         return {**super().get_form_kwargs(), "tournament": self.tournament}
 
     def form_valid(self, form):
+        before = form.instance.user_id
         with transaction.atomic():
             self.object = form.save()
             form.sync_eligibility(self.object)
             form.save_initial_availability(self.object)
+        if self.object.user_id not in (None, before):
+            # An existing account was linked just now: it gets the default roles the
+            # person saving may grant, as on the other add forms.
+            grant_default_roles(
+                self.request,
+                self.tournament,
+                self.object.user,
+                actor=self.request.user,
+                granted_by=self.request.user,
+            )
         return redirect(self.get_success_url())
 
     def get_success_url(self):
