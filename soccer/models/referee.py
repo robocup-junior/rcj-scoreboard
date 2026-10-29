@@ -24,8 +24,10 @@ from soccer.models.match import Match
 
 __all__ = ["REDACTED", "redact_for_audit"]  # moved to core.audit; kept importable here
 
-#: 3.0 and up counts as experienced; the auto-placer and the labels read this one value.
+#: The default "experienced" level. The live value is per tournament: ``soccer.experience``.
 EXPERIENCED_LEVEL = Decimal("3.0")
+#: 4.0 and up counts as very experienced (#382). A constant for now, to be tuned on real events.
+VERY_EXPERIENCED_LEVEL = Decimal("4.0")
 
 
 def format_window(start: datetime.datetime, end: datetime.datetime, tz) -> str:
@@ -51,7 +53,10 @@ class Referee(models.Model):
         null=True,
         blank=True,
         validators=[MinValueValidator(Decimal("0")), MaxValueValidator(Decimal("5"))],
-        help_text="0–5, decimals allowed; 3.0 or more counts as experienced",  # noqa: RUF001
+        help_text=(
+            "0–5, decimals allowed; the tournament's experienced level (3.0 unless a host "  # noqa: RUF001
+            "changed it) or more counts as experienced"
+        ),
     )
     past_events = models.PositiveSmallIntegerField(
         null=True,
@@ -148,7 +153,9 @@ class Referee(models.Model):
 
     @property
     def is_experienced(self) -> bool:
-        return self.experience_level is not None and self.experience_level >= EXPERIENCED_LEVEL
+        from soccer.experience import is_experienced
+
+        return is_experienced(self.experience_level, self.tournament)
 
 
 class RefereeAvailability(models.Model):
@@ -296,6 +303,13 @@ class MatchReferee(models.Model):
     referee = models.ForeignKey(Referee, on_delete=models.PROTECT, related_name="match_assignments")
     role = models.CharField(max_length=16, choices=Role.choices, default=Role.MAIN)
     assigned_at = models.DateTimeField(auto_now_add=True)
+    pinned = models.BooleanField(
+        default=False,
+        help_text=(
+            "A pinned assignment is kept by the referee planner, even when it re-plans. "
+            "Assignments made by hand are pinned."
+        ),
+    )
 
     class Meta:
         # ``role`` is deliberately not in the ordering: alphabetical role order is misleading.

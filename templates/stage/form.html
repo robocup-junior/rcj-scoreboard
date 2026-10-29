@@ -26,6 +26,8 @@
       {% include "tournament/_form_field.html" with field=form.third_place_match %}
     </div>
   </div>
+  {% include "tournament/_form_field.html" with field=form.referees_per_match %}
+  {% include "tournament/_form_field.html" with field=form.referees_per_match_max %}
 {% endblock %}
 
 {% block form_after %}<script src="{% static 'js/stage_config_toggle.js' %}" defer></script>{% endblock %}

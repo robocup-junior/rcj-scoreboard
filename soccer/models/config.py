@@ -163,6 +163,15 @@ class SoccerStageConfig(models.Model):
             "Blank uses the tournament's schedule setting."
         ),
     )
+    referees_per_match_max = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        validators=[MaxValueValidator(5)],
+        help_text=(
+            "The referee planner never gives a match of this stage more than this many "
+            "(at most 5). Blank uses the tournament's setting."
+        ),
+    )
 
     class Meta:
         ordering = ["stage__league", "stage__order"]
@@ -233,6 +242,19 @@ class SoccerStageConfig(models.Model):
                     models.Q(referees_per_match__isnull=True) | models.Q(referees_per_match__lte=5)
                 ),
                 name="soccer_stageconfig_referees_max5",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(referees_per_match_max__isnull=True)
+                    | (
+                        models.Q(referees_per_match_max__lte=5)
+                        & (
+                            models.Q(referees_per_match__isnull=True)
+                            | models.Q(referees_per_match_max__gte=models.F("referees_per_match"))
+                        )
+                    )
+                ),
+                name="soccer_stageconfig_referees_max_range",
             ),
         ]
 
@@ -306,6 +328,13 @@ class SoccerStageConfig(models.Model):
                     errors[expected] = (
                         f"{expected} is required for stage_type={stage.stage_type!r}."
                     )
+
+        if (
+            self.referees_per_match_max is not None
+            and self.referees_per_match is not None
+            and self.referees_per_match_max < self.referees_per_match
+        ):
+            errors["referees_per_match_max"] = "The maximum cannot be below the minimum."
 
         self._clean_knockout(errors)
 

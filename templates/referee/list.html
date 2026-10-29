@@ -3,6 +3,8 @@
 {% block tournament_actions %}
   {% if "referees.manage" in caps %}
     <a class="btn btn-outline-secondary btn-sm"
+       href="{% url 'tournament:referee_plan_settings' slug=tournament.slug %}">Planning settings</a>
+    <a class="btn btn-outline-secondary btn-sm"
        href="{% url 'tournament:referee_import' slug=tournament.slug %}">Import CSV</a>
     <a class="btn btn-primary btn-sm"
        href="{% url_with_next 'tournament:referee_create' slug=tournament.slug%}">New referee</a>

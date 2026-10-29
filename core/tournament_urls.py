@@ -167,6 +167,11 @@ referee_patterns = [
         volunteer_request.VolunteerRequestDecideView.as_view(),
         name="volunteer_request_decide",
     ),
+    path(
+        "planning-settings/",
+        referee.RefereePlanSettingsView.as_view(),
+        name="referee_plan_settings",
+    ),
     path("import/", referee_import.RefereeImportUploadView.as_view(), name="referee_import"),
     path(
         "import/template.csv",
