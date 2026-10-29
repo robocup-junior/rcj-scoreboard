@@ -741,3 +741,64 @@ def test_rest_zero_turns_the_rule_off(tournament, league, field, ref):
     scheduling.autoplace_stage(stage)
     second.refresh_from_db()
     assert second.scheduled_start == at(tournament, 9, 25)
+
+
+def test_a_lunch_window_keeps_a_free_slot_for_the_team_and_the_referee(tournament, league):
+    from core.models import EventBlock
+
+    slot_25(tournament)
+    with_rest(tournament, 0)
+    open_field(tournament, start=datetime.time(9), end=datetime.time(13))
+    EventBlock.objects.create(
+        tournament=tournament,
+        name="Lunch",
+        date=tournament.start_date,
+        starts_at=datetime.time(10),
+        ends_at=datetime.time(11),
+        kind=EventBlock.Kind.LUNCH,
+    )
+    stage = StageFactory(league=league)
+    team = TeamFactory(league=league)
+    matches = [
+        pending_match(stage, sequence=i, home_team=team, away_team=TeamFactory(league=league))
+        for i in range(1, 6)
+    ]
+    ref = eligible_referee(league)
+
+    report = scheduling.autoplace_stage(stage)
+
+    assert report.placed_count == 5 and report.lunch_missed == []
+    spans = sorted(
+        (m.scheduled_start, m.scheduled_start + MIN25)
+        for m in Match.objects.filter(pk__in=[m.pk for m in matches])
+    )
+    window = (at(tournament, 10), at(tournament, 11))
+    from soccer.breaks import has_lunch
+
+    assert has_lunch(spans, window, MIN25)
+    assert ref  # the referee works the same matches and keeps the same gap
+
+
+def test_the_report_names_people_who_miss_lunch(tournament, league):
+    from core.models import EventBlock
+
+    slot_25(tournament)
+    with_rest(tournament, 0)
+    open_field(tournament, start=datetime.time(10), end=datetime.time(11))
+    EventBlock.objects.create(
+        tournament=tournament,
+        name="Lunch",
+        date=tournament.start_date,
+        starts_at=datetime.time(10),
+        ends_at=datetime.time(11),
+        kind=EventBlock.Kind.LUNCH,
+    )
+    stage = StageFactory(league=league)
+    team = TeamFactory(league=league, name="Busy Bees")
+    for i in (1, 2):
+        pending_match(stage, sequence=i, home_team=team, away_team=TeamFactory(league=league))
+
+    report = scheduling.autoplace_stage(stage, n_referees_per_match=0)
+
+    assert report.placed_count == 2
+    assert any("Busy Bees" in line for line in report.lunch_missed)

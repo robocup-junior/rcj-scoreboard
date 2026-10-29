@@ -199,6 +199,10 @@ class _AutoplaceReport:
     # ``match_code`` / ``time_label`` / ``field_name`` / ``referee_names`` per placed match.
     placed: list[dict] = field(default_factory=list)
     reset: bool = False
+    # Who has no free meal slot in a lunch window after the run.
+    lunch_missed: list[str] = field(default_factory=list)
+    # ``[name, match count]`` per referee used: the workload the run leaves.
+    referee_loads: list[list] = field(default_factory=list)
     # Matches with no time that were cancelled: why "nothing left to place" can be true.
     cancelled_remaining: int = 0
 
@@ -456,6 +460,8 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
                 ],
                 placed=[_proposed_row(p, tz_name)._asdict() for p in result.placed],
                 reset=reset,
+                lunch_missed=list(result.lunch_missed),
+                referee_loads=[list(load) for load in result.referee_loads],
                 cancelled_remaining=Match.objects.filter(
                     stage=self.stage, status=Match.Status.CANCELLED, scheduled_start__isnull=True
                 ).count(),

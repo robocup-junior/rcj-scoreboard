@@ -18,6 +18,7 @@ from core.archive import TournamentArchived, lock_tournament
 from core.audit import created_changes, log_bulk, updated_changes
 from core.models import EventBlock, Field, Stage, User
 from core.numbering import natural_name_key
+from soccer.breaks import assess, keeps_lunch
 from soccer.fixtures.common import actor_context
 from soccer.fixtures.single_elim import RUNNERUP_PREFIX, WINNER_PREFIX
 from soccer.grid import Block, Grid, resolve_anchor
@@ -151,6 +152,10 @@ class AutoplaceReport:
     placed_count: int
     unplaced: list[Unplaced]
     placed: list[PlannedPlacement] = field(default_factory=list)
+    # Who has no free meal slot in a lunch window after this run ("Name · Sat: ...").
+    lunch_missed: list[str] = field(default_factory=list)
+    # ``(referee name, matches in the tournament after this run)`` for the referees used.
+    referee_loads: list[tuple[str, int]] = field(default_factory=list)
 
     @property
     def understaffed(self) -> list[PlannedPlacement]:
@@ -172,6 +177,10 @@ class SchedulingState:
     ref_team_conflicts: dict[int, list[int]]
     # Blocked periods of the tournament (all leagues; filter with ``Block.applies_to``).
     blocks: list[Block] = field(default_factory=list)
+    # Lunch windows: ``(league_id or None, start, end)``; soft, they only steer placement.
+    lunches: list[tuple[int | None, datetime.datetime, datetime.datetime]] = field(
+        default_factory=list
+    )
 
     def add_placement(self, placement: PlannedPlacement) -> None:
         match, field = placement.match, placement.field
@@ -239,6 +248,47 @@ def _grid_for(league, window_start, state, blocks=()) -> Grid | None:
         return None
     start = datetime.datetime.combine(day, anchor, tzinfo=window_start.tzinfo)
     return Grid(start, league_slot(league), blocks)
+
+
+def lunch_window(league, day, state) -> Interval | None:
+    """The lunch window of ``league`` on the local ``day``: its own block, else the global one."""
+    windows = {lid: (s, e) for lid, s, e in state.lunches if s.date() == day}
+    return windows.get(league.pk) or windows.get(None)
+
+
+def _keeps_lunch(match, start, state) -> bool:
+    """False when the slot takes the last lunch gap of one of the match's teams."""
+    league = match.stage.league
+    window = lunch_window(league, start.date(), state)
+    if window is None:
+        return True
+    added = (start, start + effective_match_duration(match))
+    slot = league_slot(league)
+    return all(
+        keeps_lunch(state.team_occupancy.get(tid, []), added, window, slot)
+        for tid in (match.home_team_id, match.away_team_id)
+        if tid is not None
+    )
+
+
+def _steer_for_lunch(match, slot, state, not_before):
+    """Prefer one of the next two grid points over a slot that takes a team's last lunch gap.
+
+    Lunch is soft: with no better slot nearby the original one stands.
+    """
+    if _keeps_lunch(match, slot[0], state):
+        return slot
+    probe = slot
+    for _ in range(2):
+        later = _earliest_slot(match, state, not_before=probe[0] + datetime.timedelta(minutes=1))
+        if later is None:
+            break
+        if not_before is not None and later[0] < not_before:
+            break
+        if _keeps_lunch(match, later[0], state):
+            return later
+        probe = later
+    return slot
 
 
 def _round_up_to_minute(dt: datetime.datetime) -> datetime.datetime:
@@ -376,6 +426,14 @@ def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
         ),
         ref_team_conflicts=_grouped(conflicts.values_list("referee_id", "team_id")),
         blocks=_load_blocks(tournament, tz),
+        lunches=[
+            (
+                row.league_id,
+                datetime.datetime.combine(row.date, row.starts_at, tzinfo=tz),
+                datetime.datetime.combine(row.date, row.ends_at, tzinfo=tz),
+            )
+            for row in EventBlock.objects.filter(tournament=tournament, kind=EventBlock.Kind.LUNCH)
+        ],
     )
 
 
@@ -414,6 +472,11 @@ def _earliest_slot(match, state: SchedulingState, *, not_before=None, rest=True)
     return None if best is None else (best[0], best[2])
 
 
+def match_is_important(match) -> bool:
+    """Matches that decide something (knockout) get the experienced referees (#388 workload)."""
+    return match.stage.stage_type == STAGE_TYPE_SINGLE_ELIM
+
+
 def _pick_referees(match, start, state: SchedulingState, n_referees_per_match):
     """Up to N eligible referees, fewest scheduled matches first, then the most experienced;
     the most experienced of those picked is MAIN."""
@@ -423,11 +486,20 @@ def _pick_referees(match, start, state: SchedulingState, n_referees_per_match):
         for ref in state.active_referees
         if _ref_eligible_for_slot(ref, match, start, duration, state)
     ]
+    important = match_is_important(match)
+    window = lunch_window(match.stage.league, start.date(), state)
+    added = (start, start + duration)
+    slot = league_slot(match.stage.league)
     eligible.sort(
         key=lambda r: (
+            # A referee who would lose their last lunch gap goes after those who keep it.
+            window is not None
+            and not keeps_lunch(state.ref_occupancy.get(r.id, []), added, window, slot),
             len(state.ref_occupancy.get(r.id, ())),
             r.experience_level is None,
-            -(r.experience_level or 0),
+            # Equal counts: the more experienced referee for a match that matters, the less
+            # experienced one for the others, so the experienced are free for the big ones.
+            -(r.experience_level or 0) if important else (r.experience_level or 0),
             r.last_name,
             r.first_name,
             r.id,
@@ -440,9 +512,10 @@ def _pick_referees(match, start, state: SchedulingState, n_referees_per_match):
         key=lambda r: (r.experience_level is None, -(r.experience_level or 0)),
         default=None,
     )
+    # The lead is listed first, as before.
     return [
         (ref, MatchReferee.Role.MAIN if ref is main else MatchReferee.Role.ASSISTANT)
-        for ref in picked
+        for ref in sorted(picked, key=lambda r: r is not main)
     ]
 
 
@@ -613,7 +686,7 @@ def _attempt_match(
                 f"({without_rest[0]:%H:%M} on {without_rest[1].name})",
             },
         )
-    start, field = slot
+    start, field = _steer_for_lunch(match, slot, state, not_before)
     assignments = _pick_referees(match, start, state, n_referees_per_match)
     # A referee may become free after the earliest field slot. Try those finite
     # boundaries rather than giving up or scanning every minute of the event.
@@ -726,7 +799,45 @@ def _fill(stage, n_referees_per_match, mode, persist) -> AutoplaceReport:
             _record_team_end(team_ends, match, outcome.start)
         report.placed.append(outcome)
         report.placed_count += 1
+    report.lunch_missed = _lunch_missed(report, state)
+    used = {ref.pk: ref for placed in report.placed for ref, _ in placed.assignments}
+    report.referee_loads = sorted(
+        ((str(ref), len(state.ref_occupancy.get(pk, ()))) for pk, ref in used.items()),
+        key=lambda item: (-item[1], item[0]),
+    )
     return report
+
+
+def _lunch_missed(report, state) -> list[str]:
+    """People in this run's placements left without a free meal slot in their lunch window."""
+    seen = {}
+    for placed in report.placed:
+        league = placed.match.stage.league
+        window = lunch_window(league, placed.start.date(), state)
+        if window is None:
+            continue
+        day = placed.start.date()
+        people = [
+            (("team", match_team.pk), match_team.name, state.team_occupancy)
+            for match_team in (placed.match.home_team, placed.match.away_team)
+            if match_team is not None
+        ] + [(("referee", ref.pk), str(ref), state.ref_occupancy) for ref, _ in placed.assignments]
+        for (kind, pk), name, occupancy in people:
+            seen[(kind, pk, day)] = (name, occupancy.get(pk, []), window, league_slot(league))
+    missed = []
+    for (_kind, _pk, day), (name, busy, window, slot) in sorted(
+        seen.items(), key=lambda item: (item[0][2], item[1][0])
+    ):
+        lunch = assess(busy, window, slot)
+        if lunch.has_lunch:
+            continue
+        how = (
+            "lunch is free only outside the window"
+            if lunch.level == 2
+            else "no free slot at all around lunch"
+        )
+        missed.append(f"{name} on {day:%a %d %b}: {how}")
+    return missed
 
 
 def _lock_tournament_rows(stage) -> None:

@@ -47,6 +47,18 @@
     </div>
   {% endif %}
 
+  {% if report.referee_loads %}
+    <div class="panel-subhead">Referee workload (matches in the tournament)</div>
+    <p class="muted" style="padding:0 18px 8px">{% for name, count in report.referee_loads %}{{ name }}: {{ count }}{% if not forloop.last %} · {% endif %}{% endfor %}</p>
+  {% endif %}
+
+  {% if report.lunch_missed %}
+    <div class="panel-subhead">No lunch break · {{ report.lunch_missed|length }}</div>
+    <ul style="padding:0 18px 12px 34px">
+      {% for line in report.lunch_missed %}<li>{{ line }}</li>{% endfor %}
+    </ul>
+  {% endif %}
+
   {% if report.unplaced %}
     <div class="panel-subhead">Not scheduled · {{ report.unplaced|length }} match{{ report.unplaced|length|pluralize:"es" }}</div>
     {% include "stage/_unplaced_table.html" with rows=report.unplaced only %}

@@ -137,10 +137,25 @@ def test_a_global_block_applies_to_every_league(tournament, league, stage):
     assert starts(second) == [at(tournament, 9, 45)]  # second table, same restart
 
 
-@pytest.mark.parametrize("kind", ["lunch", "info"])
-def test_lunch_and_info_blocks_do_not_stop_placement(tournament, league, stage, kind):
+def test_an_info_block_does_not_stop_placement(tournament, league, stage):
     open_field(tournament)
-    block(tournament, T(9), T(10), kind=kind)
+    block(tournament, T(9), T(10), kind="info")
+    (match,) = place(stage, 1)
+    assert starts(match) == [at(tournament, 9)]
+
+
+def test_a_lunch_block_steers_placement_but_never_stops_it(tournament, league, stage):
+    # Lunch 09:00-10:00 and a 40-minute slot: playing at 09:00 would leave 20 free minutes, so
+    # the match goes to 09:40 and the team keeps 09:00-09:40 for lunch.
+    open_field(tournament)
+    block(tournament, T(9), T(10), kind="lunch")
+    (match,) = place(stage, 1)
+    assert starts(match) == [at(tournament, 9, 40)]
+
+
+def test_a_lunch_block_does_not_move_a_match_that_cannot_avoid_it(tournament, league, stage):
+    open_field(tournament, start=T(9), end=T(9, 40))
+    block(tournament, T(9), T(9, 40), kind="lunch")
     (match,) = place(stage, 1)
     assert starts(match) == [at(tournament, 9)]
 

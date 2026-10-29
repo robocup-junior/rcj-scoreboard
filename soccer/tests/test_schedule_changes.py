@@ -126,13 +126,37 @@ def test_tournament_zero_ref_setting_places_without_referee_setup(stage):
     assert not MatchReferee.objects.filter(match=match).exists()
 
 
-def test_referee_experience_breaks_equal_workload_ties(stage):
+def test_equal_workload_goes_to_the_less_experienced_for_an_ordinary_match(stage):
     open_field(stage.league.tournament)
-    high = eligible_referee(stage.league, experience_level=4)
-    eligible_referee(stage.league, experience_level=1)
+    eligible_referee(stage.league, experience_level=4)
+    low = eligible_referee(stage.league, experience_level=1)
     match = pending_match(stage)
     autoplace_stage(stage)
+    assert MatchReferee.objects.get(match=match).referee == low
+
+
+def test_equal_workload_goes_to_the_more_experienced_for_a_knockout_match(league):
+    tournament = league.tournament
+    open_field(tournament)
+    knockout = StageFactory(league=league, stage_type="single_elim")
+    high = eligible_referee(league, experience_level=4)
+    eligible_referee(league, experience_level=1)
+    match = pending_match(knockout)
+    autoplace_stage(knockout)
     assert MatchReferee.objects.get(match=match).referee == high
+
+
+def test_match_counts_even_out_and_the_report_shows_them(stage):
+    tournament = stage.league.tournament
+    slot_25(tournament)
+    open_field(tournament, end=datetime.time(18))
+    first = eligible_referee(stage.league, experience_level=4)
+    second = eligible_referee(stage.league, experience_level=1)
+    for sequence in range(1, 5):
+        pending_match(stage, sequence=sequence)
+    report = autoplace_stage(stage)
+    counts = dict(report.referee_loads)
+    assert counts == {str(first): 2, str(second): 2}
 
 
 def test_autoplace_tries_a_later_referee_availability_boundary(stage):
