@@ -19,6 +19,7 @@ class FollowerPrefs:
     changes: bool = True
     source: str = "follow"
 
+
 #: Other kinds of people who can be notified (#435: the accounts running an event). Each
 #: source is ``fn(tournament) -> iterable of (email, (scope_kind, id))``; the scope is where
 #: a provider's items for that person are filed (``Item.scope``). A source answers who COULD
@@ -54,9 +55,7 @@ class Audience:
 
     @property
     def reachable(self) -> bool:
-        return bool(
-            self.team_ids or self.referee_ids or self.follow_team_ids or self.extra_scopes
-        )
+        return bool(self.team_ids or self.referee_ids or self.follow_team_ids or self.extra_scopes)
 
     @property
     def manage_path(self) -> str:
@@ -94,7 +93,10 @@ def audience(tournament) -> dict[str, Audience]:
     ).values_list("pk", "user__email", "login_email"):
         if (aud := result.get((user_email or login_email or "").lower())) is not None:
             aud.referee_ids.add(referee_id)
-<<<<<<< HEAD
+    for source in AUDIENCE_SOURCES:
+        for email, scope in source(tournament):
+            if (aud := result.get((email or "").lower())) is not None:
+                aud.extra_scopes.add(scope)
     if follows_on(tournament):
         for follow in TeamFollow.objects.filter(
             tournament=tournament, confirmed_at__isnull=False, unsubscribed_at__isnull=True
@@ -104,12 +106,6 @@ def audience(tournament) -> dict[str, Audience]:
             if aud is None:
                 aud = result[email] = Audience(email, FollowerPrefs(follow.token))
             aud.follow_team_ids.add(follow.team_id)
-=======
-    for source in AUDIENCE_SOURCES:
-        for email, scope in source(tournament):
-            if (aud := result.get((email or "").lower())) is not None:
-                aud.extra_scopes.add(scope)
->>>>>>> origin/feat/184-n4-log
     return {email: aud for email, aud in result.items() if aud.reachable}
 
 
