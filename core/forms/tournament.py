@@ -663,11 +663,20 @@ class ScheduleTemplateForm(forms.ModelForm):
         label="Set this start on every soccer league now",
         help_text="Replaces any league-specific start, so all leagues share one grid.",
     )
+    # An unchecked box is absent from a POST, so a stale tab without the conflict-rule
+    # checkboxes would read as "all off". The marker says the checkboxes were on the page.
+    conflict_rules_shown = forms.CharField(required=False, widget=forms.HiddenInput, initial="1")
     DURATION_FIELDS = {
         "default_match_duration": "default_match_duration_minutes",
         "default_period_duration": "default_period_duration_minutes",
         "default_half_time_duration": "default_half_time_duration_minutes",
     }
+
+    CONFLICT_RULE_FIELDS = (
+        "conflict_rule_recorded",
+        "conflict_rule_organization",
+        "conflict_rule_region",
+    )
 
     field_order = [
         "default_match_duration_minutes",
@@ -680,6 +689,7 @@ class ScheduleTemplateForm(forms.ModelForm):
         "conflict_rule_organization",
         "conflict_rule_region",
         "autoplace_enabled",
+        "conflict_rules_shown",
     ]
 
     class Meta:
@@ -705,6 +715,13 @@ class ScheduleTemplateForm(forms.ModelForm):
         if self.is_bound and "referees_per_match" not in self.data:
             self.data = self.data.copy()
             self.data["referees_per_match"] = self.instance.referees_per_match
+        if self.is_bound and "conflict_rules_shown" not in self.data:
+            self.data = self.data.copy()
+            for name in self.CONFLICT_RULE_FIELDS:
+                if getattr(self.instance, name):
+                    self.data[name] = "on"
+                else:
+                    self.data.pop(name, None)
         for attr, name in self.DURATION_FIELDS.items():
             self.fields[name].initial = self._stored_minutes(attr)
 

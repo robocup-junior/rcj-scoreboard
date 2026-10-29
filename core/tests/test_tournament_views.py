@@ -487,7 +487,7 @@ class TestScheduleSettingsView:
             template.conflict_rule_region,
         ) == (True, True, True)
         payload = _schedule_payload(
-            conflict_rule_recorded="on", conflict_rule_organization="on"
+            conflict_rules_shown="1", conflict_rule_recorded="on", conflict_rule_organization="on"
         )  # a regional event: the same region is no conflict
         assert host_client.post(url, payload).status_code == 302
         template.refresh_from_db()
@@ -496,6 +496,23 @@ class TestScheduleSettingsView:
             template.conflict_rule_organization,
             template.conflict_rule_region,
         ) == (True, True, False)
+
+    def test_a_stale_form_without_the_conflict_checkboxes_keeps_the_rules(
+        self, host_client, tournament, url
+    ):
+        template = tournament.schedule_template
+        template.conflict_rule_region = False
+        template.save()
+        assert host_client.post(url, _schedule_payload()).status_code == 302  # no marker
+        template.refresh_from_db()
+        assert (
+            template.conflict_rule_recorded,
+            template.conflict_rule_organization,
+            template.conflict_rule_region,
+        ) == (True, True, False)
+
+    def test_the_form_carries_the_marker(self, host_client, url):
+        assert b'name="conflict_rules_shown"' in host_client.get(url).content
 
     @pytest.mark.parametrize(
         ("payload", "error_field"),
