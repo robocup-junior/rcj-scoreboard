@@ -1,4 +1,4 @@
-"""StageEntry list / CRUD / withdraw / bulk-copy / unfreeze views.
+"""StageEntry list / inline group+seed / CRUD / withdraw / bulk-copy / unfreeze views.
 
 Every mutation takes the per-stage write lock (``_lock_stage_for_write``) and
 re-checks the freeze under it; the pre-lock freeze redirects are UX only.
@@ -13,12 +13,12 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.template.defaultfilters import pluralize
 from django.urls import reverse
 from django.views import View
-from django.views.generic import ListView
-from django.views.generic.edit import CreateView, UpdateView
+from django.views.generic import ListView, TemplateView
+from django.views.generic.edit import CreateView
 
 from core.audit import created_changes, log_bulk, not_yet_logged
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
-from core.forms.tournament import StageEntryForm
+from core.forms.tournament import StageEntryBulkFormSet, StageEntryForm, blank_if_none
 from core.mixins import CapabilityRequiredMixin, PublicOrMemberMixin, StageScopedMixin
 from core.models import Stage, StageEntry, StageRound
 from core.roles import Cap
@@ -86,15 +86,26 @@ class _EntryPageMixin(CapabilityRequiredMixin, StageScopedMixin):
         ]
 
 
-class StageEntryListView(PublicOrMemberMixin, StageScopedMixin, ListView):
+class _FixturesPageMixin:
+    """Context of the Fixtures page; the list GET and a failed bulk save render the same page."""
+
     template_name = "stage_entry/list.html"
-    context_object_name = "entries"
 
-    def get_queryset(self):
-        return self.stage.entries.select_related("team").order_by("group", "seed", "id")
+    def can_edit_inline(self) -> bool:
+        return Cap.LEAGUE_CONFIGURE in self.staff.caps(self.league) and not (
+            _stage_has_frozen_entries(self.stage)
+        )
 
-    def get_context_data(self, **kwargs):
+    def bulk_queryset(self):
+        return self.stage.entries.select_related("team").exclude(status__in=_PIPELINE_STATUSES)
+
+    def build_bulk_formset(self, data=None):
+        return StageEntryBulkFormSet(data, queryset=self.bulk_queryset())
+
+    def get_context_data(self, bulk_formset=None, bulk_errors=(), **kwargs):
         ctx = super().get_context_data(**kwargs)
+        entries = list(self.stage.entries.select_related("team").order_by("group", "seed", "id"))
+        ctx["entries"] = entries
         ctx["is_frozen"] = _stage_has_frozen_entries(self.stage)
         ctx["has_matches"] = Match.objects.filter(stage=self.stage).exists()
         matches, ctx["fixture_sections"] = stage_match_sections(self.stage)
@@ -105,7 +116,164 @@ class StageEntryListView(PublicOrMemberMixin, StageScopedMixin, ListView):
         ctx["source_stage"], ctx["populate_unavailable_reason"] = _populate_gate(
             self.stage, can_configure=Cap.LEAGUE_CONFIGURE in self.staff.caps(self.league)
         )
+        if self.can_edit_inline():
+            formset = bulk_formset or self.build_bulk_formset()
+            by_pk = {form.instance.pk: form for form in formset}
+            for entry in entries:
+                entry.bulk_form = by_pk.get(entry.pk)
+            ctx["bulk_formset"] = formset
+            ctx["bulk_errors"] = list(bulk_errors)
         return ctx
+
+
+class StageEntryListView(_FixturesPageMixin, PublicOrMemberMixin, StageScopedMixin, ListView):
+    context_object_name = "entries"
+
+    def get_queryset(self):
+        return self.stage.entries.select_related("team").order_by("group", "seed", "id")
+
+
+class StageEntryBulkUpdateView(_FixturesPageMixin, _EntryPageMixin, TemplateView):
+    """Saves the inline group / seed inputs of the Fixtures page (one button, no JS needed)."""
+
+    http_method_names = ["post", "options"]
+
+    def post(self, request, *args, **kwargs):
+        stage = self.stage
+        formset = self.build_bulk_formset(request.POST)
+        if _stage_has_frozen_entries(stage):
+            return self.refuse_frozen()
+        if not formset.is_valid():
+            return self.render_to_response(
+                self.get_context_data(bulk_formset=formset, bulk_errors=self.error_lines(formset))
+            )
+        if any(form.instance.pk is None for form in formset):
+            # An id outside this stage's editable rows (tampered, or the row left meanwhile).
+            return self.render_to_response(
+                self.get_context_data(
+                    bulk_formset=self.rebuild_formset(formset),
+                    bulk_errors=[
+                        "The team list changed meanwhile, so nothing was saved. "
+                        "The page now shows the current rows with your values kept."
+                    ],
+                ),
+                status=409,
+            )
+        with transaction.atomic():
+            _lock_stage_for_write(stage)
+            if _stage_has_frozen_entries(stage):
+                return self.refuse_frozen()
+            locked = {e.pk: e for e in self.bulk_queryset().select_for_update(of=("self",))}
+            edits, conflicts = [], []
+            for form in formset:
+                fields = form.changed_fields()
+                if not fields:
+                    continue
+                row = locked.get(form.instance.pk)
+                if row is None:
+                    conflicts.append((form.instance.pk, form.instance.team.name))
+                    continue
+                if any(
+                    blank_if_none(getattr(row, f)) != form.cleaned_data[f"orig_{f}"].strip()
+                    for f in fields
+                ):
+                    conflicts.append((row.pk, row.team.name))
+                    continue
+                edits.append((row, form, fields))
+            if not conflicts:
+                for row, form, fields in edits:
+                    for f in fields:
+                        setattr(row, f, form.cleaned_data[f])
+                    row.save(update_fields=fields)
+        if conflicts:
+            return self.render_to_response(
+                self.get_context_data(
+                    bulk_formset=self.rebuild_formset(formset, {pk for pk, _ in conflicts}),
+                    bulk_errors=[
+                        f"{', '.join(name for _, name in conflicts)} changed meanwhile, so "
+                        "nothing was saved. Your values are kept and the changed rows are "
+                        "highlighted; save again to overwrite them."
+                    ],
+                ),
+                status=409,
+            )
+        if not edits:
+            messages.info(request, "No changes to save.")
+        else:
+            messages.success(
+                request, f"Saved group and seed for {len(edits)} team{pluralize(len(edits))}."
+            )
+            for group in self.duplicate_seed_groups():
+                where = f"group {group}" if group is not None else "the ungrouped teams"
+                messages.warning(
+                    request, f"Two or more teams in {where} share a seed. Saved anyway."
+                )
+        return redirect(self.list_url())
+
+    def refuse_frozen(self):
+        messages.error(
+            self.request,
+            "This stage is frozen. Unfreeze it first if you intend to change groups or "
+            "seeds; no changes were saved.",
+        )
+        return redirect(self.list_url())
+
+    def rebuild_formset(self, submitted, conflict_pks=frozenset()):
+        """A bound formset over the *current* rows that keeps the host's submitted values.
+
+        Rows that left the stage are dropped (the management form stays consistent with
+        the inputs rendered). A conflicting row's "original" is reset to what is stored
+        now, so saving again is an explicit overwrite instead of another conflict.
+        """
+        sent = {f.instance.pk: f for f in submitted if f.instance.pk is not None}
+        rows = [f.instance for f in self.build_bulk_formset()]
+        data = {
+            "form-TOTAL_FORMS": str(len(rows)),
+            "form-INITIAL_FORMS": str(len(rows)),
+            "form-MIN_NUM_FORMS": "0",
+            "form-MAX_NUM_FORMS": "1000",
+        }
+        for i, row in enumerate(rows):
+            form = sent.get(row.pk)
+            group, seed = row.group, row.seed
+            o_group, o_seed = group, seed
+            if form is not None:
+                group, seed = form.cleaned_data["group"], form.cleaned_data["seed"]
+                if row.pk not in conflict_pks:
+                    o_group = form.cleaned_data["orig_group"].strip()
+                    o_seed = form.cleaned_data["orig_seed"].strip()
+            data.update(
+                {
+                    f"form-{i}-id": str(row.pk),
+                    f"form-{i}-group": blank_if_none(group),
+                    f"form-{i}-seed": blank_if_none(seed),
+                    f"form-{i}-orig_group": blank_if_none(o_group),
+                    f"form-{i}-orig_seed": blank_if_none(o_seed),
+                }
+            )
+        rebuilt = self.build_bulk_formset(data)
+        for form in rebuilt:
+            if form.instance.pk in conflict_pks:
+                form.mark_conflict()
+        return rebuilt
+
+    def error_lines(self, formset):
+        lines = [str(e) for e in formset.non_form_errors()]
+        for form in formset:
+            for field_name, errors in form.errors.items():
+                label = form.fields[field_name].label or field_name
+                lines.extend(f"{label}: {error}" for error in errors)
+        return lines
+
+    def duplicate_seed_groups(self):
+        counts = {}
+        for group, seed in self.stage.entries.filter(seed__isnull=False).values_list(
+            "group", "seed"
+        ):
+            counts[(group, seed)] = counts.get((group, seed), 0) + 1
+        return sorted(
+            {g for (g, _), n in counts.items() if n > 1}, key=lambda g: (g is None, g or 0)
+        )
 
 
 class _EntryFormMixin(_EntryPageMixin, FormPageMixin):
@@ -160,33 +328,6 @@ class StageEntryCreateView(_EntryFormMixin, UniqueRaceMixin, CreateView):
     def form_valid(self, form):
         with transaction.atomic():
             return self.frozen_refusal(form) or super().form_valid(form)
-
-
-class StageEntryUpdateView(_EntryFormMixin, UpdateView):
-    """Edits ``group`` / ``seed`` only; the form drops ``team`` on update."""
-
-    frozen_outcome = "no changes were saved"
-
-    def get_queryset(self):
-        return self.stage.entries.all()
-
-    def get_form_title(self):
-        return f"Edit entry: {self.object.team.name}"
-
-    def form_valid(self, form):
-        with transaction.atomic():
-            refusal = self.frozen_refusal(form)
-            if refusal:
-                return refusal
-            # Re-fetch under the lock: a concurrent delete 404s instead of an
-            # UPDATE-of-nothing resurrecting the row, and update_fields keeps a
-            # concurrent status flip intact.
-            locked = get_object_or_404(self.stage.entries.select_for_update(), pk=self.object.pk)
-            locked.group = form.cleaned_data.get("group")
-            locked.seed = form.cleaned_data.get("seed")
-            locked.save(update_fields=["group", "seed"])
-            self.object = locked
-        return redirect(self.list_url())
 
 
 class StageEntryDeleteView(_EntryPageMixin, ConfirmDeleteView):

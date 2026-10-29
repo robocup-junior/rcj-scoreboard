@@ -71,7 +71,7 @@ def frozen_entry(stage):
     ("name", "method", "per_entry"),
     [
         ("entry_create", "get", False),
-        ("entry_edit", "get", True),
+        ("entry_bulk_update", "post", False),
         ("entry_delete", "get", True),
         ("entry_withdraw", "post", True),
         ("entry_activate", "post", True),
@@ -141,7 +141,6 @@ def test_stage_of_another_league_404s(client, public_tournament, league):
 @pytest.mark.parametrize(
     ("name", "method"),
     [
-        ("entry_edit", "get"),
         ("entry_delete", "post"),
         ("entry_withdraw", "post"),
         ("entry_activate", "post"),
@@ -154,11 +153,11 @@ def test_entry_of_another_stage_404s(host_client, league, entry, name, method):
     assert entry.status == StageEntry.Status.ACTIVE
 
 
-@pytest.mark.parametrize("name", ["entry_create", "entry_edit"])
+@pytest.mark.parametrize("name", ["entry_create", "entry_bulk_update"])
 @pytest.mark.parametrize("method", ["put", "patch", "delete"])
 def test_form_views_reject_non_post_mutations(host_client, entry, name, method):
     # ProcessFormView.put delegates to post, which would skip the freeze gate.
-    url = _url(name, entry.stage, entry if name == "entry_edit" else None)
+    url = _url(name, entry.stage)
     team = TeamFactory(league=entry.stage.league)
     response = getattr(host_client, method)(
         url, data=f"team={team.pk}&group=9&seed=9", content_type="application/x-www-form-urlencoded"
@@ -192,20 +191,165 @@ def test_create_rejects_ineligible_team(host_client, entry, case):
     assert StageEntry.objects.count() == 1
 
 
-def test_edit_changes_group_and_seed_but_not_team(host_client, entry):
-    other_team = TeamFactory(league=entry.stage.league)
-    data = {"team": other_team.pk, "group": "3", "seed": "5"}
-    response = host_client.post(_url("entry_edit", entry.stage, entry), data)
+def _bulk_body(entries, edits=None, orig=None):
+    """POST body of the inline form for ``entries``; ``edits`` maps entry -> (group, seed)."""
+    edits = edits or {}
+    body = {
+        "form-TOTAL_FORMS": str(len(entries)),
+        "form-INITIAL_FORMS": str(len(entries)),
+        "form-MIN_NUM_FORMS": "0",
+        "form-MAX_NUM_FORMS": "1000",
+    }
+    for i, entry in enumerate(entries):
+        group, seed = edits.get(entry, (entry.group, entry.seed))
+        o_group, o_seed = (orig or {}).get(entry, (entry.group, entry.seed))
+        body.update(
+            {
+                f"form-{i}-id": str(entry.pk),
+                f"form-{i}-group": "" if group is None else str(group),
+                f"form-{i}-seed": "" if seed is None else str(seed),
+                f"form-{i}-orig_group": "" if o_group is None else str(o_group),
+                f"form-{i}-orig_seed": "" if o_seed is None else str(o_seed),
+            }
+        )
+    return body
+
+
+def test_list_shows_inline_group_and_seed_inputs_to_hosts_only(client_for, entry):
+    host_body = client_for("host").get(_url("entry_list", entry.stage)).content.decode()
+    assert "Save groups and seeds" in host_body
+    assert 'name="form-0-group"' in host_body
+    assert _url("entry_bulk_update", entry.stage) in host_body
+    scorer_body = client_for("scorer").get(_url("entry_list", entry.stage)).content.decode()
+    assert "Save groups and seeds" not in scorer_body
+    assert 'name="form-0-group"' not in scorer_body
+
+
+def test_list_has_no_inline_inputs_once_frozen(host_client, frozen_entry):
+    body = host_client.get(_url("entry_list", frozen_entry.stage)).content.decode()
+    assert "Save groups and seeds" not in body
+    assert 'name="form-0-group"' not in body
+
+
+def test_bulk_update_writes_only_changed_rows_and_logs_them(host_client, stage):
+    a = StageEntryFactory(stage=stage, group=1, seed=1)
+    b = StageEntryFactory(stage=stage, group=1, seed=2)
+    c = StageEntryFactory(stage=stage)
+    body = _bulk_body([a, b, c], {b: (2, 7)})
+    response = host_client.post(_url("entry_bulk_update", stage), body)
     assert response.status_code == 302
+    assert response.url == _url("entry_list", stage)
+    for e in (a, b, c):
+        e.refresh_from_db()
+    assert (a.group, a.seed) == (1, 1)
+    assert (b.group, b.seed) == (2, 7)
+    assert (c.group, c.seed) == (None, None)
+    assert _entry_log(b, LogEntry.Action.UPDATE).count() == 1
+    assert _entry_log(a, LogEntry.Action.UPDATE).count() == 0
+    assert _entry_log(c, LogEntry.Action.UPDATE).count() == 0
+    changes = _entry_log(b, LogEntry.Action.UPDATE).get().changes
+    assert changes["seed"] == ["2", "7"]
+
+
+def test_bulk_update_can_clear_a_value(host_client, stage):
+    a = StageEntryFactory(stage=stage, group=1, seed=1)
+    host_client.post(_url("entry_bulk_update", stage), _bulk_body([a], {a: (None, 1)}))
+    a.refresh_from_db()
+    assert (a.group, a.seed) == (None, 1)
+
+
+def test_bulk_update_without_changes_says_so(host_client, stage):
+    a = StageEntryFactory(stage=stage, group=1, seed=1)
+    response = host_client.post(_url("entry_bulk_update", stage), _bulk_body([a]), follow=True)
+    assert "No changes to save." in _messages(response)
+    assert not _entry_log(a, LogEntry.Action.UPDATE).exists()
+
+
+def test_bulk_update_reports_a_concurrent_edit_and_writes_nothing(host_client, stage):
+    a = StageEntryFactory(stage=stage, group=1, seed=1)
+    b = StageEntryFactory(stage=stage, group=1, seed=2)
+    page_values = {a: (1, 1), b: (1, 2)}
+    StageEntry.objects.filter(pk=b.pk).update(seed=9)  # someone else saved meanwhile
+    body = _bulk_body([a, b], {a: (1, 5), b: (1, 3)}, orig=page_values)
+    response = host_client.post(_url("entry_bulk_update", stage), body)
+    assert response.status_code == 409
+    body = response.content.decode()
+    assert "changed meanwhile" in body
+    a.refresh_from_db()
+    b.refresh_from_db()
+    assert a.seed == 1  # nothing saved, even the row that did not conflict
+    assert b.seed == 9
+    # The host's submitted values are kept, and only the conflicting row is highlighted.
+    formset = response.context["bulk_formset"]
+    forms = {f.instance.pk: f for f in formset}
+    assert forms[a.pk]["seed"].value() == "5"
+    assert forms[b.pk]["seed"].value() == "3"
+    assert not forms[a.pk].conflict
+    assert forms[b.pk].conflict
+    assert body.count("table-warning") == 1
+    assert 'aria-describedby="id_form-1-seed_errors"' in body
+    # Its "original" is now the stored value, so saving again is an explicit overwrite.
+    assert forms[b.pk]["orig_seed"].value() == "9"
+    assert forms[a.pk]["orig_seed"].value() == "1"
+    body2 = _bulk_body([a, b], {a: (1, 5), b: (1, 3)}, orig={a: (1, 1), b: (1, 9)})
+    assert host_client.post(_url("entry_bulk_update", stage), body2).status_code == 302
+    b.refresh_from_db()
+    assert b.seed == 3
+
+
+def test_bulk_update_does_not_conflict_on_an_untouched_row_edited_meanwhile(host_client, stage):
+    a = StageEntryFactory(stage=stage, group=1, seed=1)
+    b = StageEntryFactory(stage=stage, group=1, seed=2)
+    StageEntry.objects.filter(pk=b.pk).update(seed=9)
+    body = _bulk_body([a, b], {a: (1, 5)}, orig={a: (1, 1), b: (1, 2)})
+    # b is submitted with its old values: not a host edit, so it is left alone.
+    response = host_client.post(_url("entry_bulk_update", stage), body)
+    assert response.status_code == 302
+    a.refresh_from_db()
+    b.refresh_from_db()
+    assert (a.seed, b.seed) == (5, 9)
+
+
+def test_bulk_update_warns_about_duplicate_seeds_but_saves(host_client, stage):
+    a = StageEntryFactory(stage=stage, group=1, seed=1)
+    b = StageEntryFactory(stage=stage, group=1, seed=2)
+    response = host_client.post(
+        _url("entry_bulk_update", stage), _bulk_body([a, b], {b: (1, 1)}), follow=True
+    )
+    assert any("share a seed" in m for m in _messages(response))
+    b.refresh_from_db()
+    assert b.seed == 1
+
+
+def test_bulk_update_refuses_a_frozen_stage(host_client, frozen_entry):
+    entry = frozen_entry
+    body = _bulk_body([entry], {entry: (4, 4)})
+    response = host_client.post(_url("entry_bulk_update", entry.stage), body, follow=True)
+    assert any("frozen" in m for m in _messages(response))
     entry.refresh_from_db()
-    assert (entry.group, entry.seed, entry.team.name) == (3, 5, "Entered")
+    assert (entry.group, entry.seed) == (None, None)
 
 
-@pytest.mark.parametrize("name", ["entry_create", "entry_edit"])
-def test_form_views_redirect_on_a_frozen_stage(host_client, frozen_entry, name):
-    stage = frozen_entry.stage
-    url = _url(name, stage, frozen_entry if name == "entry_edit" else None)
-    assert host_client.get(url).url == _url("entry_list", stage)
+def test_bulk_update_rejects_bad_numbers_and_foreign_ids(host_client, stage, league):
+    a = StageEntryFactory(stage=stage)
+    foreign = StageEntryFactory(stage=StageFactory(league=league))
+    bad = _bulk_body([a], {a: (-1, 1)})
+    response = host_client.post(_url("entry_bulk_update", stage), bad)
+    assert response.status_code == 200
+    body = response.content.decode()
+    assert "Not saved" in body
+    # The invalid input itself is flagged and points at a message, not only the summary.
+    assert 'aria-invalid="true"' in body
+    assert 'aria-describedby="id_form-0-group_errors"' in body
+    assert 'id="id_form-0-group_errors"' in body
+    assert "is-invalid" in body
+    tampered = _bulk_body([foreign], {foreign: (3, 3)})
+    response = host_client.post(_url("entry_bulk_update", stage), tampered)
+    assert response.status_code == 409
+    assert [f.instance.pk for f in response.context["bulk_formset"]] == [a.pk]
+    a.refresh_from_db()
+    foreign.refresh_from_db()
+    assert (a.group, foreign.group) == (None, None)
 
 
 def test_delete_removes_entry(host_client, entry):
@@ -580,3 +724,18 @@ def test_rescue_stage_list_has_no_fixtures_panel(client_for, entry):
     body = client_for("host").get(_url("entry_list", rescue)).content.decode()
     assert 'id="fixtures"' not in body
     assert "Open Progress" not in body
+
+
+def test_bulk_update_409_for_a_vanished_row_keeps_the_other_submitted_values(host_client, stage):
+    a = StageEntryFactory(stage=stage, group=1, seed=1)
+    gone = StageEntryFactory(stage=stage, group=1, seed=2)
+    body = _bulk_body([a, gone], {a: (1, 6)})
+    gone.status = StageEntry.Status.ADVANCED  # left the editable rows meanwhile
+    gone.save(update_fields=["status"])
+    response = host_client.post(_url("entry_bulk_update", stage), body)
+    assert response.status_code == 409
+    formset = response.context["bulk_formset"]
+    assert [f["seed"].value() for f in formset] == ["6"]
+    assert formset.management_form["TOTAL_FORMS"].value() == "1"
+    a.refresh_from_db()
+    assert a.seed == 1

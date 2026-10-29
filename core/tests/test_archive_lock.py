@@ -141,7 +141,7 @@ LOCKED = frozenset(
         "tournament:entry_create",
         "tournament:entry_copy_from_league",
         "tournament:entry_populate_from_source",
-        "tournament:entry_edit",
+        "tournament:entry_bulk_update",
         "tournament:entry_delete",
         "tournament:entry_withdraw",
         "tournament:entry_activate",
@@ -633,8 +633,31 @@ def _referees_needed(world):
     return {"action": "without_referees"}
 
 
+def _seed_one_entry(world):
+    """The inline group / seed form of the soccer stage, with the first team's seed changed."""
+    from core.models import StageEntry
+
+    stage = world.stage["soccer"]
+    StageEntry.objects.filter(stage=stage).update(frozen_at=None, seed=None, group=None)
+    entries = list(stage.entries.order_by("pk"))
+    body = {
+        "form-TOTAL_FORMS": str(len(entries)),
+        "form-INITIAL_FORMS": str(len(entries)),
+        "form-MIN_NUM_FORMS": "0",
+        "form-MAX_NUM_FORMS": "1000",
+    }
+    for i, entry in enumerate(entries):
+        body[f"form-{i}-id"] = str(entry.pk)
+        body[f"form-{i}-group"] = ""
+        body[f"form-{i}-seed"] = "1" if i == 0 else ""
+        body[f"form-{i}-orig_group"] = ""
+        body[f"form-{i}-orig_seed"] = ""
+    return body
+
+
 # route -> (body for the world, built before the snapshot; extra client kwargs)
 VALID_WRITES = {
+    "tournament:entry_bulk_update": (_seed_one_entry, {}),
     "tournament:stage_autoplace_confirm": (_referees_needed, {}),
     "tournament:team_create": (_team_with_a_contact, {}),
     "tournament:field_edit": (_field_for_soccer_only, {}),

@@ -217,7 +217,7 @@ CAPABILITIES = {
     "tournament:entry_create": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:entry_copy_from_league": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:entry_populate_from_source": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
-    "tournament:entry_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "tournament:entry_bulk_update": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:entry_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:entry_withdraw": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:entry_activate": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
