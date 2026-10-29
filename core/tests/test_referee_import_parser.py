@@ -711,6 +711,13 @@ def test_moving_a_word_between_first_and_last_name_is_a_change(tournament):
     assert row.diff == {"name": "Anna / van Berg → Anna van / Berg"}
 
 
+def test_moving_a_word_out_of_an_empty_last_name_is_shown_as_a_move(tournament):
+    RefereeFactory(tournament=tournament, first_name="Anna Berg", last_name="")
+    (row,) = _parse(tournament, "Anna,Berg", header="first_name,last_name").rows
+    assert row.action == "update"
+    assert row.diff == {"name": "Anna Berg /  → Anna / Berg"}
+
+
 # --- more file shapes, names and windows ------------------------------------------------
 
 

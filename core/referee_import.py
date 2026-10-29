@@ -550,7 +550,7 @@ def _fill_from_existing(row: ParsedRow, referee: Referee, state, lookups: _Looku
     data.setdefault("active", referee.active)
     data.setdefault("position", referee.position)
 
-    old_name = f"{referee.first_name} {referee.last_name}"
+    old_name = f"{referee.first_name} {referee.last_name}".strip()
     if (data["first_name"], data["last_name"]) != (referee.first_name, referee.last_name):
         if full_name(data) == old_name:  # a word moved between first and last name
             old_name = f"{referee.first_name} / {referee.last_name}"
