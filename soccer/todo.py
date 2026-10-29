@@ -19,7 +19,6 @@ from core.todo import (
     TodoItem,
     TodoSport,
 )
-from soccer import ranking
 from soccer.models import (
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
@@ -40,8 +39,6 @@ class SoccerData:
     referees_ready: bool
     referees_per_match: int
     inspection_leagues: frozenset[int]
-    #: Advance previews, filled on demand and only for stages whose source is complete.
-    advance: dict[int, object]
 
 
 def load(ctx: TodoContext) -> SoccerData:
@@ -108,16 +105,7 @@ def load(ctx: TodoContext) -> SoccerData:
             if setup
             else ()
         ),
-        advance={},
     )
-
-
-def _advance_state(stage: Stage, data: SoccerData):
-    if stage.pk not in data.advance:
-        from soccer.views.advance import _advance_state as compute
-
-        data.advance[stage.pk] = compute(stage)
-    return data.advance[stage.pk]
 
 
 def items(league: League, ctx: TodoContext) -> list[TodoItem]:
@@ -338,11 +326,14 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
         ready = complete and following.stage_type == STAGE_TYPE_SINGLE_ELIM
         hint = "" if complete else f"Once {stage.name} is complete."
         if ready and target_summary is None and Cap.SCHEDULE_EDIT in ctx.staff.caps(league):
-            # Standings are costly: only for a source that is complete, and only for staff
-            # who can run the advance.
-            state = _advance_state(following, data)
-            ready = state.is_eligible
-            hint = hint or state.reason_copy
+            # No standings here (they cost queries per league): "ready" is the batched,
+            # cheap part of eligibility. The preview page shows any other reason.
+            config = getattr(following, "soccer_config", None)
+            size = config.se_bracket_size if config else None
+            teams = data.entry_counts.get(stage.pk, 0)
+            if size is not None and teams < size:
+                ready = False
+                hint = f"Under-supply: {teams} teams available, bracket wants {size}."
         add(
             "advance",
             6,
@@ -359,8 +350,8 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
     if stage is stages[-1]:
         complete = summary is not None and summary.is_complete
         # Done once the last stage is complete and its ranking can be computed (#373):
-        # a knockout's final ranking must be complete too. Costly, so only when complete.
-        ranked = complete and _ranking_ready(stage)
+        # for a knockout that is "no scheduled match left", the same test as ranking.final_ranking.
+        ranked = complete
         add(
             "final_ranking",
             7,
@@ -383,12 +374,6 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
             ready=complete,
         )
     return out
-
-
-def _ranking_ready(stage: Stage) -> bool:
-    if stage.stage_type == STAGE_TYPE_SINGLE_ELIM:
-        return ranking.final_ranking(stage).complete
-    return True  # standings always compute
 
 
 def _seeded_from(target: Stage, source: Stage) -> bool:

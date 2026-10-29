@@ -276,16 +276,12 @@ def test_finished_knockout_counts_final_ranking_as_done(soccer):
     assert all_done(items) is False  # optional inspection setup is still open
 
 
-def test_final_ranking_waits_while_the_knockout_ranking_is_incomplete(soccer, monkeypatch):
-    from soccer.ranking import FinalRanking
-
+def test_final_ranking_is_done_once_every_knockout_match_is_reported(soccer):
     stage = _finished_knockout(soccer)
     for _ in range(3):
         _report_all(stage)
-    monkeypatch.setattr("soccer.todo.ranking.final_ranking", lambda s: FinalRanking(complete=False))
-    item = _by_step(_items(soccer), "final_ranking")
-    assert not item.done and item.ready
-    assert next_step(_items(soccer), HOST).step == "final_ranking"
+    # "Complete" is "no scheduled match left" for both the summary and the final ranking.
+    assert _by_step(_items(soccer), "final_ranking").done
 
 
 def test_a_finished_swiss_last_stage_is_done_without_extra_work(soccer):
@@ -549,6 +545,51 @@ def test_tournament_todo_queries_do_not_grow_with_the_leagues(
         counts.append(len(ctx))
     assert counts[0] == counts[1], counts
     assert counts[0] <= 25
+
+
+def _swiss_awaiting_finals(tournament, n):
+    league = LeagueFactory(tournament=tournament, abbrev=f"W{n}", league_type="soccer", order=n)
+    _setup_done(league)
+    stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
+    SoccerStageConfigFactory(stage=stage, swiss_rounds=1)
+    for _ in range(4):
+        StageEntryFactory(stage=stage)
+    generate_swiss_round(stage)
+    _schedule(stage)
+    _report_all(stage)
+    _finals_after(stage)
+    return league
+
+
+def test_tournament_todo_queries_stay_constant_with_completed_swiss_awaiting_finals():
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    counts = []
+    for leagues in (2, 6):
+        tournament = TournamentFactory()
+        for n in range(leagues):
+            _swiss_awaiting_finals(tournament, n)
+        with CaptureQueriesContext(connection) as ctx:
+            grouped = tournament_todo(
+                tournament, staff=HOST, now=datetime.datetime(2098, 1, 1, tzinfo=UTC)
+            )
+        assert all(_by_step(items, "advance").ready for league, items in grouped.items() if league)
+        counts.append(len(ctx))
+    assert counts[0] == counts[1], counts
+
+
+def test_advance_is_not_ready_when_the_source_has_too_few_teams(soccer):
+    _setup_done(soccer)
+    stage = _swiss(soccer, rounds=1)
+    _schedule(stage)
+    _report_all(stage)
+    finals = _finals_after(stage)
+    finals.soccer_config.se_bracket_size = 8
+    finals.soccer_config.save()
+    step = _by_step(_items(soccer), "advance")
+    assert not step.ready
+    assert step.hint.startswith("Under-supply")
 
 
 def test_league_todo_queries_are_constant_in_stages(soccer):
