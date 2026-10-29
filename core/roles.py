@@ -37,9 +37,11 @@ class Cap(StrEnum):
     STAFF_GRANT = "staff.grant"  # Users & roles panel: grant non-committee roles
     VOLUNTEERS_MANAGE = "volunteers.manage"  # the sport's volunteers page and their roles
 
+    # Team documents and materials (Rescue documents; soccer TDP, poster, video, journal).
+    DOCS_CONFIGURE = "documents.configure"  # material + review setup
+    DOCS_REVIEW = "documents.review"  # review queue and form
+
     # Rescue only.
-    RESCUE_DOCS_CONFIGURE = "rescue.documents.configure"  # document + review setup
-    RESCUE_DOCS_REVIEW = "rescue.documents.review"  # review queue and form
     RESCUE_TEAM_SERVICES = "rescue.team_services"  # cabinet, reservations, surveys
 
     # Soccer only.
@@ -79,8 +81,8 @@ CAP_LABELS: dict[Cap, str] = {
     Cap.REFEREES_MANAGE: "Manage referees and assign them",
     Cap.STAFF_GRANT: "Grant the sport's other roles",
     Cap.VOLUNTEERS_MANAGE: "See and assign the sport's volunteers",
-    Cap.RESCUE_DOCS_CONFIGURE: "Set up documents and reviews",
-    Cap.RESCUE_DOCS_REVIEW: "Review assigned team documents",
+    Cap.DOCS_CONFIGURE: "Set up documents and reviews",
+    Cap.DOCS_REVIEW: "Review assigned team documents",
     Cap.RESCUE_TEAM_SERVICES: "Manage cabinet, reservations and surveys",
     Cap.SOCCER_INSPECT: "Inspect robots and assign them modules",
     Cap.SOCCER_MODULES_MANAGE: "Register, edit and delete modules",
@@ -143,7 +145,7 @@ ROLES: dict[str, Role] = {
             Sport.RESCUE,
             "Document reviewer",
             "Reviews the team documents assigned to them in every rescue league (My reviews).",
-            frozenset({Cap.RESCUE_DOCS_REVIEW}),
+            frozenset({Cap.DOCS_REVIEW}),
         ),
         Role(
             "soccer.committee",
@@ -170,7 +172,20 @@ ROLES: dict[str, Role] = {
             # The inspection desk is its own page; no stage progress needed.
             frozenset({Cap.SOCCER_INSPECT}),
         ),
+        Role(
+            "soccer.reviewer",
+            Sport.SOCCER,
+            "Materials reviewer",
+            "Reviews the team materials (TDP, poster, video, journal) assigned to them in "
+            "every soccer league (My reviews).",
+            frozenset({Cap.DOCS_REVIEW}),
+        ),
     ]
 }
 
-REVIEWER_ROLE = "rescue.reviewer"
+#: Each sport's reviewer role. A grant is mirrored into per-league reviewer rows of that
+#: sport's leagues (``rescue.documents.sync_reviewer_rows``).
+REVIEWER_ROLES: dict[str, str] = {Sport.RESCUE: "rescue.reviewer", Sport.SOCCER: "soccer.reviewer"}
+REVIEWER_ROLE = REVIEWER_ROLES[Sport.RESCUE]  # the Rescue one, kept for older callers
+REVIEWER_ROLE_KEYS = frozenset(REVIEWER_ROLES.values())
+REVIEWER_CAPS = frozenset({Cap.DOCS_REVIEW})  # what a reviewer row grants in its league

@@ -114,13 +114,13 @@ EXPECTED_GATES = {
         "soccer:referee_plan_apply",
         "tournament:referee_plan_settings",
     },
-    "CapabilityRequiredMixin(RESCUE_DOCS_CONFIGURE)": {
+    "CapabilityRequiredMixin(DOCS_CONFIGURE)": {
         "rescue:document_config",
         "rescue:document_review_assignments",
         "rescue:document_review_config",
         "rescue:document_review_status",
     },
-    "CapabilityRequiredMixin(RESCUE_DOCS_CONFIGURE; sport=rescue)": {
+    "CapabilityRequiredMixin(DOCS_CONFIGURE; sport=rescue)": {
         "rescue:document_admin",
         "rescue:document_config_teams",
     },

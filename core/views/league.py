@@ -142,6 +142,11 @@ class LeagueCreateView(
             if self.object is not None and self.object.league_type == League.Type.RESCUE:
                 # A Rescue league's subleague fully determines the stages it needs.
                 provision_rescue_league(self.object, form.cleaned_data["rescue_subleague"])
+            elif self.object is not None:
+                # Reviewer grants cover the sport's leagues created later.
+                from rescue.documents import sync_reviewer_rows
+
+                sync_reviewer_rows(self.tournament)
         return response
 
 

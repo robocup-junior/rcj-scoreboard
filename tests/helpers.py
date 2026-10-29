@@ -1,6 +1,6 @@
 """Helpers shared by tests across apps."""
 
-from core.roles import REVIEWER_ROLE, ROLES
+from core.roles import REVIEWER_ROLE_KEYS, ROLES
 
 ANON_REDIRECT = "login"
 
@@ -78,7 +78,7 @@ def _grant_role(user, tournament, role):
     from core.models import StaffGrant
 
     StaffGrant.objects.create(user=user, tournament=tournament, role=role)
-    if role == REVIEWER_ROLE:
+    if role in REVIEWER_ROLE_KEYS:
         # What the grant flow does: a reviewer grant is mirrored into per-league reviewer rows.
         from rescue.documents import sync_reviewer_rows
 

@@ -20,7 +20,7 @@ from core.builtin_roles import add_grant, notify_grant, remove_grant
 from core.default_roles import default_role_keys_for
 from core.mixins import CapabilityRequiredMixin
 from core.models import RegionAdmin, StaffGrant, TournamentMembership
-from core.roles import CAP_LABELS, REVIEWER_ROLE, ROLES, Cap, Role, Sport
+from core.roles import CAP_LABELS, REVIEWER_ROLES, ROLES, Cap, Role, Sport
 from core.scopes import grantable_roles
 from core.views.auth import _get_or_create_user
 
@@ -114,10 +114,10 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
                     "kind": "reviewer",
                     "pk": reviewer.pk,
                     "user": reviewer.user,
-                    "role": ROLES[REVIEWER_ROLE],
+                    "role": ROLES[REVIEWER_ROLES[reviewer.league.league_type]],
                     "league": reviewer.league,
                     "granted_by": None,
-                    "can_revoke": Cap.RESCUE_DOCS_CONFIGURE in self.staff.caps(reviewer.league),
+                    "can_revoke": Cap.DOCS_CONFIGURE in self.staff.caps(reviewer.league),
                 }
             )
         grant_rows.sort(key=lambda r: (r["role"].sport, not r["role"].committee, r["role"].label))
@@ -277,7 +277,7 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
             reviewer = get_object_or_404(
                 RescueDocumentReviewer, pk=pk, league__tournament=tournament, via_grant=False
             )
-            if Cap.RESCUE_DOCS_CONFIGURE not in self.staff.caps(reviewer.league):
+            if Cap.DOCS_CONFIGURE not in self.staff.caps(reviewer.league):
                 raise PermissionDenied("You cannot revoke this role.")
             reviewer.delete()
         else:

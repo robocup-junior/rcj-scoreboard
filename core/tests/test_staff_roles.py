@@ -288,7 +288,7 @@ def test_one_account_holds_several_roles(client, tournament, rl):
         "rescue.reviewer",
     }
     assert RescueDocumentReviewer.objects.filter(user=person, league=rl).exists()
-    assert can(person, tournament, Cap.RESCUE_DOCS_REVIEW, league=rl)
+    assert can(person, tournament, Cap.DOCS_REVIEW, league=rl)
 
     client.force_login(person)
     page = client.get(reverse("tournament:dashboard", kwargs={"slug": tournament.slug}))
