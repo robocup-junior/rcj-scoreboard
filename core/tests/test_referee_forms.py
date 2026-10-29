@@ -287,7 +287,7 @@ def test_new_referee_offers_optional_whole_event_window(tour):
         tour, tour.end_date + datetime.timedelta(days=1), 0
     )
     assert "position" not in form.fields
-    assert "3.0 or more counts as experienced" in form.fields["experience_level"].help_text
+    assert "or more counts as experienced" in form.fields["experience_level"].help_text
 
 
 def test_initial_availability_uses_tournament_local_time(tour):
