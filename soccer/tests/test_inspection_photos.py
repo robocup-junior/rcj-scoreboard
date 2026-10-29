@@ -149,7 +149,7 @@ class TestUploadAndServe:
         assert photo.photo_date == tournament_today(team.league.tournament)
         with photo.image.open("rb") as stored:
             assert hashlib.sha256(stored.read()).hexdigest() == digest
-        with Image.open(photo.thumbnail) as thumb:
+        with photo.thumbnail.open("rb") as thumb_file, Image.open(thumb_file) as thumb:
             assert max(thumb.size) <= ROBOT_PHOTO_THUMB_EDGE
         assert "thumbs/" in photo.thumbnail.name
 
