@@ -19,6 +19,7 @@ from core.todo import (
     TodoItem,
     TodoSport,
 )
+from soccer import ranking
 from soccer.models import (
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
@@ -335,23 +336,37 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
 
     if stage is stages[-1]:
         complete = summary is not None and summary.is_complete
+        # Done once the last stage is complete and its ranking can be computed (#373):
+        # a knockout's final ranking must be complete too. Costly, so only when complete.
+        ranked = complete and _ranking_ready(stage)
         add(
             "final_ranking",
             7,
             title="Final ranking",
             hint=(
-                "Every stage is complete: open the standings."
-                if complete
-                else "When every stage has results."
+                "The stage is complete and the final ranking is ready."
+                if ranked
+                else (
+                    "Every match is closed, but the ranking is not complete yet."
+                    if complete
+                    else "When every stage has results."
+                )
             ),
+            # The stage's standings page shows the final ranking (places) of a knockout.
             url=reverse("soccer:stage_standings", kwargs=kw),
             cap=None,
             required=True,
-            due=ctx.now if complete else None,
-            done=False,
+            due=ctx.now if complete and not ranked else None,
+            done=ranked,
             ready=complete,
         )
     return out
+
+
+def _ranking_ready(stage: Stage) -> bool:
+    if stage.stage_type == STAGE_TYPE_SINGLE_ELIM:
+        return ranking.final_ranking(stage).complete
+    return True  # standings always compute
 
 
 def _seeded_from(target: Stage, source: Stage) -> bool:

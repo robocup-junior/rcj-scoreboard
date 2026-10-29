@@ -245,7 +245,7 @@ def test_advance_is_done_once_the_target_has_fixtures(soccer):
     assert _by_step(_items(soccer), "advance").done
 
 
-def test_finished_knockout_as_last_stage_offers_final_ranking(soccer):
+def _finished_knockout(soccer):
     _setup_done(soccer)
     stage = StageFactory(league=soccer, stage_type=STAGE_TYPE_SINGLE_ELIM)
     SoccerStageConfigFactory(stage=stage, se_bracket_size=4)
@@ -253,14 +253,47 @@ def test_finished_knockout_as_last_stage_offers_final_ranking(soccer):
         StageEntryFactory(stage=stage)
     generate_single_elim(stage)
     _schedule(stage)
+    return stage
+
+
+def test_final_ranking_is_the_step_while_the_last_stage_is_not_finished(soccer):
+    stage = _finished_knockout(soccer)
+    item = _by_step(_items(soccer), "final_ranking")
+    assert (item.done, item.ready) == (False, False)
+    assert item.url.endswith(f"/stages/{stage.pk}/standings/")
+
+
+def test_finished_knockout_counts_final_ranking_as_done(soccer):
+    stage = _finished_knockout(soccer)
     for _ in range(3):
         _report_all(stage)
-    step = next_step(_items(soccer), HOST)
-    assert (step.step, step.title) == ("final_ranking", "Final ranking")
-    # Until #373, it links to the stage's standings.
-    assert step.url.endswith(f"/stages/{stage.pk}/standings/")
-    # Nothing comes after it.
-    assert max(i.phase for i in _items(soccer)) == step.phase
+    items = _items(soccer)
+    item = _by_step(items, "final_ranking")
+    assert (item.done, item.title) == (True, "Final ranking")
+    assert item.state == State.DONE
+    # Nothing is left to do, and the list is complete.
+    assert next_step(items, HOST) is None
+    assert all_done(items) is False  # optional inspection setup is still open
+
+
+def test_final_ranking_waits_while_the_knockout_ranking_is_incomplete(soccer, monkeypatch):
+    from soccer.ranking import FinalRanking
+
+    stage = _finished_knockout(soccer)
+    for _ in range(3):
+        _report_all(stage)
+    monkeypatch.setattr("soccer.todo.ranking.final_ranking", lambda s: FinalRanking(complete=False))
+    item = _by_step(_items(soccer), "final_ranking")
+    assert not item.done and item.ready
+    assert next_step(_items(soccer), HOST).step == "final_ranking"
+
+
+def test_a_finished_swiss_last_stage_is_done_without_extra_work(soccer):
+    _setup_done(soccer)
+    stage = _swiss(soccer, rounds=1)
+    _schedule(stage)
+    _report_all(stage)
+    assert _by_step(_items(soccer), "final_ranking").done
 
 
 def test_unfinished_stage_has_no_final_ranking_step(soccer):

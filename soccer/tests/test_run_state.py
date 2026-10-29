@@ -334,3 +334,13 @@ def test_tie_at_cut_reported_when_fallback_separates_teams():
     )
     assert rs.cut.tie_at_cut is True
     assert set(rs.cut.tied_team_ids) == {t1.id, t2.id}
+
+
+def test_only_single_elim_stages_carry_a_final_ranking():
+    from soccer.tests.factories import make_soccer_stage
+
+    knockout, _ = make_soccer_stage("single_elim", entries=2, se_bracket_size=2)
+    league_table, _ = make_soccer_stage("round_robin", entries=2, rr_legs=1)
+    assert run_state.get_stage_run_state(knockout).final_ranking is not None
+    assert run_state.get_stage_run_state(knockout).standings_overall == []
+    assert run_state.get_stage_run_state(league_table).final_ranking is None

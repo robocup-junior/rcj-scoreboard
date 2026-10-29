@@ -32,7 +32,7 @@ def _swiss_round_index(match):
 
 
 def _se_round_label(code: str) -> str:
-    """Round label from an SE code ``"{abbrev}#{order}:{F|3RD|SF1|QF1|R16:1}"``."""
+    """Round label from an SE code ``"{abbrev}#{order}:{F|3RD|PO|SF1|QF1|R16:1}"``."""
     _, has_suffix, suffix = code.partition(":")
     if not has_suffix:
         return code
@@ -40,6 +40,8 @@ def _se_round_label(code: str) -> str:
         return "Final"
     if suffix == "3RD":
         return "Third place"
+    if suffix == "PO":
+        return "Play-off"
     if suffix.startswith("SF"):
         return "Semi-finals"
     if suffix.startswith("QF"):

@@ -154,6 +154,62 @@ class TestSingleElimPlan:
         assert _statuses(plan) == {"Bracket size": "fail", "No existing matches": "ok"}
 
 
+class TestPageAndFinalThirdPlans:
+    @pytest.mark.parametrize(
+        ("knockout_format", "bracket", "n", "third", "matches", "rounds"),
+        [
+            ("page_playoff", 3, 3, False, 2, 2),
+            ("page_playoff", 4, 4, True, 3, 2),
+            ("page_playoff", 4, 3, True, 2, 2),
+            ("final_third", 4, 4, True, 2, 1),
+        ],
+    )
+    def test_prediction_matches_generator(
+        self, make_stage, knockout_format, bracket, n, third, matches, rounds
+    ):
+        stage = make_stage(
+            STAGE_TYPE_SINGLE_ELIM,
+            n=n,
+            se_bracket_size=bracket,
+            knockout_format=knockout_format,
+            third_place_match=third,
+        )
+        plan = build_plan(stage)
+        assert plan.can_run
+        assert (plan.predicted_match_count, plan.predicted_round_count) == (matches, rounds)
+        generate_single_elim(stage)
+        assert Match.objects.filter(stage=stage).count() == matches
+        assert fixture_summaries([stage])[stage.pk].round_count == rounds
+
+    @pytest.mark.parametrize(
+        ("knockout_format", "bracket", "n", "message"),
+        [
+            ("page_playoff", 3, 2, "at least 3 teams"),
+            ("final_third", 4, 3, "exactly 4 teams"),
+        ],
+    )
+    def test_too_few_teams_fails_with_host_copy(
+        self, make_stage, knockout_format, bracket, n, message
+    ):
+        stage = make_stage(
+            STAGE_TYPE_SINGLE_ELIM,
+            n=n,
+            se_bracket_size=bracket,
+            knockout_format=knockout_format,
+        )
+        plan = build_plan(stage)
+        assert not plan.can_run
+        check = next(c for c in plan.preconditions if c.label == "Active entries within bracket")
+        assert message in check.detail
+
+    def test_the_format_is_named_in_the_size_check(self, make_stage):
+        stage = make_stage(
+            STAGE_TYPE_SINGLE_ELIM, n=3, se_bracket_size=3, knockout_format="page_playoff"
+        )
+        size = next(c for c in build_plan(stage).preconditions if c.label == "Bracket size")
+        assert size.detail == "Page playoff (3 teams)"
+
+
 class TestSwissPlan:
     def test_even_n(self, make_stage):
         plan = build_plan(make_stage(STAGE_TYPE_SWISS, swiss_rounds=3))
