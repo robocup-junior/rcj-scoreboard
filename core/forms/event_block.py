@@ -29,7 +29,8 @@ class EventBlockForm(forms.ModelForm):
         }
         help_texts = {
             "public": (
-                "On: teams can see this block on their calendars and public pages. Off: staff only."
+                "Public: shown on public schedules and in team calendar feeds. "
+                "Lunch and blocked periods always appear in team feeds."
             ),
         }
         labels = {
