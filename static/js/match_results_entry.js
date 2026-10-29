@@ -52,24 +52,76 @@
   // Codes already counted, so a row can never take the counter down twice.
   var countedCodes = new Set();
 
-  // One fewer match left to score; the pill flips to "All scored" at zero.
-  function decrementRemaining(code) {
+  function setRemaining(delta) {
     var counter = document.getElementById("mre-remaining");
     if (!counter) return;
-    if (code) {
-      if (countedCodes.has(code)) return;
-      countedCodes.add(code);
-    }
     var total = Number(counter.dataset.total);
-    var remaining = Math.max(0, Number(counter.dataset.remaining) - 1);
+    var remaining = Math.max(0, Number(counter.dataset.remaining) + delta);
     counter.dataset.remaining = String(remaining);
     if (remaining > 0) {
       counter.textContent = remaining + " of " + total + " left to score";
+      counter.classList.remove("ok");
+      counter.classList.add("warn");
     } else {
       counter.textContent = "All scored";
       counter.classList.remove("warn");
       counter.classList.add("ok");
     }
+  }
+
+  // One fewer match left to score; the pill flips to "All scored" at zero.
+  function decrementRemaining(code) {
+    if (code) {
+      if (countedCodes.has(code)) return;
+      countedCodes.add(code);
+    }
+    setRemaining(-1);
+  }
+
+  // A save can make later matches playable (a knockout winner reaching the final). Each
+  // code with a "waiting" row on this page is re-fetched and swapped in place; the counter
+  // goes up by one only when the swapped row is now enterable. Codes outside the filter
+  // have no row here and are ignored.
+  function unlockRows(codes) {
+    if (!Array.isArray(codes)) return;
+    codes.forEach(function (code) {
+      if (typeof code !== "string") return;
+      var old = document.querySelector(
+        ".mre-rows .mre-row.is-locked[data-code=\"" + CSS.escape(code) + "\"]"
+      );
+      var template = document.getElementById("mre-refapp-forms");
+      var pageUrl = document.querySelector(".mre-jump");
+      if (!old || !pageUrl || !pageUrl.dataset.popupUrl) return;
+      fetch(pageUrl.dataset.popupUrl.replace("__CODE__", encodeURIComponent(code)), {
+        credentials: "same-origin",
+        headers: { "Accept": "text/html" },
+      })
+        .then(function (res) {
+          var type = res.headers.get("Content-Type") || "";
+          if (!res.ok || type.indexOf("text/html") !== 0) return null;
+          return res.text();
+        })
+        .then(function (html) {
+          if (!html || !old.isConnected) return;
+          // Same-origin fragment, rendered and escaped by Django.
+          var doc = new DOMParser().parseFromString(html, "text/html");
+          var fresh = doc.querySelector(".mre-row");
+          if (!fresh) return;
+          var refapp = doc.querySelector("form[hidden][id^=\"popup-refapp-\"]");
+          if (refapp && template) {
+            var pageId = "refapp-" + code;
+            if (!document.getElementById(pageId)) {
+              refapp.id = pageId;
+              template.appendChild(document.importNode(refapp, true));
+            }
+            var button = fresh.querySelector(".mre-refapp-link");
+            if (button) button.setAttribute("form", pageId);
+          }
+          old.replaceWith(document.importNode(fresh, true));
+          if (fresh.matches("form.mre-row")) setRemaining(1);
+        })
+        .catch(function () { /* the row stays "waiting"; a reload shows it */ });
+    });
   }
 
   // Freeze a saved row in its slot: same size and position, scores kept in
@@ -154,6 +206,7 @@
       markScored(row, body);
       markPageRowBehindPopup(row, body);
       decrementRemaining(row.dataset.code);
+      unlockRows(body.unlocked);
       focusNextRow(row);
     } else if (status === 409 && body.reason === "conflict") {
       lockRow(row, "⚠ Updated elsewhere.", body.edit_url, "Resolve");
