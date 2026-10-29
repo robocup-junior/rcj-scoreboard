@@ -1,7 +1,7 @@
 """How many past events a referee has worked (#382, D-REF-1).
 
 Two sources: the events this person worked as a referee in our system (other tournaments,
-found by their account) and the events their linked volunteer record ticked. The suggestion
+found by their account; PLAYED matches only, so upcoming and cancelled ones do not count) and the events their linked volunteer record ticked. The suggestion
 is the larger of the two. Neither is ever written over a number a host already entered:
 linking fills only a blank, and a stored number that differs is asked about.
 """
@@ -28,18 +28,20 @@ class PastEventCounts:
         def part(label, n):
             return f"{label}: {'unknown' if n is None else n}"
 
-        return f"{part('Worked in our system', self.system)} · {part('Volunteer ticked', self.volunteer)}"
+        return f"{part('Worked in our system (played matches)', self.system)} · {part('Volunteer ticked', self.volunteer)}"
 
 
 def counts_for(referee) -> PastEventCounts:
     """The two numbers for ``referee`` (None for a source that does not apply)."""
     from core.models_volunteer import Volunteer
-    from soccer.models import MatchReferee
+    from soccer.models import Match, MatchReferee
 
     if referee.user_id is None:
         return PastEventCounts(None, None)
     worked = (
-        MatchReferee.objects.filter(referee__user_id=referee.user_id)
+        MatchReferee.objects.filter(
+            referee__user_id=referee.user_id, match__status=Match.Status.COMPLETED
+        )
         .exclude(referee__tournament_id=referee.tournament_id)
         .values("referee__tournament_id")
         .distinct()
