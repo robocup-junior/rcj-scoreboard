@@ -8,7 +8,7 @@ from django import forms
 from django.db.models import Q
 
 from core.forms.datetime import TournamentDateTimeField
-from core.models import Field, StaffGrant, Team, TournamentMembership, User
+from core.models import Field, StaffGrant, Team, TournamentMembership, User, Volunteer
 from core.numbering import natural_name_key
 from core.team_event_models import TeamEvent
 
@@ -23,11 +23,16 @@ class _TeamChoice(forms.ModelMultipleChoiceField):
 
 
 def staff_users_for(tournament):
-    """People with an account who hold a role or host seat here (a referee with a login is
+    """People with an account who hold a role or host seat here, or volunteer here (a referee with a login is
     offered through the referee list instead)."""
     ids = set(StaffGrant.objects.filter(tournament=tournament).values_list("user_id", flat=True))
     ids |= set(
         TournamentMembership.objects.filter(tournament=tournament).values_list("user_id", flat=True)
+    )
+    ids |= set(
+        Volunteer.objects.filter(tournament=tournament, user__isnull=False).values_list(
+            "user_id", flat=True
+        )
     )
     return User.objects.filter(pk__in=ids).order_by("email")
 
