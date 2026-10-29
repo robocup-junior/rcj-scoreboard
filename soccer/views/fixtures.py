@@ -27,7 +27,7 @@ from soccer.fixtures import (
     predict_single_elim_specs,
 )
 from soccer.fixtures.common import group_sort_key
-from soccer.fixtures.proposal import FixtureProposal, GeneratedBracket
+from soccer.fixtures.proposal import FixtureProposal, GeneratedBracket, require_fingerprint
 from soccer.fixtures.single_elim import (
     bracket_round_count,
     is_planned_row,
@@ -321,7 +321,9 @@ class StageGenerateFixturesView(StageActionView):
     def post(self, request, *args, **kwargs):
         try:
             result = generate_fixtures(
-                self.stage, actor=request.user, fingerprint=request.POST.get("fingerprint")
+                self.stage,
+                actor=request.user,
+                fingerprint=require_fingerprint(request.POST.get("fingerprint")),
             )
         except StaleProposal as exc:
             # Re-render with the current preview; the new fingerprint confirms that one.

@@ -12,6 +12,7 @@ from soccer.fixtures import (
     generate_round_robin,
     generate_single_elim,
     generate_swiss_round,
+    plan_fixtures,
 )
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
@@ -42,6 +43,11 @@ def make_stage(league):
 def _url(stage, name="tournament:stage_generate_fixtures_confirm"):
     kwargs = {"slug": stage.league.tournament.slug, "abbrev": stage.league.abbrev}
     return reverse(name, kwargs={**kwargs, "pk": stage.pk})
+
+
+def _fp(stage):
+    """The fingerprint the stage's preview carries now (a POST must send one)."""
+    return plan_fixtures(stage).fingerprint()
 
 
 def _statuses(plan):
@@ -319,7 +325,7 @@ class TestPost:
         self, host_client, make_stage, stage_type, config, expected
     ):
         stage = make_stage(stage_type, **config)
-        resp = host_client.post(_url(stage), follow=True)
+        resp = host_client.post(_url(stage), {"fingerprint": _fp(stage)}, follow=True)
         fixtures_url = _url(stage, "tournament:entry_list") + "#fixtures"
         assert resp.redirect_chain[-1][0] == fixtures_url
         # A Swiss stage also gets its later rounds as pairing-pending rows (2 per round).
@@ -342,7 +348,7 @@ class TestPost:
 
         monkeypatch.setattr("soccer.views.fixtures.generate_fixtures", boom)
         stage = make_stage(rr_legs=1)
-        resp = host_client.post(_url(stage))
+        resp = host_client.post(_url(stage), {"fingerprint": "x"})
         assert resp.status_code == 200
         assert resp.context["error_message"] == "boom: simulated failure"
         assert b"Generation failed." in resp.content
@@ -353,7 +359,7 @@ class TestPost:
         self, host_client, make_stage
     ):
         stage = make_stage(n=1, rr_legs=1)
-        resp = host_client.post(_url(stage))
+        resp = host_client.post(_url(stage), {"fingerprint": "x"})
         assert resp.status_code == 200
         assert "at least 2 active entries" in resp.context["error_message"]
         assert b"Generation failed." in resp.content
@@ -363,7 +369,7 @@ class TestPost:
     def test_two_round_robin_entries_generate(self, host_client, make_stage):
         stage = make_stage(n=2, rr_legs=1)
         assert build_plan(stage).can_run
-        resp = host_client.post(_url(stage), follow=True)
+        resp = host_client.post(_url(stage), {"fingerprint": _fp(stage)}, follow=True)
         assert resp.redirect_chain[-1][0] == _url(stage, "tournament:entry_list") + "#fixtures"
         assert Match.objects.filter(stage=stage).count() == 1
         assert not stage.entries.filter(frozen_at__isnull=True).exists()
@@ -403,7 +409,7 @@ class TestPreviewPairings:
         stage = make_stage(stage_type, **config)
         body = host_client.get(_url(stage)).content.decode()
         assert 'id="fixture-preview"' in body
-        host_client.post(_url(stage))
+        host_client.post(_url(stage), {"fingerprint": _fp(stage)})
         # Later Swiss rounds planned ahead (#378) are not part of the round-1 preview.
         generated = Match.objects.filter(stage=stage).exclude(
             stage_round__isnull=False, stage_round__paired_at__isnull=True
@@ -441,3 +447,39 @@ class TestPreviewPairings:
         fingerprint = host_client.get(_url(stage)).context["plan"].fingerprint
         host_client.post(_url(stage), {"fingerprint": fingerprint})
         assert Match.objects.filter(stage=stage).count() == 6
+
+
+class TestFingerprintIsRequired:
+    """A confirm POST without the preview's fingerprint is as outdated as a stale one."""
+
+    @pytest.mark.parametrize("data", [{}, {"fingerprint": ""}])
+    @pytest.mark.parametrize(
+        ("stage_type", "config"),
+        [
+            (STAGE_TYPE_ROUND_ROBIN, {"rr_legs": 1}),
+            (STAGE_TYPE_SWISS, {"swiss_rounds": 2}),
+            (STAGE_TYPE_SINGLE_ELIM, {"se_bracket_size": 4, "third_place_match": False}),
+        ],
+    )
+    def test_a_post_without_a_fingerprint_writes_nothing(
+        self, host_client, make_stage, stage_type, config, data
+    ):
+        stage = make_stage(stage_type, **config)
+        resp = host_client.post(_url(stage), data)
+        assert resp.status_code == 200
+        assert "preview is outdated, please review again" in resp.context["error_message"]
+        assert not Match.objects.filter(stage=stage).exists()
+        assert not stage.entries.filter(frozen_at__isnull=False).exists()
+        # The page it re-renders carries the current fingerprint to confirm.
+        assert resp.context["plan"].fingerprint in resp.content.decode()
+
+    def test_a_stale_fingerprint_says_the_same(self, host_client, make_stage):
+        stage = make_stage(rr_legs=1)
+        resp = host_client.post(_url(stage), {"fingerprint": "0" * 24})
+        assert "preview is outdated, please review again" in resp.context["error_message"]
+        assert not Match.objects.filter(stage=stage).exists()
+
+    def test_the_current_fingerprint_commits(self, host_client, make_stage):
+        stage = make_stage(rr_legs=1)
+        host_client.post(_url(stage), {"fingerprint": _fp(stage)})
+        assert Match.objects.filter(stage=stage).exists()

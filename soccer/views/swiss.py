@@ -32,7 +32,7 @@ from soccer.fixtures import (
     prior_bye_team_ids,
     select_bye,
 )
-from soccer.fixtures.proposal import FixtureProposal
+from soccer.fixtures.proposal import FixtureProposal, require_fingerprint
 from soccer.models import STAGE_TYPE_SWISS, max_rounds_for
 from soccer.views.fixtures import generated_match_count
 
@@ -235,7 +235,9 @@ class StageNextRoundView(StageActionView):
             )
         try:
             round_ = generate_swiss_round(
-                stage, actor=request.user, fingerprint=request.POST.get("fingerprint")
+                stage,
+                actor=request.user,
+                fingerprint=require_fingerprint(request.POST.get("fingerprint")),
             )
         except ValidationError as exc:
             # A plain ValidationError (not the domain FixtureGenerationError) is a
