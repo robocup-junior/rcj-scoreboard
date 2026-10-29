@@ -5,6 +5,7 @@ from itertools import groupby
 
 from core.models import Stage, StageEntry, Team
 from soccer.models import Match, SoccerStageConfig
+from soccer.scoring import counted_goals
 
 
 @dataclass(slots=True)
@@ -56,7 +57,8 @@ def _annotate_effective_points(matches, scheme):
     """Attach ``_eff_*`` goals/points to each match, tolerating bulk-path nulls.
 
     Byes default to the canonical bye shape; completed rows with null points derive
-    them from goals. Forfeits with null points (goals cannot say who forfeited) and
+    them from goals. Completed games count the league's capped score (``goal_diff_cap``);
+    byes and forfeits keep their fixed score. Forfeits with null points (goals cannot say who forfeited) and
     completed rows with null goals are malformed and flagged ``_eff_skip``.
     """
     for m in matches:
@@ -69,6 +71,11 @@ def _annotate_effective_points(matches, scheme):
             continue
         m._eff_home_goals = m.home_goals or 0
         m._eff_away_goals = m.away_goals or 0
+        if m.status == Match.Status.COMPLETED:
+            # The standings count the capped score; the match keeps the actual one (#433).
+            m._eff_home_goals, m._eff_away_goals = counted_goals(
+                m._eff_home_goals, m._eff_away_goals, scheme.goal_diff_cap
+            )
         if m.home_points is not None and m.away_points is not None:
             m._eff_home_points, m._eff_away_points = m.home_points, m.away_points
         elif (

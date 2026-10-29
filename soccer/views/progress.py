@@ -7,6 +7,7 @@ from core.models import StageEntry
 from core.roles import Cap
 from soccer import run_state
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
+from soccer.scoring import result_text
 from soccer.views import autoplace
 from soccer.views.swiss import build_next_round_plan
 
@@ -69,7 +70,7 @@ def _initials(person):
     return (first + last).upper()
 
 
-def _row(match):
+def _row(match, cap=None):
     initials = (_initials(mr.referee) for mr in match.match_referees.all())
     has_result = match.home_goals is not None and match.away_goals is not None
     return {
@@ -82,9 +83,7 @@ def _row(match):
         "scheduled_start": match.scheduled_start,
         "is_unplaced": match.is_unscheduled,
         "referee_initials": ", ".join(filter(None, initials)),
-        "result_label": (
-            f"{match.home_goals}{SCORE_SEPARATOR}{match.away_goals}" if has_result else ""
-        ),
+        "result_label": result_text(match, cap, separator=SCORE_SEPARATOR) if has_result else "",
     }
 
 
@@ -96,7 +95,8 @@ def stage_match_sections(stage):
         .prefetch_related("match_referees__referee")
         .order_by("sequence", "id")
     )
-    return matches, [(title, [_row(m) for m in ms]) for title, ms in _sections(stage, matches)]
+    cap = stage.league.goal_diff_cap
+    return matches, [(title, [_row(m, cap) for m in ms]) for title, ms in _sections(stage, matches)]
 
 
 def unplaced_count(matches) -> int:

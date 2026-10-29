@@ -123,7 +123,9 @@ def log_result_change(match, before, actor, *, additional_data=None):
     )
 
 
-def commit_match_result_cas(*, match, payload, submitted_version, actor, extra_filters=None):
+def commit_match_result_cas(
+    *, match, payload, submitted_version, actor, extra_filters=None, audit_extra=None
+):
     """``UPDATE ... WHERE pk AND version``; on success refresh ``match``, audit, return True.
 
     Raises ``core.archive.TournamentArchived`` when the tournament, read under its row
@@ -140,7 +142,7 @@ def commit_match_result_cas(*, match, payload, submitted_version, actor, extra_f
         if Match.objects.filter(**filters).update(**payload) != 1:
             return False
         match.refresh_from_db()
-        log_result_change(match, before, actor)
+        log_result_change(match, before, actor, additional_data=audit_extra)
     return True
 
 
@@ -164,12 +166,26 @@ def cleared_payload(status=Match.Status.SCHEDULED, **overrides):
 
 
 def completion_payload(
-    match, home_goals, away_goals, comment, reporter, *, home_confirmed=False, away_confirmed=False
+    match,
+    home_goals,
+    away_goals,
+    comment,
+    reporter,
+    *,
+    home_confirmed=False,
+    away_confirmed=False,
+    home_points=None,
+    away_points=None,
 ):
-    """CAS payload completing ``match`` with a score; points follow the league's scheme."""
-    home_points, away_points = Match.auto_points_for(
-        home_goals, away_goals, match.stage.league.scoring()
-    )
+    """CAS payload completing ``match`` with a score.
+
+    Points follow the league's scheme from the ACTUAL goals unless both are given (a result
+    awarded by hand; ``result_checks`` asks for a confirmation when they disagree, #433).
+    """
+    if home_points is None or away_points is None:
+        home_points, away_points = Match.auto_points_for(
+            home_goals, away_goals, match.stage.league.scoring()
+        )
     payload = cleared_payload(
         Match.Status.COMPLETED,
         home_goals=home_goals,
@@ -270,3 +286,33 @@ def parse_score_fields(body, errors):
     elif "\x00" in comment:
         errors["comment"] = ["must not contain NUL bytes"]
     return home, away, version, comment.strip()[:2000]
+
+
+def parse_optional_points(body, errors):
+    """``(home_points, away_points)``: both absent -> ``(None, None)``; one alone is an error."""
+    raw = [body.get("home_points"), body.get("away_points")]
+    if all(v in (None, "") for v in raw):
+        return None, None
+    if any(v in (None, "") for v in raw):
+        errors["__all__"] = ["home_points and away_points must be given together"]
+        return None, None
+    home = coerce_nonneg_int(raw[0], "home_points", errors)
+    away = coerce_nonneg_int(raw[1], "away_points", errors)
+    return home, away
+
+
+def parse_confirmed(body) -> list[str]:
+    """Warning codes the caller says it confirmed (``confirm`` list, or comma-separated)."""
+    raw = body.get("confirm") if hasattr(body, "get") else None
+    if isinstance(raw, str):
+        raw = raw.split(",")
+    if hasattr(body, "getlist") and not isinstance(raw, list):
+        raw = body.getlist("confirm")
+    if not isinstance(raw, list):
+        return []
+    return [c.strip() for c in raw if isinstance(c, str) and c.strip()]
+
+
+def confirmation_audit(codes):
+    """The audit-log extra recording which warnings the user explicitly confirmed."""
+    return {"confirmed_warnings": sorted(codes)} if codes else None

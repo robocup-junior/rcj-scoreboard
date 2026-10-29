@@ -102,6 +102,7 @@ class _LeagueAdminForm(forms.ModelForm):
             "points_draw",
             "points_loss",
             "bye_home_goals",
+            "goal_diff_cap",
         )
 
     def clean(self):
@@ -126,7 +127,15 @@ class LeagueModelAdmin(admin.ModelAdmin):
         (None, {"fields": ("name", "abbrev", "league_type", "tournament", "order")}),
         (
             "Soccer scoring",
-            {"fields": ("points_win", "points_draw", "points_loss", "bye_home_goals")},
+            {
+                "fields": (
+                    "points_win",
+                    "points_draw",
+                    "points_loss",
+                    "bye_home_goals",
+                    "goal_diff_cap",
+                )
+            },
         ),
         ("Timestamps", {"fields": ("created_at",)}),
     )
