@@ -1,0 +1,102 @@
+{
+  "version": 2,
+  "year": 2026,
+  "kind": "journal",
+  "label": "Engineering journal",
+  "placeholder": true,
+  "source": null,
+  "notes": [
+    "TODO: confirm with committee. No engineering journal appears in the 2026 Award Criteria and Rubrics; item names and the 0/1/3/5 scale are placeholders, review only (0 ranking points)."
+  ],
+  "scoring": {
+    "max_points": 0,
+    "bonus_points": 0,
+    "levels": [
+      0,
+      1,
+      3,
+      5
+    ]
+  },
+  "blocks": [
+    {
+      "client_key": "journal-rubric",
+      "title": "Journal review",
+      "weight": 1,
+      "questions": [
+        {
+          "client_key": "process",
+          "title": "Development process",
+          "description": "TODO: confirm with committee. The 2026 Soccer rules publish no engineering journal rubric; this item is a placeholder.",
+          "levels": [
+            {
+              "label": "Developing",
+              "points": 0
+            },
+            {
+              "label": "Satisfactory",
+              "points": 1
+            },
+            {
+              "label": "Proficient",
+              "points": 3
+            },
+            {
+              "label": "Excellent",
+              "points": 5
+            }
+          ],
+          "bonus": false
+        },
+        {
+          "client_key": "documentation",
+          "title": "Documentation quality",
+          "description": "TODO: confirm with committee. The 2026 Soccer rules publish no engineering journal rubric; this item is a placeholder.",
+          "levels": [
+            {
+              "label": "Developing",
+              "points": 0
+            },
+            {
+              "label": "Satisfactory",
+              "points": 1
+            },
+            {
+              "label": "Proficient",
+              "points": 3
+            },
+            {
+              "label": "Excellent",
+              "points": 5
+            }
+          ],
+          "bonus": false
+        },
+        {
+          "client_key": "reflection",
+          "title": "Testing and reflection",
+          "description": "TODO: confirm with committee. The 2026 Soccer rules publish no engineering journal rubric; this item is a placeholder.",
+          "levels": [
+            {
+              "label": "Developing",
+              "points": 0
+            },
+            {
+              "label": "Satisfactory",
+              "points": 1
+            },
+            {
+              "label": "Proficient",
+              "points": 3
+            },
+            {
+              "label": "Excellent",
+              "points": 5
+            }
+          ],
+          "bonus": false
+        }
+      ]
+    }
+  ]
+}

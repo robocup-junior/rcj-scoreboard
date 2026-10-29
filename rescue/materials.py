@@ -1,0 +1,323 @@
+"""Soccer materials setup (#402): the per-tournament hub and the per-material config page.
+
+The same document system as Rescue's (``rescue.documents``) with a material kind per config:
+the host sets, per league and material, whether it is required, optional or off, how it is
+handed in, the deadline and the late rule, the rubric and its points.
+"""
+
+from django import forms
+from django.contrib import messages
+from django.db import transaction
+from django.db.models import Count
+from django.http import Http404
+from django.shortcuts import redirect
+from django.urls import reverse
+from django.views.generic import TemplateView
+
+from core.mixins import CapabilityRequiredMixin
+from core.models import League
+from core.roles import Cap, Sport
+from rescue.documents import (
+    RescueDocumentConfig,
+    RescueDocumentConfigView,
+    RescueTeamDocument,
+    document_config_for,
+)
+from rescue.forms import RescueDocumentConfigForm
+from rescue.review import sync_review_blocks
+from soccer.materials import CATALOGUE, KINDS, blocks_for, load_template
+
+
+def rubric_payload(template: dict) -> list[dict]:
+    """A rubric template as the review builder's payload (``sync_review_blocks``).
+
+    The integer scale spans the lowest to the highest level, so a level's points are valid
+    scores wherever the plain scale is still read."""
+    blocks = []
+    for block in template["blocks"]:
+        questions = []
+        for question in block["questions"]:
+            points = [level["points"] for level in question["levels"]]
+            questions.append(
+                {
+                    "client_key": question["client_key"],
+                    "title": question["title"],
+                    "description": question.get("description", ""),
+                    "scale_least": min(points),
+                    "scale_most": max(points),
+                    "required": True,
+                    "levels": question["levels"],
+                    "bonus": bool(question.get("bonus")),
+                }
+            )
+        blocks.append(
+            {
+                "client_key": block["client_key"],
+                "title": block["title"],
+                "weight": block.get("weight", 1),
+                "questions": questions,
+            }
+        )
+    return blocks
+
+
+@transaction.atomic
+def ensure_material(league, kind, tournament=None):
+    """``(config, created)``: the league's ``kind`` config with the catalogue defaults and the
+    published rubric as a starting point, created when missing. Existing rows are untouched."""
+    spec = CATALOGUE[kind]
+    template = load_template(kind)
+    config, created = RescueDocumentConfig.objects.get_or_create(
+        league=league,
+        kind=kind,
+        defaults={
+            "tournament": tournament or league.tournament,
+            "enabled": spec.requirement != RescueDocumentConfig.Requirement.OFF,
+            "requirement": spec.requirement,
+            "hand_in": spec.hand_in,
+            "file_formats": list(spec.file_formats),
+            "max_file_mb": spec.max_file_mb,
+            "late_policy": RescueDocumentConfig.LatePolicy.ACCEPT_LATE,
+            "counts_toward_ranking": spec.counts_toward_ranking,
+            "ranking_points": spec.ranking_points,
+            "score_mode": RescueDocumentConfig.ScoreMode.ABSOLUTE,
+            "scoring": template["scoring"],
+            "order": spec.order,
+            "blocks": blocks_for(kind, spec.hand_in),
+        },
+    )
+    if created:
+        sync_review_blocks(league, rubric_payload(template), config=config)
+    return config, created
+
+
+def ensure_soccer_materials(league) -> int:
+    """Create every missing material of ``league``; returns how many were created."""
+    return sum(ensure_material(league, kind)[1] for kind in KINDS)
+
+
+def _require_soccer_league(league):
+    if league.league_type != League.Type.SOCCER:
+        raise Http404
+    return league
+
+
+class MaterialsHubView(CapabilityRequiredMixin, TemplateView):
+    """League x material grid of a tournament: requirement, hand-in, deadline and points, with
+    a link into each material's config page and a button that sets up the defaults."""
+
+    required_caps = Cap.DOCS_CONFIGURE
+    capability_sport = Sport.SOCCER
+    template_name = "materials/hub.html"
+
+    def _leagues(self):
+        return list(
+            self.tournament.leagues.filter(league_type=League.Type.SOCCER).order_by("order", "name")
+        )
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        leagues = self._leagues()
+        configs = {
+            (c.league_id, c.kind): c
+            for c in RescueDocumentConfig.objects.filter(league__in=leagues).exclude(
+                kind=RescueDocumentConfig.Kind.DOCUMENT
+            )
+        }
+        handed_in = dict(
+            RescueTeamDocument.objects.filter(config__in=configs.values())
+            .exclude(answers={})
+            .values_list("config")
+            .annotate(n=Count("pk"))
+        )
+        teams = dict(
+            League.objects.filter(pk__in=[lg.pk for lg in leagues])
+            .annotate(n=Count("teams"))
+            .values_list("pk", "n")
+        )
+        rows = []
+        for league in leagues:
+            cells = []
+            for kind in KINDS:
+                config = configs.get((league.pk, kind))
+                cells.append(
+                    {
+                        "kind": kind,
+                        "label": CATALOGUE[kind].label,
+                        "config": config,
+                        "handed_in": handed_in.get(config.pk, 0) if config else 0,
+                    }
+                )
+            rows.append({"league": league, "cells": cells, "team_count": teams.get(league.pk, 0)})
+        ctx.update(
+            {
+                "tournament": self.tournament,
+                "rows": rows,
+                "kinds": [(kind, CATALOGUE[kind].label) for kind in KINDS],
+                "missing": any(cell["config"] is None for row in rows for cell in row["cells"]),
+            }
+        )
+        return ctx
+
+    def post(self, request, *args, **kwargs):
+        created = sum(ensure_soccer_materials(league) for league in self._leagues())
+        messages.success(
+            request,
+            f"Set up {created} material(s) with the defaults." if created else "Nothing to set up.",
+        )
+        return redirect("materials:hub", slug=self.tournament.slug)
+
+
+class MaterialConfigForm(RescueDocumentConfigForm):
+    """One material's settings; the rubric points are the tournament's own copy of the
+    published numbers."""
+
+    formats = forms.CharField(
+        required=False,
+        label="File formats",
+        help_text="Comma-separated, for file hand-in: pdf, png, jpg, webp, mp4, zip.",
+    )
+    scoring_max_points = forms.DecimalField(
+        label="Maximum points", min_value=0, decimal_places=2, required=False
+    )
+    scoring_bonus_points = forms.DecimalField(
+        label="Of which bonus points", min_value=0, decimal_places=2, required=False
+    )
+
+    class Meta:
+        model = RescueDocumentConfig
+        fields = [
+            "requirement",
+            "hand_in",
+            "max_file_mb",
+            "default_deadline",
+            "late_policy",
+            "late_penalty_percent",
+            "counts_toward_ranking",
+            "ranking_points",
+            "max_length",
+        ]
+
+    ORDER = (
+        "requirement",
+        "hand_in",
+        "formats",
+        "max_file_mb",
+        "default_deadline",
+        "late_policy",
+        "late_penalty_percent",
+        "counts_toward_ranking",
+        "ranking_points",
+        "scoring_max_points",
+        "scoring_bonus_points",
+        "max_length",
+    )
+
+    def __init__(self, *args, tournament, **kwargs):
+        super().__init__(*args, tournament=tournament, **kwargs)
+        instance = self.instance
+        self.fields["formats"].initial = ", ".join(instance.file_formats or [])
+        scoring = instance.scoring or {}
+        self.fields["scoring_max_points"].initial = scoring.get("max_points")
+        self.fields["scoring_bonus_points"].initial = scoring.get("bonus_points")
+
+    def clean_formats(self):
+        formats = [f.strip().lower().lstrip(".") for f in self.cleaned_data["formats"].split(",")]
+        formats = [f for f in formats if f]
+        known = set(forms_formats())
+        unknown = [f for f in formats if f not in known]
+        if unknown:
+            raise forms.ValidationError(f"Unknown format(s): {', '.join(unknown)}.")
+        return formats
+
+    def clean_late_penalty_percent(self):
+        return self.cleaned_data["late_penalty_percent"] or 0
+
+    def save(self, commit=True):
+        instance = self.instance
+        previous_hand_in = (
+            RescueDocumentConfig.objects.filter(pk=instance.pk)
+            .values_list("hand_in", flat=True)
+            .first()
+        )
+        unchanged_blocks = self.cleaned_data["blocks_json"] == (instance.blocks or [])
+        instance.file_formats = self.cleaned_data["formats"]
+        instance.enabled = self.cleaned_data["requirement"] != RescueDocumentConfig.Requirement.OFF
+        scoring = dict(instance.scoring or {})
+        for field, key in (
+            ("scoring_max_points", "max_points"),
+            ("scoring_bonus_points", "bonus_points"),
+        ):
+            value = self.cleaned_data.get(field)
+            if value is not None:
+                scoring[key] = float(value)
+        instance.scoring = scoring
+        saved = super().save(commit=False)
+        # A changed hand-in mode with the questions left alone swaps in that mode's questions.
+        if previous_hand_in and previous_hand_in != instance.hand_in and unchanged_blocks:
+            instance.blocks = blocks_for(instance.kind, instance.hand_in)
+        if commit:
+            saved.save()
+        return saved
+
+
+def forms_formats():
+    from rescue.forms import RescueDocumentFileUploadForm
+
+    return list(RescueDocumentFileUploadForm._FORMAT_RULES)
+
+
+class MaterialConfigView(RescueDocumentConfigView):
+    """One material of one soccer league: settings, team-facing questions and rubric
+    points. Reuses the Rescue builder page."""
+
+    template_name = "rescue/document_config.html"
+    form_class = MaterialConfigForm
+
+    def _kind(self):
+        kind = self.kwargs["kind"]
+        if kind not in CATALOGUE:
+            raise Http404
+        return kind
+
+    def _get_or_create_config(self):
+        league = _require_soccer_league(self.league)
+        config, _ = ensure_material(league, self._kind(), self.tournament)
+        return league, config
+
+    def _existing_config(self):
+        league = _require_soccer_league(self.league)
+        kind = self._kind()
+        config = document_config_for(league, kind)
+        if config is None:
+            spec = CATALOGUE[kind]
+            config = RescueDocumentConfig(
+                league=league,
+                tournament=self.tournament,
+                kind=kind,
+                requirement=spec.requirement,
+                hand_in=spec.hand_in,
+                blocks=blocks_for(kind, spec.hand_in),
+            )
+        return league, config
+
+    def _redirect(self, league):
+        return redirect(
+            "materials:config",
+            slug=self.tournament.slug,
+            abbrev=league.abbrev,
+            kind=self._kind(),
+        )
+
+    def _context(self, league, config, form):
+        ctx = super()._context(league, config, form)
+        ctx.update(
+            {
+                "material": True,
+                "material_label": CATALOGUE[self._kind()].label,
+                "hub_url": reverse("materials:hub", kwargs={"slug": self.tournament.slug}),
+                "teams_url": None,
+                "material_fields": [form[name] for name in MaterialConfigForm.ORDER],
+            }
+        )
+        return ctx

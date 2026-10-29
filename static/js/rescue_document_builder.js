@@ -35,7 +35,7 @@
   const questionTemplate = document.querySelector("template[data-question-template]");
   const optionTemplate = document.querySelector("template[data-option-template]");
 
-  const FILE_TYPES = new Set(["picture", "movie", "pdf", "zip"]);
+  const FILE_TYPES = new Set(["picture", "movie", "pdf", "zip", "file"]);
 
   function uid() {
     if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
