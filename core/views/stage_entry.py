@@ -473,9 +473,9 @@ class _ResetToSourceBase(_EntryPageMixin, View):
         if plan.snapshot is not None:
             exc = AutoSeedTieAtCut(plan.tied_run, plan.rows, plan.snapshot)
             return render(request, TIE_TEMPLATE, self.tie_context(exc, source))
-        return self.render_diff(stage_reset_diff(self.stage, plan), source=source)
+        return self.render_diff(stage_reset_diff(self.stage, plan), source=source, plan=plan)
 
-    def render_diff(self, diff, *, source):
+    def render_diff(self, diff, *, source, plan=None):
         return render(
             self.request,
             self.template_name,
@@ -485,6 +485,7 @@ class _ResetToSourceBase(_EntryPageMixin, View):
                 "source": source,
                 "league_source": source is None,
                 "diff": diff,
+                "plan": plan,
             },
         )
 
@@ -545,8 +546,16 @@ class _ResetToSourceBase(_EntryPageMixin, View):
             config.save(update_fields=["seed_source_stage"])
         stage.refresh_from_db()
         confirm_cut = _deserialize_cut_snapshot(request.POST.get("confirmed_cut_token"))
+        selected = None
+        if request.POST.get("selection"):
+            try:
+                selected = [int(v) for v in request.POST.getlist("advance")]
+            except ValueError:
+                return self.refuse("A ticked team is not a valid team id.")
         try:
-            result = auto_seed_from_source(stage, confirm_cut=confirm_cut, actor=request.user)
+            result = auto_seed_from_source(
+                stage, confirm_cut=confirm_cut, actor=request.user, selected_team_ids=selected
+            )
         except AutoSeedTieAtCut as exc:
             return render(request, TIE_TEMPLATE, self.tie_context(exc, source))
         except AutoSeedError as exc:

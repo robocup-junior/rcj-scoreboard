@@ -1,6 +1,7 @@
 """Stage create / edit / delete / reorder views (``league.configure``)."""
 
 from functools import cached_property
+from types import SimpleNamespace
 
 from auditlog.models import LogEntry
 from django.contrib import messages
@@ -32,6 +33,7 @@ from core.views.ordering import AppendOrderMixin, ReorderMixin
 from soccer import standings
 from soccer.fixtures.swiss import discard_unpaired_rounds
 from soccer.format_suggestions import suggest_formats
+from soccer.intake import places_label
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, SoccerStageConfig
 from soccer.services import AutoSeedError, auto_seed_from_source, candidate_rows, capacity_for
 from soccer.stage_plan import create_stage_plan
@@ -74,6 +76,7 @@ class _StageFormMixin(FormPageMixin):
         context["feeds"] = [
             {
                 "name": stage.name,
+                "places": places_label(getattr(stage, "soccer_config", None)),
                 "url": reverse(
                     "tournament:stage_edit",
                     kwargs={
@@ -118,10 +121,16 @@ class _DefaultEntriesMixin:
             rows = standings.compute(previous)
             stage_type = form.cleaned_data["stage_type"]
             candidates = candidate_rows(stage_type, previous, rows)
-            capacity = capacity_for(
-                stage_type, form.cleaned_data.get("se_bracket_size"), previous, candidates
+            first, last = (
+                form.cleaned_data.get("source_first_place"),
+                form.cleaned_data.get("source_top_n"),
             )
-            if capacity and len(candidates) >= capacity and not form.check_entry_count(capacity):
+            wanted = SimpleNamespace(takes_from_place=first or 1, takes_to_place=last)
+            capacity = capacity_for(
+                stage_type, form.cleaned_data.get("se_bracket_size"), wanted, candidates
+            )
+            enough = len(candidates) >= (first or 1) - 1 + capacity
+            if capacity and enough and not form.check_entry_count(capacity):
                 return self.form_invalid(form)
         response = super().form_valid(form)
         stage = self.object

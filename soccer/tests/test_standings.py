@@ -9,7 +9,7 @@ from core.models import StageEntry
 from core.tests.factories import StageEntryFactory, StageFactory, TeamFactory
 from soccer.models import Match
 from soccer.standings import Row, compute
-from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
+from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, feed_cut, report_match
 from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
@@ -203,11 +203,12 @@ def test_group_filter_isolates_entries_and_matches():
     assert _by_name(stage, group=1)["A"].goals_for == 2
 
 
-def test_qualifies_follows_num_qualifiers():
+def test_qualifies_follows_the_places_the_next_stage_takes():
     stage, teams = _stage("A", "B", "C")
     _play(stage, teams, ("A", "B", 2, 0), ("A", "C", 2, 0), ("B", "C", 2, 0))
     assert [row.qualifies for row in compute(stage)] == [False] * 3
-    SoccerStageConfigFactory(stage=stage, num_qualifiers=2)
+    SoccerStageConfigFactory(stage=stage)
+    feed_cut(stage, 2)
     assert [row.qualifies for row in compute(stage)] == [True, True, False]
 
 

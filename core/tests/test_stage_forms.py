@@ -80,13 +80,13 @@ def test_save_keeps_seeding_fields():
     source = StageFactory(order=1)
     stage = StageFactory(league=source.league, order=2, stage_type=SE)
     SoccerStageConfig.objects.create(
-        stage=stage, se_bracket_size=4, seed_source_stage=source, num_qualifiers=4
+        stage=stage, se_bracket_size=4, seed_source_stage=source, takes_to_place=4
     )
     form = _form(SE, instance=stage, se_bracket_size=8)
     assert form.is_valid(), form.errors
     form.save()
     config = SoccerStageConfig.objects.get(stage=stage)
-    assert (config.se_bracket_size, config.seed_source_stage, config.num_qualifiers) == (
+    assert (config.se_bracket_size, config.seed_source_stage, config.takes_to_place) == (
         8,
         source,
         4,

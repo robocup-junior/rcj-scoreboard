@@ -147,11 +147,18 @@ class SoccerStageConfig(models.Model):
         limit_choices_to={"league_app": SOCCER_LEAGUE_APP},
         help_text="Stage whose standings seed this stage (nullable).",
     )
-    num_qualifiers = models.PositiveIntegerField(
+    # The receiving stage decides what it takes from its source's standings ("places X-Y"),
+    # so several stages can draw from one source (Finals 1-4, Consolation 5-8).
+    takes_from_place = models.PositiveIntegerField(
+        default=1,
+        validators=[MinValueValidator(1)],
+        help_text="First place of the source standings this stage takes.",
+    )
+    takes_to_place = models.PositiveIntegerField(
         null=True,
         blank=True,
         validators=[MinValueValidator(1)],
-        help_text="Top N entries advance to the next stage.",
+        help_text="Last place it takes; empty takes every team from the first place on.",
     )
     auto_seeded_at = models.DateTimeField(null=True, blank=True)
     referees_per_match = models.PositiveSmallIntegerField(
@@ -234,8 +241,14 @@ class SoccerStageConfig(models.Model):
                 name="soccer_stageconfig_knockout_format_valid",
             ),
             models.CheckConstraint(
-                condition=(models.Q(num_qualifiers__isnull=True) | models.Q(num_qualifiers__gte=1)),
-                name="soccer_stageconfig_num_qualifiers_positive",
+                condition=(
+                    models.Q(takes_from_place__gte=1)
+                    & (
+                        models.Q(takes_to_place__isnull=True)
+                        | models.Q(takes_to_place__gte=models.F("takes_from_place"))
+                    )
+                ),
+                name="soccer_stageconfig_takes_places_valid",
             ),
             models.CheckConstraint(
                 condition=(

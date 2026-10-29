@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from itertools import groupby
 
 from core.models import Stage, StageEntry, Team
-from soccer.models import Match, SoccerStageConfig
+from soccer.models import Match
 from soccer.scoring import counted_goals
 
 
@@ -277,7 +277,7 @@ def _group_consecutive(rows, key):
 
 
 def _num_qualifiers(stage):
-    try:
-        return stage.soccer_config.num_qualifiers
-    except SoccerStageConfig.DoesNotExist:
-        return None
+    """The cut line on this stage's standings, from what the stages it feeds take."""
+    from soccer.intake import cut_for
+
+    return cut_for(stage)

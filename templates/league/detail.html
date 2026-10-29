@@ -161,6 +161,7 @@
                      href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Standings</a>
                   {% if stage.next_step %}
                     <a class="stage-step" style="font-weight:500;white-space:nowrap" href="{{ stage.next_step.url }}">{{ stage.next_step.title }} →</a>
+                    {% if stage.next_step.step == "advance" and stage.advance_state and stage.advance_state.plan and stage.advance_state.plan.note %}<span class="muted" data-next-step-hint>{{ stage.advance_state.plan.note }}</span>{% endif %}
                   {% endif %}
                 {% endif %}
               </span>
