@@ -12,7 +12,7 @@ import zoneinfo
 from auditlog.models import LogEntry
 
 from core.audit import audit_context, log_change
-from core.ical_models import CalendarFeed, ImportedEvent
+from core.ical_models import CalendarFeed, HandDeletedBlock, ImportedEvent
 from core.models import EventBlock
 
 UPSTREAM_CHANGED = "changed upstream, kept yours"
@@ -82,6 +82,11 @@ def touches_tournament(starts_at, ends_at, *, tz, first, last) -> bool:
     return bool(day_spans(starts_at, ends_at, tz=tz, first=first, last=last))
 
 
+def event_public(event: ImportedEvent, feed: CalendarFeed) -> bool:
+    """Public or staff-only: the host's choice for this event, else the feed's setting."""
+    return feed.show_public if event.public_override is None else event.public_override
+
+
 def desired_blocks(event: ImportedEvent, feed: CalendarFeed, *, league_ids) -> dict:
     """``{(date, league_id): dict of block fields}`` the event should have right now."""
     if event.kind == "hidden":
@@ -106,7 +111,7 @@ def desired_blocks(event: ImportedEvent, feed: CalendarFeed, *, league_ids) -> d
                 "kind": event.kind,
                 "league_id": league_id,
                 "grid_after": "restart" if event.kind == "blocked" else "",
-                "public": feed.show_public,
+                "public": event_public(event, feed),
             }
     return out
 
@@ -130,10 +135,14 @@ def sync_event_blocks(event, feed, *, league_ids, counters, upstream_changed: bo
     and flagged (decision 3) when the feed changed it. Returns True if anything was written."""
     wanted = desired_blocks(event, feed, league_ids=league_ids)
     existing = {(b.date, b.league_id): b for b in event.blocks.all()}
+    # Blocks a person deleted by hand stay deleted until they are restored from the feed page.
+    deleted_by_hand = {(h.date, h.league_id) for h in event.hand_deleted.all()}
     wrote = False
     for key, fields in wanted.items():
         block = existing.pop(key, None)
         if block is None:
+            if key in deleted_by_hand:
+                continue
             created = EventBlock.objects.create(
                 tournament=feed.tournament, source=feed, source_event=event, **fields
             )
@@ -254,3 +263,73 @@ def resync_block(block: EventBlock, *, actor) -> str:
             event, feed, league_ids=league_ids, counters=Counters(), upstream_changed=False
         )
     return "The block follows the feed again."
+
+
+def set_event_public(event: ImportedEvent, value: bool | None, *, actor) -> None:
+    """A host's per-event public / not-public choice (``None`` follows the feed): survives syncs.
+    A block a host edited by hand keeps its own choice."""
+    feed = event.feed
+    league_ids = list(feed.leagues.values_list("pk", flat=True))
+    with ical_context(actor):
+        event.public_override = value
+        event.save(update_fields=["public_override"])
+        sync_event_blocks(
+            event, feed, league_ids=league_ids, counters=Counters(), upstream_changed=False
+        )
+
+
+def reapply_feed_public(feed: CalendarFeed, *, actor) -> None:
+    """The feed's public setting changed: bring every event that follows it in line now (a sync
+    that finds an unchanged calendar would not)."""
+    league_ids = list(feed.leagues.values_list("pk", flat=True))
+    with ical_context(actor):
+        for event in feed.events.filter(public_override__isnull=True):
+            sync_event_blocks(
+                event, feed, league_ids=league_ids, counters=Counters(), upstream_changed=False
+            )
+
+
+def record_hand_deletion(block: EventBlock, *, actor) -> HandDeletedBlock | None:
+    """Call just before a person deletes ``block``: an imported block is remembered so the next
+    sync does not bring it back. Blocks not tied to an imported event need nothing."""
+    if block.source_id is None or block.source_event_id is None:
+        return None
+    with ical_context(actor):
+        marker, _ = HandDeletedBlock.objects.get_or_create(
+            source_event_id=block.source_event_id,
+            date=block.date,
+            league_id=block.league_id,
+            defaults={
+                "feed_id": block.source_id,
+                "name": block.name,
+                "starts_at": block.starts_at,
+                "ends_at": block.ends_at,
+                "kind": block.kind,
+                "deleted_by": actor if getattr(actor, "pk", None) else None,
+            },
+        )
+    return marker
+
+
+def restore_hand_deleted(marker: HandDeletedBlock, *, actor) -> str:
+    """Bring a hand-deleted imported block back, as the feed describes it now."""
+    event, feed = marker.source_event, marker.feed
+    league_ids = list(feed.leagues.values_list("pk", flat=True))
+    key = (marker.date, marker.league_id)
+    name = marker.name
+    with ical_context(actor):
+        marker.delete()
+        sync_event_blocks(
+            event, feed, league_ids=league_ids, counters=Counters(), upstream_changed=False
+        )
+        restored = event.blocks.filter(date=key[0], league_id=key[1]).exists()
+        log_change(
+            feed,
+            action=LogEntry.Action.UPDATE,
+            actor=actor,
+            changes={"restored block": ["", name]},
+            extra={"source": "ical"},
+        )
+    if restored:
+        return f"Restored “{name}”. It follows the calendar again."
+    return f"“{name}” is no longer part of the calendar, so there was nothing to bring back."

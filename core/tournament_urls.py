@@ -330,6 +330,16 @@ urlpatterns = [
         name="calendar_feed_event_kind",
     ),
     path(
+        "calendar/feeds/<int:pk>/events/<int:event_pk>/public/",
+        ical_feed_views.FeedEventPublicView.as_view(),
+        name="calendar_feed_event_public",
+    ),
+    path(
+        "calendar/feeds/<int:pk>/hidden-by-hand/<int:marker_pk>/restore/",
+        ical_feed_views.FeedRestoreBlockView.as_view(),
+        name="calendar_feed_restore_block",
+    ),
+    path(
         "calendar/feeds/<int:pk>/blocks/<int:block_pk>/resync/",
         ical_feed_views.FeedBlockResyncView.as_view(),
         name="calendar_feed_block_resync",

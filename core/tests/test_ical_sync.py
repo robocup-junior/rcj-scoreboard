@@ -339,23 +339,111 @@ def test_an_empty_calendar_after_a_big_one_is_held_by_the_fuse(feed, tournament)
     assert feed.content_hash != ""  # untouched: the next attempt sees the same change again
     again = run_sync(feed, ics())
     assert again.pk == run.pk  # one held row, not a new one every cycle
-    applied = run_sync(feed, ics(), confirmed_removals=12)
+    applied = run_sync(feed, ics(), apply_held=run.pk)
     assert applied.status == "ok" and applied.removed == 12 and blocks(feed) == []
 
 
-def test_apply_anyway_holds_again_if_more_would_go_than_was_confirmed(feed, tournament):
-    many = [
+def twelve(tournament, n=12):
+    return [
         one(
             tournament,
             f"e{i}",
             f"{8 + i // 6:02d}{(i % 6) * 10:02d}",
             f"{8 + i // 6:02d}{(i % 6) * 10 + 5:02d}",
         )
-        for i in range(14)
+        for i in range(n)
     ]
-    run_sync(feed, ics(*many))
-    run = run_sync(feed, ics(*many[:3]), confirmed_removals=5)  # 11 would go, only 5 confirmed
-    assert run.status == "held" and len(blocks(feed)) == 14
+
+
+def held_run(feed, tournament, now):
+    many = twelve(tournament)
+    run_sync(feed, ics(*many), now=now)
+    return many, run_sync(feed, ics(), now=now)
+
+
+T0 = dt.datetime(2026, 11, 1, 9, 0, tzinfo=dt.UTC)
+
+
+def test_apply_anyway_applies_exactly_the_held_plan_without_fetching(feed, tournament):
+    many, held = held_run(feed, tournament, T0)
+    assert held.status == "held" and held.held_plan["events"] == []
+    # The calendar changes upstream after the host looked: three events are back.
+    later = Fake(ics(*many[:3]))
+    applied = sync.sync_feed(
+        feed.pk,
+        trigger="manual",
+        apply_held=held.pk,
+        fetcher=later,
+        now=T0 + dt.timedelta(minutes=9),
+    )
+    assert later.calls == []  # no new fetch: the plan the host saw is what is applied
+    assert applied.status == "ok" and applied.removed == 12 and blocks(feed) == []
+    assert applied.held_plan == {}
+
+
+def test_apply_anyway_does_not_apply_a_plan_ten_minutes_old_or_older(feed, tournament):
+    _many, held = held_run(feed, tournament, T0)
+    assert sync.held_fresh(held, T0 + dt.timedelta(minutes=9, seconds=59))
+    assert not sync.held_fresh(held, T0 + dt.timedelta(minutes=10))
+    fetcher = Fake(ics())  # still empty on the re-fetch
+    again = sync.sync_feed(
+        feed.pk,
+        trigger="manual",
+        apply_held=held.pk,
+        fetcher=fetcher,
+        now=T0 + dt.timedelta(minutes=11),
+    )
+    assert len(fetcher.calls) == 1  # fetched again
+    assert again.status == "held" and len(blocks(feed)) == 12  # shown again, nothing removed
+    feed.refresh_from_db()
+    assert dt.datetime.fromisoformat(again.held_plan["fetched_at"]) == T0 + dt.timedelta(minutes=11)
+    assert CalendarSyncRun.objects.filter(status="held").count() == 1  # one row, new plan
+
+
+def test_a_stale_apply_anyway_that_no_longer_trips_the_fuse_just_syncs(feed, tournament):
+    many, held = held_run(feed, tournament, T0)
+    fetcher = Fake(ics(*many[:11]))  # one removal now: a small change
+    run = sync.sync_feed(
+        feed.pk,
+        trigger="manual",
+        apply_held=held.pk,
+        fetcher=fetcher,
+        now=T0 + dt.timedelta(minutes=30),
+    )
+    assert len(fetcher.calls) == 1 and run.status == "ok" and run.removed == 1
+
+
+def test_a_fresh_plan_is_held_again_if_the_data_moved_under_it(feed, tournament):
+    _many, held = held_run(feed, tournament, T0)
+    ImportedEvent.objects.filter(feed=feed, uid="e0").delete()  # now 11 would go, not 12
+    run = sync.sync_feed(
+        feed.pk,
+        trigger="manual",
+        apply_held=held.pk,
+        fetcher=Fake(b""),
+        now=T0 + dt.timedelta(minutes=2),
+    )
+    assert run.status == "held" and run.held_detail == {"remove": 11, "total": 11}
+    assert dt.datetime.fromisoformat(run.held_plan["fetched_at"]) == T0  # it keeps its age
+
+
+def test_only_the_latest_held_run_can_be_applied(feed, tournament):
+    many, held = held_run(feed, tournament, T0)
+    run_sync(feed, ics(*many), now=T0 + dt.timedelta(minutes=1))  # calendar is back: normal sync
+    fetcher = Fake(ics(*many))
+    sync.sync_feed(
+        feed.pk,
+        trigger="manual",
+        apply_held=held.pk,
+        fetcher=fetcher,
+        now=T0 + dt.timedelta(minutes=2),
+    )
+    assert len(blocks(feed)) == 12  # the old plan was not applied
+
+
+def test_the_held_plan_holds_no_url(feed, tournament):
+    _, held = held_run(feed, tournament, T0)
+    assert "SECRET" not in str(held.held_plan) and "calendar.example.org" not in str(held.held_plan)
 
 
 def test_a_small_removal_does_not_trip_the_fuse(feed, tournament):

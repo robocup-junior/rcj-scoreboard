@@ -931,6 +931,7 @@ from core.ical_models import (  # noqa: E402
     CalendarFeed,
     CalendarFeedRule,
     CalendarSyncRun,  # noqa: F401
+    HandDeletedBlock,
     ImportedEvent,  # noqa: F401
 )
 from core.mail_models import MailTemplate, OutboundEmail  # noqa: E402, F401
@@ -955,6 +956,7 @@ audit_register(
     m2m_fields={"leagues"},
 )
 audit_register(CalendarFeedRule, tournament="feed__tournament")
+audit_register(HandDeletedBlock, tournament="feed__tournament", exclude_fields=["source_event"])
 audit_register(VolunteerRole, tournament="tournament")
 audit_register(VolunteerEvent, tournament="tournament")
 audit_register(VolunteerAssignment, tournament="volunteer__tournament")
