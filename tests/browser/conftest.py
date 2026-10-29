@@ -1,0 +1,122 @@
+"""Playwright fixtures for the browser smoke tests (see README, "Browser smoke tests").
+
+These run against pytest-django's ``live_server`` inside the Playwright image, driven by
+``scripts/browser-tests.sh``; the default ``pytest`` run ignores this folder.
+"""
+
+import os
+import re
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+# Playwright's sync API keeps an asyncio loop running in this thread, and Django refuses ORM
+# calls while one is running. The tests only touch the ORM between browser calls.
+os.environ.setdefault("DJANGO_ALLOW_ASYNC_UNSAFE", "true")
+
+pytest_plugins = []
+
+ARTIFACTS = Path(os.environ.get("BROWSER_ARTIFACTS_DIR", "test-results/browser"))
+
+
+def pytest_collection_modifyitems(items):
+    here = Path(__file__).parent
+    for item in items:
+        if here in Path(str(item.fspath)).parents:
+            item.add_marker(pytest.mark.browser)
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_makereport(item, call):
+    report = yield
+    setattr(item, f"rep_{report.when}", report)
+    return report
+
+
+@pytest.fixture(scope="session")
+def browser():
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as pw:
+        chromium = pw.chromium.launch()
+        yield chromium
+        chromium.close()
+
+
+@pytest.fixture
+def context(browser, live_server, request):
+    ctx = browser.new_context(base_url=live_server.url, viewport={"width": 1280, "height": 800})
+    ctx.set_default_timeout(10_000)
+    ctx.tracing.start(screenshots=True, snapshots=True)
+    yield ctx
+    failed = getattr(request.node, "rep_call", None) is not None and request.node.rep_call.failed
+    name = re.sub(r"[^\w.-]+", "_", request.node.name)
+    if failed:
+        ARTIFACTS.mkdir(parents=True, exist_ok=True)
+        ctx.tracing.stop(path=ARTIFACTS / f"{name}.trace.zip")
+        for i, page in enumerate(ctx.pages):
+            page.screenshot(path=ARTIFACTS / f"{name}.{i}.png", full_page=True)
+    else:
+        ctx.tracing.stop()
+    ctx.close()
+
+
+@pytest.fixture
+def page(context):
+    page = context.new_page()
+    page.console_errors = []
+    page.on(
+        "console",
+        lambda m: page.console_errors.append(m.text) if m.type == "error" else None,
+    )
+    page.on("pageerror", lambda e: page.console_errors.append(f"uncaught: {e}"))
+    return page
+
+
+@pytest.fixture
+def smoke(db):
+    """One tournament with a soccer league, a round-robin stage and three scheduled matches."""
+    import datetime as dt
+
+    from django.utils import timezone
+
+    from core.tests.factories import FieldFactory, LeagueFactory, TournamentFactory
+    from soccer.tests.factories import MatchFactory, make_soccer_stage
+    from tests.helpers import make_caller
+
+    tournament = TournamentFactory(name="Smoke Open", slug="smoke-open", is_public=False)
+    league = LeagueFactory(tournament=tournament, abbrev="SMK", name="Smoke League")
+    stage, _ = make_soccer_stage(league=league)
+    field = FieldFactory(tournament=tournament)
+    start = timezone.now().replace(minute=0, second=0, microsecond=0)
+    matches = [
+        MatchFactory(stage=stage, field=field, scheduled_start=start + dt.timedelta(minutes=15 * i))
+        for i in range(3)
+    ]
+    return SimpleNamespace(
+        tournament=tournament,
+        league=league,
+        stage=stage,
+        matches=matches,
+        host=make_caller("host", tournament),
+    )
+
+
+@pytest.fixture
+def host_page(page, context, live_server, smoke):
+    """``page`` already signed in as the tournament host (session cookie, no email round trip)."""
+    from django.conf import settings
+    from django.test import Client
+
+    client = Client()
+    client.force_login(smoke.host)
+    cookie = client.cookies[settings.SESSION_COOKIE_NAME].value
+    context.add_cookies(
+        [{"name": settings.SESSION_COOKIE_NAME, "value": cookie, "url": live_server.url}]
+    )
+    return page
+
+
+def assert_no_console_errors(page):
+    assert page.console_errors == [], f"browser console errors: {page.console_errors}"

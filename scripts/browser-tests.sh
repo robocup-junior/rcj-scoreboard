@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Run the Playwright browser smoke tests (tests/browser) inside the official Playwright image.
+# CI and local runs both use this script, so the image pin lives in one place. Needs docker or
+# podman; nothing is installed on the host. Extra arguments go to pytest:
+#
+#   scripts/browser-tests.sh -k enter_results
+#
+# Environment:
+#   DATABASE_URL            Postgres to use. Unset: this script starts a throwaway postgres:16.
+#   BROWSER_TESTS_NETWORK   Container network for the test container (CI: the runner's own
+#                           network, so DATABASE_URL's container IP is reachable). Default: a
+#                           throwaway network created for this run (rootless podman's default
+#                           network gives containers no IP to reach each other on).
+#   BROWSER_ARTIFACTS_DIR   Where failure screenshots and traces land (default test-results/browser).
+#   CONTAINER_RUNTIME       docker or podman (default: whichever is installed, docker first).
+#
+# The checkout is copied in with `docker cp`, not bind-mounted: the CI runner is itself a
+# container, so a bind-mount source path would be resolved on the Portainer host, where the
+# runner's workspace does not exist. Artifacts are copied back out the same way.
+
+# Keep in step with `playwright==` in pyproject.toml (dependency group "browser"): the image
+# ships the browsers for exactly that Playwright release.
+PLAYWRIGHT_VERSION="1.64.1"
+IMAGE="mcr.microsoft.com/playwright/python:v${PLAYWRIGHT_VERSION}-noble"
+UV_VERSION="0.11.31"
+
+cd "$(git rev-parse --show-toplevel)"
+
+RT="${CONTAINER_RUNTIME:-}"
+if [ -z "$RT" ]; then
+  if command -v docker >/dev/null 2>&1; then RT=docker; else RT=podman; fi
+fi
+ARTIFACTS="${BROWSER_ARTIFACTS_DIR:-test-results/browser}"
+SUFFIX="$$-$(date +%s)"
+PG_CONTAINER=""
+OWN_NETWORK=""
+RUN_CONTAINER="rcj-browser-tests-$SUFFIX"
+
+cleanup() {
+  "$RT" rm -f "$RUN_CONTAINER" >/dev/null 2>&1 || true
+  if [ -n "$PG_CONTAINER" ]; then "$RT" rm -f "$PG_CONTAINER" >/dev/null 2>&1 || true; fi
+  if [ -n "$OWN_NETWORK" ]; then "$RT" network rm "$OWN_NETWORK" >/dev/null 2>&1 || true; fi
+}
+trap cleanup EXIT
+
+NETWORK="${BROWSER_TESTS_NETWORK:-}"
+if [ -z "$NETWORK" ]; then
+  OWN_NETWORK="rcj-browser-net-$SUFFIX"
+  "$RT" network create "$OWN_NETWORK" >/dev/null
+  NETWORK="$OWN_NETWORK"
+fi
+NET_ARGS=(--network "$NETWORK")
+
+container_ip() {
+  "$RT" inspect "$1" --format '{{range .NetworkSettings.Networks}}{{println .IPAddress}}{{end}}' \
+    | head -n1
+}
+
+if [ -z "${DATABASE_URL:-}" ]; then
+  PG_CONTAINER="rcj-browser-pg-$SUFFIX"
+  "$RT" run -d --name "$PG_CONTAINER" "${NET_ARGS[@]}" \
+    -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=rcj_scoreboard_ci \
+    postgres:16 >/dev/null
+  # TCP check: the first-boot init server answers on the unix socket only.
+  for _ in $(seq 1 60); do
+    "$RT" exec "$PG_CONTAINER" pg_isready -h 127.0.0.1 -U postgres -d rcj_scoreboard_ci \
+      >/dev/null 2>&1 && break
+    sleep 2
+  done
+  "$RT" exec "$PG_CONTAINER" pg_isready -h 127.0.0.1 -U postgres -d rcj_scoreboard_ci
+  DATABASE_URL="postgres://postgres:postgres@$(container_ip "$PG_CONTAINER"):5432/rcj_scoreboard_ci"
+fi
+
+# --shm-size instead of --ipc=host: Chromium needs more than the 64 MB default /dev/shm, and
+# host IPC would be shared with every other job on the runner.
+"$RT" create --name "$RUN_CONTAINER" "${NET_ARGS[@]}" --shm-size=1g --workdir /work \
+  -e DATABASE_URL="$DATABASE_URL" \
+  -e BROWSER_ARTIFACTS_DIR=/work/test-results/browser \
+  -e UV_PYTHON_PREFERENCE=only-managed \
+  "$IMAGE" \
+  bash -euc '
+    pip install --quiet --break-system-packages "uv=='"$UV_VERSION"'"
+    uv sync --frozen --group browser
+    uv run --frozen --group browser pytest tests/browser -v -p no:cacheprovider \
+      -o addopts="" --create-db "$@"
+  ' bash "$@" >/dev/null
+
+# Tracked plus untracked-but-not-ignored files: the working tree as it is, minus .venv etc.
+git ls-files -z --cached --others --exclude-standard --deduplicate \
+  | tar --null --files-from=- --ignore-failed-read --transform 's,^,work/,' -cf - \
+  | "$RT" cp - "$RUN_CONTAINER":/
+
+rc=0
+"$RT" start -a "$RUN_CONTAINER" || rc=$?
+
+mkdir -p "$ARTIFACTS"
+"$RT" cp "$RUN_CONTAINER":/work/test-results/browser/. "$ARTIFACTS" 2>/dev/null || true
+if [ "$rc" -ne 0 ]; then echo "Browser tests failed; screenshots and traces (if any) are in $ARTIFACTS" >&2; fi
+exit "$rc"

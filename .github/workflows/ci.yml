@@ -79,6 +79,64 @@ jobs:
             docker rm -f "$PG_CONTAINER" || true
           fi
 
+  # Browser smoke tests (tests/browser): a handful of Playwright checks against a live server.
+  # Non-blocking for now: continue-on-error keeps a red run from failing the workflow or the PR
+  # check. To make it required, delete `continue-on-error` below and add "browser-smoke" to the
+  # required checks in the branch protection rules (see README, "Browser smoke tests").
+  browser-smoke:
+    runs-on: [self-hosted, linux, x64, portainer, docker]
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v6
+
+      # Same Postgres setup as lint-and-test (see the comment there for why `services:` and
+      # `container:` are out). Additionally exports the network name: scripts/browser-tests.sh
+      # runs the tests in the Playwright image on that network and reaches Postgres by IP.
+      - name: Start Postgres
+        run: |
+          NAME="rcj-ci-pg-browser-${{ github.run_id }}-${{ github.run_attempt }}"
+          echo "PG_CONTAINER=$NAME" >> "$GITHUB_ENV"
+          docker rm -f "$NAME" 2>/dev/null || true
+          NET=$(docker inspect "$(hostname)" \
+            --format '{{range $k, $v := .NetworkSettings.Networks}}{{println $k}}{{end}}' | head -n1)
+          echo "Using docker network: $NET"
+          docker run -d --name "$NAME" --network "$NET" \
+            -e POSTGRES_USER=postgres \
+            -e POSTGRES_PASSWORD=postgres \
+            -e POSTGRES_DB=rcj_scoreboard_ci \
+            postgres:16
+          for i in $(seq 1 60); do
+            if docker exec "$NAME" pg_isready -h 127.0.0.1 -U postgres -d rcj_scoreboard_ci >/dev/null 2>&1; then
+              break
+            fi
+            sleep 2
+          done
+          docker exec "$NAME" pg_isready -h 127.0.0.1 -U postgres -d rcj_scoreboard_ci
+          PG_IP=$(docker inspect "$NAME" \
+            --format "{{(index .NetworkSettings.Networks \"$NET\").IPAddress}}")
+          echo "BROWSER_TESTS_NETWORK=$NET" >> "$GITHUB_ENV"
+          echo "DATABASE_URL=postgres://postgres:postgres@$PG_IP:5432/rcj_scoreboard_ci" >> "$GITHUB_ENV"
+
+      # Runs pytest inside mcr.microsoft.com/playwright/python (pinned in the script), with
+      # the checkout copied in rather than bind-mounted. Nothing is installed on the runner.
+      - name: Browser tests
+        run: scripts/browser-tests.sh
+
+      - name: Upload screenshots and traces
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-test-failures
+          path: test-results/browser/
+          if-no-files-found: ignore
+
+      - name: Stop Postgres
+        if: always()
+        run: |
+          if [ -n "$PG_CONTAINER" ]; then
+            docker rm -f "$PG_CONTAINER" || true
+          fi
+
   deploy:
     # Redeploy the Portainer stack on every green main build. The
     # webhook URL is the stack's own webhook (Portainer > Stacks >
