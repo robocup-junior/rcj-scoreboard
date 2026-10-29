@@ -480,6 +480,10 @@ COMMANDS = {
     "strip_robot_photo_metadata": (
         "allowed: sanitises stored originals losslessly, no DB rows change (test below)"
     ),
+    "backfill_activity_tags": (
+        "allowed: only rewrites tags on log entries, no tournament row changes "
+        "(core/tests/test_activity_backfill.py)"
+    ),
     "audit_schedule_templates": (
         "refused: --repair skips archived tournaments (reported) unless --force "
         "(soccer/tests/test_audit_schedule_templates_command.py)"
