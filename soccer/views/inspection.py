@@ -195,6 +195,8 @@ class InspectionStandardItemView(InspectionItemsView):
     http_method_names = ["post", "options"]
 
     def post(self, request, *args, **kwargs):
+        if not request.POST.get("key"):
+            return HttpResponseBadRequest("Missing item.")
         crit = next(
             (c for c in template_for(self.profile.category) if c.key == request.POST.get("key")),
             None,

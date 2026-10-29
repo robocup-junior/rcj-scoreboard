@@ -1120,7 +1120,7 @@ _WRONG_ABBREV_HANDLER_STATUS = {
     "soccer:inspection_dashboard": {"GET": 200},  # inspection supports rescue too
     "soccer:inspection_profile": {"GET": 200, "POST": 302},
     "soccer:inspection_item_update": {"POST": 404},  # the item is not in the other league
-    "soccer:inspection_standard_item": {"GET": 405},  # POST-only; its POST 404s without a profile
+    "soccer:inspection_standard_item": {"GET": 405, "POST": 400},  # POST-only; no key is a 400
     "soccer:inspection_scan_robot": {"GET": 302},  # missing MAC bounces to dashboard
     # Invalid forms redirect before resolving the robot; valid bodies are tested below.
     "soccer:robot_module_register": {"POST": 302},

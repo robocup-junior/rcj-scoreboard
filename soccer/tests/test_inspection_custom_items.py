@@ -209,6 +209,28 @@ class TestSwitchOffStandardItems:
         page = host_client.get(url("soccer:inspection_items", league)).content.decode()
         assert "switched off for this league" in page and "Switch back on" in page
 
+    def test_the_own_sport_committee_can_switch_off_but_the_other_sports_cannot(
+        self, client, league, profile
+    ):
+        rescue_league = LeagueFactory(
+            tournament=league.tournament, abbrev="RS", league_type="rescue"
+        )
+        LeagueInspectionProfileFactory(league=rescue_league, category="rescue", robots_per_team=1)
+        body = {"key": "colors_ok", "action": "off", "confirm": "1"}
+
+        def post_as(role, target):
+            user = UserFactory()
+            StaffGrant.objects.create(user=user, tournament=league.tournament, role=role)
+            client.force_login(user)
+            return client.post(self.off_url(target), body)
+
+        assert post_as("rescue.committee", league).status_code in (403, 404)
+        assert not InspectionSwitchedOffItem.objects.exists()
+        assert post_as("soccer.committee", rescue_league).status_code in (403, 404)
+        assert not InspectionSwitchedOffItem.objects.exists()
+        assert post_as("soccer.committee", league).status_code == 302
+        assert InspectionSwitchedOffItem.objects.get().league == league
+
     def test_a_switched_off_item_leaves_the_form_but_stays_visible(
         self, inspector_client, host_client, league, profile
     ):
@@ -234,6 +256,9 @@ class TestSwitchOffStandardItems:
         ).exists()
         _, _, off = checklist_for(league, "entry_sk", with_switched_off=True)
         assert off == []
+
+    def test_a_missing_key_is_a_400(self, host_client, league, profile):
+        assert host_client.post(self.off_url(league), {"action": "off"}).status_code == 400
 
     def test_an_unknown_key_is_a_404(self, host_client, league, profile):
         resp = host_client.post(
