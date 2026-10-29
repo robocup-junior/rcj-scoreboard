@@ -173,8 +173,6 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
 
     def removed_leagues(self) -> list[League]:
         """Leagues that could use the field before and can't after this edit."""
-        if self.instance.pk is None:
-            return []
         # No league means any league of the tournament, not only the ones the caller may pick.
         tournament_leagues = list(League.objects.filter(pk__in=self.all_league_pks))
         before = list(self.instance.leagues.all()) or tournament_leagues
