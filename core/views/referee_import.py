@@ -122,6 +122,9 @@ def _display_rows(rows, tournament) -> list[dict]:
                 "experience_change": row.diff.get("experience", ""),
                 "past_events": data.get("past_events"),
                 "past_events_change": row.diff.get("past_events", ""),
+                # The file would replace a number already stored: ask which one to take.
+                "past_events_ask": bool(row.diff.get("past_events"))
+                and not row.diff["past_events"].startswith("(none)"),
                 "organizations": data.get("organizations") or [],
                 "organizations_change": row.diff.get("organizations", ""),
                 "regions": [region_name(code) for code in data.get("regions") or []],
@@ -405,6 +408,11 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
                 fields["experience"] = Decimal(fields["experience"])
             if "experience" in fields:
                 fields["experience_level"] = fields.pop("experience")
+            if not is_new and "past_events" in fields and referee.past_events is not None:
+                # Never overwrite a stored number blindly: the host chose in the preview.
+                choice = self.request.POST.get(f"past_events_choice_{row.get('row_number')}")
+                if choice != "file":
+                    fields["past_events"] = referee.past_events
             changed = (
                 fields if is_new else {k: v for k, v in fields.items() if getattr(referee, k) != v}
             )

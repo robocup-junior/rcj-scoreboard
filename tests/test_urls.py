@@ -105,6 +105,7 @@ EXPECTED_GATES = {
         "tournament:referee_create",
         "tournament:referee_delete",
         "tournament:referee_edit",
+        "tournament:referee_past_events",
         "tournament:referee_import",
         "tournament:referee_import_confirm",
         "tournament:referee_import_template",

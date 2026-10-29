@@ -17,6 +17,7 @@ from soccer.models import (
     RefereePlanSettings,
     RefereeTeamConflict,
 )
+from soccer.past_events import counts_for
 
 CONFLICT_HELP = (
     "Teams this referee must not officiate, e.g. their own school's or a relative's team. "
@@ -151,6 +152,17 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
         self._tournament = tournament
         self._linked_user = None
         add_regions_fields(self, self.instance.regions or [])
+        self._had_past_events = self.instance.past_events is not None
+        if self.instance.pk is not None:
+            counts = counts_for(self.instance)
+            self.fields["past_events"].widget.attrs["title"] = counts.hover
+            if self.instance.past_events is None and counts.suggested is not None:
+                self.initial["past_events"] = counts.suggested
+            self.fields["past_events"].help_text = (
+                f"Prefilled from our records and the volunteer's ticks: {counts.hover}."
+                if counts.suggested is not None
+                else self.fields["past_events"].help_text
+            )
         self.fields["leagues"].queryset = tournament.leagues.order_by("order", "abbrev")
         self.fields["leagues"].label_from_instance = lambda league: league.name
         reasons = ()
@@ -304,6 +316,14 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
             self.instance.user = (
                 self._linked_user or get_user_model().objects.filter(email__iexact=email).first()
             )
+        if (
+            self.instance.user is not None
+            and not self._had_past_events
+            and self.cleaned_data.get("past_events") is None
+        ):
+            # A blank is filled from our records and the volunteer's ticks; never a number.
+            self.instance.tournament = self._tournament
+            self.instance.past_events = counts_for(self.instance).suggested
         return super().save(commit=commit)
 
     def save_initial_availability(self, referee):
