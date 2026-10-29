@@ -270,6 +270,14 @@ class Tournament(models.Model):
             "request on the Referees page."
         ),
     )
+    volunteers_may_decide_requests = models.BooleanField(
+        "Volunteers may decide volunteer requests",
+        default=True,
+        help_text=(
+            "Besides hosts and the committees of the requested leagues' sports, the "
+            "tournament's other volunteers may accept or decline a volunteer request."
+        ),
+    )
     external_ref = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -489,6 +497,10 @@ class VolunteerRequest(models.Model):
     last_name = models.CharField(max_length=100)
     leagues = models.ManyToManyField(
         "League", blank=True, related_name="volunteer_requests", help_text="Preferred leagues."
+    )
+    referee = models.BooleanField(
+        default=True,
+        help_text="They can referee: accepting the request also makes them a referee.",
     )
     note = models.TextField(
         blank=True, default="", max_length=1000, help_text="Free text from the volunteer."
