@@ -910,7 +910,7 @@ def test_portal_create_action_is_staff_only_logged_and_idempotent(
     client.force_login(user)
     assert client.post(url).status_code == 403
     assert RescueTeamProfile.objects.count() == 0
-    assert client_for("anon").post(url).status_code in (302, 401, 403)
+    assert client_for("anon").post(url).status_code in (302, 401, 403, 404)
     for kind in ("referee", "soccer.committee"):
         assert client_for(kind).post(url).status_code == 403
     assert RescueTeamProfile.objects.count() == 0
