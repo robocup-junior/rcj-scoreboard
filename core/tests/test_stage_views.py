@@ -16,6 +16,7 @@ from soccer.models import (
     SoccerStageConfig,
 )
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
+from tests.audit_guard import unlogged_writes
 from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
@@ -143,7 +144,8 @@ def _add_entry(stage):
 
 
 def _open(stage):
-    Stage.objects.filter(pk=stage.pk).update(status=Stage.Status.OPEN)
+    with unlogged_writes("test data: an open stage"):
+        Stage.objects.filter(pk=stage.pk).update(status=Stage.Status.OPEN)
 
 
 def _seed_another_stage(stage):
@@ -243,7 +245,8 @@ def _make_scheduled(stage):
 
 
 def _make_cancelled_only(stage):
-    Match.objects.filter(stage=stage).update(status=Match.Status.CANCELLED)
+    with unlogged_writes("test data: cancelled matches"):
+        Match.objects.filter(stage=stage).update(status=Match.Status.CANCELLED)
 
 
 @pytest.mark.parametrize(

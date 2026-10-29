@@ -1,0 +1,18 @@
+{# One side of the record around an entry: every audited field, the changed ones marked. #}
+{% if record %}
+  <td class="record-cell" data-label="">
+    <details class="row-disclosure record">
+      <summary>{{ title }}{% if record.reconstructed %} <span class="pill mute">reconstructed</span>{% endif %}</summary>
+      <dl class="record-fields">
+        {% for label, value, changed in record.rows %}
+          <div{% if changed %} class="record-changed"{% endif %}>
+            <dt>{{ label }}{% if changed %}<span class="visually-hidden"> (changed)</span>{% endif %}</dt>
+            <dd>{% if value is None %}<span class="record-unknown">unknown</span>{% else %}{{ value }}{% endif %}</dd>
+          </div>
+        {% endfor %}
+      </dl>
+    </details>
+  </td>
+{% else %}
+  <td class="record-cell hide-sm" data-label="{{ title }}"><span class="text-muted">&mdash;</span></td>
+{% endif %}

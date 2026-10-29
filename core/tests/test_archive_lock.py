@@ -52,6 +52,7 @@ from core.tests.test_access_matrix import (
     url_for,
 )
 from rescue.portal import TeamPortalMixin
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -457,7 +458,8 @@ def set_archived(tournament, archived: bool):
 
 
 def set_public(tournament, public: bool):
-    Tournament.objects.filter(pk=tournament.pk).update(is_public=public)
+    with unlogged_writes("test data: each route is tried on a public and a private tournament"):
+        Tournament.objects.filter(pk=tournament.pk).update(is_public=public)
     tournament.is_public = public
 
 

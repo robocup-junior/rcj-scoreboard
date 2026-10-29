@@ -24,6 +24,8 @@ from soccer.tests.factories import (
 )
 from soccer.tests.referee_api_helpers import mint_scorer_token
 from soccer.views import match_edit
+from tests.audit_guard import unlogged_writes
+from tests.helpers import entry_markers
 
 pytestmark = pytest.mark.django_db
 
@@ -73,9 +75,14 @@ def submit(client, match, minted):
 
 
 def _complete(match, reporter, **fields):
-    Match.objects.filter(pk=match.pk).update(
-        status=Match.Status.COMPLETED, home_goals=2, away_goals=1, reported_by=reporter, **fields
-    )
+    with unlogged_writes("test data: a completed match"):
+        Match.objects.filter(pk=match.pk).update(
+            status=Match.Status.COMPLETED,
+            home_goals=2,
+            away_goals=1,
+            reported_by=reporter,
+            **fields,
+        )
 
 
 def _store(token, request_hash, body=None, key="k1"):
@@ -164,7 +171,7 @@ def _assert_from_the_referee_app(entry, token, match, scorer):
     """The marker, actor and address every write of a submission carries."""
     assert entry.actor_id == scorer.pk
     assert entry.remote_addr == "127.0.0.1"
-    assert entry.additional_data == {
+    assert entry_markers(entry) == {
         "via_token": {"id": token.pk, "match": match.code},
         "tournament_id": match.stage.league.tournament_id,
     }
@@ -322,9 +329,11 @@ def test_archive_landing_after_auth_writes_nothing(submit, match, token, monkeyp
     real_validate = api_views.shadow_validate_match_payload
 
     def archive_then_validate(m, payload):
-        Tournament.objects.filter(pk=m.stage.league.tournament_id).update(
-            is_archived=True, archived_at=timezone.now()
-        )
+        # Another request archiving the tournament mid-submit.
+        with unlogged_writes("test data: a concurrent archive"):
+            Tournament.objects.filter(pk=m.stage.league.tournament_id).update(
+                is_archived=True, archived_at=timezone.now()
+            )
         return real_validate(m, payload)
 
     monkeypatch.setattr(api_views, "shadow_validate_match_payload", archive_then_validate)
@@ -388,13 +397,14 @@ def test_completed_elsewhere_is_409_terminal(
     submit, match, token, scorer, goals, own_write, stored_confirmed, request_confirmed
 ):
     reporter = scorer if own_write else UserFactory()
-    Match.objects.filter(pk=match.pk).update(
-        status=Match.Status.COMPLETED,
-        home_goals=goals[0],
-        away_goals=goals[1],
-        reported_by=reporter,
-        home_confirmed=stored_confirmed,
-    )
+    with unlogged_writes("stands in for a concurrent writer"):
+        Match.objects.filter(pk=match.pk).update(
+            status=Match.Status.COMPLETED,
+            home_goals=goals[0],
+            away_goals=goals[1],
+            reported_by=reporter,
+            home_confirmed=stored_confirmed,
+        )
     resp = submit(home_confirmed=request_confirmed)
     assert resp.status_code == 409
     assert resp.json() == {

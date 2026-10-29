@@ -26,6 +26,7 @@ from soccer.models import (
 )
 from soccer.tests.catigoal_fixtures import feed
 from soccer.tests.referee_api_helpers import mint_scorer_token
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -436,9 +437,10 @@ class TestTournamentIdentity:
 
 def test_reimport_refuses_a_non_soccer_league_with_the_same_abbrev(actor):
     _import(actor, "RCJE26")
-    League.objects.filter(abbrev="1V1ST").update(
-        league_type=League.Type.RESCUE, points_win=None, points_draw=None, points_loss=None
-    )
+    with unlogged_writes("test data: a non-soccer league"):
+        League.objects.filter(abbrev="1V1ST").update(
+            league_type=League.Type.RESCUE, points_win=None, points_draw=None, points_loss=None
+        )
     with pytest.raises(ImportConflict):
         _import(actor, "RCJE26")
     league = League.objects.get(abbrev="1V1ST")

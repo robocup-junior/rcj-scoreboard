@@ -10,6 +10,7 @@ from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, Tour
 from core.views import field as field_views
 from soccer.models import FieldAvailability, Match
 from soccer.tests.factories import FieldAvailabilityFactory, MatchFactory
+from tests.audit_guard import unlogged_writes
 from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
@@ -123,7 +124,8 @@ def test_delete_confirmation_for_league_field(host_client, league, field):
     warning = host_client.get(_url("field_delete", league, field)).context["confirm_warning"]
     assert "shared" not in warning
     assert "1 match(es) on this field will lose their field" in warning
-    Match.objects.update(field=None)
+    with unlogged_writes("test data: take the match off the field"):
+        Match.objects.update(field=None)
     warning = host_client.get(_url("field_delete", league, field)).context["confirm_warning"]
     assert "No matches are scheduled on this field." in warning
 

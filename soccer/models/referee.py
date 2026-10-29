@@ -3,6 +3,7 @@
 import datetime
 import zoneinfo
 
+from auditlog.models import LogEntry
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxLengthValidator, MinValueValidator
@@ -11,19 +12,10 @@ from django.db.models.signals import m2m_changed
 from django.dispatch import receiver
 from django.utils import timezone as dj_timezone
 
+from core.audit import REDACTED, created_changes, log_bulk, not_yet_logged, redact_for_audit
 from soccer.models.match import Match
 
-#: What the audit log shows in place of host-only free text.
-REDACTED = "[redacted]"
-
-
-def redact_for_audit(value: str) -> str:
-    """auditlog ``mask_callable``: the default one keeps the second half of the text.
-
-    Blank values (``""``, or ``"None"`` for the missing side of a create/delete) stay
-    visible so the trail tells adding or clearing the text apart from editing it.
-    """
-    return value if value in ("", "None") else REDACTED
+__all__ = ["REDACTED", "redact_for_audit"]  # moved to core.audit; kept importable here
 
 
 class Referee(models.Model):
@@ -334,3 +326,19 @@ def _validate_matchreferee_m2m_add(sender, instance, action, pk_set, reverse, **
     else:
         for r in Referee.objects.filter(pk__in=pk_set):
             MatchReferee(match=instance, referee=r).clean()
+
+
+@receiver(m2m_changed, sender=MatchReferee)
+def _log_matchreferee_m2m_add(sender, instance, action, pk_set, reverse, **kwargs):
+    """The add writes its rows with ``bulk_create``, which skips auditlog: log each one.
+
+    Removes need nothing: they delete the rows one by one, with signals.
+    """
+    if action != "post_add" or not pk_set:
+        return
+    rows = (
+        MatchReferee.objects.filter(referee=instance, match_id__in=pk_set)
+        if reverse
+        else MatchReferee.objects.filter(match=instance, referee_id__in=pk_set)
+    )
+    log_bulk(not_yet_logged(rows), action=LogEntry.Action.CREATE, changes_for=created_changes)

@@ -147,7 +147,10 @@ class _NextStageMixin:
 
         response = super().form_valid(form)
         if self.object.stage_type == STAGE_TYPE_SINGLE_ELIM:
-            SoccerStageConfig.objects.filter(stage=self.object).update(seed_source_stage=source)
+            # Through save(), not update(): auditlog logs the seed source.
+            for config in SoccerStageConfig.objects.filter(stage=self.object):
+                config.seed_source_stage = source
+                config.save(update_fields=["seed_source_stage"])
         else:
             messages.info(
                 self.request,

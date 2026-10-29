@@ -380,8 +380,19 @@ class MatchCapabilityTokenCreateView(MatchEditAccessMixin, View):
             return redirect(self.edit_url(match))
         with transaction.atomic():
             _lock_league_for_tokens(match)
-            _token, raw = MatchCapabilityToken.mint(
+            token, raw = MatchCapabilityToken.mint(
                 match=match, created_by=request.user, ttl=settings.REFEREE_TOKEN_TTL
+            )
+            # The token model is not auditlog-registered. Log what the link is for, never its
+            # selector or secret (``raw`` and ``verifier_hash`` stay out of the entry).
+            log_change(
+                token,
+                action=LogEntry.Action.CREATE,
+                actor=request.user,
+                changes={
+                    "match": ["None", str(match.pk)],
+                    "expires_at": ["None", str(token.expires_at)],
+                },
             )
         # Reversed so the link keeps its trailing slash: a CommonMiddleware 301 would log
         # the token and drop the no-store/no-referrer headers.
