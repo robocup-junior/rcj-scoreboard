@@ -220,6 +220,7 @@ CAPABILITIES = {
     "tournament:setup_checklist_toggle": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:catigoal_refresh": CapabilityRule(Cap.TOURNAMENT_CATIGOAL_REFRESH, None),
     "tournament:league_create": CapabilityRule(Cap.TOURNAMENT_LEAGUES_MANAGE, None),
+    "tournament:league_select": CapabilityRule(Cap.TOURNAMENT_LEAGUES_MANAGE, None),
     "tournament:league_reorder": CapabilityRule(Cap.TOURNAMENT_LEAGUES_MANAGE, None),
     "tournament:league_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:league_delete": CapabilityRule(Cap.TOURNAMENT_LEAGUES_MANAGE, "league"),
@@ -248,6 +249,7 @@ CAPABILITIES = {
     "tournament:team_import_confirm": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:team_import_template": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:field_create": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, "league"),
+    "tournament:field_fill_availability": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, "league"),
     "tournament:field_edit": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, "league"),
     "tournament:field_delete": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, "league"),
     "tournament:availability_create": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, "league"),
@@ -419,6 +421,7 @@ PUBLIC_POST = {"rescue:stage_ranking": Cap.LEAGUE_CONFIGURE}
 EMPTY_POST_404 = frozenset(
     {
         "soccer:robot_module_attach",  # module_pk
+        "soccer:inspection_standard_item",  # key
         "rescue:document_config_teams",  # team_pk
         "rescue:stage_schedule",  # action
         "rescue:document_review_assignments",  # block / reviewer

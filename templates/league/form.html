@@ -39,6 +39,13 @@
       </div>
     </fieldset>
   </div>
+  <fieldset class="setup-section">
+    <legend>Daily hours</legend>
+    <div class="setup-grid">
+      {% include "soccer/_setup_field.html" with field=form.day_starts_at %}
+      {% include "soccer/_setup_field.html" with field=form.day_ends_at %}
+    </div>
+  </fieldset>
   <fieldset class="setup-section" data-league-type-rescue-config>
     <legend>Rescue league</legend>
     {% if form.rescue_subleague %}
