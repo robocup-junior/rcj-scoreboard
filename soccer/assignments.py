@@ -26,8 +26,8 @@ from soccer.models import (
 from soccer.models.referee import conflict_of_interest_label, has_covering_availability
 
 # ``additional_data["event"]`` of the audit entries written for a conflict.
-CONFLICT_OVERRIDE_EVENT = "referee_conflict_override"
-CONFLICT_UNASSIGN_EVENT = "referee_conflict_unassign"
+CONFLICT_OVERRIDE_EVENT = "referee_assigned"
+CONFLICT_UNASSIGN_EVENT = "referee_removed"
 
 
 def assignment_warnings(match, referee) -> list[str]:

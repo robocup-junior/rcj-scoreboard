@@ -217,6 +217,7 @@ TAGS: dict[str, Tags] = {
     "rescue.RescueField": _none(SETUP, "a Rescue field, not a core Field (plan Q6)"),
     "rescue.RescueMap": Tags(SETUP, leagues=("stage__league_id",)),
     "rescue.RescueRun": Tags(GAMEPLAY, leagues=("stage__league_id",), teams=("team_id",)),
+    "rescue.RescueTeamProfile": Tags(ACCESS, leagues=("team__league_id",), teams=("team_id",)),
 }
 
 
@@ -389,10 +390,18 @@ def _token_event(action: int, changes: Mapping, state: Mapping) -> str | None:
     return None
 
 
+def _portal_link_event(action: int, changes: Mapping, state: Mapping) -> str | None:
+    """A team portal link is issued with the profile and re-issued when its token changes."""
+    if action == CREATE or (action == UPDATE and "access_token" in changes):
+        return "link_issued"
+    return None
+
+
 _EVENT_RULES: dict[str, Callable[[int, Mapping, Mapping], str | None]] = {
     "soccer.Match": _match_event,
     "soccer.MatchReferee": _on_create_delete("referee_assigned", "referee_removed"),
     "soccer.MatchCapabilityToken": _token_event,
+    "rescue.RescueTeamProfile": _portal_link_event,
     "core.Tournament": _tournament_event,
     "core.TournamentMembership": _on_create_delete("host_added", "host_removed"),
     "core.StaffGrant": _on_create_delete("role_granted", "role_revoked"),
