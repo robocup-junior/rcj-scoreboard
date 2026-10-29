@@ -12,6 +12,7 @@ from core.views import (
     league,
     referee,
     referee_import,
+    setup_wizard,
     staff,
     stage,
     stage_entry,
@@ -271,6 +272,8 @@ urlpatterns = [
     path("", tournament.TournamentDashboardView.as_view(), name="dashboard"),
     path("edit/", tournament.TournamentUpdateView.as_view(), name="edit"),
     path("schedule/edit/", tournament.ScheduleSettingsView.as_view(), name="schedule_settings"),
+    path("setup/", setup_wizard.SetupOverviewView.as_view(), name="setup"),
+    path("setup/leagues/", setup_wizard.SetupLeaguesView.as_view(), name="setup_leagues"),
     path(
         "setup-checklist/",
         tournament.SetupChecklistToggleView.as_view(),

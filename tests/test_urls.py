@@ -269,7 +269,9 @@ EXPECTED_GATES = {
         "tournament:edit",
         "tournament:schedule_settings",
         "tournament:referee_join_code",
+        "tournament:setup",
         "tournament:setup_checklist_toggle",
+        "tournament:setup_leagues",
         "tournament:volunteer_request_decide",
     },
     "LoginRequiredMixin": {

@@ -1,0 +1,142 @@
+"""The tournament setup wizard (#310): a stepper over the same services the standalone pages use.
+
+Every step saves immediately and is resumable (decided 2026-10-29); each is skippable and can be
+revisited. A step only calls the services of the page that owns the thing it sets up (the league
+picker's ``create_catalog_leagues``, the schedule settings, ...), so what it makes is edited
+there afterwards. Steps are listed in ``STEPS``; each later wizard PR adds its route and entry.
+"""
+
+from dataclasses import dataclass
+
+from django.contrib import messages
+from django.db import transaction
+from django.shortcuts import redirect
+from django.views.generic import TemplateView
+from django.views.generic.edit import FormView
+
+from core import setup_templates
+from core.archive_views import TournamentLockedPostMixin
+from core.crud import FailedSaveStatusMixin
+from core.forms.setup_wizard import LeaguesStepForm, existing_catalog_keys
+from core.forms.tournament import set_league_overrides
+from core.league_catalog import BY_KEY
+from core.league_setup import create_catalog_leagues
+from core.mixins import CapabilityRequiredMixin
+from core.roles import Cap
+from soccer.models import LeagueScheduleOverrides
+
+
+@dataclass(frozen=True)
+class Step:
+    key: str  # the route is tournament:setup_<key>
+    label: str
+    hint: str
+
+
+STEPS = (Step("leagues", "Leagues and defaults", "Pick the leagues and the soccer slot length."),)
+
+
+class _SetupMixin(CapabilityRequiredMixin):
+    """Hosts only: the wizard changes tournament-wide settings."""
+
+    required_caps = Cap.TOURNAMENT_SETTINGS
+
+    @property
+    def template(self):
+        return setup_templates.load(self.tournament.setup_template)
+
+    def step_url(self, key: str) -> str:
+        return self.url(f"tournament:setup_{key}")
+
+    def next_step_url(self, key: str) -> str:
+        keys = [s.key for s in STEPS]
+        i = keys.index(key) + 1
+        return self.step_url(keys[i]) if i < len(keys) else self.url("tournament:setup")
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["steps"] = [
+            {"step": s, "url": self.step_url(s.key), "done": self.is_done(s.key)} for s in STEPS
+        ]
+        ctx["template"] = self.template
+        return ctx
+
+    def is_done(self, key: str) -> bool:
+        if key == "leagues":
+            return self.tournament.leagues.exists()
+        return False
+
+
+class SetupOverviewView(_SetupMixin, TemplateView):
+    """``setup/``: the steps with their state; where to resume."""
+
+    template_name = "setup/overview.html"
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        todo = next((s for s in ctx["steps"] if not s["done"]), None)
+        ctx["resume"] = todo
+        return ctx
+
+
+class SetupLeaguesView(TournamentLockedPostMixin, _SetupMixin, FailedSaveStatusMixin, FormView):
+    """``setup/leagues/``: add catalog leagues and set the soccer slot and grid start for all."""
+
+    template_name = "setup/leagues.html"
+    form_class = LeaguesStepForm
+
+    @property
+    def _own_values(self) -> dict[int, str]:
+        rows = LeagueScheduleOverrides.objects.filter(league__tournament=self.tournament)
+        labels = {}
+        for row in rows.select_related("league").order_by("league__order"):
+            parts = []
+            if row.match_duration is not None:
+                parts.append(f"slot {int(row.match_duration.total_seconds() // 60)} min")
+            if row.grid_anchor is not None:
+                parts.append(f"grid start {row.grid_anchor:%H:%M}")
+            if parts:
+                labels[row.league_id] = f"{row.league.abbrev}: {', '.join(parts)}"
+        return labels
+
+    def get_form_kwargs(self):
+        return {
+            **super().get_form_kwargs(),
+            "tournament": self.tournament,
+            "template": self.template,
+            "existing": existing_catalog_keys(self.tournament.leagues.all()),
+            "own_values": self._own_values,
+        }
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["current"] = "leagues"
+        return ctx
+
+    def form_valid(self, form):
+        tournament = self.tournament
+        existing = form.existing
+        new = [BY_KEY[key] for key in form.cleaned_data["leagues"] if key not in existing]
+        taken = {league.abbrev for league in tournament.leagues.all()}
+        clash = [entry.abbrev for entry in new if entry.abbrev in taken]
+        if clash:
+            form.add_error(
+                "leagues",
+                f"Can't add {', '.join(clash)}: a league with that code exists. "
+                "Use the Choose leagues page to sort it out.",
+            )
+            return self.form_invalid(form)
+        with transaction.atomic():
+            created = create_catalog_leagues(tournament, new)
+            schedule = tournament.schedule_template
+            schedule.default_match_duration = form.slot
+            schedule.grid_anchor = form.cleaned_data["grid_start"]
+            schedule.save(update_fields=["default_match_duration", "grid_anchor"])
+            for league in tournament.leagues.filter(pk__in=form.cleaned_data["use_shared"]):
+                set_league_overrides(league, match_duration=None, grid_anchor=None)
+        if created:
+            messages.success(
+                self.request, f"Added {', '.join(league.abbrev for league in created)}."
+            )
+        messages.success(self.request, "Saved the soccer defaults.")
+        return redirect(self.next_step_url("leagues"))

@@ -929,6 +929,11 @@ textarea.form-control { line-height: 1.5; }
 .panel-empty { padding: 22px 16px; color: var(--mute); text-align: center; font-size: 13px; }
 
 /* Setup checklist (tournament dashboard) */
+/* Setup wizard stepper: a row of steps; one line of text on phones */
+.setup-steps-nav { list-style: none; margin: 0 0 16px; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.setup-steps-nav li a { display: inline-flex; gap: 8px; align-items: center; padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink-2); text-decoration: none; }
+.setup-steps-nav li[aria-current="step"] a { border-color: var(--ink); color: var(--ink); font-weight: 600; }
+.setup-steps-nav li.done a { color: var(--ink); }
 .setup-steps { list-style: none; margin: 0; padding: 0; }
 .setup-step {
   display: flex;

@@ -1,0 +1,34 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block tournament_heading %}Set up {{ tournament.name }}{% endblock %}
+
+{% block tournament_content %}
+{% include "setup/_stepper.html" %}
+<h2 class="h4 mb-3">Leagues and defaults</h2>
+<form method="post" novalidate>
+  {% csrf_token %}
+  {% include "_error_summary.html" %}
+  <fieldset class="mb-3">
+    <legend class="h6">{{ form.leagues.label }}</legend>
+    {% include "tournament/_form_field.html" with field=form.leagues %}
+    {% if form.coming_soon %}
+      <p class="form-text">Coming soon, not yet selectable here: {% for e in form.coming_soon %}{{ e.name }}{% if not forloop.last %}, {% endif %}{% endfor %}.</p>
+    {% endif %}
+    <p class="form-text">Leagues that already exist stay. To remove one, use <a href="{% url 'tournament:league_select' slug=tournament.slug %}">Choose leagues</a>.</p>
+  </fieldset>
+  <div class="panel mb-3">
+    <div class="panel-head"><div class="panel-title">Soccer, for every league</div></div>
+    <div class="panel-body">
+      {% include "tournament/_form_field.html" with field=form.slot_minutes %}
+      {% include "tournament/_form_field.html" with field=form.grid_start %}
+      {% if form.use_shared.field.choices %}
+        {% include "tournament/_form_field.html" with field=form.use_shared %}
+      {% endif %}
+    </div>
+  </div>
+  <div class="page-actions d-flex gap-2">
+    <a class="btn btn-outline-secondary" href="{% url 'tournament:setup' slug=tournament.slug %}">Back</a>
+    <button type="submit" class="btn btn-primary">Save and continue</button>
+  </div>
+</form>
+{% endblock %}
