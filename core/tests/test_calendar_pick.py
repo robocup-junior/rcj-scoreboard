@@ -251,3 +251,24 @@ def test_a_pending_match_can_be_placed(host_client, tournament, stage, world):
         away_placeholder="Round 3 pairing",
     )
     assert offered(host_client.get(day(tournament, pending)))[("Table 1", "09:00")] == "free"
+
+
+def test_the_tray_lists_every_unplaced_match_in_a_fixed_number_of_queries(
+    host_client, tournament, stage, world
+):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    url = cal(tournament, view="day", date=tournament.start_date)
+    host_client.get(url)  # warm caches that are not about the tray
+    with CaptureQueriesContext(connection) as few:
+        assert len(host_client.get(url).context["unplaced"]) == 1
+
+    for _ in range(59):
+        pending_match(stage)
+    with CaptureQueriesContext(connection) as many:
+        page = host_client.get(url)
+
+    assert len(page.context["unplaced"]) == 60  # no cap of 40, no paging
+    assert len(many) == len(few)
+    assert page.content.decode().count('class="cal-tray"') == 1

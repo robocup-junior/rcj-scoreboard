@@ -209,6 +209,43 @@ def test_manual_move_into_a_blocked_period_needs_confirmation(stage):
     assert match.scheduled_start == at(tournament, 12)
 
 
+def test_restaffing_a_match_already_in_a_blocked_period_needs_no_confirmation(stage):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = scheduled_match(stage, field=field, start=at(tournament, 9, 30))
+    block(tournament, T(9), T(9, 45))  # the match was placed there before the block existed
+
+    change_schedule([_move(match, field, 9, 30)])  # same start, same length
+
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 9, 30)
+
+
+def test_a_changed_slot_length_in_a_blocked_period_still_asks(stage):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = scheduled_match(stage, field=field, start=at(tournament, 9, 30))
+    block(tournament, T(9), T(9, 45))
+    change = ScheduleChange(match, match.version, at(tournament, 9, 30), field, None, 20 * MIN)
+
+    with pytest.raises(ScheduleChangeError) as error:
+        change_schedule([change])
+
+    assert error.value.needs_confirm and "Ceremony" in error.value.errors[0]
+
+
+def test_placing_a_pending_match_into_a_blocked_period_still_asks(stage):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = pending_match(stage)
+    block(tournament, T(9), T(9, 45))
+
+    with pytest.raises(ScheduleChangeError) as error:
+        change_schedule([_move(match, field, 9, 30)])
+
+    assert error.value.needs_confirm
+
+
 def test_confirmed_move_is_saved_and_logged(stage, host):
     tournament = stage.league.tournament
     field = open_field(tournament)
@@ -288,3 +325,56 @@ def test_batch_shift_asks_then_confirms(host_client, stage):
     assert host_client.post(url, {**data, "confirm_blocked": "1"}).status_code == 302
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 9, 30)
+
+
+def _shift_url(stage):
+    return reverse(
+        "soccer:stage_schedule",
+        kwargs={
+            "slug": stage.league.tournament.slug,
+            "abbrev": stage.league.abbrev,
+            "pk": stage.pk,
+        },
+    )
+
+
+def test_a_shift_that_lands_off_the_five_minute_grid_asks_then_confirms_and_logs(
+    host_client, stage
+):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    first = scheduled_match(stage, field=field, start=at(tournament, 9))
+    second = scheduled_match(stage, field=field, start=at(tournament, 10))
+    data = {
+        "matches": [first.pk, second.pk],
+        f"version_{first.pk}": first.version,
+        f"version_{second.pk}": second.version,
+        "minutes": "7",
+    }
+
+    response = host_client.post(_shift_url(stage), data)
+
+    assert response.status_code == 400 and response.context["schedule_needs_confirm"]
+    assert b"is not on the 5-minute grid" in response.content
+    first.refresh_from_db()
+    assert first.scheduled_start == at(tournament, 9)  # nothing moved
+
+    assert host_client.post(_shift_url(stage), {**data, "confirm_blocked": "1"}).status_code == 302
+    first.refresh_from_db()
+    second.refresh_from_db()
+    assert first.scheduled_start == at(tournament, 9, 7)
+    assert second.scheduled_start == at(tournament, 10, 7)
+    entry = LogEntry.objects.filter(object_pk=str(first.pk), action=LogEntry.Action.UPDATE).latest(
+        "pk"
+    )
+    assert "confirmed_off_grid" in entry.changes
+
+
+def test_a_shift_that_stays_on_the_five_minute_grid_does_not_ask(host_client, stage):
+    tournament = stage.league.tournament
+    match = scheduled_match(stage, field=open_field(tournament), start=at(tournament, 9))
+    data = {"matches": [match.pk], f"version_{match.pk}": match.version, "minutes": "10"}
+
+    assert host_client.post(_shift_url(stage), data).status_code == 302
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 9, 10)
