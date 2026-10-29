@@ -1373,7 +1373,6 @@ for _model, _path in (
     (StageRound, "stage__league__tournament"),
     (StaffGrant, "tournament"),
     (TournamentMembership, "tournament"),
-    (EventBlock, "tournament"),
     (TodoDismissal, "tournament"),
 ):
     audit_register(_model, tournament=_path)
@@ -1385,6 +1384,8 @@ audit_register(
     mask_fields=["discord_handle", "phone"],
     mask_callable="core.audit.redact_for_audit",
 )
+# ``source_event`` is plumbing: deleting a feed's staged events clears it by SET_NULL.
+audit_register(EventBlock, tournament="tournament", exclude_fields=["source_event"])
 audit_register(Field, tournament="tournament", m2m_fields={"leagues"})
 audit_register(VolunteerRequest, tournament="tournament", m2m_fields={"leagues"})
 # Above any tournament: their entries are site-scoped (core.audit.SITE_MODELS). The password
@@ -1401,6 +1402,7 @@ from core.ical_models import (  # noqa: E402
     CalendarFeed,
     CalendarFeedRule,
     CalendarSyncRun,  # noqa: F401
+    HandDeletedBlock,
     ImportedEvent,  # noqa: F401
 )
 from core.mail_models import MailTemplate, OutboundEmail  # noqa: E402, F401
@@ -1443,6 +1445,7 @@ audit_register(
     m2m_fields={"leagues"},
 )
 audit_register(CalendarFeedRule, tournament="feed__tournament")
+audit_register(HandDeletedBlock, tournament="feed__tournament", exclude_fields=["source_event"])
 audit_register(VolunteerRole, tournament="tournament")
 audit_register(VolunteerEvent, tournament="tournament")
 audit_register(VolunteerAssignment, tournament="volunteer__tournament")

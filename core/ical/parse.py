@@ -117,13 +117,16 @@ def parse_feed(raw: bytes, *, tz: ZoneInfo, window: tuple[dt.date, dt.date]) -> 
         if comp.get("RECURRENCE-ID") is not None:
             series_uids.add(uid)
         start_prop = comp.get("DTSTART")
-        if (
-            start_prop is not None
-            and "TZID" in getattr(start_prop, "params", {})
-            and isinstance(start_prop.dt, dt.datetime)
-            and start_prop.dt.tzinfo is None
-        ):
-            result.unknown_timezone += 1
+        try:
+            if (
+                start_prop is not None
+                and "TZID" in getattr(start_prop, "params", {})
+                and isinstance(start_prop.dt, dt.datetime)
+                and start_prop.dt.tzinfo is None
+            ):
+                result.unknown_timezone += 1
+        except Exception:  # a broken date is counted as invalid below
+            continue
 
     lo = dt.datetime.combine(window[0] - dt.timedelta(days=1), dt.time.min, tzinfo=tz)
     hi = dt.datetime.combine(window[1] + dt.timedelta(days=2), dt.time.min, tzinfo=tz)
@@ -150,24 +153,28 @@ def parse_feed(raw: bytes, *, tz: ZoneInfo, window: tuple[dt.date, dt.date]) -> 
         if str(comp.get("STATUS", "")).upper() == "CANCELLED":
             result.cancelled += 1
             continue
-        start_prop = comp.get("DTSTART")
         try:
-            end_value = comp.end
-        except Exception:
-            end_value = None
-        if start_prop is None:
+            start_prop = comp.get("DTSTART")
+            try:
+                end_value = comp.end
+            except Exception:
+                end_value = None
+            if start_prop is None:
+                result.invalid += 1
+                continue
+            starts_at, all_day = _as_aware(start_prop.dt, tz)
+            if end_value is None:
+                end_value = start_prop.dt + (dt.timedelta(days=1) if all_day else dt.timedelta())
+            ends_at, _ = _as_aware(end_value, tz)
+            if ends_at <= starts_at:
+                result.invalid += 1
+                continue
+            original = comp.get("RECURRENCE-ID")
+            recurring = str(comp.get("UID", "")) in series_uids and original is not None
+            key = _key(original.dt, tz) if recurring else ""
+        except Exception:  # a broken date or zone in one event must not sink the feed
             result.invalid += 1
             continue
-        starts_at, all_day = _as_aware(start_prop.dt, tz)
-        if end_value is None:
-            end_value = start_prop.dt + (dt.timedelta(days=1) if all_day else dt.timedelta())
-        ends_at, _ = _as_aware(end_value, tz)
-        if ends_at <= starts_at:
-            result.invalid += 1
-            continue
-        original = comp.get("RECURRENCE-ID")
-        recurring = str(comp.get("UID", "")) in series_uids and original is not None
-        key = _key(original.dt, tz) if recurring else ""
         if (uid, key) in seen:
             continue
         seen.add((uid, key))

@@ -199,3 +199,14 @@ def test_event_without_uid_is_skipped_not_fatal():
     )
     result = parse(raw)
     assert result.events == [] and result.invalid == 1
+
+
+def test_one_broken_date_does_not_sink_the_feed():
+    raw = (
+        b"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//t//EN\r\n"
+        b"BEGIN:VEVENT\r\nUID:bad\r\nDTSTART:20261106T80000\r\nSUMMARY:bad\r\nEND:VEVENT\r\n"
+        b"BEGIN:VEVENT\r\nUID:ok\r\nDTSTART:20261106T100000Z\r\nDTEND:20261106T110000Z\r\nSUMMARY:ok\r\nEND:VEVENT\r\n"
+        b"END:VCALENDAR\r\n"
+    )
+    result = parse(raw)
+    assert [e.uid for e in result.events] == ["ok"]
