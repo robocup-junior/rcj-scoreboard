@@ -131,6 +131,29 @@ def test_league_reorder_answers_json_callers_in_their_shape(host_client, tournam
     assert [League.objects.get(pk=lg.pk).order for lg in leagues] == [1, 2, 3]
 
 
+def test_tournament_edit_does_not_unarchive_an_archive_after_dispatch(
+    host_client, tournament, monkeypatch
+):
+    # The view loaded the live tournament; the archive commits during dispatch's check.
+    def archive_late(view, request, loaded, back_url=None):
+        _archive(loaded)
+
+    monkeypatch.setattr("core.mixins.archive_lock", archive_late)
+    url = reverse("tournament:edit", kwargs={"slug": tournament.slug})
+    payload = {
+        "name": "Renamed",
+        "slug": tournament.slug,
+        "start_date": tournament.start_date.isoformat(),
+        "end_date": tournament.end_date.isoformat(),
+        "timezone": tournament.timezone,
+        "description": tournament.description,
+    }
+    _assert_locked_page(host_client.post(url, payload))
+    tournament.refresh_from_db()
+    assert tournament.is_archived
+    assert tournament.name != "Renamed"
+
+
 def test_tournament_delete_refuses_an_archive_after_dispatch(
     host_client, tournament, archive_after_dispatch
 ):

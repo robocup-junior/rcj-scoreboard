@@ -110,7 +110,11 @@ class TournamentCreateView(RegionAdminRequiredMixin, FailedSaveStatusMixin, Form
         return redirect("tournament:dashboard", slug=tournament.slug)
 
 
-class TournamentUpdateView(CapabilityRequiredMixin, FormPageMixin, UniqueRaceMixin, UpdateView):
+# The form saves the tournament loaded at dispatch, is_archived included: under the
+# lock, an archive that committed since refuses instead of being written back (#213).
+class TournamentUpdateView(
+    TournamentLockedPostMixin, CapabilityRequiredMixin, FormPageMixin, UniqueRaceMixin, UpdateView
+):
     required_caps = Cap.TOURNAMENT_SETTINGS
     form_class = TournamentUpdateForm
     submit_label = "Save changes"
