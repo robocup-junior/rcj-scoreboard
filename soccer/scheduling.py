@@ -510,18 +510,20 @@ def _dependency_floor(match, ends) -> datetime.datetime | None:
 
 
 def _unscheduled_source_matches(stage) -> list:
-    """Matches of the stage this one is seeded from that still have no time (#385)."""
+    """Matches of the stage this one is seeded from that could still be given a time (#385).
+
+    Played matches without a time (entered by hand) do not block: their result is known.
+    """
     config = SoccerStageConfig.objects.filter(stage=stage).only("seed_source_stage").first()
     if config is None or config.seed_source_stage_id is None:
         return []
     return list(
         Match.objects.filter(
             stage_id=config.seed_source_stage_id,
+            status=Match.Status.SCHEDULED,
             scheduled_start__isnull=True,
             is_bye=False,
-        )
-        .exclude(status__in=[Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
-        .select_related("stage")
+        ).select_related("stage")
     )
 
 

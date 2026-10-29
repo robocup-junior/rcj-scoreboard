@@ -596,3 +596,25 @@ def test_round_robin_is_not_ordered_even_when_seeded(tournament, league, field, 
     assert scheduling.autoplace_stage(robin).placed_count == 1
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 9)
+
+
+def test_played_source_match_without_a_time_does_not_block_the_seeded_stage(
+    tournament, league, field, ref
+):
+    source = StageFactory(league=league, stage_type="round_robin", order=1)
+    final = StageFactory(league=league, stage_type="single_elim", order=2)
+    SoccerStageConfig.objects.create(stage=final, se_bracket_size=2, seed_source_stage=source)
+    pending_match(
+        source,
+        sequence=1,
+        status=Match.Status.COMPLETED,
+        home_goals=1,
+        away_goals=0,
+        reported_by=UserFactory(),
+        reported_at=timezone.now(),
+    )
+    match = pending_match(final, sequence=1)
+
+    assert scheduling.autoplace_stage(final).placed_count == 1
+    match.refresh_from_db()
+    assert match.scheduled_start is not None
