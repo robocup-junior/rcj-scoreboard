@@ -41,7 +41,7 @@ def test_knockout_fill_and_autoplace_on_one_stage_wait_for_each_other_without_de
     autoplace_stage(stage)
     fill_holds_locks = threading.Event()
     order = []
-    real_write = single_elim._write_bracket
+    real_write = single_elim.write_matches
 
     def slow_write(*args, **kwargs):
         # The fill holds the tournament, stage and match locks here; give auto-place time
@@ -53,7 +53,7 @@ def test_knockout_fill_and_autoplace_on_one_stage_wait_for_each_other_without_de
     def filling():
         try:
             _short_lock_timeout()
-            with mock.patch.object(single_elim, "_write_bracket", slow_write):
+            with mock.patch.object(single_elim, "write_matches", slow_write):
                 generate_single_elim(stage)
             order.append("fill")
         finally:
