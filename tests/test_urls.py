@@ -232,6 +232,7 @@ EXPECTED_GATES = {
         "tournament:availability_delete",
         "tournament:availability_edit",
         "tournament:field_availability_create_all",
+        "tournament:field_fill_availability",
         "tournament:field_availability_delete_all",
         "tournament:field_availability_edit_all",
         "tournament:field_create",
@@ -252,6 +253,7 @@ EXPECTED_GATES = {
         "tournament:league_create",
         "tournament:league_delete",
         "tournament:league_reorder",
+        "tournament:league_select",
     },
     "CapabilityRequiredMixin(TOURNAMENT_MAPS_COPY)": {
         "rescue:stage_map_save_as",

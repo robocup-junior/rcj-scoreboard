@@ -421,9 +421,9 @@ def test_fill_uses_the_league_override_and_only_this_league_s_fields(
 def test_fill_refuses_a_tournament_longer_than_the_cap(
     host_client, tournament, league, field, extra_days, filled
 ):
-    _set_window(tournament)
     tournament.end_date = tournament.start_date + datetime.timedelta(days=extra_days)
     tournament.save()
+    _set_window(tournament)
     response = host_client.post(_url("field_fill_availability", league))
     assert response.url == _url("field_list", league)
     assert field.availability.count() == (MAX_FILL_DAYS if filled else 0)
