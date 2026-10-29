@@ -17,6 +17,7 @@ from django.utils import timezone
 from core.archive import TournamentArchived, lock_tournament
 from core.audit import created_changes, log_bulk, updated_changes
 from core.models import Field, Stage, User
+from core.numbering import natural_name_key
 from soccer.fixtures.common import actor_context
 from soccer.models import (
     SOCCER_LEAGUE_APP,
@@ -240,11 +241,13 @@ def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
     tz = zoneinfo.ZoneInfo(tournament.timezone)
 
     eligible_fields = []
-    for pitch in (
+    pitches = (
         Field.usable_by(stage.league).prefetch_related("availability")
         if not include_all_fields
         else tournament.fields.prefetch_related("availability")
-    ):
+    )
+    # Table 2 is tried before Table 10; the name order in the database is text order.
+    for pitch in sorted(pitches, key=natural_name_key):
         windows = [
             (
                 datetime.datetime.combine(va.date, va.starts_at, tzinfo=tz),
@@ -307,13 +310,17 @@ def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
 
 
 def _earliest_slot(match, state: SchedulingState, *, not_before=None):
-    """Earliest ``(start, field)`` across eligible fields (ties -> lowest field pk), or None."""
+    """Earliest ``(start, field)`` across eligible fields, or None.
+
+    A tie goes to the field that comes first in ``state.eligible_fields``: lowest number
+    first ("Table 2" before "Table 10").
+    """
     duration = effective_match_duration(match)
     team_combined = state.team_occupancy.get(match.home_team_id, []) + state.team_occupancy.get(
         match.away_team_id, []
     )
     candidates = []
-    for pitch, windows in state.eligible_fields:
+    for rank, (pitch, windows) in enumerate(state.eligible_fields):
         for ws, we in windows:
             start = _earliest_valid_start(
                 window_start=max(ws, not_before) if not_before is not None else ws,
@@ -326,8 +333,9 @@ def _earliest_slot(match, state: SchedulingState, *, not_before=None):
                 break_between_matches=effective_match_break(match),
             )
             if start is not None:
-                candidates.append((start, pitch))
-    return min(candidates, key=lambda c: (c[0], c[1].pk), default=None)
+                candidates.append((start, rank, pitch))
+    best = min(candidates, key=lambda c: (c[0], c[1]), default=None)
+    return None if best is None else (best[0], best[2])
 
 
 def _pick_referees(match, start, state: SchedulingState, n_referees_per_match):

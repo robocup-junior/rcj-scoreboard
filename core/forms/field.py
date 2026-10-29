@@ -21,6 +21,13 @@ class SportSplitCheckboxes(forms.CheckboxSelectMultiple):
     template_name = "field/_league_boxes.html"
     sport = None
 
+    def create_option(self, name, value, label, selected, index, subindex=None, attrs=None):
+        option = super().create_option(name, value, label, selected, index, subindex, attrs)
+        # The form's script ticks the leagues of the chosen table type (create only).
+        table_type = getattr(getattr(value, "instance", None), "table_type", "")
+        option["attrs"]["data-table-type"] = table_type
+        return option
+
     def get_context(self, name, value, attrs):
         context = super().get_context(name, value, attrs)
         options = [o for _, group, _ in context["widget"]["optgroups"] for o in group]
@@ -32,13 +39,18 @@ class SportSplitCheckboxes(forms.CheckboxSelectMultiple):
 
 
 class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
-    """Name, short name and the leagues that play on the field.
+    """Name, short name, table type and the leagues that play on the field.
 
     ``scope`` picks "any league" (stored as an empty ``leagues`` set, see
     ``Field.usable_by``) or the ticked ``leagues``. On create from a league's
     page that league is pre-ticked. Taking a league away from a field that
     still has that league's unplayed matches on it is refused: those matches
     would sit on a field their own league can no longer pick or see.
+
+    ``tournament`` is the field's tournament; ``league`` is the page it was opened from, if
+    any (the tournament-level Fields page has none). On create the form pre-ticks that league
+    and every league whose ``table_type`` equals the field's; an edit never changes the ticks
+    it shows.
     """
 
     pinned_field = "tournament"
@@ -60,23 +72,52 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
 
     class Meta:
         model = Field
-        fields = ["name", "short_name"]
+        fields = ["name", "short_name", "table_type"]
+        widgets = {"table_type": forms.RadioSelect}
 
-    def __init__(self, *args, league, **kwargs):
+    def __init__(self, *args, tournament=None, league=None, writable_leagues=None, **kwargs):
         super().__init__(*args, **kwargs)
+        self.writable_leagues = writable_leagues
+        if tournament is None:
+            tournament = league.tournament
+        self.tournament = tournament
+        table_type = self.fields["table_type"]
+        # A POST without it keeps the stored type (a new field starts as Other).
+        table_type.required = False
+        table_type.help_text = (
+            "Choosing 1v1 or 2v2 on a new field ticks the leagues set to that type."
+        )
+        leagues = list(League.objects.filter(tournament_id=tournament.pk).order_by("order", "name"))
         if self.instance.pk is None:
-            self.instance.tournament = league.tournament
-            current = [league.pk]
+            self.instance.tournament = tournament
+            # A new table starts as its opening league's type, when that league names one.
+            if league is not None and league.table_type and "table_type" not in self.initial:
+                self.instance.table_type = league.table_type
+                self.initial["table_type"] = league.table_type
+            current = self.initial_league_pks(leagues, league)
         else:
             current = list(self.instance.leagues.values_list("pk", flat=True))
+        # A caller who controls only some leagues can neither add a field to the others nor
+        # take it out of them: they are not offered (and a tampered POST gets "invalid choice").
+        offered = leagues if writable_leagues is None else writable_leagues
+        self.all_league_pks = {lg.pk for lg in leagues}
         self.fields["leagues"].queryset = League.objects.filter(
-            tournament_id=self.instance.tournament_id
+            pk__in=[lg.pk for lg in offered]
         ).order_by("order", "name")
         self.fields["leagues"].label_from_instance = lambda lg: f"{lg.name} ({lg.abbrev})"
-        self.fields["leagues"].widget.sport = league.league_type
+        # Without an opening league, the sport of the first league the caller may use goes
+        # first (the tournament's first league when there is none).
+        sport_leagues = list(offered) or leagues
+        self.fields["leagues"].widget.sport = (
+            league.league_type
+            if league
+            else sport_leagues[0].league_type
+            if sport_leagues
+            else League.Type.SOCCER
+        )
         self.fields["scope"].initial = LISTED_LEAGUES if current else ANY_LEAGUE
         self.fields["leagues"].initial = current
-        if self.instance.pk is not None:
+        if self.instance.pk is not None and league is not None:
             if league.pk in current:
                 self.fields["leagues"].help_text = (
                     f"Unticking {league.abbrev} takes this field off {league.abbrev}'s Fields "
@@ -88,6 +129,22 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
                     f"this field off {league.abbrev}'s Fields page."
                 )
 
+    def clean_table_type(self):
+        return self.cleaned_data["table_type"] or self.instance.table_type
+
+    def initial_league_pks(self, leagues, league) -> list[int]:
+        """The leagues ticked on a new field: the opening league and the ones of its type."""
+        table_type = self.instance.table_type
+        # "Other" is the non-matching catch-all: it ticks no league.
+        ticked = (
+            set()
+            if table_type == "other"
+            else {lg.pk for lg in leagues if lg.table_type and lg.table_type == table_type}
+        )
+        if league is not None:
+            ticked.add(league.pk)
+        return [lg.pk for lg in leagues if lg.pk in ticked]
+
     def clean(self):
         cleaned = super().clean()
         scope = cleaned.get("scope")
@@ -95,6 +152,13 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
         if scope is None or leagues is None:
             return cleaned
         # Under Any league, ticked boxes are ignored (``chosen_leagues`` stores an empty set).
+        restricted = (
+            self.writable_leagues is not None
+            and {lg.pk for lg in self.writable_leagues} != self.all_league_pks
+        )
+        if scope == ANY_LEAGUE and restricted:
+            self.add_error("scope", "A field for any league needs the fields role in every league.")
+            return cleaned
         if scope == LISTED_LEAGUES and not leagues:
             self.add_error("leagues", "Tick at least one league, or choose Any league.")
         elif self.instance.pk is not None:
@@ -111,9 +175,10 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
         """Leagues that could use the field before and can't after this edit."""
         if self.instance.pk is None:
             return []
-        tournament_leagues = self.fields["leagues"].queryset
-        before = list(self.instance.leagues.all()) or list(tournament_leagues)
-        after = self.chosen_leagues() or list(tournament_leagues)
+        # No league means any league of the tournament, not only the ones the caller may pick.
+        tournament_leagues = list(League.objects.filter(pk__in=self.all_league_pks))
+        before = list(self.instance.leagues.all()) or tournament_leagues
+        after = self.chosen_leagues() or tournament_leagues
         return [lg for lg in before if lg not in after]
 
     def blocking_matches(self):

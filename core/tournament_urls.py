@@ -93,6 +93,30 @@ field_patterns = [
     ),
 ]
 
+# Every field of the tournament, not one league's (the league's own pages are above).
+tournament_field_patterns = [
+    path("", field.TournamentFieldListView.as_view(), name="field_list_all"),
+    path("new/", field.TournamentFieldCreateView.as_view(), name="field_create_all"),
+    path("<int:pk>/", field.TournamentFieldDetailView.as_view(), name="field_detail_all"),
+    path("<int:pk>/edit/", field.TournamentFieldUpdateView.as_view(), name="field_edit_all"),
+    path("<int:pk>/delete/", field.TournamentFieldDeleteView.as_view(), name="field_delete_all"),
+    path(
+        "<int:pk>/availability/new/",
+        field.TournamentAvailabilityCreateView.as_view(),
+        name="field_availability_create_all",
+    ),
+    path(
+        "<int:pk>/availability/<int:aid>/edit/",
+        field.TournamentAvailabilityUpdateView.as_view(),
+        name="field_availability_edit_all",
+    ),
+    path(
+        "<int:pk>/availability/<int:aid>/delete/",
+        field.TournamentAvailabilityDeleteView.as_view(),
+        name="field_availability_delete_all",
+    ),
+]
+
 league_patterns = [
     path("", league.LeagueDetailView.as_view(), name="league_detail"),
     path("edit/", league.LeagueUpdateView.as_view(), name="league_edit"),
@@ -240,6 +264,7 @@ urlpatterns = [
     path("leagues/reorder/", league.LeagueReorderView.as_view(), name="league_reorder"),
     path("leagues/<str:abbrev>/", include(league_patterns)),
     path("teams/", team.TournamentTeamListView.as_view(), name="team_list_all"),
+    path("fields/", include(tournament_field_patterns)),
     path("referees/", include(referee_patterns)),
     path("staff/", staff.StaffRolesView.as_view(), name="staff_roles"),
     path("volunteers/", include(volunteer_patterns)),

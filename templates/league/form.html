@@ -26,6 +26,10 @@
       </div>
     </fieldset>
     <fieldset class="setup-section">
+      <legend>Tables</legend>
+      {% include "soccer/_setup_field.html" with field=form.table_type %}
+    </fieldset>
+    <fieldset class="setup-section">
       <legend>Soccer scoring</legend>
       <div class="setup-grid">
         {% include "soccer/_setup_field.html" with field=form.points_win %}

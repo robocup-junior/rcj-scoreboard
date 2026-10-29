@@ -456,3 +456,47 @@ def test_update_conflicts_refuses_an_archive_after_the_check(tournament):
     with pytest.raises(TournamentArchived):
         update_conflicts(referee, add=[team.pk])
     assert not RefereeTeamConflict.objects.exists()
+
+
+# -- the tournament-level Fields page (#377) ----------------------------------------------
+
+
+def _all_url(name, tournament, field=None, window=None):
+    kwargs = {"slug": tournament.slug}
+    if field is not None:
+        kwargs["pk"] = field.pk
+    if window is not None:
+        kwargs["aid"] = window.pk
+    return reverse(f"tournament:{name}", kwargs=kwargs)
+
+
+def test_tournament_field_create_refuses_an_archive_after_dispatch(
+    host_client, tournament, archive_after_dispatch
+):
+    data = {"name": "Table 1", "short_name": "T1", "table_type": "1v1", "scope": "any"}
+    _assert_locked_page(host_client.post(_all_url("field_create_all", tournament), data))
+    assert not Field.objects.exists()
+
+
+@pytest.mark.parametrize("action", ["edit", "delete"])
+def test_tournament_field_edit_and_delete_refuse_an_archive_after_dispatch(
+    host_client, tournament, monkeypatch, action
+):
+    field = FieldFactory(tournament=tournament, name="Main Pitch 1", table_type="other")
+    monkeypatch.setattr("core.mixins.archive_lock", lambda *args, **kwargs: None)
+    _archive(tournament)
+    data = {"name": "Renamed 1", "short_name": "R1", "table_type": "2v2", "scope": "any"}
+    _assert_locked_page(host_client.post(_all_url(f"field_{action}_all", tournament, field), data))
+    field.refresh_from_db()
+    assert (field.name, field.table_type) == ("Main Pitch 1", "other")
+
+
+def test_tournament_window_create_refuses_an_archive_after_dispatch(
+    host_client, tournament, archive_after_dispatch
+):
+    field = FieldFactory(tournament=tournament)
+    data = {"date": tournament.start_date.isoformat(), "starts_at": "07:00", "ends_at": "08:00"}
+    _assert_locked_page(
+        host_client.post(_all_url("field_availability_create_all", tournament, field), data)
+    )
+    assert not FieldAvailability.objects.exists()

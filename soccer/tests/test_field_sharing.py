@@ -105,7 +105,9 @@ def test_create_form_pre_ticks_the_current_league(host_client, league, vis):
     html = host_client.get(_url("field_create", league)).content.decode()
     assert "Leagues that play here" in html
     assert f'value="{league.pk}" class="form-check-input" id="id_leagues_0" checked' in html
-    assert f'value="{vis.pk}" class="form-check-input" id="id_leagues_1">' in html
+    assert (
+        f'value="{vis.pk}" class="form-check-input" id="id_leagues_1" data-table-type="">' in html
+    )
 
 
 def test_removing_a_league_with_unplayed_matches_is_refused(host_client, tournament, league, vis):
@@ -180,8 +182,8 @@ def test_unticking_the_current_league_says_where_the_field_went(host_client, lea
         "Table 1 no longer plays in IR, so it is not listed here any more. "
         f"Find it on the Fields pages of {in_order}."
     )
-    assert host_client.get(_url("field_list", league)).context["fields"].count() == 0
-    assert host_client.get(_url("field_list", vis)).context["fields"].get() == table
+    assert host_client.get(_url("field_list", league)).context["fields"] == []
+    assert host_client.get(_url("field_list", vis)).context["fields"] == [table]
 
 
 def test_creating_a_field_for_other_leagues_returns_to_next(host_client, league, vis):
