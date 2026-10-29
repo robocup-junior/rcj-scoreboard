@@ -23,7 +23,8 @@
       {% if inspection %}
         {% if inspection.result == "pass" %}<span class="pill ok">✓ Pass</span>
         {% elif inspection.result == "fail" %}<span class="pill danger">✕ Fail</span>
-        {% else %}<span class="pill warn">Conditional</span>{% endif %}
+        {% elif inspection.cleared_at %}<span class="pill ok">Conditional (cleared)</span>
+        {% else %}<span class="pill warn">Conditional (open)</span>{% endif %}
       {% endif %}
     </div>
 
@@ -42,6 +43,8 @@
                 <td>
                   {% if row.crit.kind == "number" or row.crit.kind == "battery" %}
                     {% if row.how %}{{ row.how }}{% elif row.measurement.value_number is not None %}{{ row.measurement.value_number }}{% else %}<span class="muted">—</span>{% endif %}
+                  {% elif row.crit.kind == "choice" %}
+                    {% if row.choice_label %}{{ row.choice_label }}{% else %}<span class="muted">—</span>{% endif %}
                   {% else %}
                     {% if row.measurement.value_bool is True %}Yes{% elif row.measurement.value_bool is False %}No{% else %}<span class="muted">—</span>{% endif %}
                   {% endif %}
@@ -56,6 +59,17 @@
           </tbody>
         </table>
       </div>
+      {% if inspection.result == "conditional" %}
+        <div class="panel-body">
+          <div class="mre-toolbar-label">Conditions{% if inspection.cleared_at %} · cleared {% if inspection.cleared_how == "committee" %}by the committee{% else %}(all met){% endif %}{% endif %}</div>
+          <ul class="mb-0">
+            {% for condition in inspection.conditions.all %}
+              <li>{{ condition.text }}
+                {% if condition.met_at %}<span class="pill ok">met</span>{% else %}<span class="pill warn">open</span>{% endif %}</li>
+            {% empty %}<li class="muted">No conditions recorded.</li>{% endfor %}
+          </ul>
+        </div>
+      {% endif %}
       {% if inspection.notes %}
         <div class="panel-body">
           <div class="mre-toolbar-label">Notes</div>

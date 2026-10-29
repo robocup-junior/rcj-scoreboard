@@ -366,7 +366,9 @@ class TestRecordForm:
         assert form.is_valid()
 
     def test_conditional_overrides_a_failing_battery(self):
-        form = entry_form("entry_sk", crit_battery_v="12", result="conditional")
+        form = entry_form(
+            "entry_sk", crit_battery_v="12", result="conditional", conditions="Swap the pack"
+        )
         assert form.is_valid()
 
     def test_two_battery_methods_are_a_form_error(self):

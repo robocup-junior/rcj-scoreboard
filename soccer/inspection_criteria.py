@@ -5,6 +5,8 @@ from decimal import Decimal
 
 NUMBER = "number"
 BOOL = "bool"
+# One of a few named answers (``Criterion.choices``); some of them pass (``Criterion.passing``).
+CHOICE = "choice"
 # A battery voltage that can be entered three ways (see ``resolve_battery``). Stored like a
 # NUMBER (``value_number`` in volts); the way it was entered goes in ``inputs``.
 BATTERY = "battery"
@@ -28,6 +30,9 @@ class Criterion:
     # voltage of the largest allowed nominal pack of the chosen chemistry. "percent": the limit
     # plus a tolerance the inspector types. A typed tolerance overrides "full_charge".
     measured_allowance: str = "full_charge"
+    # CHOICE only: ``((value, label), ...)`` and the values that pass.
+    choices: tuple = ()
+    passing: frozenset = frozenset()
 
     @property
     def is_numeric(self):
@@ -35,18 +40,31 @@ class Criterion:
 
     def values(self, raw):
         """``raw`` as the ``value_number`` / ``value_bool`` pair for this criterion's kind."""
+        if self.kind == CHOICE:
+            return {"value_number": None, "value_bool": None, "value_choice": raw or ""}
         is_number = self.is_numeric
         return {
             "value_number": raw if is_number else None,
             "value_bool": None if is_number else raw,
+            "value_choice": "",
         }
 
-    def evaluate(self, *, value_number=None, value_bool=None, tolerance_pct=None, max_allowed=None):
+    def evaluate(
+        self,
+        *,
+        value_number=None,
+        value_bool=None,
+        value_choice="",
+        tolerance_pct=None,
+        max_allowed=None,
+    ):
         """True/False, or None when the value is missing.
 
         ``max_allowed`` replaces the limit (a measured battery may read above its nominal
         voltage); ``tolerance_pct`` widens it by a percentage.
         """
+        if self.kind == CHOICE:
+            return value_choice in self.passing if value_choice else None
         if self.kind == BOOL:
             return None if value_bool is None else value_bool == self.expected
         if value_number is None:
@@ -60,6 +78,9 @@ class Criterion:
         )
         return float(value_number) <= allowed
 
+
+KICKER_YES, KICKER_NO, KICKER_NONE = "yes", "no", "none"
+KICKER_CHOICES = ((KICKER_YES, "Yes"), (KICKER_NO, "No"), (KICKER_NONE, "No kicker"))
 
 # Volts per cell: (label, nominal, full charge). The rules limit the *nominal* voltage, but a
 # freshly charged pack reads higher, so a measured voltage is compared with the full-charge
@@ -156,7 +177,13 @@ _SOCCER_SHARED = (
     Criterion("voltage_v", "Voltage (max)", NUMBER, "V", limit=48.0),
     Criterion("top_marker", "Top marker present", BOOL),
     Criterion("handle", "Handle present", BOOL),
-    Criterion("kicker_compliant", "Kicker compliant", BOOL),
+    Criterion(
+        "kicker_compliant",
+        "Kicker compliant",
+        CHOICE,
+        choices=KICKER_CHOICES,
+        passing=frozenset({KICKER_YES, KICKER_NONE}),
+    ),
     Criterion("colors_ok", "No interfering colours/lights", BOOL),
 )
 
@@ -168,8 +195,10 @@ _SOCCER_SHARED = (
 _ENTRY_SHARED = (
     Criterion(
         "kicker_compliant",
-        "Kicker passes the field test (or no kicker)",
-        BOOL,
+        "Kicker passes the field test",
+        CHOICE,
+        choices=KICKER_CHOICES,
+        passing=frozenset({KICKER_YES, KICKER_NONE}),
         rule="Entry rules 8.5.3, 8.5.8, App. B",
     ),
     Criterion(
