@@ -18,6 +18,7 @@ from core.nav import safe_next_url
 from core.numbering import natural_name_key
 from core.roles import Cap, Sport
 from core.scopes import leagues_with
+from core.team_reach import attach_reach
 from soccer.inspection import day_bounds, team_inspection_statuses, tournament_today
 from soccer.models import LeagueInspectionProfile, Match
 from soccer.services.match_writes import (
@@ -128,6 +129,8 @@ class MatchResultsEntryView(CapabilityRequiredMixin, View):
             .order_by("scheduled_start", "stage__order", "sequence", "pk")
         )
         annotate_entry_rows(tournament, all_rows, tz)
+        if Cap.TEAMS_REACH_VIEW in self.staff.caps(None, Sport.SOCCER):
+            attach_reach(t for m in all_rows for t in (m.home_team, m.away_team) if t is not None)
         # The counter and the empty text speak about the whole filter, not the toggle.
         total_count = len(all_rows)
         remaining_count = sum(1 for m in all_rows if m.is_submittable)
