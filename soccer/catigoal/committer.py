@@ -3,7 +3,7 @@
 Parents go through get_or_create; new matches are bulk_created and only rows
 whose fields moved are saved, so audit and optimistic-lock versioning apply.
 Bookkeeping-only changes (``external_ref``) go through QuerySet.update(): no
-version bump, no audit entry and no ``updated_at`` touch.
+version bump and no ``updated_at`` touch; the change is logged by hand.
 """
 
 import datetime
@@ -11,9 +11,11 @@ import zoneinfo
 from collections import defaultdict
 from dataclasses import dataclass, field
 
+from auditlog.models import LogEntry
 from django.db import transaction
 from django.utils import timezone as djtz
 
+from core.audit import created_changes, log_bulk, log_change, updated_changes
 from core.models import (
     Field,
     League,
@@ -205,7 +207,7 @@ def _sync_stages(plan, league_by_abbrev):
     return stage_by_key, round_by_stage_idx
 
 
-def _sync_match_referees(plan, stage_by_key, referee_by_name):
+def _sync_match_referees(plan, stage_by_key, referee_by_name, actor):
     """Diff each match's officials against the feed (first = main, rest assistants).
 
     Bulk writes on purpose: MatchReferee.clean() checks availability/eligibility
@@ -213,8 +215,10 @@ def _sync_match_referees(plan, stage_by_key, referee_by_name):
     """
     stage_pks = {stage.pk for stage in stage_by_key.values()}
     match_by_key = {
-        (m.stage_id, m.sequence): m for m in Match.objects.filter(stage_id__in=stage_pks)
+        (m.stage_id, m.sequence): m
+        for m in Match.objects.filter(stage_id__in=stage_pks).select_related("stage__league")
     }
+    match_by_pk = {m.pk: m for m in match_by_key.values()}
 
     desired = {}  # match_pk -> {referee_pk: role}
     for pm in plan.matches:
@@ -233,14 +237,18 @@ def _sync_match_referees(plan, stage_by_key, referee_by_name):
         existing[mr.match_id][mr.referee_id] = mr
 
     to_create, to_update, to_delete = [], [], []
+    old_roles = {}
     for match_pk, want in desired.items():
         current = existing.get(match_pk, {})
         to_delete += [mr.pk for ref_pk, mr in current.items() if ref_pk not in want]
         for ref_pk, role in want.items():
             mr = current.get(ref_pk)
             if mr is None:
-                to_create.append(MatchReferee(match_id=match_pk, referee_id=ref_pk, role=role))
+                to_create.append(
+                    MatchReferee(match=match_by_pk[match_pk], referee_id=ref_pk, role=role)
+                )
             elif mr.role != role:
+                old_roles[mr.pk] = mr.role
                 mr.role = role
                 to_update.append(mr)
 
@@ -248,8 +256,15 @@ def _sync_match_referees(plan, stage_by_key, referee_by_name):
         MatchReferee.objects.filter(pk__in=to_delete).delete()
     if to_create:
         MatchReferee.objects.bulk_create(to_create, batch_size=500)
+        log_bulk(to_create, action=LogEntry.Action.CREATE, actor=actor, changes_for=created_changes)
     if to_update:
         MatchReferee.objects.bulk_update(to_update, ["role"], batch_size=500)
+        log_bulk(
+            to_update,
+            action=LogEntry.Action.UPDATE,
+            actor=actor,
+            changes_for=lambda mr: {"role": [old_roles[mr.pk], str(mr.role)]},
+        )
 
 
 @transaction.atomic
@@ -370,6 +385,12 @@ def commit_plan(plan, params, *, actor):
             # Bookkeeping only: save() would bump version and 409 a referee app's submission.
             if obj.external_ref != ext:
                 Match.objects.filter(pk=obj.pk).update(external_ref=ext)
+                log_change(
+                    obj,
+                    action=LogEntry.Action.UPDATE,
+                    actor=actor,
+                    changes=updated_changes(obj, external_ref=ext),
+                )
             counts[Action.SKIP] += 1
             continue
         code = f"{stage.league.abbrev}#{stage.order}:{pm.sequence:02d}" + (
@@ -389,8 +410,9 @@ def commit_plan(plan, params, *, actor):
         )
         counts[Action.CREATE] += 1
     Match.objects.bulk_create(new_objs, batch_size=500)
+    log_bulk(new_objs, action=LogEntry.Action.CREATE, actor=actor, changes_for=created_changes)
 
-    _sync_match_referees(plan, stage_by_key, referee_by_name)
+    _sync_match_referees(plan, stage_by_key, referee_by_name, actor)
 
     return ImportResult(
         created={"matches": counts[Action.CREATE]},

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from auditlog.models import LogEntry
 from django.db import IntegrityError, transaction
 
+from core.audit import created_changes, log_bulk
 from soccer.models import MatchReferee, Referee
 from soccer.models.referee import has_covering_availability, team_conflict_message
 
@@ -26,7 +28,9 @@ class AssignmentError(Exception):
     pass
 
 
-def assign_referee(match, referee, role: str = MatchReferee.Role.MAIN) -> MatchReferee:
+def assign_referee(
+    match, referee, role: str = MatchReferee.Role.MAIN, *, actor=None
+) -> MatchReferee:
     """Assign with only the hard guards; ``bulk_create`` bypasses the soft ``clean()`` checks."""
     if role not in MatchReferee.Role.values:
         raise AssignmentError(f"Unknown referee role {role!r}.")
@@ -41,6 +45,7 @@ def assign_referee(match, referee, role: str = MatchReferee.Role.MAIN) -> MatchR
             rows = MatchReferee.objects.bulk_create(
                 [MatchReferee(match=match, referee=referee, role=role)]
             )
+            log_bulk(rows, action=LogEntry.Action.CREATE, actor=actor, changes_for=created_changes)
     except IntegrityError as exc:
         raise AssignmentError(f"{referee} is already assigned to {match.code}.") from exc
     return rows[0]

@@ -1,0 +1,10 @@
+{% include "_filter_league_name.html" with q_placeholder="Search names" %}
+<div>
+  <label for="fbar-status">Status</label>
+  <select id="fbar-status" name="status" class="form-select form-select-sm{% if 'status' in state.values %} set{% endif %}"{% if request.GET.focus == "status" %} autofocus{% endif %}>
+    <option value="">Any</option>
+    {% for value, label in status_choices %}
+      <option value="{{ value }}"{% if state.values.status == value %} selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select>
+</div>

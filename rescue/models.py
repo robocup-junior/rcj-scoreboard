@@ -18,6 +18,7 @@ from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
+from core.audit import audit_register
 from rescue.constants import (
     RESCUE_STAGE_TYPE_LINE,
     RESCUE_STAGE_TYPE_MAZE,
@@ -409,3 +410,11 @@ from rescue.surveys import (  # noqa: E402, F401
 # plan's file layout. Same bare-import-for-migration-autodetection reason
 # as the CabinetFile/RescueDocumentConfig imports above.
 from rescue.technical_challenge import RescueTechnicalChallengeScore  # noqa: E402, F401
+
+for _model, _path in (
+    (RescueRound, "tournament"),
+    (RescueField, "tournament"),
+    (RescueMap, "stage__league__tournament"),
+    (RescueRun, "stage__league__tournament"),
+):
+    audit_register(_model, tournament=_path)

@@ -170,7 +170,8 @@ def test_completed_submit_persists_result_and_audits(scorer_client, scorer, matc
     )
     assert entry.action == LogEntry.Action.UPDATE
     assert entry.actor == scorer
-    assert {"version", "updated_at", "status"} <= set(entry.changes_dict)
+    assert {"updated_at", "status"} <= set(entry.changes_dict)
+    assert "version" not in entry.changes_dict
 
 
 def test_amend_clears_referee_confirmations(scorer_client, scorer, match):

@@ -6,9 +6,12 @@ Views supply ``order_parent()`` (the row whose lock serialises writers) and
 
 import json
 
+from auditlog.models import LogEntry
 from django.db import transaction
 from django.db.models import Max
 from django.http import HttpResponse, JsonResponse
+
+from core.audit import log_bulk, updated_changes
 
 
 def _lock(row) -> None:
@@ -29,7 +32,8 @@ class AppendOrderMixin:
             return super().form_valid(form)
 
 
-def _reindex(queryset, ordered_ids) -> None:
+def _reindex(queryset, ordered_ids, actor) -> None:
+    rows = list(queryset)
     # Park every row above the current max first so the per-parent unique
     # (order) constraint never fires mid-update, then assign 1..N.
     temp_base = _max_order(queryset) + len(ordered_ids) + 1
@@ -37,6 +41,14 @@ def _reindex(queryset, ordered_ids) -> None:
         queryset.filter(pk=pk).update(order=temp_base + rank)
     for rank, pk in enumerate(ordered_ids, start=1):
         queryset.filter(pk=pk).update(order=rank)
+    # update() skips auditlog's signals, so record the rows whose position changed.
+    ranks = {pk: rank for rank, pk in enumerate(ordered_ids, start=1)}
+    log_bulk(
+        [row for row in rows if row.order != ranks[row.pk]],
+        action=LogEntry.Action.UPDATE,
+        actor=actor,
+        changes_for=lambda row: updated_changes(row, order=ranks[row.pk]),
+    )
 
 
 class ReorderMixin:
@@ -66,5 +78,5 @@ class ReorderMixin:
             if missing or extra:
                 detail = {"missing": missing, "extra": extra}
                 return JsonResponse({"error": "id_set_mismatch", "detail": detail}, status=400)
-            _reindex(queryset, ordered_ids)
+            _reindex(queryset, ordered_ids, request.user)
         return HttpResponse(status=204)

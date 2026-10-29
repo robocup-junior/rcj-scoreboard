@@ -54,6 +54,7 @@ class Cap(StrEnum):
     TOURNAMENT_CATIGOAL_REFRESH = "tournament.catigoal.refresh"  # re-sync from CatiGoal
     TOURNAMENT_MAPS_COPY = "tournament.maps.copy"  # rescue map Save As
     TOURNAMENT_HOSTS_MANAGE = "tournament.hosts.manage"  # add / remove hosts
+    TOURNAMENT_ACTIVITY_VIEW = "tournament.activity.view"  # activity log and its CSV export
 
 
 RESCUE_CAPS = frozenset(c for c in Cap if c.value.startswith("rescue."))
@@ -83,6 +84,7 @@ CAP_LABELS: dict[Cap, str] = {
     Cap.TOURNAMENT_CATIGOAL_REFRESH: "Re-sync the tournament from CatiGoal",
     Cap.TOURNAMENT_MAPS_COPY: "Copy rescue maps (Save As) into other tournaments",
     Cap.TOURNAMENT_HOSTS_MANAGE: "Add and remove hosts",
+    Cap.TOURNAMENT_ACTIVITY_VIEW: "See every change made in the tournament",
 }
 
 

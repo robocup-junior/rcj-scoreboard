@@ -179,3 +179,22 @@ class RefereeAvailabilityForm(forms.ModelForm):
             self.instance.starts_at = start_dt
             self.instance.ends_at = end_dt
         return cleaned
+
+
+class RefereeImportUploadForm(forms.Form):
+    """Validates the upload only; the row cap is enforced by ``parse_referee_file``."""
+
+    file = forms.FileField(
+        label="CSV or JSON file",
+        help_text="UTF-8 CSV with a header row, or a JSON array. Max 1 MB, 500 rows.",
+    )
+
+    def clean_file(self):
+        f = self.cleaned_data["file"]
+        if not f.name.lower().endswith((".csv", ".json")):
+            raise forms.ValidationError("Upload a CSV or JSON file (.csv or .json).")
+        if f.size > 1024 * 1024:
+            raise forms.ValidationError(
+                "File too large (max 1 MB). Got %(size)s bytes.", params={"size": f.size}
+            )
+        return f
