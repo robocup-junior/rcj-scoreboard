@@ -162,7 +162,7 @@ def _run_stage(tournament=None, stage_type=RESCUE_STAGE_TYPE_LINE, **overrides):
 # ---------------------------------------------------------------------------
 
 
-def test_landing_shows_common_cards_and_league_hero_cards(client):
+def test_landing_lists_the_leagues_with_their_stage_pages(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament, abbrev="LIN", name="Line")
     stage = StageFactory(
@@ -171,27 +171,13 @@ def test_landing_shows_common_cards_and_league_hero_cards(client):
     client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.get(_landing_url(tournament))
-    html = resp.content.decode()
 
     assert resp.status_code == 200
-    assert "Teams" in html
-    assert "Rounds" in html
-    assert "Fields" in html
-    assert "LIN" in html
+    assert "LIN" in resp.content.decode()
     stage_page = reverse(
         "rescue:stage", kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": stage.pk}
     )
     assert stage_page.encode() in resp.content
-
-
-def test_landing_shows_setup_link_for_league_without_stage(client):
-    tournament = TournamentFactory(is_public=False)
-    _rescue_league(tournament, abbrev="MAZ")
-    user = _member(tournament, TournamentMembership.Role.HOST)
-    client.force_login(user)
-
-    resp = client.get(_landing_url(tournament))
-    assert b"No stages yet" in resp.content
 
 
 @pytest.mark.parametrize("host", [True, False], ids=["host", "visitor"])

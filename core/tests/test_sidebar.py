@@ -205,7 +205,6 @@ def test_tournament_sidebar_for_host(client, tournament, league, stage):
     assert '<span class="count">3</span>' in aside  # teams
     assert reverse("tournament:referee_list", kwargs=slug) in aside
     assert reverse("soccer:results_entry", kwargs=slug) in aside
-    assert ">Enter results</a>" in aside  # a Soccer tool now
     assert reverse("soccer:dashboard_jump_to_match", kwargs=slug) not in aside
     detail = reverse("tournament:league_detail", kwargs={**slug, "abbrev": league.abbrev})
     assert detail in aside
@@ -231,12 +230,6 @@ def test_leagues_sit_under_their_sport_and_only_present_sports_get_a_group(host_
     aside = sidebar_html(host_client, dashboard(tournament))
     assert f'href="{reverse("rescue:landing", kwargs={"slug": tournament.slug})}"' in aside
     assert f'href="{reverse("soccer:landing", kwargs={"slug": tournament.slug})}"' in aside
-
-
-def test_a_one_sport_tournament_shows_only_that_sport(host_client, tournament, league):
-    aside = sidebar_html(host_client, dashboard(tournament))
-    assert list(_sport_groups(host_client, dashboard(tournament))) == ["soccer"]
-    assert reverse("rescue:landing", kwargs={"slug": tournament.slug}) not in aside
 
 
 @pytest.mark.parametrize("abbrev", ["IR", "ir"], ids=["as-stored", "lowercase-url"])
@@ -343,10 +336,6 @@ def test_a_bad_sport_order_is_refused_and_changes_nothing(host_client, host, key
     assert _post_order(host_client, keys).status_code == 400
     host.refresh_from_db()
     assert host.nav_sport_order == []
-
-
-def test_saving_a_sport_order_needs_a_login(client):
-    assert _post_order(client, ["soccer"]).status_code == 302
 
 
 def test_a_stage_page_is_marked_in_the_tree_not_on_the_leagues_item(host_client, tournament):

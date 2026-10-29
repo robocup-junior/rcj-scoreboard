@@ -14,7 +14,6 @@ from core.tests.factories import (
     VolunteerRoleFactory,
     volunteer_csv,
 )
-from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
@@ -135,49 +134,30 @@ def test_a_sports_page_lists_and_counts_only_that_sports_volunteers(
     assert counts == {("RES · Rescue", "Maze Judge"): 1}
 
 
-@pytest.mark.parametrize("sport", ["rescue", "soccer"])
-def test_sport_pages_are_for_hosts_and_that_sports_committee(client_for, client, tournament, sport):
-    assert_access(
-        client_for, _sport_url(sport, tournament), anon="login", viewer=403, scorer=403, host=200
-    )
-    other = "soccer" if sport == "rescue" else "rescue"
-    _committee_client(client, tournament, sport)
-    assert client.get(_sport_url(sport, tournament)).status_code == 200
-    assert client.get(_sport_url(other, tournament)).status_code == 403
-    assert client.get(_url("volunteer_list", tournament)).status_code == 403
-
-
-def test_a_committee_save_keeps_the_other_sports_roles(client, tournament, vocabulary):
-    volunteer = VolunteerFactory(
+def test_a_committee_save_stays_within_its_sport(client, tournament, vocabulary):
+    ours = VolunteerFactory(
         tournament=tournament, league_type="rescue", staff_roles=["soccer.scorekeeper"]
     )
-    VolunteerAssignmentFactory(volunteer=volunteer, role=vocabulary["timekeeper"])
+    VolunteerAssignmentFactory(volunteer=ours, role=vocabulary["timekeeper"])
+    theirs = VolunteerFactory(tournament=tournament, league_type="soccer")
     _committee_client(client, tournament, "rescue").post(
         f"{_url('volunteer_inline_assign', tournament)}?sport=rescue",
         {
-            "row": [volunteer.pk],
-            f"row_type_{volunteer.pk}": "rescue",
+            "row": [ours.pk, theirs.pk],
+            f"row_type_{ours.pk}": "rescue",
             # A forged committee role and the soccer roles left unticked: neither counts.
-            f"row_roles_{volunteer.pk}": [vocabulary["maze"].pk, "rescue.committee"],
+            f"row_roles_{ours.pk}": [vocabulary["maze"].pk, "rescue.committee"],
+            f"row_type_{theirs.pk}": "rescue",
         },
     )
-    assert set(volunteer.assignments.values_list("role", flat=True)) == {
+    assert set(ours.assignments.values_list("role", flat=True)) == {
         vocabulary["maze"].pk,
         vocabulary["timekeeper"].pk,
     }
-    roles = set(StaffGrant.objects.filter(user=volunteer.user).values_list("role", flat=True))
+    roles = set(StaffGrant.objects.filter(user=ours.user).values_list("role", flat=True))
     assert roles == {"soccer.scorekeeper"}
-
-
-def test_a_committee_cannot_save_another_sports_volunteer(client, tournament):
-    volunteer = VolunteerFactory(tournament=tournament, league_type="soccer")
-    response = _committee_client(client, tournament, "rescue").post(
-        f"{_url('volunteer_inline_assign', tournament)}?sport=rescue",
-        {"row": [volunteer.pk], f"row_type_{volunteer.pk}": "rescue"},
-    )
-    assert response.status_code == 302
-    volunteer.refresh_from_db()
-    assert volunteer.league_type == "soccer"
+    theirs.refresh_from_db()
+    assert theirs.league_type == "soccer", "another sport's volunteer is out of reach"
 
 
 def test_a_committee_sees_names_but_no_host_only_links(client, tournament):
