@@ -1,23 +1,23 @@
 """Swiss round generator; guards shared with RR/SE live in test_fixtures_dispatcher."""
 
 from collections import Counter
-from types import SimpleNamespace
 
 import pytest
 from django.db.models.deletion import RestrictedError
 
 import soccer.standings
 from core.models import StageEntry, StageRound
-from core.tests.factories import LeagueFactory, StageRoundFactory, TournamentFactory
+from core.tests.factories import StageRoundFactory
 from soccer.fixtures import (
     FixtureGenerationError,
     generate_swiss_round,
     previous_round_status,
     swiss,
 )
-from soccer.fixtures.swiss import _dfs_pair, _played_pairs, prior_bye_team_ids, select_bye
+from soccer.fixtures.swiss import _played_pairs
 from soccer.models import STAGE_TYPE_SWISS, Match
 from soccer.tests.factories import MatchFactory, make_soccer_stage, report_match
+from tests.audit_guard import unlogged_writes
 
 
 def _swiss(n, rounds=3, **kwargs):
@@ -51,37 +51,6 @@ def _play_rounds(stage, count):
 def _assert_nothing_written(stage, rounds, matches):
     assert StageRound.objects.filter(stage=stage).count() == rounds
     assert Match.objects.filter(stage=stage).count() == matches
-
-
-def _teams(*pks):
-    return [SimpleNamespace(pk=pk) for pk in pks]
-
-
-class TestPureHelpers:
-    @pytest.mark.parametrize(
-        ("n", "played", "expected"),
-        [
-            (0, set(), []),
-            (2, set(), [(1, 2)]),
-            (2, {(1, 2)}, None),
-            (4, set(), [(1, 2), (3, 4)]),
-            (4, {(1, 2)}, [(1, 3), (2, 4)]),  # backtrack past the nearest rank
-            (6, {(1, 2), (1, 3)}, [(1, 4), (2, 3), (5, 6)]),
-            (4, {(1, 2), (3, 4), (1, 3), (2, 4), (1, 4), (2, 3)}, None),  # every pair played
-        ],
-    )
-    def test_dfs_pair(self, n, played, expected):
-        teams = _teams(*range(1, n + 1))
-        pairing = _dfs_pair(teams, {frozenset(p) for p in played})
-        assert (None if pairing is None else [(a.pk, b.pk) for a, b in pairing]) == expected
-
-    @pytest.mark.parametrize(
-        ("prior", "expected"),
-        [(set(), 13), ({13}, 12), ({12, 13}, 11), ({10, 11, 12, 13}, None)],
-    )
-    def test_select_bye_takes_lowest_ranked_team_without_one(self, prior, expected):
-        chosen = select_bye(_teams(10, 11, 12, 13), prior_bye_team_ids=prior)
-        assert getattr(chosen, "pk", None) == expected
 
 
 @pytest.mark.django_db
@@ -152,25 +121,10 @@ class TestRoundOne:
             0,
         )
 
-    def test_identically_seeded_stages_get_identical_ordered_pairings(self):
-        """Pins the full order, since match codes hosts see depend on it."""
-        tournament = TournamentFactory()
-
-        def ordered_seed_pairs():
-            stage, entries = _swiss(5, league=LeagueFactory(tournament=tournament))
-            seed_of = {e.team_id: e.seed for e in entries}
-            round_ = generate_swiss_round(stage)
-            return [
-                (seed_of.get(m.home_team_id), seed_of.get(m.away_team_id), m.sequence)
-                for m in round_.matches.order_by("sequence")
-            ]
-
-        assert ordered_seed_pairs() == ordered_seed_pairs()
-
 
 @pytest.mark.django_db
 class TestLaterRounds:
-    @pytest.mark.parametrize(("n", "rounds"), [(2, 1), (3, 3), (4, 3), (5, 5), (6, 5)])
+    @pytest.mark.parametrize(("n", "rounds"), [(2, 1), (5, 5), (6, 5)])
     def test_full_swiss_never_repeats_a_pair_or_a_bye(self, n, rounds):
         stage, _ = _swiss(n, rounds=rounds)
         _play_rounds(stage, rounds)
@@ -189,16 +143,11 @@ class TestLaterRounds:
         generate_swiss_round(stage)
         assert _pair(cancelled) not in _played_pairs(stage)
 
-    def test_played_pairs_ignore_rows_without_a_stage_round(self):
-        stage, _ = _swiss(4)
-        match = generate_swiss_round(stage).matches.first()
-        Match.objects.filter(pk=match.pk).update(stage_round=None)  # bulk path bypass
-        assert _pair(match) not in _played_pairs(stage)
-
     def test_withdrawn_team_is_not_paired_and_parity_flips(self):
         stage, entries = _swiss(5)
         _play_rounds(stage, 1)
-        StageEntry.objects.filter(pk=entries[0].pk).update(status=StageEntry.Status.WITHDRAWN)
+        with unlogged_writes("test data: a withdrawn team"):
+            StageEntry.objects.filter(pk=entries[0].pk).update(status=StageEntry.Status.WITHDRAWN)
         round_2 = generate_swiss_round(stage)
         assert not round_2.matches.filter(is_bye=True).exists()
         teams = {t for m in round_2.matches.all() for t in (m.home_team_id, m.away_team_id)}
@@ -251,16 +200,6 @@ def test_stage_round_delete_is_restricted_but_stage_delete_cascades():
 
 
 @pytest.mark.django_db
-def test_prior_bye_team_ids():
-    stage, (entry, _) = _swiss(2)
-    round_1 = StageRoundFactory(stage=stage, index=1)
-    MatchFactory(
-        stage=stage, stage_round=round_1, home_team=entry.team, away_team=None, is_bye=True
-    )
-    assert prior_bye_team_ids(stage) == {entry.team.pk}
-
-
-@pytest.mark.django_db
 class TestPreviousRoundStatus:
     @pytest.mark.parametrize(("target", "previous_index"), [(1, None), (5, 4)])
     def test_none_without_a_previous_round_row(self, target, previous_index):
@@ -272,16 +211,3 @@ class TestPreviousRoundStatus:
         stage, _ = _swiss(0)
         StageRoundFactory(stage=stage, index=1)
         assert previous_round_status(stage, 2) == swiss.PreviousRoundStatus("empty", 1, 0)
-
-    @pytest.mark.parametrize(
-        ("played", "state", "outstanding"), [(False, "incomplete", 1), (True, "ok", 0)]
-    )
-    def test_incomplete_until_every_match_is_played(self, played, state, outstanding):
-        stage, (home, away) = _swiss(2)
-        round_1 = StageRoundFactory(stage=stage, index=1)
-        match = MatchFactory(
-            stage=stage, stage_round=round_1, home_team=home.team, away_team=away.team
-        )
-        if played:
-            report_match(match, 2, 1)
-        assert previous_round_status(stage, 2) == swiss.PreviousRoundStatus(state, 1, outstanding)

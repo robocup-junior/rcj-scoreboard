@@ -2,6 +2,7 @@ import pytest
 from django.contrib import admin
 from django.test import RequestFactory
 from django.urls import reverse
+from django.utils import timezone
 
 from core.tests.factories import (
     LeagueFactory,
@@ -20,6 +21,8 @@ from soccer.models import (
     SoccerStageConfig,
 )
 from soccer.tests import factories
+from tests.audit_guard import unlogged_writes
+from tests.helpers import make_scorer
 
 pytestmark = pytest.mark.django_db
 
@@ -74,7 +77,11 @@ def test_change_form_post_cannot_swap_one_to_one_target(admin_client, model):
     if model == "soccerstageconfig":
         obj = factories.SoccerStageConfigFactory()
         field, original = "stage", obj.stage_id
-        data = {"stage": StageFactory().pk, "rr_legs": obj.rr_legs}
+        data = {
+            "stage": StageFactory().pk,
+            "rr_legs": obj.rr_legs,
+            "knockout_format": obj.knockout_format,
+        }
     else:
         obj = _schedule_template()
         field, original = "tournament", obj.tournament_id
@@ -83,7 +90,7 @@ def test_change_form_post_cannot_swap_one_to_one_target(admin_client, model):
             "default_match_duration": "00:25:00",
             "default_period_duration": "00:10:00",
             "default_half_time_duration": "00:05:00",
-            "break_between_matches": "00:05:00",
+            "referees_per_match": 1,
             "autoplace_enabled": "on",
         }
     url = reverse(f"admin:soccer_{model}_change", args=[obj.pk])
@@ -128,8 +135,10 @@ HOST_ONLY = {"notes": (Referee, _new_referee), "reason": (RefereeTeamConflict, _
 
 def _staff_request(who, tournament):
     user = UserFactory(is_staff=True, is_superuser=who == "superuser")
-    if who in ("host", "editor"):
+    if who == "host":
         TournamentMembershipFactory(user=user, tournament=tournament, role=who)
+    elif who == "scorer":
+        make_scorer(tournament, user)
     elif who == "foreign_host":
         TournamentMembershipFactory(user=user, role="host")
     request = RequestFactory().get("/admin/")
@@ -145,8 +154,8 @@ def _staff_request(who, tournament):
         ("superuser", False, True),
         ("host", True, True),
         ("host", False, True),
-        ("editor", True, False),
-        ("editor", False, False),
+        ("scorer", True, False),
+        ("scorer", False, False),
         ("foreign_host", True, False),
         ("foreign_host", False, True),  # the add form has no tournament to check yet
         ("staff", True, False),
@@ -167,7 +176,7 @@ def test_host_only_field_visibility(field, who, on_change, visible):
 @pytest.mark.parametrize("field", HOST_ONLY)
 @pytest.mark.parametrize(
     "who, change, kept",
-    [("foreign_host", False, False), ("host", False, True), ("editor", True, True)],
+    [("foreign_host", False, False), ("host", False, True), ("scorer", True, True)],
 )
 def test_save_model_rechecks_host_only_field(field, who, change, kept):
     model, new = HOST_ONLY[field]
@@ -186,3 +195,20 @@ def test_conflict_changelist_does_not_expose_reason(admin_client):
     factories.RefereeTeamConflictFactory(reason="long sensitive note")
     response = admin_client.get(reverse("admin:soccer_refereeteamconflict_changelist"))
     assert b"long sensitive note" not in response.content
+
+
+def test_admin_refuses_conflict_with_upcoming_assigned_match(admin_client):
+    match = factories.MatchFactory(code="X#1:1", scheduled_start=timezone.now())
+    ref = factories.RefereeFactory(tournament=match.stage.league.tournament)
+    factories.MatchRefereeFactory(match=match, referee=ref)
+    data = {"referee": ref.pk, "team": match.home_team_id, "reason": ""}
+    response = admin_client.post(reverse("admin:soccer_refereeteamconflict_add"), data)
+    assert response.status_code == 200
+    assert "X#1:1" in response.content.decode()
+    assert not RefereeTeamConflict.objects.exists()
+
+    with unlogged_writes("test data: a completed match"):
+        Match.objects.filter(pk=match.pk).update(status=Match.Status.COMPLETED)
+    response = admin_client.post(reverse("admin:soccer_refereeteamconflict_add"), data)
+    assert response.status_code == 302
+    assert RefereeTeamConflict.objects.count() == 1

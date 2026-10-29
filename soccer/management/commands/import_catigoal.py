@@ -5,13 +5,15 @@ import zoneinfo
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
 
-from core.models import Region
+from core.audit import import_context
+from core.regions import REGIONS
 from soccer.catigoal.client import DEFAULT_BASE_URL, CatigoalError, fetch_feed
 from soccer.catigoal.committer import ImportConflict, commit_plan
 from soccer.catigoal.dto import parse_feed
 from soccer.catigoal.params import ImportParams
 from soccer.catigoal.planner import build_plan
 from soccer.catigoal.snapshot import load_snapshot
+from soccer.fixtures.common import actor_context
 
 
 class Command(BaseCommand):
@@ -35,7 +37,7 @@ class Command(BaseCommand):
 
     def handle(self, *args, **opts):
         slug = opts["slug"]
-        if not Region.objects.filter(slug=opts["region"]).exists():
+        if opts["region"] not in REGIONS:
             raise CommandError(f"Region {opts['region']!r} does not exist.")
 
         if opts["timezone"]:  # the web form offers a choices list; the CLI must validate
@@ -87,7 +89,9 @@ class Command(BaseCommand):
 
         actor = self._resolve_actor(opts["actor_email"])
         try:
-            result = commit_plan(plan, params, actor=actor)
+            # Signal-written entries (new referees, removed assignments) need the actor too.
+            with actor_context(actor), import_context("catigoal", source="cli"):
+                result = commit_plan(plan, params, actor=actor)
         except ImportConflict as exc:
             raise CommandError(str(exc)) from exc
         self.stdout.write(
@@ -96,6 +100,8 @@ class Command(BaseCommand):
                 f"skipped={result.skipped}"
             )
         )
+        for w in result.warnings:
+            self.stdout.write(self.style.WARNING(f"    [{w.kind}] {w.message}"))
 
     def _print_summary(self, plan):
         s = plan.summary()

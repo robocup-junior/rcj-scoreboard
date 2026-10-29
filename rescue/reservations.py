@@ -49,10 +49,10 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.generic import TemplateView, View
 
-from core.mixins import HostRequiredMixin, TournamentScopedMixin
+from core.archive import TournamentArchived, lock_tournament
 from core.models import League, Team
-from core.scopes import can_edit_tournament
-from rescue.portal import TeamPortalMixin
+from core.roles import Cap
+from rescue.portal import TeamPortalMixin, TeamServicesRequiredMixin
 
 # ---------------------------------------------------------------------------
 # Models
@@ -193,8 +193,16 @@ def book_slot(slot, team):
     team) on ``RescueReservationBooking``, which is race-safe by
     construction even without the lock (a losing concurrent insert raises
     ``IntegrityError``, caught below).
+
+    The tournament row is locked first and its archive re-checked (#213): the
+    portal's archive check ran at dispatch, so an archive that committed since is
+    refused here, as a ``ReservationError`` like every other refusal.
     """
     with transaction.atomic():
+        try:
+            lock_tournament(team.league.tournament_id)
+        except TournamentArchived as exc:
+            raise ReservationError(str(exc)) from exc
         locked_slot = (
             RescueReservationSlot.objects.select_for_update()
             .select_related("reservation")
@@ -264,9 +272,6 @@ class RescueReservationBuilderForm(forms.ModelForm):
         fields = ["name", "description", "enabled", "deadline", "leagues", "teams"]
         widgets = {
             "description": forms.Textarea(attrs={"rows": 3}),
-            "deadline": forms.DateTimeInput(
-                attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"
-            ),
         }
 
     def __init__(self, *args, tournament, **kwargs):
@@ -306,9 +311,6 @@ class RescueReservationSlotForm(forms.ModelForm):
     class Meta:
         model = RescueReservationSlot
         fields = ["start", "duration_minutes", "capacity"]
-        widgets = {
-            "start": forms.DateTimeInput(attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"),
-        }
 
     def __init__(self, *args, tournament, **kwargs):
         from rescue.forms import localize_datetime_fields
@@ -323,7 +325,7 @@ class RescueReservationSlotForm(forms.ModelForm):
 # ---------------------------------------------------------------------------
 
 
-class RescueReservationListView(HostRequiredMixin, TournamentScopedMixin, TemplateView):
+class RescueReservationListView(TeamServicesRequiredMixin, TemplateView):
     """Tournament-scoped (not league-scoped -- a reservation targets
     leagues/teams via M2M, same reasoning as ``RescueSurveyListView``)
     list of reservations, plus a name-only create form that mints a blank
@@ -353,7 +355,7 @@ class RescueReservationListView(HostRequiredMixin, TournamentScopedMixin, Templa
         if form.is_valid():
             reservation = form.save()
             return redirect("rescue:reservation_edit", slug=self.tournament.slug, pk=reservation.pk)
-        return self.render_to_response(self.get_context_data(create_form=form))
+        return self.render_to_response(self.get_context_data(create_form=form), status=400)
 
 
 # ---------------------------------------------------------------------------
@@ -361,7 +363,7 @@ class RescueReservationListView(HostRequiredMixin, TournamentScopedMixin, Templa
 # ---------------------------------------------------------------------------
 
 
-class RescueReservationEditView(HostRequiredMixin, TournamentScopedMixin, View):
+class RescueReservationEditView(TeamServicesRequiredMixin, View):
     """See ``RescueReservationBuilderForm``'s docstring for the "both
     targets empty means invisible, not everyone" note."""
 
@@ -386,7 +388,7 @@ class RescueReservationEditView(HostRequiredMixin, TournamentScopedMixin, View):
             form.save()
             messages.success(request, "Reservation saved.")
             return redirect("rescue:reservation_edit", slug=self.tournament.slug, pk=reservation.pk)
-        return render(request, self.template_name, self._context(reservation, form))
+        return render(request, self.template_name, self._context(reservation, form), status=400)
 
     def _context(self, reservation, form):
         return {"tournament": self.tournament, "reservation": reservation, "form": form}
@@ -397,7 +399,12 @@ class RescueReservationEditView(HostRequiredMixin, TournamentScopedMixin, View):
 # ---------------------------------------------------------------------------
 
 
-class RescueReservationSlotsView(HostRequiredMixin, TournamentScopedMixin, TemplateView):
+# The edit row shares the page with the add form, so its inputs need their
+# own ids for the "Not saved" summary links to land on the right field.
+EDIT_SLOT_AUTO_ID = "id_edit_%s"
+
+
+class RescueReservationSlotsView(TeamServicesRequiredMixin, TemplateView):
     """Slot list for one reservation with an inline "add slot" form
     (mirrors ``RescueRoundListView``/``RescueFieldListView``'s add-form
     shape) plus in-place row editing: ``?edit_slot=<pk>`` swaps that row
@@ -416,7 +423,7 @@ class RescueReservationSlotsView(HostRequiredMixin, TournamentScopedMixin, Templ
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         reservation = self._reservation()
-        slots = list(reservation.slots.annotate(booked_count=Count("bookings")))
+        slots = list(reservation.slots.annotate(booked_count=Count("bookings")).order_by("start"))
         editing_pk = kwargs.get("editing_pk") or self.request.GET.get("edit_slot")
         editing_slot = (
             next((s for s in slots if str(s.pk) == str(editing_pk)), None) if editing_pk else None
@@ -429,7 +436,9 @@ class RescueReservationSlotsView(HostRequiredMixin, TournamentScopedMixin, Templ
                 "editing_slot": editing_slot,
                 "edit_form": kwargs.get("edit_form")
                 or (
-                    RescueReservationSlotForm(instance=editing_slot, tournament=self.tournament)
+                    RescueReservationSlotForm(
+                        instance=editing_slot, tournament=self.tournament, auto_id=EDIT_SLOT_AUTO_ID
+                    )
                     if editing_slot
                     else None
                 ),
@@ -446,7 +455,7 @@ class RescueReservationSlotsView(HostRequiredMixin, TournamentScopedMixin, Templ
         if slot_pk:
             slot = get_object_or_404(RescueReservationSlot, pk=slot_pk, reservation=reservation)
             form = RescueReservationSlotForm(
-                request.POST, instance=slot, tournament=self.tournament
+                request.POST, instance=slot, tournament=self.tournament, auto_id=EDIT_SLOT_AUTO_ID
             )
             if form.is_valid():
                 form.save()
@@ -455,7 +464,7 @@ class RescueReservationSlotsView(HostRequiredMixin, TournamentScopedMixin, Templ
                     "rescue:reservation_slots", slug=self.tournament.slug, pk=reservation.pk
                 )
             return self.render_to_response(
-                self.get_context_data(edit_form=form, editing_pk=slot_pk)
+                self.get_context_data(edit_form=form, editing_pk=slot_pk), status=400
             )
 
         form = RescueReservationSlotForm(request.POST, tournament=self.tournament)
@@ -466,10 +475,10 @@ class RescueReservationSlotsView(HostRequiredMixin, TournamentScopedMixin, Templ
             return redirect(
                 "rescue:reservation_slots", slug=self.tournament.slug, pk=reservation.pk
             )
-        return self.render_to_response(self.get_context_data(create_form=form))
+        return self.render_to_response(self.get_context_data(create_form=form), status=400)
 
 
-class RescueReservationSlotDeleteView(HostRequiredMixin, View):
+class RescueReservationSlotDeleteView(TeamServicesRequiredMixin, View):
     def post(self, request, *args, **kwargs):
         reservation = get_object_or_404(
             RescueReservation, pk=kwargs["pk"], tournament=self.tournament
@@ -487,7 +496,7 @@ class RescueReservationSlotDeleteView(HostRequiredMixin, View):
 # ---------------------------------------------------------------------------
 
 
-class RescueReservationBookingsView(HostRequiredMixin, TournamentScopedMixin, TemplateView):
+class RescueReservationBookingsView(TeamServicesRequiredMixin, TemplateView):
     """Read-only per-slot roster. The source's closest equivalent
     (``PUT /admin/:competitionId/:resvId``, ``routes/api/reservation.js``
     lines 277-331) lets a host wholesale-overwrite one slot's ``booked``
@@ -545,21 +554,14 @@ class RescueReservationPortalDetailView(TeamPortalMixin, View):
             .first()
         )
 
-    def _caller_is_host(self, request):
-        # A host revisiting a team's portal link bypasses the deadline
-        # gate below -- mirrors RescueSurveyFormView._caller_is_host
-        # exactly. Does NOT bypass the enabled/targeting 404s above (same
-        # as Survey: the host bypass only relaxes the *write* gate on an
-        # otherwise-resolvable object).
-        return request.user.is_authenticated and can_edit_tournament(request.user, self.tournament)
-
     def get(self, request, *args, **kwargs):
         return self._render(request, self._reservation())
 
     def post(self, request, *args, **kwargs):
         reservation = self._reservation()
-        is_host = self._caller_is_host(request)
-        if not is_host and reservation.deadline_passed():
+        # The staff bypass relaxes only the deadline gate below, not the
+        # enabled/targeting 404s in ``_reservation()`` (same as Survey).
+        if not self.staff_can(Cap.RESCUE_TEAM_SERVICES) and reservation.deadline_passed():
             return HttpResponseForbidden("The booking deadline for this reservation has passed.")
 
         if request.POST.get("action") == "cancel":
@@ -593,7 +595,7 @@ class RescueReservationPortalDetailView(TeamPortalMixin, View):
             "rescue:team_reservation",
             slug=self.tournament.slug,
             team_pk=self.team.pk,
-            token=self.profile.access_token,
+            token=self.portal_token,
             reservation_pk=reservation.pk,
         )
 
@@ -608,6 +610,7 @@ class RescueReservationPortalDetailView(TeamPortalMixin, View):
                 "tournament": self.tournament,
                 "team": self.team,
                 "profile": self.profile,
+                "portal_token": self.portal_token,
                 "reservation": reservation,
                 "slots": slots,
                 "my_booking": self._my_booking(reservation),

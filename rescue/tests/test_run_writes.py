@@ -19,7 +19,7 @@ from rescue import views as rescue_views
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_SIMULATION
 from rescue.models import RescueRun
 from rescue.tests.factories import RescueFieldFactory, RescueRunFactory
-from rescue.tests.test_views import _member, _rescue_league, _run_stage
+from rescue.tests.test_views import _member, _rescue_league, _run_stage, _staff
 
 pytestmark = [
     pytest.mark.django_db(transaction=True),
@@ -66,7 +66,7 @@ def _url(name, tournament, stage, run):
     )
 
 
-def test_judge_post_waits_for_an_uncommitted_sign_off_and_is_refused(monkeypatch):
+def test_judge_screen_post_waits_for_an_uncommitted_sign_off_and_is_refused(monkeypatch):
     tournament = TournamentFactory(is_public=False)
     stage = StageFactory(
         league=_rescue_league(tournament),
@@ -81,7 +81,7 @@ def test_judge_post_waits_for_an_uncommitted_sign_off_and_is_refused(monkeypatch
         score=42,
     )
     judge = Client()
-    judge.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    judge.force_login(_staff(tournament, "rescue.committee"))
     url = _url("stage_run_judge_simulation", tournament, stage, run)
     entered = _signal_lock_entered(monkeypatch)
     results = []
@@ -104,7 +104,8 @@ def test_judge_post_waits_for_an_uncommitted_sign_off_and_is_refused(monkeypatch
     assert (run.status, run.score) == (RescueRun.Status.SIGNED, 42)
 
 
-def test_host_edit_waits_for_an_in_flight_judge_save_and_is_refused_as_stale(monkeypatch):
+@pytest.mark.parametrize("action", ["save", "reset"])
+def test_host_edit_waits_for_an_in_flight_judge_save_and_is_refused_as_stale(monkeypatch, action):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
     run = RescueRunFactory(stage=stage, status=RescueRun.Status.READY)
@@ -120,6 +121,7 @@ def test_host_edit_waits_for_an_in_flight_judge_save_and_is_refused_as_stale(mon
         "time_seconds": 0,
         "adjustment": 0,
         "version": version,
+        "action": action,
     }
     entered = _signal_lock_entered(monkeypatch)
     results = []
@@ -139,3 +141,40 @@ def test_host_edit_waits_for_an_in_flight_judge_save_and_is_refused_as_stale(mon
     assert [resp.status_code for resp in results] == [409]
     run.refresh_from_db()
     assert (run.status, run.score) == (RescueRun.Status.SCORED, 120)
+
+
+def test_judge_waits_for_map_draft_change_and_refuses_to_score(monkeypatch):
+    tournament = TournamentFactory(is_public=False)
+    stage = _run_stage(tournament)
+    run = RescueRunFactory(stage=stage, status=RescueRun.Status.READY)
+    judge = Client()
+    judge.force_login(_staff(tournament, "rescue.committee"))
+    target = _url("stage_run_judge_line", tournament, stage, run)
+    entered = _signal_lock_entered(monkeypatch)
+    results = []
+    with transaction.atomic():
+        map_ = type(run.map).objects.select_for_update().get(pk=run.map_id)
+        map_.is_finished = False
+        map_.save()
+        worker = _thread(
+            results,
+            lambda: judge.post(
+                target,
+                {
+                    "judge_log_json": "{}",
+                    "time_seconds": "00:30",
+                },
+            ),
+        )
+        assert entered.wait(timeout=30)
+        worker.join(timeout=1)
+        assert worker.is_alive()
+    worker.join(timeout=10)
+    assert [response.status_code for response in results] == [302]
+    run.refresh_from_db()
+    assert (run.status, run.score, run.time_seconds, run.judge_log) == (
+        RescueRun.Status.READY,
+        0,
+        0,
+        {},
+    )

@@ -1,20 +1,27 @@
-"""Bulk team CSV import: upload + preview, then a transactional confirm. Host-only."""
+"""Bulk team CSV import: upload + preview, then a transactional confirm. Needs ``league.configure``."""
 
+import csv
+import io
 import logging
-from datetime import UTC, datetime
 
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
+from django.http import HttpResponse
 from django.shortcuts import redirect, render
+from django.utils.http import content_disposition_header
 from django.views import View
 from django.views.generic.edit import FormView
 
+from core.archive import lock_tournament
+from core.audit import import_context
 from core.crud import FormPageMixin
-from core.csv_import import parse_teams_csv
-from core.forms.team import TeamImportUploadForm
-from core.mixins import HostRequiredMixin, LeagueScopedMixin
+from core.csv_import import COLUMNS, parse_teams_csv
+from core.forms.team import CsvUploadForm
+from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
 from core.models import League, Team
+from core.roles import Cap
+from core.team_contacts import legacy_contacts
 
 logger = logging.getLogger(__name__)
 
@@ -25,13 +32,76 @@ def _session_key_for(league):
     return f"team_import:{league.pk}"
 
 
-class TeamImportUploadView(FormPageMixin, HostRequiredMixin, LeagueScopedMixin, FormView):
+# Previews cleanly in any league: contact lines under a team row, a team without contacts
+# (keeps its contacts on update) and the legacy mentor columns.
+_EXAMPLE_ROWS = [
+    {
+        "name": "Robo Wölfe",
+        "country": "DE",
+        "seed": "1",
+        "start_number": "1",
+        "organizations": "Gymnasium Nord; Robo Club Berlin",
+        "regions": "Germany; Austria",
+        "contact_kind": "mentor",
+        "contact_name": "Jürgen Müller",
+        "contact_email": "juergen.mueller@example.org",
+    },
+    {
+        "contact_kind": "member",
+        "contact_name": "Lena Schäfer",
+        "contact_email": "lena.schaefer@example.org",
+    },
+    {
+        "contact_kind": "member",
+        "contact_name": "Jonas Weiß",
+        "contact_email": "jonas.weiss@example.org",
+    },
+    {
+        "name": "Žilina Bots",
+        "country": "SK",
+        "seed": "2",
+        "start_number": "2",
+        "organizations": "Gymnázium Žilina",
+        "regions": "Slovakia",
+    },
+    {
+        "name": "Sakura Robotics",
+        "country": "JP",
+        "mentor_name": "Yuki Tanaka",
+        "mentor_email": "yuki.tanaka@example.org",
+    },
+]
+
+
+class TeamImportTemplateView(CapabilityRequiredMixin, LeagueScopedMixin, View):
+    """The example file, with the parser's own header so it uploads unchanged."""
+
+    http_method_names = ["get", "head", "options"]
+    required_caps = Cap.LEAGUE_CONFIGURE
+
+    def get(self, request, *args, **kwargs):
+        out = io.StringIO()
+        # The BOM makes Excel read the file as UTF-8; the parser strips it again.
+        out.write("\ufeff")
+        writer = csv.DictWriter(out, COLUMNS, restval="")
+        writer.writeheader()
+        writer.writerows(_EXAMPLE_ROWS)
+        response = HttpResponse(out.getvalue(), content_type="text/csv; charset=utf-8")
+        response["Content-Disposition"] = content_disposition_header(
+            as_attachment=True, filename=f"teams-{self.league.abbrev}-example.csv"
+        )
+        return response
+
+
+class TeamImportUploadView(FormPageMixin, CapabilityRequiredMixin, LeagueScopedMixin, FormView):
     """Whole-file errors re-render the upload form; otherwise show the preview.
 
     Only a preview without row errors is stashed in the session for confirm.
     """
 
-    form_class = TeamImportUploadForm
+    required_caps = Cap.LEAGUE_CONFIGURE
+
+    form_class = CsvUploadForm
     template_name = "team/import_upload.html"
     submit_label = "Upload and preview"
 
@@ -45,14 +115,12 @@ class TeamImportUploadView(FormPageMixin, HostRequiredMixin, LeagueScopedMixin, 
         parsed = parse_teams_csv(form.cleaned_data["csv_file"], self.league)
         if parsed.file_errors:
             return self.render_to_response(
-                self.get_context_data(form=form, file_errors=parsed.file_errors)
+                self.get_context_data(form=form, file_errors=parsed.file_errors), status=400
             )
 
         has_errors = any(row.action == "error" for row in parsed.rows)
         if not has_errors:
             self.request.session[_session_key_for(self.league)] = {
-                "league_pk": self.league.pk,
-                "uploaded_at": datetime.now(UTC).isoformat(),
                 "rows": [
                     {
                         "row_number": row.row_number,
@@ -77,13 +145,13 @@ class TeamImportUploadView(FormPageMixin, HostRequiredMixin, LeagueScopedMixin, 
         )
 
 
-def _failure_reason(exc) -> str:
+def failure_reason(exc, duplicate_reason: str = DUPLICATE_REASON) -> str:
     """A stable user-facing reason; raw DB constraint text never reaches the flash."""
     if isinstance(exc, IntegrityError):
-        return DUPLICATE_REASON
-    raw_messages = list(getattr(exc, "messages", None) or [])
+        return duplicate_reason
+    raw_messages = exc.messages
     if any("Constraint" in m or "UNIQUE constraint" in m or "unique" in m for m in raw_messages):
-        return DUPLICATE_REASON
+        return duplicate_reason
     return "; ".join(raw_messages[:3]) or "invalid row data"
 
 
@@ -93,10 +161,11 @@ def _where(row) -> str:
     return f" at row {row['row_number']} (team {row['data'].get('name', '')!r})"
 
 
-class TeamImportConfirmView(HostRequiredMixin, LeagueScopedMixin, View):
+class TeamImportConfirmView(CapabilityRequiredMixin, LeagueScopedMixin, View):
     """Apply the stashed creates + sparse updates atomically; any failure rolls back."""
 
     http_method_names = ["post", "options"]
+    required_caps = Cap.LEAGUE_CONFIGURE
 
     def post(self, request, *args, **kwargs):
         # Popped up front: every outcome (success or failure) consumes the stash.
@@ -106,8 +175,10 @@ class TeamImportConfirmView(HostRequiredMixin, LeagueScopedMixin, View):
 
         row = None
         try:
-            with transaction.atomic():
-                # Serialise concurrent confirms on the same league.
+            with import_context("team_csv"), transaction.atomic():
+                # Tournament first, re-checking the archive (#213); then serialise
+                # concurrent confirms on the same league.
+                lock_tournament(self.tournament.pk)
                 League.objects.select_for_update().get(pk=self.league.pk)
                 for row in stash["rows"]:
                     self.apply_row(row)
@@ -115,7 +186,7 @@ class TeamImportConfirmView(HostRequiredMixin, LeagueScopedMixin, View):
             return self.fail(f"Import failed{_where(row)}: team was deleted after preview.")
         except (IntegrityError, ValidationError) as exc:
             return self.fail(
-                f"Import failed{_where(row)}: {_failure_reason(exc)}. "
+                f"Import failed{_where(row)}: {failure_reason(exc)}. "
                 "No rows were committed. Please re-upload your CSV."
             )
 
@@ -136,16 +207,30 @@ class TeamImportConfirmView(HostRequiredMixin, LeagueScopedMixin, View):
         return redirect(self.url("tournament:team_list"))
 
     def apply_row(self, row):
-        data = row["data"]
+        data = row["data"].copy()
+        contacts = data.pop("contacts", None)
         if row["action"] == "create":
             team = Team(league=self.league, **data)
         else:
             team = Team.objects.select_for_update().get(pk=row["existing_pk"], league=self.league)
             for field_name, value in data.items():
+                if field_name == "members":
+                    continue  # preserved historical text, no longer editable
                 if value not in (None, ""):  # sparse update: blank cell = leave alone
                     setattr(team, field_name, value)
         team.full_clean()
         team.save()
+        if contacts is not None:
+            team.contacts.all().delete()
+        else:
+            contacts = legacy_contacts(
+                data.get("mentor_email", ""), data.get("mentor_name", ""), data.get("members", "")
+            )
+        for contact in contacts:
+            email = contact["email"]
+            # Legacy columns add addresses without overwriting contact details
+            # that a host already edited in the structured form.
+            team.contacts.get_or_create(email=email, defaults=contact)
 
     def fail(self, message):
         logger.warning(

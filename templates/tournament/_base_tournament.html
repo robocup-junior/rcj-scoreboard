@@ -1,13 +1,12 @@
 {% extends "base.html" %}
+{% load tz %}
 
 {# Tournament frame: blocks tournament_heading, tournament_actions, tournament_content. #}
 
 {% block title %}{{ tournament.name }} · RCJ Scoreboard{% endblock %}
 
 {% block topbar_crumbs %}
-  <a href="/">Home</a>
-  <span class="sep">/</span>
-  <a href="{% url 'tournament:dashboard' slug=tournament.slug %}">{{ tournament.name }}</a>
+  {% include "_crumbs.html" %}
   {% block topbar_crumbs_extra %}{% endblock %}
 {% endblock %}
 
@@ -26,6 +25,16 @@
   </div>
 
   <div class="page">
+    {% if tournament.is_archived %}
+      <div id="archived-banner" class="alert alert-secondary" role="status">
+        <strong>Archived</strong>
+        {% timezone tournament.timezone %}on {{ tournament.archived_at|date:"Y-m-d" }}{% endtimezone %}
+        — this tournament is read-only.
+        {% if "tournament.settings" in caps %}
+          <a href="{% url 'tournament:archive' slug=tournament.slug %}">Unarchive</a> to make changes.
+        {% endif %}
+      </div>
+    {% endif %}
     {% block tournament_content %}{% endblock %}
   </div>
 {% endblock %}

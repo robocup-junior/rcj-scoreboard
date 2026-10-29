@@ -36,7 +36,7 @@
         <div class="topbar-spacer"></div>
 
         {% block topbar_extra %}
-          {% if nav_can_enter_results %}
+          {% if nav_show_results_desk %}
             <a class="btn btn-sm btn-outline-primary topbar-enter-results" title="Enter results"
                href="{% url 'soccer:results_entry' slug=current_tournament_slug %}">
               <svg class="topbar-enter-results-icon" width="14" height="14" viewBox="0 0 16 16"
@@ -53,21 +53,29 @@
         {% if request.user.is_authenticated %}
           {# Editors only: match codes resolve to the edit page. Pages with their own jump field override this. #}
           {% block topbar_jump %}
-            {% if nav_can_enter_results %}
+            {% if nav_show_results_desk %}
               <form class="kbar" role="search" aria-label="Jump to match" method="get"
-                    action="{% url 'soccer:dashboard_jump_to_match' slug=current_tournament_slug %}">
+                    action="{% url 'soccer:dashboard_jump_to_match' slug=current_tournament_slug %}"
+                    data-popup-url="{% url 'soccer:match_entry_row' slug=current_tournament_slug code='__CODE__' %}">
                 {# A POST-rendered page's URL may be POST-only; a miss then falls back to the grid. #}
                 {% if request.method == "GET" %}
                   <input type="hidden" name="next" value="{{ request.get_full_path }}">
                 {% endif %}
                 <span class="kbar-prefix" aria-hidden="true">Jump to</span>
                 <input name="code" type="text" autocomplete="off" placeholder="match code"
-                       aria-label="Match code" required>
+                       aria-label="Match code" required data-kbar-input>
+                {# kbar.js fills in the platform's shortcut (Ctrl K or ⌘K) and shows it. #}
+                <kbd class="kbar-hint" data-kbar-hint hidden></kbd>
                 <button type="submit">Go</button>
               </form>
             {% endif %}
           {% endblock %}
-          <div class="avatar" title="{{ request.user.email }}">{{ request.user.email.0|upper }}</div>
+          {# The full email, so a shared device shows which account is signed in (#243). #}
+          {# The title names the account when the email is truncated or hidden (narrow bar). #}
+          <div class="topbar-account" title="{{ request.user.email }}">
+            <span class="avatar" aria-hidden="true">{{ request.user.email.0|upper }}</span>
+            <span class="topbar-account-email">{{ request.user.email }}</span>
+          </div>
           <div class="topbar-actions">
             <form method="post" action="{% url 'accounts:logout' %}" class="logout-form">
               {% csrf_token %}
@@ -122,10 +130,27 @@
       </footer>
     </div>
 
+    {% if nav_show_results_desk %}
+      {# The Ctrl+K match popup (kbar.js): a results-entry row for one match. Its Tab order is #}
+      {# home score, away score, Save; the close button comes last in the DOM. #}
+      <dialog id="match-popup" class="match-popup" aria-labelledby="match-popup-title">
+        <h2 id="match-popup-title" class="match-popup-title" tabindex="-1">Match</h2>
+        <div id="match-popup-body" class="match-popup-body"></div>
+        <button type="button" class="match-popup-close" data-popup-close aria-label="Close">&times;</button>
+      </dialog>
+      <script src="{% static 'js/match_stepper.js' %}" defer></script>
+      <script src="{% static 'js/match_results_entry.js' %}" defer></script>
+    {% endif %}
     <script src="{% static 'vendor/bootstrap/bootstrap.bundle.min.js' %}"></script>
     <script src="{% static 'vendor/sortablejs/Sortable.min.js' %}" defer></script>
     <script src="{% static 'js/reorder.js' %}" defer></script>
     <script src="{% static 'js/nav.js' %}" defer></script>
+    <script src="{% static 'js/kbar.js' %}" defer></script>
     <script src="{% static 'js/row-link.js' %}" defer></script>
+    <script src="{% static 'js/error_summary.js' %}" defer></script>
+    <script src="{% static 'js/auto-submit.js' %}" defer></script>
+    <script src="{% static 'js/toasts.js' %}" defer></script>
+    <script src="{% static 'js/saved_filters.js' %}" defer></script>
+    <script src="{% static 'js/volunteer.js' %}" defer></script>
   </body>
 </html>

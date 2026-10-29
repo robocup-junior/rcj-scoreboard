@@ -41,7 +41,7 @@ def _results_url(stage):
     [(True, None, True), (False, None, False), (True, 2, False)],
 )
 def test_results_entry_marks_uninspected_team(
-    editor_client, stage, inspectable, days_ahead, flagged
+    scorer_client, stage, inspectable, days_ahead, flagged
 ):
     if inspectable:
         LeagueInspectionProfileFactory(league=stage.league, robots_per_team=1)
@@ -49,17 +49,17 @@ def test_results_entry_marks_uninspected_team(
     today = tournament_today(stage.league.tournament)
     day = DAY if days_ahead is None else today + datetime.timedelta(days=days_ahead)
     _uninspected_match(stage, day)
-    resp = editor_client.get(_results_url(stage), {"date": day.isoformat()})
+    resp = scorer_client.get(_results_url(stage), {"date": day.isoformat()})
     assert resp.status_code == 200
     assert (b"inspection-missing" in resp.content) is flagged
 
 
-def test_results_entry_inspection_queries_do_not_grow_with_grid(editor_client, stage):
+def test_results_entry_inspection_queries_do_not_grow_with_grid(scorer_client, stage):
     LeagueInspectionProfileFactory(league=stage.league, robots_per_team=1)
 
     def grid_queries():
         with CaptureQueriesContext(connection) as ctx:
-            assert editor_client.get(_results_url(stage)).status_code == 200
+            assert scorer_client.get(_results_url(stage)).status_code == 200
         return len(ctx)
 
     _uninspected_match(stage, DAY)

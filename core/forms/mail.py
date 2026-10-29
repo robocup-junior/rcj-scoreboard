@@ -18,8 +18,9 @@ class MailComposeForm(forms.Form):
         queryset=Team.objects.none(),
         widget=forms.CheckboxSelectMultiple,
         label="Recipients",
-        help_text="Teams with no mentor email on file are skipped automatically.",
+        help_text="Teams without matching contacts are skipped. Each address receives one email per selected team.",
     )
+    mentors_only = forms.BooleanField(required=False, label="Send to mentors only")
     subject = forms.CharField(max_length=255)
     html_body = forms.CharField(
         widget=forms.Textarea(
@@ -41,11 +42,11 @@ class MailComposeForm(forms.Form):
         help_text="Leave blank to auto-derive from the HTML body.",
     )
 
-    def __init__(self, *args, tournament, **kwargs):
+    def __init__(self, *args, teams, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["teams"].queryset = (
-            Team.objects.filter(league__tournament=tournament)
-            .select_related("league")
+            teams.select_related("league")
+            .prefetch_related("contacts")
             .order_by("league__abbrev", "name")
         )
 

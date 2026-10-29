@@ -3,7 +3,7 @@
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.fixtures.resolve import resolve_downstream_placeholders
 from soccer.fixtures.round_robin import generate_round_robin
-from soccer.fixtures.single_elim import _bracket_plan, generate_single_elim
+from soccer.fixtures.single_elim import generate_single_elim, plan_knockout
 from soccer.fixtures.swiss import (
     GENERATED_MATCH_COUNT_ATTR,
     PreviousRoundStatus,
@@ -13,15 +13,16 @@ from soccer.fixtures.swiss import (
     select_bye,
 )
 from soccer.models import (
+    KNOCKOUT_BRACKET,
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
 )
 
 
-def predict_single_elim_specs(*, t, bracket_size, has_bronze):
+def predict_single_elim_specs(*, t, bracket_size, has_bronze, knockout_format=KNOCKOUT_BRACKET):
     """Dry-run the SE planner (no DB) for the fixture-generation preview."""
-    return _bracket_plan(t=t, bracket_size=bracket_size, has_bronze=has_bronze, code_prefix="")
+    return plan_knockout(knockout_format, t=t, bracket_size=bracket_size, has_bronze=has_bronze)
 
 
 def generate_fixtures(stage, *, actor=None):

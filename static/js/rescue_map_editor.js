@@ -1311,10 +1311,18 @@
     let selected = new Set();
     let clipboard = null;
     let pasteMode = false;
+    let setStartMode = false;
     let cutMode = false;
     let lastHover = { x: 0, y: 0 };
     const undoStack = [];
     const redoStack = [];
+
+    root.querySelector("[data-map-set-start]").addEventListener("click", () => {
+      setStartMode = !setStartMode;
+      pasteMode = false;
+      renderPalette();
+      setStatus(setStartMode ? "Click a placed tile to set the course start." : "Start tool cancelled.");
+    });
 
     function width() { return Math.max(1, intValue(inputs.width, definition.width || 1)); }
     function length() { return Math.max(1, intValue(inputs.length, definition.length || 1)); }
@@ -1356,7 +1364,7 @@
       definition.length = length();
       definition.height = height();
       definition.duration = intValue(inputs.duration, definition.duration || 480);
-      definition.finished = boolValue(inputs.finished);
+      definition.finished = inputs.finished.value === "True";
       definition.victims = {
         live: Math.max(0, intValue(inputs.live, definition.victims.live || 0)),
         dead: Math.max(0, intValue(inputs.dead, definition.victims.dead || 0)),
@@ -1390,20 +1398,41 @@
       return Object.values(tiles).filter((tile) => tile.tileType && tile.tileType._id === tileTypeId).length;
     }
 
+    function tileName(tileType) {
+      const paths = tileType.paths || {};
+      const directions = Object.keys(paths);
+      let shape = directions.length > 2 ? "Crossing curves" : "Curve";
+      if (Object.entries(paths).some(([from, to]) =>
+          (from === "left" && to === "right") || (from === "top" && to === "bottom"))) shape = "Straight";
+      if (tileType.intersections) shape = "Junction";
+      if (directions.length === 3) shape = "T junction";
+      if (directions.length === 4 && paths.left === "right" && paths.top === "bottom") shape = "Cross";
+      if (tileType.image === "exit.png") shape = "End / exit";
+      if (tileType.image.startsWith("ev")) shape = "Evacuation area";
+      if (tileType.seesaw) shape = "Seesaw";
+      const features = [];
+      if (tileType.gaps) features.push(tileType.gaps + " gap" + (tileType.gaps > 1 ? "s" : ""));
+      return shape + (features.length ? " with " + features.join(", ") : "") + " (" + tileType.image.replace(/\.png$/, "") + ")";
+    }
+
     function renderPalette() {
       const query = (searchInput && searchInput.value ? searchInput.value : "").toLowerCase();
       paletteEl.innerHTML = "";
-      TILE_TYPES.filter((tileType) => !query || tileType.image.toLowerCase().includes(query) || tileType._id.includes(query)).forEach((tileType) => {
+      const startButton = root.querySelector("[data-map-set-start]");
+      startButton.hidden = !!query && !"set start tile".includes(query);
+      startButton.classList.toggle("btn-primary", setStartMode);
+      TILE_TYPES.filter((tileType) => !query || tileName(tileType).toLowerCase().includes(query) || tileType._id.includes(query)).forEach((tileType) => {
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "map-editor-tile-btn" + (armedTileType && armedTileType._id === tileType._id ? " active" : "");
-        btn.title = tileType.image;
-        btn.innerHTML = '<img src="' + baseTileUrl + tileImage(tileType.image) + '" alt=""><span>' + tileType.image.replace(/\.png$/, "") + '</span><small>' + tileCount(tileType._id) + '/100</small>';
+        btn.title = tileName(tileType);
+        btn.innerHTML = '<img src="' + baseTileUrl + tileImage(tileType.image) + '" alt=""><span>' + tileName(tileType) + '</span><small>' + tileCount(tileType._id) + '/100</small>';
         btn.addEventListener("click", () => {
           armedTileType = tileType;
+          setStartMode = false;
           pasteMode = false;
           renderPalette();
-          setStatus("Selected " + tileType.image);
+          setStatus("Selected " + tileName(tileType));
         });
         paletteEl.appendChild(btn);
       });
@@ -1496,6 +1525,15 @@
     function onCellClick(event, x, y, z) {
       const tileKey = key(x, y, z);
       const existing = tiles[tileKey];
+      if (setStartMode) {
+        if (!existing) { setStatus("Place a tile first, then choose it as the start."); return; }
+        saveHistory();
+        definition.startTile = { x, y, z };
+        setStartMode = false;
+        render();
+        setStatus("Start tile set. Click the same tile to rotate; right-click for properties.");
+        return;
+      }
       if (pasteMode) {
         pasteClipboard(x, y, z);
         return;

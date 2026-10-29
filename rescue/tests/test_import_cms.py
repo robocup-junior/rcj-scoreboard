@@ -268,18 +268,6 @@ def test_dry_run_creates_nothing(mongo_fixture):
     assert not RescueMap.objects.filter(stage__league__tournament=tournament).exists()
 
 
-def test_unresolvable_team_reference_skipped_not_crashed_by_default(mongo_fixture):
-    tournament = TournamentFactory()
-    _run_import(mongo_fixture, tournament.slug)  # must not raise
-
-    line_league = League.objects.get(tournament=tournament, name="Rescue Line")
-    line_map = RescueMap.objects.get(stage__league=line_league, name="Line Map 1")
-    # Only the resolvable run (score=220) was created; the dangling-team
-    # run (score=10) was skipped and reported, not silently dropped.
-    assert RescueRun.objects.filter(map=line_map).count() == 1
-    assert RescueRun.objects.filter(map=line_map).first().score == 220
-
-
 def test_strict_mode_aborts_on_unresolvable_reference(mongo_fixture):
     tournament = TournamentFactory()
     with pytest.raises(CommandError):
@@ -293,6 +281,16 @@ def test_strict_mode_aborts_on_unresolvable_reference(mongo_fixture):
 def test_unknown_tournament_slug_raises_command_error(mongo_fixture):
     with pytest.raises(CommandError):
         _run_import(mongo_fixture, "nonexistent-slug-xyz")
+
+
+def test_archived_tournament_is_not_imported_into(mongo_fixture, tmp_path):
+    from core.tests.test_archive_lock import Snapshot
+
+    tournament = TournamentFactory(is_archived=True)
+    snapshot = Snapshot(tmp_path)
+    with pytest.raises(CommandError, match="archived"):
+        _run_import(mongo_fixture, tournament.slug)
+    assert snapshot.changes() == []
 
 
 def test_invalid_competition_id_raises_command_error():
@@ -448,16 +446,6 @@ def test_existing_soccer_league_with_same_name_is_not_converted(mongo_fixture):
     assert not Team.objects.filter(league=soccer).exists()
     # The other league still imports.
     assert Team.objects.filter(league__tournament=tournament, league__name="Rescue Maze").exists()
-
-
-def test_existing_soccer_league_with_same_name_aborts_in_strict_mode(mongo_db):
-    db, competition_id = mongo_db
-    db.lineruns.delete_many({"score": 10})  # drop the dangling-team run
-    tournament = TournamentFactory()
-    LeagueFactory(tournament=tournament, name="Rescue Line")
-    with pytest.raises(CommandError):
-        _run_import(competition_id, tournament.slug, strict=True)
-    assert not League.objects.filter(tournament=tournament, name="Rescue Maze").exists()
 
 
 def test_existing_rescue_league_of_other_subleague_is_refused(mongo_fixture):

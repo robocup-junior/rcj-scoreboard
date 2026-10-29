@@ -18,6 +18,7 @@ from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
+from core.audit import audit_register
 from rescue.constants import (
     RESCUE_STAGE_TYPE_LINE,
     RESCUE_STAGE_TYPE_MAZE,
@@ -74,10 +75,6 @@ class RescueTeamProfile(models.Model):
 
     def __str__(self):
         return f"{self.team} portal"
-
-    def regenerate_token(self):
-        self.access_token = _generate_access_token()
-        self.save(update_fields=["access_token"])
 
 
 class RescueLeagueConfig(models.Model):
@@ -413,3 +410,17 @@ from rescue.surveys import (  # noqa: E402, F401
 # plan's file layout. Same bare-import-for-migration-autodetection reason
 # as the CabinetFile/RescueDocumentConfig imports above.
 from rescue.technical_challenge import RescueTechnicalChallengeScore  # noqa: E402, F401
+
+audit_register(
+    RescueTeamProfile,
+    tournament="team__league__tournament",
+    exclude_fields=["access_token"],  # a bearer secret: log that a link exists, not its value
+)
+
+for _model, _path in (
+    (RescueRound, "tournament"),
+    (RescueField, "tournament"),
+    (RescueMap, "stage__league__tournament"),
+    (RescueRun, "stage__league__tournament"),
+):
+    audit_register(_model, tournament=_path)

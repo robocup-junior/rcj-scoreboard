@@ -1,9 +1,9 @@
 import datetime
+import logging
 from dataclasses import dataclass
 from typing import ClassVar
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from auditlog.registry import auditlog
 from django.contrib.auth.hashers import make_password
 from django.contrib.auth.models import AbstractUser
 from django.contrib.auth.models import UserManager as BaseUserManager
@@ -15,6 +15,13 @@ from django.db.models.signals import m2m_changed
 from django.dispatch import receiver
 from django.utils.timezone import now
 from django_countries.fields import CountryField
+
+from core.affiliation import home_region, validate_organizations, validate_regions
+from core.audit import audit_register, audit_register_site
+from core.regions import region_choices
+from core.roles import ROLES
+
+logger = logging.getLogger(__name__)
 
 
 def validate_timezone(value):
@@ -67,6 +74,19 @@ def _time_window(obj) -> TimeWindow | None:
     if obj.day_starts_at is None or obj.day_ends_at is None:
         return None
     return TimeWindow(obj.day_starts_at, obj.day_ends_at)
+
+
+def tournament_tz(tournament) -> ZoneInfo:
+    """The tournament's zone; a corrupt stored value falls back to UTC with a warning."""
+    try:
+        return ZoneInfo(tournament.timezone)
+    except ZoneInfoNotFoundError, KeyError, ValueError:  # what validate_timezone rejects
+        logger.warning(
+            "Tournament %s has invalid timezone %r; falling back to UTC",
+            tournament.slug,
+            tournament.timezone,
+        )
+        return ZoneInfo("UTC")
 
 
 class UserManager(BaseUserManager):
@@ -127,6 +147,9 @@ class User(AbstractUser):
     email = models.EmailField(unique=True, blank=False)
     username = models.CharField(max_length=150, blank=True, default="")
     external_ref = models.JSONField(default=dict, blank=True)
+    # Sport keys (League.Type values) in the order this user dragged the sidebar's sport
+    # groups into; see core.sports.ordered_sports. Sports missing here keep their default slot.
+    nav_sport_order = models.JSONField(default=list, blank=True)
 
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS: ClassVar[list[str]] = []
@@ -145,22 +168,9 @@ class User(AbstractUser):
         super().save(*args, **kwargs)
 
 
-class Region(models.Model):
-    name = models.CharField(max_length=200, unique=True)
-    slug = models.SlugField(max_length=200, unique=True)
-    country_codes = CountryField(multiple=True, blank=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        ordering = ["name"]
-
-    def __str__(self):
-        return self.name
-
-
 class RegionAdmin(models.Model):
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="region_admin_roles")
-    region = models.ForeignKey(Region, on_delete=models.PROTECT, related_name="admins")
+    region = models.CharField(max_length=50, choices=region_choices)
     granted_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -171,13 +181,13 @@ class RegionAdmin(models.Model):
         ]
 
     def __str__(self):
-        return f"{self.user} — {self.region}"
+        return f"{self.user} — {self.get_region_display()}"
 
 
 class Tournament(models.Model):
     name = models.CharField(max_length=200)
     slug = models.SlugField(max_length=200, unique=True)
-    region = models.ForeignKey(Region, on_delete=models.PROTECT, related_name="tournaments")
+    region = models.CharField(max_length=50, choices=region_choices, db_index=True)
     start_date = models.DateField()
     end_date = models.DateField()
     timezone = models.CharField(
@@ -196,6 +206,11 @@ class Tournament(models.Model):
     points_draw = models.PositiveSmallIntegerField(default=1)
     points_loss = models.PositiveSmallIntegerField(default=0)
     has_third_place_match = models.BooleanField(default=True)
+    # Roles NOT given by default to people added to the tournament (#413). Stored as
+    # exclusions so a role added to the code later is a default automatically. Host is a
+    # membership, never a role, so it is never a default. Unknown keys are ignored.
+    default_roles_excluded = models.JSONField(default=list, blank=True)
+    default_roles_for_self_added = models.BooleanField(default=True)
     is_archived = models.BooleanField(default=False)
     archived_at = models.DateTimeField(null=True, blank=True)
     setup_checklist_hidden = models.BooleanField(
@@ -262,9 +277,10 @@ class Tournament(models.Model):
 
 
 class TournamentMembership(models.Model):
+    """A tournament host. Every narrower right is a ``StaffGrant`` role."""
+
     class Role(models.TextChoices):
         HOST = "host", "Host"
-        EDITOR = "editor", "Editor"
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="tournament_memberships")
     tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="memberships")
@@ -277,7 +293,7 @@ class TournamentMembership(models.Model):
                 fields=["user", "tournament"], name="core_tournamentmembership_user_tournament_uniq"
             ),
             models.CheckConstraint(
-                condition=models.Q(role__in=["host", "editor"]),
+                condition=models.Q(role="host"),
                 name="core_tournamentmembership_role_valid",
             ),
         ]
@@ -286,8 +302,41 @@ class TournamentMembership(models.Model):
         return f"{self.user} — {self.tournament} ({self.get_role_display()})"
 
 
+class StaffGrant(models.Model):
+    """One hardcoded staff role (``core.roles.ROLES``), covering the role's whole sport.
+
+    Hosts grant any role; committee members grant the non-committee roles of their own
+    sport.
+    """
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="staff_grants")
+    tournament = models.ForeignKey(
+        Tournament, on_delete=models.CASCADE, related_name="staff_grants"
+    )
+    role = models.CharField(max_length=40)
+    granted_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "tournament", "role"],
+                name="core_staffgrant_user_tournament_role_uniq",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.user} — {self.role}"
+
+    def clean(self):
+        if self.role not in ROLES:
+            raise ValidationError({"role": "Unknown role."})
+
+
 class OrganizerRequest(models.Model):
-    """A non-admin's request for a tournament, decided by an admin of ``region``.
+    """A non-admin's request for a tournament, decided by an admin of ``region`` (a slug).
 
     Carries the create-form fields so approval can prefill the create form;
     the tournament itself only exists once approved.
@@ -299,7 +348,7 @@ class OrganizerRequest(models.Model):
         DECLINED = "declined", "Declined"
 
     requester = models.ForeignKey(User, on_delete=models.CASCADE, related_name="organizer_requests")
-    region = models.ForeignKey(Region, on_delete=models.CASCADE, related_name="organizer_requests")
+    region = models.CharField(max_length=50, choices=region_choices, db_index=True)
     name = models.CharField(max_length=200)
     slug = models.SlugField(max_length=200)
     start_date = models.DateField()
@@ -368,6 +417,9 @@ SOCCER_POINTS_DRAW_DEFAULT = 1
 SOCCER_POINTS_LOSS_DEFAULT = 0
 
 
+TABLE_TYPE_CHOICES = [("1v1", "1v1"), ("2v2", "2v2"), ("other", "Other")]
+
+
 class League(models.Model):
     tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="leagues")
     name = models.CharField(max_length=100)
@@ -407,6 +459,15 @@ class League(models.Model):
         ),
     )
     day_ends_at = models.TimeField(null=True, blank=True, help_text="When play ends each day.")
+    table_type = models.CharField(
+        max_length=8,
+        choices=[("", "None"), *TABLE_TYPE_CHOICES],
+        blank=True,
+        help_text=(
+            "The kind of table this league plays on. New tables of that type start with this "
+            "league ticked."
+        ),
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -516,6 +577,25 @@ class Team(models.Model):
     mentor_email = models.EmailField(blank=True, default="")
     members = models.TextField(blank=True, default="")
     external_ref = models.JSONField(default=dict, blank=True)
+    organizations = models.JSONField(
+        default=list,
+        blank=True,
+        validators=[validate_organizations],
+        verbose_name="Organizations / schools",
+        help_text=(
+            "Schools or clubs the team belongs to (several allowed). Staff only, never shown "
+            "publicly."
+        ),
+    )
+    regions = models.JSONField(
+        default=list,
+        blank=True,
+        validators=[validate_regions],
+        help_text=(
+            "The team's RCJ regions, home region first (several allowed). Staff only, never "
+            "shown publicly."
+        ),
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -531,6 +611,45 @@ class Team(models.Model):
 
     def __str__(self):
         return self.name
+
+    @property
+    def home_region(self) -> str:
+        """The first listed region, used for grouping and counting ("" when none)."""
+        return home_region(self.regions)
+
+
+class TeamContact(models.Model):
+    """Private roster addresses. Contacts grant team access, never staff rights."""
+
+    class Kind(models.TextChoices):
+        MENTOR = "mentor", "Mentor"
+        MEMBER = "member", "Member"
+
+    team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name="contacts")
+    email = models.EmailField()
+    name = models.CharField(max_length=200, blank=True)
+    kind = models.CharField(max_length=12, choices=Kind.choices, default=Kind.MEMBER)
+
+    class Meta:
+        ordering = ["kind", "name", "email", "pk"]
+        constraints = [
+            models.UniqueConstraint("team", Lower("email"), name="core_teamcontact_email_ci_uniq"),
+            models.CheckConstraint(
+                condition=models.Q(kind__in=["mentor", "member"]),
+                name="core_teamcontact_kind_valid",
+            ),
+        ]
+
+    def __str__(self):
+        return self.name or self.email
+
+    def save(self, *args, **kwargs):
+        self.email = self.email.strip().lower()
+        super().save(*args, **kwargs)
+
+    def clean(self):
+        super().clean()
+        self.email = self.email.strip().lower()
 
 
 def _names_outside(rows, tournament_id) -> str:
@@ -561,6 +680,12 @@ class Field(models.Model):
         validators=[RegexValidator(r"\d", "Field short name must contain a number.")],
         help_text="Must contain a number, e.g. 'F1'.",
     )
+    table_type = models.CharField(
+        max_length=8,
+        choices=TABLE_TYPE_CHOICES,
+        default="other",
+        help_text="1v1 or 2v2 for soccer tables; Other for anything else.",
+    )
     leagues = models.ManyToManyField(
         League,
         blank=True,
@@ -579,6 +704,18 @@ class Field(models.Model):
 
     def __str__(self):
         return self.name
+
+    @classmethod
+    def usable_by(cls, league) -> models.QuerySet[Field]:
+        """Fields of ``league``'s tournament it may use: listing it, or listing no league.
+
+        The one rule for the league's Fields page, the scheduler and auto-place.
+        A field matches at most one ``leagues`` join row, so rows never repeat.
+        """
+        return cls.objects.filter(
+            models.Q(leagues=league) | models.Q(leagues__isnull=True),
+            tournament_id=league.tournament_id,
+        )
 
     def clean(self):
         # Catches links written past the m2m_changed guard (raw SQL, old data).
@@ -678,6 +815,140 @@ class StageRound(models.Model):
         return f"{self.stage} round {self.index}"
 
 
+class EventBlock(models.Model):
+    """A period on the event calendar: a hard block, a soft lunch window, or a note.
+
+    ``date`` and the times are naive wall-clock values in the tournament's time zone, like
+    ``FieldAvailability``. ``league`` empty means the block applies to every league (the
+    default); a league limits it to that one. Only ``blocked`` stops auto-place; ``lunch``
+    is a soft window for meal breaks; ``info`` is a calendar note with no effect.
+    """
+
+    class Kind(models.TextChoices):
+        BLOCKED = "blocked", "Blocked (nothing is placed)"
+        LUNCH = "lunch", "Lunch (soft window)"
+        INFO = "info", "Info (a note, no effect)"
+
+    class GridAfter(models.TextChoices):
+        RESTART = "restart", "Restart the grid at the end of the block"
+        KEEP = "keep", "Keep the day's rhythm"
+        CUSTOM = "custom", "Restart the grid at a time I choose"
+
+    tournament = models.ForeignKey(
+        Tournament, on_delete=models.CASCADE, related_name="event_blocks"
+    )
+    name = models.CharField(max_length=100)
+    date = models.DateField()
+    starts_at = models.TimeField()
+    ends_at = models.TimeField()
+    kind = models.CharField(max_length=10, choices=Kind.choices, default=Kind.BLOCKED)
+    league = models.ForeignKey(
+        "core.League",
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="event_blocks",
+        help_text="Leave empty for a block that applies to every league.",
+    )
+    grid_after = models.CharField(
+        max_length=10,
+        choices=GridAfter.choices,
+        blank=True,
+        default="",
+        help_text="Blocked periods only: where the slot grid continues once the block ends.",
+    )
+    custom_start = models.TimeField(
+        null=True,
+        blank=True,
+        help_text="Where the grid restarts. Only with a custom restart.",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["date", "starts_at", "id"]
+        indexes = [models.Index(fields=["tournament", "date"], name="core_eventblock_tourn_date")]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(ends_at__gt=models.F("starts_at")),
+                name="core_eventblock_ends_after_start",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(kind__in=["blocked", "lunch", "info"]),
+                name="core_eventblock_kind_valid",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(kind="blocked", grid_after__in=["restart", "keep", "custom"])
+                    | (~models.Q(kind="blocked") & models.Q(grid_after=""))
+                ),
+                name="core_eventblock_grid_after_only_when_blocked",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(
+                        grid_after="custom",
+                        custom_start__isnull=False,
+                        custom_start__gte=models.F("ends_at"),
+                    )
+                    | (models.Q(custom_start__isnull=True) & ~models.Q(grid_after="custom"))
+                ),
+                name="core_eventblock_custom_start_when_custom",
+            ),
+            models.UniqueConstraint(
+                fields=["tournament", "date"],
+                condition=models.Q(kind="lunch", league__isnull=True),
+                name="core_eventblock_one_global_lunch_per_day",
+            ),
+            models.UniqueConstraint(
+                fields=["tournament", "date", "league"],
+                condition=models.Q(kind="lunch", league__isnull=False),
+                name="core_eventblock_one_league_lunch_per_day",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.name} ({self.date} {self.starts_at:%H:%M}-{self.ends_at:%H:%M})"
+
+    @property
+    def blocks_placement(self) -> bool:
+        return self.kind == self.Kind.BLOCKED
+
+    def applies_to(self, league_id) -> bool:
+        return self.league_id is None or self.league_id == league_id
+
+    def clean(self):
+        super().clean()
+        errors = {}
+        if self.starts_at and self.ends_at and self.ends_at <= self.starts_at:
+            errors["ends_at"] = "End time must be after start time."
+        tournament = self.tournament if self.tournament_id else None
+        if (
+            tournament is not None
+            and self.date
+            and not tournament.start_date <= self.date <= tournament.end_date
+        ):
+            errors["date"] = (
+                f"The date must be within the tournament "
+                f"({tournament.start_date} to {tournament.end_date})."
+            )
+        if self.league_id and tournament is not None and self.league.tournament_id != tournament.pk:
+            errors["league"] = "Choose a league of this tournament."
+        if self.kind == self.Kind.BLOCKED:
+            if not self.grid_after:
+                errors["grid_after"] = "Choose where the grid continues after this block."
+        elif self.grid_after:
+            errors["grid_after"] = "Only blocked periods have a grid restart."
+        if self.grid_after == self.GridAfter.CUSTOM:
+            if self.custom_start is None:
+                errors["custom_start"] = "Enter the time the grid restarts."
+            elif self.ends_at and self.custom_start < self.ends_at:
+                errors["custom_start"] = "The grid cannot restart before the block ends."
+        elif self.custom_start is not None:
+            errors["custom_start"] = "Only a custom restart has a start time."
+        if errors:
+            raise ValidationError(errors)
+
+
 class PendingToast(models.Model):
     """Cross-user flash message, drained on the recipient's next request."""
 
@@ -711,9 +982,70 @@ class PendingToast(models.Model):
         )
 
 
-for _model in (Tournament, OrganizerRequest, League, Stage, Team, StageEntry, StageRound):
-    auditlog.register(_model)
+class UserPreference(models.Model):
+    """Per-user, per-tournament UI state (e.g. a list's saved filters). Not audited: personal."""
+
+    user = models.ForeignKey("core.User", on_delete=models.CASCADE, related_name="preferences")
+    tournament = models.ForeignKey(
+        Tournament, on_delete=models.CASCADE, related_name="user_preferences"
+    )
+    key = models.CharField(max_length=64)
+    value = models.JSONField(default=dict)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "tournament", "key"], name="core_userpreference_user_tournament_key"
+            )
+        ]
+
+    def __str__(self):
+        return f"UserPreference({self.user_id}, {self.tournament_id}, {self.key})"
+
+
+for _model, _path in (
+    (Tournament, "self"),
+    (League, "tournament"),
+    (Stage, "league__tournament"),
+    (Team, "league__tournament"),
+    (TeamContact, "team__league__tournament"),
+    (StageEntry, "stage__league__tournament"),
+    (StageRound, "stage__league__tournament"),
+    (StaffGrant, "tournament"),
+    (TournamentMembership, "tournament"),
+    (EventBlock, "tournament"),
+):
+    audit_register(_model, tournament=_path)
+audit_register(Field, tournament="tournament", m2m_fields={"leagues"})
+# Above any tournament: their entries are site-scoped (core.audit.SITE_MODELS). The password
+# hash never reaches the log, a login is not a change to the account, and the sidebar's
+# sport order is personal UI state.
+audit_register_site(User, exclude_fields=["password", "last_login", "nav_sport_order"])
+audit_register_site(RegionAdmin)
+# A request exists before its tournament does (it is approved into one), so it is site-scoped.
+audit_register_site(OrganizerRequest)
 
 # Bare imports so migration autodetection sees models living in feature modules.
 from core.mail_models import MailTemplate, OutboundEmail  # noqa: E402, F401
+from core.models_volunteer import (  # noqa: E402
+    Volunteer,
+    VolunteerAssignment,
+    VolunteerEvent,
+    VolunteerRole,
+)
 from core.shorturl import ShortLink  # noqa: E402, F401
+
+audit_register(VolunteerRole, tournament="tournament")
+audit_register(VolunteerEvent, tournament="tournament")
+audit_register(VolunteerAssignment, tournament="volunteer__tournament")
+# A volunteer's personal data (gender, age, country, the ID in the source system) and free text (notes, preferences) is
+# masked like a referee's notes: the trail says it was set, changed or cleared, never what
+# it says, so the log holds no more of it than the name and contact a host already sees.
+audit_register(
+    Volunteer,
+    tournament="tournament",
+    m2m_fields={"experience"},
+    mask_fields=["gender", "age", "country", "notes", "preferences", "external_id"],
+    mask_callable="core.audit.redact_for_audit",
+)

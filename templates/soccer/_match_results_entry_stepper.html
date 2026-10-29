@@ -1,7 +1,8 @@
+{# Steppers stay out of the Tab order (Tab: home score -> away score -> Save); ↑/↓ step the input. #}
 <div class="match-stepper">
-  <button type="button" class="js-stepper-dec" aria-label="Decrement {{ side }} goals">−</button>
+  <button type="button" class="js-stepper-dec" tabindex="-1" aria-label="Decrement {{ side }} goals">−</button>
   <input type="number" inputmode="numeric" min="0" name="{{ side }}_goals"
          class="match-stepper-input" placeholder="0" required
          aria-label="{{ label }} goals for {{ team.name }}">
-  <button type="button" class="js-stepper-inc" aria-label="Increment {{ side }} goals">+</button>
+  <button type="button" class="js-stepper-inc" tabindex="-1" aria-label="Increment {{ side }} goals">+</button>
 </div>

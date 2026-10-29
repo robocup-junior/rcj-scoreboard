@@ -12,11 +12,15 @@
   }
 
   function init() {
-    [[".js-stepper-dec", -1], [".js-stepper-inc", 1]].forEach(function (pair) {
-      document.querySelectorAll(pair[0]).forEach(function (btn) {
-        btn.addEventListener("click", function () { adjustStepper(btn, pair[1]); });
+    // Delegated, so steppers inserted later (the Ctrl+K match popup) work too. Several
+    // pages and the base template can load this file; the first copy wires the page.
+    if (!document.documentElement.dataset.stepperWired) {
+      document.documentElement.dataset.stepperWired = "1";
+      document.addEventListener("click", function (event) {
+        var btn = event.target.closest && event.target.closest(".js-stepper-dec, .js-stepper-inc");
+        if (btn) adjustStepper(btn, btn.classList.contains("js-stepper-dec") ? -1 : 1);
       });
-    });
+    }
     document.querySelectorAll(".match-edit-forfeit").forEach(function (container) {
       var select = document.getElementById(container.dataset.dependsOn);
       if (!select) return;

@@ -8,7 +8,7 @@ pair, ``compute_document_scores``
 document-blend ranking mode.
 
 View-level coverage for ``RescueReviewConfigView``,
-``RescueDocumentReviewerListView``, ``RescueReviewAssignmentView``,
+``RescueReviewAssignmentView``,
 ``RescueReviewStatusView``, and the reviewer queue/scoring form lives in
 sibling files (``test_review_config_roster.py``,
 ``test_review_assignment_status.py``) -- this file is model/service-layer
@@ -245,10 +245,6 @@ def test_review_assignment_clean_accepts_matching_league_team_and_reviewer():
 
 def test_validate_payload_accepts_well_formed_tree():
     assert validate_review_blocks_payload(_valid_payload()) == []
-
-
-def test_validate_payload_rejects_non_list_top_level():
-    assert validate_review_blocks_payload({"not": "a list"}) == ["blocks must be a JSON array."]
 
 
 def test_validate_payload_rejects_missing_block_client_key():

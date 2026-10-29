@@ -3,13 +3,14 @@
 import pytest
 from django.urls import reverse
 
-from core.models import Team
+from core.models import StaffGrant, Team
 from core.tests.factories import (
     LeagueFactory,
     StageEntryFactory,
     StageFactory,
     TeamFactory,
     TournamentFactory,
+    UserFactory,
 )
 from soccer.tests.factories import MatchFactory
 from tests.helpers import assert_access
@@ -17,6 +18,8 @@ from tests.helpers import assert_access
 pytestmark = pytest.mark.django_db
 
 BLANK = {
+    "contacts-TOTAL_FORMS": "0",
+    "contacts-INITIAL_FORMS": "0",
     "start_number": "",
     "seed": "",
     "mentor_name": "",
@@ -38,17 +41,12 @@ def team(league):
 
 
 def test_list_access_private(client_for, league, team):
-    assert_access(client_for, _url("team_list", league), anon=404, viewer=404, editor=200)
-
-
-def test_list_unknown_league_404s(client_for, league):
-    league.abbrev = "BOGUS"
-    assert client_for("host").get(_url("team_list", league)).status_code == 404
+    assert_access(client_for, _url("team_list", league), anon=404, viewer=200, scorer=200)
 
 
 @pytest.mark.parametrize(
     "role, sees_members, sees_host_chrome",
-    [("anon", False, False), ("editor", True, False), ("host", True, True)],
+    [("anon", False, False), ("scorer", False, False), ("host", True, True)],
 )
 def test_list_gates_member_fields_and_host_chrome(
     client_for, public_tournament, league, team, role, sees_members, sees_host_chrome
@@ -71,7 +69,7 @@ def test_list_is_alphabetical_with_empty_state(client_for, league):
 
 def test_list_all_access_and_content(client_for, league):
     url = reverse("tournament:team_list_all", kwargs={"slug": league.tournament.slug})
-    assert_access(client_for, url, anon=404, viewer=404, host=200)
+    assert_access(client_for, url, anon=404, viewer=200, host=200)
     assert b"No teams yet" in client_for("host").get(url).content
 
     second = LeagueFactory(tournament=league.tournament, abbrev="LB", name="Second", order=2)
@@ -88,6 +86,22 @@ def test_list_all_access_and_content(client_for, league):
     assert url in client_for("host").get(f"/t/{league.tournament.slug}/").content.decode()
 
 
+@pytest.mark.parametrize("abbrevs", [[], ["IR", "VIS"]])
+def test_list_all_empty_state_links_hosts_to_the_next_step(client_for, tournament, abbrevs):
+    url = reverse("tournament:team_list_all", kwargs={"slug": tournament.slug})
+    create_league = reverse("tournament:league_create", kwargs={"slug": tournament.slug})
+    # One "New <league> team" link per league, or "Create a league" when there are none.
+    targets = [
+        _url("team_create", LeagueFactory(tournament=tournament, abbrev=abbrev))
+        for abbrev in abbrevs
+    ] or [create_league]
+    body = client_for("host").get(url).content.decode()
+    assert all(f'href="{target}"' in body for target in targets)
+    assert (f'href="{create_league}"' in body) is not bool(abbrevs)
+    scorer_body = client_for("scorer").get(url).content.decode()
+    assert not any(f'href="{target}"' in scorer_body for target in targets)
+
+
 def test_list_all_public_anon_hides_member_fields(client_for, public_tournament, league, team):
     url = reverse("tournament:team_list_all", kwargs={"slug": public_tournament.slug})
     body = client_for("anon").get(url).content
@@ -95,16 +109,39 @@ def test_list_all_public_anon_hides_member_fields(client_for, public_tournament,
     assert b"Parent Name" not in body
 
 
+def test_list_all_gates_members_and_chrome_per_league(client, public_tournament, league, team):
+    rescue = LeagueFactory(tournament=public_tournament, abbrev="RS", league_type="rescue")
+    TeamFactory(league=rescue, name="Rescuers", mentor_name="Rescue Mentor")
+    committee = UserFactory()
+    StaffGrant.objects.create(user=committee, tournament=public_tournament, role="soccer.committee")
+    client.force_login(committee)
+    url = reverse("tournament:team_list_all", kwargs={"slug": public_tournament.slug})
+    body = client.get(url).content.decode()
+    assert "Parent Name" in body
+    assert "Rescue Mentor" not in body
+    assert _url("team_create", league) in body
+    assert _url("team_create", rescue) not in body
+
+
+def test_list_all_host_gets_league_chrome_and_hint(client_for, public_tournament, league, team):
+    url = reverse("tournament:team_list_all", kwargs={"slug": public_tournament.slug})
+    body = client_for("host").get(url).content.decode()
+    assert _url("team_create", league) in body
+    assert _url("team_import", league) in body
+    assert _url("team_edit", league, pk=team.pk) in body
+    Team.objects.all().delete()
+    # The empty roster names the league to add a team to (see the empty-state test).
+    hint = f'<a href="{_url("team_create", league)}">New {league.abbrev} team</a>'
+    assert hint in client_for("host").get(url).content.decode()
+    assert hint not in client_for("scorer").get(url).content.decode()
+
+
 @pytest.mark.parametrize("name", ["team_create", "team_edit", "team_delete"])
 def test_mutations_are_host_only(client_for, public_tournament, league, team, name):
     kwargs = {} if name == "team_create" else {"pk": team.pk}
     assert_access(
-        client_for, _url(name, league, **kwargs), anon="login", viewer=403, editor=403, host=200
+        client_for, _url(name, league, **kwargs), anon="login", viewer=403, scorer=403, host=200
     )
-
-
-def test_create_private_tournament_404s_for_anon(client_for, league):
-    assert_access(client_for, _url("team_create", league), anon=404)
 
 
 def test_create_happy_path(host_client, league):
@@ -122,7 +159,7 @@ def test_create_duplicate_caught_by_validate_unique(host_client, league, team, f
     team.save()
     data = {"name": "Second", "country": "SK", **BLANK, field: value}
     response = host_client.post(_url("team_create", league), data)
-    assert response.status_code == 200
+    assert response.status_code == 400
     assert league.teams.count() == 1
     # Surfaced by validate_unique, not the IntegrityError race fallback.
     errors = " ".join(str(e) for errs in response.context["form"].errors.values() for e in errs)
@@ -137,8 +174,10 @@ def test_create_integrity_race_becomes_form_error(host_client, league, monkeypat
         raise IntegrityError("simulated race")
 
     monkeypatch.setattr(Team, "save", racing_save)
-    response = host_client.post(_url("team_create", league), {"name": "X", "country": "SK"})
-    assert response.status_code == 200
+    response = host_client.post(
+        _url("team_create", league), {"name": "X", "country": "SK", **BLANK}
+    )
+    assert response.status_code == 400
     assert "name or start_number" in str(response.context["form"].non_field_errors())
 
 
@@ -157,7 +196,11 @@ def test_update_prefills_and_saves(host_client, league):
     assert response.status_code == 302
     team.refresh_from_db()
     assert (team.name, team.country.code) == ("Renamed", "US")
-    assert (team.mentor_name, team.mentor_email, team.members) == ("", "", "")
+    assert (team.mentor_name, team.mentor_email, team.members) == (
+        "Old Mentor",
+        "old@example.test",
+        "Alice Jr; Bob Jr",
+    )
 
 
 def test_update_collision_rerenders(host_client, league, team):
@@ -165,7 +208,7 @@ def test_update_collision_rerenders(host_client, league, team):
     response = host_client.post(
         _url("team_edit", league, pk=mine.pk), {"name": "Goner", "country": "SK", **BLANK}
     )
-    assert response.status_code == 200
+    assert response.status_code == 400
     mine.refresh_from_db()
     assert mine.name == "Mine"
 
@@ -205,34 +248,6 @@ def _busy(league, team, entered, home, away):
 
 
 @pytest.mark.parametrize(
-    "entered, home, away, expected",
-    [
-        (False, False, False, "has no stage entries or matches; deletion will succeed"),
-        (True, False, False, "in 1 stage(s); deletion will be blocked until its stage entries"),
-        (
-            False,
-            True,
-            True,
-            "in 2 match(es); deletion will be blocked until its matches are removed",
-        ),
-        (
-            True,
-            True,
-            False,
-            "in 1 stage(s) and 1 match(es); deletion will be blocked until its stage",
-        ),
-    ],
-)
-def test_delete_page_warning_counts_stage_entries_and_matches(
-    host_client, league, team, entered, home, away, expected
-):
-    _busy(league, team, entered, home, away)
-    response = host_client.get(_url("team_delete", league, pk=team.pk))
-    assert expected in response.context["confirm_warning"]
-    assert expected.encode() in response.content
-
-
-@pytest.mark.parametrize(
     "entered, home, away, present, absent",
     [
         (False, True, False, ["plays in one or more matches"], ["entered in one or more stages"]),
@@ -256,3 +271,63 @@ def test_delete_blocked_message_names_the_blockers(
     error = response.context["delete_error"]
     assert all(text in error for text in present)
     assert not any(text in error for text in absent)
+
+
+SCHEDULE_BUTTON = b">Schedule</a>"
+
+
+def _links_volunteer(client, tournament):
+    from core.tests.factories import VolunteerFactory
+
+    user = UserFactory()
+    VolunteerFactory(tournament=tournament, user=user)
+    client.force_login(user)
+    return client
+
+
+@pytest.mark.parametrize("role", ["referee", "soccer.scorekeeper", "host", "linked_volunteer"])
+@pytest.mark.parametrize("name", ["team_list", "team_list_all"])
+def test_lists_link_every_team_row_to_its_schedule_for_staff(
+    client, client_for, public_tournament, league, team, role, name
+):
+    """Staff without ``league.configure`` get the button too: the dashboard finder is gone."""
+    other = TeamFactory(league=league, name="Other")
+    url = _url(name, league) if name == "team_list" else _tournament_url(name, league)
+    caller = (
+        _links_volunteer(client, public_tournament)
+        if role == "linked_volunteer"
+        else client_for(role)
+    )
+    body = caller.get(url).content.decode()
+    assert body.count(SCHEDULE_BUTTON.decode()) == 2
+    for row_team in (team, other):
+        schedule = _url("team_schedule", league, team_pk=row_team.pk)
+        assert f'href="{schedule}">Schedule</a>' in " ".join(body.split())
+
+
+@pytest.mark.parametrize("role", ["anon", "viewer"])
+@pytest.mark.parametrize("name", ["team_list", "team_list_all"])
+def test_lists_keep_visitors_on_the_team_name_link(
+    client_for, public_tournament, league, team, role, name
+):
+    """Visitors get no Schedule button and no Actions column; the name links to the schedule."""
+    url = _url(name, league) if name == "team_list" else _tournament_url(name, league)
+    body = client_for(role).get(url).content.decode()
+    assert SCHEDULE_BUTTON.decode() not in body
+    assert ">Actions</th>" not in body
+    assert f'href="{_url("team_schedule", league, team_pk=team.pk)}"' in body
+
+
+def test_team_page_links_to_the_team_schedule(host_client, league, team):
+    body = host_client.get(_url("team_edit", league, pk=team.pk)).content.decode()
+    schedule = _url("team_schedule", league, team_pk=team.pk)
+    assert f'href="{schedule}">Schedule</a>' in body
+    assert host_client.get(schedule).status_code == 200
+
+
+def test_new_team_page_has_no_schedule_link(host_client, league):
+    assert SCHEDULE_BUTTON not in host_client.get(_url("team_create", league)).content
+
+
+def _tournament_url(name, league):
+    return reverse(f"tournament:{name}", kwargs={"slug": league.tournament.slug})

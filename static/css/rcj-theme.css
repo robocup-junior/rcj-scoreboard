@@ -200,6 +200,21 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   min-width: 0;
   overflow: hidden;
 }
+/* Wide bars also carry the email (below). Keep the trail on one line there; if it
+   still does not fit, clip its start so the current page shows. Narrower bars wrap
+   the trail as before. */
+@media (min-width: 1200px) {
+  .crumbs {
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+    margin-right: 12px;
+    white-space: nowrap;
+  }
+}
+/* Laptop-width bars carry the shortcut hint; keep the jump box whole beside it. */
+@media (min-width: 1024px) {
+  .kbar { flex: none; }
+}
 .crumbs a { color: var(--mute); }
 .crumbs a:hover { color: var(--ink); text-decoration: underline; }
 .crumbs .sep { color: var(--line-2); }
@@ -258,6 +273,13 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   outline: none;
 }
 .kbar input::placeholder { color: var(--mute); }
+/* Shortcut hint; kbar.js unhides it with the platform's keys. Styled by the kbd rule. */
+.kbar .kbar-hint {
+  align-self: center;
+  margin-right: 6px;
+  white-space: nowrap;
+}
+.kbar:focus-within .kbar-hint { visibility: hidden; }
 .kbar button {
   appearance: none;
   border: 0;
@@ -269,12 +291,40 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   cursor: pointer;
 }
 .kbar button:hover { color: var(--ink); }
+.topbar-account { display: flex; align-items: center; gap: 8px; margin-left: 12px; min-width: 26px; }
+/* On a full wide bar the email gives way first (shrink 1000 vs the default 1), so the
+   crumbs and the jump box stay on one line; it truncates and the title names it.
+   Once fewer than 10 characters would fit, the email wraps to a second line that the
+   one-line, overflow-hidden box clips, leaving the avatar instead of a lone letter. */
+@media (min-width: 1200px) {
+  .topbar-account { flex: 0 1000 auto; flex-wrap: wrap; height: 26px; overflow: hidden; }
+}
+.topbar-account-email {
+  /* Wraps (and so hides) only when not even 10 characters fit; otherwise grows. */
+  flex: 1 1 10ch;
+  min-width: 10ch;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+/* Below 1200px the bar has no room for the email; the avatar stays and its title
+   names the account. */
+@media (max-width: 1199.98px) {
+  .topbar-account-email { display: none; }
+}
+/* Below laptop width the jump box itself is squeezed, so drop the shortcut hint. */
+@media (max-width: 1023.98px) {
+  .kbar .kbar-hint { display: none; }
+}
 .avatar {
+  flex: none;
   width: 26px;
   height: 26px;
   border-radius: 50%;
   background: linear-gradient(135deg, var(--accent), #f47d47);
-  margin-left: 12px;
   color: #fff;
   font-size: 11px;
   display: grid;
@@ -348,8 +398,78 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   font-size: 11px;
 }
 .side-item.nested { padding-left: 30px; font-size: 12.5px; }
-.side-item.nested-2 { padding-left: 48px; font-size: 12px; color: var(--mute); }
+.side-item.nested-2 { padding-left: 52px; font-size: 12px; color: var(--mute); }
 .side-sep { height: 1px; background: var(--line); margin: 8px 12px; }
+
+/* Sidebar Leagues tree (core/sports.py, templates/_sidebar.html): sport groups fold, and leagues fold to stages.
+   nav.js drives the toggles; without it the toggles stay hidden and the server's state shows. */
+.side-group {
+  margin: 2px 8px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.side-group-head { display: flex; align-items: center; gap: 4px; padding: 5px 10px 5px 4px; }
+.side-group-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  padding: 3px 6px;
+  border-radius: 6px;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+a.side-group-link:hover { background: var(--surface-2); color: var(--ink); text-decoration: none; }
+.side-group-link.active { background: var(--accent-soft); }
+.side-group-link .icon {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 5px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11px;
+}
+.side-group-head .count { color: var(--mute); font-size: 11px; white-space: nowrap; }
+.side-grip { flex: 0 0 auto; padding: 2px 0 2px 4px; font-size: 12px; letter-spacing: -1px; user-select: none; touch-action: none; }
+.side-group.sortable-ghost { opacity: .4; }
+.side-group-body { border-top: 1px solid var(--line); padding: 4px 0 6px; }
+.side-tools { display: flex; flex-wrap: wrap; gap: 2px 10px; padding: 4px 12px 6px 34px; font-size: 12px; }
+.side-tool {
+  color: var(--ink-2);
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 3px;
+}
+.side-tool:hover { color: var(--accent); text-decoration-color: var(--accent); }
+.side-tool.active { color: var(--accent); font-weight: 500; text-decoration-color: var(--accent); }
+.side-toggle {
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--mute);
+  cursor: pointer;
+  display: inline-grid;
+  place-items: center;
+}
+.side-toggle::before { content: "▾"; font-size: 11px; transition: transform 0.15s; }
+.side-toggle[aria-expanded="false"]::before { transform: rotate(-90deg); }
+.side-toggle:hover { background: var(--surface-2); color: var(--ink); }
+.app:not(.nav-ready) .side-toggle { visibility: hidden; }
+.side-toggle-spacer { flex: 0 0 20px; }
+.side-league-head { display: flex; align-items: center; padding-left: 12px; }
+.side-league-head .side-item.nested { flex: 1; min-width: 0; padding-left: 6px; }
 
 /* Page head */
 .main-head {
@@ -392,6 +512,108 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
 .messages-wrap { padding: 14px 28px 0; display: flex; flex-direction: column; gap: 8px; }
 .messages-wrap .alert { margin: 0; }
 
+/* Display utilities (d-flex, form-check) outrank the UA rule for [hidden], so scripts
+   that hide a node would otherwise still show it. */
+[hidden] { display: none !important; }
+
+/* Volunteer role picker: a select-sized button, so a row stays one line tall however
+   many roles it holds; the checklist opens in a dropdown instead. */
+.role-picker-toggle {
+  min-width: 9rem;
+  max-width: 14rem;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.role-picker-menu { min-width: 12rem; max-height: 18rem; overflow-y: auto; }
+.role-picker-menu .form-check { margin: 0; padding-left: 2.25rem; cursor: pointer; }
+
+/* Volunteer assignment grid: scrolls both ways inside its own box so the header row and
+   the name column can stay pinned while a host works through a long list. */
+.volunteer-grid-wrap { max-height: 75vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+/* Outranks `main .table`, whose overflow clip would turn the sticky cells off; the
+   wrapper already draws the border and rounding. */
+.table-wrap > .table.volunteer-grid {
+  width: auto;
+  border-collapse: separate;
+  border-spacing: 0;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+}
+.volunteer-grid th, .volunteer-grid td { background: var(--surface); }
+.volunteer-grid thead th { position: sticky; z-index: 2; }
+.volunteer-grid thead tr:first-child th { top: 0; height: 2.25rem; }
+.volunteer-grid thead tr:last-child th { top: 2.25rem; }
+.volunteer-grid .grid-group { text-align: center; white-space: nowrap; font-size: 12px; }
+.volunteer-grid .grid-name {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 11rem;
+  white-space: nowrap;
+  border-right: 1px solid var(--line-2);
+}
+.volunteer-grid thead .grid-name { z-index: 3; vertical-align: bottom; }
+/* Role names read bottom-up so a column is only as wide as its checkbox. */
+.volunteer-grid .grid-col { vertical-align: bottom; text-align: center; padding: 6px 4px; }
+.volunteer-grid .grid-col > span {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  white-space: nowrap;
+  max-height: 10rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  font-weight: 500;
+}
+.volunteer-grid .grid-type { vertical-align: bottom; min-width: 8.5rem; }
+.volunteer-grid td.grid-type { padding: 2px 6px; }
+.volunteer-grid .grid-group-start { border-left: 2px solid var(--line-2); }
+.volunteer-grid .grid-cell { text-align: center; padding: 0; }
+.volunteer-grid .grid-hit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 2rem;
+  min-height: 2rem;
+  margin: 0;
+  cursor: pointer;
+}
+.volunteer-grid .grid-hit .form-check-input { margin: 0; }
+.volunteer-grid tbody tr:hover > * { background: var(--surface-2); }
+.volunteer-grid tr.row-saving > * { opacity: .6; }
+
+/* Transient messages (window.rcjToast), bottom-right above everything else */
+.toast-stack {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 1080;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: min(420px, calc(100vw - 32px));
+  pointer-events: none;
+}
+.toast-stack .toast-item {
+  margin: 0;
+  cursor: pointer;
+  pointer-events: auto;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 18%);
+  opacity: 1;
+  transform: translateY(0);
+  transition: opacity .2s ease, transform .2s ease;
+}
+.toast-stack .toast-leaving { opacity: 0; transform: translateY(6px); }
+@media (prefers-reduced-motion: reduce) {
+  .toast-stack .toast-item { transition: none; }
+}
+
+/* Users & roles advanced view: a row dims while its autosave is in flight. */
+.staff-people tr.row-saving > * { opacity: .6; }
+
 /* Pills and identifier badges */
 .pill {
   display: inline-flex;
@@ -411,6 +633,11 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
 .pill.warn { color: var(--warn); border-color: rgba(138,90,0,.3); background: var(--warn-soft); }
 .pill.danger { color: var(--danger); border-color: rgba(77,11,24,.3); background: var(--danger-soft); }
 .pill.big { font-size: 12px; padding: 3px 10px; }
+
+.filterbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: end; margin-bottom: 12px; }
+.filterbar .form-control, .filterbar select { font-size: 13px; padding: 4px 8px; }
+.diff-old { text-decoration: line-through; color: var(--mute); }
+.diff-new { font-weight: 600; }
 .lg-code {
   font-family: 'Geist Mono', monospace;
   font-weight: 700;
@@ -458,8 +685,12 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
 }
 .btn-sm { padding: 4px 9px; font-size: 11.5px; }
 .btn-lg { padding: 9px 16px; font-size: 14px; }
+/* A submit button sitting in a row of inputs: same height as .form-control/.form-select. */
+.btn-field { justify-content: center; font-size: 13.5px; padding: 7px 10px; line-height: 1.5; }
 .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .btn-primary:hover, .btn-primary:focus { background: var(--accent-h); border-color: var(--accent-h); color: #fff; }
+/* Bootstrap's .btn:disabled would paint it blue; keep the accent, faded by its opacity. */
+.btn-primary:disabled, .btn-primary.disabled { background-color: var(--accent); border-color: var(--accent); color: #fff; }
 .btn-outline-primary { color: var(--accent); border-color: rgba(242,98,35,.45); background: var(--surface); }
 .btn-outline-primary:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-h); }
 .btn-secondary, .btn-outline-secondary { color: var(--ink-2); background: var(--surface); border-color: var(--line-2); }
@@ -565,7 +796,8 @@ main .table:not(.table-borderless) {
   font-family: 'Geist Mono', monospace;
   font-size: 12px;
 }
-.alert-info { background: var(--accent-soft); border-color: rgba(242, 98, 35, 0.3); color: var(--ink-2); }
+/* Neutral, not the accent tint: --accent-soft reads as the pink of --danger-soft. */
+.alert-info { background: var(--surface-2); border-color: var(--line-2); color: var(--ink-2); }
 .alert-success { background: var(--ok-soft); border-color: rgba(21, 128, 61, 0.35); color: var(--ink-2); }
 .alert-warning { background: var(--warn-soft); border-color: rgba(138, 90, 0, 0.35); color: var(--ink-2); }
 .alert-danger, .alert-error { background: var(--danger-soft); border-color: rgba(77, 11, 24, 0.35); color: var(--ink-2); }
@@ -598,6 +830,9 @@ main .table:not(.table-borderless) {
   text-align: right;
   padding-right: 4px;
 }
+/* A precondition's second fix, posted back to the confirm page (auto-place: no referees). */
+.precondition-alt { margin: 6px 0 0; }
+.autoplace-report-next { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 
 /* List group */
 .list-group {
@@ -719,6 +954,7 @@ textarea.form-control { line-height: 1.5; }
 .setup-step-body { flex: 1; min-width: 0; }
 .setup-step-title { font-weight: 500; color: var(--ink); display: flex; gap: 8px; align-items: center; }
 .setup-step-hint { color: var(--mute); margin-top: 2px; }
+.setup-step-hint strong { color: var(--ink-2); font-weight: 600; }
 .setup-step-count { color: var(--mute); font-size: 12px; }
 
 /* Start grid: a row of action panels (landing page) */
@@ -1259,49 +1495,36 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-.mre-ghost {
-  list-style: none;
-  margin: 0 28px 16px;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.mre-ghost-item {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 14px;
-  background: var(--ok-soft);
-  border: 1px solid rgba(21, 128, 61, 0.3);
-  border-radius: 8px;
-  font-size: 13px;
+.mre-unscored-toggle { cursor: pointer; font-size: 13px; color: var(--ink-2); }
+.mre-unscored-toggle input { margin: 0; }
+/* Unscored rows: a left accent plus the "To score" label (text, not colour alone). */
+.mre-row.is-unscored { box-shadow: inset 3px 0 0 var(--accent); }
+.mre-meta .mre-todo { color: var(--accent); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; font-size: 10.5px; }
+/* Scored rows from the server are muted; a row saved this session is green until reload. */
+.mre-row.is-scored { color: var(--mute); }
+.mre-row.is-scored .mre-team { color: var(--ink-2); font-weight: 500; }
+.mre-row.is-scored .mre-result { font-size: 20px; font-weight: 700; color: var(--ink); min-width: 96px; text-align: center; }
+.mre-row.is-fresh, .mre-row.is-fresh:hover { background: var(--ok-soft); }
+.mre-row.is-fresh .match-stepper-input { color: var(--ok); }
+.mre-row.is-fresh .match-stepper button,
+.mre-row.is-fresh .match-stepper button:hover { cursor: default; background: var(--surface); color: var(--dim); }
+.mre-row.is-fresh .mre-save.btn { background: var(--ok); border-color: var(--ok); color: #fff; opacity: 1; filter: none; }
+.mre-meta .mre-saved-note { margin-left: auto; display: inline-flex; align-items: center; gap: 10px; }
+.mre-saved-note a {
   color: var(--ink-2);
-}
-.mre-ghost-item .lg-code { font-size: 11.5px; padding: 2px 7px; }
-.mre-ghost-item strong {
-  font-family: 'Geist Mono', monospace;
-  font-weight: 600;
-  color: var(--ok);
-  font-size: 13px;
-}
-.mre-ghost-item a {
-  margin-left: auto;
-  color: var(--ink-2);
-  font-size: 12.5px;
+  font-weight: 500;
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-.mre-ghost-item .mre-countdown { font-family: 'Geist Mono', monospace; font-size: 11.5px; color: var(--mute); }
-.mre-ghost-item .mre-warn { color: var(--warn); font-weight: 500; }
+.mre-status .mre-warn { color: var(--warn); font-weight: 500; }
 .mre-empty { padding: 32px 18px; text-align: center; color: var(--mute); font-size: 13px; }
 @media (max-width: 760px) {
   .mre-row { grid-template-columns: 1fr; row-gap: 8px; padding: 14px 14px 12px; }
   .mre-team-home, .mre-team-away { text-align: left; padding: 0; }
   .mre-score { justify-content: center; }
+  .mre-state { justify-self: start; }
   .mre-save.btn { width: 100%; justify-content: center; }
   .mre-toolbar { padding-left: 14px; padding-right: 14px; }
-  .mre-ghost { margin-left: 14px; margin-right: 14px; }
 }
 
 /* Form layout */
@@ -1349,6 +1572,24 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .photo-list { list-style: none; margin: 0; padding: 0 16px 14px; display: flex; flex-wrap: wrap; gap: 14px; }
 .photo-item { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .photo-item img { border-radius: 6px; border: 1px solid var(--line); display: block; }
+
+/* Photo slots (Top/Front/Bottom) */
+.photo-hint { margin: 0; padding: 10px 16px 0; font-size: 13px; }
+.photo-slots { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; padding: 10px 16px 14px; }
+.photo-tile { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
+.photo-tile-head { display: flex; gap: 8px; align-items: center; justify-content: space-between; width: 100%; }
+.photo-thumb { display: block; max-width: 100%; height: auto; max-height: 220px; border-radius: 6px; border: 1px solid var(--line); }
+.photo-empty { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 110px; border: 1px dashed var(--line); border-radius: 6px; font-size: 13px; }
+.photo-slot-form { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.photo-slot-form .form-control { max-width: none; }
+.photo-list-flush { padding: 8px 0 14px; }
+.photo-num { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; border-radius: 11px; background: var(--ink, #1a1a1a); color: #fff; font-size: 12px; font-weight: 600; }
+.just-saved { animation: just-saved-flash 3s ease-out 1; border-radius: 8px; }
+@keyframes just-saved-flash {
+  0%, 40% { box-shadow: 0 0 0 3px rgba(26, 140, 70, 0.75); background-color: rgba(26, 140, 70, 0.12); }
+  100% { box-shadow: 0 0 0 3px rgba(26, 140, 70, 0); background-color: transparent; }
+}
+@media (prefers-reduced-motion: reduce) { .just-saved { animation: none; box-shadow: 0 0 0 3px rgba(26, 140, 70, 0.75); } }
 
 /* Row actions */
 .row-actions { display: inline-flex; gap: 6px; align-items: center; justify-content: flex-end; }
@@ -1517,6 +1758,30 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   .photo-upload-row .btn { width: 100%; justify-content: center; }
 }
 
+/* Activity: the whole record before / after an entry, in the table's last two columns */
+.record > summary { white-space: nowrap; }
+.record-fields { margin: 0; padding-top: 8px; min-width: 18rem; font-size: 12.5px; }
+.record-fields > div {
+  display: grid;
+  grid-template-columns: minmax(7rem, max-content) 1fr;
+  gap: 0 10px;
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+.record-fields dt { font-weight: 500; color: var(--ink-2); }
+.record-fields dd { margin: 0; overflow-wrap: anywhere; }
+.record-fields > .record-changed { background: var(--accent-soft); }
+.record-fields > .record-changed dt { color: var(--ink); font-weight: 600; }
+.record-unknown { color: var(--mute); font-style: italic; }
+@media (max-width: 760px) {
+  /* On a card: two collapsed sections at the bottom, full width. */
+  /* :not(.hide-sm): a side the entry has no record for stays hidden on a card. */
+  .table.stack > tbody > tr > td.record-cell:not(.hide-sm) { display: block; text-align: left; }
+  .record-fields { min-width: 0; }
+  /* One flex item, so the change reads as a sentence instead of a row of fragments. */
+  .activity-change { text-align: left; }
+}
+
 /* MAC QR scanner */
 .mac-scan-btn { margin-left: 0.5rem; }
 /* The flex gap already spaces the button; a margin would overflow the mobile row. */
@@ -1564,10 +1829,7 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   color: var(--mute); font-size: clamp(1.2rem, 2vw, 2rem);
 }
 
-/* ═══ Rescue operations dashboard (card grid) ═══
- * CMS migration plan Phase 3a-A: Common (Teams/Rounds/Fields) +
- * Leagues (hero cards) grid on the tournament-level Rescue landing page.
- */
+/* ═══ Card grid: tool cards on the sport overview, the rescue stage page and the portal ═══ */
 .rescue-section-label {
   display: flex;
   align-items: center;
@@ -1596,6 +1858,7 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   transition: border-color .15s ease, transform .15s ease;
 }
 .rescue-common-card:hover {
+  text-decoration: none;
   border-color: var(--accent);
   transform: translateY(-1px);
 }
@@ -1621,78 +1884,43 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   font-size: 12px;
   line-height: 1.4;
 }
-.rescue-league-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 16px;
-  margin-bottom: 6px;
-}
-.rescue-league-hero {
-  position: relative;
-  border-radius: 12px;
-  overflow: hidden;
-  background: linear-gradient(160deg, var(--emphasis) 0%, #1c0a10 100%);
-  color: #fff;
-  min-height: 190px;
+/* Sport overview (templates/sport/overview.html): one row per league with its stages. */
+.sport-league {
   display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  padding: 16px;
-}
-.rescue-league-hero::before {
-  content: "";
-  position: absolute;
-  top: 0; left: 0; right: 0;
-  height: 5px;
-  background: var(--accent);
-}
-.rescue-league-hero-title {
-  display: block;
-  font-size: 20px;
-  font-weight: 700;
-  color: #fff;
-  text-decoration: none;
-  margin-bottom: 12px;
-  line-height: 1.15;
-}
-.rescue-league-hero-title:hover {
-  text-decoration: underline;
-}
-.rescue-league-hero-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.rescue-pill-btn {
-  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 7px 14px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 600;
-  text-decoration: none;
-  border: 1px solid rgba(255,255,255,.25);
-  background: rgba(0,0,0,.35);
-  color: #fff;
+  gap: 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px 16px;
+  margin-bottom: 10px;
 }
-.rescue-pill-btn:hover { background: rgba(0,0,0,.5); color: #fff; }
-.rescue-pill-btn.accent {
-  background: var(--accent);
-  border-color: var(--accent);
+.sport-league-badge {
+  flex: 0 0 auto;
+  min-width: 42px;
+  height: 42px;
+  padding: 0 6px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-family: 'Geist Mono', monospace;
+  font-weight: 700;
+  font-size: 13px;
 }
-.rescue-pill-btn.accent:hover { background: var(--accent-h); }
-.rescue-league-empty {
-  color: rgba(255,255,255,.7);
-  font-size: 12px;
-}
+.sport-league-body { flex: 1; min-width: 0; }
+.sport-league-name { font-weight: 600; color: var(--ink); text-decoration: none; }
+.sport-league-name:hover { color: var(--accent); }
+.sport-league-stages { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.sport-league-stages a.pill { text-decoration: none; }
+.sport-league-stages a.pill:hover { border-color: var(--accent); color: var(--accent); }
 
 /* ═══ Rescue document admin (card grid, one card per league —
  * CMS migration plan follow-up: "very technical," cramped small
  * buttons weren't taking advantage of the page's available width;
- * mirrors the Common/Leagues card language already established on
- * the Rescue landing page, ``.rescue-common-card``/``.rescue-league-
- * hero`` above) ═══ */
+ * mirrors the card language of ``.rescue-common-card`` on the sport
+ * overview page above) ═══ */
 .rescue-doc-card-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(440px, 1fr));
@@ -2188,4 +2416,107 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .rich-text-wrapper .ql-editor.ql-blank::before {
   color: #9ca3af;
   font-style: normal;
+}
+
+/* Bulk-import overwrite confirmation */
+.confirm-box {
+  border: 1px solid #e3c46a;
+  background: #fff8e1;
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+}
+.confirm-box h3 { font-size: 14px; margin: 0 0 6px; }
+.confirm-box ul { margin: 6px 0 10px; font-size: 13px; }
+.confirm-box .lost { color: #8a5a00; font-size: 12px; }
+
+/* Referee import preview: a long name or team wraps inside its cell (full text on hover)
+   instead of pushing Available / Can't referee off-screen. break-word, not anywhere, so
+   ordinary words stay whole and only a string longer than the cell breaks. */
+.referee-import-table .ri-wrap {
+  display: inline-block;
+  max-width: 16rem;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+.referee-import-table .ri-window { white-space: nowrap; }
+.table-wrap .table.referee-import-table td.ri-note { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .referee-import-table .ri-wrap { max-width: 10rem; }
+  /* The table scrolls sideways on phones; wrap each error / warning line to the visible
+     width (page gutters + cell padding) so it reads without scrolling. */
+  .referee-import-table .ri-note-text { max-width: calc(100vw - 5.25rem); }
+}
+
+/* Saved filter bar (Referees, Teams) */
+.fbar { border: 1px solid var(--line); background: var(--surface); border-radius: 10px; margin-bottom: 12px; overflow: hidden; }
+.fbar.restored { border-color: rgba(242, 98, 35, .45); box-shadow: 0 0 0 3px var(--accent-soft); }
+.fbar-note {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 8px 12px;
+  background: var(--accent-soft); border-bottom: 1px solid rgba(242, 98, 35, .25); font-size: 13px;
+}
+.fbar-note.plain { background: var(--surface); border-bottom-color: var(--line); }
+.fbar-note .ico {
+  width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #fff;
+  display: inline-flex; align-items: center; justify-content: center; font-size: 12px; flex: none;
+}
+.fbar-note .when { color: var(--mute); }
+.fbar-note .clear {
+  margin-left: auto; border: 1px solid rgba(242, 98, 35, .5); background: #fff; color: var(--accent);
+  border-radius: 999px; padding: 2px 12px; font-size: 12px; font-weight: 600; text-decoration: none;
+}
+.fbar-note .clear:hover { background: var(--accent); color: #fff; }
+.fbar-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; padding: 10px 12px; margin: 0; }
+.fbar-row label { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--mute); margin: 0 0 2px; display: block; }
+.fbar-row .form-select, .fbar-row .form-control { font-size: 13px; padding: 4px 8px; min-width: 150px; }
+.fbar-row .set { border-color: var(--accent); background-color: var(--accent-soft); font-weight: 600; }
+.fbar-count { margin-left: auto; font-size: 12px; color: var(--mute); align-self: center; }
+.chip {
+  display: inline-flex; align-items: center; gap: 4px; border-radius: 999px; background: #fff;
+  border: 1px solid rgba(242, 98, 35, .35); padding: 0 8px; font-size: 12px; color: var(--ink); text-decoration: none;
+}
+.chip b { font-weight: 600; }
+.chip .x { color: var(--mute); }
+.chip:hover .x { color: var(--accent); }
+.side-item .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-left: auto; flex: none; }
+.side-item .count + .dot { margin-left: 0; }
+
+/* Ctrl+K match popup (kbar.js): one results-entry row in a native dialog. */
+.match-popup {
+  width: min(680px, calc(100vw - 24px));
+  max-height: calc(100vh - 48px);
+  padding: 0;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 24px 60px rgba(20, 16, 10, 0.28);
+}
+.match-popup::backdrop { background: rgba(20, 16, 10, 0.45); }
+.match-popup-title { margin: 0; padding: 14px 52px 10px 18px; font-size: 15px; font-weight: 600; border-bottom: 1px solid var(--line); }
+.match-popup-title:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.match-popup-body .mre-row { border-top: 0; }
+.match-popup-close {
+  position: absolute; top: 8px; right: 10px; width: 32px; height: 32px;
+  border: 0; border-radius: 6px; background: none; color: var(--mute);
+  font-size: 22px; line-height: 1; cursor: pointer;
+}
+.match-popup-close:hover { background: var(--surface-2); color: var(--ink); }
+.match-popup-close:focus-visible { outline: 2px solid var(--accent); }
+/* A code that matched nothing, shown under the jump box that was used. */
+.jump-miss {
+  z-index: 60; max-width: min(360px, calc(100vw - 16px));
+  padding: 6px 10px; border-radius: 6px;
+  background: var(--danger-soft); border: 1px solid rgba(77, 11, 24, 0.18);
+  color: var(--danger); font-size: 12.5px;
+}
+/* Referee page: the "Add conflicts" team list can be long. */
+.referee-conflict-teams .form-check-input + .form-check-label { overflow-wrap: anywhere; }
+.referee-conflict-teams [id$="teams"] { max-height: 20rem; overflow-y: auto; columns: 16rem; column-gap: 24px; }
+.referee-conflict-teams [id$="teams"] > .mb-2 { break-inside: avoid; }
+
+/* In-page jump links (error summary): marked with a down arrow, smooth scroll */
+.jump-link::after { content: " ↓"; }
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
 }

@@ -15,6 +15,13 @@ from soccer.tests.factories import (
 MIN25 = datetime.timedelta(minutes=25)
 
 
+def slot_25(tournament):
+    """A 25-minute slot grid, so the tests below can count in 25 minutes."""
+    template = tournament.schedule_template
+    template.default_match_duration = MIN25
+    template.save()
+
+
 def at(tournament, hour, minute=0):
     """Aware datetime on the tournament's first day, in its timezone."""
     tz = zoneinfo.ZoneInfo(tournament.timezone)

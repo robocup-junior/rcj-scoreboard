@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import random
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 SCHEDULE_MODE_SCRAMBLED = "scrambled"
 SCHEDULE_MODE_FIXED_MAP = "fixedMap"
@@ -44,6 +44,15 @@ class GeneratedRun:
     field_name: str
     start_time: datetime
     normalization_group: int
+
+
+def _after(moment: datetime, delta: timedelta) -> datetime:
+    """``moment`` plus ``delta`` of elapsed time. Aware values step in UTC so a
+    slot never repeats or skips an hour across a DST change; plain ``+`` on a
+    ``ZoneInfo`` datetime adds wall-clock time instead."""
+    if moment.tzinfo is None:
+        return moment + delta
+    return (moment.astimezone(UTC) + delta).astimezone(moment.tzinfo)
 
 
 def generate_schedule(
@@ -114,15 +123,12 @@ def generate_schedule(
         max_len = max((len(c) for c in columns), default=0)
 
         for slot in range(max_len):
-            slot_time = start
             for idx in range(num_fields):
                 column = shifted_columns[idx]
                 team_name = column[slot] if slot < len(column) else ""
                 if not team_name:
                     continue
 
-                round_name = rounds[r]
-                field_name = fields[idx]
                 if schedule_mode == SCHEDULE_MODE_FIXED_MAP:
                     norm_id = r + 1
                     map_name = maps[r] if maps else ""
@@ -132,29 +138,34 @@ def generate_schedule(
 
                 runs.append(
                     GeneratedRun(
-                        round_name=round_name,
+                        round_name=rounds[r],
                         team_name=team_name,
                         map_name=map_name,
-                        field_name=field_name,
-                        start_time=slot_time,
+                        field_name=fields[idx],
+                        start_time=start,
                         normalization_group=norm_id,
                     )
                 )
-            start = start + timedelta(minutes=slot_minutes)
+            start = _after(start, timedelta(minutes=slot_minutes))
 
         is_last_round_of_day = (r + 1) % rounds_per_day == 0
         is_last_round_overall = r == num_rounds - 1
         if not is_last_round_of_day:
             if (r + 1) % rounds_per_day == 2:
-                start = start + timedelta(minutes=lunch_minutes)
+                start = _after(start, timedelta(minutes=lunch_minutes))
             else:
-                start = start + timedelta(minutes=slot_minutes * small_break_multiplier)
+                start = _after(start, timedelta(minutes=slot_minutes * small_break_multiplier))
         elif not is_last_round_overall:
             next_day = start + timedelta(days=1)
             next_day = next_day.replace(
                 hour=original_hour, minute=original_minute, second=0, microsecond=0
             )
             start = next_day + timedelta(hours=1)
+            if start.tzinfo is not None:
+                # The wall-clock target can fall in a spring-forward gap; a
+                # UTC round trip moves it to the real instant the stored run
+                # will have, so the preview and the saved run agree.
+                start = start.astimezone(UTC).astimezone(start.tzinfo)
             day_count += 1
 
     return runs

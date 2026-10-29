@@ -1,0 +1,98 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load tz %}
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <span class="cur">Activity</span>
+{% endblock %}
+
+{% block tournament_heading %}Activity{% endblock %}
+
+{% block tournament_actions %}
+  <a class="btn btn-outline-secondary btn-sm"
+     href="{% url 'tournament:activity_csv' slug=tournament.slug %}{% if query %}?{{ query }}{% endif %}">Download CSV</a>
+{% endblock %}
+
+{% block tournament_content %}
+<form method="get" class="filterbar">
+  <div>
+    <label class="form-label small mb-0" for="filter-who">Who</label>
+    <select id="filter-who" name="who" class="form-select form-select-sm">
+      <option value="">Anyone</option>
+      {% for actor in choices.actors %}
+        <option value="{{ actor.pk }}"{% if actor.pk == filter.actor_id %} selected{% endif %}>{{ actor.email }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div>
+    <label class="form-label small mb-0" for="filter-what">What</label>
+    <select id="filter-what" name="what" class="form-select form-select-sm">
+      <option value="">Everything</option>
+      {% for pk, name in choices.kinds %}
+        <option value="{{ pk }}"{% if pk == filter.kind %} selected{% endif %}>{{ name|capfirst }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div>
+    <label class="form-label small mb-0" for="filter-from">From</label>
+    <input id="filter-from" name="from" type="date" class="form-control form-control-sm"
+           value="{{ filter.date_from|date:'Y-m-d' }}">
+  </div>
+  <div>
+    <label class="form-label small mb-0" for="filter-to">To</label>
+    <input id="filter-to" name="to" type="date" class="form-control form-control-sm"
+           value="{{ filter.date_to|date:'Y-m-d' }}">
+  </div>
+  <button class="btn btn-sm btn-primary" type="submit">Filter</button>
+  <a class="small" href="{% url 'tournament:activity' slug=tournament.slug %}">Clear</a>
+</form>
+
+{% if rows %}
+  <div class="table-wrap">
+  <table class="table table-sm align-middle stack">
+    <thead>
+      <tr>
+        <th scope="col">When</th>
+        <th scope="col">Who</th>
+        <th scope="col">What</th>
+        <th scope="col">Change</th>
+        <th scope="col">Before</th>
+        <th scope="col">After</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% timezone tournament.timezone %}
+      {% for row in rows %}
+        <tr>
+          <td class="mono text-nowrap" data-label="When">{{ row.entry.timestamp|date:"D j M H:i" }}</td>
+          <td data-label="Who">{{ row.who }}</td>
+          <td class="stack-title">{{ row.kind|capfirst }} <span>{{ row.entry.object_repr }}</span> <span class="pill {{ row.action.1 }}">{{ row.action.0 }}</span></td>
+          <td data-label="Change"><span class="activity-change">
+            {% if row.entry.action == 1 and row.changes %}
+              {% for field, old, new in row.changes %}{{ field }} <span class="diff-old">{{ old }}</span> → <span class="diff-new">{{ new }}</span>{% if not forloop.last %}, {% endif %}{% endfor %}
+            {% elif row.summary %}
+              {% for field, value in row.summary %}{{ field }} <span class="diff-new">{{ value }}</span>{% if not forloop.last %}, {% endif %}{% endfor %}{% if row.more %} <span class="text-muted">+{{ row.more }} more</span>{% endif %}
+            {% else %}
+              <span class="text-muted">&mdash;</span>
+            {% endif %}
+          </span></td>
+          {% include "activity/_record_cell.html" with record=row.before title="Before" %}
+          {% include "activity/_record_cell.html" with record=row.after title="After" %}
+        </tr>
+      {% endfor %}
+      {% endtimezone %}
+    </tbody>
+  </table>
+  </div>
+  <p class="small text-muted">
+    Showing {{ page_obj.start_index }}&ndash;{{ page_obj.end_index }} of {{ paginator.count }}
+    {% if page_obj.has_previous %}
+      &middot; <a href="?{% if query %}{{ query }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">&larr; Newer</a>
+    {% endif %}
+    {% if page_obj.has_next %}
+      &middot; <a href="?{% if query %}{{ query }}&amp;{% endif %}page={{ page_obj.next_page_number }}">Older &rarr;</a>
+    {% endif %}
+  </p>
+{% else %}
+  <p class="text-muted">No activity matches.</p>
+{% endif %}
+{% endblock %}

@@ -5,8 +5,19 @@ from django.db.models import ProtectedError, RestrictedError
 from django.shortcuts import get_object_or_404
 from django.views.generic.edit import DeleteView
 
+from core.archive import lock_tournament
 
-class FormPageMixin:
+
+class FailedSaveStatusMixin:
+    """``form_invalid`` re-renders with 400 so a failed save is not mistaken for success."""
+
+    def form_invalid(self, form):
+        response = super().form_invalid(form)
+        response.status_code = 400
+        return response
+
+
+class FormPageMixin(FailedSaveStatusMixin):
     """Context for ``crud/form.html``: ``form_title``, ``submit_label``, ``cancel_url``.
 
     Subclasses set ``submit_label`` and implement ``get_form_title()`` (and
@@ -61,7 +72,9 @@ class ConfirmDeleteView(DeleteView):
     dispatch independently of ``post``, which would bypass every check here.
     The delete runs in a transaction with the row locked so ``check_deletable``
     and the cascade see the same state; PROTECT / RESTRICT relations that
-    block the cascade become a friendly refusal.
+    block the cascade become a friendly refusal. A tournament-scoped view takes the
+    tournament lock first (``core.archive.lock_tournament``), so an archive that
+    committed after dispatch's check refuses the delete (#213).
 
     Hooks: ``confirm_field`` + ``get_confirm_value()`` for typed confirmation,
     ``check_deletable()`` returning a refusal message or ``None``,
@@ -129,6 +142,8 @@ class ConfirmDeleteView(DeleteView):
                 return self.refuse(f"Type '{self.get_confirm_value()}' exactly to confirm.")
         try:
             with transaction.atomic():
+                if (tournament := getattr(self, "tournament", None)) is not None:
+                    lock_tournament(tournament.pk)
                 manager = type(self.object)._default_manager
                 self.object = get_object_or_404(manager.select_for_update(), pk=self.object.pk)
                 blocked = self.check_deletable()

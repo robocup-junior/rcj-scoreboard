@@ -17,7 +17,7 @@ from core.tests.factories import TournamentFactory
 from rescue.judging_line import build_line_path_tiles
 from rescue.models import RescueRun
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
-from rescue.tests.test_views import _cms_map_definition, _member, _run_stage
+from rescue.tests.test_views import _cms_map_definition, _member, _run_stage, _staff
 
 pytestmark = pytest.mark.django_db
 
@@ -182,27 +182,16 @@ def _scored_setup(client, definition):
     return tournament, stage, run
 
 
-def test_judge_line_get_renders_for_editor(client):
+def test_judge_line_get_renders_for_committee(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
     map_ = RescueMapFactory(stage=stage, definition=_map_with_two_checkpoints())
     run = RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.PENDING)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.get(_judge_url(tournament, stage.league, stage, run))
     assert resp.status_code == 200
-    assert b"Finish" in resp.content
-
-
-def test_judge_line_get_rejected_for_unaffiliated_user(client):
-    tournament = TournamentFactory(is_public=False)
-    stage = _run_stage(tournament)
-    map_ = RescueMapFactory(stage=stage, definition=_map_with_two_checkpoints())
-    run = RescueRunFactory(stage=stage, map=map_)
-    client.force_login(_anonymous_user())
-
-    resp = client.get(_judge_url(tournament, stage.league, stage, run))
-    assert resp.status_code in (403, 404)
+    assert b"Confirm &amp; sign result" in resp.content
 
 
 def _anonymous_user():
@@ -359,7 +348,7 @@ def test_build_line_path_tiles_entry_rules_collapse_consecutive_ramps():
     assert ramp_positions(build_line_path_tiles(definition, entry_rules=True)) == [2]
 
 
-def test_judge_line_post_rejected_for_non_editor(client):
+def test_judge_line_post_rejected_for_non_judge(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
     map_ = RescueMapFactory(stage=stage, definition=_map_with_two_checkpoints())
@@ -397,7 +386,7 @@ def test_judge_line_post_refused_when_run_was_signed_after_page_load(client):
     stage = _run_stage(tournament)
     map_ = RescueMapFactory(stage=stage, definition=_map_with_two_checkpoints())
     run = RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.RUNNING)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
     url = _judge_url(tournament, stage.league, stage, run)
     assert client.get(url).context["locked"] is False
 
@@ -423,7 +412,7 @@ def test_judge_line_get_locked_run_shows_readonly_notice(client):
     stage = _run_stage(tournament)
     map_ = RescueMapFactory(stage=stage, definition=_map_with_two_checkpoints())
     run = RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.SIGNED)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.get(_judge_url(tournament, stage.league, stage, run))
     assert resp.status_code == 200

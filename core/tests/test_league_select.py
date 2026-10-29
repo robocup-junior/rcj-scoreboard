@@ -69,8 +69,8 @@ def test_catalog_lists_every_league_and_only_soccer_is_selectable():
 
 def test_access(client_for, tournament):
     url = _url(tournament)
-    assert_access(client_for, url, anon=404, viewer=404, editor=403, host=200, region_admin=200)
-    assert_access(client_for, url, method="post", anon=404, viewer=404, editor=403, host=302)
+    assert_access(client_for, url, anon=404, viewer=403, scorer=403, host=200, region_admin=200)
+    assert_access(client_for, url, method="post", anon=404, viewer=403, scorer=403, host=302)
 
 
 def test_get_shows_soccer_enabled_and_the_rest_coming_soon(host_client, tournament):
@@ -111,11 +111,12 @@ def test_unticking_an_unused_league_deletes_it(host_client, tournament):
 @pytest.mark.parametrize(
     ("make_usage", "reason"),
     [
-        (lambda league: TeamFactory(league=league), "1 team(s)"),
-        (lambda league: StageFactory(league=league), "1 stage(s)"),
+        (lambda league: TeamFactory(league=league), "1 team"),
+        (lambda league: TeamFactory.create_batch(2, league=league), "2 teams"),
+        (lambda league: StageFactory(league=league), "1 stage"),
         (
             lambda league: FieldFactory(tournament=league.tournament).leagues.add(league),
-            "1 field(s)",
+            "1 field",
         ),
     ],
 )
@@ -125,7 +126,7 @@ def test_a_league_in_use_is_locked(host_client, tournament, make_usage, reason):
     row = _rows(host_client.get(_url(tournament)))["OPEN"]
     assert row.checked
     assert row.disabled
-    assert reason in row.blocked
+    assert f"In use: {reason}." in row.blocked
     # A disabled box is never posted: the league must survive its absence.
     _save(host_client, tournament)
     assert _abbrevs(tournament) == ["OPEN"]
@@ -271,7 +272,7 @@ def test_league_pages_link_to_the_picker_for_hosts(client_for, tournament, page)
     url = reverse(page, kwargs={"slug": tournament.slug})
     picker = _url(tournament).encode()
     assert picker in client_for("host").get(url).content
-    assert picker not in client_for("editor").get(url).content
+    assert picker not in client_for("scorer").get(url).content
 
 
 @pytest.mark.parametrize("page", ["tournament:league_list", "tournament:dashboard"])

@@ -1,0 +1,153 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block tournament_content %}
+<h2 class="h4 mb-3">Preview import — Volunteers</h2>
+
+<div class="mb-3">
+  <span class="badge bg-success me-1">{{ summary.create }} new</span>
+  <span class="badge bg-warning text-dark me-1">{{ summary.update }} update{{ summary.update|pluralize }}</span>
+  <span class="badge bg-danger me-1">{{ summary.error }} error{{ summary.error|pluralize }}</span>
+  {% if summary.new_roles %}
+    <span class="badge bg-info text-dark">{{ summary.new_roles }} role{{ summary.new_roles|pluralize }} will be created</span>
+  {% endif %}
+</div>
+
+{% if has_errors %}
+<div class="alert alert-danger" role="alert">
+  Fix the errors in your CSV and re-upload. You cannot confirm
+  an import with errors.
+</div>
+{% endif %}
+{% if confirm_error %}
+<div class="alert alert-danger" role="alert">{{ confirm_error }}</div>
+{% endif %}
+
+<div class="table-wrap">
+  <table class="table table-sm">
+    <thead>
+      <tr>
+        <th scope="col">Row</th>
+        <th scope="col">Action</th>
+        <th scope="col">ID</th>
+        <th scope="col">First name</th>
+        <th scope="col">Last name</th>
+        <th scope="col">Email</th>
+        <th scope="col">Gender</th>
+        <th scope="col">Age</th>
+        <th scope="col">Country</th>
+        <th scope="col">English</th>
+        <th scope="col" class="text-end">Experience</th>
+        <th scope="col" class="text-end">Assigned roles</th>
+        <th scope="col">Preferences</th>
+        <th scope="col">Notes</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in rows %}
+      <tr class="
+        {% if r.action == 'error' %}table-danger
+        {% elif r.action == 'update' %}table-warning
+        {% elif r.action == 'create' %}table-success
+        {% endif %}">
+        <td>{{ r.row_number }}</td>
+        <td>
+          {% if r.action == 'create' %}<span class="badge bg-success">New</span>
+          {% elif r.action == 'update' %}<span class="badge bg-warning text-dark">Update #{{ r.existing_pk }}</span>
+          {% elif r.action == 'error' %}<span class="badge bg-danger">Error</span>
+          {% endif %}
+        </td>
+        <td><code>{{ r.data.external_id|default:"—" }}</code></td>
+        <td>{{ r.data.first_name }}</td>
+        <td>{{ r.data.last_name }}</td>
+        <td>{{ r.data.email }}</td>
+        <td>{{ r.data.gender }}</td>
+        <td>{{ r.data.age|default:"—" }}</td>
+        <td>{{ r.data.country }}</td>
+        <td>{{ r.data.english_proficiency }}</td>
+        <td class="text-end">{{ r.data.experience_pks|length }}</td>
+        <td class="text-end">{{ r.data.assigned_role_specs|length }}</td>
+        <td>{{ r.data.preferences|default:"—" }}</td>
+        <td>{{ r.data.notes|default:"—" }}</td>
+      </tr>
+      {% if r.errors %}
+      <tr class="table-danger">
+        <td colspan="14">
+          <small>
+            {% for field, msg in r.errors.items %}
+              <strong>{{ field }}:</strong> {{ msg }}{% if not forloop.last %} &middot; {% endif %}
+            {% endfor %}
+          </small>
+        </td>
+      </tr>
+      {% endif %}
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{% if not has_errors and default_roles and people %}
+<fieldset class="mt-3">
+  <legend class="h6 mb-1">Default roles for the {{ people|length }} new volunteer{{ people|length|pluralize }} with an email</legend>
+  <p class="form-text mt-0 mb-2">The tournament's default roles, on top of any roles in the file. Untick any to leave it out. New volunteers without an email get none.</p>
+  <input type="hidden" name="default_roles_shown" value="1" form="import-confirm">
+  {% for role in default_roles %}
+  <div class="form-check form-check-inline">
+    <input class="form-check-input" type="checkbox" form="import-confirm" name="default_roles" id="default-role-{{ forloop.counter }}" value="{{ role.key }}" checked>
+    <label class="form-check-label" for="default-role-{{ forloop.counter }}">{{ role.label }}</label>
+  </div>
+  {% endfor %}
+</fieldset>
+{% endif %}
+
+{% if not has_errors and people %}
+<section class="mt-3" id="import-mail-list">
+  <h3 class="h6 mb-1">Who gets a login account and a roles email</h3>
+  <p class="form-text mt-0 mb-2">Confirming creates a login account for each person below who has none and emails them the roles they were given. Roles you untick above are left out; if none are left and the file names none, nobody is emailed.</p>
+  <ul class="list-unstyled mb-0">
+    {% for person in people %}
+    <li>{{ person.name }} &lt;{{ person.email }}&gt; <span class="text-muted">({% if person.has_account %}has an account{% else %}new account{% endif %})</span></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+<div class="d-flex flex-wrap gap-2 mt-3 align-items-start">
+  {% if not has_errors and summary.create|add:summary.update > 0 %}
+  <form method="post"
+        action="{% url 'tournament:volunteer_import_confirm' slug=tournament.slug %}"
+        id="import-confirm" class="d-inline">
+    {% csrf_token %}
+    <input type="hidden" name="preview_id" value="{{ preview_id }}">
+    {% if needs_staff_confirmation %}
+    <div class="confirm-box" data-testid="staff-confirm">
+      <h3>&#9888; This import also gives out staff roles</h3>
+      <ul>
+        <li>{{ summary.staff_grants }} staff role{{ summary.staff_grants|pluralize }} granted</li>
+        <li>{{ summary.new_accounts }} login account{{ summary.new_accounts|pluralize }} created</li>
+        <li>{{ summary.emails }} email{{ summary.emails|pluralize }} sent to tell people about their role</li>
+      </ul>
+      <label class="d-flex gap-2 align-items-center small mb-2">
+        <input type="checkbox" name="confirm_staff" id="confirm-staff" required>
+        Yes, grant these roles, create these accounts and send these emails
+      </label>
+    </div>
+    {% endif %}
+    <button type="submit" class="btn btn-primary" id="import-go"{% if needs_staff_confirmation %} disabled{% endif %}>Confirm import</button>
+  </form>
+  {% endif %}
+  <a class="btn btn-outline-secondary"
+     href="{% url 'tournament:volunteer_import' slug=tournament.slug %}">Upload a different file</a>
+  <a class="btn btn-outline-secondary"
+     href="{% url 'tournament:volunteer_list' slug=tournament.slug %}">Cancel</a>
+</div>
+<script>
+  (function () {
+    var box = document.getElementById("confirm-staff");
+    var go = document.getElementById("import-go");
+    if (box && go) {
+      go.disabled = !box.checked;  // a browser may restore the box ticked
+      box.addEventListener("change", function () { go.disabled = !box.checked; });
+    }
+  })();
+</script>
+{% endblock %}
