@@ -290,3 +290,27 @@ def test_archived_tournament_refuses_writes_with_423(host_client, tournament):
     assert host_client.get(url("event_block_list", tournament)).status_code == 200
     existing.refresh_from_db()
     assert existing.name == "Opening ceremony"
+
+
+# --- the public / not-public choice (#411) -----------------------------------------------------
+
+
+def test_new_blocks_are_public_by_default_and_the_toggle_is_near_the_top(host_client, tournament):
+    assert block(tournament).public is True
+    response = host_client.get(url("event_block_create", tournament))
+    form = response.context["form"]
+    assert form["public"].value() is True
+    assert list(form.fields)[:2] == ["name", "public"]
+    html = response.content.decode()
+    assert 'name="public"' in html and "checked" in html.split('name="public"')[1].split(">")[0]
+    assert "Off: staff only" in html
+    assert html.index('name="public"') < html.index('name="date"')
+
+
+def test_the_public_choice_is_saved_on_create_and_edit(host_client, tournament):
+    host_client.post(url("event_block_create", tournament), payload(tournament, public="on"))
+    created = EventBlock.objects.get()
+    assert created.public is True
+    host_client.post(url("event_block_edit", tournament, pk=created.pk), payload(tournament))
+    created.refresh_from_db()
+    assert created.public is False

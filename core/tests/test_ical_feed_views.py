@@ -9,7 +9,13 @@ from django.test import override_settings
 from django.urls import reverse
 
 from core.ical.fetch import FeedFetchError, FetchResult
-from core.ical_models import CalendarFeed, CalendarFeedRule, CalendarSyncRun, ImportedEvent
+from core.ical_models import (
+    CalendarFeed,
+    CalendarFeedRule,
+    CalendarSyncRun,
+    HandDeletedBlock,
+    ImportedEvent,
+)
 from core.models import EventBlock
 from core.tests.test_ical_sync import SECRET, ics, one
 
@@ -258,6 +264,38 @@ def test_a_held_sync_shows_apply_anyway_and_applies_what_was_confirmed(
     assert EventBlock.objects.filter(source=feed).count() == 0
 
 
+def test_a_stale_held_sync_is_fetched_again_not_applied(host_client, tournament, calendar):
+    feed = make_feed(tournament, default_kind="info")
+    many = [
+        one(
+            tournament,
+            f"e{i}",
+            f"{8 + i // 6:02d}{(i % 6) * 10:02d}",
+            f"{8 + i // 6:02d}{(i % 6) * 10 + 5:02d}",
+        )
+        for i in range(12)
+    ]
+    calendar.body = ics(*many)
+    host_client.post(url("calendar_feed_sync", tournament, pk=feed.pk))
+    cache.clear()
+    calendar.body = ics()
+    host_client.post(url("calendar_feed_sync", tournament, pk=feed.pk))
+    run = CalendarSyncRun.objects.get(status="held")
+    plan = run.held_plan
+    plan["fetched_at"] = (dt.datetime.now(dt.UTC) - dt.timedelta(minutes=11)).isoformat()
+    CalendarSyncRun.objects.filter(pk=run.pk).update(held_plan=plan)
+    page = host_client.get(url("calendar_feed_detail", tournament, pk=feed.pk)).content.decode()
+    assert "Fetch again and review" in page and "Apply anyway" not in page
+    fetched = len(calendar.calls)
+    response = host_client.post(
+        url("calendar_feed_sync", tournament, pk=feed.pk), {"apply": "1"}, follow=True
+    )
+    assert len(calendar.calls) == fetched + 1  # fetched again
+    assert EventBlock.objects.filter(source=feed).count() == 12  # nothing was applied
+    assert "more than 10 minutes old" in response.content.decode()
+    assert "Apply anyway: remove 12 entries" in response.content.decode()
+
+
 def test_apply_without_a_held_sync_does_nothing(host_client, tournament, calendar):
     feed = make_feed(tournament)
     response = host_client.post(
@@ -452,3 +490,123 @@ def test_a_feed_of_another_tournament_is_not_reachable(host_client, tournament):
 def test_rules_formset_never_leaves_unused_rule_rows(host_client, tournament):
     host_client.post(url("calendar_feed_create", tournament), form_data())
     assert CalendarFeedRule.objects.count() == 1
+
+
+# --- public choices and hand-deleted blocks -------------------------------------------------------
+
+
+def synced_feed(host_client, tournament, calendar, **kwargs):
+    feed = make_feed(tournament, default_kind="info", **kwargs)
+    host_client.post(url("calendar_feed_sync", tournament, pk=feed.pk))
+    return feed
+
+
+def test_the_entry_list_offers_a_public_choice_per_entry(host_client, tournament, calendar):
+    feed = synced_feed(host_client, tournament, calendar)
+    page = host_client.get(url("calendar_feed_detail", tournament, pk=feed.pk)).content.decode()
+    assert "Follow the calendar (not public)" in page and 'name="public"' in page
+
+
+def test_a_per_entry_public_choice_changes_its_blocks_and_survives_a_sync(
+    host_client, tournament, calendar
+):
+    feed = synced_feed(host_client, tournament, calendar)
+    event = ImportedEvent.objects.get(feed=feed, uid="a")
+    link = url("calendar_feed_event_public", tournament, pk=feed.pk, event_pk=event.pk)
+    host_client.post(link, {"public": "public"})
+    assert EventBlock.objects.get(source_event=event).public is True
+    # a later sync with a changed title keeps the choice
+    calendar.body = ics(
+        one(tournament, summary="Ceremony (moved)", start="1100", end="1200"),
+        one(tournament, "b", "1300", "1400", summary="Lunch"),
+    )
+    cache.clear()
+    host_client.post(url("calendar_feed_sync", tournament, pk=feed.pk))
+    block = EventBlock.objects.get(source_event=event)
+    assert block.name == "Ceremony (moved)" and block.public is True
+    host_client.post(link, {"public": "private"})
+    assert EventBlock.objects.get(source_event=event).public is False
+    host_client.post(link, {"public": ""})  # follow the feed again
+    event.refresh_from_db()
+    assert event.public_override is None
+    assert host_client.post(link, {"public": "bogus"}).status_code == 302
+    event.refresh_from_db()
+    assert event.public_override is None
+
+
+def test_the_feed_setting_applies_to_entries_without_a_choice_when_it_is_saved(
+    host_client, tournament, calendar
+):
+    feed = synced_feed(host_client, tournament, calendar)
+    a = ImportedEvent.objects.get(feed=feed, uid="a")
+    host_client.post(
+        url("calendar_feed_event_public", tournament, pk=feed.pk, event_pk=a.pk),
+        {"public": "private"},
+    )
+    assert not EventBlock.objects.filter(source=feed, public=True).exists()
+    host_client.post(
+        url("calendar_feed_edit", tournament, pk=feed.pk), form_data(url="", show_public="on")
+    )
+    feed.refresh_from_db()
+    assert feed.show_public is True
+    assert EventBlock.objects.get(source_event__uid="b").public is True
+    assert EventBlock.objects.get(source_event__uid="a").public is False  # its own choice stays
+
+
+def test_a_hand_deleted_imported_block_stays_deleted_and_can_be_restored(
+    host_client, tournament, calendar
+):
+    feed = synced_feed(host_client, tournament, calendar)
+    block = EventBlock.objects.get(source_event__uid="a")
+    page = host_client.get(url("event_block_delete", tournament, pk=block.pk)).content.decode()
+    assert "Hidden by hand" in page
+    host_client.post(url("event_block_delete", tournament, pk=block.pk))
+    assert not EventBlock.objects.filter(source_event__uid="a").exists()
+    marker = HandDeletedBlock.objects.get()
+    assert (marker.name, marker.feed_id, marker.deleted_by) == (
+        "Ceremony",
+        feed.pk,
+        marker.deleted_by,
+    )
+    assert marker.deleted_by is not None
+    # the feed changes the event: the block does NOT come back
+    calendar.body = ics(
+        one(tournament, summary="Ceremony", start="1130", end="1230"),
+        one(tournament, "b", "1300", "1400", summary="Lunch"),
+    )
+    cache.clear()
+    host_client.post(url("calendar_feed_sync", tournament, pk=feed.pk))
+    assert not EventBlock.objects.filter(source_event__uid="a").exists()
+    detail = host_client.get(url("calendar_feed_detail", tournament, pk=feed.pk)).content.decode()
+    assert "Hidden by hand (1)" in detail and "Restore" in detail
+    entries = LogEntry.objects.count()
+    host_client.post(
+        url("calendar_feed_restore_block", tournament, pk=feed.pk, marker_pk=marker.pk)
+    )
+    restored = EventBlock.objects.get(source_event__uid="a")
+    assert restored.starts_at == dt.time(11, 30)  # as the calendar says now
+    assert not HandDeletedBlock.objects.exists()
+    assert LogEntry.objects.count() > entries  # audited
+
+
+def test_deleting_the_feeds_events_or_the_feed_leaves_no_markers(host_client, tournament, calendar):
+    feed = synced_feed(host_client, tournament, calendar)
+    block = EventBlock.objects.get(source_event__uid="a")
+    host_client.post(url("event_block_delete", tournament, pk=block.pk))
+    calendar.body = ics(one(tournament, "b", "1300", "1400", summary="Lunch"))
+    cache.clear()
+    host_client.post(url("calendar_feed_sync", tournament, pk=feed.pk))
+    assert not HandDeletedBlock.objects.exists()  # the event is gone upstream
+
+
+def test_a_hand_made_block_leaves_no_marker(host_client, tournament):
+    block = EventBlock.objects.create(
+        tournament=tournament,
+        name="Mine",
+        date=tournament.start_date,
+        starts_at=dt.time(9),
+        ends_at=dt.time(10),
+        kind="info",
+    )
+    host_client.post(url("event_block_delete", tournament, pk=block.pk))
+    assert not HandDeletedBlock.objects.exists()

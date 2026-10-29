@@ -25,7 +25,7 @@ from core.ical import apply, status, sync
 from core.ical.fetch import FeedFetchError, host_label
 from core.ical.forms import FeedForm, RuleFormSet
 from core.ical.parse import FeedParseError
-from core.ical_models import CalendarFeed, CalendarSyncRun, ImportedEvent
+from core.ical_models import CalendarFeed, CalendarSyncRun, HandDeletedBlock, ImportedEvent
 from core.mixins import CapabilityRequiredMixin
 from core.models import EventBlock
 from core.roles import Cap
@@ -111,6 +111,9 @@ class FeedDetailView(_FeedAccess, TemplateView):
             runs=runs,
             last_run=last,
             held=held,
+            held_fresh=sync.held_fresh(held, current) if held else False,
+            held_minutes=int(sync.HELD_PLAN_MAX_AGE.total_seconds() // 60),
+            hidden_by_hand=list(feed.hand_deleted.select_related("league", "deleted_by")),
             clashes=(latest_ok.clashes if latest_ok else []),
             failing=sync.failing(feed),
             stale=feed.enabled and sync.stale(feed, current),
@@ -160,10 +163,13 @@ class _FeedFormView(_FeedAccess, View):
         if not (form.is_valid() and formset.is_valid()):
             return self.render_form(request, form, formset, status_code=400)
         feed = form.save(commit=False)
+        public_changed = bool(feed.pk) and "show_public" in form.changed_data
         if not feed.pk:
             feed.created_by = request.user
         feed.save()
         form.save_m2m()
+        if public_changed:
+            apply.reapply_feed_public(feed, actor=request.user)
         formset.instance = feed
         rules = formset.save(commit=False)
         for obj in formset.deleted_objects:
@@ -274,19 +280,31 @@ class FeedSyncView(_FeedAccess, View):
 
     def post(self, request, *args, **kwargs):
         feed = self.feed
-        confirmed = None
+        apply_held = None
+        stale_plan = False
         if request.POST.get("apply"):
             held = feed.runs.first()
             if held is None or held.status != CalendarSyncRun.Status.HELD or not held.held_detail:
                 messages.error(request, "There is no held sync to apply.")
                 return self.back("tournament:calendar_feed_detail", pk=feed.pk)
-            confirmed = int(held.held_detail.get("remove", 0))
+            apply_held = held.pk
+            stale_plan = not sync.held_fresh(held, timezone_now())
         elif not cache.add(f"ical-sync-now:{feed.pk}", 1, SYNC_NOW_GAP_SECONDS):
             messages.warning(request, "That calendar was just synced. Wait a moment.")
             return self.back("tournament:calendar_feed_detail", pk=feed.pk)
-        run = sync.sync_feed(
-            feed.pk, trigger="manual", actor=request.user, confirmed_removals=confirmed
-        )
+        run = sync.sync_feed(feed.pk, trigger="manual", actor=request.user, apply_held=apply_held)
+        if stale_plan:
+            minutes = int(sync.HELD_PLAN_MAX_AGE.total_seconds() // 60)
+            messages.info(
+                request,
+                f"The held sync was more than {minutes} minutes old, so the calendar was "
+                "fetched again and nothing from the old plan was applied. "
+                + (
+                    "Look at the new plan below and apply it if it is right."
+                    if run.status == CalendarSyncRun.Status.HELD
+                    else "It no longer looked like an emptied calendar, so it was synced normally."
+                ),
+            )
         messages.add_message(
             request,
             {"ok": messages.SUCCESS, "unchanged": messages.SUCCESS}.get(
@@ -336,5 +354,39 @@ class FeedBlockResyncView(TournamentLockedPostMixin, _FeedAccess, View):
         )
         with transaction.atomic():
             message = apply.resync_block(block, actor=request.user)
+        messages.success(request, message)
+        return self.back("tournament:calendar_feed_detail", pk=self.feed.pk)
+
+
+class FeedEventPublicView(TournamentLockedPostMixin, _FeedAccess, View):
+    """Per-entry public / not-public choice; "follow the calendar" clears it. Survives syncs."""
+
+    http_method_names = ["post"]
+    CHOICES = {"": None, "public": True, "private": False}
+
+    def post(self, request, *args, **kwargs):
+        event = get_object_or_404(ImportedEvent, pk=kwargs["event_pk"], feed=self.feed)
+        choice = request.POST.get("public", "")
+        if choice not in self.CHOICES:
+            messages.error(request, "Choose public, not public, or follow the calendar.")
+        else:
+            apply.set_event_public(event, self.CHOICES[choice], actor=request.user)
+            messages.success(request, "Saved. This choice stays through later syncs.")
+        return self.back("tournament:calendar_feed_detail", pk=self.feed.pk)
+
+
+class FeedRestoreBlockView(TournamentLockedPostMixin, _FeedAccess, View):
+    """Bring back an imported block someone deleted by hand."""
+
+    http_method_names = ["post"]
+
+    def post(self, request, *args, **kwargs):
+        marker = get_object_or_404(
+            HandDeletedBlock.objects.select_related("source_event", "feed"),
+            pk=kwargs["marker_pk"],
+            feed=self.feed,
+        )
+        with transaction.atomic():
+            message = apply.restore_hand_deleted(marker, actor=request.user)
         messages.success(request, message)
         return self.back("tournament:calendar_feed_detail", pk=self.feed.pk)

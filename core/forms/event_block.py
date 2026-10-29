@@ -11,6 +11,7 @@ class EventBlockForm(forms.ModelForm):
         model = EventBlock
         fields = [
             "name",
+            "public",
             "date",
             "starts_at",
             "ends_at",
@@ -24,8 +25,15 @@ class EventBlockForm(forms.ModelForm):
             "starts_at": forms.TimeInput(format="%H:%M", attrs={"type": "time"}),
             "ends_at": forms.TimeInput(format="%H:%M", attrs={"type": "time"}),
             "custom_start": forms.TimeInput(format="%H:%M", attrs={"type": "time"}),
+            "public": forms.CheckboxInput(attrs={"role": "switch"}),
+        }
+        help_texts = {
+            "public": (
+                "On: teams can see this block on their calendars and public pages. Off: staff only."
+            ),
         }
         labels = {
+            "public": "Public",
             "league": "Applies to",
             "grid_after": "After a blocked period",
             "custom_start": "Grid restarts at",

@@ -40,7 +40,7 @@ class FeedForm(forms.ModelForm):
         labels = {
             "default_kind": "What entries mean",
             "leagues": "Applies to",
-            "show_public": "Show on public schedules",
+            "show_public": "Public by default",
             "enabled": "Sync this calendar",
             "interval_minutes": "Check every (minutes)",
         }
@@ -48,8 +48,9 @@ class FeedForm(forms.ModelForm):
             "default_kind": "Used unless one of the rules below, or a choice on a single entry, decides.",
             "leagues": "Leave empty for every league.",
             "show_public": (
-                "Off (default): imported info entries are staff-only. On: they may show on team "
-                "and public schedules. Shared calendars often hold private entries, so check first."
+                "Off (default): imported entries are staff-only. On: they may show on team "
+                "calendars and public pages. You can still choose per entry on the calendar's "
+                "page. Shared calendars often hold private entries, so check first."
             ),
             "interval_minutes": "At least 15.",
         }

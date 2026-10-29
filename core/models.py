@@ -752,7 +752,7 @@ class EventBlock(models.Model):
     source_note = models.CharField(max_length=200, blank=True)
     public = models.BooleanField(
         default=True,
-        help_text="Info blocks only: may show on team and public pages (imported ones follow the feed).",
+        help_text="Public blocks may show on team calendars and public pages; turn off to keep this one staff-only.",
     )
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -931,6 +931,7 @@ from core.ical_models import (  # noqa: E402
     CalendarFeed,
     CalendarFeedRule,
     CalendarSyncRun,  # noqa: F401
+    HandDeletedBlock,
     ImportedEvent,  # noqa: F401
 )
 from core.mail_models import MailTemplate, OutboundEmail  # noqa: E402, F401
@@ -955,6 +956,7 @@ audit_register(
     m2m_fields={"leagues"},
 )
 audit_register(CalendarFeedRule, tournament="feed__tournament")
+audit_register(HandDeletedBlock, tournament="feed__tournament", exclude_fields=["source_event"])
 audit_register(VolunteerRole, tournament="tournament")
 audit_register(VolunteerEvent, tournament="tournament")
 audit_register(VolunteerAssignment, tournament="volunteer__tournament")

@@ -265,6 +265,9 @@ class ImportedEvent(models.Model):
         max_length=10, choices=CalendarFeed.Kind.choices, blank=True, default=""
     )
     kind = models.CharField(max_length=10, choices=CalendarFeed.Kind.choices)
+    # A host's per-event public / not-public choice for the blocks this event makes. ``None``
+    # follows the feed's setting. Survives syncs, like ``kind_override``.
+    public_override = models.BooleanField(null=True, blank=True, default=None)
     last_seen_at = models.DateTimeField()
 
     class Meta:
@@ -311,6 +314,9 @@ class CalendarSyncRun(models.Model):
     clashes = models.JSONField(default=list, blank=True)
     # What a held sync would do, for the "Apply anyway" page: ``{"remove": n, "total": n}``.
     held_detail = models.JSONField(default=dict, blank=True)
+    # The fetched calendar a held sync was planned from (parsed occurrences only, never the URL),
+    # so "Apply anyway" applies exactly what the host saw while it is fresh. Cleared on apply.
+    held_plan = models.JSONField(default=dict, blank=True)
     actor = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )
@@ -320,3 +326,44 @@ class CalendarSyncRun(models.Model):
 
     def __str__(self):
         return f"{self.feed_id} {self.started_at:%Y-%m-%d %H:%M} {self.status}"
+
+
+class HandDeletedBlock(models.Model):
+    """An imported block a person deleted by hand (#411). While this row exists the sync does not
+    bring that block back; the feed page lists these ("Hidden by hand") with a restore button.
+    Goes with its imported event when the calendar drops the event."""
+
+    feed = models.ForeignKey(CalendarFeed, on_delete=models.CASCADE, related_name="hand_deleted")
+    source_event = models.ForeignKey(
+        ImportedEvent, on_delete=models.CASCADE, related_name="hand_deleted"
+    )
+    date = models.DateField()
+    league = models.ForeignKey(
+        "core.League", null=True, blank=True, on_delete=models.CASCADE, related_name="+"
+    )
+    name = models.CharField(max_length=100)
+    starts_at = models.TimeField()
+    ends_at = models.TimeField()
+    kind = models.CharField(max_length=10)
+    deleted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    deleted_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["date", "starts_at", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["source_event", "date", "league"],
+                condition=models.Q(league__isnull=False),
+                name="core_handdeletedblock_event_day_league_uniq",
+            ),
+            models.UniqueConstraint(
+                fields=["source_event", "date"],
+                condition=models.Q(league__isnull=True),
+                name="core_handdeletedblock_event_day_uniq",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.name} ({self.date})"
