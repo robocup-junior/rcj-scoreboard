@@ -738,3 +738,44 @@ def test_a_slot_with_the_rest_needs_no_confirmation(stage):
     change_schedule([change(match, field, at(tournament, 9, 50))])
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 9, 50)
+
+
+def _back_to_back(stage):
+    """Two matches of one team placed directly after each other (a schedule from before rest)."""
+    tournament = stage.league.tournament
+    slot_25(tournament)
+    field = open_field(tournament)
+    first = scheduled_match(stage, start=at(tournament, 9), field=field)
+    second = scheduled_match(
+        stage, start=at(tournament, 9, 25), field=field, home_team=first.home_team
+    )
+    return tournament, field, second
+
+
+def test_staffing_a_match_that_is_already_back_to_back_needs_no_rest_confirmation(stage):
+    tournament, field, match = _back_to_back(stage)
+    ref = eligible_referee(stage.league)
+
+    change_schedule([change(match, field, at(tournament, 9, 25), refs=[ref])])
+
+    assert MatchReferee.objects.filter(match=match, referee=ref).exists()
+
+
+def test_a_changed_slot_length_still_asks_about_rest(stage):
+    tournament, field, match = _back_to_back(stage)
+
+    with pytest.raises(ScheduleChangeError) as caught:
+        change_schedule(
+            [ScheduleChange(match, match.version, at(tournament, 9, 25), field, None, 20 * MIN)]
+        )
+
+    assert caught.value.needs_confirm and "less rest" in caught.value.errors[0]
+
+
+def test_moving_a_back_to_back_match_still_asks_about_rest(stage):
+    tournament, field, match = _back_to_back(stage)
+
+    with pytest.raises(ScheduleChangeError) as caught:
+        change_schedule([change(match, field, at(tournament, 9, 30))])
+
+    assert caught.value.needs_confirm

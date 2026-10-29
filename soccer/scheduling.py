@@ -833,7 +833,8 @@ def _lunch_missed(report, state) -> list[str]:
     for (_kind, _pk, day), (name, busy, window, slot) in sorted(
         seen.items(), key=lambda item: (item[0][2], item[1][0])
     ):
-        lunch = assess(busy, window, slot)
+        # A lunch block shorter than a slot can only ask for the block's own length.
+        lunch = assess(busy, window, min(slot, window[1] - window[0]))
         if lunch.has_lunch:
             continue
         how = (
