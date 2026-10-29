@@ -22,6 +22,8 @@ from soccer.fixtures.common import actor_context
 from soccer.grid import Block, Grid, resolve_anchor
 from soccer.models import (
     SOCCER_LEAGUE_APP,
+    STAGE_TYPE_SINGLE_ELIM,
+    STAGE_TYPE_SWISS,
     FieldAvailability,
     Match,
     MatchReferee,
@@ -36,6 +38,10 @@ from soccer.models import (
 logger = logging.getLogger(__name__)
 
 Interval = tuple[datetime.datetime, datetime.datetime]
+
+# Stage types whose later matches depend on earlier results: a Swiss round is paired from
+# the previous round, a knockout match is fed by the earlier ones. Round robin is not.
+_RESULT_ORDERED_STAGE_TYPES = frozenset({STAGE_TYPE_SWISS, STAGE_TYPE_SINGLE_ELIM})
 
 
 @dataclass(frozen=True)
@@ -96,6 +102,8 @@ class UnplacedReason(enum.Enum):
     TEAMS_NOT_RESOLVED = "teams_not_resolved"
     NO_VALID_SLOT = "no_valid_slot"
     INSUFFICIENT_REFEREES = "insufficient_referees"
+    # An earlier round / feeder match / seed stage still has no time, so the floor is unknown.
+    WAITS_FOR_SCHEDULE = "waits_for_schedule"
 
 
 class InsufficientRefereesDetail(TypedDict):
@@ -434,11 +442,125 @@ def _place_match(placement: PlannedPlacement) -> None:
     log_bulk(rows, action=LogEntry.Action.CREATE, changes_for=created_changes)
 
 
-def _attempt_match(match, state, n_referees_per_match) -> PlannedPlacement | Unplaced:
-    """Decide one match without mutating state or the DB."""
+def _stage_team_ends(stage) -> dict:
+    """Ends of the stage's placed matches, for ordering (#385).
+
+    ``{team_id: [(sequence, end), ...]}`` per team, ``{("round", index): [end, ...]}`` per
+    Swiss round, and ``{"source": [end, ...]}`` for the stage the stage is seeded from.
+    """
+    ends: dict = {}
+    config = SoccerStageConfig.objects.filter(stage=stage).only("seed_source_stage").first()
+    if config is not None and config.seed_source_stage_id is not None:
+        ends["source"] = [
+            _span(m)[1]
+            for m in Match.objects.filter(
+                stage_id=config.seed_source_stage_id, scheduled_start__isnull=False, is_bye=False
+            )
+            .exclude(status__in=[Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
+            .select_related(
+                "stage__league__tournament__schedule_template",
+                "stage__league__schedule_overrides",
+            )
+        ]
+    placed = (
+        Match.objects.filter(stage=stage, scheduled_start__isnull=False, is_bye=False)
+        .exclude(status__in=[Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
+        .select_related(
+            "stage_round",
+            "stage__league__tournament__schedule_template",
+            "stage__league__schedule_overrides",
+        )
+    )
+    for m in placed:
+        _record_team_end(ends, m, m.scheduled_start)
+    return ends
+
+
+def _record_team_end(ends, match, start) -> None:
+    end = start + effective_match_duration(match)
+    for tid in (match.home_team_id, match.away_team_id):
+        if tid is not None:
+            ends.setdefault(tid, []).append((match.sequence, end))
+    if match.stage_round_id is not None:
+        ends.setdefault(("round", match.stage_round.index), []).append(end)
+
+
+def _dependency_floor(match, ends) -> datetime.datetime | None:
+    """When the match may start at the earliest (#385).
+
+    After either team's earlier-sequence matches in the stage (a knockout match's feeders),
+    for a Swiss round after every match of the earlier rounds (it is paired from their
+    results), and after every match of the stage this stage is seeded from.
+    """
+    floors = list(ends.get("source", ()))
+    floors += [
+        end
+        for tid in (match.home_team_id, match.away_team_id)
+        for sequence, end in ends.get(tid, ())
+        if sequence < match.sequence
+    ]
+    if match.stage_round_id is not None:
+        floors += [
+            end
+            for key, round_ends in ends.items()
+            if isinstance(key, tuple) and key[0] == "round" and key[1] < match.stage_round.index
+            for end in round_ends
+        ]
+    return max(floors, default=None)
+
+
+def _unscheduled_source_matches(stage) -> list:
+    """Matches of the stage this one is seeded from that could still be given a time (#385).
+
+    Played matches without a time (entered by hand) do not block: their result is known.
+    """
+    config = SoccerStageConfig.objects.filter(stage=stage).only("seed_source_stage").first()
+    if config is None or config.seed_source_stage_id is None:
+        return []
+    return list(
+        Match.objects.filter(
+            stage_id=config.seed_source_stage_id,
+            status=Match.Status.SCHEDULED,
+            scheduled_start__isnull=True,
+            is_bye=False,
+        ).select_related("stage")
+    )
+
+
+def _waits_for(match, unscheduled, source_unscheduled) -> str | None:
+    """What the match must wait for because it has no time yet, or None (#385).
+
+    The floor only knows matches that already have a time; an earlier Swiss round, a feeder
+    match or the seed stage that is still unscheduled would let this match be placed first.
+    """
+    if source_unscheduled:
+        return f"stage {source_unscheduled[0].stage.name!r}"
+    rounds = [
+        other.stage_round.index
+        for other in unscheduled
+        if match.stage_round_id is not None
+        and other.stage_round_id is not None
+        and other.stage_round.index < match.stage_round.index
+    ]
+    if rounds:
+        return f"round {min(rounds)}"
+    teams = {match.home_team_id, match.away_team_id} - {None}
+    for other in unscheduled:
+        if other.sequence < match.sequence and teams & {other.home_team_id, other.away_team_id}:
+            return f"match {other.code}"
+    return None
+
+
+def _attempt_match(
+    match, state, n_referees_per_match, *, not_before=None
+) -> PlannedPlacement | Unplaced:
+    """Decide one match without mutating state or the DB.
+
+    ``not_before``: the match may not start earlier (the end of the teams' previous round).
+    """
     if match.home_team_id is None or match.away_team_id is None:
         return Unplaced(match=match, reason=UnplacedReason.TEAMS_NOT_RESOLVED)
-    slot = _earliest_slot(match, state)
+    slot = _earliest_slot(match, state, not_before=not_before)
     if slot is None:
         return Unplaced(match=match, reason=UnplacedReason.NO_VALID_SLOT)
     start, field = slot
@@ -458,7 +580,9 @@ def _attempt_match(match, state, n_referees_per_match) -> PlannedPlacement | Unp
     for boundary in boundaries:
         if len(assignments) >= n_referees_per_match:
             break
-        later = _earliest_slot(match, state, not_before=boundary)
+        later = _earliest_slot(
+            match, state, not_before=max(boundary, not_before) if not_before else boundary
+        )
         if later is None:
             break
         later_start, later_field = later
@@ -492,21 +616,47 @@ def _fill(stage, n_referees_per_match, mode, persist) -> AutoplaceReport:
             changes_for=lambda match: updated_changes(match, scheduled_start=None, field=None),
         )
     state = _build_preload(stage)
-    pending = (
+    pending = list(
         Match.objects.filter(
             stage=stage, status=Match.Status.SCHEDULED, scheduled_start__isnull=True
         )
         .select_related(
             "stage__league__tournament",
             "stage__league__schedule_overrides",
+            "stage_round",
             "home_team",
             "away_team",
         )
         .order_by("sequence", "id")
     )
     report = AutoplaceReport(placed_count=0, unplaced=[])
+    team_ends = _stage_team_ends(stage)
+    # Swiss and knockout stages are ordered by results; round-robin matches are independent.
+    ordered = stage.stage_type in _RESULT_ORDERED_STAGE_TYPES
+    unscheduled = [m for m in pending if not m.is_bye] if ordered else []
+    source_unscheduled = _unscheduled_source_matches(stage) if ordered else []
     for match in pending:
-        outcome = _attempt_match(match, state, n_referees_per_match)
+        if ordered and match.home_team_id is not None and match.away_team_id is not None:
+            waits = _waits_for(
+                match, [m for m in unscheduled if m.pk != match.pk], source_unscheduled
+            )
+            if waits is not None:
+                outcome = Unplaced(
+                    match=match,
+                    reason=UnplacedReason.WAITS_FOR_SCHEDULE,
+                    detail={"message": f"waits for {waits} to be scheduled"},
+                )
+            else:
+                outcome = None
+        else:
+            outcome = None
+        if outcome is None:
+            outcome = _attempt_match(
+                match,
+                state,
+                n_referees_per_match,
+                not_before=_dependency_floor(match, team_ends) if ordered else None,
+            )
         if isinstance(outcome, Unplaced):
             # Dry runs fire on every confirm-page GET, so log them quietly.
             (logger.warning if persist else logger.debug)(
@@ -521,6 +671,9 @@ def _fill(stage, n_referees_per_match, mode, persist) -> AutoplaceReport:
         if persist:
             _place_match(outcome)
         state.add_placement(outcome)
+        unscheduled = [m for m in unscheduled if m.pk != match.pk]
+        if ordered:
+            _record_team_end(team_ends, match, outcome.start)
         report.placed.append(outcome)
         report.placed_count += 1
     return report

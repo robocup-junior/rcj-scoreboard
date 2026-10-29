@@ -471,6 +471,11 @@ COMMANDS = {
     "backfill_robot_photo_thumbnails": (
         "allowed: only adds derived thumbnails, originals untouched (test below)"
     ),
+    "catigoal_replay_export": "allowed: writes a JSON file, no database rows",
+    "replay_catigoal": (
+        "refused: only creates a new tournament; --reset of an archived replay raises "
+        "CommandError (soccer/tests/test_replay_catigoal.py)"
+    ),
     "audit_schedule_templates": (
         "refused: --repair skips archived tournaments (reported) unless --force "
         "(soccer/tests/test_audit_schedule_templates_command.py)"

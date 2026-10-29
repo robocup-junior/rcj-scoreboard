@@ -8,7 +8,7 @@ import pytest
 from auditlog.models import LogEntry
 from django.utils import timezone
 
-from core.models import Stage, Tournament
+from core.models import Stage, StageRound, Tournament
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
@@ -18,7 +18,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from soccer import scheduling
-from soccer.models import Match, MatchReferee, ScheduleTemplate
+from soccer.models import Match, MatchReferee, ScheduleTemplate, SoccerStageConfig
 from soccer.scheduling import UnplacedReason
 from soccer.tests.factories import MatchRefereeFactory
 from soccer.tests.scheduling_helpers import (
@@ -413,3 +413,208 @@ def test_local_field_time_survives_non_utc_timezone():
     match.refresh_from_db()
     tz = zoneinfo.ZoneInfo("Europe/Bratislava")
     assert match.scheduled_start.astimezone(tz) == datetime.datetime(2026, 5, 1, 9, tzinfo=tz)
+
+
+def _rounds(stage, n):
+    """StageRound rows 1..n for a Swiss stage (other stage types get ``None``)."""
+    if stage.stage_type != "swiss":
+        return [None] * n
+    return [StageRound.objects.create(stage=stage, index=i) for i in range(1, n + 1)]
+
+
+@pytest.mark.parametrize(
+    "stage_type, expected",
+    [
+        # Paired from the earlier round / fed by the earlier match: after it ends (10:55), on the
+        # 25-minute grid (#385).
+        ("swiss", (11, 5)),
+        ("single_elim", (11, 5)),
+        # No dependency between round-robin matches: the earliest free slot, as before.
+        ("round_robin", (9, 0)),
+    ],
+)
+def test_dependent_match_starts_after_the_teams_earlier_match(
+    tournament, league, field, ref, stage_type, expected
+):
+    slot_25(tournament)
+    stage = StageFactory(league=league, stage_type=stage_type)
+    team, other = TeamFactory(league=league), TeamFactory(league=league)
+    rounds = _rounds(stage, 2)
+    # The host put the earlier match at 10:30 by hand on another table; ``field`` is free.
+    scheduled_match(
+        stage,
+        sequence=1,
+        start=at(tournament, 10, 30),
+        home_team=team,
+        field=FieldFactory(tournament=tournament),
+        stage_round=rounds[0],
+    )
+    later = pending_match(stage, sequence=2, home_team=team, away_team=other, stage_round=rounds[1])
+
+    for run in (scheduling.predict_autoplace, scheduling.autoplace_stage):
+        report = run(stage)
+        assert report.placed[0].start == at(tournament, *expected)
+    later.refresh_from_db()
+    assert later.scheduled_start == at(tournament, *expected)
+
+
+def test_dependency_floor_ignores_later_and_cancelled_matches(tournament, league, field, ref):
+    stage = StageFactory(league=league, stage_type="swiss")
+    team = TeamFactory(league=league)
+    first, second, third = _rounds(stage, 3)
+    other_field = FieldFactory(tournament=tournament)
+    scheduled_match(
+        stage,
+        sequence=5,
+        start=at(tournament, 11),
+        home_team=team,
+        field=other_field,
+        stage_round=third,
+    )
+    scheduled_match(
+        stage,
+        sequence=1,
+        start=at(tournament, 10, 30),
+        home_team=team,
+        field=other_field,
+        stage_round=first,
+        status=Match.Status.CANCELLED,
+    )
+    match = pending_match(stage, sequence=2, home_team=team, stage_round=second)
+
+    assert scheduling.autoplace_stage(stage).placed_count == 1
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 9)
+
+
+def test_swiss_round_starts_after_the_whole_previous_round(tournament, league, field, ref):
+    slot_25(tournament)
+    stage = StageFactory(league=league, stage_type="swiss")
+    a, b, c, d = (TeamFactory(league=league) for _ in range(4))
+    first, second = _rounds(stage, 2)
+    elsewhere = FieldFactory(tournament=tournament)
+    scheduled_match(
+        stage,
+        sequence=1,
+        start=at(tournament, 10, 30),
+        home_team=a,
+        away_team=b,
+        field=elsewhere,
+        stage_round=first,
+    )
+    # The round's last match ends at 11:25 (grid: 11:30); round 2 is paired from its result too.
+    scheduled_match(
+        stage,
+        sequence=2,
+        start=at(tournament, 11),
+        home_team=c,
+        away_team=d,
+        field=FieldFactory(tournament=tournament),
+        stage_round=first,
+    )
+    match = pending_match(stage, sequence=3, home_team=a, away_team=b, stage_round=second)
+
+    assert scheduling.autoplace_stage(stage).placed_count == 1
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 11, 30)
+
+
+def test_stage_seeded_from_another_starts_after_the_source_stage(tournament, league, field, ref):
+    slot_25(tournament)
+    source = StageFactory(league=league, stage_type="round_robin", order=1)
+    final = StageFactory(league=league, stage_type="single_elim", order=2)
+    SoccerStageConfig.objects.create(stage=final, se_bracket_size=2, seed_source_stage=source)
+    # The source stage's last match decides who plays the final: it ends at 11:25.
+    scheduled_match(source, start=at(tournament, 11), field=FieldFactory(tournament=tournament))
+    match = pending_match(final, sequence=1)
+
+    assert scheduling.autoplace_stage(final).placed_count == 1
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 11, 30)
+
+
+def _waits(report):
+    return {u.match.pk: u for u in report.unplaced if u.reason == UnplacedReason.WAITS_FOR_SCHEDULE}
+
+
+def test_swiss_round_waits_while_an_earlier_round_is_unscheduled(tournament, league, field, ref):
+    stage = StageFactory(league=league, stage_type="swiss")
+    a, b = TeamFactory(league=league), TeamFactory(league=league)
+    first, second = _rounds(stage, 2)
+    # Round 1 has a match whose teams are not resolved, so it cannot get a time this run.
+    pending_match(stage, sequence=1, home_team=a, away_team=None, stage_round=first)
+    later = pending_match(
+        stage, sequence=2, home_team=b, away_team=TeamFactory(league=league), stage_round=second
+    )
+
+    for run in (scheduling.predict_autoplace, scheduling.autoplace_stage):
+        report = run(stage)
+        assert report.placed_count == 0
+        assert _waits(report)[later.pk].detail["message"] == "waits for round 1 to be scheduled"
+    later.refresh_from_db()
+    assert later.scheduled_start is None
+
+
+def test_knockout_match_waits_for_its_unscheduled_feeder(tournament, league, field, ref):
+    stage = StageFactory(league=league, stage_type="single_elim")
+    team, other = TeamFactory(league=league), TeamFactory(league=league)
+    feeder = pending_match(stage, sequence=1, home_team=team, away_team=None)
+    final = pending_match(stage, sequence=2, home_team=team, away_team=other)
+
+    report = scheduling.autoplace_stage(stage)
+
+    assert report.placed_count == 0
+    assert (
+        _waits(report)[final.pk].detail["message"]
+        == f"waits for match {feeder.code} to be scheduled"
+    )
+
+
+def test_seeded_stage_waits_for_an_unscheduled_source_stage(tournament, league, field, ref):
+    source = StageFactory(league=league, stage_type="round_robin", order=1)
+    final = StageFactory(league=league, stage_type="single_elim", order=2)
+    SoccerStageConfig.objects.create(stage=final, se_bracket_size=2, seed_source_stage=source)
+    pending_match(source, sequence=1)
+    match = pending_match(final, sequence=1)
+
+    report = scheduling.autoplace_stage(final)
+
+    assert report.placed_count == 0
+    assert (
+        _waits(report)[match.pk].detail["message"]
+        == f"waits for stage {source.name!r} to be scheduled"
+    )
+
+
+def test_round_robin_is_not_ordered_even_when_seeded(tournament, league, field, ref):
+    source = StageFactory(league=league, stage_type="round_robin", order=1)
+    robin = StageFactory(league=league, stage_type="round_robin", order=2)
+    SoccerStageConfig.objects.create(stage=robin, rr_legs=1, seed_source_stage=source)
+    scheduled_match(source, start=at(tournament, 11), field=FieldFactory(tournament=tournament))
+    match = pending_match(robin, sequence=1)
+
+    assert scheduling.autoplace_stage(robin).placed_count == 1
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 9)
+
+
+def test_played_source_match_without_a_time_does_not_block_the_seeded_stage(
+    tournament, league, field, ref
+):
+    source = StageFactory(league=league, stage_type="round_robin", order=1)
+    final = StageFactory(league=league, stage_type="single_elim", order=2)
+    SoccerStageConfig.objects.create(stage=final, se_bracket_size=2, seed_source_stage=source)
+    pending_match(
+        source,
+        sequence=1,
+        status=Match.Status.COMPLETED,
+        home_goals=1,
+        away_goals=0,
+        reported_by=UserFactory(),
+        reported_at=timezone.now(),
+    )
+    match = pending_match(final, sequence=1)
+
+    assert scheduling.autoplace_stage(final).placed_count == 1
+    match.refresh_from_db()
+    assert match.scheduled_start is not None
