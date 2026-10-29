@@ -15,25 +15,35 @@ from core.tests.factories import (
     VolunteerEventFactory,
     VolunteerFactory,
 )
-from soccer.models import Referee
+from soccer.models import Match, Referee
 from soccer.past_events import counts_for, fill_if_blank
 from soccer.referee_link import link_referees
-from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
+from soccer.tests.factories import (
+    MatchFactory,
+    MatchRefereeFactory,
+    RefereeFactory,
+    report_match,
+)
 
 pytestmark = pytest.mark.django_db
 
 
-def _worked(referee):
-    """One assignment of ``referee``, in its own tournament."""
+def _worked(referee, status=Match.Status.COMPLETED):
+    """One assignment of ``referee``, in its own tournament; a played match unless told so."""
     tournament = referee.tournament
     stage = StageFactory(league=LeagueFactory(tournament=tournament))
     start = datetime.datetime.combine(
         tournament.start_date, datetime.time(9), tzinfo=zoneinfo.ZoneInfo(tournament.timezone)
     )
     match = MatchFactory(
-        stage=stage, scheduled_start=start, duration=datetime.timedelta(minutes=25)
+        stage=stage,
+        scheduled_start=start,
+        duration=datetime.timedelta(minutes=25),
     )
     MatchRefereeFactory(match=match, referee=referee)
+    if status != Match.Status.SCHEDULED:  # played, or cancelled: it carries a status
+        goals = (None, None) if status == Match.Status.CANCELLED else (2, 1)
+        report_match(match, *goals, status=status)
 
 
 def _worked_elsewhere(user, events):
@@ -55,7 +65,10 @@ def test_the_count_is_the_larger_of_the_two_and_each_is_kept_for_the_hover(tourn
     _volunteer(user, tournament, 4)
     counts = counts_for(referee)
     assert (counts.system, counts.volunteer, counts.suggested) == (2, 4, 4)
-    assert "Worked in our system: 2" in counts.hover and "Volunteer ticked: 4" in counts.hover
+    assert (
+        "Worked in our system (played matches): 2" in counts.hover
+        and "Volunteer ticked: 4" in counts.hover
+    )
 
 
 def test_this_tournament_does_not_count_as_a_past_event(tournament):
@@ -103,7 +116,7 @@ def test_the_edit_form_prefills_and_shows_both_numbers_on_hover(host_client, tou
     url = reverse("tournament:referee_edit", kwargs={"slug": tournament.slug, "pk": referee.pk})
     html = host_client.get(url).content.decode()
     assert 'name="past_events"' in html and 'value="3"' in html
-    assert "Worked in our system: 2" in html and "Volunteer ticked: 3" in html
+    assert "Worked in our system (played matches): 2" in html and "Volunteer ticked: 3" in html
 
 
 def test_the_detail_page_asks_when_the_stored_number_differs(host_client, tournament):
@@ -114,7 +127,7 @@ def test_the_detail_page_asks_when_the_stored_number_differs(host_client, tourna
     url = reverse("tournament:referee_detail", kwargs={"slug": tournament.slug, "pk": referee.pk})
     html = host_client.get(url).content.decode()
     assert "data-past-events-ask" in html and "Use 4" in html
-    assert "Worked in our system: 2" in html  # hover on the number
+    assert "Worked in our system (played matches): 2" in html  # hover on the number
     pick = reverse(
         "tournament:referee_past_events", kwargs={"slug": tournament.slug, "pk": referee.pk}
     )
@@ -184,3 +197,13 @@ def test_an_import_fills_a_blank_without_asking(host_client, tournament):
     referee.refresh_from_db()
     assert referee.past_events == 2
     assert Referee.objects.filter(tournament=tournament).count() == 1
+
+
+def test_only_played_matches_count_as_worked(tournament):
+    user = UserFactory()
+    referee = RefereeFactory(tournament=tournament, user=user)
+    for status in (Match.Status.SCHEDULED, Match.Status.CANCELLED):
+        _worked(RefereeFactory(tournament=TournamentFactory(), user=user), status=status)
+    assert counts_for(referee).system == 0
+    _worked(RefereeFactory(tournament=TournamentFactory(), user=user))
+    assert counts_for(referee).system == 1
