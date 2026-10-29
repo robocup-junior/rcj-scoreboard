@@ -46,7 +46,7 @@ def test_the_standard_template_has_the_decided_defaults():
     assert t.soccer.slot_minutes == 40
     assert [(s.name, s.type, s.rounds, s.format, s.qualifiers) for s in t.soccer.stage_plan] == [
         ("Swiss", "swiss", "auto", None, None),
-        ("Finals", "single_elim", None, "page_playoff", 3),
+        ("Finals", "single_elim", None, "bracket", 4),
     ]
     # Rescue values stay open until the rescue committee confirms them.
     assert (t.rescue.rounds, t.rescue.document_deadline_days_before_start) == (None, None)
@@ -85,6 +85,7 @@ def _broken(mutate):
         (lambda r: r["soccer"]["tables"][0].update(table_type="3v3"), "table_type"),
         (lambda r: r["soccer"]["stage_plan"][0].update(type="ladder"), "type must be"),
         (lambda r: r["soccer"]["stage_plan"][0].update(rounds="many"), "whole number"),
+        (lambda r: r["soccer"]["stage_plan"][1].update(format="ladder"), "format must be"),
         (lambda r: r["rescue"].update(rounds=0), "rescue.rounds"),
     ],
 )

@@ -12,9 +12,10 @@ from soccer.models import ScheduleTemplate
 class LeaguesStepForm(forms.Form):
     """Which catalog leagues the tournament has, and the soccer slot and grid start for all.
 
-    Leagues that already exist are shown ticked and locked: this step only adds. Removing one
-    is the picker's job (it checks what is in use). ``shared_*`` below are opt-in per league:
-    a league with a slot length or grid start of its own keeps it unless its box is ticked.
+    Unticking an existing league removes it, after a confirmation, when nothing hangs off it
+    (the picker's rule: no teams, stages or fields). A league with data stays, its box locked,
+    with a link to its delete page. ``use_shared`` is opt-in per league: a league with a slot
+    length or grid start of its own keeps it unless its box is ticked.
     """
 
     leagues = forms.MultipleChoiceField(
@@ -48,11 +49,14 @@ class LeaguesStepForm(forms.Form):
         help_text="Tick a league to drop its own values and use the ones above.",
     )
 
-    def __init__(self, *args, tournament, template, existing, own_values, **kwargs):
-        """``existing``: catalog keys the tournament already has; ``own_values``: league pk ->
-        label for leagues that override the slot length or grid start."""
+    def __init__(self, *args, tournament, template, existing, locked, own_values, **kwargs):
+        """``existing``: catalog key -> the tournament's league; ``locked``: catalog key -> why
+        that league cannot be removed here; ``own_values``: league pk -> label for leagues that
+        override the slot length or grid start."""
         super().__init__(*args, **kwargs)
         self.tournament = tournament
+        self.existing_leagues = dict(existing)
+        self.locked = dict(locked)
         self.existing = set(existing)
         selectable = [e for e in CATALOG if e.selectable]
         self.fields["leagues"].choices = [(e.key, f"{e.name} ({e.abbrev})") for e in selectable]
@@ -76,8 +80,34 @@ class LeaguesStepForm(forms.Form):
         ticked = set(self.cleaned_data["leagues"])
         if unknown := ticked - set(BY_KEY):
             raise forms.ValidationError(f"Unknown league: {', '.join(sorted(unknown))}.")
-        # An existing league stays whatever the box says: this step only adds.
-        return sorted(ticked | self.existing)
+        # A locked box is disabled, so never posted: those leagues stay. In catalog order, so
+        # leagues are created (and numbered) the way the picker does.
+        ticked |= set(self.locked)
+        return [e.key for e in CATALOG if e.key in ticked]
+
+    @property
+    def removals(self) -> list[str]:
+        """Catalog keys of existing leagues the host unticked (a locked one never is)."""
+        chosen = set(self.cleaned_data["leagues"])
+        return [e.key for e in CATALOG if e.key in self.existing and e.key not in chosen]
+
+    @property
+    def rows(self) -> list[dict]:
+        """The league checkboxes for the template: entry, ticked, the existing league, lock."""
+        if self.is_bound:
+            ticked = set(self.data.getlist("leagues"))
+        else:
+            ticked = set(self.initial["leagues"])
+        return [
+            {
+                "entry": e,
+                "checked": e.key in ticked or e.key in self.locked,
+                "league": self.existing_leagues.get(e.key),
+                "locked": self.locked.get(e.key, ""),
+            }
+            for e in CATALOG
+            if e.selectable
+        ]
 
     def clean_grid_start(self):
         value = self.cleaned_data["grid_start"]
@@ -88,12 +118,14 @@ class LeaguesStepForm(forms.Form):
         return datetime.timedelta(minutes=self.cleaned_data["slot_minutes"])
 
 
-def existing_catalog_keys(leagues) -> set[str]:
-    """Catalog keys of the tournament's leagues, matched like the picker does (key, then name)."""
-    keys = set()
+def existing_catalog_leagues(leagues) -> dict:
+    """Catalog key -> the tournament's league for it, matched like the picker (key, then name)."""
+    found = {}
     for league in leagues:
-        if league.catalog_key in BY_KEY:
-            keys.add(league.catalog_key)
-        elif (entry := catalog_entry_by_name(league.name, league.league_type)) is not None:
-            keys.add(entry.key)
-    return keys
+        key = league.catalog_key if league.catalog_key in BY_KEY else None
+        if key is None:
+            entry = catalog_entry_by_name(league.name, league.league_type)
+            key = entry.key if entry else None
+        if key is not None:
+            found.setdefault(key, league)
+    return found
