@@ -33,6 +33,10 @@
       <span id="generate-help" class="form-actions-help">Add at least one team to generate fixtures.</span>
     {% endif %}
   {% endif %}
+  {% if stage.stage_type == "single_elim" and "schedule.edit" in caps and not is_frozen and not entries and not stage.matches.exists %}
+    <a class="btn btn-outline-primary"
+       href="{% url 'tournament:stage_plan_fixtures_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Plan the bracket ahead</a>
+  {% endif %}
   {% if "league.configure" in caps and is_frozen %}
     <a class="btn btn-outline-warning"
        href="{% url 'tournament:stage_unfreeze' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Unfreeze…</a>

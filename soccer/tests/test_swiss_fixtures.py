@@ -163,14 +163,15 @@ class TestFailuresRollBack:
         _play_rounds(stage, 3)
         with pytest.raises(FixtureGenerationError, match="cannot be paired without rematches"):
             generate_swiss_round(stage)
-        _assert_nothing_written(stage, rounds=3, matches=6)
+        # Round 4 stays planned: three paired rounds (6 rows) plus its 2 pairing-pending rows.
+        _assert_nothing_written(stage, rounds=4, matches=8)
 
     def test_every_team_already_had_a_bye(self):
         stage, _ = _swiss(3, rounds=4)
         _play_rounds(stage, 3)
         with pytest.raises(FixtureGenerationError, match="already received a bye"):
             generate_swiss_round(stage)
-        _assert_nothing_written(stage, rounds=3, matches=6)
+        _assert_nothing_written(stage, rounds=4, matches=7)
 
     def test_standings_losing_an_active_team(self, monkeypatch):
         stage, _ = _swiss(4)

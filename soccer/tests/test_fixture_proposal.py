@@ -30,7 +30,9 @@ def stage(request):
 def _stored(stage):
     return [
         (m.sequence, m.code, m.home_team and m.home_team.name, m.away_team and m.away_team.name)
+        # Swiss rounds planned ahead (#378) are pending rows beyond the proposal.
         for m in Match.objects.filter(stage=stage)
+        .exclude(stage_round__isnull=False, stage_round__paired_at__isnull=True)
         .select_related("home_team", "away_team")
         .order_by("sequence")
     ]
