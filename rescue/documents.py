@@ -60,7 +60,7 @@ from django.views.generic import TemplateView, View
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, TournamentScopedMixin
 from core.models import League, StaffGrant, Team
 from core.richtext import sanitize_answer_html
-from core.roles import REVIEWER_ROLE, Cap, Sport
+from core.roles import REVIEWER_ROLES, Cap, Sport
 from core.storage import delete_storage_file_on_commit
 from rescue.portal import TeamPortalMixin, get_or_create_team_profile, team_portal_url
 
@@ -534,38 +534,46 @@ class RescueDocumentReviewer(models.Model):
 
 
 def sync_reviewer_rows(tournament, *, revoked=None) -> None:
-    """Keep a ``RescueDocumentReviewer`` row in every rescue league for each reviewer grant.
+    """Keep a ``RescueDocumentReviewer`` row in every league of the sport for each reviewer grant.
 
-    Reviewer grants are always rescue-wide. Called after a reviewer grant is added,
-    after a rescue league is created, and (with ``revoked``, already deleted) after a
-    grant is removed. Rows created here carry ``via_grant=True``; on revoke only those
-    rows (and their review assignments) are deleted, unless another reviewer grant of
-    the user remains. Older rows added by hand (``via_grant=False``) are never touched.
+    Each sport has its own reviewer role (``REVIEWER_ROLES``: ``rescue.reviewer``,
+    ``soccer.reviewer``) and a grant covers every league of that sport. Called after a
+    reviewer grant is added, after a league is created, and (with ``revoked``, already
+    deleted) after a grant is removed. Rows created here carry ``via_grant=True``; on
+    revoke only those rows of the revoked role's sport (and their review assignments) are
+    deleted, unless another grant of the same role remains. Older rows added by hand
+    (``via_grant=False``) are never touched.
     """
-    granted_users = set(
-        StaffGrant.objects.filter(tournament=tournament, role=REVIEWER_ROLE).values_list(
-            "user_id", flat=True
-        )
+    grants = list(
+        StaffGrant.objects.filter(
+            tournament=tournament, role__in=list(REVIEWER_ROLES.values())
+        ).values_list("user_id", "role")
     )
-    if not granted_users and revoked is None:
+    if not grants and revoked is None:
         return
-    rescue_leagues = set(
-        League.objects.filter(tournament=tournament, league_type=League.Type.RESCUE).values_list(
-            "pk", flat=True
+    for sport, role_key in REVIEWER_ROLES.items():
+        granted_users = {user_id for user_id, role in grants if role == role_key}
+        league_ids = set(
+            League.objects.filter(tournament=tournament, league_type=sport).values_list(
+                "pk", flat=True
+            )
         )
-    )
-    RescueDocumentReviewer.objects.bulk_create(
-        [
-            RescueDocumentReviewer(user_id=user_id, league_id=league_id, via_grant=True)
-            for user_id in granted_users
-            for league_id in rescue_leagues
-        ],
-        ignore_conflicts=True,
-    )
-    if revoked is not None and revoked.user_id not in granted_users:
-        RescueDocumentReviewer.objects.filter(
-            user_id=revoked.user_id, league_id__in=rescue_leagues, via_grant=True
-        ).delete()
+        RescueDocumentReviewer.objects.bulk_create(
+            [
+                RescueDocumentReviewer(user_id=user_id, league_id=league_id, via_grant=True)
+                for user_id in granted_users
+                for league_id in league_ids
+            ],
+            ignore_conflicts=True,
+        )
+        if (
+            revoked is not None
+            and revoked.role == role_key
+            and revoked.user_id not in granted_users
+        ):
+            RescueDocumentReviewer.objects.filter(
+                user_id=revoked.user_id, league_id__in=league_ids, via_grant=True
+            ).delete()
 
 
 class RescueDocumentReview(models.Model):
@@ -665,7 +673,7 @@ class RescueDocumentAdminHubView(CapabilityRequiredMixin, TemplateView):
     (``RescueDocumentConfigView`` and friends below still own the actual
     functionality; this view is read-only, pure aggregation)."""
 
-    required_caps = Cap.RESCUE_DOCS_CONFIGURE
+    required_caps = Cap.DOCS_CONFIGURE
     capability_sport = Sport.RESCUE
 
     template_name = "rescue/document_admin.html"
@@ -737,7 +745,7 @@ class RescueDocumentConfigView(CapabilityRequiredMixin, LeagueScopedMixin, Templ
     module's docstring's "Host config builder note" for the visual
     block/question builder's scope."""
 
-    required_caps = Cap.RESCUE_DOCS_CONFIGURE
+    required_caps = Cap.DOCS_CONFIGURE
 
     template_name = "rescue/document_config.html"
 
@@ -839,7 +847,7 @@ class RescueTeamDocumentListView(CapabilityRequiredMixin, TemplateView):
     every team is always in the response regardless; only the pre-
     filled control values differ from a bare visit)."""
 
-    required_caps = Cap.RESCUE_DOCS_CONFIGURE
+    required_caps = Cap.DOCS_CONFIGURE
     capability_sport = Sport.RESCUE
 
     template_name = "rescue/document_teams.html"
@@ -1107,14 +1115,14 @@ class RescueDocumentFormView(TeamPortalMixin, View):
         config = self._config()
         document = self._document(config)
         editable = not self.tournament.is_archived and (
-            self.staff_can(Cap.RESCUE_DOCS_CONFIGURE) or document.is_editable(config)
+            self.staff_can(Cap.DOCS_CONFIGURE) or document.is_editable(config)
         )
         return self._render(request, config, document, editable=editable)
 
     def post(self, request, *args, **kwargs):
         config = self._config()
         document = self._document(config)
-        if not self.staff_can(Cap.RESCUE_DOCS_CONFIGURE) and not document.is_editable(config):
+        if not self.staff_can(Cap.DOCS_CONFIGURE) and not document.is_editable(config):
             return HttpResponseForbidden("This document submission is not currently editable.")
 
         answers, file_uploads, errors = _validate_answers(config, document, request)
@@ -1191,7 +1199,7 @@ class RescueDocumentAnswerImageUploadView(TeamPortalMixin, View):
         document, _created = RescueTeamDocument.objects.get_or_create(
             profile=self.profile, config=config
         )
-        if not self.staff_can(Cap.RESCUE_DOCS_CONFIGURE) and not document.is_editable(config):
+        if not self.staff_can(Cap.DOCS_CONFIGURE) and not document.is_editable(config):
             return JsonResponse(
                 {"error": "This document submission is not currently editable."}, status=403
             )
