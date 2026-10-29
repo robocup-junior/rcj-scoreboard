@@ -45,7 +45,7 @@ from soccer.models import (
     RefereeLeagueEligibility,
     RefereeTeamConflict,
 )
-from soccer.models.referee import check_window_in_tournament
+from soccer.models.referee import check_window_in_tournament, format_window
 from soccer.scheduling import effective_match_duration
 
 COLUMNS = (
@@ -59,6 +59,7 @@ COLUMNS = (
     "eligible_leagues",
     "available_windows",
     "cannot_host",
+    "notify_consent",
 )
 #: Columns old files still carry: accepted so they import, ignored, and warned about.
 LEGACY_COLUMNS = ("position",)
@@ -96,6 +97,22 @@ _DEFAULTS = {
 def normalize_name(s: str) -> str:
     """Case-, whitespace- and Unicode-form-insensitive key (see ``core.affiliation.name_key``)."""
     return name_key(s)
+
+
+def full_name(data: dict) -> str:
+    return f"{data['first_name']} {data['last_name']}".strip()
+
+
+def windows_from_iso(pairs) -> list[tuple[datetime.datetime, datetime.datetime]]:
+    """``ParsedRow.data["windows"]`` (``[start_iso, end_iso]`` pairs) as aware datetimes."""
+    return [
+        (datetime.datetime.fromisoformat(s), datetime.datetime.fromisoformat(e)) for s, e in pairs
+    ]
+
+
+def windows_to_iso(windows) -> list[list[str]]:
+    """The JSON-safe inverse of ``windows_from_iso``."""
+    return [[start.isoformat(), end.isoformat()] for start, end in windows]
 
 
 class _NonexistentTime(ValueError):
@@ -210,13 +227,6 @@ def window_warning(name: str, windows, tz) -> str | None:
         f"{name}: {'. '.join(parts)}. They are kept as separate windows, and auto-place "
         "only assigns a match that fits inside one window."
     )
-
-
-def format_window(start: datetime.datetime, end: datetime.datetime, tz) -> str:
-    start, end = start.astimezone(tz), end.astimezone(tz)
-    if start.date() == end.date():
-        return f"{start:%Y-%m-%d %H:%M}-{end:%H:%M}"
-    return f"{start:%Y-%m-%d %H:%M} - {end:%Y-%m-%d %H:%M}"
 
 
 def parse_referee_file(file_like: IO[bytes], filename: str, tournament) -> ParsedImport:
@@ -519,14 +529,19 @@ def _parse_row(raw: dict, row_number: int, present: set, lookups: _Lookups, tour
     warnings: dict[str, str] = {}
     if "available_windows" in present:
         _parse_windows_cell(cell("available_windows"), tournament, tz, errors, data)
-        windows = [
-            (datetime.datetime.fromisoformat(s), datetime.datetime.fromisoformat(e))
-            for s, e in data.get("windows", [])
-        ]
-        if warning := window_warning(_full_name(data).strip(), windows, tz):
+        windows = windows_from_iso(data.get("windows", []))
+        if warning := window_warning(full_name(data), windows, tz):
             warnings["available_windows"] = warning
     if "cannot_host" in present:
         _parse_teams(cell("cannot_host"), lookups, errors, data)
+    if "notify_consent" in present:
+        consent = cell("notify_consent").casefold()
+        if not consent or consent in _FALSE:
+            data["notify_consent"] = False
+        elif consent in _TRUE:
+            data["notify_consent"] = True
+        else:
+            errors["notify_consent"] = f"Not a yes/no value: {cell('notify_consent')!r}"
 
     return ParsedRow(
         row_number=row_number,
@@ -537,12 +552,8 @@ def _parse_row(raw: dict, row_number: int, present: set, lookups: _Lookups, tour
     )
 
 
-def _full_name(data: dict) -> str:
-    return f"{data['first_name']} {data['last_name']}"
-
-
 def _name_key(data: dict) -> str:
-    return normalize_name(_full_name(data))
+    return normalize_name(full_name(data))
 
 
 def _validate_and_classify(records, present: set, tournament, tz) -> list[ParsedRow]:
@@ -555,7 +566,7 @@ def _validate_and_classify(records, present: set, tournament, tz) -> list[Parsed
     named = [r for r in rows if not ({"first_name", "last_name"} & r.errors.keys())]
     existing_by_name: dict[str, list[Referee]] = defaultdict(list)
     if named:
-        for referee in Referee.objects.filter(tournament=tournament):
+        for referee in Referee.objects.filter(tournament=tournament).select_related("user"):
             existing_by_name[normalize_name(f"{referee.first_name} {referee.last_name}")].append(
                 referee
             )
@@ -565,7 +576,7 @@ def _validate_and_classify(records, present: set, tournament, tz) -> list[Parsed
         if len(matches) > 1:
             row.errors["name"] = (
                 f"{len(matches)} referees in this tournament are already named "
-                f"{_full_name(row.data)}; rename or delete the extras first."
+                f"{full_name(row.data)}; rename or delete the extras first."
             )
             row.action = "error"
         elif matches:
@@ -582,6 +593,7 @@ def _validate_and_classify(records, present: set, tournament, tz) -> list[Parsed
         if row.action == "create":
             for key, default in _DEFAULTS.items():
                 row.data.setdefault(key, list(default) if isinstance(default, list) else default)
+            _check_notify_consent(row, None)
         elif row.action == "update":
             _fill_from_existing(row, existing[row.existing_pk], state, lookups, tz)
             if not row.diff:
@@ -658,7 +670,7 @@ class _ExistingState:
         return {
             "active": referee.active,
             "league_ids": list(self.league_ids[referee.pk]),
-            "windows": [[s.isoformat(), e.isoformat()] for s, e in self.windows[referee.pk]],
+            "windows": windows_to_iso(self.windows[referee.pk]),
             "conflict_team_ids": list(self.team_ids[referee.pk]),
         }
 
@@ -673,13 +685,13 @@ def _fill_from_existing(row: ParsedRow, referee: Referee, state, lookups: _Looku
     data.setdefault("organizations", list(referee.organizations))
     data.setdefault("regions", list(referee.regions))
 
-    old_name = f"{referee.first_name} {referee.last_name}"
+    old_name = f"{referee.first_name} {referee.last_name}".strip()
     if (data["first_name"], data["last_name"]) != (referee.first_name, referee.last_name):
-        if _full_name(data) == old_name:  # a word moved between first and last name
+        if full_name(data) == old_name:  # a word moved between first and last name
             old_name = f"{referee.first_name} / {referee.last_name}"
             row.diff["name"] = f"{old_name} → {data['first_name']} / {data['last_name']}"
         else:
-            row.diff["name"] = f"{old_name} → {_full_name(data)}"
+            row.diff["name"] = f"{old_name} → {full_name(data)}"
     if data["active"] != referee.active:
         row.diff["active"] = f"{_yes_no(referee.active)} → {_yes_no(data['active'])}"
     if data["experience"] != _level_text(referee.experience_level):
@@ -704,14 +716,11 @@ def _fill_from_existing(row: ParsedRow, referee: Referee, state, lookups: _Looku
     old_league_ids = state.league_ids[pk]
     data.setdefault("league_ids", sorted(old_league_ids))
     old_windows = sorted(state.windows[pk])
-    data.setdefault("windows", [[s.isoformat(), e.isoformat()] for s, e in old_windows])
+    data.setdefault("windows", windows_to_iso(old_windows))
     old_team_ids = state.team_ids[pk]
     data.setdefault("conflict_team_ids", sorted(old_team_ids))
 
-    new_windows = sorted(
-        (datetime.datetime.fromisoformat(s), datetime.datetime.fromisoformat(e))
-        for s, e in data["windows"]
-    )
+    new_windows = sorted(windows_from_iso(data["windows"]))
     changes = {
         "eligible_leagues": (
             {lookups.abbrev_by_id[i] for i in old_league_ids},
@@ -730,6 +739,34 @@ def _fill_from_existing(row: ParsedRow, referee: Referee, state, lookups: _Looku
     for key, (before, after) in changes.items():
         if before != after:
             row.diff[key] = f"{_show(before, tz)} → {_show(after, tz)}"
+    _check_notify_consent(row, referee)
+
+
+def referee_email(referee: Referee) -> str:
+    """The address schedule emails go to: the linked account's, else the login email."""
+    return (referee.user.email if referee.user_id else referee.login_email or "").strip().lower()
+
+
+def _check_notify_consent(row: ParsedRow, referee: Referee | None) -> None:
+    """A "yes" in the consent column records the referee's agreement to schedule emails.
+
+    The file carries no address, so it works on the referee's login email; without one the
+    consent cannot be recorded and the row says so. A "no" or blank cell changes nothing
+    (the referee, or a host on the form, switches emails off).
+    """
+    if not row.data.get("notify_consent"):
+        return
+    email = referee_email(referee) if referee is not None else ""
+    if not email:
+        row.warnings["notify_consent"] = (
+            "Schedule emails not switched on: this referee has no login email yet."
+        )
+        row.data["notify_consent"] = False
+        return
+    from core.notifications.optin import has_active_optin
+
+    if not has_active_optin(referee.tournament, email):
+        row.diff["notify_consent"] = "no → yes (schedule emails)"
 
 
 def _level_text(level) -> str | None:
@@ -781,10 +818,7 @@ def current_data(referee: Referee) -> dict:
         "organizations": list(referee.organizations),
         "regions": list(referee.regions),
         "league_ids": list(referee.league_eligibilities.values_list("league_id", flat=True)),
-        "windows": [
-            [start.isoformat(), end.isoformat()]
-            for start, end in referee.availability.values_list("starts_at", "ends_at")
-        ],
+        "windows": windows_to_iso(referee.availability.values_list("starts_at", "ends_at")),
         "conflict_team_ids": list(referee.conflicts.values_list("team_id", flat=True)),
     }
 
@@ -812,10 +846,7 @@ def _problems(
 
 def _all_problems(referee: Referee, assignments: list[MatchReferee], data: dict) -> list[str]:
     name = f"{referee.first_name} {referee.last_name}"
-    windows = [
-        (datetime.datetime.fromisoformat(s), datetime.datetime.fromisoformat(e))
-        for s, e in data["windows"]
-    ]
+    windows = windows_from_iso(data["windows"])
     league_ids = set(data["league_ids"])
     problems = []
     for assignment in assignments:

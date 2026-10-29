@@ -1,17 +1,4 @@
-<div>
-  <label for="fbar-league">League</label>
-  <select id="fbar-league" name="league" class="form-select form-select-sm{% if 'league' in state.values %} set{% endif %}"{% if request.GET.focus == "league" %} autofocus{% endif %}>
-    <option value="">All leagues</option>
-    {% for league in leagues %}
-      <option value="{{ league.pk }}"{% if state.values.league.pk == league.pk %} selected{% endif %}>{{ league.abbrev }} · {{ league.name }}</option>
-    {% endfor %}
-  </select>
-</div>
-<div>
-  <label for="fbar-q">Name</label>
-  <input id="fbar-q" name="q" type="search" class="form-control form-control-sm{% if 'q' in state.values %} set{% endif %}"
-         placeholder="Search teams" value="{{ state.values.q|default:'' }}" autocomplete="off"{% if request.GET.focus == "q" %} autofocus{% endif %}>
-</div>
+{% include "_filter_league_name.html" with q_placeholder="Search teams" %}
 <div>
   <label for="fbar-country">Country</label>
   <select id="fbar-country" name="country" class="form-select form-select-sm{% if 'country' in state.values %} set{% endif %}"{% if request.GET.focus == "country" %} autofocus{% endif %}>
