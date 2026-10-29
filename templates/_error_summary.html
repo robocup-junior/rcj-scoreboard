@@ -11,7 +11,7 @@
     <ul class="mb-0">
       {% for err in form.non_field_errors %}<li>{{ err }}</li>{% endfor %}
       {% for field in form %}{% for err in field.errors %}
-        <li>{% if field.is_hidden %}{{ err }}{% else %}<a href="#{{ field.id_for_label|default:field.auto_id }}" class="alert-link">{{ field.label }}</a>: {{ err }}{% endif %}</li>
+        <li>{% if field.is_hidden %}{{ err }}{% else %}<a href="#{{ field.id_for_label|default:field.auto_id }}" class="alert-link jump-link">{{ field.label }}</a>: {{ err }}{% endif %}</li>
       {% endfor %}{% endfor %}
       {% for err in summary_errors %}<li>{{ err }}</li>{% endfor %}
     </ul>

@@ -108,8 +108,8 @@ def edit_stage_fix(stage, back_to_name: str) -> dict:
 
 
 def manage_teams_fix(stage) -> dict:
-    """Fix link to the stage's Teams & fixtures page (no round-trip: it has its own actions)."""
-    return fix_link(stage, "tournament:entry_list", "Manage teams")
+    """Fix link to the stage's Fixtures page (no round-trip: it has its own actions)."""
+    return fix_link(stage, "tournament:entry_list", "Open fixtures")
 
 
 def stage_type_label(stage) -> str:

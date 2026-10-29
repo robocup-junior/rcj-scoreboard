@@ -2398,3 +2398,9 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .chip:hover .x { color: var(--accent); }
 .side-item .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-left: auto; flex: none; }
 .side-item .count + .dot { margin-left: 0; }
+
+/* In-page jump links (error summary): marked with a down arrow, smooth scroll */
+.jump-link::after { content: " ↓"; }
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
+}
