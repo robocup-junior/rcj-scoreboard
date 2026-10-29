@@ -41,11 +41,11 @@ from core.scopes import (
 from core.setup_apply import apply_template
 from core.setup_copy import copy_setup
 from core.team_contacts import linked_teams
+from core.todo import TodoContext, build_panel, tournament_todo
 from core.views.join import join_link
 from core.views.setup_wizard import next_open_step
 from core.views.volunteer_request import volunteer_link
 from core.volunteer_requests import decidable_requests
-from core.todo import TodoContext, build_panel, tournament_todo
 
 
 class HomeView(TemplateView):

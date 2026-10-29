@@ -264,6 +264,11 @@ TAGS: dict[str, Tags] = {
     ),
     "soccer.InspectionCustomItem": Tags(SETUP, leagues=("league_id",)),  # null: every league
     "soccer.InspectionSwitchedOffItem": Tags(SETUP, leagues=("league_id",)),
+    "soccer.InspectionCondition": Tags(
+        GAMEPLAY,
+        leagues=("inspection__robot__team__league_id",),
+        teams=("inspection__robot__team_id",),
+    ),
     "rescue.RescueRound": _none(SETUP, "tournament-wide Rescue round names"),
     "rescue.RescueField": _none(SETUP, "a Rescue field, not a core Field (plan Q6)"),
     "rescue.RescueMap": Tags(SETUP, leagues=("stage__league_id",)),

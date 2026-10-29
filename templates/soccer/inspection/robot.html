@@ -26,12 +26,13 @@
       {# Measurement criteria in a two-column grid; result + notes full width. #}
       <div class="form-grid">
         {% for field in form.visible_fields %}
-          {% if field.name != "result" and field.name != "notes" %}
+          {% if field.name != "result" and field.name != "notes" and field.name != "conditions" %}
             {% include "tournament/_form_field.html" with field=field %}
           {% endif %}
         {% endfor %}
       </div>
       {% include "tournament/_form_field.html" with field=form.result %}
+      {% include "tournament/_form_field.html" with field=form.conditions %}
       {% include "tournament/_form_field.html" with field=form.notes %}
     </form>
   </div>

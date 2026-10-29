@@ -21,15 +21,17 @@ from core.nav import safe_next_url
 from core.roles import Cap, Sport
 from soccer.inspection import (
     MAC_PATTERN,
+    clear_if_all_met,
     day_bounds,
     first_match_starts,
     league_inspection_robots,
     mint_robots,
     normalize_mac,
     rollup_status,
+    sync_conditions,
     tournament_today,
 )
-from soccer.inspection_criteria import BATTERY, describe_battery, template_for
+from soccer.inspection_criteria import BATTERY, CHOICE, describe_battery, template_for
 from soccer.inspection_custom import checklist_for, custom_items_for, switched_off_keys
 from soccer.inspection_forms import (
     InspectionCustomItemForm,
@@ -408,15 +410,24 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
         if not form.is_valid():
             return self._render(form, status=400)
         today = tournament_today(self.tournament)
+        result = form.cleaned_data["result"]
+        conditional = result == Inspection.Result.CONDITIONAL
         with transaction.atomic():
+            previous = self.robot.inspections.filter(inspection_date=today).first()
+            was_cleared = (
+                previous is not None
+                and previous.result == Inspection.Result.CONDITIONAL
+                and previous.cleared_at is not None
+            )
+            defaults = {
+                "result": result,
+                "notes": form.cleaned_data.get("notes", ""),
+                "inspected_by": request.user,
+            }
+            if not conditional:  # only a Conditional can be cleared
+                defaults.update(cleared_at=None, cleared_by=None, cleared_how="", clear_note="")
             inspection, _ = Inspection.objects.update_or_create(
-                robot=self.robot,
-                inspection_date=today,
-                defaults={
-                    "result": form.cleaned_data["result"],
-                    "notes": form.cleaned_data.get("notes", ""),
-                    "inspected_by": request.user,
-                },
+                robot=self.robot, inspection_date=today, defaults=defaults
             )
             for crit, values, passed, inputs in form.measurement_rows():
                 InspectionMeasurement.objects.update_or_create(
@@ -424,6 +435,15 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
                     criterion_key=crit.key,
                     defaults={**values, "passed": passed, "inputs": inputs},
                 )
+            if conditional:
+                added = sync_conditions(inspection, form.condition_lines())
+                if was_cleared and added:  # a new condition reopens a cleared Conditional
+                    inspection.cleared_at, inspection.cleared_by = None, None
+                    inspection.cleared_how, inspection.clear_note = "", ""
+                    inspection.save(
+                        update_fields=["cleared_at", "cleared_by", "cleared_how", "clear_note"]
+                    )
+                clear_if_all_met(inspection, user=request.user)
             # Adopt photos taken earlier today; per-row save() so auditlog sees it.
             day_start, day_end = day_bounds(today, tournament_tz(self.tournament))
             for photo in self.robot.photos.filter(
@@ -431,12 +451,22 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
             ):
                 photo.inspection = inspection
                 photo.save(update_fields=["inspection"])
-        messages.success(
-            request,
-            f"Checklist saved for robot {self.robot.number} ({inspection.get_result_display()}).",
-        )
+        messages.success(request, self._saved_message(inspection))
         # Stay put: inspectors check the robot's photos before moving on (#201).
         return self.redirect_to_robot(saved="checklist", anchor="checklist")
+
+    def _saved_message(self, inspection):
+        message = (
+            f"Checklist saved for robot {self.robot.number} ({inspection.get_result_display()}"
+        )
+        if inspection.result == Inspection.Result.CONDITIONAL:
+            conditions = list(inspection.conditions.all())
+            open_count = sum(1 for c in conditions if not c.is_met)
+            if inspection.cleared_at is not None:
+                message += ", cleared"
+            else:
+                message += f", {open_count} condition{'s' if open_count != 1 else ''} open"
+        return message + ")."
 
     def photo_context(self, day):
         return photo_context(self.robot, day)
@@ -445,9 +475,15 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
         inspection = self.robot.inspections.filter(inspection_date=today).first()
         if inspection is None:
             return {}
-        initial = {"result": inspection.result, "notes": inspection.notes}
+        initial = {
+            "result": inspection.result,
+            "notes": inspection.notes,
+            "conditions": "\n".join(c.text for c in inspection.conditions.all()),
+        }
         for m in inspection.measurements.all():
-            value = m.value_number if m.value_number is not None else m.value_bool
+            value = m.value_choice or (
+                m.value_number if m.value_number is not None else m.value_bool
+            )
             if value is None:
                 continue
             key = f"crit_{m.criterion_key}"
@@ -499,6 +535,9 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
                 {
                     "crit": crit,
                     "measurement": measurements.get(crit.key),
+                    "choice_label": dict(crit.choices).get(measurements[crit.key].value_choice, "")
+                    if crit.kind == CHOICE and crit.key in measurements
+                    else "",
                     "how": describe_battery(
                         measurements[crit.key].inputs, measurements[crit.key].value_number
                     )

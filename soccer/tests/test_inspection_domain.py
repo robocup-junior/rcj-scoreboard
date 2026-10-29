@@ -90,7 +90,7 @@ class TestRobotsAndStatus:
         InspectionFactory(robot=three, inspection_date=DAY - datetime.timedelta(days=1))
         InspectionFactory(robot=one, inspection_date=DAY + datetime.timedelta(days=1), notes="x")
         assert team_inspection_robots(team, DAY) == [
-            {"robot": 1, "status": "ok", "note": "loose"},
+            {"robot": 1, "status": "conditional", "note": "loose"},
             {"robot": 2, "status": "failed", "note": "too heavy"},
             {"robot": 3, "status": "missing", "note": ""},
         ]
@@ -204,3 +204,47 @@ class TestForms:
         assert form_class().fields["result"].choices[0][0] == ""
         assert "result" in form_class({"result": ""}).errors
         assert "crit_voltage_v" in form_class({"crit_voltage_v": "-21", "result": "pass"}).errors
+
+
+@pytest.mark.django_db
+class TestConditionalStatus:
+    def _team(self):
+        return TeamFactory(league=LeagueInspectionProfileFactory(robots_per_team=2).league)
+
+    def test_rollup_ranks_missing_failed_conditional_ok(self):
+        from soccer.inspection import rollup_status
+
+        row = lambda status: {"robot": 1, "status": status, "note": ""}  # noqa: E731
+        assert rollup_status([row("ok"), row("conditional")]) == "conditional"
+        assert rollup_status([row("conditional"), row("failed")]) == "failed"
+        assert rollup_status([row("conditional"), row("missing")]) == "missing"
+        assert rollup_status([row("ok"), row("ok")]) == "ok"
+
+    def test_open_conditional_is_conditional_and_cleared_is_ok(self):
+        team = self._team()
+        one, two = (RobotFactory(team=team, number=n) for n in (1, 2))
+        InspectionFactory(robot=two, inspection_date=DAY)
+        inspection = InspectionFactory(robot=one, inspection_date=DAY, result="conditional")
+        assert team_inspection_status(team, DAY) == "conditional"
+        inspection.cleared_at = datetime.datetime(2026, 6, 10, 12, tzinfo=datetime.UTC)
+        inspection.cleared_how = "committee"
+        inspection.save()
+        assert team_inspection_status(team, DAY) == "ok"
+
+    def test_only_a_conditional_can_be_cleared(self):
+        inspection = InspectionFactory(result="pass")
+        inspection.cleared_at = datetime.datetime(2026, 6, 10, 12, tzinfo=datetime.UTC)
+        with pytest.raises(IntegrityError), transaction.atomic():
+            inspection.save()
+
+    def test_kicker_choice_criterion(self):
+        from soccer.inspection_criteria import template_for
+
+        for category in ("vision", "entry_ir"):
+            kicker = next(c for c in template_for(category) if c.key == "kicker_compliant")
+            assert [kicker.evaluate(value_choice=v) for v in ("yes", "none", "no", "")] == [
+                True,
+                True,
+                False,
+                None,
+            ]

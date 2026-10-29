@@ -8,6 +8,7 @@ from soccer.inspection_criteria import (
     BATTERY,
     BOOL,
     CELL_TYPES,
+    CHOICE,
     MAX_BATTERY_CELLS,
     resolve_battery,
     template_for,
@@ -242,6 +243,20 @@ def _battery_fields(crit):
     }
 
 
+CONDITION_MAX_LENGTH = 200
+
+
+def parse_condition_lines(text: str) -> list[str]:
+    """One condition per non-blank line, trimmed, in order, repeats dropped."""
+    seen, lines = set(), []
+    for raw in (text or "").splitlines():
+        line = " ".join(raw.split())
+        if line and line.casefold() not in seen:
+            seen.add(line.casefold())
+            lines.append(line)
+    return lines
+
+
 def build_inspection_form_class(category: str, league=None):
     """A Form with one optional ``crit_<key>`` field per criterion plus ``result``/``notes``.
 
@@ -258,6 +273,13 @@ def build_inspection_form_class(category: str, league=None):
         key = f"crit_{crit.key}"
         if crit.kind == BATTERY:
             fields.update(_battery_fields(crit))
+        elif crit.kind == CHOICE:
+            fields[key] = forms.ChoiceField(
+                label=crit.label,
+                required=False,
+                choices=[("", "---------"), *crit.choices],
+                help_text=crit.rule,
+            )
         elif crit.kind == BOOL:
             fields[key] = forms.NullBooleanField(
                 label=crit.label, required=False, help_text=crit.rule
@@ -274,7 +296,18 @@ def build_inspection_form_class(category: str, league=None):
 
     # Blank first choice so an untouched submit cannot certify the robot.
     fields["result"] = forms.ChoiceField(choices=[("", "---------"), *Inspection.Result.choices])
-    fields["notes"] = forms.CharField(required=False, widget=forms.Textarea(attrs={"rows": 3}))
+    fields["conditions"] = forms.CharField(
+        label="Conditions",
+        required=False,
+        widget=forms.Textarea(attrs={"rows": 3}),
+        help_text=(
+            "One per line. Required for Conditional: what the team must fix or show before "
+            "this robot plays. The match's referee ticks each one off before kick-off."
+        ),
+    )
+    fields["notes"] = forms.CharField(
+        label="Notes (optional)", required=False, widget=forms.Textarea(attrs={"rows": 3})
+    )
 
     def resolve_batteries(self):
         """Resolve each battery criterion's inputs; a mixed or partial entry is an error."""
@@ -323,6 +356,17 @@ def build_inspection_form_class(category: str, league=None):
         # PASS alongside a failing measurement is contradictory; CONDITIONAL is the override.
         cleaned = forms.Form.clean(self)
         self.resolve_batteries()
+        if cleaned.get("result") == Inspection.Result.CONDITIONAL:
+            if not self.condition_lines():
+                self.add_error(
+                    "conditions",
+                    "A Conditional result needs at least one condition (one per line).",
+                )
+            too_long = [c for c in self.condition_lines() if len(c) > CONDITION_MAX_LENGTH]
+            if too_long:
+                self.add_error(
+                    "conditions", f"A condition is at most {CONDITION_MAX_LENGTH} characters."
+                )
         if self.errors or cleaned.get("result") != Inspection.Result.PASS:
             return cleaned
         for crit, _values, passed, _inputs in self.measurement_rows():
@@ -335,6 +379,12 @@ def build_inspection_form_class(category: str, league=None):
 
     fields["notices"] = notices
     fields["switched_off"] = switched_off
+
+    def condition_lines(self):
+        """The ``conditions`` text as a list of lines: trimmed, no blanks, no repeats."""
+        return parse_condition_lines(self.cleaned_data.get("conditions", ""))
+
+    fields["condition_lines"] = condition_lines
     fields["resolve_batteries"] = resolve_batteries
     fields["measurement_rows"] = measurement_rows
     fields["clean"] = clean
