@@ -317,12 +317,11 @@ class TestTournamentUpdateView:
         assert tournament.slug != "new-slug"
 
 
-def _schedule_payload(match=25, period=10, half_time=5, brk=5, **extra):
+def _schedule_payload(match=40, period=10, half_time=5, **extra):
     return {
         "default_match_duration_minutes": match,
         "default_period_duration_minutes": period,
         "default_half_time_duration_minutes": half_time,
-        "break_between_matches_minutes": brk,
         **extra,
     }
 
@@ -342,20 +341,18 @@ class TestScheduleSettingsView:
         assert b'value="37"' in host_client.get(url).content
 
     def test_host_saves_minutes_as_durations(self, host_client, tournament, url):
-        response = host_client.post(url, _schedule_payload(match=34, period=14, half_time=6, brk=2))
+        response = host_client.post(url, _schedule_payload(match=34, period=14, half_time=6))
         assert response["Location"] == f"/t/{tournament.slug}/"
         template = ScheduleTemplate.objects.get(tournament=tournament)
         assert (
             template.default_match_duration,
             template.default_period_duration,
             template.default_half_time_duration,
-            template.break_between_matches,
             template.autoplace_enabled,  # unchecked box is absent from the POST
         ) == (
             datetime.timedelta(minutes=34),
             datetime.timedelta(minutes=14),
             datetime.timedelta(minutes=6),
-            datetime.timedelta(minutes=2),
             False,
         )
 
@@ -374,7 +371,7 @@ class TestScheduleSettingsView:
         assert response.status_code == 400
         assert error_field in response.context["form"].errors
         template = ScheduleTemplate.objects.get(tournament=tournament)
-        assert template.default_match_duration == datetime.timedelta(minutes=25)
+        assert template.default_match_duration == datetime.timedelta(minutes=40)
         assert template.default_period_duration == datetime.timedelta(minutes=10)
 
     def test_untouched_sub_minute_durations_survive_a_save(self, host_client, tournament, url):
@@ -384,12 +381,11 @@ class TestScheduleSettingsView:
             default_period_duration=datetime.timedelta(seconds=525),
             default_half_time_duration=datetime.timedelta(0),
         )
-        payload = _schedule_payload(match=18, period=9, half_time=0, brk=7)
+        payload = _schedule_payload(match=18, period=9, half_time=0)
         assert host_client.post(url, payload).status_code == 302
         template = ScheduleTemplate.objects.get(tournament=tournament)
         assert template.default_match_duration == datetime.timedelta(seconds=1050)
         assert template.default_period_duration == datetime.timedelta(seconds=525)
-        assert template.break_between_matches == datetime.timedelta(minutes=7)
 
     @pytest.mark.parametrize(("next_value", "back"), [("/back/", True), ("//evil.com/", False)])
     def test_round_trips_to_a_safe_next(self, host_client, tournament, url, next_value, back):
@@ -403,7 +399,7 @@ class TestScheduleSettingsView:
     def test_slot_equal_to_live_clock_and_zero_half_time_are_valid(self, host_client, url):
         payload = _schedule_payload(match=29, period=12, half_time=5)
         assert host_client.post(url, payload).status_code == 302
-        payload = _schedule_payload(match=20, period=10, half_time=0, brk=0)
+        payload = _schedule_payload(match=20, period=10, half_time=0)
         assert host_client.post(url, payload).status_code == 302
 
 

@@ -41,8 +41,9 @@ class ScheduleTemplate(models.Model):
     tournament = models.OneToOneField(
         Tournament, on_delete=models.CASCADE, related_name="schedule_template"
     )
+    # The slot: what one match reserves on its field, period, half-time and buffer included.
     default_match_duration = models.DurationField(
-        default=datetime.timedelta(minutes=25),
+        default=datetime.timedelta(minutes=40),
         validators=[MinValueValidator(datetime.timedelta(seconds=1))],
     )
     default_period_duration = models.DurationField(
@@ -50,9 +51,6 @@ class ScheduleTemplate(models.Model):
         validators=[MinValueValidator(datetime.timedelta(seconds=1))],
     )
     default_half_time_duration = models.DurationField(
-        default=datetime.timedelta(minutes=5), validators=[MinValueValidator(datetime.timedelta(0))]
-    )
-    break_between_matches = models.DurationField(
         default=datetime.timedelta(minutes=5), validators=[MinValueValidator(datetime.timedelta(0))]
     )
     referees_per_match = models.PositiveSmallIntegerField(
@@ -96,10 +94,6 @@ class ScheduleTemplate(models.Model):
                 ),
                 name="soccer_scheduletemplate_live_clock_fits_slot",
             ),
-            models.CheckConstraint(
-                condition=models.Q(break_between_matches__gte=datetime.timedelta(0)),
-                name="soccer_scheduletemplate_break_non_negative",
-            ),
         ]
 
     def __str__(self) -> str:
@@ -116,7 +110,7 @@ class ScheduleTemplate(models.Model):
             return
         slot, period, half_time = durations
         if period * 2 + half_time > slot:
-            message = "Two periods plus half-time must fit within the match duration."
+            message = "Two periods plus half-time must fit within the slot length."
             raise ValidationError(
                 {"default_period_duration": message, "default_half_time_duration": message}
             )
@@ -128,15 +122,11 @@ class LeagueScheduleOverrides(models.Model):
     league = models.OneToOneField(
         "core.League", on_delete=models.CASCADE, related_name="schedule_overrides"
     )
+    # Slot length override; null inherits the tournament default.
     match_duration = models.DurationField(
         null=True,
         blank=True,
         validators=[MinValueValidator(datetime.timedelta(seconds=1))],
-    )
-    break_between_matches = models.DurationField(
-        null=True,
-        blank=True,
-        validators=[MinValueValidator(datetime.timedelta(0))],
     )
 
     class Meta:
@@ -145,11 +135,6 @@ class LeagueScheduleOverrides(models.Model):
                 condition=models.Q(match_duration__isnull=True)
                 | models.Q(match_duration__gt=datetime.timedelta(0)),
                 name="soccer_league_slot_positive",
-            ),
-            models.CheckConstraint(
-                condition=models.Q(break_between_matches__isnull=True)
-                | models.Q(break_between_matches__gte=datetime.timedelta(0)),
-                name="soccer_league_break_nonnegative",
             ),
         ]
 

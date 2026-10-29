@@ -72,9 +72,7 @@ def change(match, field, start, *, version=None, refs=None):
 
 
 def test_league_and_match_overrides_share_timing_and_validation(stage):
-    override = LeagueScheduleOverrides.objects.create(
-        league=stage.league, match_duration=18 * MIN, break_between_matches=0 * MIN
-    )
+    override = LeagueScheduleOverrides.objects.create(league=stage.league, match_duration=18 * MIN)
     match = pending_match(stage, duration=None)
     assert effective_match_duration(match) == 18 * MIN
     timing = effective_match_timing(match)
@@ -87,36 +85,27 @@ def test_league_and_match_overrides_share_timing_and_validation(stage):
         override.full_clean()
 
 
-@pytest.mark.parametrize("earlier_long_break", [True, False])
-def test_shared_field_uses_longer_adjacent_league_break(
-    tournament, league, stage, earlier_long_break
-):
+def test_shared_field_allows_back_to_back_slots_of_different_leagues(tournament, league, stage):
     other_league = LeagueFactory(tournament=tournament)
     other_stage = StageFactory(league=other_league)
-    for lg, gap in (
-        (league, 0 if earlier_long_break else 15),
-        (other_league, 15 if earlier_long_break else 0),
-    ):
-        LeagueScheduleOverrides.objects.create(
-            league=lg, match_duration=20 * MIN, break_between_matches=gap * MIN
-        )
+    for lg in (league, other_league):
+        LeagueScheduleOverrides.objects.create(league=lg, match_duration=20 * MIN)
     field = open_field(tournament)
     scheduled_match(other_stage, field=field, duration=None)
     match = pending_match(stage, duration=None)
     report = autoplace_stage(stage, n_referees_per_match=0)
     assert report.placed_count == 1
     match.refresh_from_db()
-    assert match.scheduled_start == at(tournament, 9, 35)
+    assert match.scheduled_start == at(tournament, 9, 20)
 
 
-def test_gap_applies_to_match_just_outside_field_window(tournament, league, stage):
-    LeagueScheduleOverrides.objects.create(league=league, break_between_matches=10 * MIN)
+def test_slot_ending_exactly_at_the_next_start_does_not_collide(tournament, league, stage):
     field = open_field(tournament, start=datetime.time(10))
     scheduled_match(StageFactory(league=league), field=field, start=at(tournament, 9, 35))
     match = pending_match(stage)
     autoplace_stage(stage, n_referees_per_match=0)
     match.refresh_from_db()
-    assert match.scheduled_start == at(tournament, 10, 10)
+    assert match.scheduled_start == at(tournament, 10)
 
 
 def test_tournament_zero_ref_setting_places_without_referee_setup(stage):
@@ -381,7 +370,7 @@ def test_resolve_changes_only_requested_match_and_obeys_setting(stage):
     match.refresh_from_db()
     blocker.refresh_from_db()
     other.refresh_from_db()
-    assert match.scheduled_start == at(tournament, 9, 30)
+    assert match.scheduled_start == at(tournament, 9, 25)
     assert match.version == 1
     assert blocker.scheduled_start == at(tournament, 9) and blocker.version == 0
     assert other.scheduled_start is None and other.version == 0
@@ -397,14 +386,13 @@ def test_league_form_roundtrip_null_and_override(league):
         "points_loss": 0,
         "bye_home_goals": 10,
         "match_duration_minutes": 17,
-        "break_between_matches_minutes": 0,
     }
     form = LeagueForm(payload, instance=league)
     assert form.is_valid(), form.errors
     form.save()
     override = LeagueScheduleOverrides.objects.get(league=league)
-    assert override.match_duration == 17 * MIN and override.break_between_matches == 0 * MIN
-    payload.update(match_duration_minutes="", break_between_matches_minutes="")
+    assert override.match_duration == 17 * MIN
+    payload.update(match_duration_minutes="")
     form = LeagueForm(payload, instance=league)
     assert form.is_valid(), form.errors
     form.save()

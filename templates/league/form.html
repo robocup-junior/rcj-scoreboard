@@ -19,10 +19,9 @@
   <div data-league-type-soccer-config>
     <fieldset class="setup-section">
       <legend>Match timing</legend>
-      <p class="setup-intro">Leave either value blank to use the tournament default. Shared fields allow the longer break required by the two leagues.</p>
+      <p class="setup-intro">Leave blank to use the tournament default. The slot is the time one match reserves on its field, buffer included.</p>
       <div class="setup-grid">
         {% include "soccer/_setup_field.html" with field=form.match_duration_minutes hide_help=True %}
-        {% include "soccer/_setup_field.html" with field=form.break_between_matches_minutes hide_help=True %}
       </div>
     </fieldset>
     <fieldset class="setup-section">

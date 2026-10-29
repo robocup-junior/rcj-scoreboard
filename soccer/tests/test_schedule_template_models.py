@@ -14,10 +14,9 @@ pytestmark = pytest.mark.django_db
 
 def test_tournament_gets_a_default_template(tournament):
     template = tournament.schedule_template
-    assert template.default_match_duration == datetime.timedelta(minutes=25)
+    assert template.default_match_duration == datetime.timedelta(minutes=40)
     assert template.default_period_duration == datetime.timedelta(minutes=10)
     assert template.default_half_time_duration == datetime.timedelta(minutes=5)
-    assert template.break_between_matches == datetime.timedelta(minutes=5)
     assert template.autoplace_enabled is True
     assert ScheduleTemplateFactory(tournament=tournament).pk == template.pk
     with pytest.raises(IntegrityError):
@@ -36,11 +35,9 @@ def test_raw_save_does_not_create_template(tournament):
         ("default_match_duration", 0, False),
         ("default_match_duration", -300, False),
         ("default_period_duration", 0, False),
-        ("default_period_duration", 660, False),  # 2 * 11 min + 5 min > 25 min slot
+        ("default_period_duration", 1200, False),  # 2 * 20 min + 5 min > 40 min slot
         ("default_half_time_duration", -1, False),
         ("default_half_time_duration", 0, True),
-        ("break_between_matches", -1, False),
-        ("break_between_matches", 0, True),
     ],
 )
 def test_template_duration_validation(tournament, field, seconds, valid):

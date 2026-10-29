@@ -238,13 +238,12 @@ def test_sweeps_past_team_busy_in_another_stage(tournament, league, stage, field
     assert match.field == field
 
 
-def test_field_break_between_matches(tournament, stage, field, ref):
-    tournament.schedule_template.break_between_matches = datetime.timedelta(minutes=15)
-    tournament.schedule_template.save()
+def test_matches_run_back_to_back_on_a_field(tournament, stage, field, ref):
+    """The slot includes any buffer, so nothing is left between two slots."""
     matches = [pending_match(stage), pending_match(stage)]
 
     assert scheduling.autoplace_stage(stage).placed_count == 2
-    assert _starts(matches) == [at(tournament, 9), at(tournament, 9, 40)]
+    assert _starts(matches) == [at(tournament, 9), at(tournament, 9, 25)]
 
 
 def test_reset_clears_and_replaces_scheduled_matches(tournament, stage, field, ref):

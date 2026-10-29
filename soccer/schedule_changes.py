@@ -24,7 +24,6 @@ from soccer.scheduling import (
     _overlaps,
     _ref_eligible_for_slot,
     _validate_inputs,
-    effective_match_break,
     effective_match_duration,
     field_slot_blockers,
     referees_per_match_for,
@@ -51,7 +50,7 @@ class ScheduleChange:
 def placement_conflicts(placement, state, *, allow_unconfigured_field=False):
     """Report all hard conflicts, including the match's existing referee assignments."""
     match, pitch, start = placement.match, placement.field, placement.start
-    duration, gap = effective_match_duration(match), effective_match_break(match)
+    duration = effective_match_duration(match)
     end = start + duration
     problems = []
     tournament = match.stage.league.tournament
@@ -85,8 +84,8 @@ def placement_conflicts(placement, state, *, allow_unconfigured_field=False):
         problems.append(
             f"The whole match must fit within the tournament dates ({tournament.timezone})."
         )
-    if field_slot_blockers(start, end, state.field_occupancy.get(pitch.pk, []), gap):
-        problems.append("Field overlaps another match or its required break.")
+    if field_slot_blockers(start, end, state.field_occupancy.get(pitch.pk, [])):
+        problems.append("Field overlaps another match.")
     for label, team_id in (("Home", match.home_team_id), ("Away", match.away_team_id)):
         if team_id is not None and _overlaps(start, end, state.team_occupancy.get(team_id, [])):
             problems.append(f"{label} team already has a match at this time.")
@@ -315,11 +314,8 @@ def overlapping_matches(placement):
     for other in others:
         other_start = other.scheduled_start
         other_end = other_start + effective_match_duration(other)
-        gap = max(effective_match_break(match), effective_match_break(other))
-        field_collision = other.field_id == pitch.pk and not (
-            end + gap <= other_start or start >= other_end + gap
-        )
         overlap = not (end <= other_start or start >= other_end)
+        field_collision = other.field_id == pitch.pk and overlap
         people_collision = overlap and (
             bool(team_ids & {other.home_team_id, other.away_team_id})
             or bool(
