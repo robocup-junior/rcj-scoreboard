@@ -26,6 +26,13 @@ from soccer.models import (
 
 logger = logging.getLogger(__name__)
 
+# The se_bracket_size values each knockout format may store.
+_SIZES_BY_FORMAT = {
+    KNOCKOUT_BRACKET: SUPPORTED_SE_BRACKET_SIZES,
+    KNOCKOUT_PAGE_PLAYOFF: PAGE_PLAYOFF_SIZES,
+    KNOCKOUT_FINAL_THIRD: (FINAL_THIRD_SIZE,),
+}
+
 # Placeholder prefixes; ``resolve`` matches dependents on these.
 WINNER_PREFIX = "Winner of "
 RUNNERUP_PREFIX = "Runner-up of "
@@ -54,10 +61,16 @@ def generate_single_elim(stage, *, actor=None):
             supported=(*SUPPORTED_SE_BRACKET_SIZES, *PAGE_PLAYOFF_SIZES),
             lock_parents=("league",),
         )
+        bracket_size = config.se_bracket_size
+        supported = _SIZES_BY_FORMAT.get(config.knockout_format, ())
+        if bracket_size not in supported:
+            raise FixtureGenerationError(
+                f"SoccerStageConfig for stage {stage.name!r} has se_bracket_size={bracket_size}, "
+                f"not in {sorted(supported)} for knockout_format={config.knockout_format!r}."
+            )
         assert_no_existing_matches(stage)
         # Entries are locked too: admin paths that re-point a team do not take the Stage lock.
         entries = list(active_entries_by_seed(stage, for_update=True))
-        bracket_size = config.se_bracket_size
         t = len(entries)
         if t == 0:
             raise FixtureGenerationError(
