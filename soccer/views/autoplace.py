@@ -44,6 +44,7 @@ _UNPLACED_REASON_LABELS = {
     UnplacedReason.TEAMS_NOT_RESOLVED.value: "Teams not yet resolved",
     UnplacedReason.NO_VALID_SLOT.value: "No valid field + time slot",
     UnplacedReason.INSUFFICIENT_REFEREES.value: "Not enough eligible referees",
+    UnplacedReason.WAITS_FOR_SCHEDULE.value: "Waits for earlier matches",
 }
 
 
@@ -96,6 +97,8 @@ class _UnplacedRow(NamedTuple):
 
 
 def _unplaced_detail_text(reason: str, detail: dict) -> str:
+    if reason == UnplacedReason.WAITS_FOR_SCHEDULE.value:
+        return str(detail.get("message", ""))
     if reason != UnplacedReason.INSUFFICIENT_REFEREES.value:
         return ""
     iso = detail.get("attempted_start_iso", "")
