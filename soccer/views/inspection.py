@@ -3,9 +3,12 @@
 import datetime
 import re
 from functools import cached_property
+from urllib.parse import urlencode
 
 from django.contrib import messages
+from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
+from django.db.models import Count
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -82,9 +85,17 @@ class LeagueInspectionProfileView(
         form.instance.league = self.league
         form.save()
         messages.success(self.request, "Inspection profile saved.")
+        self.has_surplus = Robot.objects.filter(
+            team__league=self.league, number__gt=form.instance.robots_per_team
+        ).exists()
         return super().form_valid(form)
 
     def get_success_url(self):
+        if getattr(self, "has_surplus", False):
+            messages.warning(
+                self.request, "Some robots are now above the profile. You can remove them here."
+            )
+            return self.url("soccer:inspection_surplus_robots")
         return self.url("tournament:league_detail")
 
 
@@ -110,6 +121,15 @@ class LeagueInspectionDashboardView(CapabilityRequiredMixin, LeagueScopedMixin, 
                 pk: [row for row in rows if (pk, row["robot"]) in existing]
                 for pk, rows in robots.items()
             }
+        names = {
+            (team_id, number): name
+            for team_id, number, name in Robot.objects.filter(team__in=teams)
+            .exclude(name="")
+            .values_list("team_id", "number", "name")
+        }
+        for team_id, team_robots in robots.items():
+            for row in team_robots:
+                row["name"] = names.get((team_id, row["robot"]), "")
         now = timezone.now()
         rows = []
         for team in teams:
@@ -135,6 +155,49 @@ class LeagueInspectionDashboardView(CapabilityRequiredMixin, LeagueScopedMixin, 
             has_profile=profile is not None,
             **kwargs,
         )
+
+
+class InspectionSurplusRobotsView(
+    TournamentLockedPostMixin, CapabilityRequiredMixin, LeagueScopedMixin, TemplateView
+):
+    """Robots above the profile's ``robots_per_team``: list them and delete the ticked ones."""
+
+    template_name = "soccer/inspection/surplus_robots.html"
+    required_caps = Cap.LEAGUE_CONFIGURE
+
+    def surplus(self):
+        profile = getattr(self.league, "inspection_profile", None)
+        if profile is None:
+            raise Http404("League is not inspectable.")
+        return Robot.objects.filter(
+            team__league=self.league, number__gt=profile.robots_per_team
+        ).select_related("team")
+
+    def get_context_data(self, **kwargs):
+        robots = list(
+            self.surplus()
+            .annotate(
+                inspection_count=Count("inspections", distinct=True),
+                photo_count=Count("photos", distinct=True),
+            )
+            .order_by("team__name", "number")
+        )
+        return super().get_context_data(
+            robots=robots, profile=self.league.inspection_profile, **kwargs
+        )
+
+    def post(self, request, *args, **kwargs):
+        ids = [pk for pk in request.POST.getlist("robot") if pk.isdigit()]
+        deleted = 0
+        for robot in self.surplus().filter(pk__in=ids):
+            robot.delete()  # per row: the cascade is logged
+            deleted += 1
+        if deleted:
+            noun = "robot" if deleted == 1 else "robots"
+            messages.success(request, f"Deleted {deleted} surplus {noun}.")
+        else:
+            messages.info(request, "No robots were ticked.")
+        return redirect(self.url("soccer:inspection_surplus_robots"))
 
 
 class InspectionScanRobotView(CapabilityRequiredMixin, LeagueScopedMixin, View):
@@ -208,15 +271,38 @@ class _RobotScopedMixin(CapabilityRequiredMixin, LeagueScopedMixin):
         robot, _ = Robot.objects.get_or_create(team=team, number=number)
         return robot
 
-    def redirect_to_robot(self, saved=None, anchor=None):
-        """Back to the robot page; ``saved`` flashes that section, ``anchor`` scrolls to it."""
+    def redirect_to_robot(self, saved=None, anchor=None, date=None):
+        """Back to the robot page; ``saved`` flashes that section, ``anchor`` scrolls to it.
+
+        ``date`` (a past day the committee corrected) keeps that day on screen.
+        """
         kwargs = {"team_pk": self.kwargs["team_pk"], "number": self.kwargs["number"]}
         url = self.url("soccer:robot_inspection", **kwargs)
-        if saved:
-            url += f"?saved={saved}"
+        query = {key: value for key, value in (("saved", saved), ("date", date)) if value}
+        if query:
+            url += "?" + urlencode(query)
         if anchor:
             url += f"#{anchor}"
         return redirect(url)
+
+    def can_edit_day(self, day, today) -> bool:
+        """Today is for every inspector; a past day inside the event is the committee's."""
+        if day == today:
+            return True
+        tournament = self.tournament
+        return self.holds(Cap.SOCCER_INSPECTION_OVERRIDE) and tournament.start_date <= day <= min(
+            today, tournament.end_date
+        )
+
+    def posted_day(self, today):
+        """The day a POST is about: its ``date`` field (default today); 403 when not editable."""
+        try:
+            day = datetime.date.fromisoformat(self.request.POST.get("date") or "")
+        except ValueError:
+            day = today
+        if not self.can_edit_day(day, today):
+            raise PermissionDenied("Only the soccer committee can change a past day.")
+        return day
 
     def open_conditional(self):
         """The robot's open Conditional (from any day), as a ``RobotBlock``, or None."""
@@ -267,20 +353,21 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
     def get(self, request, *args, **kwargs):
         today = tournament_today(self.tournament)
         view_date = _requested_date(request, today)
-        if view_date != today:
+        if not self.can_edit_day(view_date, today):
             return self._render_readonly(view_date, today)
         form_class = build_inspection_form_class(self.profile.category)
-        return self._render(form_class(initial=self._initial_for(today)))
+        return self._render(form_class(initial=self._initial_for(view_date)), day=view_date)
 
     def post(self, request, *args, **kwargs):
         form = build_inspection_form_class(self.profile.category)(request.POST)
-        if not form.is_valid():
-            return self._render(form, status=400)
         today = tournament_today(self.tournament)
+        day = self.posted_day(today)
+        if not form.is_valid():
+            return self._render(form, status=400, day=day)
         result = form.cleaned_data["result"]
         conditional = result == Inspection.Result.CONDITIONAL
         with transaction.atomic():
-            previous = self.robot.inspections.filter(inspection_date=today).first()
+            previous = self.robot.inspections.filter(inspection_date=day).first()
             was_cleared = (
                 previous is not None
                 and previous.result == Inspection.Result.CONDITIONAL
@@ -294,7 +381,7 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
             if not conditional:  # only a Conditional can be cleared
                 defaults.update(cleared_at=None, cleared_by=None, cleared_how="", clear_note="")
             inspection, _ = Inspection.objects.update_or_create(
-                robot=self.robot, inspection_date=today, defaults=defaults
+                robot=self.robot, inspection_date=day, defaults=defaults
             )
             for crit, values, passed, inputs in form.measurement_rows():
                 InspectionMeasurement.objects.update_or_create(
@@ -312,7 +399,7 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
                     )
                 clear_if_all_met(inspection, user=request.user)
             # Adopt photos taken earlier today; per-row save() so auditlog sees it.
-            day_start, day_end = day_bounds(today, tournament_tz(self.tournament))
+            day_start, day_end = day_bounds(day, tournament_tz(self.tournament))
             for photo in self.robot.photos.filter(
                 inspection__isnull=True, created_at__gte=day_start, created_at__lt=day_end
             ):
@@ -320,7 +407,9 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
                 photo.save(update_fields=["inspection"])
         messages.success(request, self._saved_message(inspection))
         # Stay put: inspectors check the robot's photos before moving on (#201).
-        return self.redirect_to_robot(saved="checklist", anchor="checklist")
+        return self.redirect_to_robot(
+            saved="checklist", anchor="checklist", date=day.isoformat() if day != today else None
+        )
 
     def _saved_message(self, inspection):
         message = (
@@ -366,12 +455,14 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
                 initial[key] = value
         return initial
 
-    def _render(self, form, status=200):
+    def _render(self, form, status=200, day=None):
         today = tournament_today(self.tournament)
+        day = day or today
         context = self.robot_context(
             form=form,
-            today=today,
-            **self.photo_context(today),
+            today=day,
+            is_past_day=day != today,
+            **self.photo_context(day),
             saved=self.request.GET.get("saved", ""),
             modules=self.robot.modules.order_by("mac_address"),
             unassigned_modules=Module.objects.filter(
@@ -428,6 +519,41 @@ class RobotInspectionClearView(TournamentLockedPostMixin, _RobotScopedMixin, Vie
             messages.success(request, f"Cleared the open conditions of robot {self.robot.number}.")
         next_url = safe_next_url(request)
         return redirect(next_url) if next_url else self.redirect_to_robot()
+
+
+class RobotRenameView(TournamentLockedPostMixin, _RobotScopedMixin, View):
+    """Give a robot a name (shown as "Robot 2 · Striker"); blank removes it."""
+
+    def post(self, request, *args, **kwargs):
+        name = " ".join((request.POST.get("name") or "").split())
+        if len(name) > Robot._meta.get_field("name").max_length:
+            messages.error(request, "That name is too long.")
+        else:
+            robot = self.robot
+            robot.name = name
+            robot.save(update_fields=["name"])
+            messages.success(
+                request,
+                f"Robot {robot.number} is now called {name}." if name else "Robot name removed.",
+            )
+        return self.redirect_to_robot()
+
+
+class RobotInspectionDeleteView(TournamentLockedPostMixin, _RobotScopedMixin, View):
+    """The committee deletes a day's inspection (the day is in the body, never in the URL)."""
+
+    required_caps = Cap.SOCCER_INSPECTION_OVERRIDE
+
+    def post(self, request, *args, **kwargs):
+        today = tournament_today(self.tournament)
+        day = self.posted_day(today)
+        inspection = self.robot.inspections.filter(inspection_date=day).first()
+        if inspection is None:
+            messages.info(request, f"No inspection of robot {self.robot.number} on {day}.")
+        else:
+            inspection.delete()  # measurements and conditions cascade; photos keep their files
+            messages.success(request, f"Deleted the {day} inspection of robot {self.robot.number}.")
+        return self.redirect_to_robot()
 
 
 class RobotPhotoUploadView(_RobotScopedMixin, View):

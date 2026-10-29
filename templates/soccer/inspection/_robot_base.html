@@ -10,7 +10,7 @@
 
 {% block tournament_heading %}
   <span class="lg-code">{{ league.abbrev }}</span>
-  {{ team.name }} — Robot {{ robot.number }}
+  {{ team.name }} — Robot {{ robot.number }}{% if robot.name %} · {{ robot.name }}{% endif %}
 {% endblock %}
 
 {% block tournament_actions %}
@@ -22,6 +22,15 @@
 {% endblock %}
 
 {% block tournament_content %}
+  {% if not tournament.is_archived %}
+    <form method="post" class="photo-upload-row mb-3"
+          action="{% url 'soccer:robot_rename' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number %}">
+      {% csrf_token %}
+      <input type="text" name="name" value="{{ robot.name }}" maxlength="100" class="form-control"
+             placeholder="Robot name (optional)" aria-label="Robot name">
+      <button type="submit" class="btn btn-outline-secondary">Rename robot</button>
+    </form>
+  {% endif %}
   {% include "soccer/inspection/_open_conditions.html" %}
   {% include "soccer/inspection/_open_conditions.html" %}
   {% include "soccer/inspection/_robot_photos.html" %}
