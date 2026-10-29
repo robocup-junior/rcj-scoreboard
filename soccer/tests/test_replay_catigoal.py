@@ -207,6 +207,15 @@ def test_command_refuses_a_tournament_it_did_not_create(settings, tmp_path):
 
 
 @pytest.mark.django_db
+def test_command_refuses_to_reset_an_archived_replay(settings):
+    settings.DEBUG = True
+    TournamentFactory(slug="replay-go2026", external_ref={REPLAY_MARKER: True}, is_archived=True)
+    with pytest.raises(CommandError, match="archived"):
+        call_command("replay_catigoal", str(DATA), "--reset")
+    assert Tournament.objects.filter(slug="replay-go2026").count() == 1
+
+
+@pytest.mark.django_db
 def test_command_refuses_with_debug_off(settings):
     settings.DEBUG = False
     with pytest.raises(CommandError, match="DEBUG is off"):
