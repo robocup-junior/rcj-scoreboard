@@ -2,6 +2,7 @@ from django import forms
 from django.core.files.uploadedfile import SimpleUploadedFile
 from PIL import Image
 
+from core.league_catalog import catalog_entry_for
 from soccer.inspection import normalize_mac
 from soccer.inspection_criteria import (
     BATTERY,
@@ -11,13 +12,20 @@ from soccer.inspection_criteria import (
     resolve_battery,
     template_for,
 )
+from soccer.inspection_custom import checklist_for
 from soccer.inspection_photos import (
     ROBOT_PHOTO_MAX_BYTES,
     make_thumbnail,
     strip_metadata,
     validate_original,
 )
-from soccer.models import Inspection, LeagueInspectionProfile, Module, RobotPhoto
+from soccer.models import (
+    Inspection,
+    InspectionCustomItem,
+    LeagueInspectionProfile,
+    Module,
+    RobotPhoto,
+)
 
 
 class LeagueInspectionProfileForm(forms.ModelForm):
@@ -40,6 +48,17 @@ class LeagueInspectionProfileForm(forms.ModelForm):
         default_robots = LeagueInspectionProfile.default_robots_per_team_for_league_type(
             league_type
         )
+        # A standard league (by its catalog key or name, retired names included) brings its
+        # own checklist, pre-selected; the host may still change it (regions adapt the rules).
+        entry = catalog_entry_for(self.league) if self.league is not None else None
+        if (
+            entry is not None
+            and not self.instance.pk
+            and entry.inspection_category in {v for v, _ in self.allowed_category_choices}
+        ):
+            self.initial.setdefault("category", entry.inspection_category)
+            if entry.robots_per_team:
+                self.initial.setdefault("robots_per_team", entry.robots_per_team)
         if default_category is not None:
             self.initial.setdefault("category", default_category)
             self.fields["category"].initial = default_category
@@ -87,6 +106,53 @@ class LeagueInspectionProfileForm(forms.ModelForm):
         if robots is None:
             raise forms.ValidationError(self.fields["robots_per_team"].error_messages["required"])
         return robots
+
+
+class InspectionCustomItemForm(forms.Form):
+    """Add a check or a notice to the checklist of one league, or of the whole tournament."""
+
+    SCOPE_LEAGUE, SCOPE_TOURNAMENT = "league", "tournament"
+
+    label = forms.CharField(max_length=200)
+    kind = forms.ChoiceField(
+        choices=InspectionCustomItem.Kind.choices,
+        initial=InspectionCustomItem.Kind.CHECK,
+        help_text=(
+            "A check is answered yes or no and can fail the robot. A notice is only shown to "
+            "the inspector, to tell the team; it is never recorded and never blocks a Pass."
+        ),
+    )
+    applies_to = forms.ChoiceField(
+        label="Applies to",
+        choices=[("category", "This league's checklist"), ("all", "Every checklist")],
+        initial="category",
+    )
+    scope = forms.ChoiceField(
+        label="Leagues",
+        choices=[
+            (SCOPE_LEAGUE, "This league only"),
+            (SCOPE_TOURNAMENT, "Every league of the tournament"),
+        ],
+        initial=SCOPE_LEAGUE,
+    )
+
+    def __init__(self, *args, profile=None, can_scope_tournament=False, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.profile = profile
+        if not can_scope_tournament:
+            self.fields["scope"].choices = self.fields["scope"].choices[:1]
+
+    def clean_label(self):
+        label = " ".join(self.cleaned_data["label"].split())
+        if not label:
+            raise forms.ValidationError("Enter the text of the item.")
+        return label
+
+    @property
+    def category(self):
+        if self.cleaned_data["applies_to"] == "all" or self.profile is None:
+            return ""
+        return self.profile.category
 
 
 class RobotPhotoForm(forms.ModelForm):
@@ -176,10 +242,19 @@ def _battery_fields(crit):
     }
 
 
-def build_inspection_form_class(category: str):
-    """A Form with one optional ``crit_<key>`` field per criterion plus ``result``/``notes``."""
+def build_inspection_form_class(category: str, league=None):
+    """A Form with one optional ``crit_<key>`` field per criterion plus ``result``/``notes``.
+
+    With ``league``, the hosts' own checks join the standard ones and their notices are kept
+    on ``form.notices`` (shown to the inspector, never recorded).
+    """
+    criteria, notices, switched_off = (
+        checklist_for(league, category, with_switched_off=True)
+        if league is not None
+        else (template_for(category), [], [])
+    )
     fields = {}
-    for crit in template_for(category):
+    for crit in criteria:
         key = f"crit_{crit.key}"
         if crit.kind == BATTERY:
             fields.update(_battery_fields(crit))
@@ -204,7 +279,7 @@ def build_inspection_form_class(category: str):
     def resolve_batteries(self):
         """Resolve each battery criterion's inputs; a mixed or partial entry is an error."""
         self.batteries = {}
-        for crit in template_for(category):
+        for crit in criteria:
             if crit.kind != BATTERY:
                 continue
             key = f"crit_{crit.key}"
@@ -225,7 +300,7 @@ def build_inspection_form_class(category: str):
     def measurement_rows(self):
         """``(criterion, values, passed, inputs)`` per criterion of the validated form."""
         rows = []
-        for crit in template_for(category):
+        for crit in criteria:
             tolerance, max_allowed, inputs = None, None, {}
             if crit.kind == BATTERY:
                 raw, tolerance, max_allowed, inputs = self.batteries.get(
@@ -258,6 +333,8 @@ def build_inspection_form_class(category: str):
                 )
         return cleaned
 
+    fields["notices"] = notices
+    fields["switched_off"] = switched_off
     fields["resolve_batteries"] = resolve_batteries
     fields["measurement_rows"] = measurement_rows
     fields["clean"] = clean

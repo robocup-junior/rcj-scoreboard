@@ -104,6 +104,97 @@ class LeagueInspectionProfile(models.Model):
         return cls.ROBOTS_PER_TEAM_BY_CATEGORY.get(category)
 
 
+class InspectionCustomItem(models.Model):
+    """A host-added line on the inspection checklist: a pass/fail check or a notice (#379).
+
+    A *check* is one more yes/no criterion, recorded like the standard ones. A *notice* is
+    information the inspector gives the team; it is never recorded and never blocks a Pass.
+    ``league`` empty means every league of the tournament; ``category`` empty means every
+    checklist category. Items are deactivated, not deleted, so recorded answers keep their label.
+    """
+
+    class Kind(models.TextChoices):
+        CHECK = "check", "Check (pass/fail)"
+        NOTICE = "notice", "Notice for the team"
+
+    tournament = models.ForeignKey(
+        Tournament, on_delete=models.CASCADE, related_name="inspection_custom_items"
+    )
+    league = models.ForeignKey(
+        League,
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="inspection_custom_items",
+        help_text="Empty: every league of the tournament.",
+    )
+    category = models.CharField(
+        max_length=16,
+        blank=True,
+        choices=LeagueInspectionProfile.Category.choices,
+        help_text="Empty: every checklist category.",
+    )
+    kind = models.CharField(max_length=8, choices=Kind.choices, default=Kind.CHECK)
+    label = models.CharField(max_length=200)
+    position = models.PositiveSmallIntegerField(default=0, help_text="Lower comes first.")
+    active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["position", "pk"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(kind__in=["check", "notice"]),
+                name="soccer_inspectioncustomitem_kind_valid",
+            ),
+        ]
+
+    def __str__(self):
+        return self.label
+
+    def clean(self):
+        if (
+            self.league_id
+            and self.tournament_id
+            and self.league.tournament_id != self.tournament_id
+        ):
+            raise ValidationError({"league": "The league belongs to another tournament."})
+
+    @property
+    def key(self):
+        """The ``criterion_key`` of its recorded answers (a check only)."""
+        return f"custom_{self.pk}"
+
+    @property
+    def is_check(self):
+        return self.kind == self.Kind.CHECK
+
+
+class InspectionSwitchedOffItem(models.Model):
+    """A standard (rulebook) checklist item a host switched off for one league (#379).
+
+    The item stays listed as "switched off for this league", so inspectors know it is not
+    checked. Switching it back on deletes the row; both changes are audited.
+    """
+
+    league = models.ForeignKey(
+        League, on_delete=models.CASCADE, related_name="inspection_switched_off_items"
+    )
+    criterion_key = models.CharField(max_length=40)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["league", "criterion_key"],
+                name="soccer_inspectionswitchedoff_league_key_uniq",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.criterion_key} switched off for {self.league_id}"
+
+
 class Robot(models.Model):
     team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name="robots")
     number = models.PositiveSmallIntegerField(
