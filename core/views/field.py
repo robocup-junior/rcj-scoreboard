@@ -14,14 +14,10 @@ from django.shortcuts import get_object_or_404
 from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, UpdateView
 
+from core.archive_views import TournamentLockedPostMixin
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.field import FieldAvailabilityForm, FieldForm
-from core.mixins import (
-    CapabilityRequiredMixin,
-    LeagueScopedMixin,
-    PublicOrMemberMixin,
-    TournamentLockedPostMixin,
-)
+from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
 from core.models import Field
 from core.nav import NextUrlMixin, safe_next_url
 from core.roles import Cap

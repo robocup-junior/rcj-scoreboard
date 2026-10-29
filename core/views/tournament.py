@@ -7,6 +7,7 @@ from django.shortcuts import get_object_or_404, redirect
 from django.views.generic import TemplateView
 from django.views.generic.edit import FormView, UpdateView
 
+from core.archive_views import TournamentLockedPostMixin
 from core.crud import (
     ConfirmDeleteView,
     FailedSaveStatusMixin,
@@ -18,12 +19,7 @@ from core.forms.tournament import (
     TournamentCreateForm,
     TournamentUpdateForm,
 )
-from core.mixins import (
-    CapabilityRequiredMixin,
-    PublicOrMemberMixin,
-    RegionAdminRequiredMixin,
-    TournamentLockedPostMixin,
-)
+from core.mixins import CapabilityRequiredMixin, PublicOrMemberMixin, RegionAdminRequiredMixin
 from core.models import Team, Tournament, TournamentMembership
 from core.nav import NextUrlMixin
 from core.roles import Cap
