@@ -449,7 +449,7 @@ def test_the_plans_step_makes_the_templates_plan_for_each_league(host_client, so
     assert sir.stages.get(name="Swiss").soccer_config.swiss_rounds == 4
     assert sv.stages.get(name="Swiss").soccer_config.swiss_rounds == 3
     finals = sir.stages.get(name="Finals").soccer_config
-    assert (finals.knockout_format, finals.se_bracket_size) == ("page_playoff", 3)
+    assert (finals.knockout_format, finals.se_bracket_size) == ("bracket", 4)
 
 
 def test_a_league_that_has_stages_is_left_alone(host_client, soccer_leagues):

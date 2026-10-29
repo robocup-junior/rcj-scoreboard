@@ -315,7 +315,7 @@ class SetupVenueView(TournamentLockedPostMixin, _SetupMixin, FailedSaveStatusMix
 class SetupPlansView(TournamentLockedPostMixin, _SetupMixin, FailedSaveStatusMixin, FormView):
     """``setup/plans/``: the template's stage plan for each soccer league that has no stages.
 
-    "Swiss (auto rounds) → Finals (page playoff, top 3)" by default. A league that already has
+    "Swiss (auto rounds) → Finals (a top-4 bracket with a third-place match)" by default. A league that already has
     stages is left alone and shown with a link to its page. Only stages and their configs are
     made now; planned knockout slots come with ``soccer.stage_plan.create_stage_plan`` once #378's
     planned rounds are on this branch.
