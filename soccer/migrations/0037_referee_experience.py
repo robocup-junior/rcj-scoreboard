@@ -10,7 +10,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ('core', '0031_merge_0028_user_nav_sport_order_0030_merge'),
-        ('soccer', '0034_stage_referees_per_match'),
+        ('soccer', '0036_soccerstageconfig_third_place_match'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 

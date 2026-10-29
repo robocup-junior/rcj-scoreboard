@@ -1,11 +1,11 @@
-"""0035 drops Priority (``position``) outright: nothing is converted into experience."""
+"""0037 drops Priority (``position``) outright: nothing is converted into experience."""
 
 import pytest
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 
-BEFORE = [("soccer", "0034_stage_referees_per_match")]
-AFTER = [("soccer", "0035_referee_experience")]
+BEFORE = [("soccer", "0036_soccerstageconfig_third_place_match")]
+AFTER = [("soccer", "0037_referee_experience")]
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
