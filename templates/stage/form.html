@@ -21,6 +21,10 @@
   </div>
   <div data-stage-config-for="single_elim">
     {% include "tournament/_form_field.html" with field=form.se_bracket_size %}
+    {# Hidden (not disabled) for a lone final, so the stored choice survives a size change. #}
+    <div data-third-place-row>
+      {% include "tournament/_form_field.html" with field=form.third_place_match %}
+    </div>
   </div>
 {% endblock %}
 

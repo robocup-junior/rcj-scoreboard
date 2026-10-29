@@ -11,6 +11,7 @@ from soccer.models import (
     STAGE_TYPE_SWISS,
     SoccerStageConfig,
 )
+from soccer.tests.factories import MatchFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -135,3 +136,61 @@ def test_rerendered_create_form_does_not_offer_the_js_name_swap():
     form = StageForm(data={"name": "Swiss", "stage_type": SWISS})
     assert not form.is_valid()
     assert "data-stage-name-defaults" not in form.fields["name"].widget.attrs
+
+
+def test_bracket_size_choices_are_named_by_first_round_in_ascending_order():
+    labels = [label for _, label in StageForm().fields["se_bracket_size"].choices if label][:5]
+    assert labels == [
+        "Final (2 teams)",
+        "Semi-finals (4 teams)",
+        "Quarter-finals (8 teams)",
+        "Round of 16 (16 teams)",
+        "Round of 32 (32 teams)",
+    ]
+
+
+@pytest.mark.parametrize("checked", [True, False])
+def test_save_stores_the_third_place_choice(checked):
+    stage = StageFactory(stage_type=SE)
+    extra = {"third_place_match": "on"} if checked else {}
+    form = _form(SE, instance=stage, se_bracket_size=4, **extra)
+    assert form.is_valid(), form.errors
+    form.save()
+    assert SoccerStageConfig.objects.get(stage=stage).third_place_match is checked
+
+
+def test_non_knockout_save_leaves_the_stored_third_place_choice():
+    stage = StageFactory(stage_type=RR)
+    SoccerStageConfig.objects.create(stage=stage, rr_legs=1, third_place_match=False)
+    form = _form(RR, instance=stage, rr_legs=2)
+    assert form.is_valid(), form.errors
+    form.save()
+    assert SoccerStageConfig.objects.get(stage=stage).third_place_match is False
+
+
+def test_edit_form_prefills_the_third_place_choice_from_the_config():
+    stage = StageFactory(stage_type=SE)
+    SoccerStageConfig.objects.create(stage=stage, se_bracket_size=4, third_place_match=False)
+    form = StageForm(instance=stage)
+    assert form.initial["third_place_match"] is False
+    assert not form.fields["third_place_match"].disabled
+
+
+def test_third_place_choice_is_locked_once_fixtures_exist():
+    stage = StageFactory(stage_type=SE)
+    SoccerStageConfig.objects.create(stage=stage, se_bracket_size=4, third_place_match=True)
+    MatchFactory(stage=stage)
+    # The unchecked box a locked field posts must not turn the stored value off.
+    form = _form(SE, instance=stage, se_bracket_size=4)
+    field = form.fields["third_place_match"]
+    assert field.disabled
+    assert "unfreeze" in field.help_text
+    assert 'data-locked="true"' in str(form["third_place_match"])
+    assert form.is_valid(), form.errors
+    form.save()
+    assert SoccerStageConfig.objects.get(stage=stage).third_place_match is True
+
+
+def test_unlocked_third_place_choice_carries_no_lock_marker():
+    form = _form(SE, instance=StageFactory(stage_type=SE), se_bracket_size=4)
+    assert "data-locked" not in str(form["third_place_match"])

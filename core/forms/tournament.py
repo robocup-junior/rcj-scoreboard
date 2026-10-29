@@ -24,10 +24,10 @@ from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
-    SUPPORTED_SE_BRACKET_SIZES,
     LeagueScheduleOverrides,
     ScheduleTemplate,
     SoccerStageConfig,
+    bracket_size_choices,
     max_rounds_for,
 )
 
@@ -86,6 +86,10 @@ class TournamentUpdateForm(forms.ModelForm):
             "description": forms.Textarea(attrs={"rows": 3}),
         }
         help_texts = {
+            "has_third_place_match": (
+                "The default for new knockout stages. Each stage keeps its own "
+                "setting, which you can change in the stage's settings."
+            ),
             "is_public": (
                 "Public: anyone can view the schedule, standings and results "
                 "without logging in. Private: visible only to you and members "
@@ -327,11 +331,19 @@ class StageForm(forms.ModelForm):
         help_text="Total number of Swiss rounds to run.",
     )
     se_bracket_size = forms.TypedChoiceField(
-        choices=[(n, str(n)) for n in SUPPORTED_SE_BRACKET_SIZES],
+        choices=bracket_size_choices(),
         coerce=int,
         required=False,
-        label="Bracket size",
-        help_text="Number of bracket slots (a power of 2). Byes fill any gap.",
+        label="Knockout starts with",
+        help_text="The first round of the knockout. Byes fill any gap.",
+    )
+    third_place_match = forms.BooleanField(
+        required=False,
+        label="Play a third-place match",
+        help_text=(
+            "The two semi-final losers play for third place. "
+            "New knockout stages start from the tournament's setting."
+        ),
     )
 
     class Meta:
@@ -367,6 +379,14 @@ class StageForm(forms.ModelForm):
             for name in _STAGE_TYPE_CONFIG_FIELD.values():
                 if getattr(config, name) is not None:
                     self.initial.setdefault(name, getattr(config, name))
+            self.initial["third_place_match"] = config.third_place_match
+        if self.instance.pk is not None and self.instance.matches.exists():
+            # The bracket was generated with this value; changing it needs an unfreeze.
+            third = self.fields["third_place_match"]
+            third.disabled = True
+            # Marks the lock for stage_config_toggle.js, which re-enables inputs it shows.
+            third.widget.attrs["data-locked"] = "true"
+            third.help_text = "Fixtures exist; unfreeze to change."
 
     def clean(self):
         cleaned = super().clean()
@@ -430,6 +450,8 @@ class StageForm(forms.ModelForm):
         defaults = dict.fromkeys(_STAGE_TYPE_CONFIG_FIELD.values())
         field_name = _STAGE_TYPE_CONFIG_FIELD[stage.stage_type]
         defaults[field_name] = self.cleaned_data[field_name]
+        if stage.stage_type == STAGE_TYPE_SINGLE_ELIM:
+            defaults["third_place_match"] = self.cleaned_data["third_place_match"]
         SoccerStageConfig.objects.update_or_create(stage=stage, defaults=defaults)
 
 

@@ -68,7 +68,7 @@ class TournamentModelAdmin(admin.ModelAdmin):
         (None, {"fields": ("name", "slug", "region", "description")}),
         ("Schedule", {"fields": ("start_date", "end_date", "timezone")}),
         (
-            "Soccer fixtures",
+            "Soccer knockout defaults",
             {"fields": ("has_third_place_match",)},
         ),
         ("Visibility", {"fields": ("is_public", "is_archived", "archived_at")}),
