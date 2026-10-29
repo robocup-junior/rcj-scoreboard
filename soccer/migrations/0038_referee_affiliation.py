@@ -7,7 +7,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('soccer', '0035_referee_experience'),
+        ('soccer', '0037_referee_experience'),
     ]
 
     operations = [
