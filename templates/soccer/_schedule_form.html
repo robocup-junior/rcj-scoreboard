@@ -4,6 +4,7 @@
   {% include "soccer/_setup_field.html" with field=form.scheduled_start %}
   {% include "soccer/_setup_field.html" with field=form.field %}
   {% include "soccer/_setup_field.html" with field=form.slot_minutes %}
+  {% include "soccer/_setup_field.html" with field=form.importance %}
 </div>
 <fieldset class="soccer-referees" aria-describedby="{{ form.referees.auto_id }}_helptext{% if form.referees.errors %} {{ form.referees.auto_id }}_errors{% endif %}"{% if form.referees.errors %} aria-invalid="true"{% endif %}>
   <legend>Referees <span class="soccer-optional">Optional</span></legend>
