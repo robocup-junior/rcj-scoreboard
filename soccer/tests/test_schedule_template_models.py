@@ -54,3 +54,17 @@ def test_template_duration_validation(tournament, field, seconds, valid):
     # The DB constraint backs up paths that skip full_clean.
     with pytest.raises(IntegrityError):
         ScheduleTemplate.objects.filter(pk=template.pk).update(**{field: getattr(template, field)})
+
+
+@pytest.mark.parametrize("n, valid", [(0, True), (3, True), (4, True), (5, True), (6, False)])
+def test_template_referees_per_match_cap_is_five(tournament, n, valid):
+    template = tournament.schedule_template
+    template.referees_per_match = n
+    if valid:
+        template.full_clean()
+        template.save()
+        return
+    with pytest.raises(ValidationError):
+        template.full_clean()
+    with pytest.raises(IntegrityError):
+        ScheduleTemplate.objects.filter(pk=template.pk).update(referees_per_match=n)

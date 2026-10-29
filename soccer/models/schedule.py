@@ -57,8 +57,8 @@ class ScheduleTemplate(models.Model):
     )
     referees_per_match = models.PositiveSmallIntegerField(
         default=1,
-        validators=[MaxValueValidator(3)],
-        help_text="Referees auto-place assigns to each match (0-3). Zero allows scheduling without referees.",
+        validators=[MaxValueValidator(5)],
+        help_text="Referees auto-place assigns to each match (0-5). Zero allows scheduling without referees.",
     )
     autoplace_enabled = models.BooleanField(
         default=True,
@@ -73,7 +73,7 @@ class ScheduleTemplate(models.Model):
         verbose_name_plural = "schedule templates"
         constraints = [
             models.CheckConstraint(
-                condition=models.Q(referees_per_match__lte=3), name="soccer_template_referees_max3"
+                condition=models.Q(referees_per_match__lte=5), name="soccer_template_referees_max5"
             ),
             models.CheckConstraint(
                 condition=models.Q(default_match_duration__gt=datetime.timedelta(0)),

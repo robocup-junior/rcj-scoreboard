@@ -505,9 +505,9 @@ def _run(stage, n_referees_per_match, mode, persist, actor=None) -> AutoplaceRep
 
 
 def _validate_inputs(stage, n_referees_per_match):
-    if not isinstance(n_referees_per_match, int) or not 0 <= n_referees_per_match <= 3:
+    if not isinstance(n_referees_per_match, int) or not 0 <= n_referees_per_match <= 5:
         raise ValueError(
-            f"n_referees_per_match must be between 0 and 3, got {n_referees_per_match}"
+            f"n_referees_per_match must be between 0 and 5, got {n_referees_per_match}"
         )
     if stage.league_app != SOCCER_LEAGUE_APP:
         raise ValueError(
