@@ -1,0 +1,308 @@
+"""Copy a tournament's setup into a new one (#310 W7)."""
+
+import datetime
+
+import pytest
+from auditlog.models import LogEntry
+from django.urls import reverse
+
+from core.models import EventBlock, StaffGrant, Team, Tournament, TournamentMembership
+from core.setup_copy import copy_setup
+from core.tests.factories import (
+    FieldFactory,
+    LeagueFactory,
+    StageFactory,
+    TeamFactory,
+    TournamentFactory,
+    UserFactory,
+    VolunteerFactory,
+)
+from rescue.models import RescueField, RescueLeagueConfig, RescueRankingConfig, RescueRound
+from rescue.tests.factories import RescueFieldFactory, RescueRoundFactory
+from soccer.models import (
+    FieldAvailability,
+    InspectionSwitchedOffItem,
+    LeagueScheduleOverrides,
+)
+from soccer.tests.factories import (
+    InspectionCustomItemFactory,
+    LeagueInspectionProfileFactory,
+    MatchFactory,
+    RefereeFactory,
+    SoccerStageConfigFactory,
+)
+
+pytestmark = pytest.mark.django_db
+
+D = datetime.date
+
+
+@pytest.fixture
+def source():
+    """A three-day tournament with a full setup and some people and results."""
+    t = TournamentFactory(
+        name="Last Year",
+        slug="last-year",
+        start_date=D(2025, 7, 1),
+        end_date=D(2025, 7, 3),
+        day_starts_at=datetime.time(9),
+        day_ends_at=datetime.time(18),
+        has_third_place_match=False,
+    )
+    schedule = t.schedule_template
+    schedule.default_match_duration = datetime.timedelta(minutes=45)
+    schedule.grid_anchor = datetime.time(10)
+    schedule.referees_per_match = 2
+    schedule.save()
+    sir = LeagueFactory(
+        tournament=t,
+        name="Soccer Infrared",
+        abbrev="SIR",
+        order=1,
+        catalog_key="soccer_infrared",
+        table_type="2v2",
+        day_starts_at=datetime.time(10),
+        day_ends_at=datetime.time(16),
+    )
+    LeagueFactory(tournament=t, name="Soccer Vision", abbrev="SV", order=2)
+    LeagueScheduleOverrides.objects.create(
+        league=sir, match_duration=datetime.timedelta(minutes=30), grid_anchor=datetime.time(11)
+    )
+    swiss = StageFactory(league=sir, name="Swiss", order=1, stage_type="swiss")
+    SoccerStageConfigFactory(stage=swiss, rr_legs=None, swiss_rounds=4, num_qualifiers=4)
+    finals = StageFactory(league=sir, name="Finals", order=2, stage_type="single_elim")
+    SoccerStageConfigFactory(stage=finals, rr_legs=None, se_bracket_size=4, seed_source_stage=swiss)
+    table = FieldFactory(tournament=t, name="Table 1", short_name="T1", table_type="2v2")
+    table.leagues.set([sir])
+    for day in (1, 2, 3):
+        FieldAvailability.objects.create(
+            field=table, date=D(2025, 7, day), starts_at=datetime.time(9), ends_at=datetime.time(17)
+        )
+    EventBlock.objects.create(
+        tournament=t,
+        name="Opening",
+        date=D(2025, 7, 1),
+        starts_at=datetime.time(9),
+        ends_at=datetime.time(9, 45),
+        kind="blocked",
+        grid_after="restart",
+    )
+    EventBlock.objects.create(
+        tournament=t,
+        name="Awards",
+        date=D(2025, 7, 3),
+        starts_at=datetime.time(15),
+        ends_at=datetime.time(16),
+        kind="blocked",
+        grid_after="keep",
+        league=sir,
+    )
+    LeagueInspectionProfileFactory(league=sir, category="infrared", robots_per_team=2)
+    InspectionCustomItemFactory(tournament=t, league=sir, label="Bring a spare battery")
+    InspectionSwitchedOffItem.objects.create(league=sir, criterion_key="weight")
+    RescueRoundFactory(tournament=t, name="R1")
+    RescueFieldFactory(tournament=t, name="Arena 1")
+    # People and results, which must never be copied.
+    team = TeamFactory(league=sir)
+    RefereeFactory(tournament=t)
+    VolunteerFactory(tournament=t)
+    StaffGrant.objects.create(user=UserFactory(), tournament=t, role="soccer.scorekeeper")
+    TournamentMembership.objects.create(user=UserFactory(), tournament=t, role="host")
+    MatchFactory(stage=finals, home_team=team)
+    return t
+
+
+def _target(**kw):
+    return TournamentFactory(
+        name="This Year", slug="this-year", start_date=D(2026, 8, 10), end_date=D(2026, 8, 12), **kw
+    )
+
+
+def test_the_setup_is_copied_and_remapped(source):
+    target = _target()
+    report = copy_setup(source, target)
+    target.refresh_from_db()
+    assert target.setup_template == "copy:last-year"
+    assert (target.day_starts_at, target.day_ends_at) == (datetime.time(9), datetime.time(18))
+    assert target.has_third_place_match is False
+    schedule = target.schedule_template
+    assert (schedule.default_match_duration, schedule.grid_anchor, schedule.referees_per_match) == (
+        datetime.timedelta(minutes=45),
+        datetime.time(10),
+        2,
+    )
+    sir, sv = target.leagues.order_by("order")
+    assert (sir.abbrev, sir.catalog_key, sir.table_type, sir.day_starts_at) == (
+        "SIR",
+        "soccer_infrared",
+        "2v2",
+        datetime.time(10),
+    )
+    assert sv.abbrev == "SV" and sir.pk != source.leagues.get(abbrev="SIR").pk
+    assert (sir.schedule_overrides.match_duration, sir.schedule_overrides.grid_anchor) == (
+        datetime.timedelta(minutes=30),
+        datetime.time(11),
+    )
+    swiss, finals = (s.soccer_config for s in sir.stages.order_by("order"))
+    assert (swiss.swiss_rounds, swiss.num_qualifiers) == (4, 4)
+    assert finals.seed_source_stage == swiss.stage  # remapped to the copy, not the source
+    assert finals.seed_source_stage.league == sir
+    table = target.fields.get()
+    assert (table.name, table.short_name, table.table_type) == ("Table 1", "T1", "2v2")
+    assert list(table.leagues.all()) == [sir]
+    assert list(table.availability.order_by("date").values_list("date", flat=True)) == [
+        D(2026, 8, 10),
+        D(2026, 8, 11),
+        D(2026, 8, 12),
+    ]
+    opening, awards = target.event_blocks.order_by("date")
+    assert (opening.name, opening.date, opening.grid_after, opening.league) == (
+        "Opening",
+        D(2026, 8, 10),
+        "restart",
+        None,
+    )
+    assert (awards.date, awards.league) == (D(2026, 8, 12), sir)
+    assert (sir.inspection_profile.category, sir.inspection_profile.robots_per_team) == (
+        "infrared",
+        2,
+    )
+    item = target.inspection_custom_items.get()
+    assert (item.label, item.league) == ("Bring a spare battery", sir)
+    assert sir.inspection_switched_off_items.get().criterion_key == "weight"
+    assert list(RescueRound.objects.filter(tournament=target).values_list("name", flat=True)) == [
+        "R1"
+    ]
+    assert list(RescueField.objects.filter(tournament=target).values_list("name", flat=True)) == [
+        "Arena 1"
+    ]
+    assert report.counts["leagues"] == 2 and report.counts["tables"] == 1
+    assert report.dropped == []
+
+
+def test_nothing_personal_or_recorded_is_copied(source):
+    target = _target()
+    copy_setup(source, target)
+    assert not Team.objects.filter(league__tournament=target).exists()
+    assert not target.referees.exists()
+    assert not target.volunteers.exists()
+    assert not target.staff_grants.exists()
+    assert not target.memberships.exists()
+    assert not target.volunteer_requests.exists()
+    assert not target.leagues.filter(stages__matches__isnull=False).exists()
+    # The source is untouched.
+    assert source.leagues.count() == 2 and source.referees.count() == 1
+
+
+def test_days_beyond_the_new_tournament_are_dropped_and_reported(source):
+    target = TournamentFactory(slug="short", start_date=D(2026, 8, 10), end_date=D(2026, 8, 11))
+    report = copy_setup(source, target)
+    assert target.event_blocks.count() == 1  # day 3's awards block is gone
+    assert target.fields.get().availability.count() == 2
+    assert any("event block" in d for d in report.dropped)
+    assert any("table window" in d for d in report.dropped)
+    assert "Not copied" in report.summary()
+
+
+def test_a_rescue_league_is_provisioned_and_keeps_its_ranking_settings():
+    src = TournamentFactory(start_date=D(2025, 7, 1), end_date=D(2025, 7, 2))
+    league = LeagueFactory(tournament=src, league_type="rescue", abbrev="LINE", name="Rescue Line")
+    from rescue.league_provisioning import provision_rescue_league
+
+    provision_rescue_league(league, "line")
+    main = league.stages.get(name="Main competition")
+    RescueRankingConfig.objects.create(
+        stage=main, mode="SUM_OF_BEST_N_GAMES", best_n=7, disclose=True
+    )
+    target = TournamentFactory(start_date=D(2026, 8, 10), end_date=D(2026, 8, 11))
+    copy_setup(src, target)
+    copy = target.leagues.get()
+    assert RescueLeagueConfig.objects.get(league=copy).subleague == "line"
+    assert sorted(copy.stages.values_list("name", flat=True)) == [
+        "Main competition",
+        "Technical Challenge",
+    ]
+    ranking = copy.stages.get(name="Main competition").rescue_ranking_config
+    assert (ranking.best_n, ranking.disclose) == (7, True)
+
+
+def test_every_copied_row_reaches_the_audit_log(source):
+    target = _target()
+    last = LogEntry.objects.latest("pk").pk
+    copy_setup(source, target)
+    entries = LogEntry.objects.filter(pk__gt=last)
+    assert {e.additional_data.get("tournament_id") for e in entries} == {target.pk}
+    labels = {e.content_type.model for e in entries if e.action == LogEntry.Action.CREATE}
+    assert {
+        "league",
+        "stage",
+        "soccerstageconfig",
+        "field",
+        "fieldavailability",
+        "eventblock",
+    } <= labels
+
+
+# --- from the create form --------------------------------------------------------
+
+
+def _payload(region, **extra):
+    return {
+        "name": "This Year",
+        "slug": "this-year",
+        "region": region,
+        "start_date": "2026-08-10",
+        "end_date": "2026-08-12",
+        "timezone": "Europe/Bratislava",
+        "description": "",
+        "start_from": "rcj-standard",
+        **extra,
+    }
+
+
+def test_the_create_form_copies_from_a_tournament_the_user_runs(client, source):
+    from core.tests.factories import RegionAdminFactory
+
+    admin = RegionAdminFactory(region=source.region).user
+    client.force_login(admin)
+    page = client.get(reverse("core:tournament_create"))
+    assert "last-year" in [slug for slug, _ in page.context["form"].fields["copy_from"].choices]
+    response = client.post(
+        reverse("core:tournament_create"), _payload(source.region, copy_from="last-year")
+    )
+    assert response["Location"] == "/t/this-year/setup/"
+    created = Tournament.objects.get(slug="this-year")
+    assert created.setup_template == "copy:last-year"  # the copy replaced the template
+    assert created.leagues.count() == 2
+    assert not created.referees.exists()
+    assert created.memberships.filter(user=admin).exists()  # the creator is host, as always
+
+
+def test_a_tournament_the_user_does_not_run_cannot_be_copied(client, source, tournament):
+    from core.tests.factories import RegionAdminFactory
+
+    other = RegionAdminFactory(region="germany").user
+    client.force_login(other)
+    assert source.region != "germany"
+    page = client.get(reverse("core:tournament_create"))
+    assert "last-year" not in [slug for slug, _ in page.context["form"].fields["copy_from"].choices]
+    response = client.post(
+        reverse("core:tournament_create"), _payload("germany", copy_from="last-year")
+    )
+    assert response.status_code == 400
+    assert not Tournament.objects.filter(slug="this-year").exists()
+
+
+def test_an_archived_source_can_be_copied(client, source):
+    from core.tests.factories import RegionAdminFactory
+
+    source.is_archived = True
+    source.save()
+    client.force_login(RegionAdminFactory(region=source.region).user)
+    response = client.post(
+        reverse("core:tournament_create"), _payload(source.region, copy_from="last-year")
+    )
+    assert response.status_code == 302
+    assert Tournament.objects.get(slug="this-year").leagues.count() == 2
+    source.refresh_from_db()
+    assert source.is_archived

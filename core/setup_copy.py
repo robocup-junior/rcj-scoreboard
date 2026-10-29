@@ -1,0 +1,242 @@
+"""Copy a tournament's setup into a new tournament (#310 W7).
+
+What is copied is the *setup*, never the people or the results: leagues (with their catalog key,
+scoring and daily hours), the schedule template and each league's overrides, soccer stages with
+their configs and seed links, tables with their leagues and availability windows, event blocks,
+the inspection profile and checklist amendments, and the Rescue rounds, fields and ranking
+settings. Dates map by day index (the source's day 1 is the target's day 1); a window or block on
+a day the target does not have is dropped and reported.
+
+NEVER copied (a test pins this): teams and their contacts, referees, volunteers and their
+requests, staff roles, memberships, matches, runs, maps, submissions, mail, documents' uploaded
+content and anything else personal or recorded during the event. Rescue maps stay behind: they
+belong to a year's field layout (a separate "Save maps as" exists for them). The Rescue document
+configuration is not copied yet either (its deadline needs shifting by the start date).
+
+Every row is saved one at a time, so each reaches the audit log; the caller holds the target's
+lock (``core.archive.lock_tournament``) inside its transaction.
+"""
+
+import datetime
+from dataclasses import dataclass, field
+
+from core.models import EventBlock, Field, League, Stage
+from rescue.league_provisioning import provision_rescue_league
+from rescue.models import RescueField, RescueLeagueConfig, RescueRankingConfig, RescueRound
+from soccer.models import (
+    FieldAvailability,
+    InspectionCustomItem,
+    InspectionSwitchedOffItem,
+    LeagueInspectionProfile,
+    LeagueScheduleOverrides,
+    SoccerStageConfig,
+)
+
+#: Never copied from a row: its identity, owner and bookkeeping.
+_SKIP = {"id", "pk", "created_at", "updated_at"}
+
+
+@dataclass
+class CopyReport:
+    counts: dict[str, int] = field(default_factory=dict)
+    dropped: list[str] = field(default_factory=list)
+
+    def add(self, what: str, n: int = 1) -> None:
+        self.counts[what] = self.counts.get(what, 0) + n
+
+    def summary(self) -> str:
+        made = ", ".join(f"{n} {what}" for what, n in self.counts.items() if n) or "nothing"
+        text = f"Copied {made}."
+        if self.dropped:
+            text += " Not copied: " + "; ".join(self.dropped) + "."
+        return text
+
+
+def _values(obj, *, skip=(), **overrides) -> dict:
+    """The column values of ``obj`` to put on a copy (foreign keys by id, minus bookkeeping)."""
+    values = {
+        f.attname: getattr(obj, f.attname)
+        for f in obj._meta.concrete_fields
+        if f.name not in _SKIP and f.name not in skip
+    }
+    values.update(overrides)
+    return values
+
+
+def _shift(source, target):
+    """``date -> date`` by day index, or ``None`` beyond the target's last day."""
+    days = (target.end_date - target.start_date).days
+    offset = target.start_date - source.start_date
+
+    def shift(date: datetime.date):
+        index = (date - source.start_date).days
+        return date + offset if 0 <= index <= days else None
+
+    return shift
+
+
+def copy_setup(source, target) -> CopyReport:
+    """Copy ``source``'s setup onto the new, empty ``target`` (see the module docstring)."""
+    report = CopyReport()
+    shift = _shift(source, target)
+
+    # The tournament's own settings.
+    target.day_starts_at, target.day_ends_at = source.day_starts_at, source.day_ends_at
+    target.has_third_place_match = source.has_third_place_match
+    target.setup_template = f"copy:{source.slug}"
+    target.save(
+        update_fields=[
+            "day_starts_at",
+            "day_ends_at",
+            "has_third_place_match",
+            "setup_template",
+            "updated_at",
+        ]
+    )
+    old, new = source.schedule_template, target.schedule_template
+    for name in (
+        "default_match_duration",
+        "default_period_duration",
+        "default_half_time_duration",
+        "grid_anchor",
+        "referees_per_match",
+        "autoplace_enabled",
+    ):
+        setattr(new, name, getattr(old, name))
+    new.save()
+
+    leagues = _copy_leagues(source, target, report)
+    _copy_stages(leagues, report)
+    _copy_rescue(source, target, leagues, report)
+    _copy_tables(source, target, leagues, shift, report)
+    _copy_blocks(source, target, leagues, shift, report)
+    _copy_inspection(source, target, leagues, report)
+    return report
+
+
+def _copy_leagues(source, target, report) -> dict:
+    leagues = {}
+    for league in source.leagues.order_by("order", "id"):
+        values = _values(league, skip={"tournament"})
+        values.pop("tournament_id", None)
+        copy = League.objects.create(tournament=target, **values)
+        leagues[league.pk] = copy
+        report.add("leagues")
+        override = LeagueScheduleOverrides.objects.filter(league=league).first()
+        if override is not None:
+            LeagueScheduleOverrides.objects.create(
+                league=copy,
+                match_duration=override.match_duration,
+                grid_anchor=override.grid_anchor,
+            )
+    return leagues
+
+
+def _copy_stages(leagues, report) -> dict:
+    """Soccer stages, in order, with their configs; seed links are remapped to the copies."""
+    stages = {}
+    sources = Stage.objects.filter(league__in=list(leagues), league_app="soccer").order_by(
+        "league_id", "order"
+    )
+    for stage in sources:
+        stages[stage.pk] = Stage.objects.create(
+            league=leagues[stage.league_id],
+            name=stage.name,
+            order=stage.order,
+            league_app=stage.league_app,
+            stage_type=stage.stage_type,
+        )
+        report.add("stages")
+    for config in SoccerStageConfig.objects.filter(stage__in=list(stages)):
+        values = _values(config, skip={"stage", "seed_source_stage", "auto_seeded_at"})
+        values.pop("stage_id", None)
+        values.pop("seed_source_stage_id", None)
+        SoccerStageConfig.objects.create(
+            stage=stages[config.stage_id],
+            seed_source_stage=stages.get(config.seed_source_stage_id),
+            **values,
+        )
+    return stages
+
+
+def _copy_rescue(source, target, leagues, report) -> None:
+    for config in RescueLeagueConfig.objects.filter(league__in=list(leagues)):
+        copy = leagues[config.league_id]
+        provision_rescue_league(copy, config.subleague)
+        for ranking in RescueRankingConfig.objects.filter(stage__league=config.league):
+            twin = copy.stages.filter(name=ranking.stage.name).first()
+            if twin is not None and not hasattr(twin, "rescue_ranking_config"):
+                RescueRankingConfig.objects.create(
+                    stage=twin, mode=ranking.mode, best_n=ranking.best_n, disclose=ranking.disclose
+                )
+    for model, what in ((RescueRound, "rescue rounds"), (RescueField, "rescue fields")):
+        for row in model.objects.filter(tournament=source):
+            model.objects.create(tournament=target, name=row.name)
+            report.add(what)
+
+
+def _copy_tables(source, target, leagues, shift, report) -> None:
+    dropped = 0
+    for table in source.fields.prefetch_related("leagues", "availability"):
+        values = _values(table, skip={"tournament"})
+        values.pop("tournament_id", None)
+        copy = Field.objects.create(tournament=target, **values)
+        copy.leagues.set([leagues[lg.pk] for lg in table.leagues.all() if lg.pk in leagues])
+        report.add("tables")
+        for window in table.availability.all():
+            date = shift(window.date)
+            if date is None:
+                dropped += 1
+                continue
+            FieldAvailability.objects.create(
+                field=copy, date=date, starts_at=window.starts_at, ends_at=window.ends_at
+            )
+            report.add("table windows")
+    if dropped:
+        report.dropped.append(f"{dropped} table window(s) on days the new tournament does not have")
+
+
+def _copy_blocks(source, target, leagues, shift, report) -> None:
+    dropped = 0
+    for block in source.event_blocks.all():
+        date = shift(block.date)
+        if date is None:
+            dropped += 1
+            continue
+        values = _values(block, skip={"tournament", "league", "date"})
+        values.pop("tournament_id", None)
+        values.pop("league_id", None)
+        EventBlock.objects.create(
+            tournament=target,
+            date=date,
+            league=leagues.get(block.league_id),
+            **values,
+        )
+        report.add("event blocks")
+    if dropped:
+        report.dropped.append(f"{dropped} event block(s) on days the new tournament does not have")
+
+
+def _copy_inspection(source, target, leagues, report) -> None:
+    for profile in LeagueInspectionProfile.objects.filter(league__in=list(leagues)):
+        LeagueInspectionProfile.objects.create(
+            league=leagues[profile.league_id],
+            category=profile.category,
+            robots_per_team=profile.robots_per_team,
+        )
+        report.add("inspection profiles")
+    for item in InspectionCustomItem.objects.filter(tournament=source):
+        if item.league_id is not None and item.league_id not in leagues:
+            continue
+        values = _values(item, skip={"tournament", "league"})
+        values.pop("tournament_id", None)
+        values.pop("league_id", None)
+        InspectionCustomItem.objects.create(
+            tournament=target, league=leagues.get(item.league_id), **values
+        )
+        report.add("checklist items")
+    for row in InspectionSwitchedOffItem.objects.filter(league__in=list(leagues)):
+        InspectionSwitchedOffItem.objects.create(
+            league=leagues[row.league_id], criterion_key=row.criterion_key
+        )
+        report.add("switched-off checks")
