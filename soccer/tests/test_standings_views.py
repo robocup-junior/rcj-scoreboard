@@ -247,3 +247,18 @@ class TestEmptyStandingsExplanation:
         html = body(client, stage)
         assert "No results recorded yet" in html
         assert "Standings fill in" not in html
+
+
+def test_standings_headers_explain_their_abbreviations(client, public_tournament):
+    stage = StageFactory(league=LeagueFactory(tournament=public_tournament))
+    SoccerStageConfigFactory(stage=stage)
+    a, b = entered_teams(stage, "Alpha", "Beta")
+    completed(stage, a, b, 2, 1)
+    body = client.get(stage_url(stage)).content.decode()
+    for abbr, title in [
+        ("P", "Played"),
+        ("GF", "Goals for"),
+        ("GD", "Goal difference"),
+        ("Pts", "Points"),
+    ]:
+        assert f'<abbr title="{title}">{abbr}</abbr>' in body

@@ -14,6 +14,10 @@
       wrapper.hidden = !matches;
       wrapper.querySelectorAll("input, select").forEach((el) => { el.disabled = !matches; });
     });
+    // A final alone has no semi-finals to lose, so there is no third-place match to ask about.
+    const size = document.querySelector("[name=se_bracket_size]");
+    const row = document.querySelector("[data-third-place-row]");
+    if (size && row) row.hidden = size.disabled || size.value === "2";
   }
 
   // Swap the suggested name ([data-stage-name-defaults]) with the type, but
@@ -31,6 +35,8 @@
   }
 
   select.addEventListener("change", sync);
+  const sizeSelect = document.querySelector("[name=se_bracket_size]");
+  if (sizeSelect) sizeSelect.addEventListener("change", sync);
   if (nameInput) {
     nameInput.addEventListener("input", () => { nameTyped = true; });
     select.addEventListener("change", syncName);

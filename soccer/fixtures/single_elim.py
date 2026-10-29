@@ -65,7 +65,7 @@ def generate_single_elim(stage, *, actor=None):
             )
 
         code_prefix = f"{stage.league.abbrev}#{stage.order}:"
-        has_bronze = stage.league.tournament.has_third_place_match
+        has_bronze = config.third_place_match
         specs = _bracket_plan(
             t=t, bracket_size=bracket_size, has_bronze=has_bronze, code_prefix=code_prefix
         )

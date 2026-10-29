@@ -23,6 +23,19 @@ SUPPORTED_SE_BRACKET_SIZES = (2, 4, 8, 16, 32, 64, 128, 256)
 # The Berger generator only knows single and mirrored double round-robin.
 SUPPORTED_RR_LEGS = (1, 2)
 
+_ROUND_NAMES = {2: "Final", 4: "Semi-finals", 8: "Quarter-finals"}
+
+
+def bracket_size_label(n):
+    """Name a bracket by its first round: ``4`` is "Semi-finals (4 teams)"."""
+    name = _ROUND_NAMES.get(n, f"Round of {n}")
+    return f"{name} ({n} teams)"
+
+
+def bracket_size_choices():
+    """``(size, label)`` pairs in ascending order, for the stage form."""
+    return [(n, bracket_size_label(n)) for n in sorted(SUPPORTED_SE_BRACKET_SIZES)]
+
 
 def max_rounds_for(n):
     """Maximum Swiss rounds for ``n`` teams without a forced rematch (N-1 even, N odd)."""
@@ -61,6 +74,11 @@ class SoccerStageConfig(models.Model):
         blank=True,
         validators=[MinValueValidator(2)],
         help_text="Single-elim only: bracket size, must be a power of 2.",
+    )
+    third_place_match = models.BooleanField(
+        default=True,
+        verbose_name="Play a third-place match",
+        help_text="Single-elim only: the losing semi-finalists play for third place.",
     )
     seed_source_stage = models.ForeignKey(
         Stage,

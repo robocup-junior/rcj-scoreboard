@@ -10,6 +10,8 @@ from soccer.models.config import (
     SUPPORTED_RR_LEGS,
     SUPPORTED_SE_BRACKET_SIZES,
     SoccerStageConfig,
+    bracket_size_choices,
+    bracket_size_label,
     max_rounds_for,
 )
 from soccer.models.inspection import (
@@ -58,6 +60,8 @@ __all__ = [
     "RobotPhoto",
     "ScheduleTemplate",
     "SoccerStageConfig",
+    "bracket_size_choices",
+    "bracket_size_label",
     "max_rounds_for",
     "robot_photo_path",
 ]

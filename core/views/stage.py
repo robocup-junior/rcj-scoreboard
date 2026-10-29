@@ -112,6 +112,12 @@ class StageCreateView(
     required_caps = Cap.LEAGUE_CONFIGURE
     submit_label = "Create"
 
+    def get_initial(self):
+        return {
+            **super().get_initial(),
+            "third_place_match": self.tournament.has_third_place_match,
+        }
+
     def get_form_title(self):
         return f"New stage in {self.league.abbrev}"
 
@@ -196,6 +202,7 @@ class StageCreateNextView(
             "name": "Finals",
             "stage_type": STAGE_TYPE_SINGLE_ELIM,
             "se_bracket_size": 4,
+            "third_place_match": self.tournament.has_third_place_match,
         }
 
     def get_form_title(self):

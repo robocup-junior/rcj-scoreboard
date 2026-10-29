@@ -33,6 +33,8 @@ from soccer.models import (
     SUPPORTED_RR_LEGS,
     SUPPORTED_SE_BRACKET_SIZES,
     Match,
+    bracket_size_choices,
+    bracket_size_label,
 )
 
 
@@ -152,25 +154,28 @@ def _plan_swiss(stage, config, group_sizes, checks):
     return 0, None
 
 
+def _size_options():
+    return ", ".join(label for _, label in bracket_size_choices())
+
+
 def _plan_single_elim(stage, config, group_sizes, checks):
     active = sum(group_sizes.values())
     size = config.se_bracket_size if config else None
     if size is None:
         checks.fail(
             "Bracket size",
-            "Set the bracket size on the stage — 2, 4, 8, 16, 32, 64, 128, or 256 teams.",
+            f"Set what the knockout starts with on the stage: {_size_options()}.",
             **edit_stage_fix(stage, _CONFIRM_URL_NAME),
         )
         return 0, None
     if size not in SUPPORTED_SE_BRACKET_SIZES:
-        supported = ", ".join(str(n) for n in sorted(SUPPORTED_SE_BRACKET_SIZES))
         checks.fail(
             "Bracket size",
-            f"Bracket size {size} isn't supported. Pick one of {supported}.",
+            f"A {size}-team bracket isn't supported. Pick one of: {_size_options()}.",
             **edit_stage_fix(stage, _CONFIRM_URL_NAME),
         )
         return 0, None
-    checks.ok("Bracket size", f"{size}-team single-elimination bracket")
+    checks.ok("Bracket size", bracket_size_label(size))
 
     label = "Active entries within bracket"
     teams = manage_teams_fix(stage)
@@ -181,7 +186,8 @@ def _plan_single_elim(stage, config, group_sizes, checks):
     elif active > size:
         checks.fail(
             label,
-            f"{active} teams exceed bracket size {size}; widen the bracket or withdraw teams.",
+            f"{active} teams exceed {bracket_size_label(size)}; widen the bracket or "
+            "withdraw teams.",
             **teams,
         )
     else:
@@ -190,7 +196,7 @@ def _plan_single_elim(stage, config, group_sizes, checks):
         specs = predict_single_elim_specs(
             t=active,
             bracket_size=size,
-            has_bronze=stage.league.tournament.has_third_place_match,
+            has_bronze=config.third_place_match,
         )
         return len(specs), bracket_round_count(spec.label for spec in specs)
     return 0, None

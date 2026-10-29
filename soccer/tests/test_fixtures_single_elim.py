@@ -149,8 +149,8 @@ class TestGenerateSingleElim:
         stage, entries = make_soccer_stage(
             STAGE_TYPE_SINGLE_ELIM, entries=teams, se_bracket_size=size
         )
-        stage.league.tournament.has_third_place_match = bronze
-        stage.league.tournament.save(update_fields=["has_third_place_match"])
+        stage.soccer_config.third_place_match = bronze
+        stage.soccer_config.save(update_fields=["third_place_match"])
         return stage, [entry.team for entry in entries]
 
     @pytest.mark.parametrize(
@@ -186,6 +186,18 @@ class TestGenerateSingleElim:
         assert (by_label["SF1"].home_team, by_label["SF1"].away_team) == (teams[0], None)
         assert by_label["SF1"].away_placeholder.endswith(":QF1")
 
-    def test_no_bronze_when_tournament_disables_it(self):
+    def test_no_bronze_when_the_stage_disables_it(self):
         stage, _ = self._stage(size=4, teams=4, bronze=False)
         assert not any(m.code.endswith(":3RD") for m in generate_single_elim(stage))
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(("stage_flag", "tournament_flag"), [(True, False), (False, True)])
+def test_stage_third_place_flag_beats_the_tournament_flag(stage_flag, tournament_flag):
+    stage, _ = make_soccer_stage(
+        STAGE_TYPE_SINGLE_ELIM, entries=4, se_bracket_size=4, third_place_match=stage_flag
+    )
+    stage.league.tournament.has_third_place_match = tournament_flag
+    stage.league.tournament.save(update_fields=["has_third_place_match"])
+    codes = [m.code for m in generate_single_elim(stage)]
+    assert any(code.endswith(":3RD") for code in codes) is stage_flag
