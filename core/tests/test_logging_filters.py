@@ -59,6 +59,26 @@ def test_redacts_login_link_query_values(msg, args):
     assert "challenge=[redacted]" in message
 
 
+@pytest.mark.parametrize(
+    "query",
+    [
+        "%74oken=SECRET1&%63hallenge=SECRET2",
+        "%74%6F%6b%65%6E=SECRET1&challenge=SECRET2",
+        "to%6Ben=SECRET1&challenge=SECRET2",
+        "challenge=SECRET2&%54oken=x&token=SECRET1",
+    ],
+)
+def test_redacts_login_link_values_under_percent_encoded_names(query):
+    message = _filtered_message("GET %s HTTP/1.1", (f"/accounts/login/verify/?{query}",))
+    assert "SECRET1" not in message
+    assert "SECRET2" not in message
+
+
+def test_keeps_other_query_values_and_names():
+    message = _filtered_message("GET /x/?page=2&%73ort=name&tokens=ok HTTP/1.1", None)
+    assert message == "GET /x/?page=2&%73ort=name&tokens=ok HTTP/1.1"
+
+
 def test_leaves_non_token_paths_alone():
     message = _filtered_message("%s", ("/rescue/cabinet/team/7/",))
     assert message == "/rescue/cabinet/team/7/"
