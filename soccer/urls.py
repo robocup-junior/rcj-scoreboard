@@ -39,6 +39,11 @@ match_patterns = [
         match_edit.MatchRefereeRemoveView.as_view(),
         name="match_referee_remove",
     ),
+    path(
+        "inspection/confirm/",
+        match_edit.MatchInspectionConfirmView.as_view(),
+        name="match_inspection_confirm",
+    ),
     path("result.json", results_entry.MatchResultJSONView.as_view(), name="match_result_json"),
     path("entry-row/", results_entry.MatchEntryRowView.as_view(), name="match_entry_row"),
     # GET on /confirm/ renders the confirmation, POST on /reopen/ performs it.
@@ -58,6 +63,11 @@ robot_patterns = [
         "modules/<int:module_pk>/detach/",
         inspection.RobotModuleDetachView.as_view(),
         name="robot_module_detach",
+    ),
+    path(
+        "inspection/clear/",
+        inspection.RobotInspectionClearView.as_view(),
+        name="robot_inspection_clear",
     ),
     path("photos/", inspection.RobotPhotoUploadView.as_view(), name="robot_photo_upload"),
     path(

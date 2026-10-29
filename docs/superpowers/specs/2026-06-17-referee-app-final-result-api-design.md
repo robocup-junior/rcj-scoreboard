@@ -170,6 +170,27 @@ auto-configure its screen.
     unresolved side or a non-inspecting league. The team-level `_inspection_status`
     / `_inspection_notes` keys are retained unchanged for existing consumers. See
     `team_inspection_robots` / `_team_inspection_robots`.
+  - `*_inspection_status` can also be `"conditional"` (#380): every fielded robot is
+    recorded and at least one has an open Conditional (worse than `"ok"`, better than
+    `"failed"`).
+  - `home_inspection_conditions`/`away_inspection_conditions` (#380) — the open
+    conditions of that side's blocked robots: `[{"id", "robot", "text", "met"}]`. An open
+    Conditional carries over from earlier days until its conditions are all met, the
+    soccer committee clears it, or the robot is inspected again.
+  - `blocked` / `block_message` (#380) — checked **before kick-off**. A Conditional
+    blocks only that robot; `blocked` is true only when no fielded robot of a team can
+    play. `block_message` names the robots that must not play (`""` when none). The
+    server never refuses a score because of it; a team that cannot meet its conditions
+    forfeits. A result response may carry `inspection_warning` (same text).
+
+### 4.1a `POST /api/v1/soccer/match/conditions/`
+
+Body: `{"conditions": [id, ...]}`, ids from `*_inspection_conditions`. Marks those
+conditions met (by the token's creator, via `"app"`); ids that are not open conditions of
+this match's two teams are ignored. Once every condition of an inspection is met it is
+cleared. Answers `200 {ok, confirmed, <the conditions/blocked fields>}`, `401`, `409
+terminal` (match no longer scheduled), `422`, `423` (archived). Idempotent; it does not
+use up the token.
 
 ### 4.2 `POST /api/v1/soccer/match/result`
 
