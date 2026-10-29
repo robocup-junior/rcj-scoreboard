@@ -81,6 +81,23 @@ uv run python manage.py runserver
 Login emails print to the console with the default
 `EMAIL_BACKEND`; the magic link logs you in.
 
+### Demo data
+
+`seed_demo` builds a synthetic soccer tournament ("Demo Open 2027") for manual
+testing and screenshots: four leagues with teams and contacts, eight tables,
+referees, a host account and one Swiss stage per league with round 1 generated
+and auto-placed.
+
+```sh
+uv run python manage.py seed_demo                 # create or top up; safe to re-run
+uv run python manage.py seed_demo --reset         # delete and rebuild (asks first; --yes skips)
+uv run python manage.py seed_demo --slug my-demo  # another slug
+```
+
+Log in as `demo-host@example.org` through the magic link (it prints to the console).
+It refuses to run with `DEBUG` off unless you pass `--force`, and `--reset` only
+ever deletes a tournament that `seed_demo` itself created.
+
 ### Docker-based development
 
 `compose.yml` runs the same app against Postgres 16 plus a
