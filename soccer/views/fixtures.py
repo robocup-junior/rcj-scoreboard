@@ -16,40 +16,49 @@ from core.actions import (
     match_count,
     stage_type_label,
 )
-from core.models import StageEntry, StageRound
+from core.models import StageRound
 from soccer.fixtures import (
     GENERATED_MATCH_COUNT_ATTR,
     FixtureGenerationError,
+    StaleProposal,
     first_message_of,
     generate_fixtures,
     predict_single_elim_specs,
 )
 from soccer.fixtures.common import group_sort_key
+from soccer.fixtures.edits import FixtureEdits
+from soccer.fixtures.proposal import GeneratedBracket, require_fingerprint
 from soccer.fixtures.single_elim import (
-    GeneratedBracket,
     bracket_round_count,
     is_planned_row,
     plan_single_elim,
+    team_count_problem,
 )
 from soccer.models import (
+    FINAL_THIRD_SIZE,
+    KNOCKOUT_BRACKET,
+    KNOCKOUT_FINAL_THIRD,
+    KNOCKOUT_PAGE_PLAYOFF,
+    PAGE_PLAYOFF_SIZES,
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
     SUPPORTED_RR_LEGS,
     SUPPORTED_SE_BRACKET_SIZES,
     Match,
-    bracket_size_choices,
-    bracket_size_label,
+    knockout_choices,
+    knockout_label,
 )
+from soccer.views.fixture_preview import PreviewData, build_preview, parse_edits, roster_for_checks
 
 
 @dataclass(kw_only=True)
 class FixturePlan(ActionPlan):
     stage_type_display: str
-    generator_name: str = ""
     active_entry_count: int = 0
     predicted_match_count: int = 0
     predicted_round_count: int | None = None
+    preview: PreviewData | None = None
 
     @property
     def can_run(self) -> bool:
@@ -57,15 +66,28 @@ class FixturePlan(ActionPlan):
 
     @property
     def summary(self):
-        predicted = match_count(self.predicted_match_count)
-        if rounds := self.predicted_round_count:
-            predicted += f" · {rounds} round{pluralize(rounds)}"
-        return [
+        proposal = self.preview.proposal if self.preview else None
+        matches = proposal.match_count if proposal else self.predicted_match_count
+        rounds = proposal.round_count if proposal else self.predicted_round_count
+        text = str(matches)
+        if rounds:
+            text += f" · {rounds} round{pluralize(rounds)}"
+        rows = [
             ("Stage type", self.stage_type_display),
-            ("Generator", self.generator_name or "—"),
             ("Active entries", self.active_entry_count),
-            ("Predicted", predicted),
+            ("Matches to create", text),
         ]
+        if proposal and (proposal.fills_count or proposal.dropped):
+            # Rows planned ahead: filled by label (they keep their time, table and referees).
+            rows[2] = ("Matches", text)
+            rows.append(("Planned rows filled", proposal.fills_count))
+            if proposal.dropped:
+                rows.append(("Planned rows deleted", ", ".join(proposal.dropped_notes)))
+        return rows
+
+    @property
+    def fingerprint(self) -> str:
+        return self.preview.fingerprint if self.preview else ""
 
 
 _CONFIRM_URL_NAME = "tournament:stage_generate_fixtures_confirm"
@@ -159,8 +181,16 @@ def _plan_swiss(stage, config, group_sizes, checks):
     return 0, None
 
 
+# The se_bracket_size values each knockout format may store.
+_SIZES_BY_FORMAT = {
+    KNOCKOUT_BRACKET: SUPPORTED_SE_BRACKET_SIZES,
+    KNOCKOUT_PAGE_PLAYOFF: PAGE_PLAYOFF_SIZES,
+    KNOCKOUT_FINAL_THIRD: (FINAL_THIRD_SIZE,),
+}
+
+
 def _size_options():
-    return ", ".join(label for _, label in bracket_size_choices())
+    return ", ".join(label for _, label in knockout_choices())
 
 
 def _plan_single_elim(stage, config, group_sizes, checks):
@@ -173,14 +203,17 @@ def _plan_single_elim(stage, config, group_sizes, checks):
             **edit_stage_fix(stage, _CONFIRM_URL_NAME),
         )
         return 0, None
-    if size not in SUPPORTED_SE_BRACKET_SIZES:
+    knockout_format = config.knockout_format
+    supported = _SIZES_BY_FORMAT.get(knockout_format, ())
+    if size not in supported:
         checks.fail(
             "Bracket size",
-            f"A {size}-team bracket isn't supported. Pick one of: {_size_options()}.",
+            f"A {size}-team {knockout_format.replace('_', ' ')} isn't supported. "
+            f"Pick one of: {_size_options()}.",
             **edit_stage_fix(stage, _CONFIRM_URL_NAME),
         )
         return 0, None
-    checks.ok("Bracket size", bracket_size_label(size))
+    checks.ok("Bracket size", knockout_label(knockout_format, size))
 
     label = "Active entries within bracket"
     teams = manage_teams_fix(stage)
@@ -191,10 +224,12 @@ def _plan_single_elim(stage, config, group_sizes, checks):
     elif active > size:
         checks.fail(
             label,
-            f"{active} teams exceed {bracket_size_label(size)}; widen the bracket or "
-            "withdraw teams.",
+            f"{active} teams exceed {knockout_label(knockout_format, size)}; widen the bracket "
+            "or withdraw teams.",
             **teams,
         )
+    elif too_few := team_count_problem(knockout_format, active):
+        checks.fail(label, too_few, **teams)
     else:
         checks.ok(label, f"{active} / {size}")
         # Rounds come from the emitted specs: undersized brackets collapse early rounds.
@@ -202,15 +237,16 @@ def _plan_single_elim(stage, config, group_sizes, checks):
             t=active,
             bracket_size=size,
             has_bronze=config.third_place_match,
+            knockout_format=knockout_format,
         )
         return len(specs), bracket_round_count(spec.label for spec in specs)
     return 0, None
 
 
 _PLANNERS = {
-    STAGE_TYPE_ROUND_ROBIN: ("generate_round_robin", _plan_round_robin),
-    STAGE_TYPE_SWISS: ("generate_swiss_round", _plan_swiss),
-    STAGE_TYPE_SINGLE_ELIM: ("generate_single_elim", _plan_single_elim),
+    STAGE_TYPE_ROUND_ROBIN: _plan_round_robin,
+    STAGE_TYPE_SWISS: _plan_swiss,
+    STAGE_TYPE_SINGLE_ELIM: _plan_single_elim,
 }
 
 _EXISTING_MATCHES_DETAIL = {
@@ -219,8 +255,8 @@ _EXISTING_MATCHES_DETAIL = {
 }
 
 
-def build_plan(stage) -> FixturePlan:
-    """Pure read: preconditions and predicted counts for ``stage``."""
+def build_plan(stage, edits=None, edit_error="") -> FixturePlan:
+    """Pure read: preconditions and predicted counts for ``stage``, with hand ``edits`` applied."""
     if stage.stage_type not in _PLANNERS:
         plan = FixturePlan(stage_type_display=stage_type_label(stage) or stage.stage_type)
         plan.preconditions.fail(
@@ -228,11 +264,13 @@ def build_plan(stage) -> FixturePlan:
         )
         return plan
 
-    generator_name, planner = _PLANNERS[stage.stage_type]
+    planner = _PLANNERS[stage.stage_type]
     checks = Checklist()
-    group_sizes = Counter(
-        stage.entries.filter(status=StageEntry.Status.ACTIVE).values_list("group", flat=True)
-    )
+    edits = edits or FixtureEdits()
+    roster, roster_error = roster_for_checks(stage, edits)
+    group_sizes = Counter(row.group for row in roster)
+    if edit_error or roster_error:
+        checks.fail("Edits", edit_error or roster_error)
     matches, rounds = planner(stage, getattr(stage, "soccer_config", None), group_sizes, checks)
     # A knockout planned ahead is filled in by Generate, so its rows are not "existing".
     existing = sum(not is_planned_row(m) for m in Match.objects.filter(stage=stage))
@@ -245,9 +283,10 @@ def build_plan(stage) -> FixturePlan:
         fail_detail=detail.format(n=existing),
         **fix_link(stage, "tournament:stage_unfreeze", "Unfreeze stage"),
     )
+    preview = build_preview(stage, edits, checks) if checks.passes else None
     return FixturePlan(
         stage_type_display=stage_type_label(stage),
-        generator_name=generator_name,
+        preview=preview,
         active_entry_count=sum(group_sizes.values()),
         predicted_match_count=matches,
         predicted_round_count=rounds,
@@ -274,12 +313,28 @@ class StageGenerateFixturesView(StageActionView):
     submit_label = "Generate"
     post_url_name = _CONFIRM_URL_NAME
 
+    def request_edits(self):
+        params = self.request.POST if self.request.method == "POST" else self.request.GET
+        return parse_edits(params)
+
     def build_plan(self):
-        return build_plan(self.stage)
+        edits, error = self.request_edits()
+        return build_plan(self.stage, edits, error)
 
     def post(self, request, *args, **kwargs):
         try:
-            result = generate_fixtures(self.stage, actor=request.user)
+            edits, error = self.request_edits()
+            if error:
+                return self.render_error(error)
+            result = generate_fixtures(
+                self.stage,
+                actor=request.user,
+                fingerprint=require_fingerprint(request.POST.get("fingerprint")),
+                edits=edits,
+            )
+        except StaleProposal as exc:
+            # Re-render with the current preview; the new fingerprint confirms that one.
+            return self.render_error(first_message_of(exc))
         except FixtureGenerationError as exc:
             return self.render_error(first_message_of(exc))
         fixtures_url = f"{self.url('tournament:entry_list')}#fixtures"
@@ -287,7 +342,7 @@ class StageGenerateFixturesView(StageActionView):
         self.flash_autoplace_link(
             f"Generated {match_count(generated_match_count(result))}."
             + (f" {notes}" if notes else ""),
-            "Auto-place the schedule.",
+            "Schedule these matches.",
             fixtures_url=fixtures_url,
         )
         return redirect(fixtures_url)
@@ -304,10 +359,12 @@ def build_plan_ahead(stage) -> FixturePlan:
         "rounds when round 1 is generated.",
     )
     size = config.se_bracket_size if config else None
+    knockout_format = config.knockout_format if config else KNOCKOUT_BRACKET
+    supported = _SIZES_BY_FORMAT.get(knockout_format, ())
     checks.check(
-        size in SUPPORTED_SE_BRACKET_SIZES,
+        size in supported,
         "Bracket size",
-        bracket_size_label(size) if size else "",
+        knockout_label(knockout_format, size) if size else "",
         f"Set what the knockout starts with on the stage: {_size_options()}.",
         **edit_stage_fix(stage, "tournament:stage_plan_fixtures_confirm"),
     )
@@ -318,15 +375,17 @@ def build_plan_ahead(stage) -> FixturePlan:
         fail_detail=f"{existing} match(es) already exist.",
     )
     predicted = 0
-    if size in SUPPORTED_SE_BRACKET_SIZES:
+    if size in supported:
         predicted = len(
             predict_single_elim_specs(
-                t=size, bracket_size=size, has_bronze=bool(config and config.third_place_match)
+                t=size,
+                bracket_size=size,
+                has_bronze=bool(config and config.third_place_match),
+                knockout_format=knockout_format,
             )
         )
     return FixturePlan(
         stage_type_display=stage_type_label(stage),
-        generator_name="plan_single_elim",
         predicted_match_count=predicted,
         active_entry_count=1,
         preconditions=checks,

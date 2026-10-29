@@ -23,7 +23,7 @@ from core.models import League, StageEntry, StageRound
 from core.roles import Cap
 from core.views.ordering import AppendOrderMixin, ReorderMixin
 from rescue.league_provisioning import provision_rescue_league
-from soccer import standings
+from soccer import ranking, standings
 from soccer.fixtures.single_elim import bracket_round_count
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
@@ -213,8 +213,8 @@ def stage_next_step(stage, *, is_last: bool) -> NextStep | None:
 
     Reads ``stage.fixture_summary`` and ``stage.advance_state`` as the league view sets them.
     In order: the next Swiss round once nothing in the current one is scheduled, then Advance
-    into the following stage, then a new stage after a finished last stage. Setup steps and result
-    entry are not covered yet (see #386).
+    into the following stage, then the final ranking of a finished last stage. Adding a stage
+    after it stays a secondary action (setup, #378). Result entry is not covered yet (see #386).
     """
     if stage.league_app != "soccer":
         return None
@@ -241,10 +241,11 @@ def stage_next_step(stage, *, is_last: bool) -> NextStep | None:
             url=reverse("soccer:advance_preview", kwargs={**kwargs, "pk": stage.advance_target_pk}),
         )
     if is_last and summary is not None and summary.is_complete:
+        # Whatever the type, the finished last stage's standings or ranking are the result.
         return NextStep(
-            kind="next_stage",
-            label="Generate next stage",
-            url=reverse("tournament:stage_create_next", kwargs=kwargs),
+            kind="final_ranking",
+            label="Final ranking",
+            url=reverse("soccer:stage_standings", kwargs=kwargs),
         )
     return None
 
@@ -328,6 +329,7 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
             stage.advance_state = None
             stage.next_step = None
             stage.can_end_early = False
+            stage.can_add_after = False
         # The Advance CTA needs schedule rights; skip its standings compute for everyone else.
         if can_schedule_edit:
             for stage, nxt in pairwise(stages):
@@ -341,13 +343,21 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
         # Only the last stage can end early into a new stage; earlier ones use Advance.
         if stages and stages[-1].fixture_summary is not None:
             stages[-1].can_end_early = stages[-1].fixture_summary.can_end_early
+        # Only a finished last stage can take a new one after it, through "More".
+        last = stages[-1] if stages else None
+        if last is not None and last.league_app == "soccer" and last.fixture_summary is not None:
+            last.can_add_after = last.fixture_summary.is_complete
         ctx["stages"] = stages
 
         # Standings panel for the latest stage that has matches.
         featured = next((s for s in reversed(stages) if s.fixture_summary), None)
         if featured is not None:
             ctx["featured_stage"] = featured
-            ctx["featured_standings_rows"] = standings.compute(featured)
+            if featured.stage_type == STAGE_TYPE_SINGLE_ELIM:
+                featured_ranking = ranking.final_ranking(featured)
+                ctx["featured_ranking"] = featured_ranking if featured_ranking.has_results else None
+            else:
+                ctx["featured_standings_rows"] = standings.compute(featured)
 
         upcoming = list(
             Match.objects.filter(

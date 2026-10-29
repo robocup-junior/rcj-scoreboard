@@ -17,6 +17,7 @@ from soccer.fixtures import (
     FixtureGenerationError,
     discard_unpaired_rounds,
     generate_swiss_round,
+    plan_fixtures,
     previous_round_status,
 )
 from soccer.models import STAGE_TYPE_SWISS, Match, MatchReferee
@@ -269,7 +270,9 @@ def test_the_pairing_flash_names_the_referee_taken_off_a_row(host_client, league
         kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
     )
 
-    response = host_client.post(url, follow=True)
+    response = host_client.post(
+        url, {"fingerprint": plan_fixtures(stage).fingerprint()}, follow=True
+    )
 
     texts = [str(m) for m in get_messages(response.wsgi_request)]
     assert any("1 referee was unassigned (conflict of interest" in t for t in texts), texts

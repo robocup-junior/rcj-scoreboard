@@ -93,7 +93,7 @@
               {% endif %}
             </td>
             <td data-label="Type">
-              <span class="pill mute">{{ stage.get_stage_type_display|default:stage.stage_type }}</span>
+              <span class="pill mute">{% if stage.stage_type == "single_elim" %}Knockout{% if stage.soccer_config.knockout_format != "bracket" %} · {{ stage.soccer_config.get_knockout_format_display }}{% endif %}{% else %}{{ stage.get_stage_type_display|default:stage.stage_type }}{% endif %}</span>
             </td>
             <td data-label="Status" style="white-space:nowrap">
               {# Derived from fixture_summary: stage.status is never advanced by any view. #}
@@ -161,6 +161,10 @@
                     <a class="btn btn-sm"
                        href="{% url 'tournament:stage_create_next' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}"
                        title="Ends {{ stage.name }} before its remaining rounds">Generate next stage now</a>
+                  {% endif %}
+                  {% if stage.can_add_after and "league.configure" in caps %}
+                    <a class="btn btn-sm"
+                       href="{% url 'tournament:stage_create_next' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Add a stage after this…</a>
                   {% endif %}
                   {% if "schedule.edit" in caps and stage.advance_state %}{% with state=stage.advance_state %}
                     {% if state.is_eligible and stage.next_step.kind == "swiss_round" %}
@@ -232,9 +236,9 @@
           {% if "results.enter" in caps %}<a class="upnext-link" href="{% url 'soccer:match_edit' slug=tournament.slug code=m.code %}">{% else %}<div class="upnext-link">{% endif %}
             <span class="upnext-time{% if not m.scheduled_start %} upnext-tbd{% endif %}">{% if m.scheduled_start %}{{ m.scheduled_start|date:"H:i" }}{% else %}TBD{% endif %}</span>
             <span class="upnext-match">
-              <span class="upnext-team">{{ m.home_team.name|default:m.home_placeholder|default:"—" }}</span>
+              <span class="upnext-team">{{ m.home_label }}</span>
               <span class="upnext-vs">v</span>
-              <span class="upnext-team">{{ m.away_team.name|default:m.away_placeholder|default:"—" }}</span>
+              <span class="upnext-team">{{ m.away_label }}</span>
             </span>
             <span class="upnext-meta">
               {% if upcoming_multistage %}<span class="pill mute">{{ m.stage.name }}</span>{% endif %}
@@ -248,7 +252,20 @@
   </div>
 {% endif %}
 
-{% if featured_stage %}
+{% if featured_stage and featured_ranking %}
+  <div class="panel">
+    <div class="panel-head">
+      <div class="panel-title">
+        {% if featured_ranking.complete %}Final ranking{% else %}Ranking so far{% endif %} <span class="muted">· {{ featured_stage.name }}</span>
+      </div>
+      <a class="btn btn-sm"
+         href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=featured_stage.pk %}">
+        Full ranking
+      </a>
+    </div>
+    {% include "soccer/standings/_ranking_table.html" with ranking=featured_ranking only %}
+  </div>
+{% elif featured_stage and featured_stage.stage_type != "single_elim" %}
   <div class="panel">
     <div class="panel-head">
       <div class="panel-title">

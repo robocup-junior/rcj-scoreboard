@@ -16,7 +16,8 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import transaction
 from django.urls import reverse
-from PIL import Image
+from PIL import Image, ImageChops
+from PIL.PngImagePlugin import PngInfo
 
 from core.models import StaffGrant
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
@@ -26,6 +27,7 @@ from soccer.inspection_photos import (
     ROBOT_PHOTO_MAX_BYTES,
     ROBOT_PHOTO_THUMB_EDGE,
     make_thumbnail,
+    strip_metadata,
     validate_original,
 )
 from soccer.models import RobotPhoto
@@ -138,7 +140,98 @@ def _post(client, team, slot, upload=None, **extra):
     )
 
 
+def _gps_jpeg(orientation=1):
+    """A noisy JPEG carrying GPS, camera make and (optionally) orientation EXIF, plus a comment."""
+    image = Image.effect_noise((64, 48), 80).convert("RGB")
+    exif = Image.Exif()
+    exif[0x010F] = "SecretCam"
+    if orientation != 1:
+        exif[0x0112] = orientation
+    exif.get_ifd(0x8825).update({1: "N", 2: (48.0, 51.0, 24.0), 3: "E", 4: (2.0, 17.0, 40.0)})
+    buf = io.BytesIO()
+    image.save(buf, "JPEG", exif=exif, comment=b"hello", quality=90)
+    return buf.getvalue()
+
+
+def _pixels_equal(a: bytes, b: bytes) -> bool:
+    with Image.open(io.BytesIO(a)) as x, Image.open(io.BytesIO(b)) as y:
+        return (
+            x.size == y.size
+            and ImageChops.difference(x.convert("RGB"), y.convert("RGB")).getbbox() is None
+        )
+
+
+class TestStripMetadata:
+    def test_jpeg_loses_gps_and_keeps_pixels(self):
+        raw = _gps_jpeg()
+        assert b"SecretCam" in raw
+        clean = strip_metadata(raw)
+        with Image.open(io.BytesIO(clean)) as im:
+            assert not im.getexif().get_ifd(0x8825)
+            assert not im.getexif()
+            assert "comment" not in im.info
+        assert b"SecretCam" not in clean
+        assert _pixels_equal(raw, clean)
+        # Lossless: the compressed scan data is byte-identical.
+        sos = raw.index(b"\xff\xda")
+        assert clean.endswith(raw[sos:])
+        assert strip_metadata(clean) == clean
+
+    def test_orientation_tag_is_kept_alone(self):
+        clean = strip_metadata(_gps_jpeg(orientation=6))
+        with Image.open(io.BytesIO(clean)) as im:
+            assert dict(im.getexif()) == {0x0112: 6}
+            assert im.size == (64, 48)
+        assert strip_metadata(clean) == clean
+
+    def test_png_text_chunks_are_removed(self):
+        info = PngInfo()
+        info.add_text("Comment", "secret")
+        info.add_itxt("Author", "somebody")
+        buf = io.BytesIO()
+        Image.effect_noise((20, 20), 60).convert("RGB").save(buf, "PNG", pnginfo=info)
+        raw = buf.getvalue()
+        assert b"secret" in raw
+        clean = strip_metadata(raw)
+        assert b"secret" not in clean and b"somebody" not in clean
+        with Image.open(io.BytesIO(clean)) as im:
+            assert not im.text
+        assert _pixels_equal(raw, clean)
+        assert strip_metadata(clean) == clean
+
+    def test_webp_exif_is_removed_and_orientation_kept(self):
+        exif = Image.Exif()
+        exif[0x010F] = "SecretCam"
+        exif[0x0112] = 3
+        buf = io.BytesIO()
+        Image.effect_noise((33, 21), 60).convert("RGB").save(buf, "WEBP", lossless=True, exif=exif)
+        clean = strip_metadata(buf.getvalue())
+        assert b"SecretCam" not in clean
+        with Image.open(io.BytesIO(clean)) as im:
+            assert dict(im.getexif()) == {0x0112: 3}
+        assert _pixels_equal(buf.getvalue(), clean)
+        assert strip_metadata(clean) == clean
+
+    def test_garbage_is_rejected(self):
+        for data in (b"", b"not an image", _gps_jpeg()[:-30]):
+            with pytest.raises(ValueError):
+                strip_metadata(data)
+
+
 class TestUploadAndServe:
+    def test_stored_original_has_no_gps_and_the_same_pixels(self, inspector_client, team):
+        raw = _gps_jpeg(orientation=6)
+        upload = SimpleUploadedFile("gps.jpg", raw, content_type="image/jpeg")
+        assert _post(inspector_client, team, "top", upload).status_code == 302
+        photo = RobotPhoto.objects.get()
+        stored = pathlib.Path(photo.image.path).read_bytes()
+        assert b"SecretCam" not in stored
+        with Image.open(io.BytesIO(stored)) as im:
+            assert not im.getexif().get_ifd(0x8825)
+        assert _pixels_equal(raw, stored)
+        with photo.thumbnail.open("rb") as f, Image.open(f) as thumb:
+            assert thumb.size == (48, 64)  # orientation 6 applied to the thumbnail
+
     def test_original_is_stored_unchanged_with_a_thumbnail(self, inspector_client, team):
         upload = _upload(Image.new("RGB", (1600, 900), "red"), "front.jpg", "JPEG", quality=92)
         digest = hashlib.sha256(upload.read()).hexdigest()
@@ -340,6 +433,22 @@ class TestThumbnailCleanupAndBackfill:
         assert "Created 0" in out.getvalue()
         photo.refresh_from_db()
         assert photo.thumbnail.name == name
+
+    def test_strip_backfill_cleans_stored_originals_and_is_idempotent(self):
+        photo = RobotPhotoFactory()
+        raw = _gps_jpeg()
+        path = pathlib.Path(photo.image.path)
+        path.write_bytes(raw)
+        out = io.StringIO()
+        call_command("strip_robot_photo_metadata", "--dry-run", stdout=out)
+        assert "Would strip 1" in out.getvalue()
+        assert path.read_bytes() == raw
+        call_command("strip_robot_photo_metadata", stdout=io.StringIO())
+        assert b"SecretCam" not in path.read_bytes()
+        assert _pixels_equal(raw, path.read_bytes())
+        out = io.StringIO()
+        call_command("strip_robot_photo_metadata", stdout=out)
+        assert "Stripped 0" in out.getvalue()
 
     def test_backfill_reports_unreadable_originals(self):
         photo = RobotPhotoFactory()

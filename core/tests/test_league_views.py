@@ -542,9 +542,9 @@ def _next_stage_link(stage):
 
 
 def _flags(response):
-    """``(name, offers Generate next stage)`` per stage row."""
+    """``(name, offers Final ranking)`` per stage row."""
     return [
-        (s.name, s.next_step is not None and s.next_step.kind == "next_stage")
+        (s.name, s.next_step is not None and s.next_step.kind == "final_ranking")
         for s in response.context["stages"]
     ]
 
@@ -558,9 +558,7 @@ def _flags(response):
         ((), False),
     ],
 )
-def test_generate_next_stage_is_offered_on_a_finished_last_stage(
-    host_client, stage, statuses, offered
-):
+def test_final_ranking_is_offered_on_a_finished_last_stage(host_client, stage, statuses, offered):
     for status in statuses:
         match = MatchFactory(stage=stage)
         if status != Match.Status.SCHEDULED:
@@ -568,10 +566,14 @@ def test_generate_next_stage_is_offered_on_a_finished_last_stage(
             report_match(match, *goals, status=status)
     response = host_client.get(_league_url("league_detail", stage.league))
     assert _flags(response) == [(stage.name, offered)]
-    assert (_next_stage_link(stage) in response.content.decode()) is offered
+    body = response.content.decode()
+    assert ("Final ranking" in body) is offered
+    # Adding a stage after it is a secondary link under More, never the primary step.
+    assert (_next_stage_link(stage) in body) is offered
+    assert "Generate next stage<" not in body
 
 
-def test_generate_next_stage_is_only_for_the_last_stage(host_client, stage):
+def test_final_ranking_is_only_for_the_last_stage(host_client, stage):
     report_match(MatchFactory(stage=stage), 1, 0)
     later = StageFactory(league=stage.league, name="Later", order=stage.order + 1)
     response = host_client.get(_league_url("league_detail", stage.league))
@@ -579,7 +581,9 @@ def test_generate_next_stage_is_only_for_the_last_stage(host_client, stage):
 
 
 @pytest.mark.parametrize("role", ["scorer", "viewer", "anon"])
-def test_generate_next_stage_is_hidden_from_non_hosts(client_for, public_tournament, stage, role):
+def test_final_ranking_and_add_stage_are_hidden_from_non_hosts(
+    client_for, public_tournament, stage, role
+):
     report_match(MatchFactory(stage=stage), 1, 0)
     response = client_for(role).get(_league_url("league_detail", stage.league))
     assert _flags(response) == [(stage.name, False)]
@@ -674,7 +678,7 @@ def test_swiss_is_complete_once_every_round_is_reported(host_client, swiss_after
         _report_all(stage)
     response = host_client.get(_league_url("league_detail", stage.league))
     body = response.content.decode()
-    assert _steps(response) == {"Swiss": ("next_stage", "Generate next stage")}
+    assert _steps(response) == {"Swiss": ("final_ranking", "Final ranking")}
     assert "● Complete" in body
     assert "6 of 6 matches · round 3 of 3" in body
     assert _next_round_link(stage) not in body
@@ -790,3 +794,41 @@ def test_stage_name_links_to_the_stage(client_for, public_tournament, stage, rol
     )
     body = client_for(role).get(_league_url("league_detail", stage.league)).content.decode()
     assert f'<a href="{url}">{stage.name}</a>' in body
+
+
+def test_featured_knockout_shows_the_ranking_not_a_points_table(host_client, fixture_league):
+    stage = _stage_with_fixtures(fixture_league, STAGE_TYPE_SINGLE_ELIM, 2, se_bracket_size=2)
+    report_match(stage.matches.get(), 2, 0)
+    body = host_client.get(_league_url("league_detail", fixture_league)).content.decode()
+    assert "Final ranking" in body and "Full ranking" in body
+    assert "Won the final" in body
+    assert "Full standings" not in body
+
+
+def test_featured_knockout_without_results_has_no_ranking_panel(host_client, fixture_league):
+    _stage_with_fixtures(fixture_league, STAGE_TYPE_SINGLE_ELIM, 2, se_bracket_size=2)
+    body = host_client.get(_league_url("league_detail", fixture_league)).content.decode()
+    assert "Full ranking" not in body and "Full standings" not in body
+
+
+@pytest.mark.parametrize(
+    ("knockout_format", "size", "teams", "pill"),
+    [
+        ("page_playoff", 3, 3, "Knockout · Page playoff"),
+        ("final_third", 4, 4, "Knockout · Final and third place"),
+        ("bracket", 4, 4, None),
+    ],
+)
+def test_detail_type_pill_names_a_non_bracket_knockout(
+    client, fixture_league, knockout_format, size, teams, pill
+):
+    _stage_with_fixtures(
+        fixture_league,
+        STAGE_TYPE_SINGLE_ELIM,
+        teams,
+        se_bracket_size=size,
+        knockout_format=knockout_format,
+        third_place_match=size == 4,
+    )
+    body = client.get(_league_url("league_detail", fixture_league)).content.decode()
+    assert (pill in body) if pill else ("Knockout ·" not in body)

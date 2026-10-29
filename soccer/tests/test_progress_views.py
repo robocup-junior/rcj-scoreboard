@@ -239,7 +239,7 @@ def test_unresolved_teams_show_placeholders(scorer_client, league):
         away_placeholder="Winner of SF2",
     )
     html = get_html(scorer_client, stage)
-    assert cell(html, "Teams") == "Winner of SF1 vs Winner of SF2"
+    assert cell(html, "Teams") == "Winner SF1 vs Winner SF2"
 
 
 def test_query_count_does_not_grow_per_match(scorer_client, stage, django_assert_max_num_queries):
@@ -336,3 +336,13 @@ class TestEmptyStageNextSteps:
         assert stage_action_url("stage_autoplace_confirm", stage) in html
         assert "0 of 1 matches reported" in html
         assert "No teams entered" not in html
+
+
+def test_se_round_label_names_the_page_playoff():
+    from soccer.views.progress import _se_round_label
+
+    assert [_se_round_label(f"L#1:{x}") for x in ("PO", "F", "3RD")] == [
+        "Play-off",
+        "Final",
+        "Third place",
+    ]

@@ -1,5 +1,5 @@
-"""Advance a source stage into its single-elim target: preview, confirm (seed, generate,
-auto-place), report. Each step commits on its own, so a later failure keeps earlier writes."""
+"""Advance a source stage into its target stage: preview, confirm (seed, generate),
+report. Placing the matches in the schedule is a separate, explicit step. Each step commits on its own, so a later failure keeps earlier writes."""
 
 from dataclasses import dataclass, field
 
@@ -12,17 +12,22 @@ from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
 from core.models import Stage, StageEntry
 from core.roles import Cap
 from soccer import standings
+from soccer.fixtures import GENERATED_MATCH_COUNT_ATTR, generate_fixtures
 from soccer.fixtures.errors import FixtureGenerationError
-from soccer.fixtures.single_elim import generate_single_elim, is_planned_row
+from soccer.fixtures.proposal import GeneratedBracket
+from soccer.fixtures.single_elim import is_planned_row
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.run_state import CutInfo, cut_at
 from soccer.run_state import IneligibilityReason as Reason
-from soccer.scheduling import autoplace_stage
 from soccer.services.auto_seed import (
     AutoSeedError,
     AutoSeedTieAtCut,
     ConfirmedCutSnapshot,
+    SelectionPlan,
     auto_seed_from_source,
+    seed_candidates,
+    selection_plan,
+    target_capacity,
 )
 from soccer.views.seeding import _deserialize_cut_snapshot, _serialize_cut_snapshot
 
@@ -46,6 +51,8 @@ class _AdvanceState:
     reason_copy: str = ""
     blocking_count: int = 0
     cut_snapshot: ConfirmedCutSnapshot | None = None
+    # The host's pick list: qualifiers pre-ticked, everyone else tickable (never blocks).
+    plan: SelectionPlan | None = None
 
     @property
     def tie_at_cut(self) -> bool:
@@ -60,14 +67,11 @@ class _AdvanceState:
 def _advance_state(target: Stage) -> _AdvanceState:
     config = getattr(target, "soccer_config", None)
     source = config.seed_source_stage if config else None
-    size = config.se_bracket_size if config else None
     state = _AdvanceState(source=source)
 
-    if target.stage_type != STAGE_TYPE_SINGLE_ELIM:
-        return state.block(Reason.TARGET_NOT_SINGLE_ELIM, "Target stage is not single-elimination.")
     if config is None:
         return state.block(Reason.TARGET_NO_CONFIG, "Target stage has no SoccerStageConfig.")
-    if size is None:
+    if target.stage_type == STAGE_TYPE_SINGLE_ELIM and config.se_bracket_size is None:
         return state.block(Reason.TARGET_NO_BRACKET_SIZE, "Target stage has no bracket size set.")
     if source is None:
         return state.block(Reason.TARGET_NO_SEED_SOURCE, "Target stage has no seed source.")
@@ -106,14 +110,13 @@ def _advance_state(target: Stage) -> _AdvanceState:
             f"Source stage has {state.blocking_count} matches outstanding.",
         )
 
-    rows = state.rows = standings.compute(source)
-    state.under_supply = len(rows) < size
-    state.cut = cut_at(rows, size)
-    if state.under_supply:
-        return state.block(
-            Reason.UNDER_SUPPLY,
-            f"Under-supply: {len(rows)} teams available, bracket wants {size}.",
-        )
+    state.rows = standings.compute(source)
+    candidates = seed_candidates(target, source, state.rows)
+    size = target_capacity(target, source, candidates)
+    state.plan = selection_plan(target, source)
+    # Fewer qualifiers than places never blocks: the host picks replacements or continues.
+    state.under_supply = bool(state.plan.note)
+    state.cut = cut_at(candidates, size)
     if state.cut.tie_at_cut:
         state.cut_snapshot = ConfirmedCutSnapshot(
             cut_position=size,
@@ -129,8 +132,9 @@ class _AdvanceReport:
     seeded_count: int = 0
     tied_at_cut_names: list[str] = field(default_factory=list)
     generated_count: int = 0
-    placed_count: int = 0
-    unplaced: list[dict] = field(default_factory=list)
+    # {code, section, home, away} per generated match, readable ("Winner SF1 vs Winner SF2").
+    matches: list[dict] = field(default_factory=list)
+    seeded: list[dict] = field(default_factory=list)  # {seed, team}
     failed_step: str | None = None
     failure_message: str = ""
 
@@ -165,8 +169,18 @@ class AdvanceConfirmView(
             return self._fail(report, "seed", preflight.reason_copy)
 
         confirm_cut = _deserialize_cut_snapshot(request.POST.get("confirmed_cut_token"))
+        # The host's ticks decide who advances; a POST without the pick list (an old form)
+        # seeds the plain top N as before.
+        selected = None
+        if request.POST.get("selection"):
+            try:
+                selected = [int(v) for v in request.POST.getlist("advance")]
+            except ValueError:
+                return self._fail(report, "seed", "A ticked team is not a valid team id.")
         try:
-            seeded = auto_seed_from_source(target, confirm_cut=confirm_cut, actor=request.user)
+            seeded = auto_seed_from_source(
+                target, confirm_cut=confirm_cut, actor=request.user, selected_team_ids=selected
+            )
         except AutoSeedTieAtCut:
             messages.warning(
                 request,
@@ -177,31 +191,21 @@ class AdvanceConfirmView(
         except AutoSeedError as exc:
             return self._fail(report, "seed", str(exc))
         report.seeded_count = len(seeded.entries)
+        report.seeded = [{"seed": e.seed, "team": e.team.name} for e in seeded.entries]
         report.tied_at_cut_names = [team.name for team in seeded.tied_at_cut]
 
         try:
-            generated = generate_single_elim(target, actor=request.user)
+            generated = generate_fixtures(target, actor=request.user)
+            report.generated_count = getattr(generated, GENERATED_MATCH_COUNT_ATTR, None) or len(
+                generated
+            )
+            report.matches = _match_rows(target)
         except FixtureGenerationError as exc:
             return self._fail(report, "generate", str(exc))
-        report.generated_count = len(generated)
-        if notes := generated.notes():
+        # A bracket planned ahead was filled by label: say which planned rows went or changed.
+        if isinstance(generated, GeneratedBracket) and (notes := generated.notes()):
             messages.warning(request, notes)
 
-        # A bracket planned ahead already has its times: Advance only fills in the teams.
-        if not Match.objects.filter(
-            stage=target, scheduled_start__isnull=True, is_bye=False
-        ).exists():
-            return self._finish(report)
-        # ValueError is autoplace's config rejection (disabled, bad timezone); other
-        # exceptions are bugs and should still 500.
-        try:
-            placement = autoplace_stage(target, mode="fill", actor=request.user)
-        except ValueError as exc:
-            return self._fail(report, "autoplace", str(exc))
-        report.placed_count = placement.placed_count
-        report.unplaced = [
-            {"match_code": u.match.code, "reason": u.reason.value} for u in placement.unplaced
-        ]
         return self._finish(report)
 
     def _fail(self, report, step, message):
@@ -212,6 +216,22 @@ class AdvanceConfirmView(
     def _finish(self, report):
         self.stash_report(report)
         return redirect(self.url("soccer:advance_report"))
+
+
+def _match_rows(stage) -> list[dict]:
+    """Every match of ``stage`` in play order, as the report lists it."""
+    matches = Match.objects.filter(stage=stage).select_related(
+        "home_team", "away_team", "stage_round"
+    )
+    return [
+        {
+            "code": m.code,
+            "section": m.stage_round.index if m.stage_round_id else m.group,
+            "home": m.home_label,
+            "away": "bye" if m.is_bye else m.away_label,
+        }
+        for m in matches.order_by("sequence")
+    ]
 
 
 class AdvanceReportView(StageReportView):

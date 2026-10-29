@@ -32,7 +32,7 @@ def _swiss_round_index(match):
 
 
 def _se_round_label(code: str) -> str:
-    """Round label from an SE code ``"{abbrev}#{order}:{F|3RD|SF1|QF1|R16:1}"``."""
+    """Round label from an SE code ``"{abbrev}#{order}:{F|3RD|PO|SF1|QF1|R16:1}"``."""
     _, has_suffix, suffix = code.partition(":")
     if not has_suffix:
         return code
@@ -40,6 +40,8 @@ def _se_round_label(code: str) -> str:
         return "Final"
     if suffix == "3RD":
         return "Third place"
+    if suffix == "PO":
+        return "Play-off"
     if suffix.startswith("SF"):
         return "Semi-finals"
     if suffix.startswith("QF"):
@@ -74,16 +76,8 @@ def _row(match):
         "code": match.code,
         "status": match.status,
         "status_display": match.status_label,
-        "home_label": (
-            match.home_team.name
-            if match.home_team_id
-            else match.home_placeholder or "To be decided"
-        ),
-        "away_label": (
-            match.away_team.name
-            if match.away_team_id
-            else match.away_placeholder or "To be decided"
-        ),
+        "home_label": match.home_label,
+        "away_label": match.away_label,
         "field_name": match.field.name if match.field_id else "",
         "scheduled_start": match.scheduled_start,
         "is_unplaced": match.is_unscheduled,

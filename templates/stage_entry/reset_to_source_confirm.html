@@ -1,0 +1,56 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <a href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Fixtures</a>
+  <span class="sep">/</span>
+  <span class="cur">Reset to source</span>
+{% endblock %}
+
+{% block tournament_heading %}Reset to source — {{ stage.name }}{% endblock %}
+
+{% block tournament_content %}
+<div class="panel" style="padding:16px 20px">
+  {% if league_source %}
+    <p>Teams come from the {{ league.abbrev }} team list. Resetting adds the teams that are
+      missing and re-activates withdrawn entries. Groups and seeds you set are kept.</p>
+  {% else %}
+    <p>Teams come from <strong>{{ source.name }}</strong>, seeded by its ranking. Resetting
+      replaces this stage's entries with the qualifying teams.</p>
+  {% endif %}
+
+  {% if diff.is_empty %}
+    <div class="alert alert-info" role="status">Nothing would change: the entries already match.</div>
+  {% endif %}
+  {% if diff.added %}
+    <h3 class="h6">Added ({{ diff.added|length }})</h3>
+    <ul>{% for name in diff.added %}<li>{{ name }}</li>{% endfor %}</ul>
+  {% endif %}
+  {% if diff.reactivated %}
+    <h3 class="h6">Re-activated ({{ diff.reactivated|length }})</h3>
+    <ul>{% for name in diff.reactivated %}<li>{{ name }}</li>{% endfor %}</ul>
+  {% endif %}
+  {% if diff.removed %}
+    <h3 class="h6">Removed ({{ diff.removed|length }})</h3>
+    <ul>{% for name in diff.removed %}<li>{{ name }}</li>{% endfor %}</ul>
+  {% endif %}
+  {% if diff.reseeded %}
+    <h3 class="h6">Reseeded ({{ diff.reseeded|length }})</h3>
+    <ul>
+      {% for name, old, new in diff.reseeded %}
+        <li>{{ name }}: seed {{ old|default:"none" }} → {{ new }}</li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+  {% if diff.clears_groups %}
+    <p class="form-actions-help">Groups set on the current entries are cleared.</p>
+  {% endif %}
+
+  <form method="post"
+        action="{% url 'tournament:entry_populate_from_source' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-primary">Reset to source</button>
+    <a class="btn" href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Cancel</a>
+  </form>
+</div>
+{% endblock %}

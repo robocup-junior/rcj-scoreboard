@@ -14,7 +14,7 @@ import pytest
 from django.db import connection, transaction
 
 from core.models import StageRound
-from soccer.fixtures import generate_swiss_round, swiss
+from soccer.fixtures import generate_swiss_round, proposal
 from soccer.models import STAGE_TYPE_SWISS, Match
 from soccer.scheduling import autoplace_stage
 from soccer.tests.factories import make_soccer_stage
@@ -43,7 +43,7 @@ def test_pairing_and_autoplace_on_one_stage_wait_for_each_other_without_deadlock
     _play(StageRound.objects.get(stage=stage, index=1))
     pairing_holds_locks = threading.Event()
     order = []
-    real_fill = swiss._fill_planned_round
+    real_fill = proposal.write_matches
 
     def slow_fill(*args, **kwargs):
         # Pairing holds the tournament, stage and round locks here; give auto-place time
@@ -55,7 +55,7 @@ def test_pairing_and_autoplace_on_one_stage_wait_for_each_other_without_deadlock
     def pairing():
         try:
             _short_lock_timeout()
-            with mock.patch.object(swiss, "_fill_planned_round", slow_fill):
+            with mock.patch.object(proposal, "write_matches", slow_fill):
                 generate_swiss_round(stage)
             order.append("pairing")
         finally:

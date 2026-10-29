@@ -23,14 +23,18 @@ from core.roles import ROLES
 from rescue.models import RescueLeagueConfig
 from soccer.models import _SOCCER_TYPE_FIELD as _STAGE_TYPE_CONFIG_FIELD
 from soccer.models import (
+    KNOCKOUT_BRACKET,
+    KNOCKOUT_FINAL_THIRD,
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
     LeagueScheduleOverrides,
     ScheduleTemplate,
     SoccerStageConfig,
-    bracket_size_choices,
+    knockout_choice_for,
+    knockout_choices,
     max_rounds_for,
+    parse_knockout_choice,
 )
 
 
@@ -373,12 +377,15 @@ class StageForm(forms.ModelForm):
         label="Swiss rounds",
         help_text="Total number of Swiss rounds to run.",
     )
-    se_bracket_size = forms.TypedChoiceField(
-        choices=bracket_size_choices(),
-        coerce=int,
+    # Holds a bracket size ("4") or a format name; ``clean`` turns it into the stored pair.
+    se_bracket_size = forms.ChoiceField(
+        choices=knockout_choices(),
         required=False,
         label="Knockout starts with",
-        help_text="The first round of the knockout. Byes fill any gap.",
+        help_text=(
+            "The first round of the knockout. Byes fill any gap. A page playoff takes 3 teams, "
+            "or 4 with a third-place match; final and third place takes exactly 4."
+        ),
     )
     third_place_match = forms.BooleanField(
         required=False,
@@ -443,6 +450,8 @@ class StageForm(forms.ModelForm):
                 if getattr(config, name) is not None:
                     self.initial.setdefault(name, getattr(config, name))
             self.initial["third_place_match"] = config.third_place_match
+            if config.se_bracket_size is not None:
+                self.initial["se_bracket_size"] = knockout_choice_for(config)
         if self.instance.pk is not None and self.instance.matches.exists():
             # The bracket was generated with this value; changing it needs an unfreeze.
             third = self.fields["third_place_match"]
@@ -511,6 +520,13 @@ class StageForm(forms.ModelForm):
             self.add_error(field, "This field is required for this stage type.")
         elif field == "swiss_rounds":
             self._check_swiss_rounds_feasible(cleaned[field])
+        elif field == "se_bracket_size":
+            knockout_format, size = parse_knockout_choice(
+                cleaned[field], third_place_match=cleaned.get("third_place_match")
+            )
+            cleaned["knockout_format"], cleaned[field] = knockout_format, size
+            if knockout_format == KNOCKOUT_FINAL_THIRD:
+                cleaned["third_place_match"] = True  # the format is a final plus a third place
         return cleaned
 
     def check_entry_count(self, entry_count):
@@ -556,7 +572,9 @@ class StageForm(forms.ModelForm):
         defaults = dict.fromkeys(_STAGE_TYPE_CONFIG_FIELD.values())
         field_name = _STAGE_TYPE_CONFIG_FIELD[stage.stage_type]
         defaults[field_name] = self.cleaned_data[field_name]
+        defaults["knockout_format"] = KNOCKOUT_BRACKET
         if stage.stage_type == STAGE_TYPE_SINGLE_ELIM:
+            defaults["knockout_format"] = self.cleaned_data["knockout_format"]
             defaults["third_place_match"] = self.cleaned_data["third_place_match"]
         if self._posted("seed_source_stage") and not self.fields["seed_source_stage"].disabled:
             # An unposted field keeps the stored source; an empty one clears it.

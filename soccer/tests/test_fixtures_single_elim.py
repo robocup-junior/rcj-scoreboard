@@ -4,8 +4,14 @@ from collections import Counter
 
 import pytest
 
-from soccer.fixtures import FixtureGenerationError, generate_single_elim
-from soccer.fixtures.single_elim import MatchSpec, _bracket_plan, _round_labels
+from soccer.fixtures import FixtureGenerationError, generate_single_elim, plan_fixtures
+from soccer.fixtures.single_elim import (
+    MatchSpec,
+    _bracket_plan,
+    _round_labels,
+    bracket_round_count,
+    plan_knockout,
+)
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, SUPPORTED_SE_BRACKET_SIZES
 from soccer.tests.factories import make_soccer_stage
 
@@ -203,6 +209,103 @@ def test_stage_third_place_flag_beats_the_tournament_flag(stage_flag, tournament
     assert any(code.endswith(":3RD") for code in codes) is stage_flag
 
 
+class TestPageAndFinalThirdPlans:
+    def test_page_playoff_with_four_teams_plays_for_third(self):
+        plan = plan_knockout(
+            "page_playoff", t=4, bracket_size=4, has_bronze=True, code_prefix="PP#2:"
+        )
+        assert plan == [
+            MatchSpec(1, "PO", 2, 3, "", ""),
+            MatchSpec(2, "F", 1, None, "", "Winner of PP#2:PO"),
+            MatchSpec(3, "3RD", 4, None, "", "Runner-up of PP#2:PO"),
+        ]
+
+    def test_page_playoff_with_three_teams_has_no_third_place_match(self):
+        plan = plan_knockout("page_playoff", t=3, bracket_size=3, has_bronze=False)
+        assert _labels(plan) == ["PO", "F"]
+        assert _seeds(plan) == [(2, 3), (1, None)]
+
+    def test_three_teams_in_a_four_page_playoff_emit_no_third_place_match(self):
+        assert _labels(plan_knockout("page_playoff", t=3, bracket_size=4, has_bronze=True)) == [
+            "PO",
+            "F",
+        ]
+
+    @pytest.mark.parametrize(("t", "size"), [(2, 3), (2, 4), (5, 4), (4, 3)])
+    def test_page_playoff_refuses_too_few_or_too_many_teams(self, t, size):
+        with pytest.raises(ValueError, match="3 <= t <= bracket_size"):
+            plan_knockout("page_playoff", t=t, bracket_size=size, has_bronze=True)
+
+    def test_page_playoff_rounds_are_the_playoff_and_the_final(self):
+        plan = plan_knockout("page_playoff", t=4, bracket_size=4, has_bronze=True)
+        assert bracket_round_count(spec.label for spec in plan) == 2
+
+    def test_final_and_third_place_pairs_1v2_and_3v4(self):
+        plan = plan_knockout("final_third", t=4, bracket_size=4, has_bronze=True)
+        assert plan == [MatchSpec(1, "F", 1, 2, "", ""), MatchSpec(2, "3RD", 3, 4, "", "")]
+        assert bracket_round_count(spec.label for spec in plan) == 1
+
+    @pytest.mark.parametrize("t", [2, 3, 5])
+    def test_final_and_third_place_needs_exactly_four(self, t):
+        with pytest.raises(ValueError, match="t must be 4"):
+            plan_knockout("final_third", t=t, bracket_size=4, has_bronze=True)
+
+
+@pytest.mark.django_db
+class TestGenerateOtherFormats:
+    def _stage(self, knockout_format, size, teams, *, third):
+        stage, entries = make_soccer_stage(
+            STAGE_TYPE_SINGLE_ELIM,
+            entries=teams,
+            se_bracket_size=size,
+            knockout_format=knockout_format,
+            third_place_match=third,
+        )
+        return stage, [entry.team for entry in entries]
+
+    def test_page_playoff_persists_codes_teams_and_placeholders(self):
+        stage, teams = self._stage("page_playoff", 4, 4, third=True)
+        matches = generate_single_elim(stage)
+        prefix = f"{stage.league.abbrev}#{stage.order}:"
+        assert [m.code for m in matches] == [f"{prefix}{x}" for x in ("PO", "F", "3RD")]
+        assert [(m.home_team, m.away_team) for m in matches] == [
+            (teams[1], teams[2]),
+            (teams[0], None),
+            (teams[3], None),
+        ]
+        assert matches[1].away_placeholder == f"Winner of {prefix}PO"
+        assert matches[2].away_placeholder == f"Runner-up of {prefix}PO"
+
+    def test_page_playoff_of_three_teams_has_two_matches(self):
+        stage, _ = self._stage("page_playoff", 3, 3, third=False)
+        assert [m.code.rpartition(":")[2] for m in generate_single_elim(stage)] == ["PO", "F"]
+
+    def test_final_and_third_place_seeds_both_matches(self):
+        stage, teams = self._stage("final_third", 4, 4, third=True)
+        matches = generate_single_elim(stage)
+        assert [m.code.rpartition(":")[2] for m in matches] == ["F", "3RD"]
+        assert [(m.home_team, m.away_team) for m in matches] == [
+            (teams[0], teams[1]),
+            (teams[2], teams[3]),
+        ]
+
+    @pytest.mark.parametrize(
+        ("knockout_format", "size", "teams", "message"),
+        [
+            ("page_playoff", 3, 2, "page playoff needs at least 3 teams"),
+            ("final_third", 4, 3, "needs exactly 4 teams"),
+            ("final_third", 4, 2, "needs exactly 4 teams"),
+        ],
+    )
+    def test_refuses_with_host_copy_when_the_teams_do_not_fit(
+        self, knockout_format, size, teams, message
+    ):
+        stage, _ = self._stage(knockout_format, size, teams, third=True)
+        with pytest.raises(FixtureGenerationError, match=message):
+            generate_single_elim(stage)
+        assert not stage.matches.exists()
+
+
 @pytest.mark.django_db
 def test_generating_over_a_planned_bracket_fills_by_label_and_deletes_unneeded_rows():
     from auditlog.models import LogEntry
@@ -313,7 +416,9 @@ def test_the_generate_flash_lists_what_filling_the_planned_bracket_changed(host_
         kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
     )
 
-    response = host_client.post(url, follow=True)
+    response = host_client.post(
+        url, {"fingerprint": plan_fixtures(stage).fingerprint()}, follow=True
+    )
 
     texts = [str(m) for m in get_messages(response.wsgi_request)]
     assert any("Planned matches deleted: QF3" in t for t in texts), texts

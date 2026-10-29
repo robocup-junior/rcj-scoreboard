@@ -34,7 +34,7 @@
   <div data-stage-config-for="single_elim">
     {% include "tournament/_form_field.html" with field=form.se_bracket_size %}
     {# Hidden (not disabled) for a lone final, so the stored choice survives a size change. #}
-    <div data-third-place-row>
+    <div data-third-place-row data-page-playoff-help="The play-off loser plays the 4th-placed team for 3rd (takes 4 teams); without it the stage takes 3 teams and has no third-place match.">
       {% include "tournament/_form_field.html" with field=form.third_place_match %}
     </div>
   </div>
