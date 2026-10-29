@@ -50,6 +50,22 @@
   <p class="muted">This tournament has no soccer leagues.</p>
 {% endif %}
 
+{% if todo %}
+<section class="panel mt-3" aria-labelledby="todo-title">
+  <div class="panel-head"><div class="panel-title" id="todo-title">Required materials still missing</div></div>
+  <div class="panel-body">
+    {% for group in todo %}
+      <h3>{{ group.label }} <span class="pill {% if group.key == 'overdue' %}accent{% else %}mute{% endif %}">{{ group.items|length }}</span></h3>
+      <ul>
+        {% for item in group.items %}
+          <li><strong>{{ item.team.name }}</strong> <span class="muted">{{ item.league.abbrev }}</span> &middot; {{ item.config.get_kind_display }}{% if item.deadline %} &middot; due {{ item.deadline|date:"j M H:i" }}{% endif %}{% if item.closed %} <span class="pill mute">closed</span>{% endif %}</li>
+        {% endfor %}
+      </ul>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
 {% if not tournament.is_archived %}
 <form method="post" class="panel mt-3">
   {% csrf_token %}
