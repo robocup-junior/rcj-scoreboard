@@ -19,6 +19,7 @@ from core.models import League, RegionAdmin, Stage, Tournament
 from core.roles import ROLES, Cap
 from core.scopes import (
     StaffSnapshot,
+    is_linked_referee,
     staff_snapshot,
     tournaments_visible_to,
 )
@@ -61,6 +62,19 @@ class TournamentScopedMixin:
     def staff(self) -> StaffSnapshot:
         """The caller's roles here, loaded once per request (see ``core.scopes``)."""
         return staff_snapshot(self.request.user, self.tournament)
+
+    @cached_property
+    def has_staff_role(self) -> bool:
+        """Any staff seat here: a role, a linked referee, or a volunteer a host linked."""
+        user = self.request.user
+        if self.staff.has_role:
+            return True
+        if not user.is_authenticated:
+            return False
+        return (
+            is_linked_referee(user, self.tournament.slug)
+            or self.tournament.volunteers.filter(user=user).exists()
+        )
 
     def url_kwargs(self) -> dict:
         return {"slug": self.tournament.slug}

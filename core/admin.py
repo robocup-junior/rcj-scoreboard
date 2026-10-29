@@ -3,6 +3,7 @@ from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
+from core.archive import lock_tournament
 from core.forms.tournament import clean_league_type_scoring, rescue_subleague_field
 from core.models import (
     Field,
@@ -212,6 +213,17 @@ class FieldModelAdmin(admin.ModelAdmin):
     autocomplete_fields = ("tournament",)
     filter_horizontal = ("leagues",)
     readonly_fields = ("created_at",)
+
+    def save_model(self, request, obj, form, change):
+        # Which leagues may use a field is read under the tournament lock (the CatiGoal
+        # committer's usable-field check), so change it under that lock too. The admin
+        # changeform runs in one transaction, so the lock covers the leagues save.
+        tournaments = {obj.tournament_id}
+        if change:
+            tournaments.add(Field.objects.values_list("tournament_id", flat=True).get(pk=obj.pk))
+        for tournament_id in sorted(tournaments):
+            lock_tournament(tournament_id, refuse_archived=False)
+        super().save_model(request, obj, form, change)
 
     def formfield_for_manytomany(self, db_field, request, **kwargs):
         field_id = request.resolver_match.kwargs.get("object_id")

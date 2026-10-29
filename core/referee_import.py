@@ -16,6 +16,7 @@ from django.core.exceptions import ValidationError
 
 from core.csv_import import _EXTRA_CELLS_KEY, MAX_ROWS, ParsedImport, ParsedRow, _file_error
 from core.models import League, Team
+from soccer.assignments import scheduled_assignments_against
 from soccer.models import (
     Match,
     MatchReferee,
@@ -492,7 +493,24 @@ def _validate_and_classify(records, present: set, tournament, tz) -> list[Parsed
         if problems:
             row.errors["assignments"] = "; ".join(problems)
             row.action = "error"
+            continue
+        if matches := conflict_unassignments(referee, row.data, state.current(referee)):
+            row.data["unassign_match_ids"] = [match.pk for match in matches]
+            row.warnings["unassign"] = _unassign_text(matches, row.data)
     return rows
+
+
+def _unassign_text(matches, data) -> str:
+    added = set(data["conflict_team_ids"])
+    parts = []
+    for match in matches:
+        names = [
+            team.name
+            for team in (match.home_team, match.away_team)
+            if team is not None and team.pk in added
+        ]
+        parts.append(f"{match.code} (conflict with {' and '.join(names)})")
+    return "from " + ", ".join(parts) + " when imported"
 
 
 def _flag_duplicate_names(rows: list[ParsedRow]) -> None:
@@ -664,7 +682,6 @@ def _all_problems(referee: Referee, assignments: list[MatchReferee], data: dict)
         for s, e in data["windows"]
     ]
     league_ids = set(data["league_ids"])
-    conflict_team_ids = set(data["conflict_team_ids"])
     problems = []
     for assignment in assignments:
         match = assignment.match
@@ -680,11 +697,11 @@ def _all_problems(referee: Referee, assignments: list[MatchReferee], data: dict)
         league = match.stage.league
         if league.pk not in league_ids:
             problems.append(f"{prefix} eligible for {league.abbrev}")
-        conflicted = [
-            team.name
-            for team in (match.home_team, match.away_team)
-            if team is not None and team.pk in conflict_team_ids
-        ]
-        if conflicted:
-            problems.append(f"{prefix} allowed to referee {' and '.join(conflicted)}")
     return problems
+
+
+def conflict_unassignments(referee: Referee, data: dict, current: dict) -> list[Match]:
+    """Upcoming matches the new conflicts in ``data`` take the referee off (soccer.assignments
+    rule: a conflict with a team of a still-scheduled match unassigns, after a confirmation)."""
+    added = set(data["conflict_team_ids"]) - set(current["conflict_team_ids"])
+    return scheduled_assignments_against(referee, added)

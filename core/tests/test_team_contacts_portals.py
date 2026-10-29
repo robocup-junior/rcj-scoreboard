@@ -28,6 +28,7 @@ from rescue.tests.factories import (
 )
 from rescue.tests.test_documents import REQUIRED_TEXT_QUESTION
 from soccer.tests.factories import MatchFactory
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -681,7 +682,8 @@ def test_schedule_ignores_cross_league_bad_data_and_cancelled_public_events(publ
         scheduled_start=timezone.now() + timedelta(days=1),
     )
     foreign = MatchFactory(stage=StageFactory(status="open"))
-    Match.objects.filter(pk=foreign.pk).update(home_team=team)
+    with unlogged_writes("test data: a raw import's cross-league match"):
+        Match.objects.filter(pk=foreign.pk).update(home_team=team)
     # Raw imports can bypass model validation. Never display the foreign stage.
     schedule = team_schedule(team, public=True)
     assert not schedule["upcoming"] and not schedule["unscheduled"] and not schedule["past"]

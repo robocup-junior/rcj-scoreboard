@@ -17,6 +17,7 @@ from core.tests.factories import FieldFactory, LeagueFactory, StageFactory
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.services.match_writes import commit_match_result_cas, completion_payload
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
+from tests.audit_guard import unlogged_writes
 from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
@@ -54,6 +55,12 @@ def _score(match, home=1, away=0, **extra):
     return {"home_goals": home, "away_goals": away, "version": match.version, **extra}
 
 
+def _update(match, **fields):
+    """Test data the audit guard should not expect a log entry for."""
+    with unlogged_writes("test data: a match in the state under test"):
+        Match.objects.filter(pk=match.pk).update(**fields)
+
+
 @pytest.fixture
 def match(stage):
     return MatchFactory(stage=stage)
@@ -61,15 +68,13 @@ def match(stage):
 
 def test_grid_lists_every_playable_match(scorer_client, tournament, stage, match):
     completed = MatchFactory(stage=stage)
-    Match.objects.filter(pk=completed.pk).update(
-        status=Match.Status.COMPLETED, home_goals=3, away_goals=1
-    )
+    _update(completed, status=Match.Status.COMPLETED, home_goals=3, away_goals=1)
     forfeited = MatchFactory(stage=stage)
-    Match.objects.filter(pk=forfeited.pk).update(status=Match.Status.FORFEITED)
+    _update(forfeited, status=Match.Status.FORFEITED)
     cancelled = MatchFactory(stage=stage)
-    Match.objects.filter(pk=cancelled.pk).update(status=Match.Status.CANCELLED)
+    _update(cancelled, status=Match.Status.CANCELLED)
     bye = MatchFactory(stage=stage)
-    Match.objects.filter(pk=bye.pk).update(is_bye=True, status=Match.Status.COMPLETED)
+    _update(bye, is_bye=True, status=Match.Status.COMPLETED)
 
     content = scorer_client.get(_grid_url(tournament)).content.decode()
 
@@ -91,11 +96,9 @@ def test_grid_lists_every_playable_match(scorer_client, tournament, stage, match
 
 def test_grid_rows_have_their_state_in_text(scorer_client, tournament, stage, match):
     scored = MatchFactory(stage=stage)
-    Match.objects.filter(pk=scored.pk).update(
-        status=Match.Status.COMPLETED, home_goals=0, away_goals=0
-    )
+    _update(scored, status=Match.Status.COMPLETED, home_goals=0, away_goals=0)
     waiting = MatchFactory(stage=stage)
-    Match.objects.filter(pk=waiting.pk).update(home_team=None, away_team=None)
+    _update(waiting, home_team=None, away_team=None)
 
     content = scorer_client.get(_grid_url(tournament)).content.decode()
 
@@ -113,9 +116,7 @@ def test_grid_unscored_toggle_hides_scored_rows_but_not_the_counts(
     scorer_client, tournament, stage, match
 ):
     scored = MatchFactory(stage=stage)
-    Match.objects.filter(pk=scored.pk).update(
-        status=Match.Status.COMPLETED, home_goals=2, away_goals=2
-    )
+    _update(scored, status=Match.Status.COMPLETED, home_goals=2, away_goals=2)
 
     everything = scorer_client.get(_grid_url(tournament)).content.decode()
     only = scorer_client.get(_grid_url(tournament), {"unscored": "1"}).content.decode()
@@ -146,9 +147,7 @@ def test_grid_unscored_toggle_has_a_label_and_auto_submits(scorer_client, tourna
 def test_grid_all_scored_with_the_toggle_on_offers_show_all(scorer_client, tournament, stage):
     for _ in range(3):
         m = MatchFactory(stage=stage)
-        Match.objects.filter(pk=m.pk).update(
-            status=Match.Status.COMPLETED, home_goals=1, away_goals=0
-        )
+        _update(m, status=Match.Status.COMPLETED, home_goals=1, away_goals=0)
 
     response = scorer_client.get(
         _grid_url(tournament), {"unscored": "1", "league": stage.league.abbrev}
@@ -170,7 +169,7 @@ def test_grid_with_nothing_in_the_filter_says_so(scorer_client, tournament, matc
 def test_grid_next_match_day_looks_at_scored_matches_too(scorer_client, tournament, stage):
     later = _today(tournament) + dt.timedelta(5)
     m = MatchFactory(stage=stage, scheduled_start=_at(tournament, later))
-    Match.objects.filter(pk=m.pk).update(status=Match.Status.COMPLETED, home_goals=1, away_goals=0)
+    _update(m, status=Match.Status.COMPLETED, home_goals=1, away_goals=0)
 
     content = scorer_client.get(_grid_url(tournament), {"date": _today(tournament).isoformat()})
 
@@ -249,7 +248,8 @@ def test_date_filter_uses_tournament_timezone(scorer_client, tournament, stage):
 
 
 def test_invalid_tournament_timezone_falls_back_to_utc(scorer_client, tournament, stage):
-    type(tournament).objects.filter(pk=tournament.pk).update(timezone="Not/A/Real/Zone")
+    with unlogged_writes("test data: a timezone save() would refuse"):
+        type(tournament).objects.filter(pk=tournament.pk).update(timezone="Not/A/Real/Zone")
     utc_today = timezone.now().astimezone(dt.UTC).date()
     today_match = MatchFactory(
         stage=stage, scheduled_start=dt.datetime.combine(utc_today, dt.time(12), tzinfo=dt.UTC)
@@ -273,7 +273,7 @@ def test_invalid_tournament_timezone_falls_back_to_utc(scorer_client, tournament
 
 def test_json_completes_match(scorer_client, scorer, match):
     # A hand-entered result clears any earlier referee-app confirmation.
-    Match.objects.filter(pk=match.pk).update(home_confirmed=True, away_confirmed=True)
+    _update(match, home_confirmed=True, away_confirmed=True)
     match.refresh_from_db()
     old_version = match.version
 
@@ -340,7 +340,8 @@ def test_json_malformed_body_is_422(scorer_client, match):
 
 
 def test_json_unresolved_placeholder_is_422(scorer_client, match):
-    Match.objects.filter(pk=match.pk).update(home_team=None, away_team=None)
+    with unlogged_writes("test data: unresolved placeholder teams"):
+        Match.objects.filter(pk=match.pk).update(home_team=None, away_team=None)
     response = _post(scorer_client, match, _score(match))
     assert response.status_code == 422
     assert response.json()["errors"] == {"__all__": ["match has unresolved placeholders"]}
@@ -361,7 +362,7 @@ def test_json_single_elim_tie_fails_shadow_validation(scorer_client, league):
 
 def test_json_stale_version_is_409_conflict(scorer_client, match):
     stale = match.version
-    Match.objects.filter(pk=match.pk).update(version=stale + 1)
+    _update(match, version=stale + 1)
 
     response = _post(scorer_client, match, {"home_goals": 5, "away_goals": 5, "version": stale})
 
@@ -385,7 +386,8 @@ def test_json_stale_version_is_409_conflict(scorer_client, match):
     "status", [Match.Status.CANCELLED, Match.Status.COMPLETED, Match.Status.FORFEITED]
 )
 def test_json_non_scheduled_is_409_terminal(scorer_client, match, status):
-    Match.objects.filter(pk=match.pk).update(status=status, home_goals=1, away_goals=1)
+    with unlogged_writes("test data: a match that is no longer scheduled"):
+        Match.objects.filter(pk=match.pk).update(status=status, home_goals=1, away_goals=1)
 
     response = _post(scorer_client, match, _score(match, 5, 0))
 
@@ -475,7 +477,8 @@ def test_grid_counter_carries_the_counts_the_js_decrements(scorer_client, tourna
     MatchFactory(stage=stage)
     MatchFactory(stage=stage)
     placeholder = MatchFactory(stage=stage)
-    Match.objects.filter(pk=placeholder.pk).update(home_team=None, away_team=None)
+    with unlogged_writes("test data: a match still waiting for its teams"):
+        Match.objects.filter(pk=placeholder.pk).update(home_team=None, away_team=None)
 
     counter = _counter(scorer_client, tournament)
 
@@ -487,7 +490,8 @@ def test_grid_counter_carries_the_counts_the_js_decrements(scorer_client, tourna
 
 
 def test_grid_counter_reads_all_scored_with_only_placeholder_rows(scorer_client, tournament, match):
-    Match.objects.filter(pk=match.pk).update(home_team=None, away_team=None)
+    with unlogged_writes("test data: a match still waiting for its teams"):
+        Match.objects.filter(pk=match.pk).update(home_team=None, away_team=None)
 
     counter = _counter(scorer_client, tournament)
 
@@ -708,9 +712,7 @@ def test_entry_row_fragment_for_an_enterable_match(scorer_client, match):
 
 
 def test_entry_row_fragment_for_a_scored_match(scorer_client, match):
-    Match.objects.filter(pk=match.pk).update(
-        status=Match.Status.COMPLETED, home_goals=4, away_goals=2
-    )
+    _update(match, status=Match.Status.COMPLETED, home_goals=4, away_goals=2)
 
     content = _row(scorer_client, match).content.decode()
 
@@ -721,8 +723,12 @@ def test_entry_row_fragment_for_a_scored_match(scorer_client, match):
 
 
 def test_entry_row_fragment_for_a_match_waiting_for_teams(scorer_client, match):
-    Match.objects.filter(pk=match.pk).update(
-        home_team=None, away_team=None, home_placeholder="Winner A", away_placeholder="Winner B"
+    _update(
+        match,
+        home_team=None,
+        away_team=None,
+        home_placeholder="Winner A",
+        away_placeholder="Winner B",
     )
 
     content = _row(scorer_client, match).content.decode()

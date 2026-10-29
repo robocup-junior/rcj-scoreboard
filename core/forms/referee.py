@@ -6,11 +6,94 @@ from django.contrib.auth import get_user_model
 from django.utils import timezone as dj_timezone
 
 from core.forms.datetime import TournamentDateTimeField
-from core.models import League
-from soccer.models import Referee, RefereeAvailability, RefereeLeagueEligibility
+from core.models import League, Team
+from soccer.assignments import update_conflicts
+from soccer.models import (
+    Referee,
+    RefereeAvailability,
+    RefereeLeagueEligibility,
+    RefereeTeamConflict,
+)
+
+CONFLICT_HELP = (
+    "Teams this referee must not officiate, e.g. their own school's or a relative's team. "
+    "Auto-place never picks them for these teams' matches, and assigning them by hand "
+    "asks for a confirmation."
+)
+CONFLICT_EDIT_HELP = (
+    f"{CONFLICT_HELP} Unticking a team removes its conflict and deletes its reason too."
+)
+REASON_HELP = "Optional. Only hosts and admins see this. Don't enter health or ID data."
+REASON_RECORDED = "reason recorded"
+
+# The confirm step's checkbox: its value lists the match pks the user saw (see
+# ``referee/_unassign_confirm.html``), so a match assigned since then asks again.
+UNASSIGN_FIELD = "unassign_matches"
+UNASSIGN_STEP_FIELD = "unassign_step"
 
 
-class RefereeForm(forms.ModelForm):
+def conflict_team_choices(tournament, *, exclude=(), reasons=()):
+    """The tournament's soccer teams, grouped by league, for a conflict checkbox list.
+
+    Teams in ``reasons`` (conflicts with a reason) say so, without the reason itself.
+    """
+    teams = (
+        Team.objects.filter(league__tournament=tournament, league__league_type=League.Type.SOCCER)
+        .exclude(pk__in=exclude)
+        .select_related("league")
+        .order_by("league__order", "league__abbrev", "name", "id")
+    )
+    groups: dict[str, list[tuple[int, str]]] = {}
+    for team in teams:
+        label = f"{team.name} ({REASON_RECORDED})" if team.pk in reasons else team.name
+        groups.setdefault(team.league.name, []).append((team.pk, label))
+    return list(groups.items())
+
+
+def _choice_ids(choices) -> set[int]:
+    return {value for _group, options in choices for value, _label in options}
+
+
+class ConflictTeamsField(forms.TypedMultipleChoiceField):
+    """Team checkboxes; ``also_valid`` ids (existing conflicts) pass without being offered."""
+
+    def __init__(self, **kwargs):
+        super().__init__(coerce=int, widget=forms.CheckboxSelectMultiple, **kwargs)
+        self.also_valid: frozenset[str] = frozenset()
+
+    def valid_value(self, value):
+        return str(value) in self.also_valid or super().valid_value(value)
+
+
+def conflict_teams_field(**kwargs):
+    return ConflictTeamsField(**kwargs)
+
+
+class UnassignConfirmMixin:
+    """The confirm step for conflicts that unassign the referee from upcoming matches.
+
+    The view calls :meth:`ask_unassign` with the ``UnassignNeedsConfirmation`` raised under
+    the tournament lock and re-renders the form, which then lists the matches.
+    """
+
+    unassign_matches: tuple | list = ()
+
+    def confirmed_unassign(self) -> set[int]:
+        """Match pks of the ticked confirm box; empty when it was not ticked."""
+        if not self.is_bound:
+            return set()
+        getlist = getattr(self.data, "getlist", None)
+        raws = getlist(UNASSIGN_FIELD) if getlist else [self.data.get(UNASSIGN_FIELD) or ""]
+        return {int(part) for raw in raws for part in raw.split(",") if part.strip().isdigit()}
+
+    def ask_unassign(self, exc):
+        self.unassign_matches = exc.matches
+        self.unassign_ids = ",".join(str(match.pk) for match in exc.matches)
+        self.unassign_referee_name = f"{exc.referee.first_name} {exc.referee.last_name}"
+        self.unassign_retry = bool(self.data.get(UNASSIGN_STEP_FIELD))
+
+
+class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
     """A referee plus two proxy fields: ``leagues`` (eligibility rows) and ``email`` (login).
 
     The view pins ``tournament`` and calls :meth:`sync_eligibility` after save,
@@ -32,6 +115,10 @@ class RefereeForm(forms.ModelForm):
         ),
     )
 
+    conflict_teams = conflict_teams_field(
+        required=False, label="Conflicts of interest", help_text=CONFLICT_EDIT_HELP
+    )
+
     add_initial_availability = forms.BooleanField(
         required=False,
         label="Add a first availability window",
@@ -51,6 +138,12 @@ class RefereeForm(forms.ModelForm):
         self._linked_user = None
         self.fields["leagues"].queryset = tournament.leagues.order_by("order", "abbrev")
         self.fields["leagues"].label_from_instance = lambda league: league.name
+        reasons = ()
+        if self.instance.pk is not None:
+            reasons = set(
+                self.instance.conflicts.exclude(reason="").values_list("team_id", flat=True)
+            )
+        self.fields["conflict_teams"].choices = conflict_team_choices(tournament, reasons=reasons)
         if self.instance.pk is None:
             self.instance.tournament = tournament
             tz = zoneinfo.ZoneInfo(tournament.timezone)
@@ -71,11 +164,20 @@ class RefereeForm(forms.ModelForm):
         for field in ("add_initial_availability", "availability_start", "availability_end"):
             del self.fields[field]
         self.fields["leagues"].initial = list(self._eligible_league_ids())
+        self.fields["conflict_teams"].initial = sorted(self._conflict_team_ids())
         if self.instance.user_id is not None:
             self.fields["email"].initial = self.instance.user.email
 
     def _eligible_league_ids(self):
         return self.instance.league_eligibilities.values_list("league_id", flat=True)
+
+    def _conflict_team_ids(self) -> set[int]:
+        if self.instance.pk is None:
+            return set()
+        return set(self.instance.conflicts.values_list("team_id", flat=True))
+
+    def clean_conflict_teams(self):
+        return set(self.cleaned_data.get("conflict_teams") or ())
 
     def clean_email(self):
         email = (self.cleaned_data.get("email") or "").strip().lower()
@@ -182,6 +284,22 @@ class RefereeForm(forms.ModelForm):
                 ends_at=self.cleaned_data["availability_end"],
             )
 
+    def sync_conflicts(self, referee):
+        """Add the newly ticked teams (no reason) and drop the unticked ones.
+
+        Conflicts with teams outside the offered choices are left alone. Raises
+        ``UnassignNeedsConfirmation`` until the user confirms the unassignments.
+        """
+        selected = self.cleaned_data["conflict_teams"]
+        offered = _choice_ids(self.fields["conflict_teams"].choices)
+        existing = set(referee.conflicts.values_list("team_id", flat=True))
+        update_conflicts(
+            referee,
+            add=selected - existing,
+            remove=(existing - selected) & offered,
+            unassign=self.confirmed_unassign(),
+        )
+
     def sync_eligibility(self, referee):
         """Diff the selected leagues against the referee's eligibility rows."""
         selected = {league.pk for league in self.cleaned_data["leagues"]}
@@ -243,6 +361,54 @@ class RefereeAvailabilityForm(forms.ModelForm):
             self.instance.starts_at = start_dt
             self.instance.ends_at = end_dt
         return cleaned
+
+
+def conflict_reason_field(rows):
+    return forms.CharField(
+        required=False,
+        max_length=1000,
+        widget=forms.Textarea(attrs={"rows": rows}),
+        help_text=REASON_HELP,
+    )
+
+
+class RefereeConflictAddForm(UnassignConfirmMixin, forms.Form):
+    """Add conflicts with several teams at once; ``reason`` exists only for hosts.
+
+    Teams that already have a conflict are not offered but still accepted, so a repeated
+    submit is a no-op instead of an error.
+    """
+
+    teams = conflict_teams_field(label="Teams", help_text=CONFLICT_HELP)
+    reason = conflict_reason_field(rows=2)
+
+    def __init__(self, *args, referee, can_see_reasons, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.referee = referee
+        existing = set(referee.conflicts.values_list("team_id", flat=True))
+        self.fields["teams"].choices = conflict_team_choices(referee.tournament, exclude=existing)
+        self.fields["teams"].also_valid = frozenset(str(pk) for pk in existing)
+        if not can_see_reasons:
+            del self.fields["reason"]
+
+    def clean_teams(self):
+        return set(self.cleaned_data["teams"])
+
+    def save(self):
+        update_conflicts(
+            self.referee,
+            add=self.cleaned_data["teams"],
+            reason=self.cleaned_data.get("reason", ""),
+            unassign=self.confirmed_unassign(),
+        )
+
+
+class RefereeConflictReasonForm(forms.ModelForm):
+    reason = conflict_reason_field(rows=3)
+
+    class Meta:
+        model = RefereeTeamConflict
+        fields = ["reason"]
 
 
 class RefereeImportUploadForm(forms.Form):

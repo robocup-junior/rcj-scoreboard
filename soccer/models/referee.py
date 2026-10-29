@@ -3,6 +3,7 @@
 import datetime
 import zoneinfo
 
+from auditlog.models import LogEntry
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxLengthValidator, MinValueValidator
@@ -11,19 +12,10 @@ from django.db.models.signals import m2m_changed
 from django.dispatch import receiver
 from django.utils import timezone as dj_timezone
 
+from core.audit import REDACTED, created_changes, log_bulk, not_yet_logged, redact_for_audit
 from soccer.models.match import Match
 
-#: What the audit log shows in place of host-only free text.
-REDACTED = "[redacted]"
-
-
-def redact_for_audit(value: str) -> str:
-    """auditlog ``mask_callable``: the default one keeps the second half of the text.
-
-    Blank values (``""``, or ``"None"`` for the missing side of a create/delete) stay
-    visible so the trail tells adding or clearing the text apart from editing it.
-    """
-    return value if value in ("", "None") else REDACTED
+__all__ = ["REDACTED", "redact_for_audit"]  # moved to core.audit; kept importable here
 
 
 class Referee(models.Model):
@@ -308,19 +300,31 @@ def has_covering_availability(referee, match) -> bool:
     ).exists()
 
 
-def team_conflict_message(referee, match) -> str | None:
-    """Names every conflicted side, so a host doesn't fix one and then discover the other."""
-    sides = {"home": match.home_team_id, "away": match.away_team_id}
-    conflicted = set(
-        referee.conflicts.filter(
-            team_id__in=[tid for tid in sides.values() if tid is not None]
-        ).values_list("team_id", flat=True)
-    )
-    names = [side for side, tid in sides.items() if tid in conflicted]
-    if not names:
+def conflict_of_interest_label(match, team_ids) -> str | None:
+    """``"conflict of interest with the home team (Alpha)"`` for ``match``'s sides in ``team_ids``.
+
+    The one wording of the conflict rule (match page, schedule editor, model validation).
+    Names every conflicted side, so a host doesn't fix one and then discover the other,
+    and never the host-only ``reason``.
+    """
+    sides = [
+        f"{side} team ({getattr(match, f'{side}_team').name})"
+        for side in ("home", "away")
+        if getattr(match, f"{side}_team_id") is not None
+        and getattr(match, f"{side}_team_id") in team_ids
+    ]
+    if not sides:
         return None
-    suffix = "s" if len(names) > 1 else ""
-    return f"Referee has a conflict with the {' and '.join(names)} team{suffix}."
+    return f"conflict of interest with the {' and '.join(sides)}"
+
+
+def team_conflict_message(referee, match) -> str | None:
+    team_ids = [tid for tid in (match.home_team_id, match.away_team_id) if tid is not None]
+    conflicted = set(
+        referee.conflicts.filter(team_id__in=team_ids).values_list("team_id", flat=True)
+    )
+    label = conflict_of_interest_label(match, conflicted)
+    return f"Referee has a {label}." if label else None
 
 
 @receiver(m2m_changed, sender=MatchReferee)
@@ -334,3 +338,19 @@ def _validate_matchreferee_m2m_add(sender, instance, action, pk_set, reverse, **
     else:
         for r in Referee.objects.filter(pk__in=pk_set):
             MatchReferee(match=instance, referee=r).clean()
+
+
+@receiver(m2m_changed, sender=MatchReferee)
+def _log_matchreferee_m2m_add(sender, instance, action, pk_set, reverse, **kwargs):
+    """The add writes its rows with ``bulk_create``, which skips auditlog: log each one.
+
+    Removes need nothing: they delete the rows one by one, with signals.
+    """
+    if action != "post_add" or not pk_set:
+        return
+    rows = (
+        MatchReferee.objects.filter(referee=instance, match_id__in=pk_set)
+        if reverse
+        else MatchReferee.objects.filter(match=instance, referee_id__in=pk_set)
+    )
+    log_bulk(not_yet_logged(rows), action=LogEntry.Action.CREATE, changes_for=created_changes)

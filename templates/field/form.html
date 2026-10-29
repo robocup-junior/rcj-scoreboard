@@ -1,0 +1,37 @@
+{% extends "crud/form.html" %}
+{% load static %}
+{% comment %}
+  Field create / edit (core.views.field). "Leagues that play here" groups the
+  Any-league / listed choice with the league checkboxes; static/js/field_leagues.js
+  greys the checkboxes out while "Any league" is chosen.
+{% endcomment %}
+
+{% block form_fields %}
+  {% include "tournament/_form_field.html" with field=form.name %}
+  {% include "tournament/_form_field.html" with field=form.short_name %}
+  <fieldset class="mb-3" data-field-leagues
+            aria-describedby="field-leagues-help{% if form.scope.errors %} {{ form.scope.auto_id }}_errors{% endif %}{% if form.leagues.errors %} {{ form.leagues.auto_id }}_errors{% endif %}">
+    <legend class="form-label mb-1">{{ form.scope.label }}</legend>
+    <p id="field-leagues-help" class="form-text mt-0 mb-2">
+      A field shared by several leagues is listed on each of their Fields pages, and
+      auto-place and the schedule can put any of their matches on it.
+    </p>
+    {{ form.scope }}
+    {% if form.scope.errors %}
+      <span id="{{ form.scope.auto_id }}_errors" class="invalid-feedback d-block">{{ form.scope.errors|join:" " }}</span>
+    {% endif %}
+    <div class="ms-4 mt-1" data-field-leagues-list>
+      {{ form.leagues }}
+      {% if form.leagues.help_text %}<div class="form-text">{{ form.leagues.help_text }}</div>{% endif %}
+      {% if form.leagues.errors %}
+        <span id="{{ form.leagues.auto_id }}_errors" class="invalid-feedback d-block">
+          {% for err in form.leagues.errors %}{{ err }}{% if not forloop.last %}<br>{% endif %}{% endfor %}
+        </span>
+      {% endif %}
+    </div>
+  </fieldset>
+{% endblock %}
+
+{% block form_after %}
+<script src="{% static 'js/field_leagues.js' %}" defer></script>
+{% endblock %}

@@ -15,7 +15,7 @@ from django.dispatch import receiver
 from django.utils.timezone import now
 from django_countries.fields import CountryField
 
-from core.audit import audit_register
+from core.audit import audit_register, audit_register_site
 from core.regions import region_choices
 from core.roles import ROLES
 
@@ -33,7 +33,7 @@ def tournament_tz(tournament) -> ZoneInfo:
     """The tournament's zone; a corrupt stored value falls back to UTC with a warning."""
     try:
         return ZoneInfo(tournament.timezone)
-    except ZoneInfoNotFoundError:
+    except ZoneInfoNotFoundError, KeyError, ValueError:  # what validate_timezone rejects
         logger.warning(
             "Tournament %s has invalid timezone %r; falling back to UTC",
             tournament.slug,
@@ -678,18 +678,36 @@ for _model, _path in (
     (StageEntry, "stage__league__tournament"),
     (StageRound, "stage__league__tournament"),
     (StaffGrant, "tournament"),
+    (TournamentMembership, "tournament"),
 ):
     audit_register(_model, tournament=_path)
 audit_register(Field, tournament="tournament", m2m_fields={"leagues"})
+# Above any tournament: their entries are site-scoped (core.audit.SITE_MODELS). The password
+# hash never reaches the log, a login is not a change to the account, and the sidebar's
+# sport order is personal UI state.
+audit_register_site(User, exclude_fields=["password", "last_login", "nav_sport_order"])
+audit_register_site(RegionAdmin)
 
 # Bare imports so migration autodetection sees models living in feature modules.
-# Volunteer rows hold personal data and are deliberately NOT auditlog-registered,
-# so that data is not copied into the audit trail.
 from core.mail_models import MailTemplate, OutboundEmail  # noqa: E402, F401
-from core.models_volunteer import (  # noqa: E402, F401
+from core.models_volunteer import (  # noqa: E402
     Volunteer,
     VolunteerAssignment,
     VolunteerEvent,
     VolunteerRole,
 )
 from core.shorturl import ShortLink  # noqa: E402, F401
+
+audit_register(VolunteerRole, tournament="tournament")
+audit_register(VolunteerEvent, tournament="tournament")
+audit_register(VolunteerAssignment, tournament="volunteer__tournament")
+# A volunteer's personal data (gender, age, country, the ID in the source system) and free text (notes, preferences) is
+# masked like a referee's notes: the trail says it was set, changed or cleared, never what
+# it says, so the log holds no more of it than the name and contact a host already sees.
+audit_register(
+    Volunteer,
+    tournament="tournament",
+    m2m_fields={"experience"},
+    mask_fields=["gender", "age", "country", "notes", "preferences", "external_id"],
+    mask_callable="core.audit.redact_for_audit",
+)

@@ -10,6 +10,7 @@ from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, Tour
 from core.views import field as field_views
 from soccer.models import FieldAvailability, Match
 from soccer.tests.factories import FieldAvailabilityFactory, MatchFactory
+from tests.audit_guard import unlogged_writes
 from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
@@ -17,6 +18,14 @@ pytestmark = pytest.mark.django_db
 BACK = "/back/to/autoplace/"
 BACK_ENCODED = "next=%2Fback%2Fto%2Fautoplace%2F"
 FIELD_DATA = {"name": "Field 01", "short_name": "F1"}
+
+
+def _field_data(*leagues, **extra):
+    """A complete field form POST: ``leagues`` ticked, or "Any league" when none."""
+    scope = (
+        {"scope": "listed", "leagues": [lg.pk for lg in leagues]} if leagues else {"scope": "any"}
+    )
+    return FIELD_DATA | scope | extra
 
 
 def _url(name, league, field=None, window=None):
@@ -115,6 +124,9 @@ def test_delete_confirmation_warns_shared_field_and_matches(host_client, tournam
     warning = host_client.get(_url("field_delete", league, shared)).context["confirm_warning"]
     assert "shared by every league in this tournament" in warning
     assert "removes it for all of them" in warning
+    shared.leagues.set([vis, league])
+    warning = host_client.get(_url("field_delete", league, shared)).context["confirm_warning"]
+    assert f"shared by {league.abbrev}, VIS." in warning
     assert "2 match(es) on this field will lose their field" in warning
 
 
@@ -123,7 +135,8 @@ def test_delete_confirmation_for_league_field(host_client, league, field):
     warning = host_client.get(_url("field_delete", league, field)).context["confirm_warning"]
     assert "shared" not in warning
     assert "1 match(es) on this field will lose their field" in warning
-    Match.objects.update(field=None)
+    with unlogged_writes("test data: take the match off the field"):
+        Match.objects.update(field=None)
     warning = host_client.get(_url("field_delete", league, field)).context["confirm_warning"]
     assert "No matches are scheduled on this field." in warning
 
@@ -140,7 +153,7 @@ def test_availability_delete_confirmation_warns_shared_field(host_client, tourna
 
 def test_editing_a_shared_field_keeps_it_shared(host_client, tournament, league):
     shared = FieldFactory(tournament=tournament, name="Shared 1")
-    data = {"name": "Shared 2", "short_name": "S2"}
+    data = _field_data(name="Shared 2", short_name="S2")
     assert host_client.post(_url("field_edit", league, shared), data).status_code == 302
     assert not shared.leagues.exists()
 
@@ -151,7 +164,7 @@ def test_other_tournament_shared_field_404(host_client, league):
 
 
 def test_create_pins_league_and_redirects_to_list(host_client, tournament, league):
-    response = host_client.post(_url("field_create", league), FIELD_DATA)
+    response = host_client.post(_url("field_create", league), _field_data(league))
     assert response.url == _url("field_list", league)
     field = tournament.fields.get(name="Field 01")
     assert list(field.leagues.values_list("pk", flat=True)) == [league.pk]
@@ -159,9 +172,10 @@ def test_create_pins_league_and_redirects_to_list(host_client, tournament, leagu
 
 def test_create_duplicate_name_is_a_form_error(host_client, tournament, league):
     FieldFactory(tournament=tournament, name="Field 01")
-    response = host_client.post(_url("field_create", league), FIELD_DATA)
+    response = host_client.post(_url("field_create", league), _field_data(league))
     assert response.status_code == 400
     assert response.context["form"].non_field_errors()
+    assert set(response.context["form"].errors) == {"__all__"}
 
 
 def test_invalid_post_shows_not_saved_summary_linking_each_field(host_client, league):
@@ -183,7 +197,7 @@ def test_update_keeps_multi_league_membership(host_client, tournament, league):
     vis = LeagueFactory(tournament=tournament, abbrev="VIS")
     field = FieldFactory(tournament=tournament, name="Shared 1")
     field.leagues.set([league, vis])
-    data = {"name": "Shared 2", "short_name": "S2"}
+    data = _field_data(league, vis, name="Shared 2", short_name="S2")
     response = host_client.post(_url("field_edit", league, field), data)
     assert response.status_code == 302
     field.refresh_from_db()
@@ -278,7 +292,7 @@ def test_cross_tournament_field_is_invisible(host_client, tournament, league, st
 def test_field_create_carries_safe_next_to_detail(
     host_client, tournament, league, next_value, expect_detail
 ):
-    data = FIELD_DATA | ({"next": next_value} if next_value else {})
+    data = _field_data(league, **({"next": next_value} if next_value else {}))
     response = host_client.post(_url("field_create", league), data)
     if expect_detail:
         field = tournament.fields.get(name="Field 01")
@@ -289,7 +303,7 @@ def test_field_create_carries_safe_next_to_detail(
 
 
 def test_field_update_carries_next_to_detail(host_client, league, field):
-    data = {"name": "Renamed 2", "short_name": "RN2", "next": BACK}
+    data = _field_data(league, name="Renamed 2", short_name="RN2", next=BACK)
     response = host_client.post(_url("field_edit", league, field), data)
     assert response.url.startswith(_url("field_detail", league, field))
     assert BACK_ENCODED in response.url

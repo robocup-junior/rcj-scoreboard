@@ -1,17 +1,17 @@
-"""Small forms for kickoff/field/referee edits and atomic batch shifts."""
+"""Small forms for time/field/referee edits and atomic batch shifts."""
 
 import zoneinfo
 
 from django import forms
-from django.db.models import Q
 
 from core.forms.datetime import TournamentDateTimeField
+from core.models import Field
 from soccer.models import Referee
 
 
 class MatchScheduleForm(forms.Form):
     version = forms.IntegerField(min_value=0, widget=forms.HiddenInput)
-    scheduled_start = TournamentDateTimeField(label="Kickoff")
+    scheduled_start = TournamentDateTimeField(label="Time")
     field = forms.ModelChoiceField(queryset=None)
     referees = forms.ModelMultipleChoiceField(
         queryset=Referee.objects.none(),
@@ -26,11 +26,8 @@ class MatchScheduleForm(forms.Form):
         tournament = match.stage.league.tournament
         self.fields["scheduled_start"].tournament_timezone = zoneinfo.ZoneInfo(tournament.timezone)
         self.fields["scheduled_start"].help_text = f"Local time in {tournament.timezone}."
-        self.fields["field"].queryset = (
-            tournament.fields.filter(Q(leagues__isnull=True) | Q(leagues=match.stage.league))
-            .distinct()
-            .order_by("name", "id")
-        )
+        # The same rule as the Fields page and auto-place.
+        self.fields["field"].queryset = Field.usable_by(match.stage.league).order_by("name", "id")
         self.fields["referees"].queryset = tournament.referees.all()
         self.fields["referees"].disabled = not can_manage_referees
         self.initial.update(

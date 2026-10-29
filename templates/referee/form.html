@@ -31,6 +31,17 @@
     {% if not form.leagues.field.queryset %}<p class="setup-note">This tournament has no leagues yet. Eligibility can be added later.</p>{% endif %}
     {% if form.leagues.errors %}<div id="referee-leagues-errors" class="invalid-feedback d-block">{{ form.leagues.errors }}</div>{% endif %}
   </fieldset>
+  <fieldset class="setup-section" aria-describedby="referee-conflicts-help{% if form.conflict_teams.errors %} referee-conflicts-errors{% endif %}">
+    <legend>Conflicts of interest</legend>
+    <p id="referee-conflicts-help" class="setup-intro">{{ form.conflict_teams.help_text }}{% if form.instance.pk %} Hosts and admins can record why on the referee's page.{% endif %}</p>
+    {% include "referee/_unassign_confirm.html" %}
+    {% if form.conflict_teams.field.choices %}
+      <div class="setup-leagues setup-conflicts">{{ form.conflict_teams }}</div>
+    {% else %}
+      <p class="setup-note">This tournament has no soccer teams yet. Conflicts can be added later.</p>
+    {% endif %}
+    {% if form.conflict_teams.errors %}<div id="referee-conflicts-errors" class="invalid-feedback d-block">{{ form.conflict_teams.errors }}</div>{% endif %}
+  </fieldset>
   </div>
   <div>
   {% if form.add_initial_availability %}

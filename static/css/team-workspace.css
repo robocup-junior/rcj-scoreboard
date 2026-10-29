@@ -171,6 +171,7 @@
   .team-contact-field-email label { padding-right: 80px; min-height: 28px; display: flex; align-items: center; }
   .team-contact-remove { position: absolute; top: 2px; right: 20px; padding: 0; }
 }
+.team-editor-primary-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .team-editor .team-section-heading { flex-wrap: wrap; }
 .team-editor .team-section-heading > div:first-child { flex: 1 1 260px; }
 .team-editor-primary-actions .row-actions > :not(:first-child),

@@ -3,6 +3,9 @@ logged-in client per permission seat. Factories are imported lazily (they touch 
 
 import pytest
 
+# Fails tests whose bulk writes to audited models go unlogged; see the module docstring.
+pytest_plugins = ["tests.audit_guard"]
+
 
 @pytest.fixture
 def user(db):

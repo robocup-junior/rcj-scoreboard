@@ -87,6 +87,7 @@ from soccer.tests.factories import (
     ModuleFactory,
     RefereeAvailabilityFactory,
     RefereeFactory,
+    RefereeTeamConflictFactory,
     RobotFactory,
     RobotPhotoFactory,
     make_soccer_stage,
@@ -247,6 +248,11 @@ CAPABILITIES = {
     "tournament:referee_availability_create": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "tournament:referee_availability_edit": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "tournament:referee_availability_delete": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
+    "tournament:referee_conflict_create": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
+    "tournament:referee_conflict_delete": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
+    "tournament:referee_conflict_reason": CapabilityRule(
+        Cap.TOURNAMENT_REFEREE_CONFLICT_REASONS, SOCCER
+    ),
     "tournament:staff_roles": CapabilityRule(Cap.STAFF_GRANT, None),
     "tournament:activity": CapabilityRule(Cap.TOURNAMENT_ACTIVITY_VIEW, None),
     "tournament:activity_csv": CapabilityRule(Cap.TOURNAMENT_ACTIVITY_VIEW, None),
@@ -595,6 +601,7 @@ class World:
     match_referee: object
     referee: object
     referee_availability: object
+    referee_conflict: object
     field: object
     field_availability: object
     robot: object
@@ -677,6 +684,10 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
         match_referee=MatchRefereeFactory(match=match, referee=referee),
         referee=referee,
         referee_availability=RefereeAvailabilityFactory(referee=referee),
+        # A team with no match against ``referee``'s assignment, so its row can be removed.
+        referee_conflict=RefereeTeamConflictFactory(
+            referee=referee, team=TeamFactory(league=so), reason="Sibling plays here"
+        ),
         field=field,
         field_availability=FieldAvailabilityFactory(field=field),
         robot=robot,
@@ -769,6 +780,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
         "aid": (world.field_availability if "/fields/" in path else world.referee_availability).pk,
         "code": world.match.code,
         "mr_pk": world.match_referee.pk,
+        "cid": world.referee_conflict.pk,
         "run_pk": world.run[stage_kind].pk if stage_kind in world.run else None,
         "map_pk": world.map.get(stage_kind, world.map[RESCUE_STAGE_TYPE_LINE]).pk,
         "number": world.robot.number,

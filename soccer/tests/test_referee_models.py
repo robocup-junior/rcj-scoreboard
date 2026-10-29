@@ -19,6 +19,7 @@ from soccer.tests.factories import (
     RefereeLeagueEligibilityFactory,
     RefereeTeamConflictFactory,
 )
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -68,7 +69,8 @@ def test_availability_rejects_naive_datetimes_per_field():
 def test_availability_reports_unknown_tournament_timezone():
     ref = RefereeFactory()
     window = _window(ref, 0, 10, 2)
-    Tournament.objects.filter(pk=ref.tournament_id).update(timezone="Not/A/Real/Zone")
+    with unlogged_writes("test data: a timezone save() would refuse"):
+        Tournament.objects.filter(pk=ref.tournament_id).update(timezone="Not/A/Real/Zone")
     ref.tournament.refresh_from_db()
     with pytest.raises(ValidationError) as exc:
         window.full_clean()
