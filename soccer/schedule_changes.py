@@ -14,6 +14,7 @@ from core.archive import TournamentArchived
 from core.audit import created_changes, log_bulk, log_change
 from core.models import Field
 from soccer.fixtures.common import actor_context
+from soccer.grid import is_five_minute_mark
 from soccer.models import Match, MatchReferee, Referee
 from soccer.models.referee import conflict_of_interest_label
 from soccer.schedule_problems import (
@@ -29,6 +30,8 @@ from soccer.scheduling import (
     Unplaced,
     _attempt_match,
     _build_preload,
+    _day_blocks,
+    _grid_for,
     _lock_tournament_rows,
     _overlaps,
     _ref_eligible_for_slot,
@@ -276,7 +279,38 @@ def _block_label(block, tz):
     return f"{block.name} ({start:%H:%M}-{end:%H:%M})"
 
 
-def _apply_changes(changes, *, persist, confirm_blocked=False, accepted_problems=frozenset()):
+def off_grid_label(placement, state) -> str | None:
+    """Why the placement's start is not a slot-grid point of its league that day, if it is not.
+
+    ``None`` when it is on the grid, when the start did not change (an off-grid time that is
+    already stored stays valid) or when the league has no grid that day (no anchor).
+    """
+    match = placement.match
+    if placement.start == match.scheduled_start:
+        return None
+    league = match.stage.league
+    tz = zoneinfo.ZoneInfo(league.tournament.timezone)
+    local = placement.start.astimezone(tz)
+    day_start = datetime.datetime.combine(local.date(), datetime.time(), tzinfo=tz)
+    grid = _grid_for(league, day_start, state, _day_blocks(league, local.date(), state))
+    if grid is None or grid.snap_up(placement.start) == placement.start:
+        return None
+    anchor = grid.anchor.astimezone(tz)
+    minutes = int(grid.step.total_seconds() // 60)
+    return (
+        f"{local:%H:%M} is not on the {league.abbrev} grid ({anchor:%H:%M} + {minutes} min steps)"
+    )
+
+
+def _apply_changes(
+    changes,
+    *,
+    persist,
+    confirm_blocked=False,
+    accepted_problems=frozenset(),
+    check_grid=False,
+    check_five_minutes=False,
+):
     placements = _fresh_changes(changes)
     state = _build_preload(
         placements[0].match.stage,
@@ -305,6 +339,7 @@ def _apply_changes(changes, *, persist, confirm_blocked=False, accepted_problems
     tz = zoneinfo.ZoneInfo(placements[0].match.stage.league.tournament.timezone)
     confirmed = {}
     rest_confirmed = {}
+    grid_confirmed = {}
     for placement in placements:
         # Like the rest question: only asked when the match moves, changes slot length or is placed.
         overlaps = blocked_overlaps(placement, state) if slot_changes(placement) else []
@@ -312,6 +347,19 @@ def _apply_changes(changes, *, persist, confirm_blocked=False, accepted_problems
             confirmed[placement.match.pk] = ", ".join(_block_label(b, tz) for b in overlaps)
     for pk, who in rest_short.items():
         rest_confirmed[pk] = who
+    if check_grid:
+        for placement in placements:
+            if label := off_grid_label(placement, state):
+                grid_confirmed[placement.match.pk] = label
+    if check_five_minutes:
+        for placement in placements:
+            local = placement.start.astimezone(tz)
+            if placement.start != placement.match.scheduled_start and not is_five_minute_mark(
+                local
+            ):
+                grid_confirmed.setdefault(
+                    placement.match.pk, f"{local:%H:%M:%S} is not on the 5-minute grid"
+                )
 
     # ``confirm_blocked`` accepts every warning; ``accepted_problems`` only the named
     # ``(match pk, kind)`` pairs, so a confirmed rest clash does not also wave a blocked period.
@@ -322,7 +370,9 @@ def _apply_changes(changes, *, persist, confirm_blocked=False, accepted_problems
         pk: label for pk, label in confirmed.items() if not _accepted(BLOCKED_PERIOD, pk)
     }
     open_rest = {pk: who for pk, who in rest_confirmed.items() if not _accepted(TEAM_REST, pk)}
-    if open_blocked or open_rest:
+    # A confirm (``confirm_blocked``) accepts every grid warning too.
+    open_grid = {} if confirm_blocked else dict(grid_confirmed)
+    if open_blocked or open_rest or open_grid:
         by_pk = {p.match.pk: p.match for p in placements}
         warnings = [
             f"{by_pk[pk].code}: this is during a blocked period: {label}. "
@@ -332,6 +382,9 @@ def _apply_changes(changes, *, persist, confirm_blocked=False, accepted_problems
             f"{by_pk[pk].code}: the {who} would get less rest than the {rest_slots_label(by_pk[pk])} "
             "between matches. Confirm to place it there anyway."
             for pk, who in open_rest.items()
+        ] + [
+            f"{by_pk[pk].code}: {label}. Confirm to place it there anyway."
+            for pk, label in open_grid.items()
         ]
         raise ScheduleChangeError(warnings, needs_confirm=True)
     if persist:
@@ -374,6 +427,10 @@ def _apply_changes(changes, *, persist, confirm_blocked=False, accepted_problems
                 slot_change["confirmed_team_rest"] = ["", rest_confirmed[match.pk]]
             if match.pk in flagged:
                 slot_change["accepted_problems"] = ["", ", ".join(sorted(set(flagged[match.pk])))]
+            if match.pk in grid_confirmed:
+                slot_change["confirmed_off_grid"] = ["", grid_confirmed[match.pk]]
+            if match.pk in grid_confirmed:
+                slot_change["confirmed_off_grid"] = ["", grid_confirmed[match.pk]]
             previous = getattr(match, "previous_duration", match.duration)
             if previous != match.duration:
                 slot_change["duration"] = [str(previous), str(match.duration)]
@@ -425,17 +482,27 @@ def change_schedule(
     confirm_blocked=False,
     accepted_problems=frozenset(),
     expected_versions=None,
+    check_grid=False,
+    check_five_minutes=False,
 ):
     """All selected rows change together, or none do. Preview follows the same checks.
 
     A slot that overlaps a blocked period is refused (``needs_confirm``) unless
-    ``confirm_blocked``; a confirmed placement is logged on the match. ``accepted_problems`` is
-    a set of ``(match pk, kind)`` pairs (``schedule_problems.TEAM_REST`` or ``BLOCKED_PERIOD``)
-    the host confirmed: those pass, any other warning still stops the change.
-    ``expected_versions`` (``{match pk: version}``) names other matches the change was checked
-    against (a ripple's flagged ones); one that moved since is refused as stale.
+    ``confirm_blocked`` (which confirms every warning); a confirmed placement is logged on the
+    match. ``accepted_problems`` is a set of ``(match pk, kind)`` pairs
+    (``schedule_problems.TEAM_REST`` or ``BLOCKED_PERIOD``) the host confirmed: those pass, any
+    other warning still stops the change. ``expected_versions`` (``{match pk: version}``) names
+    other matches the change was checked against (a ripple's flagged ones); one that moved since
+    is refused as stale. ``check_grid`` also warns about a changed start that is off its
+    league's slot grid; ``check_five_minutes`` about one that is off the 5-minute grid (a shift
+    by any number of minutes), which a host may confirm.
     """
-    kwargs = {"confirm_blocked": confirm_blocked, "accepted_problems": frozenset(accepted_problems)}
+    kwargs = {
+        "confirm_blocked": confirm_blocked,
+        "accepted_problems": frozenset(accepted_problems),
+        "check_grid": check_grid,
+        "check_five_minutes": check_five_minutes,
+    }
     if not persist:
         return _apply_changes(changes, persist=False, **kwargs)
     if not changes:

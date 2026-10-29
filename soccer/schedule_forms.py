@@ -127,8 +127,8 @@ class BatchShiftForm(forms.Form):
         max_value=1440,
         label="Shift selected matches by (minutes)",
         help_text=(
-            "In steps of 5. Use a negative number to start earlier. "
-            "All selected matches move together or none do."
+            "Use a negative number to start earlier. A result that is not on the 5-minute "
+            "grid asks you to confirm. All selected matches move together or none do."
         ),
     )
 
@@ -136,6 +136,4 @@ class BatchShiftForm(forms.Form):
         value = self.cleaned_data["minutes"]
         if not value:
             raise forms.ValidationError("Enter a nonzero number of minutes.")
-        if value % 5:
-            raise forms.ValidationError("Shift by a multiple of 5 minutes (5, 10, 15, ...).")
         return value

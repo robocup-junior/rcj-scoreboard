@@ -102,3 +102,16 @@ a.cal-overlay .cal-item-title { pointer-events: auto; }
 }
 @media (prefers-reduced-motion: reduce) { .cal-scroll { scroll-behavior: auto; } }
 @media (prefers-reduced-motion: no-preference) { .cal-scroll { scroll-behavior: smooth; } }
+
+/* Placing a match: slots offered for it */
+.cal-pick { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; justify-content: space-between; padding: 0.6rem 0.9rem; border: 2px solid var(--accent); border-radius: var(--bs-border-radius); background: var(--accent-soft); }
+.cal-candidate { background: var(--ok-soft); border: 1px solid var(--ok); color: var(--ok); }
+a.cal-candidate:hover { box-shadow: 0 0 0 2px var(--ok); }
+.cal-candidate.is-warn { background: var(--warn-soft); border: 1px dashed var(--warn); color: var(--warn); }
+.cal-candidate.cal-item { cursor: pointer; }
+.cal-slotday { padding: 0.5rem 0.9rem; }
+.cal-slotday h3 { font-size: 0.95rem; margin: 0 0 0.3rem; }
+.cal-slotlist { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.cal-slotlist li { padding: 0.15rem 0.5rem; border-radius: 4px; }
+.cal-slotlist li a { color: inherit; text-decoration: none; font-weight: 600; }
+.cal-tray { list-style: none; margin: 0; padding: 0.5rem 0.9rem; display: flex; flex-wrap: wrap; gap: 0.3rem 1.2rem; }

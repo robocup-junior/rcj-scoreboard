@@ -7,6 +7,7 @@
     class="cal-item cal-{{ item.kind }}{% if item.state %} is-{{ item.state }}{% endif %}{% if item.lane == '*' %} cal-overlay{% endif %}"
     style="grid-column:{{ p.col }} / span {{ p.col_span }};grid-row:{{ p.row|add:2 }} / span {{ p.row_span }}"
     {% if item.reasons %}title="{{ item.reasons|join:'. ' }}"{% endif %}>
+    {% if item.kind == "candidate" %}<span class="visually-hidden">{{ p.lane_label }}, {{ p.start_label }} to {{ p.end_label }}, {{ item.detail|lower }}{% if item.reasons %}: {{ item.reasons|join:". " }}{% endif %}.</span>{% endif %}
     <span class="cal-item-title">{% if item.state == "flagged" %}<span class="cal-flag" aria-hidden="true">&#9888;</span>{% endif %}{{ item.label }}</span>
     <span class="cal-item-time">{{ p.start_label }}&ndash;{{ p.end_label }}</span>
     {% if item.detail %}<span class="cal-item-detail">{{ item.detail }}</span>{% endif %}

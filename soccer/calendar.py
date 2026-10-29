@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import datetime
 from collections import defaultdict
+from dataclasses import dataclass
 from urllib.parse import urlencode
 
+from django.db.models import prefetch_related_objects
 from django.urls import reverse
 
 from core.calendar import CalendarContext, CalItem, Lane, register
@@ -19,7 +21,16 @@ from core.numbering import natural_name_key
 from core.roles import Cap
 from soccer import schedule_problems
 from soccer.models import Match
-from soccer.scheduling import effective_match_duration
+from soccer.schedule_changes import blocked_overlaps, placement_conflicts, rest_shortfalls
+from soccer.scheduling import (
+    RUNNERUP_PREFIX,
+    WINNER_PREFIX,
+    PlannedPlacement,
+    _build_preload,
+    _day_blocks,
+    _grid_for,
+    effective_match_duration,
+)
 
 NO_TABLE = "field:none"
 
@@ -43,6 +54,104 @@ def side_label(match, side: str) -> str:
     if team is not None:
         return team.name
     return getattr(match, f"{side}_placeholder") or "To be decided"
+
+
+@dataclass(frozen=True)
+class Candidate:
+    """One slot offered for the picked match: a table and a start on the league's grid."""
+
+    day: datetime.date
+    field: object
+    start: datetime.datetime
+    end: datetime.datetime
+    state: str  # free | warn | conflict
+    reasons: tuple[str, ...] = ()
+
+
+def _feeder_warning(match, tournament) -> tuple[list[str], list[Match]]:
+    codes = [
+        placeholder.removeprefix(prefix)
+        for placeholder in (match.home_placeholder, match.away_placeholder)
+        for prefix in (WINNER_PREFIX, RUNNERUP_PREFIX)
+        if placeholder.startswith(prefix)
+    ]
+    if not codes:
+        return [], []
+    feeders = list(
+        Match.objects.filter(
+            stage__league__tournament=tournament, code__in=codes, scheduled_start__isnull=False
+        ).select_related(
+            "stage__league__tournament__schedule_template", "stage__league__schedule_overrides"
+        )
+    )
+    return codes, feeders
+
+
+def candidate_slots(match, ctx) -> list[Candidate]:
+    """Every grid slot of the match's league on the days shown, each judged by the same
+    checks the match form runs: ``placement_conflicts`` (hard) and the blocked-period and
+    team-rest warnings (soft), plus "before its feeders" for a knockout match."""
+    league = match.stage.league
+    state = _build_preload(match.stage, exclude_match_ids=[match.pk])
+    prefetch_related_objects([pitch for pitch, _ in state.eligible_fields], "leagues")
+    duration = effective_match_duration(match)
+    assignments = [(row.referee, row.role) for row in match.match_referees.all()]
+    _codes, feeders = _feeder_warning(match, ctx.tournament)
+    feeder_end = max(
+        (f.scheduled_start + effective_match_duration(f) for f in feeders), default=None
+    )
+    found = []
+    for day in ctx.dates:
+        blocks = _day_blocks(league, day, state)
+        for pitch, windows in state.eligible_fields:
+            for opens, closes in windows:
+                if opens.date() != day or closes - opens < duration:
+                    continue
+                grid = _grid_for(league, opens, state, blocks)
+                if grid is None:
+                    continue
+                last = closes - duration + datetime.timedelta(microseconds=1)
+                for start in grid.points(opens, last):
+                    placement = PlannedPlacement(match, start, pitch, assignments)
+                    hard = placement_conflicts(placement, state)
+                    reasons = []
+                    if not hard:
+                        reasons += [
+                            f"During a blocked period: {b.name}"
+                            for b in blocked_overlaps(placement, state)
+                        ]
+                        if rest_shortfalls(placement, state):
+                            reasons.append("Less team rest than the league allows")
+                        if feeder_end is not None and start < feeder_end:
+                            reasons.append("Starts before the match that feeds it ends")
+                    found.append(
+                        Candidate(
+                            day,
+                            pitch,
+                            start,
+                            start + duration,
+                            "conflict" if hard else "warn" if reasons else "free",
+                            tuple(hard or reasons),
+                        )
+                    )
+    return found
+
+
+def place_url(ctx, match, candidate) -> str:
+    """The match's own schedule form, pre-filled with the slot; it comes back to the calendar."""
+    local = candidate.start.astimezone(ctx.tz)
+    query = urlencode(
+        {
+            "start": local.strftime("%Y-%m-%dT%H:%M"),
+            "field": candidate.field.pk,
+            "next": ctx.after_place,
+        }
+    )
+    return (
+        reverse("soccer:match_schedule", kwargs={"slug": ctx.tournament.slug, "code": match.code})
+        + "?"
+        + query
+    )
 
 
 class SoccerCalendar:
@@ -143,11 +252,42 @@ class SoccerCalendar:
         matches = self._matches(ctx)
         self._note_unplaced(ctx)
         if ctx.view == "week":
+            self.candidates(ctx)  # listed under the grid, not drawn in it
             return self._bands(ctx, matches)
-        items = self._windows(ctx) + self._cards(ctx, matches)
-        return items
+        return self._windows(ctx) + self._cards(ctx, matches) + self._slots(ctx)
 
     # --- items --------------------------------------------------------------------
+
+    def candidates(self, ctx) -> list[Candidate]:
+        if "soccer_candidates" not in ctx.cache:
+            ctx.cache["soccer_candidates"] = (
+                candidate_slots(ctx.pick, ctx)
+                if ctx.pick is not None and ctx.pick.stage.league.league_type == "soccer"
+                else []
+            )
+        return ctx.cache["soccer_candidates"]
+
+    def _slots(self, ctx) -> list[CalItem]:
+        """Slot buttons for the picked match in the table columns (day view)."""
+        items = []
+        for slot in self.candidates(ctx):
+            if slot.state == "conflict":
+                continue  # the cards already show what is in the way
+            items.append(
+                CalItem(
+                    kind="candidate",
+                    lane=f"field:{slot.field.pk}",
+                    start=slot.start,
+                    end=slot.end,
+                    label=f"{ctx.local(slot.start):%H:%M}",
+                    detail="Free" if slot.state == "free" else "Warning",
+                    url=place_url(ctx, ctx.pick, slot),
+                    state=slot.state,
+                    reasons=slot.reasons,
+                    source=self.key,
+                )
+            )
+        return items
 
     def _windows(self, ctx) -> list[CalItem]:
         """The playing times of each table; outside them the lane reads as closed."""
