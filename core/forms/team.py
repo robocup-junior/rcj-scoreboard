@@ -58,6 +58,22 @@ class TeamForm(PinnedParentUniqueMixin, forms.ModelForm):
         self.instance.regions = clean_regions_fields(self)
         return cleaned
 
+    # An organization or region edit that makes assigned referees conflict (#382 A4).
+    affiliation_rows: tuple | list = ()
+    affiliation_retry = False
+
+    def confirmed_matches(self) -> set[int]:
+        """Match pks of the ticked confirm box (a comma separated list); empty if unticked."""
+        if not self.is_bound:
+            return set()
+        raws = self.data.getlist("unassign_matches") if hasattr(self.data, "getlist") else []
+        return {int(part) for raw in raws for part in raw.split(",") if part.strip().isdigit()}
+
+    def ask_affiliation(self, exc):
+        self.affiliation_rows = exc.rows
+        self.affiliation_ids = ",".join(str(pk) for pk in sorted({m.pk for m, _r in exc.rows}))
+        self.affiliation_retry = bool(self.data.get("unassign_step"))
+
 
 class TeamContactForm(forms.ModelForm):
     class Meta:

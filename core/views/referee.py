@@ -31,6 +31,7 @@ from core.mixins import (
     PublicOrMemberMixin,
     TournamentScopedMixin,
 )
+from core.models import Team
 from core.nav import NextUrlMixin, safe_next_url
 from core.roles import Cap, Sport
 from core.saved_filters import (
@@ -43,6 +44,7 @@ from core.saved_filters import (
 )
 from core.schedule import partition_assignments, referee_assignments_qs
 from soccer.assignments import UnassignNeedsConfirmation
+from soccer.conflicts import KIND_NOTE, conflict_map
 from soccer.models import Referee
 from soccer.past_events import counts_for
 
@@ -175,6 +177,7 @@ class RefereeDetailView(NextUrlMixin, PublicOrMemberMixin, _RefereeScopedMixin, 
                 and counts.suggested != referee.past_events
                 else []
             )
+            ctx["derived_conflicts"] = derived_conflicts(self.tournament, referee)
             # Inline "add window" form; errors re-render the dedicated create page.
             ctx["availability_form"] = RefereeAvailabilityForm(referee=referee)
             ctx["can_see_reasons"] = can_see_reasons = self.staff_sees_reasons()
@@ -204,6 +207,29 @@ class RefereePastEventsView(
         else:
             messages.error(request, "Choose a whole number of past events.")
         return redirect(self.referee_detail_url())
+
+
+def derived_conflicts(tournament, referee) -> list[dict]:
+    """Teams this referee conflicts with through a shared organization or region.
+
+    Derived when read, as the planner and the picker see them (the switches on the
+    schedule settings apply); the recorded ones are listed on their own.
+    """
+    teams = list(
+        Team.objects.filter(league__tournament=tournament)
+        .select_related("league")
+        .order_by("league__order", "league__abbrev", "name")
+    )
+    found = conflict_map([referee.pk], [t.pk for t in teams], tournament_id=tournament.pk).get(
+        referee.pk, {}
+    )
+    rows = []
+    for team in teams:
+        kinds = found.get(team.pk, frozenset())
+        notes = [KIND_NOTE[kind] for kind in KIND_NOTE if kind in kinds]
+        if notes:
+            rows.append({"team": team, "why": ", ".join(notes)})
+    return rows
 
 
 class _ScheduleMixin:
@@ -266,6 +292,7 @@ class _RefereeFormMixin(
                 self.object = form.save()
                 form.sync_eligibility(self.object)
                 form.sync_conflicts(self.object)
+                form.sync_affiliation(self.object)
                 form.save_initial_availability(self.object)
                 if self.object.user_id not in (None, before):
                     # An existing account was linked just now: it gets the default roles the

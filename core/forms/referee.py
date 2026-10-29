@@ -9,7 +9,11 @@ from core.affiliation import OrganizationsField, add_regions_fields, clean_regio
 from core.csv_import import MAX_ROWS
 from core.forms.datetime import TournamentDateTimeField
 from core.models import League, Team
-from soccer.assignments import update_conflicts
+from soccer.assignments import (
+    conflicted_assignments,
+    settle_affiliation_conflicts,
+    update_conflicts,
+)
 from soccer.models import (
     Referee,
     RefereeAvailability,
@@ -80,6 +84,7 @@ class UnassignConfirmMixin:
     """
 
     unassign_matches: tuple | list = ()
+    unassign_affiliation = False
 
     def confirmed_unassign(self) -> set[int]:
         """Match pks of the ticked confirm box; empty when it was not ticked."""
@@ -91,6 +96,7 @@ class UnassignConfirmMixin:
 
     def ask_unassign(self, exc):
         self.unassign_matches = exc.matches
+        self.unassign_affiliation = getattr(exc, "affiliation", False)
         self.unassign_ids = ",".join(str(match.pk) for match in exc.matches)
         self.unassign_referee_name = f"{exc.referee.first_name} {exc.referee.last_name}"
         self.unassign_retry = bool(self.data.get(UNASSIGN_STEP_FIELD))
@@ -304,6 +310,10 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
         return cleaned
 
     def save(self, commit=True):
+        # The stored affiliation, before this edit: what conflicted already stays confirmed.
+        self._conflicts_before = (
+            conflicted_assignments(referee=self.instance) if self.instance.pk else {}
+        )
         email = self.cleaned_data.get("email", "")
         self.instance.login_email = email
         if not email:
@@ -347,6 +357,15 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
             add=selected - existing,
             remove=(existing - selected) & offered,
             unassign=self.confirmed_unassign(),
+        )
+
+    def sync_affiliation(self, referee):
+        """Unassign the upcoming matches the new organization or region now conflicts with.
+
+        Raises ``UnassignNeedsConfirmation`` until the host ticks the confirm box.
+        """
+        settle_affiliation_conflicts(
+            self._conflicts_before, referee=referee, confirmed=self.confirmed_unassign()
         )
 
     def sync_eligibility(self, referee):
