@@ -163,6 +163,7 @@ def test_the_page_is_hidden_until_disclosed(client, league):
         "top_points": [10.0, 8.0],
         "base": 20.0,
         "disclosed": True,
+        "maxima": {"interview": 5.0, "sportsmanship": 3.0, "community": 5.0},
     }
     client.logout()
     assert client.get(url).status_code == 200
