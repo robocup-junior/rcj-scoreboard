@@ -226,7 +226,8 @@ def test_referee_import_confirm_refuses_an_archive_after_dispatch(
     host_client, tournament, league, monkeypatch
 ):
     upload = reverse("tournament:referee_import", kwargs={"slug": tournament.slug})
-    body = (",".join(COLUMNS) + "\nTim,Roth,,,IR,,\n").encode()
+    row = {"first_name": "Tim", "last_name": "Roth", "eligible_leagues": "IR"}
+    body = (",".join(COLUMNS) + "\n" + ",".join(row.get(c, "") for c in COLUMNS) + "\n").encode()
     response = host_client.post(upload, {"file": SimpleUploadedFile("refs.csv", body)})
     assert response.status_code == 200
     stash = host_client.session[f"referee_import:{tournament.pk}"]

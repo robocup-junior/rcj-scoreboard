@@ -125,7 +125,7 @@ def test_a_confirmed_conflict_is_assigned_and_marked_in_the_audit_log(match):
 def test_a_plain_assignment_carries_no_override_marker(match):
     assignments.assign_referee(match, eligible_referee(match.stage.league), confirm_conflict=True)
     [entry] = _entries(MatchReferee, action=LogEntry.Action.CREATE)
-    assert "event" not in entry.additional_data
+    assert "conflict" not in entry.additional_data
 
 
 def test_assign_choices_name_a_conflict_without_the_reason(tournament, match):
