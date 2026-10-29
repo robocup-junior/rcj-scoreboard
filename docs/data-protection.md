@@ -22,11 +22,18 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   cleared, never what it was, for: referee notes, a volunteer's personal fields (gender, age,
   country, notes, preferences) and `Volunteer.external_id`. Other audited fields are stored
   as written.
+- **Mail open and click tracking continues on archived tournaments.** Decided 2026-10-29:
+  opens and clicks of mails sent for a tournament are still recorded after it is archived
+  (the links are tracking links anyway). May change later (see Open).
+- **Sport committees see volunteers' age, gender and preferences** on their sport's volunteer
+  page. Decided 2026-10-29, intended: they plan the volunteers.
 
 ## Open
 
 - **Retention of team contact and mentor emails in the audit log.** Whether and when those
   entries are eventually deleted (see Decided, 2026-10-29).
+- **Mail tracking on archived tournaments.** Whether opens and clicks should stop being
+  recorded once a tournament is archived (see Decided, 2026-10-29).
 - **Self-service team accounts.** "Anyone may start a team" does not exist yet; to be designed
   later.
 - **Audit log and deleted people.** Should entries of deleted volunteers or accounts be
