@@ -204,6 +204,16 @@ class LeagueForm(forms.ModelForm):
         ),
     )
 
+    grid_anchor = forms.TimeField(
+        required=False,
+        label="Grid start",
+        widget=forms.TimeInput(format="%H:%M", attrs={"type": "time"}),
+        help_text=(
+            "Soccer only. When this league's first slot of the day starts. "
+            "Blank uses the tournament's grid start."
+        ),
+    )
+
     class Meta:
         model = League
         fields = [
@@ -220,6 +230,10 @@ class LeagueForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         value = getattr(getattr(self.instance, "schedule_overrides", None), "match_duration", None)
         self.initial.setdefault("match_duration_minutes", self._override_minutes(value))
+        self.initial.setdefault(
+            "grid_anchor",
+            getattr(getattr(self.instance, "schedule_overrides", None), "grid_anchor", None),
+        )
         if self.instance.pk:
             # Type and subleague are fixed at creation (see clean_league_type_scoring).
             self.fields["league_type"].disabled = True
@@ -257,12 +271,9 @@ class LeagueForm(forms.ModelForm):
             duration = stored
         else:
             duration = None if minutes is None else datetime.timedelta(minutes=minutes)
-        if duration is not None:
-            LeagueScheduleOverrides.objects.update_or_create(
-                league=league, defaults={"match_duration": duration}
-            )
-        else:
-            LeagueScheduleOverrides.objects.filter(league=league).delete()
+        set_league_overrides(
+            league, match_duration=duration, grid_anchor=self.cleaned_data.get("grid_anchor")
+        )
 
     def clean_abbrev(self):
         abbrev = self.cleaned_data["abbrev"].upper()
@@ -443,6 +454,28 @@ class StageEntryForm(PinnedParentUniqueMixin, forms.ModelForm):
             )
 
 
+def set_league_overrides(league, **values):
+    """Write the league's soccer overrides, dropping the row once nothing is overridden.
+
+    Saves instance by instance so each change reaches the audit log.
+    """
+    override = LeagueScheduleOverrides.objects.filter(league=league).first()
+    if override is None:
+        if all(value is None for value in values.values()):
+            return
+        override = LeagueScheduleOverrides(league=league)
+    changed = False
+    for name, value in values.items():
+        if getattr(override, name) != value:
+            setattr(override, name, value)
+            changed = True
+    if all(getattr(override, name) is None for name in ("match_duration", "grid_anchor")):
+        if override.pk:
+            override.delete()
+    elif changed:
+        override.save()
+
+
 class ScheduleTemplateForm(forms.ModelForm):
     """Edits the tournament's existing template (created by signal) in whole minutes."""
 
@@ -468,6 +501,21 @@ class ScheduleTemplateForm(forms.ModelForm):
         label="Half-time duration (minutes)",
         help_text="Referee-app break between the two periods.",
     )
+    grid_anchor = forms.TimeField(
+        required=False,
+        label="Grid start (all leagues)",
+        widget=forms.TimeInput(format="%H:%M", attrs={"type": "time"}),
+        help_text=(
+            "When the first slot of each playing day starts; later slots follow every slot "
+            "length. Blank: the earliest opening of a field the league can use that day. "
+            "A league can have its own start."
+        ),
+    )
+    apply_grid_anchor_to_leagues = forms.BooleanField(
+        required=False,
+        label="Set this start on every soccer league now",
+        help_text="Replaces any league-specific start, so all leagues share one grid.",
+    )
     DURATION_FIELDS = {
         "default_match_duration": "default_match_duration_minutes",
         "default_period_duration": "default_period_duration_minutes",
@@ -478,13 +526,15 @@ class ScheduleTemplateForm(forms.ModelForm):
         "default_match_duration_minutes",
         "default_period_duration_minutes",
         "default_half_time_duration_minutes",
+        "grid_anchor",
+        "apply_grid_anchor_to_leagues",
         "referees_per_match",
         "autoplace_enabled",
     ]
 
     class Meta:
         model = ScheduleTemplate
-        fields = ["referees_per_match", "autoplace_enabled"]
+        fields = ["grid_anchor", "referees_per_match", "autoplace_enabled"]
         help_texts = {
             "autoplace_enabled": (
                 "When on, auto-placement may schedule this tournament's "
@@ -530,4 +580,14 @@ class ScheduleTemplateForm(forms.ModelForm):
     def save(self, commit=True):
         for attr in self.DURATION_FIELDS:
             setattr(self.instance, attr, self._duration(attr))
-        return super().save(commit=commit)
+        if not commit:
+            return super().save(commit=False)
+        with transaction.atomic():
+            template = super().save(commit=True)
+            if self.cleaned_data.get("apply_grid_anchor_to_leagues"):
+                leagues = League.objects.filter(
+                    tournament=template.tournament, league_type=League.Type.SOCCER
+                )
+                for league in leagues:
+                    set_league_overrides(league, grid_anchor=template.grid_anchor)
+        return template

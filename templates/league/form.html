@@ -19,9 +19,10 @@
   <div data-league-type-soccer-config>
     <fieldset class="setup-section">
       <legend>Match timing</legend>
-      <p class="setup-intro">Leave blank to use the tournament default. The slot is the time one match reserves on its field, buffer included.</p>
+      <p class="setup-intro">Leave blank to use the tournament default. The slot is the time one match reserves on its field, buffer included. The grid start is when the first slot of each day begins; later slots follow every slot length.</p>
       <div class="setup-grid">
         {% include "soccer/_setup_field.html" with field=form.match_duration_minutes hide_help=True %}
+        {% include "soccer/_setup_field.html" with field=form.grid_anchor hide_help=True %}
       </div>
     </fieldset>
     <fieldset class="setup-section">

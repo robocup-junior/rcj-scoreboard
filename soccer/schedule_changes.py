@@ -37,6 +37,10 @@ class ScheduleChangeError(Exception):
         super().__init__(" ".join(errors))
 
 
+# ``ScheduleChange.duration`` default: leave the match's own slot length as it is.
+KEEP_SLOT = object()
+
+
 @dataclass(frozen=True)
 class ScheduleChange:
     match: Match
@@ -45,6 +49,8 @@ class ScheduleChange:
     field: Field
     # None preserves existing roles and assignees. An empty list removes them.
     referees: list[Referee] | None = None
+    # A new per-match slot length, ``None`` to inherit the league's, or ``KEEP_SLOT``.
+    duration: datetime.timedelta | None | object = KEEP_SLOT
 
 
 def placement_conflicts(placement, state, *, allow_unconfigured_field=False):
@@ -161,6 +167,10 @@ def _fresh_changes(changes):
         elif timezone.is_naive(change.start):
             errors.append(f"{match.code}: enter a timezone-aware kickoff.")
         else:
+            if change.duration is not KEEP_SLOT:
+                # In memory only: every check below sees the new slot; persisted with the move.
+                match.previous_duration = match.duration
+                match.duration = change.duration
             placements.append(
                 PlannedPlacement(match, change.start, pitch, _assignments(change, match))
             )
@@ -197,6 +207,7 @@ def _apply_changes(changes, *, persist):
             ).update(
                 scheduled_start=placement.start,
                 field=placement.field,
+                duration=match.duration,
                 version=match.version + 1,
                 updated_at=timezone.now(),
             )
@@ -218,12 +229,17 @@ def _apply_changes(changes, *, persist):
                 ]
             )
             log_bulk(added, action=LogEntry.Action.CREATE, changes_for=created_changes)
+            slot_change = {}
+            previous = getattr(match, "previous_duration", match.duration)
+            if previous != match.duration:
+                slot_change = {"duration": [str(previous), str(match.duration)]}
             log_change(
                 match,
                 action=LogEntry.Action.UPDATE,
                 changes={
                     "scheduled_start": [str(match.scheduled_start), str(placement.start)],
                     "field": [str(match.field_id), str(placement.field.pk)],
+                    **slot_change,
                 },
             )
     return placements

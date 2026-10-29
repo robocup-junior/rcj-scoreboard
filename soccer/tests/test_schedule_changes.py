@@ -33,6 +33,7 @@ from soccer.tests.scheduling_helpers import (
     open_field,
     pending_match,
     scheduled_match,
+    slot_25,
 )
 from soccer.views.autoplace import build_plan
 
@@ -135,13 +136,15 @@ def test_referee_priority_breaks_equal_workload_ties(stage):
 
 def test_autoplace_tries_a_later_referee_availability_boundary(stage):
     tournament = stage.league.tournament
+    slot_25(tournament)
     open_field(tournament)
     eligible_referee(stage.league, starts_at=at(tournament, 10))
     match = pending_match(stage)
     report = autoplace_stage(stage)
     assert report.placed_count == 1
     match.refresh_from_db()
-    assert match.scheduled_start == at(tournament, 10)
+    # The referee is free from 10:00; the 25-minute grid from 09:00 has its next point at 10:15.
+    assert match.scheduled_start == at(tournament, 10, 15)
 
 
 def test_manual_schedules_without_field_availability_and_bumps_version(stage, host):
@@ -359,6 +362,7 @@ def test_failed_resolve_keeps_persisted_schedule_in_form(host_client, stage):
 
 def test_resolve_changes_only_requested_match_and_obeys_setting(stage):
     tournament = stage.league.tournament
+    slot_25(tournament)
     template = tournament.schedule_template
     template.referees_per_match = 0
     template.save()

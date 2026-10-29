@@ -1,18 +1,28 @@
 """Small forms for time/field/referee edits and atomic batch shifts."""
 
+import datetime
 import zoneinfo
 
 from django import forms
 from django.db.models import Q
 
 from core.forms.datetime import TournamentDateTimeField
+from soccer.grid import is_five_minute_mark
 from soccer.models import Referee
+from soccer.schedule_changes import KEEP_SLOT
 
 
 class MatchScheduleForm(forms.Form):
     version = forms.IntegerField(min_value=0, widget=forms.HiddenInput)
     scheduled_start = TournamentDateTimeField(label="Time")
     field = forms.ModelChoiceField(queryset=None)
+    slot_minutes = forms.IntegerField(
+        min_value=1,
+        max_value=1440,
+        required=False,
+        label="Slot length for this match (minutes)",
+        help_text="Blank uses the league's slot length. A longer slot keeps the field and teams busy for longer.",
+    )
     referees = forms.ModelMultipleChoiceField(
         queryset=Referee.objects.none(),
         required=False,
@@ -25,7 +35,10 @@ class MatchScheduleForm(forms.Form):
         self.match = match
         tournament = match.stage.league.tournament
         self.fields["scheduled_start"].tournament_timezone = zoneinfo.ZoneInfo(tournament.timezone)
-        self.fields["scheduled_start"].help_text = f"Local time in {tournament.timezone}."
+        self.fields[
+            "scheduled_start"
+        ].help_text = f"Local time in {tournament.timezone}, in steps of 5 minutes."
+        self.fields["scheduled_start"].widget.attrs["step"] = 300
         self.fields["field"].queryset = (
             tournament.fields.filter(Q(leagues__isnull=True) | Q(leagues=match.stage.league))
             .distinct()
@@ -37,10 +50,38 @@ class MatchScheduleForm(forms.Form):
             version=match.version,
             scheduled_start=match.scheduled_start,
             field=match.field_id,
+            slot_minutes=_whole_minutes(match.duration),
             referees=[assignment.referee_id for assignment in match.match_referees.all()],
         )
         # Prefixes make repeated quick editors accessible without duplicate input IDs.
         self.auto_id = f"id_{match.pk}_%s"
+
+    def clean_scheduled_start(self):
+        value = self.cleaned_data["scheduled_start"]
+        if value == self.match.scheduled_start:
+            return value  # existing off-grid times stay valid; only changes are checked
+        tz = zoneinfo.ZoneInfo(self.match.stage.league.tournament.timezone)
+        if not is_five_minute_mark(value.astimezone(tz)):
+            raise forms.ValidationError(
+                "Start times move in steps of 5 minutes (for example 10:05 or 10:10)."
+            )
+        return value
+
+    def clean_slot_minutes(self):
+        if self.add_prefix("slot_minutes") not in self.data:
+            return KEEP_SLOT
+        minutes = self.cleaned_data["slot_minutes"]
+        if (
+            minutes is not None
+            and self.match.duration is not None
+            and minutes == _whole_minutes(self.match.duration)
+        ):
+            return self.match.duration  # untouched: keep a stored sub-minute value
+        return None if minutes is None else datetime.timedelta(minutes=minutes)
+
+
+def _whole_minutes(duration):
+    return None if duration is None else max(1, round(duration.total_seconds() / 60))
 
 
 class BatchShiftForm(forms.Form):
@@ -48,11 +89,16 @@ class BatchShiftForm(forms.Form):
         min_value=-1440,
         max_value=1440,
         label="Shift selected matches by (minutes)",
-        help_text="Use a negative number to start earlier. All selected matches move together or none do.",
+        help_text=(
+            "In steps of 5. Use a negative number to start earlier. "
+            "All selected matches move together or none do."
+        ),
     )
 
     def clean_minutes(self):
         value = self.cleaned_data["minutes"]
         if not value:
             raise forms.ValidationError("Enter a nonzero number of minutes.")
+        if value % 5:
+            raise forms.ValidationError("Shift by a multiple of 5 minutes (5, 10, 15, ...).")
         return value
