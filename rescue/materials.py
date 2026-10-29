@@ -13,9 +13,10 @@ from django.db.models import Count
 from django.http import Http404
 from django.shortcuts import redirect
 from django.urls import reverse
-from django.views.generic import TemplateView
+from django.views.generic import TemplateView, View
 
-from core.mixins import CapabilityRequiredMixin, TournamentScopedMixin
+from core.archive import lock_tournament
+from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, TournamentScopedMixin
 from core.models import League
 from core.roles import Cap, Sport
 from rescue.conflicts import RULES
@@ -98,6 +99,52 @@ def ensure_soccer_materials(league) -> int:
     return sum(ensure_material(league, kind)[1] for kind in KINDS)
 
 
+def materials_offer(league) -> list[dict]:
+    """What "Set up the standard materials" would create for a soccer league: one entry per
+    catalogue material the league has no config for yet, with the defaults it would start with.
+
+    The seam for a to-do or setup-checklist step (#386, #339): a step is open while this list
+    is not empty, and its action is ``set_up_materials``. Nothing here creates anything."""
+    if league.league_type != League.Type.SOCCER:
+        return []
+    existing = set(
+        DocumentConfig.objects.filter(league=league)
+        .exclude(kind=DocumentConfig.Kind.DOCUMENT)
+        .values_list("kind", flat=True)
+    )
+    requirements = dict(DocumentConfig.Requirement.choices)
+    hand_ins = dict(DocumentConfig.HandIn.choices)
+    offer = []
+    for kind in KINDS:
+        if kind in existing:
+            continue
+        spec = CATALOGUE[kind]
+        offer.append(
+            {
+                "kind": kind,
+                "label": spec.label,
+                "requirement": requirements.get(spec.requirement, spec.requirement),
+                "hand_in": hand_ins.get(spec.hand_in, spec.hand_in),
+                "points": spec.ranking_points if spec.counts_toward_ranking else None,
+            }
+        )
+    return offer
+
+
+def set_up_materials(league, kinds=None) -> int:
+    """Create the missing standard materials of a soccer league (all, or only ``kinds``);
+    returns how many were created. Only ever called from an explicit request: a league never
+    gets its materials by itself. The tournament row is locked first, so an archive that lands
+    meanwhile refuses the write (``TournamentArchived``)."""
+    with transaction.atomic():
+        lock_tournament(league.tournament_id)
+        return sum(
+            ensure_material(league, kind)[1]
+            for kind in KINDS
+            if kinds is None or kind in set(kinds)
+        )
+
+
 def _require_soccer_league(league):
     if league.league_type != League.Type.SOCCER:
         raise Http404
@@ -161,6 +208,11 @@ class MaterialsHubView(CapabilityRequiredMixin, TemplateView):
                     for key, text in RULES.items()
                 ],
                 "todo": materials_todo(self.tournament),
+                "offers": [
+                    (row["league"], offer)
+                    for row in rows
+                    if (offer := materials_offer(row["league"]))
+                ],
                 "missing": any(cell["config"] is None for row in rows for cell in row["cells"]),
             }
         )
@@ -169,7 +221,7 @@ class MaterialsHubView(CapabilityRequiredMixin, TemplateView):
     def post(self, request, *args, **kwargs):
         if request.POST.get("action") == "conflict_rules":
             return self._save_conflict_rules(request)
-        created = sum(ensure_soccer_materials(league) for league in self._leagues())
+        created = sum(set_up_materials(league) for league in self._leagues())
         messages.success(
             request,
             f"Set up {created} material(s) with the defaults." if created else "Nothing to set up.",
@@ -484,3 +536,29 @@ def tournament_teams(configs):
     from core.models import Team
 
     return Team.objects.filter(league_id__in={c.league_id for c in configs}).order_by("name")
+
+
+class LeagueMaterialsSetupView(CapabilityRequiredMixin, LeagueScopedMixin, View):
+    """POST: the explicit "Set up the standard materials for this league" (#402). The offer
+    lists what would be created and lets the host untick any; nothing is created otherwise."""
+
+    required_caps = Cap.DOCS_CONFIGURE
+    http_method_names = ["post", "options"]
+
+    def post(self, request, *args, **kwargs):
+        league = _require_soccer_league(self.league)
+        offered = {item["kind"] for item in materials_offer(league)}
+        wanted = set(request.POST.getlist("kinds")) & offered
+        if not wanted:
+            messages.info(request, "No material was selected, so nothing was set up.")
+        else:
+            created = set_up_materials(league, wanted)
+            messages.success(
+                request,
+                f"Set up {created} material{'s' if created != 1 else ''} for {league.abbrev}."
+                if created
+                else "Nothing to set up.",
+            )
+        if request.POST.get("next") == "hub":
+            return redirect("materials:hub", slug=self.tournament.slug)
+        return redirect("tournament:league_detail", slug=self.tournament.slug, abbrev=league.abbrev)

@@ -7,12 +7,6 @@
 
 {% block tournament_heading %}Team materials{% endblock %}
 
-{% block tournament_actions %}
-  {% if missing and not tournament.is_archived %}
-    <form method="post">{% csrf_token %}<button type="submit" class="btn btn-primary">Set up the defaults</button></form>
-  {% endif %}
-{% endblock %}
-
 {% block tournament_content %}
 <p class="muted">Per league: which materials teams hand in (required, optional or off), how, by when, and how many points the rubric is worth. Every value can be changed per league. Defaults: team description paper and poster required, video optional, engineering journal reviewed but not scored.</p>
 {% if rows %}
@@ -48,6 +42,16 @@
   </div>
 {% else %}
   <p class="muted">This tournament has no soccer leagues.</p>
+{% endif %}
+
+{% if offers and not tournament.is_archived %}
+  <section aria-labelledby="offer-title">
+    <h2 id="offer-title" class="visually-hidden">Standard materials to set up</h2>
+    {% for league, offer in offers %}{% include "materials/_offer.html" with league=league offer=offer next="hub" %}{% endfor %}
+    {% if offers|length > 1 %}
+      <form method="post" class="mt-3">{% csrf_token %}<button type="submit" class="btn">Set up the standard materials for all {{ offers|length }} leagues above</button></form>
+    {% endif %}
+  </section>
 {% endif %}
 
 {% if todo %}
