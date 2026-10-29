@@ -105,8 +105,16 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
             pk__in=[lg.pk for lg in offered]
         ).order_by("order", "name")
         self.fields["leagues"].label_from_instance = lambda lg: f"{lg.name} ({lg.abbrev})"
-        # Without an opening league, the sport the table types belong to goes first.
-        self.fields["leagues"].widget.sport = league.league_type if league else League.Type.SOCCER
+        # Without an opening league, the sport of the first league the caller may use goes
+        # first (the tournament's first league when there is none).
+        sport_leagues = list(offered) or leagues
+        self.fields["leagues"].widget.sport = (
+            league.league_type
+            if league
+            else sport_leagues[0].league_type
+            if sport_leagues
+            else League.Type.SOCCER
+        )
         self.fields["scope"].initial = LISTED_LEAGUES if current else ANY_LEAGUE
         self.fields["leagues"].initial = current
         if self.instance.pk is not None and league is not None:
@@ -127,7 +135,12 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
     def initial_league_pks(self, leagues, league) -> list[int]:
         """The leagues ticked on a new field: the opening league and the ones of its type."""
         table_type = self.instance.table_type
-        ticked = {lg.pk for lg in leagues if lg.table_type and lg.table_type == table_type}
+        # "Other" is the non-matching catch-all: it ticks no league.
+        ticked = (
+            set()
+            if table_type == "other"
+            else {lg.pk for lg in leagues if lg.table_type and lg.table_type == table_type}
+        )
         if league is not None:
             ticked.add(league.pk)
         return [lg.pk for lg in leagues if lg.pk in ticked]
@@ -162,9 +175,10 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
         """Leagues that could use the field before and can't after this edit."""
         if self.instance.pk is None:
             return []
-        tournament_leagues = self.fields["leagues"].queryset
-        before = list(self.instance.leagues.all()) or list(tournament_leagues)
-        after = self.chosen_leagues() or list(tournament_leagues)
+        # No league means any league of the tournament, not only the ones the caller may pick.
+        tournament_leagues = list(League.objects.filter(pk__in=self.all_league_pks))
+        before = list(self.instance.leagues.all()) or tournament_leagues
+        after = self.chosen_leagues() or tournament_leagues
         return [lg for lg in before if lg not in after]
 
     def blocking_matches(self):

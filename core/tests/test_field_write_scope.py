@@ -1,4 +1,7 @@
-"""Tournament-level Fields writes need the fields capability in every league the field serves.
+"""Field writes need the fields capability in every league the field serves, on both Fields pages.
+
+A role covers every league of the caller's sport, so a committee cannot write a field that also
+serves another sport's league, from a league's page any more than from the tournament's.
 
 No built-in role holds ``tournament.fields.manage`` below the host today; these tests give the
 two committees the capability, which is what makes the league-by-league rule observable.
@@ -216,3 +219,79 @@ def test_lists_show_every_field_but_actions_only_where_writable(
     assert _url("field_availability_create_all", tournament, theirs) not in detail.content.decode()
     mine_detail = soccer_client.get(_url("field_detail_all", tournament, mine))
     assert _url("field_edit_all", tournament, mine) in mine_detail.content.decode()
+
+
+def _league_url(name, tournament, league, field=None, window=None):
+    kwargs = {"slug": tournament.slug, "abbrev": league.abbrev}
+    if field is not None:
+        kwargs["pk"] = field.pk
+    if window is not None:
+        kwargs["aid"] = window.pk
+    return reverse(f"tournament:{name}", kwargs=kwargs)
+
+
+@pytest.mark.parametrize("serves", ["shared", "any"])
+def test_league_page_refuses_a_field_reaching_a_league_the_caller_lacks(
+    soccer_client, tournament, soccer_league, rescue_league, serves
+):
+    field = (
+        _field(tournament, soccer_league, rescue_league)
+        if serves == "shared"
+        else _field(tournament)
+    )
+    window = FieldAvailabilityFactory(field=field)
+    for name in ("field_edit", "field_delete", "availability_create"):
+        url = _league_url(name, tournament, soccer_league, field)
+        assert soccer_client.get(url).status_code == 403, name
+        assert soccer_client.post(url, _form(soccer_league)).status_code == 403, name
+    url = _league_url("availability_edit", tournament, soccer_league, field, window)
+    assert soccer_client.get(url).status_code == 403
+    assert Field.objects.filter(pk=field.pk).exists()
+    assert FieldAvailability.objects.filter(pk=window.pk).exists()
+    page = soccer_client.get(_league_url("field_list", tournament, soccer_league)).content.decode()
+    assert field.name in page
+    assert _league_url("field_edit", tournament, soccer_league, field) not in page
+    assert _league_url("field_delete", tournament, soccer_league, field) not in page
+
+
+def test_league_page_committee_writes_its_own_field_and_the_form_limits_leagues(
+    soccer_client, tournament, soccer_league, rescue_league
+):
+    field = _field(tournament, soccer_league)
+    url = _league_url("field_edit", tournament, soccer_league, field)
+    queryset = soccer_client.get(url).context["form"].fields["leagues"].queryset
+    assert list(queryset) == [soccer_league]
+    response = soccer_client.post(url, _form(soccer_league, rescue_league))
+    assert response.status_code == 400
+    assert "leagues" in response.context["form"].errors
+    response = soccer_client.post(url, {**_form(soccer_league), "scope": "any"})
+    assert response.status_code == 400
+    assert "scope" in response.context["form"].errors
+    assert soccer_client.post(url, _form(soccer_league, name="Table 7")).status_code == 302
+    field.refresh_from_db()
+    assert field.name == "Table 7"
+    page = soccer_client.get(_league_url("field_list", tournament, soccer_league)).content.decode()
+    assert url in page
+
+
+def test_league_page_create_cannot_add_a_foreign_league(
+    soccer_client, tournament, soccer_league, rescue_league
+):
+    url = _league_url("field_create", tournament, soccer_league)
+    queryset = soccer_client.get(url).context["form"].fields["leagues"].queryset
+    assert list(queryset) == [soccer_league]
+    response = soccer_client.post(url, _form(soccer_league, rescue_league, name="Table 9"))
+    assert response.status_code == 400
+    assert not Field.objects.filter(name="Table 9").exists()
+    assert soccer_client.post(url, _form(soccer_league, name="Table 9")).status_code == 302
+
+
+def test_league_page_host_still_edits_a_shared_field(
+    host_client, tournament, soccer_league, rescue_league
+):
+    field = _field(tournament, soccer_league, rescue_league)
+    url = _league_url("field_edit", tournament, soccer_league, field)
+    assert (
+        host_client.post(url, _form(soccer_league, rescue_league, name="Table 3")).status_code
+        == 302
+    )

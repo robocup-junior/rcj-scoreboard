@@ -188,3 +188,51 @@ def test_new_field_from_a_leagues_page_starts_as_that_leagues_type():
 def test_new_field_from_an_untyped_league_starts_as_other():
     league = LeagueFactory()
     assert FieldForm(tournament=league.tournament, league=league)["table_type"].value() == "other"
+
+
+def test_other_table_type_pre_ticks_no_league():
+    league = LeagueFactory(table_type="other")
+    LeagueFactory(tournament=league.tournament, abbrev="VIS", table_type="other")
+    form = FieldForm(instance=Field(table_type="other"), tournament=league.tournament)
+    assert form["leagues"].initial == []
+    assert form["scope"].initial == "any"
+
+
+def test_other_table_type_from_a_league_page_ticks_only_that_league():
+    league = LeagueFactory(table_type="other")
+    LeagueFactory(tournament=league.tournament, abbrev="VIS", table_type="other")
+    form = FieldForm(tournament=league.tournament, league=league)
+    assert form["leagues"].initial == [league.pk]
+
+
+@pytest.mark.parametrize("league_type", ["soccer", "rescue", "onstage"])
+def test_opening_sport_comes_from_the_tournaments_leagues(league_type):
+    league = LeagueFactory(league_type=league_type)
+    form = FieldForm(tournament=league.tournament)
+    assert form.fields["leagues"].widget.sport == league_type
+
+
+def test_opening_sport_is_the_first_league_the_caller_may_use():
+    soccer = LeagueFactory(league_type="soccer", abbrev="SIR", order=1)
+    rescue = LeagueFactory(tournament=soccer.tournament, league_type="rescue", abbrev="RL", order=2)
+    form = FieldForm(tournament=soccer.tournament, writable_leagues=[rescue])
+    assert form.fields["leagues"].widget.sport == "rescue"
+
+
+def test_any_league_fallback_counts_every_league_not_just_the_offered_ones():
+    soccer = LeagueFactory(league_type="soccer", abbrev="SIR")
+    rescue = LeagueFactory(tournament=soccer.tournament, league_type="rescue", abbrev="RL")
+    field = FieldFactory(tournament=soccer.tournament)  # no leagues: any league
+    form = FieldForm(
+        data={
+            "name": field.name,
+            "short_name": field.short_name,
+            "scope": "listed",
+            "leagues": [soccer.pk],
+        },
+        instance=field,
+        tournament=soccer.tournament,
+        writable_leagues=[soccer],
+    )
+    assert form.is_valid(), form.errors
+    assert form.removed_leagues() == [rescue]

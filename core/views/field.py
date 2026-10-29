@@ -8,9 +8,10 @@ foreign field.
 The tournament-level Fields page (``fields/``) lists every field of the tournament and runs
 the same list, detail, create, edit, delete and window views through
 ``_TournamentFieldScope`` instead of ``_LeagueFieldScope``. Reading is open to everyone who
-can see the tournament; a write there needs the fields capability for the whole tournament
-(hosts and admins) or in every league the field serves, so a role scoped to one sport cannot
-change another sport's table, or move one into or out of a league it does not run.
+can see the tournament. A write, on either page, needs the fields capability for the whole
+tournament (hosts and admins) or for every league the field serves. A role covers every
+league of the caller's sport, so a committee of one sport cannot change another sport's
+table, or move one into or out of a league it does not run.
 """
 
 from functools import cached_property
@@ -85,21 +86,44 @@ class _FieldScope:
     def scope_context(self) -> dict:
         return {**super().scope_context(), "fields_all": self.all_fields}
 
+    @cached_property
+    def _tournament_leagues(self) -> list[League]:
+        return list(self.tournament.leagues.all())
+
+    @cached_property
+    def _controlled_league_ids(self) -> frozenset[int]:
+        """Leagues in which the caller holds the fields capability (a role covers every
+        league of the caller's sport)."""
+        return frozenset(
+            lg.pk
+            for lg in self._tournament_leagues
+            if Cap.TOURNAMENT_FIELDS_MANAGE in self.staff.caps(lg)
+        )
+
     def may_write(self, field: Field) -> bool:
-        """Whether the caller may change ``field`` from this page."""
-        raise NotImplementedError
+        """Whether the caller may change ``field``, from a league's page or the tournament's.
+
+        Hosts and admins hold every capability tournament-wide. Anyone else needs it in every
+        league the field serves (a field with no league serves all of them), i.e. in every
+        league of the caller's sport at least.
+        """
+        if self.staff.everything:
+            return True
+        if Cap.TOURNAMENT_FIELDS_MANAGE not in self.staff.caps(getattr(self, "league", None)):
+            return False
+        serves = {lg.pk for lg in field.leagues.all()} or {lg.pk for lg in self._tournament_leagues}
+        return serves <= self._controlled_league_ids
 
     def writable_leagues(self):
         """The leagues a form may put a field in, or ``None`` for no limit."""
-        return None
+        if self.staff.everything:
+            return None
+        return [lg for lg in self._tournament_leagues if lg.pk in self._controlled_league_ids]
 
 
 class _LeagueFieldScope(_FieldScope, LeagueScopedMixin):
     def scope_fields(self):
         return Field.usable_by(self.league)
-
-    def may_write(self, field: Field) -> bool:
-        return Cap.TOURNAMENT_FIELDS_MANAGE in self.staff.caps(self.league)
 
     @property
     def form_league(self):
@@ -111,34 +135,6 @@ class _TournamentFieldScope(_FieldScope, TournamentScopedMixin):
 
     def scope_fields(self):
         return Field.objects.filter(tournament=self.tournament)
-
-    @cached_property
-    def _tournament_leagues(self) -> list[League]:
-        return list(self.tournament.leagues.all())
-
-    @cached_property
-    def _controlled_league_ids(self) -> frozenset[int]:
-        """Leagues in which the caller holds the fields capability."""
-        return frozenset(
-            lg.pk
-            for lg in self._tournament_leagues
-            if Cap.TOURNAMENT_FIELDS_MANAGE in self.staff.caps(lg)
-        )
-
-    def may_write(self, field: Field) -> bool:
-        # Hosts and admins hold every capability tournament-wide. Anyone else needs it in every
-        # league the field serves (a field with no league serves all of them).
-        if self.staff.everything:
-            return True
-        if Cap.TOURNAMENT_FIELDS_MANAGE not in self.staff.caps():
-            return False
-        serves = {lg.pk for lg in field.leagues.all()} or {lg.pk for lg in self._tournament_leagues}
-        return serves <= self._controlled_league_ids
-
-    def writable_leagues(self):
-        if self.staff.everything:
-            return None
-        return [lg for lg in self._tournament_leagues if lg.pk in self._controlled_league_ids]
 
 
 def _sorted_fields(queryset):
@@ -157,7 +153,10 @@ class _FieldListBase(NextUrlMixin, PublicOrMemberMixin):
     context_object_name = "fields"
 
     def get_queryset(self):
-        return _sorted_fields(self.scope_fields())
+        fields = _sorted_fields(self.scope_fields())
+        for field in fields:
+            field.writable = self.may_write(field)
+        return fields
 
 
 class FieldListView(_FieldListBase, _LeagueFieldScope, ListView):
@@ -166,12 +165,6 @@ class FieldListView(_FieldListBase, _LeagueFieldScope, ListView):
 
 class TournamentFieldListView(_FieldListBase, _TournamentFieldScope, ListView):
     template_name = "field/list_all.html"
-
-    def get_queryset(self):
-        fields = super().get_queryset()
-        for field in fields:
-            field.writable = self.may_write(field)
-        return fields
 
 
 class _FieldDetailBase(NextUrlMixin, PublicOrMemberMixin):

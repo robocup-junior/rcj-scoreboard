@@ -15,6 +15,7 @@ from django.views.generic import View
 from core.mixins import CapabilityRequiredMixin
 from core.models import tournament_tz
 from core.nav import safe_next_url
+from core.numbering import natural_name_key
 from core.roles import Cap, Sport
 from core.scopes import leagues_with
 from soccer.inspection import day_bounds, team_inspection_statuses, tournament_today
@@ -102,7 +103,7 @@ class MatchResultsEntryView(CapabilityRequiredMixin, View):
             total_count=len(rows),
             remaining_count=sum(1 for m in rows if m.is_submittable),
             leagues=entry_leagues.order_by("order", "name"),
-            fields=tournament.fields.order_by("name"),
+            fields=sorted(tournament.fields.all(), key=natural_name_key),
             filter_league=filters["league"],
             filter_field=filters["field_id"],
             filter_date=filters["date"].isoformat() if filters["date"] else "all",

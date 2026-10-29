@@ -42,12 +42,12 @@
           <td class="text-end" data-label="Windows">{{ field.availability_count }}</td>
           {% if "tournament.fields.manage" in caps %}
             <td class="text-end stack-actions" data-label="">
-              <span class="row-actions">
+              {% if field.writable %}<span class="row-actions">
                 <a class="btn btn-sm btn-outline-secondary"
                    href="{% url_with_next 'tournament:field_edit' slug=tournament.slug abbrev=league.abbrev pk=field.pk%}">Edit</a>
                 <a class="btn btn-sm btn-outline-danger"
                    href="{% url 'tournament:field_delete' slug=tournament.slug abbrev=league.abbrev pk=field.pk %}">Delete</a>
-              </span>
+              </span>{% endif %}
             </td>
           {% endif %}
         </tr>

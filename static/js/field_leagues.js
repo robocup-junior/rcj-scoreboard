@@ -30,7 +30,8 @@
       radio.addEventListener("change", function () {
         var ticked = false;
         boxes.forEach(function (box) {
-          var match = box.dataset.tableType === radio.value;
+          // "Other" is a non-matching catch-all: it ticks nothing.
+          var match = radio.value !== "other" && box.dataset.tableType === radio.value;
           // Untick only what an earlier type choice ticked, never the host's own ticks.
           if (match) {
             box.checked = true;
