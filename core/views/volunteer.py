@@ -1,6 +1,8 @@
 """Volunteer manager views. Host-only throughout: these rows hold personal data."""
 
 import logging
+import secrets
+import uuid
 from collections import Counter
 from functools import cached_property
 
@@ -524,8 +526,12 @@ class VolunteerImportUploadView(FormPageMixin, _VolunteerManagerMixin, FormView)
             )
 
         has_errors = any(row.action == "error" for row in parsed.rows)
+        preview_id = None
         if not has_errors:
+            # Bound to this preview: a confirm from an older tab carries another id.
+            preview_id = uuid.uuid4().hex
             self.request.session[_session_key_for(self.tournament)] = {
+                "preview_id": preview_id,
                 "tournament_pk": self.tournament.pk,
                 "rows": [
                     {
@@ -541,7 +547,9 @@ class VolunteerImportUploadView(FormPageMixin, _VolunteerManagerMixin, FormView)
         return render(
             self.request,
             "volunteer/import_preview.html",
-            _preview_context(self, parsed.rows, parsed.summary, has_errors=has_errors),
+            _preview_context(
+                self, parsed.rows, parsed.summary, has_errors=has_errors, preview_id=preview_id
+            ),
         )
 
 
@@ -598,6 +606,17 @@ class VolunteerImportConfirmView(_VolunteerManagerMixin, View):
         key = _session_key_for(self.tournament)
         stash = request.session.get(key)
         ticked = request.POST.get("confirm_staff") == "on"
+        if stash and not secrets.compare_digest(
+            str(request.POST.get("preview_id", "")), str(stash.get("preview_id", ""))
+        ):
+            # Another tab uploaded a newer file: show that preview, keep its stash, and
+            # import nothing from this older page.
+            return self.ask_to_confirm(
+                stash,
+                stash["summary"],
+                confirm_error="This preview is out of date because a newer file was "
+                "uploaded. Check the latest preview below and confirm that one.",
+            )
         if stash and not ticked and needs_staff_confirmation(stash["summary"]):
             return self.ask_to_confirm(stash, stash["summary"])
         # Popped up front: every other outcome (success or failure) consumes the stash.
@@ -655,7 +674,7 @@ class VolunteerImportConfirmView(_VolunteerManagerMixin, View):
         )
         return redirect(self.url("tournament:volunteer_list"))
 
-    def ask_to_confirm(self, stash, summary):
+    def ask_to_confirm(self, stash, summary, confirm_error=None):
         """The preview again, with the staff box; the stash stays so a ticked retry works."""
         return render(
             self.request,
@@ -664,8 +683,9 @@ class VolunteerImportConfirmView(_VolunteerManagerMixin, View):
                 self,
                 stash["rows"],
                 summary,
-                confirm_error="Tick the box to confirm the staff roles, accounts and "
-                "emails before importing.",
+                preview_id=stash.get("preview_id"),
+                confirm_error=confirm_error
+                or "Tick the box to confirm the staff roles, accounts and emails before importing.",
             ),
             status=400,
         )

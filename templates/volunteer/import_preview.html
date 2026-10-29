@@ -91,6 +91,7 @@
         action="{% url 'tournament:volunteer_import_confirm' slug=tournament.slug %}"
         class="d-inline">
     {% csrf_token %}
+    <input type="hidden" name="preview_id" value="{{ preview_id }}">
     {% if needs_staff_confirmation %}
     <div class="confirm-box" data-testid="staff-confirm">
       <h3>&#9888; This import also gives out staff roles</h3>

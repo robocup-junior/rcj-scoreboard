@@ -16,6 +16,7 @@ from core.tests.factories import (
     VolunteerFactory,
     VolunteerRoleFactory,
 )
+from core.tests.volunteer_import_helpers import post_confirm
 from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
@@ -640,7 +641,7 @@ def test_a_failing_upload_discards_the_stash_of_the_earlier_clean_one(
     host_client.post(_url("volunteer_import", tour), {"csv_file": clean})
     host_client.post(_url("volunteer_import", tour), {"csv_file": failing_upload()})
 
-    confirm = host_client.post(_url("volunteer_import_confirm", tour), follow=True)
+    confirm = post_confirm(host_client, tour, follow=True)
     assert Volunteer.objects.count() == 0
     assert "session expired" in str(next(iter(confirm.context["messages"])))
 
@@ -683,7 +684,7 @@ def test_import_creates_and_updates_in_one_pass(host_client, tour, vocabulary):
         "emails": 0,
     }
 
-    response = host_client.post(_url("volunteer_import_confirm", tour), follow=True)
+    response = post_confirm(host_client, tour, follow=True)
     assert "1 created, 1 updated" in str(next(iter(response.context["messages"])))
 
     grace = Volunteer.objects.get(email="grace@example.org")
@@ -718,7 +719,7 @@ def test_a_re_import_never_touches_the_assignments_made_here(host_client, tour, 
         }
     )
     host_client.post(_url("volunteer_import", tour), {"csv_file": upload})
-    host_client.post(_url("volunteer_import_confirm", tour))
+    post_confirm(host_client, tour)
 
     existing.refresh_from_db()
     assert existing.last_name == "Lovelace", "profile cells still update"
@@ -739,7 +740,7 @@ def test_import_creates_the_roles_the_file_names(host_client, tour, vocabulary):
     assert preview.context["summary"]["new_roles"] == 2
     assert b"will be created" in preview.content
 
-    response = host_client.post(_url("volunteer_import_confirm", tour), follow=True)
+    response = post_confirm(host_client, tour, follow=True)
     assert "2 new role(s) created" in str(next(iter(response.context["messages"])))
 
     ramp = VolunteerRole.objects.get(tournament=tour, name="Ramp Judge")
@@ -757,7 +758,7 @@ def test_reimporting_the_same_new_role_does_not_duplicate_it(host_client, tour, 
             {"first_name": "A", "last_name": email[0], "email": email, "assigned_roles": "Runner"}
         )
         host_client.post(_url("volunteer_import", tour), {"csv_file": upload})
-        host_client.post(_url("volunteer_import_confirm", tour))
+        post_confirm(host_client, tour)
     assert VolunteerRole.objects.filter(tournament=tour, name="Runner").count() == 1
 
 
@@ -776,8 +777,8 @@ def test_confirming_twice_imports_once(host_client, tour):
         {"first_name": "Grace", "last_name": "Hopper", "email": "grace@example.org"}
     )
     host_client.post(_url("volunteer_import", tour), {"csv_file": upload})
-    host_client.post(_url("volunteer_import_confirm", tour))
-    second = host_client.post(_url("volunteer_import_confirm", tour), follow=True)
+    post_confirm(host_client, tour)
+    second = post_confirm(host_client, tour, follow=True)
     assert Volunteer.objects.count() == 1
     assert "session expired" in str(list(second.context["messages"])[-1])
 
@@ -800,7 +801,7 @@ def test_import_rolls_back_everything_when_a_row_dies(host_client, tour, monkeyp
         return original(self, row)
 
     monkeypatch.setattr(volunteer_views.VolunteerImportConfirmView, "apply_row", explode)
-    response = host_client.post(_url("volunteer_import_confirm", tour), follow=True)
+    response = post_confirm(host_client, tour, follow=True)
     assert Volunteer.objects.count() == 0
     assert "deleted after preview" in str(next(iter(response.context["messages"])))
 
