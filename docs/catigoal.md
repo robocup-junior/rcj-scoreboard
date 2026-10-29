@@ -92,6 +92,30 @@ row CatiGoal re-published, and the committed result reports the rows
 that turned out unchanged as skipped. The bookkeeping-only write leaves
 no audit entry and does not touch `updated_at`.
 
+## Replaying a past event (end-to-end check, #385)
+
+Two commands run a finished CatiGoal event through the scoreboard and report where the
+scoreboard would have done something different:
+
+```sh
+# GETs only: the public feed plus the public standings pages. Real names: keep it private.
+uv run python manage.py catigoal_replay_export GO2026 /private/go2026.json
+# Creates a NEW tournament (default slug replay-<code>), DEBUG only.
+uv run python manage.py replay_catigoal /private/go2026.json --report-md /private/report.md
+```
+
+The replay walks the event in CatiGoal's time order. For each Swiss round it generates the
+round, compares the pairing, puts CatiGoal's real pairing in place, auto-places it, enters
+the real results and compares the table. A "Finals" stage with a final and a third-place
+match (no semi-finals) becomes one knockout stage in the "Final and third place" format. Each difference is labelled
+`bug`, `rule` (different but valid), `unsupported`, `data` (a CatiGoal artefact, e.g. a
+table published before later corrections) or `info` (scheduling and referees). Results
+missing from the feed are recovered from the published standings.
+
+`--anonymise` on the export replaces team, school and referee names. The anonymised German
+Open 2026 data is `soccer/tests/data/go2026_replay.json`; its slow test runs with
+`RUN_SLOW_TESTS=1 uv run pytest soccer/tests/test_replay_catigoal.py`.
+
 ## Configuration
 
 There is none — no settings or environment variables. The client

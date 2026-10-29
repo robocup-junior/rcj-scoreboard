@@ -50,17 +50,17 @@
   function terrainToggles(key, tile) {
     const events = savedTiles[key] || {};
     const parts = [];
-    const toggle = (item, label, eventKey) => {
+    const toggle = (label, eventKey) => {
       const checked = events[eventKey] ? "checked" : "";
       parts.push(`<label class="form-check form-check-inline">
         <input type="checkbox" class="form-check-input" data-terrain data-tile-key="${key}" data-event="${eventKey}" ${checked}>
         <span class="form-check-label">${label}</span>
       </label>`);
     };
-    if (tile.checkpoint) toggle("checkpoint", "Checkpoint", "scored_checkpoint");
-    if (tile.speedbump) toggle("speedbump", "Speed bump", "scored_speedbump");
-    if (tile.ramp) toggle("ramp", "Ramp", "scored_ramp");
-    if (tile.steps) toggle("steps", "Steps", "scored_steps");
+    if (tile.checkpoint) toggle("Checkpoint", "scored_checkpoint");
+    if (tile.speedbump) toggle("Speed bump", "scored_speedbump");
+    if (tile.ramp) toggle("Ramp", "scored_ramp");
+    if (tile.steps) toggle("Steps", "scored_steps");
     if (tile.blue) {
       const visits = events.blue_visits || 0;
       parts.push(`<label class="d-inline-flex align-items-center gap-1">

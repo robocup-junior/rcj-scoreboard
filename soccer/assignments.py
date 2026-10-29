@@ -1,11 +1,33 @@
-"""Manual referee assignment: hard structural guards only; ``clean()`` rules become warnings."""
+"""Manual referee assignment and the unassignments a conflict of interest forces.
+
+Hard guards cover the structure (active, same tournament, scheduled, not a bye). A conflict
+of interest needs an explicit confirmation from a referee manager; the other ``clean()``
+rules (availability, league eligibility) are warnings. A referee loses an upcoming match
+when a conflict is added for one of its teams (after a confirmation) or when a bracket slot
+fills with such a team. Every one of those writes runs under the tournament lock.
+"""
 
 from __future__ import annotations
 
+from auditlog.models import LogEntry
 from django.db import IntegrityError, transaction
+from django.db.models import F, Q
 
-from soccer.models import MatchReferee, Referee
-from soccer.models.referee import has_covering_availability, team_conflict_message
+from core.archive import TournamentArchived, lock_tournament
+from core.audit import audit_context, created_changes, log_bulk
+from soccer.models import (
+    Match,
+    MatchReferee,
+    Referee,
+    RefereeTeamConflict,
+    ScheduleTemplate,
+    SoccerStageConfig,
+)
+from soccer.models.referee import conflict_of_interest_label, has_covering_availability
+
+# ``additional_data["event"]`` of the audit entries written for a conflict.
+CONFLICT_OVERRIDE_EVENT = "referee_assigned"
+CONFLICT_UNASSIGN_EVENT = "referee_removed"
 
 
 def assignment_warnings(match, referee) -> list[str]:
@@ -17,8 +39,8 @@ def assignment_warnings(match, referee) -> list[str]:
         warnings.append("No availability window covering this match slot.")
     if not referee.league_eligibilities.filter(league_id=match.stage.league_id).exists():
         warnings.append(f"Referee is not marked eligible for {match.stage.league.name}.")
-    if conflict := team_conflict_message(referee, match):
-        warnings.append(conflict)
+    if conflict := conflict_label(referee, match):
+        warnings.append(f"{conflict[:1].upper()}{conflict[1:]}.")
     return warnings
 
 
@@ -26,8 +48,43 @@ class AssignmentError(Exception):
     pass
 
 
-def assign_referee(match, referee, role: str = MatchReferee.Role.MAIN) -> MatchReferee:
-    """Assign with only the hard guards; ``bulk_create`` bypasses the soft ``clean()`` checks."""
+def _lock_tournament(match):
+    """Lock the match's tournament; an archive that landed after the view's check refuses."""
+    try:
+        lock_tournament(match.stage.league.tournament_id)
+    except TournamentArchived as exc:
+        raise AssignmentError(str(exc)) from exc
+
+
+class ConflictNeedsConfirmation(AssignmentError):
+    """A manual assignment hits a conflict of interest; a referee manager may confirm it."""
+
+    def __init__(self, referee, match, label: str):
+        self.referee, self.match, self.label = referee, match, label
+        super().__init__(f"{referee} has a {label} in {match.code}. Confirm to assign anyway.")
+
+
+class UnassignNeedsConfirmation(AssignmentError):
+    """The new conflicts would unassign the referee from ``matches``; ask before doing it."""
+
+    def __init__(self, referee, matches: list[Match]):
+        self.referee, self.matches = referee, matches
+        codes = ", ".join(match.code for match in matches)
+        super().__init__(
+            f"{referee.first_name} {referee.last_name} is assigned to {codes} with a selected "
+            "team. Confirm to unassign them from those matches."
+        )
+
+
+def assign_referee(
+    match, referee, role: str = MatchReferee.Role.MAIN, *, actor=None, confirm_conflict=False
+) -> MatchReferee:
+    """Assign with the hard guards; ``bulk_create`` bypasses the soft ``clean()`` checks.
+
+    A conflict of interest raises :class:`ConflictNeedsConfirmation` unless
+    ``confirm_conflict``; a confirmed one is marked in the audit entry. It is checked under
+    the tournament lock that ``update_conflicts`` also takes, so the two cannot interleave.
+    """
     if role not in MatchReferee.Role.values:
         raise AssignmentError(f"Unknown referee role {role!r}.")
     if not referee.active:
@@ -38,9 +95,25 @@ def assign_referee(match, referee, role: str = MatchReferee.Role.MAIN) -> MatchR
         raise AssignmentError("Cannot assign a referee to a bye match.")
     try:
         with transaction.atomic():
+            _lock_tournament(match)
+            current = Match.objects.select_for_update().get(pk=match.pk)
+            if current.status != Match.Status.SCHEDULED:
+                raise AssignmentError("Only scheduled matches can have their referees changed.")
+            conflict = conflict_label(referee, current)
+            if conflict and not confirm_conflict:
+                raise ConflictNeedsConfirmation(referee, current, conflict)
             rows = MatchReferee.objects.bulk_create(
                 [MatchReferee(match=match, referee=referee, role=role)]
             )
+            override = {"event": CONFLICT_OVERRIDE_EVENT, "conflict": conflict}
+            log_bulk(
+                rows,
+                action=LogEntry.Action.CREATE,
+                actor=actor,
+                changes_for=created_changes,
+                extra=override if conflict else None,
+            )
+            Match.objects.filter(pk=match.pk).update(version=F("version") + 1)
     except IntegrityError as exc:
         raise AssignmentError(f"{referee} is already assigned to {match.code}.") from exc
     return rows[0]
@@ -54,7 +127,151 @@ def assignable_referees(match):
     ).exclude(pk__in=assigned_ids)
 
 
+def conflict_label(referee, match) -> str | None:
+    """Why ``referee`` should not take ``match`` because of a team conflict, else ``None``.
+
+    Names the teams but never the host-only ``reason``.
+    """
+    return conflict_labels(match, [referee.pk]).get(referee.pk)
+
+
+def conflict_labels(match, referee_ids) -> dict[int, str]:
+    """Referee id -> :func:`conflict_label` for every conflicted referee, in one query."""
+    team_ids = {match.home_team_id, match.away_team_id} - {None}
+    if not team_ids:
+        return {}
+    found: dict[int, set[int]] = {}
+    rows = RefereeTeamConflict.objects.filter(team_id__in=team_ids, referee_id__in=referee_ids)
+    for referee_id, team_id in rows.values_list("referee_id", "team_id"):
+        found.setdefault(referee_id, set()).add(team_id)
+    return {
+        referee_id: conflict_of_interest_label(match, conflicted)
+        for referee_id, conflicted in found.items()
+    }
+
+
+def assign_choices(match) -> list[dict]:
+    """The manual picker's options: each assignable referee and their conflict (if any)."""
+    referees = list(assignable_referees(match))
+    conflicts = conflict_labels(match, [ref.pk for ref in referees])
+    return [{"referee": ref, "conflict": conflicts.get(ref.pk)} for ref in referees]
+
+
+def scheduled_assignments_against(referee, team_ids, *, lock=False) -> list[Match]:
+    """Matches still to play where ``referee`` is assigned and a team in ``team_ids`` plays.
+
+    ``lock`` takes their rows (after the tournament lock, like ``assign_referee``), so a
+    result saved meanwhile drops the match from the list instead of losing its referee.
+    """
+    if referee.pk is None or not team_ids:
+        return []
+    matches = (
+        Match.objects.filter(
+            match_referees__referee=referee, status=Match.Status.SCHEDULED, is_bye=False
+        )
+        .filter(Q(home_team_id__in=team_ids) | Q(away_team_id__in=team_ids))
+        .order_by("scheduled_start", "code", "pk")
+    )
+    if lock:
+        matches = matches.select_for_update(of=("self",))
+    return list(matches)
+
+
+def _unassign(rows, match, team_ids) -> None:
+    """Delete ``rows`` one at a time so auditlog logs each, marked with the conflict."""
+    marker = {
+        "event": CONFLICT_UNASSIGN_EVENT,
+        "conflict": conflict_of_interest_label(match, team_ids),
+    }
+    with audit_context(additional_data=marker):
+        for row in rows:
+            row.delete()
+
+
+def unassign_conflicted_referees(match, team_ids) -> list[MatchReferee]:
+    """Unassign the referees with a conflict against ``team_ids``, newly placed in ``match``.
+
+    For a bracket slot that just filled: the caller holds the tournament lock and the
+    match row, and saves the match afterwards (which bumps its version). Conflicts with a
+    team already in the match are left alone: those were confirmed on assignment.
+    """
+    team_ids = set(team_ids) - {None}
+    if not team_ids:
+        return []
+    rows = list(
+        MatchReferee.objects.filter(match=match, referee__conflicts__team_id__in=team_ids)
+        .select_related("referee")
+        .distinct()
+        .order_by("pk")
+    )
+    _unassign(rows, match, team_ids)
+    return rows
+
+
+def required_referees(stage) -> int:
+    """Referees each match of ``stage`` should have, as auto-place counts them.
+
+    The stage's own ``SoccerStageConfig.referees_per_match`` (#376) wins, so a stage set
+    to 0 never needs one; else the schedule template's count (1 without one).
+    """
+    own = (
+        SoccerStageConfig.objects.filter(stage=stage)
+        .values_list("referees_per_match", flat=True)
+        .first()
+    )
+    if own is not None:
+        return own
+    try:
+        return stage.league.tournament.schedule_template.referees_per_match
+    except ScheduleTemplate.DoesNotExist:
+        return 1
+
+
+def needs_referee(match, assigned: int, required: int) -> bool:
+    """A scheduled, non-bye match with fewer referees than its stage asks for."""
+    return match.status == Match.Status.SCHEDULED and not match.is_bye and assigned < required
+
+
 def remove_referee(match, mr_pk) -> bool:
     """Delete the assignment row scoped to ``match``; True if one was removed."""
-    deleted, _ = MatchReferee.objects.filter(match=match, pk=mr_pk).delete()
-    return bool(deleted)
+    with transaction.atomic():
+        _lock_tournament(match)
+        current = Match.objects.select_for_update().get(pk=match.pk)
+        if current.status != Match.Status.SCHEDULED:
+            raise AssignmentError("Only scheduled matches can have their referees changed.")
+        deleted, _ = MatchReferee.objects.filter(match=match, pk=mr_pk).delete()
+        if deleted:
+            Match.objects.filter(pk=match.pk).update(version=F("version") + 1)
+        return bool(deleted)
+
+
+def update_conflicts(referee, *, add=(), remove=(), reason: str = "", unassign=()) -> None:
+    """Add / remove team conflicts one row at a time, so auditlog logs each change.
+
+    Teams that already have a conflict are skipped, so a repeated submit changes nothing.
+    Runs under the tournament lock ``assign_referee`` takes, so an archive that committed
+    after the caller's check raises ``TournamentArchived``. If the referee is assigned to
+    upcoming matches of an added team, raises :class:`UnassignNeedsConfirmation` unless
+    every such match is in ``unassign`` (the pks the user confirmed); confirmed ones lose
+    the referee. ``reason`` only applies to the added rows.
+    """
+    add, remove, unassign = set(add), set(remove), set(unassign)
+    with transaction.atomic():
+        lock_tournament(referee.tournament_id)
+        add -= set(referee.conflicts.filter(team_id__in=add).values_list("team_id", flat=True))
+        matches = scheduled_assignments_against(referee, add, lock=True)
+        if any(match.pk not in unassign for match in matches):
+            raise UnassignNeedsConfirmation(referee, matches)
+        for match in matches:
+            rows = MatchReferee.objects.filter(match=match, referee=referee)
+            _unassign(list(rows), match, add)
+        if matches:
+            Match.objects.filter(pk__in=[match.pk for match in matches]).update(
+                version=F("version") + 1
+            )
+        for team_id in sorted(add):
+            RefereeTeamConflict.objects.get_or_create(
+                referee=referee, team_id=team_id, defaults={"reason": reason}
+            )
+        for row in referee.conflicts.filter(team_id__in=remove):
+            row.delete()

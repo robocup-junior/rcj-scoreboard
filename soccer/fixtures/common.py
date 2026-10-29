@@ -2,10 +2,12 @@
 
 from contextlib import nullcontext
 
-from auditlog.context import set_actor
+from auditlog.models import LogEntry
 from django.db.models import F
 from django.utils import timezone
 
+from core.archive import TournamentArchived, lock_tournament
+from core.audit import audit_context, log_bulk, updated_changes
 from core.models import Stage, StageEntry
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.models import (
@@ -24,16 +26,25 @@ _TYPE_LABEL = {
 
 
 def actor_context(actor):
-    """auditlog ``set_actor`` when an actor is given, else a no-op context."""
-    return nullcontext() if actor is None else set_actor(actor)
+    """``audit_context`` attributing writes to ``actor`` when given, else a no-op context.
+
+    Unlike auditlog's ``set_actor`` it keeps the request's address and outer markers.
+    """
+    return nullcontext() if actor is None else audit_context(actor=actor)
 
 
 def lock_stage(stage, stage_type, *, supported=None, lock_parents=()):
     """Re-read ``stage`` under a row lock; return ``(stage, config)`` after type/config checks.
 
+    The tournament row is locked first, as every writer that locks it does, and an
+    archive that committed after the view's check refuses (#213).
     Lock targets are explicit via ``of=``: PostgreSQL refuses FOR UPDATE on the nullable
     side of an outer join. ``lock_parents`` also locks the named inner-joined ancestors.
     """
+    try:
+        lock_tournament(stage.league.tournament_id)
+    except TournamentArchived as exc:
+        raise FixtureGenerationError(str(exc)) from exc
     locked = (
         Stage.objects.select_for_update(of=("self", *lock_parents))
         .select_related("league__tournament")
@@ -81,8 +92,15 @@ def active_entries_by_seed(stage, *, group_first=False, for_update=False):
 
 
 def freeze_active_entries(stage):
-    stage.entries.filter(status=StageEntry.Status.ACTIVE, frozen_at__isnull=True).update(
-        frozen_at=timezone.now()
+    """Stamp ``frozen_at`` on the stage's active entries; the audit actor comes from the context."""
+    entries = stage.entries.filter(status=StageEntry.Status.ACTIVE, frozen_at__isnull=True)
+    to_freeze = list(entries)
+    now = timezone.now()
+    entries.update(frozen_at=now)
+    log_bulk(
+        to_freeze,
+        action=LogEntry.Action.UPDATE,
+        changes_for=lambda entry: updated_changes(entry, frozen_at=now),
     )
 
 

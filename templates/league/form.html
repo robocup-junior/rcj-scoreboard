@@ -1,37 +1,53 @@
 {% extends "crud/form.html" %}
 {% load static %}
+{% block tournament_heading %}{{ form_title }}{% endblock %}
+
+{% block tournament_content %}
+<link rel="stylesheet" href="{% static 'css/soccer_setup_forms.css' %}">
+<div class="soccer-setup">{{ block.super }}</div>
+{% endblock %}
 
 {% block form_fields %}
-  {% include "tournament/_form_field.html" with field=form.name %}
-  {% include "tournament/_form_field.html" with field=form.abbrev %}
-  {% include "tournament/_form_field.html" with field=form.league_type %}
-
-  <div class="panel" data-league-type-soccer-config>
-    <div class="panel-head">
-      <div class="panel-title">Soccer scoring</div>
+  <fieldset class="setup-section">
+    <legend>League details</legend>
+    <div class="setup-grid">
+      {% include "soccer/_setup_field.html" with field=form.name %}
+      {% include "soccer/_setup_field.html" with field=form.abbrev %}
     </div>
-    <p class="muted">Only Soccer leagues use win/draw/loss points. Rescue and OnStage ignore this section.</p>
-    {% include "tournament/_form_field.html" with field=form.points_win %}
-    {% include "tournament/_form_field.html" with field=form.points_draw %}
-    {% include "tournament/_form_field.html" with field=form.points_loss %}
-    {% include "tournament/_form_field.html" with field=form.bye_home_goals %}
+    {% include "soccer/_setup_field.html" with field=form.league_type %}
+  </fieldset>
+  <div data-league-type-soccer-config>
+    <fieldset class="setup-section">
+      <legend>Match timing</legend>
+      <p class="setup-intro">Leave blank to use the tournament default. The slot is the time one match reserves on its field, buffer included. The grid start is when the first slot of each day begins; later slots follow every slot length.</p>
+      <div class="setup-grid">
+        {% include "soccer/_setup_field.html" with field=form.match_duration_minutes hide_help=True %}
+        {% include "soccer/_setup_field.html" with field=form.grid_anchor hide_help=True %}
+      </div>
+    </fieldset>
+    <fieldset class="setup-section">
+      <legend>Tables</legend>
+      {% include "soccer/_setup_field.html" with field=form.table_type %}
+    </fieldset>
+    <fieldset class="setup-section">
+      <legend>Soccer scoring</legend>
+      <div class="setup-grid">
+        {% include "soccer/_setup_field.html" with field=form.points_win %}
+        {% include "soccer/_setup_field.html" with field=form.points_draw %}
+        {% include "soccer/_setup_field.html" with field=form.points_loss %}
+        {% include "soccer/_setup_field.html" with field=form.bye_home_goals %}
+      </div>
+    </fieldset>
   </div>
-
-  <div class="panel" data-league-type-rescue-config>
-    <div class="panel-head">
-      <div class="panel-title">Rescue league</div>
-    </div>
+  <fieldset class="setup-section" data-league-type-rescue-config>
+    <legend>Rescue league</legend>
     {% if form.rescue_subleague %}
-      <p class="muted">
-        A Rescue league competes in exactly one of the five source leagues.
-        Choosing one creates a "Main competition" stage (matching type) and
-        a "Technical Challenge" stage automatically. It cannot be changed later.
-      </p>
-      {% include "tournament/_form_field.html" with field=form.rescue_subleague %}
+      <p class="setup-intro">Choose the Rescue competition. This creates its Main competition and Technical Challenge stages. The choice cannot be changed later.</p>
+      {% include "soccer/_setup_field.html" with field=form.rescue_subleague %}
     {% elif object.rescue_config %}
-      <p class="muted">Competes in <strong>{{ object.rescue_config.get_subleague_display }}</strong> (fixed at creation).</p>
+      <p class="setup-intro">Competes in <strong>{{ object.rescue_config.get_subleague_display }}</strong>. This choice was fixed when the league was created.</p>
     {% endif %}
-  </div>
+  </fieldset>
 {% endblock %}
 
 {% block form_after %}

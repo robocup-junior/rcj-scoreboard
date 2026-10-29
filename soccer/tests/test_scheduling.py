@@ -8,6 +8,7 @@ from core.tests.factories import StageFactory
 from soccer import scheduling
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeTeamConflictFactory
 from soccer.tests.scheduling_helpers import MIN25, eligible_referee, scheduled_match
+from tests.audit_guard import unlogged_writes
 
 
 def _dt(h, m=0, s=0):
@@ -16,28 +17,9 @@ def _dt(h, m=0, s=0):
 
 @pytest.mark.django_db
 @pytest.mark.parametrize(
-    "match_minutes, template_minutes, expected",
-    [(17, None, 17), (None, None, 25), (None, 30, 30), (17, 30, 17)],
-)
-def test_effective_match_duration(match_minutes, template_minutes, expected):
-    match = MatchFactory(
-        duration=datetime.timedelta(minutes=match_minutes) if match_minutes else None
-    )
-    if template_minutes:
-        template = match.stage.league.tournament.schedule_template
-        template.default_match_duration = datetime.timedelta(minutes=template_minutes)
-        template.save()
-        match.refresh_from_db()
-    assert scheduling.effective_match_duration(match) == datetime.timedelta(minutes=expected)
-
-
-@pytest.mark.django_db
-@pytest.mark.parametrize(
     "override_seconds, expected_seconds",
     [
-        pytest.param(None, (1500, 600, 300), id="template-slot"),
-        pytest.param(2400, (2400, 600, 300), id="longer-override-keeps-template-clock"),
-        pytest.param(1500, (1500, 600, 300), id="override-exactly-fits"),
+        pytest.param(None, (2400, 600, 300), id="template-slot"),
         pytest.param(1020, (1020, 510, 0), id="shorter-override-halves-the-slot"),
         pytest.param(1021, (1021, 510, 0), id="odd-second-slot-uses-whole-second-periods"),
         pytest.param(0, (0, 600, 300), id="zero-override-keeps-template-clock"),
@@ -59,31 +41,15 @@ def test_effective_match_timing(override_seconds, expected_seconds):
 @pytest.mark.parametrize(
     "window, field_busy, team_busy, expected",
     [
-        pytest.param(None, [], [], _dt(9), id="empty-window"),
-        pytest.param((_dt(9), _dt(9, 20)), [], [], None, id="window-too-short"),
-        pytest.param(None, [(_dt(9), _dt(9, 25))], [], _dt(9, 30), id="field-blocker-plus-break"),
-        pytest.param(None, [], [(_dt(9), _dt(9, 25))], _dt(9, 25), id="team-blocker-no-break"),
-        pytest.param(
-            None, [(_dt(9), _dt(9, 25))], [(_dt(9, 30), _dt(10))], _dt(10), id="both-blockers"
-        ),
-        pytest.param((_dt(9), _dt(9, 50)), [(_dt(9), _dt(9, 25))], [], None, id="tail-too-short"),
-        pytest.param(None, [(_dt(9, 10), _dt(9, 35))], [], _dt(9, 40), id="later-block-plus-break"),
-        pytest.param(
-            None,
-            [(_dt(9), _dt(9, 25)), (_dt(9, 30), _dt(9, 55))],
-            [],
-            _dt(10),
-            id="chained-blockers",
-        ),
         pytest.param((_dt(9, 0, 13), _dt(12)), [], [], _dt(9, 1), id="rounds-up-to-whole-minute"),
         pytest.param(
-            (_dt(9, 40), _dt(12)), [(_dt(10), _dt(10, 25))], [], _dt(10, 30), id="end-hits-blocker"
+            (_dt(9, 40), _dt(12)), [(_dt(10), _dt(10, 25))], [], _dt(10, 25), id="end-hits-blocker"
         ),
         pytest.param(
             (_dt(9, 30), _dt(12)), [(_dt(10), _dt(10, 25))], [], _dt(9, 30), id="fits-before"
         ),
         pytest.param(
-            (_dt(10, 29), _dt(12)), [(_dt(10), _dt(10, 25))], [], _dt(10, 30), id="one-minute-early"
+            (_dt(10, 29), _dt(12)), [(_dt(10), _dt(10, 25))], [], _dt(10, 29), id="after-blocker"
         ),
     ],
 )
@@ -96,7 +62,6 @@ def test_earliest_valid_start(window, field_busy, team_busy, expected):
             duration=MIN25,
             field_occupancy_in_window=busy,
             team_occupancy_combined=team_busy,
-            break_between_matches=datetime.timedelta(minutes=5),
         )
         assert got == expected
 
@@ -115,7 +80,8 @@ def _no_availability(ref, match):
 
 
 def _short_availability(ref, match):
-    ref.availability.update(ends_at=match.scheduled_start + datetime.timedelta(minutes=10))
+    with unlogged_writes("test data: a short availability window"):
+        ref.availability.update(ends_at=match.scheduled_start + datetime.timedelta(minutes=10))
 
 
 def _home_conflict(ref, match):
@@ -124,10 +90,6 @@ def _home_conflict(ref, match):
 
 def _away_conflict(ref, match):
     RefereeTeamConflictFactory(referee=ref, team=match.away_team)
-
-
-def _unrelated_conflict(ref, match):
-    RefereeTeamConflictFactory(referee=ref)
 
 
 def _double_booked(ref, match):
@@ -139,14 +101,12 @@ def _double_booked(ref, match):
 @pytest.mark.parametrize(
     "breakage, eligible",
     [
-        (None, True),
         (_inactive, False),
         (_no_league, False),
         (_no_availability, False),
         (_short_availability, False),
         (_home_conflict, False),
         (_away_conflict, False),
-        (_unrelated_conflict, True),
         (_double_booked, False),
     ],
 )

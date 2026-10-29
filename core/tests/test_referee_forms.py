@@ -1,5 +1,6 @@
 import datetime
 import zoneinfo
+from decimal import Decimal
 
 import pytest
 from django.contrib.auth import get_user_model
@@ -74,12 +75,86 @@ def test_blank_email_leaves_user_null(tour):
     assert form.save().user_id is None
 
 
-def test_new_email_creates_normalized_passwordless_user(tour):
+def test_new_email_is_stored_on_the_referee_and_creates_no_account(tour):
+    users_before = User.objects.count()
     form = RefereeForm(data=_data(email="Ref@Example.com"), tournament=tour)
     assert form.is_valid(), form.errors
-    user = form.save().user
-    assert user.email == "ref@example.com"
-    assert not user.has_usable_password()
+    referee = form.save()
+    assert referee.login_email == "ref@example.com"
+    assert referee.user_id is None
+    assert User.objects.count() == users_before
+
+
+def test_first_login_links_the_referee(tour, client):
+    from django.core import mail
+    from sesame.utils import get_query_string
+
+    referee = RefereeForm(data=_data(email="Ref@Example.com"), tournament=tour)
+    assert referee.is_valid(), referee.errors
+    referee = referee.save()
+    other = RefereeFactory(tournament=tour)
+    client.post("/accounts/login/", {"email": "ref@example.com"})
+    assert len(mail.outbox) == 1
+    user = User.objects.get(email="ref@example.com")
+    referee.refresh_from_db()
+    assert referee.user_id is None  # requesting the link proves nothing yet
+    challenge = client.session["login_challenge"]
+    response = client.get(f"/accounts/login/verify/{get_query_string(user)}&challenge={challenge}")
+    assert response.status_code == 302
+    referee.refresh_from_db()
+    other.refresh_from_db()
+    assert referee.user_id == user.pk
+    assert other.user_id is None
+
+
+def test_changing_the_email_before_login_links_the_new_address(tour, client):
+    from sesame.utils import get_query_string
+
+    referee = RefereeFactory(tournament=tour, login_email="typo@example.com")
+    form = RefereeForm(data=_data(email="right@example.com"), tournament=tour, instance=referee)
+    assert form.is_valid(), form.errors
+    form.save()
+    assert RefereeForm(tournament=tour, instance=referee).fields["email"].initial == (
+        "right@example.com"
+    )
+    client.post("/accounts/login/", {"email": "typo@example.com"})
+    typo = User.objects.get(email="typo@example.com")
+    client.get(
+        f"/accounts/login/verify/{get_query_string(typo)}"
+        f"&challenge={client.session['login_challenge']}"
+    )
+    referee.refresh_from_db()
+    assert referee.user_id is None
+    client.post("/accounts/logout/")
+    client.post("/accounts/login/", {"email": "right@example.com"})
+    right = User.objects.get(email="right@example.com")
+    client.get(
+        f"/accounts/login/verify/{get_query_string(right)}"
+        f"&challenge={client.session['login_challenge']}"
+    )
+    referee.refresh_from_db()
+    assert referee.user_id == right.pk
+
+
+def test_login_does_not_link_a_second_referee_of_the_same_tournament(tour):
+    from soccer.referee_link import link_referees
+
+    user = UserFactory(email="ref@example.com")
+    first = RefereeFactory(tournament=tour, user=user)
+    second = RefereeFactory(tournament=tour, login_email="REF@example.com")
+    assert link_referees(user) == 0
+    second.refresh_from_db()
+    assert second.user_id is None
+    first.refresh_from_db()
+    assert first.user_id == user.pk
+
+
+def test_an_already_linked_referee_stays_linked_when_the_form_is_saved_unchanged(tour):
+    user = UserFactory(email="ref@example.com")
+    referee = RefereeFactory(tournament=tour, user=user)
+    form = RefereeForm(data=_data(email="ref@example.com"), tournament=tour, instance=referee)
+    assert form.is_valid(), form.errors
+    assert form.save().user_id == user.pk
 
 
 def test_existing_email_links_without_duplicate_user(tour):
@@ -105,6 +180,34 @@ def test_email_already_linked_in_same_tournament_is_rejected(tour):
     form = RefereeForm(data=_data(email="ref@example.com"), tournament=tour)
     assert not form.is_valid()
     assert "email" in form.errors
+
+
+def test_login_email_shared_in_same_tournament_is_rejected_case_insensitively(tour):
+    RefereeFactory(
+        tournament=tour, first_name="Grace", last_name="Hopper", login_email="ref@example.com"
+    )
+    form = RefereeForm(data=_data(email="REF@Example.com"), tournament=tour)
+    assert not form.is_valid()
+    assert "Grace Hopper" in form.errors["email"][0]
+
+
+def test_login_email_may_repeat_across_tournaments_and_on_the_same_referee(tour):
+    RefereeFactory(tournament=TournamentFactory(), login_email="ref@example.com")
+    assert RefereeForm(data=_data(email="ref@example.com"), tournament=tour).is_valid()
+    own = RefereeFactory(tournament=tour, login_email="own@example.com")
+    assert RefereeForm(
+        data=_data(email="own@example.com"), tournament=tour, instance=own
+    ).is_valid()
+
+
+def test_db_rejects_duplicate_login_email_in_a_tournament(tour):
+    from django.db import IntegrityError, transaction
+
+    RefereeFactory(tournament=tour, login_email="ref@example.com")
+    with pytest.raises(IntegrityError), transaction.atomic():
+        RefereeFactory(tournament=tour, login_email="REF@example.com")
+    RefereeFactory(tournament=tour, login_email="")
+    RefereeFactory(tournament=tour, login_email="")
 
 
 def test_availability_form_combines_into_aware_instants(tour, referee):
@@ -175,3 +278,103 @@ def test_availability_form_overnight_window_round_trips(tour, referee):
     assert edit.initial["date"] == tour.start_date
     assert edit.initial["end_date"] == next_day
     assert edit.initial["ends_at"] == datetime.time(2, 0)
+
+
+def test_new_referee_offers_optional_whole_event_window(tour):
+    form = RefereeForm(tournament=tour)
+    assert form.initial["availability_start"] == _local(tour, tour.start_date, 0)
+    assert form.initial["availability_end"] == _local(
+        tour, tour.end_date + datetime.timedelta(days=1), 0
+    )
+    assert "position" not in form.fields
+    assert "3.0 or more counts as experienced" in form.fields["experience_level"].help_text
+
+
+def test_initial_availability_uses_tournament_local_time(tour):
+    form = RefereeForm(
+        data=_data(
+            add_initial_availability="on",
+            availability_start=f"{tour.start_date}T09:00",
+            availability_end=f"{tour.start_date}T17:00",
+        ),
+        tournament=tour,
+    )
+    assert form.is_valid(), form.errors
+    referee = form.save()
+    form.save_initial_availability(referee)
+    window = referee.availability.get()
+    assert window.starts_at == _local(tour, tour.start_date, 9)
+    assert window.ends_at == _local(tour, tour.start_date, 17)
+
+
+@pytest.mark.parametrize("start,end", [("09:00", ""), ("17:00", "09:00")])
+def test_initial_window_rejects_missing_or_reversed_times(tour, start, end):
+    form = RefereeForm(
+        data=_data(
+            add_initial_availability="on",
+            availability_start=f"{tour.start_date}T{start}" if start else "",
+            availability_end=f"{tour.start_date}T{end}" if end else "",
+        ),
+        tournament=tour,
+    )
+    assert not form.is_valid()
+    assert "availability_end" in form.errors
+
+
+def test_initial_window_rejects_wholly_outside_event(tour):
+    day = tour.start_date - datetime.timedelta(days=5)
+    form = RefereeForm(
+        data=_data(
+            add_initial_availability="on",
+            availability_start=f"{day}T09:00",
+            availability_end=f"{day}T17:00",
+        ),
+        tournament=tour,
+    )
+    assert not form.is_valid()
+    assert "availability_start" in form.errors
+
+
+def test_edit_referee_does_not_offer_initial_window(referee, tour):
+    form = RefereeForm(instance=referee, tournament=tour)
+    assert "add_initial_availability" not in form.fields
+
+
+# --- experience level and past events (#382) ------------------------------------------------
+
+
+@pytest.mark.parametrize("value", ["0", "2.5", "3.0", "5", "5.0"])
+def test_experience_level_accepts_decimals_from_0_to_5(tour, value):
+    form = RefereeForm(data=_data(experience_level=value), tournament=tour)
+    assert form.is_valid(), form.errors
+
+
+@pytest.mark.parametrize("value", ["5.1", "-1", "2.55", "abc"])
+def test_experience_level_rejects_values_outside_the_scale(tour, value):
+    form = RefereeForm(data=_data(experience_level=value), tournament=tour)
+    assert not form.is_valid()
+    assert "experience_level" in form.errors
+
+
+def test_experience_and_past_events_are_saved_and_optional(tour):
+    form = RefereeForm(data=_data(experience_level="2.5", past_events="4"), tournament=tour)
+    assert form.is_valid(), form.errors
+    saved = form.save()
+    saved.refresh_from_db()
+    assert (saved.experience_level, saved.past_events) == (Decimal("2.5"), 4)
+    blank = RefereeForm(data=_data(first_name="Bo"), tournament=tour)
+    assert blank.is_valid(), blank.errors
+    assert blank.save().experience_level is None
+
+
+def test_negative_past_events_are_rejected(tour):
+    form = RefereeForm(data=_data(past_events="-1"), tournament=tour)
+    assert not form.is_valid()
+
+
+@pytest.mark.parametrize(
+    ("level", "experienced"), [("3.0", True), ("2.9", False), ("5.0", True), (None, False)]
+)
+def test_three_or_more_counts_as_experienced(level, experienced):
+    referee = RefereeFactory.build(experience_level=None if level is None else Decimal(level))
+    assert referee.is_experienced is experienced

@@ -1,12 +1,11 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load team_tags %}
 
 {% block topbar_crumbs_extra %}
+  {% if not league %}{# a league folder's crumb is the league itself #}
   <span class="sep">/</span>
-  <a href="{% url 'rescue:landing' slug=tournament.slug %}">Rescue</a>
-  <span class="sep">/</span>
-  <a href="{% url 'rescue:cabinet_browse' slug=tournament.slug %}">Cabinet</a>
-  <span class="sep">/</span>
-  <span class="cur">{% if league %}{{ league.abbrev }}{% else %}{{ team.name }}{% endif %}</span>
+  <span class="cur">{{ team.name }}</span>
+  {% endif %}
 {% endblock %}
 
 {% block tournament_heading %}
@@ -14,6 +13,12 @@
 {% endblock %}
 
 {% block tournament_content %}
+{% include "_error_summary.html" %}
+{% if team %}<p>{% team_portal_actions team %}</p>{% endif %}
+{% if folder_teams %}
+<div class="panel"><div class="panel-head"><div class="panel-title">Teams in this league</div></div>
+<div class="panel-body">{% for folder_team in folder_teams %}<p>{{ folder_team.name }} {% team_portal_actions folder_team %}</p>{% endfor %}</div></div>
+{% endif %}
 <div class="panel">
   <div class="panel-head">
     <div class="panel-title">Upload file</div>

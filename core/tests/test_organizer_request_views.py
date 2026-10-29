@@ -10,7 +10,6 @@ from core.models import OrganizerRequest, PendingToast, Tournament, TournamentMe
 from core.tests.factories import (
     OrganizerRequestFactory,
     RegionAdminFactory,
-    RegionFactory,
     TournamentFactory,
     UserFactory,
 )
@@ -28,7 +27,7 @@ def _review_url(req):
 def _request_payload(region, **overrides):
     start = datetime.date.today() + datetime.timedelta(days=90)
     return {
-        "region": region.pk,
+        "region": region,
         "name": "Hamburg Open",
         "slug": "hamburg-open",
         "start_date": start.isoformat(),
@@ -44,7 +43,7 @@ def _approve_payload(req, **overrides):
     return {
         "name": req.name,
         "slug": req.slug,
-        "region": req.region.pk,
+        "region": req.region,
         "start_date": req.start_date.isoformat(),
         "end_date": req.end_date.isoformat(),
         "timezone": req.timezone,
@@ -56,7 +55,7 @@ def _approve_payload(req, **overrides):
 
 @pytest.fixture
 def region():
-    return RegionFactory(name="Germany")
+    return "germany"
 
 
 @pytest.fixture

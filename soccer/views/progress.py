@@ -1,11 +1,13 @@
-"""Editor-facing stage progress board: which matches are done, grouped by round or group."""
+"""Stage progress board: which matches are done, grouped by round or group."""
 
 from django.views.generic import TemplateView
 
-from core.mixins import EditorRequiredMixin, StageScopedMixin
-from core.scopes import can_edit_tournament
+from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
+from core.models import StageEntry
+from core.roles import Cap
 from soccer import run_state
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
+from soccer.views import autoplace
 from soccer.views.swiss import build_next_round_plan
 
 SCORE_SEPARATOR = "\N{EN DASH}"
@@ -30,7 +32,7 @@ def _swiss_round_index(match):
 
 
 def _se_round_label(code: str) -> str:
-    """Round label from an SE code ``"{abbrev}#{order}:{F|3RD|SF1|QF1|R16:1}"``."""
+    """Round label from an SE code ``"{abbrev}#{order}:{F|3RD|PO|SF1|QF1|R16:1}"``."""
     _, has_suffix, suffix = code.partition(":")
     if not has_suffix:
         return code
@@ -38,6 +40,8 @@ def _se_round_label(code: str) -> str:
         return "Final"
     if suffix == "3RD":
         return "Third place"
+    if suffix == "PO":
+        return "Play-off"
     if suffix.startswith("SF"):
         return "Semi-finals"
     if suffix.startswith("QF"):
@@ -71,11 +75,12 @@ def _row(match):
     return {
         "code": match.code,
         "status": match.status,
-        "status_display": match.get_status_display(),
+        "status_display": match.status_label,
         "home_label": match.home_team.name if match.home_team_id else match.home_placeholder,
         "away_label": match.away_team.name if match.away_team_id else match.away_placeholder,
         "field_name": match.field.name if match.field_id else "",
         "scheduled_start": match.scheduled_start,
+        "is_unplaced": match.is_unscheduled,
         "referee_initials": ", ".join(filter(None, initials)),
         "result_label": (
             f"{match.home_goals}{SCORE_SEPARATOR}{match.away_goals}" if has_result else ""
@@ -83,34 +88,65 @@ def _row(match):
     }
 
 
-class StageProgressView(EditorRequiredMixin, StageScopedMixin, TemplateView):
+def stage_match_sections(stage):
+    """``(matches, [(title, rows)])`` for the stage's non-bye matches, in sequence order."""
+    matches = list(
+        Match.objects.filter(stage=stage, is_bye=False)
+        .select_related("stage_round", "home_team", "away_team", "field")
+        .prefetch_related("match_referees__referee")
+        .order_by("sequence", "id")
+    )
+    return matches, [(title, [_row(m) for m in ms]) for title, ms in _sections(stage, matches)]
+
+
+def unplaced_count(matches) -> int:
+    return sum(1 for m in matches if m.is_unscheduled)
+
+
+def rerunnable_count(matches) -> int:
+    """Matches "Clear the schedule and re-run" would clear: still to be played, with a time or field."""
+    return sum(
+        1
+        for m in matches
+        if m.status == Match.Status.SCHEDULED and (m.scheduled_start or m.field_id)
+    )
+
+
+class StageProgressView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, TemplateView):
     template_name = "soccer/progress.html"
+    required_caps = Cap.SCHEDULE_VIEW
 
     def get_context_data(self, **kwargs):
         stage = self.stage
         state = run_state.get_stage_run_state(stage)
-        matches = list(
-            Match.objects.filter(stage=stage, is_bye=False)
-            .select_related("stage_round", "home_team", "away_team", "field")
-            .prefetch_related("match_referees__referee")
-            .order_by("sequence", "id")
+        matches, sections = stage_match_sections(stage)
+        can_schedule = Cap.SCHEDULE_EDIT in self.staff.caps(self.league)
+        # Auto-place lands here (#376): its one-shot report sits above the match list.
+        # Only a GET consumes it: a HEAD (link preview, uptime check) must not eat the report.
+        report = (
+            autoplace.pop_report(self.request, stage)
+            if can_schedule and self.request.method == "GET"
+            else None
         )
-        is_host = can_edit_tournament(self.request.user, self.tournament)
         return super().get_context_data(
+            autoplace_report=report,
+            autoplace_fixes=autoplace.unplaced_fixes(stage, report) if report else [],
             run_state=state,
             reported_count=state.total - state.blocking_count,
-            sections=[(title, [_row(m) for m in ms]) for title, ms in _sections(stage, matches)],
-            unscheduled_count=sum(
-                1
-                for m in matches
-                if m.status == Match.Status.SCHEDULED and m.scheduled_start is None
+            sections=sections,
+            unscheduled_count=unplaced_count(matches),
+            rerunnable_count=rerunnable_count(matches),
+            # Only read by the no-fixtures empty state, which picks the next setup step.
+            active_entry_count=(
+                stage.entries.filter(status=StageEntry.Status.ACTIVE).count()
+                if state.total == 0
+                else None
             ),
-            is_host=is_host,
             # Only offered when it would succeed; the confirm page explains a blocked round.
             next_round_actionable=(
-                is_host
+                can_schedule
                 and stage.stage_type == STAGE_TYPE_SWISS
-                and build_next_round_plan(stage).can_generate
+                and build_next_round_plan(stage).can_run
             ),
             **kwargs,
         )

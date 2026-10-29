@@ -4,13 +4,16 @@ import logging
 from dataclasses import dataclass
 from typing import NamedTuple
 
+from auditlog.models import LogEntry
 from django.db import transaction
 from django.utils import timezone
 
+from core.archive import TournamentArchived, lock_tournament
+from core.audit import created_changes, log_bulk
 from core.models import Stage, StageEntry, Team
 from soccer import standings
 from soccer.fixtures.common import actor_context
-from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match, SoccerStageConfig
+from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 
 logger = logging.getLogger(__name__)
 
@@ -24,13 +27,19 @@ class AutoSeedError(Exception):
 class AutoSeedTieAtCut(AutoSeedError):
     """The fallback decided qualification at the cut; the host must confirm."""
 
-    def __init__(self, tied_teams: list[Team], cut_position: int, source_rows: list[standings.Row]):
+    def __init__(
+        self,
+        tied_teams: list[Team],
+        source_rows: list[standings.Row],
+        snapshot: ConfirmedCutSnapshot,
+    ):
         self.tied_teams = tied_teams
-        self.cut_position = cut_position
         self.source_rows = source_rows
+        self.snapshot = snapshot
+        self.cut_position = snapshot.cut_position
         names = ", ".join(t.name for t in tied_teams)
         super().__init__(
-            f"Tie at qualification cut ({cut_position}): {names}. "
+            f"Tie at qualification cut ({self.cut_position}): {names}. "
             f"Host must confirm before fixtures are seeded."
         )
 
@@ -83,6 +92,12 @@ def auto_seed_from_source(
     does not match the live snapshot exactly.
     """
     with transaction.atomic(), actor_context(actor):
+        # The tournament row first, as every writer that locks it does; an archive that
+        # committed after the view's check refuses (#213).
+        try:
+            lock_tournament(target_stage.league.tournament_id)
+        except TournamentArchived as exc:
+            raise AutoSeedError(str(exc)) from exc
         target = Stage.objects.select_for_update().get(pk=target_stage.pk)
         config = _target_config(target)
         # Target is locked first everywhere, so target-then-source ordering cannot deadlock.
@@ -124,10 +139,11 @@ def auto_seed_from_source(
                 qualifying_ids=frozenset(r.team.pk for r in rows[:n]),
             )
             if confirm_cut != live:
-                raise AutoSeedTieAtCut(tied_teams=tied_run, cut_position=n, source_rows=rows)
+                raise AutoSeedTieAtCut(tied_teams=tied_run, source_rows=rows, snapshot=live)
 
         entries = _replace_target_entries(target, rows[:n])
-        SoccerStageConfig.objects.filter(pk=config.pk).update(auto_seeded_at=timezone.now())
+        config.auto_seeded_at = timezone.now()
+        config.save(update_fields=["auto_seeded_at"])  # through save(): auditlog logs it
         logger.info(
             "Auto-seed: target=%s source=%s N=%d A=%d tied_at_cut=%d confirmed=%s actor=%s",
             target.pk,
@@ -207,7 +223,7 @@ def _lock_source(source):
 
 
 def _replace_target_entries(target, top_rows):
-    """Wholesale delete + ``bulk_create`` (no per-row audit); re-checks the league invariant."""
+    """Wholesale delete + ``bulk_create`` (logged per row); re-checks the league invariant."""
     leagues = dict(
         Team.objects.filter(pk__in=[row.team.pk for row in top_rows]).values_list("pk", "league_id")
     )
@@ -225,4 +241,6 @@ def _replace_target_entries(target, top_rows):
             for i, row in enumerate(top_rows, start=1)
         ]
     )
-    return list(target.entries.select_related("team").order_by("seed", "id"))
+    entries = list(target.entries.select_related("team").order_by("seed", "id"))
+    log_bulk(entries, action=LogEntry.Action.CREATE, changes_for=created_changes)
+    return entries

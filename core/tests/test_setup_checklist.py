@@ -57,7 +57,7 @@ class TestDashboard:
     def _url(self, tournament):
         return reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
 
-    @pytest.mark.parametrize(("role", "shown"), [("host", True), ("editor", False)])
+    @pytest.mark.parametrize(("role", "shown"), [("host", True), ("scorer", False)])
     def test_only_hosts_see_it(self, client_for, tournament, role, shown):
         body = client_for(role).get(self._url(tournament)).content
         assert (b"Get set up" in body) is shown
@@ -93,5 +93,5 @@ class TestDashboard:
 
     def test_toggle_is_host_only_and_post_only(self, client_for, tournament):
         toggle = reverse("tournament:setup_checklist_toggle", kwargs={"slug": tournament.slug})
-        assert_access(client_for, toggle, method="post", anon=404, viewer=404, editor=403, host=302)
+        assert_access(client_for, toggle, method="post", anon=404, viewer=403, scorer=403, host=302)
         assert client_for("host").get(toggle).status_code == 405

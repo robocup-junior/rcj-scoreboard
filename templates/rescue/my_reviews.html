@@ -1,0 +1,46 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block tournament_heading %}My reviews{% endblock %}
+
+{% block tournament_content %}
+{% for group in groups %}
+  <div class="panel">
+    <div class="panel-head">
+      <div class="panel-title">{{ group.league.abbrev }} &middot; {{ group.league.name }} <span class="muted">&middot; {{ group.rows|length }}</span></div>
+      <a class="btn btn-sm" href="{% url 'rescue:document_review_queue' slug=tournament.slug abbrev=group.league.abbrev %}">Review queue</a>
+    </div>
+    {% if group.rows %}
+      <div class="table-wrap">
+        <table class="table table-sm" aria-label="My reviews &middot; {{ group.league.abbrev }}">
+          <thead>
+            <tr><th>Team</th><th>Submitted</th><th>Your review</th><th style="text-align:right">Action</th></tr>
+          </thead>
+          <tbody>
+            {% for row in group.rows %}
+              <tr>
+                <td>{{ row.team.name }}</td>
+                <td>
+                  {% if row.document.answers or row.document.has_files %}<span class="pill accent">Has answers</span>
+                  {% else %}<span class="pill mute">No submission</span>{% endif %}
+                </td>
+                <td>
+                  {% if row.status == "submitted" %}<span class="pill ok">Submitted</span>
+                  {% elif row.status == "draft" %}<span class="pill mute">Draft</span>
+                  {% else %}<span class="pill mute">Not started</span>{% endif %}
+                </td>
+                <td style="text-align:right">
+                  <a class="btn btn-sm" href="{% url 'rescue:document_review_team' slug=tournament.slug abbrev=group.league.abbrev team_pk=row.team.pk %}">Review</a>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% elif group.unassigned %}
+      <div class="panel-empty">You have no teams to review in this league yet -- ask a host to assign you.</div>
+    {% else %}
+      <div class="panel-empty">No document submissions in this league yet.</div>
+    {% endif %}
+  </div>
+{% endfor %}
+{% endblock %}

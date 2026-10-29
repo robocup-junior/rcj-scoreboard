@@ -2,10 +2,10 @@
 
 import contextlib
 import datetime
-from collections import defaultdict
 
 from .country import resolve_country
 from .plan import (
+    FIELD_NOT_USABLE,
     Action,
     Plan,
     PlannedField,
@@ -16,6 +16,7 @@ from .plan import (
     PlannedStageEntry,
     PlannedTeam,
     PlannedTournament,
+    field_not_usable_message,
 )
 from .stages import ROUND_ROBIN, SINGLE_ELIM, SWISS, UNKNOWN, classify_stage, group_name_to_int
 
@@ -38,10 +39,6 @@ def _runs(stage_names):
 
 def plan_stages(feed):
     """PlannedStages with gap-free per-league order; SKIP/UNKNOWN stages are omitted."""
-    by_pair = defaultdict(list)
-    for m in feed.matches:
-        by_pair[(m.league_name, m.league_stage)].append(m)
-
     out = []
     for lg in feed.leagues:
         planned = []
@@ -60,8 +57,7 @@ def plan_stages(feed):
                 kind = ROUND_ROBIN
                 shape = dict(name="Group Phase", rr_legs=1, stage_round_indexes=rounds)
             elif kind == ROUND_ROBIN:
-                groups = {group_name_to_int(m.group_name) for m in by_pair[(lg.name, raws[0])]}
-                shape = dict(name=raws[0], rr_legs=1, n_groups=len(groups - {None}) or 1)
+                shape = dict(name=raws[0], rr_legs=1)
             elif kind == SINGLE_ELIM:
                 shape = dict(name=raws[0], se_bracket_size=2)
             else:
@@ -185,7 +181,7 @@ def plan_matches(feed, stages, params):
                 f"imported as scheduled (this app owns the result)."
             )
             warnings.append(("already_scored", message))
-        matches.append(PlannedMatch(is_bye=False, already_scored=scored, **base, **result))
+        matches.append(PlannedMatch(is_bye=False, **base, **result))
     return matches, warnings
 
 
@@ -199,6 +195,22 @@ def _date_range(feed):
         today = datetime.date.today()
         return today, today
     return min(dates), max(dates)
+
+
+def _drop_unusable_fields(matches, snapshot, plan):
+    """Unset (and report) a written match's field when its league may not use it.
+
+    ``Field.usable_by``'s rule: a field listing leagues is only theirs. Fields the
+    import creates list none, so only an existing local field can refuse a league.
+    """
+    for m in matches:
+        leagues = snapshot.field_leagues_by_name.get(m.field_name)
+        if m.action == Action.SKIP or not leagues or m.league_abbrev.upper() in leagues:
+            continue
+        plan.warn(
+            FIELD_NOT_USABLE, field_not_usable_message(m.sequence, m.league_abbrev, m.field_name)
+        )
+        m.field_name = None
 
 
 def build_plan(feed, params, snapshot):
@@ -282,6 +294,7 @@ def build_plan(feed, params, snapshot):
             m.action = Action.UPDATE
         else:
             m.action = Action.SKIP
+    _drop_unusable_fields(matches, snapshot, plan)
     plan.matches = matches
 
     # Entries carry the match group so multi-group RR stages get per-group standings.

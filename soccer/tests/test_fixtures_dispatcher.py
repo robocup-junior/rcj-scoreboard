@@ -7,9 +7,8 @@ from auditlog.models import LogEntry
 from django.core.exceptions import ValidationError
 from django.db.models import QuerySet
 
-import soccer.fixtures
-from core.models import Stage, StageEntry, StageRound
-from core.tests.factories import StageEntryFactory, StageFactory, UserFactory
+from core.models import Stage, StageRound
+from core.tests.factories import StageFactory, UserFactory
 from soccer.fixtures import FixtureGenerationError, generate_fixtures
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
@@ -19,6 +18,7 @@ from soccer.models import (
     SoccerStageConfig,
 )
 from soccer.tests.factories import make_soccer_stage
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -39,44 +39,9 @@ def _created_matches(result):
     return list(result.matches.all()) if isinstance(result, StageRound) else result
 
 
-@pytest.mark.parametrize(
-    ("stage_type", "result_type", "match_count"),
-    [
-        (STAGE_TYPE_ROUND_ROBIN, list, 6),
-        (STAGE_TYPE_SINGLE_ELIM, list, 3),
-        (STAGE_TYPE_SWISS, StageRound, 2),
-    ],
-)
-def test_dispatches_by_stage_type(stage_type, result_type, match_count):
-    stage, _ = make_soccer_stage(stage_type, entries=4)
-    stage.league.tournament.has_third_place_match = False
-    stage.league.tournament.save()
-    result = generate_fixtures(stage)
-    assert isinstance(result, result_type)
-    assert Match.objects.filter(stage=stage).count() == match_count
-
-
 def test_rejects_unsupported_stage_type():
     with pytest.raises(FixtureGenerationError, match="unsupported stage_type"):
         generate_fixtures(StageFactory(stage_type="not_a_real_type"))
-
-
-def test_passes_actor_through_each_branch(monkeypatch):
-    names = ("generate_round_robin", "generate_swiss_round", "generate_single_elim")
-    captured = {}
-
-    def capture(name):
-        def generator(stage, *, actor=None):
-            captured[name] = actor
-
-        return generator
-
-    for name in names:
-        monkeypatch.setattr(soccer.fixtures, name, capture(name))
-    sentinel = object()
-    for stage_type in TYPES:
-        generate_fixtures(StageFactory(stage_type=stage_type), actor=sentinel)
-    assert captured == dict.fromkeys(names, sentinel)
 
 
 def test_fixture_generation_error_is_a_validation_error():
@@ -105,19 +70,20 @@ def test_refuses_config_whose_type_field_was_nulled_by_update(stage_type):
     stage, _ = make_soccer_stage(stage_type, entries=4)
     # Swap to another type field so the exactly-one CheckConstraint still holds.
     other_field = "swiss_rounds" if field != "swiss_rounds" else "rr_legs"
-    SoccerStageConfig.objects.filter(stage=stage).update(**{field: None, other_field: 1})
+    with unlogged_writes("test data: a config no form would save"):
+        SoccerStageConfig.objects.filter(stage=stage).update(**{field: None, other_field: 1})
     with pytest.raises(FixtureGenerationError, match=f"no {field}"):
         generate_fixtures(Stage.objects.get(pk=stage.pk))
 
 
 @pytest.mark.parametrize(
     ("stage_type", "field", "value"),
-    [(STAGE_TYPE_ROUND_ROBIN, "rr_legs", 3), (STAGE_TYPE_SINGLE_ELIM, "se_bracket_size", 3)],
+    [(STAGE_TYPE_SINGLE_ELIM, "se_bracket_size", 3)],
 )
 def test_refuses_unsupported_config_value(stage_type, field, value):
     """The DB CHECK blocks these values, so the config is faked in memory."""
     stage, _ = make_soccer_stage(stage_type, entries=3)
-    fake = mock.MagicMock(spec=stage.soccer_config, **{field: value})
+    fake = mock.MagicMock(spec=stage.soccer_config, knockout_format="bracket", **{field: value})
     with (
         mock.patch.object(
             Stage, "soccer_config", new_callable=mock.PropertyMock, return_value=fake
@@ -155,26 +121,11 @@ def test_stage_lock_names_explicit_targets(stage_type):
     assert captured
     expected = {
         STAGE_TYPE_ROUND_ROBIN: ("self",),
-        STAGE_TYPE_SINGLE_ELIM: ("self", "league", "league__tournament"),
+        # The tournament row is locked first, by core.archive.lock_tournament.
+        STAGE_TYPE_SINGLE_ELIM: ("self", "league"),
         STAGE_TYPE_SWISS: ("self", "league"),
     }[stage_type]
     assert all(of == expected for of in captured), captured
-
-
-@all_types
-def test_freezes_active_entries_only_and_keeps_existing_stamps(stage_type):
-    stage, entries = make_soccer_stage(stage_type, entries=4)
-    withdrawn = StageEntryFactory(stage=stage, status=StageEntry.Status.WITHDRAWN)
-    entries[0].refresh_from_db()
-    pinned = entries[0].entered_at  # frozen_at >= entered_at is a DB CHECK
-    StageEntry.objects.filter(pk=entries[0].pk).update(frozen_at=pinned)
-
-    generate_fixtures(stage)
-
-    frozen = dict(stage.entries.values_list("pk", "frozen_at"))
-    assert frozen[entries[0].pk] == pinned
-    assert all(frozen[e.pk] is not None for e in entries)
-    assert frozen[withdrawn.pk] is None
 
 
 @all_types

@@ -6,7 +6,7 @@ requires-python = ">=3.14,<3.15"
 dependencies = [
     "django~=6.0",
     "psycopg[binary]~=3.2",
-    "django-auditlog~=3.0",
+    "django-auditlog>=3.4.1,<4",
     "django-environ",
     "django-countries~=8.2",
     "whitenoise",
@@ -32,16 +32,30 @@ dev = [
     "pytest-xdist",
     "mongomock>=4.3.0",
 ]
+# Browser smoke tests (tests/browser). Kept out of the default groups so `uv sync` and
+# `uv run pytest` are unchanged; scripts/browser-tests.sh syncs it explicitly. The version must
+# equal the tag of the Playwright image in scripts/browser-tests.sh and ci.yml (the image ships
+# the matching browsers).
+browser = [
+    "playwright==1.64.1",
+]
 
 [tool.uv]
 package = false
+default-groups = ["dev"]
 
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "rcj_scoreboard.settings"
 # No --cov here: CI adds it, and in addopts it slows local runs and breaks --pdb.
-addopts = "--reuse-db"
+# tests/browser needs a real browser and runs via scripts/browser-tests.sh (which overrides
+# addopts), never in this default run.
+addopts = "--reuse-db --ignore=tests/browser"
 python_files = ["test_*.py"]
 testpaths = ["tests", "core/tests", "soccer/tests", "rescue/tests"]
+markers = [
+    "browser: Playwright smoke test against a live server (tests/browser)",
+    "slow: long end-to-end checks, skipped unless RUN_SLOW_TESTS=1 (e.g. the CatiGoal replay, #385)",
+]
 filterwarnings = [
     "error",
     # STATIC_ROOT only exists after collectstatic.

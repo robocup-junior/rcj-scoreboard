@@ -1,14 +1,14 @@
 """Forms for Rescue-specific tournament workflows."""
 
 import json
-import zoneinfo
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 
 from django import forms
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 
-from core.models import League, Stage, Team
+from core.csv_import import JSON_NUL_ERROR, ParsedImport, contains_nul, decode_upload
+from core.models import League, Stage, Team, tournament_tz
 from rescue.constants import (
     RESCUE_MAZE_COGNITIVE_COLOR_VALUES,
     RESCUE_MAZE_COGNITIVE_RING_COLORS,
@@ -39,20 +39,21 @@ from rescue.models import (
     RescueRun,
 )
 from rescue.review import RescueReviewBlock
+from rescue.schedule_generator import SCHEDULE_MODE_FIXED_MAP, SCHEDULE_MODE_SCRAMBLED
 from rescue.surveys import Survey, validate_questions_shape
+from rescue.workflow import (
+    RunTimeField,
+    natural_name_key,
+    run_time_limit,
+    validate_run_time,
+    validate_tournament_date,
+)
+
+PICTURE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"})
 
 #: ``datetime-local`` widgets post ``2026-07-01T23:59``; the other two are
 #: accepted for hand-written/CSV-style input.
 DATETIME_LOCAL_INPUT_FORMATS = ["%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"]
-
-
-def tournament_tz(tournament):
-    """The tournament's configured timezone, falling back to UTC for a
-    corrupted/invalid value -- same as ``rescue.views._tournament_tz``."""
-    try:
-        return zoneinfo.ZoneInfo(tournament.timezone)
-    except zoneinfo.ZoneInfoNotFoundError:
-        return zoneinfo.ZoneInfo("UTC")
 
 
 class TournamentDateTimeField(forms.DateTimeField):
@@ -76,7 +77,8 @@ class TournamentDateTimeField(forms.DateTimeField):
 def localize_datetime_fields(form, tournament, *names):
     """Swap each named ``DateTimeField`` of ``form`` for a
     ``TournamentDateTimeField`` in the tournament's timezone (parsing posted
-    values and showing initial values there) and label it with the zone."""
+    values and showing initial values there), rendered as a
+    ``datetime-local`` input, and label it with the zone."""
     tz = tournament_tz(tournament)
     for name in names:
         old = form.fields[name]
@@ -85,7 +87,7 @@ def localize_datetime_fields(form, tournament, *names):
             required=old.required,
             label=old.label,
             initial=old.initial,
-            widget=old.widget,
+            widget=forms.DateTimeInput(attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"),
             input_formats=DATETIME_LOCAL_INPUT_FORMATS,
             help_text=f"Time zone: {tz.key}.",
         )
@@ -101,60 +103,58 @@ class RescueStageForm(forms.ModelForm):
         fields = ["name", "stage_type"]
 
 
-class RescueRoundForm(forms.ModelForm):
+class _TournamentNamedForm(forms.ModelForm):
+    """Name a tournament-scoped row, rejecting a name already taken in the
+    tournament. Subclasses set ``Meta.model`` and the ``noun`` used in the
+    error message."""
+
+    noun = ""
+
+    def __init__(self, *args, tournament, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.tournament = tournament
+
+    def clean_name(self):
+        name = self.cleaned_data["name"]
+        exists = (
+            self._meta.model.objects.filter(tournament=self.tournament, name=name)
+            .exclude(pk=self.instance.pk)
+            .exists()
+        )
+        if exists:
+            raise forms.ValidationError(f'{self.noun} "{name}" already exists in this tournament.')
+        return name
+
+    def save(self, commit=True):
+        self.instance.tournament = self.tournament
+        return super().save(commit=commit)
+
+
+class RescueRoundForm(_TournamentNamedForm):
     """Add a tournament-wide round (e.g. "R1"). Shared by every Rescue
     league/stage in the tournament -- see ``rescue.models.RescueRound``."""
+
+    noun = "Round"
 
     class Meta:
         model = RescueRound
         fields = ["name"]
 
-    def __init__(self, *args, tournament, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.tournament = tournament
 
-    def clean_name(self):
-        name = self.cleaned_data["name"]
-        exists = (
-            RescueRound.objects.filter(tournament=self.tournament, name=name)
-            .exclude(pk=self.instance.pk)
-            .exists()
-        )
-        if exists:
-            raise forms.ValidationError(f'Round "{name}" already exists in this tournament.')
-        return name
-
-    def save(self, commit=True):
-        self.instance.tournament = self.tournament
-        return super().save(commit=commit)
+class RescueBulkNamedForm(forms.Form):
+    prefix = forms.CharField(max_length=60, initial="R")
+    count = forms.IntegerField(min_value=1, max_value=100, initial=8, label="Number to add")
 
 
-class RescueFieldForm(forms.ModelForm):
+class RescueFieldForm(_TournamentNamedForm):
     """Add a tournament-wide field/table (e.g. "F1"). Shared by every Rescue
     league/stage in the tournament -- see ``rescue.models.RescueField``."""
+
+    noun = "Field"
 
     class Meta:
         model = RescueField
         fields = ["name"]
-
-    def __init__(self, *args, tournament, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.tournament = tournament
-
-    def clean_name(self):
-        name = self.cleaned_data["name"]
-        exists = (
-            RescueField.objects.filter(tournament=self.tournament, name=name)
-            .exclude(pk=self.instance.pk)
-            .exists()
-        )
-        if exists:
-            raise forms.ValidationError(f'Field "{name}" already exists in this tournament.')
-        return name
-
-    def save(self, commit=True):
-        self.instance.tournament = self.tournament
-        return super().save(commit=commit)
 
 
 class RescueMapCreateForm(forms.ModelForm):
@@ -175,16 +175,9 @@ class RescueMapCreateForm(forms.ModelForm):
         return super().save(commit=commit)
 
 
-LEGACY_TILE_MAP = {
-    "straight": {"_id": "straight", "image": "straight"},
-    "corner": {"_id": "corner", "image": "corner"},
-    "t_junction": {"_id": "t_junction", "image": "t_junction"},
-    "cross": {"_id": "cross", "image": "cross"},
-    "dead_end": {"_id": "dead_end", "image": "dead_end"},
-    "checkpoint": {"_id": "checkpoint", "image": "checkpoint"},
-    "start": {"_id": "start", "image": "start"},
-    "wall": {"_id": "wall", "image": "wall"},
-}
+LEGACY_TILE_NAMES = frozenset(
+    {"straight", "corner", "t_junction", "cross", "dead_end", "checkpoint", "start", "wall"}
+)
 
 
 def _line_tile_type(payload):
@@ -197,22 +190,15 @@ def _line_tile_type(payload):
             "seesaw": payload.get("seesaw", 0),
             "paths": payload.get("paths") if payload.get("paths") is not None else {},
         }
-    if isinstance(payload, str) and payload in LEGACY_TILE_MAP:
-        data = LEGACY_TILE_MAP[payload].copy()
-        data.update(
-            {
-                "gaps": 0,
-                "intersections": 0,
-                "seesaw": 0,
-                "paths": {"left": "right", "right": "left"},
-            }
-        )
-        return data
-    data = LEGACY_TILE_MAP["straight"].copy()
-    data.update(
-        {"gaps": 0, "intersections": 0, "seesaw": 0, "paths": {"left": "right", "right": "left"}}
-    )
-    return data
+    name = payload if isinstance(payload, str) and payload in LEGACY_TILE_NAMES else "straight"
+    return {
+        "_id": name,
+        "image": name,
+        "gaps": 0,
+        "intersections": 0,
+        "seesaw": 0,
+        "paths": {"left": "right", "right": "left"},
+    }
 
 
 def normalize_line_map_definition(data, *, instance=None):
@@ -312,8 +298,23 @@ def normalize_line_map_definition(data, *, instance=None):
     return definition
 
 
+class MapStatusField(forms.BooleanField):
+    def __init__(self, **kwargs):
+        super().__init__(
+            required=False,
+            label="Status",
+            widget=forms.Select(choices=[("False", "Draft"), ("True", "Ready")]),
+            **kwargs,
+        )
+
+    def prepare_value(self, value):
+        return "True" if value in (True, "True", "on") else "False"
+
+
 class RescueMapEditorForm(forms.ModelForm):
     """Save CMS-compatible Line editor metadata and tile JSON."""
+
+    is_finished = MapStatusField()
 
     definition_json = forms.CharField(
         required=False, widget=forms.HiddenInput(attrs={"data-map-definition-input": "true"})
@@ -368,6 +369,21 @@ class RescueMapEditorForm(forms.ModelForm):
         return super().save(commit=commit)
 
 
+def _load_map_json(upload):
+    """The decoded map export, or a ``ValidationError``; NUL is refused like in the CSV imports."""
+    text = decode_upload(upload, nul_error=JSON_NUL_ERROR)
+    if isinstance(text, ParsedImport):
+        raise forms.ValidationError(" ".join(text.file_errors))
+    try:
+        data = json.loads(text)
+    except (ValueError, RecursionError) as exc:  # RecursionError: nested too deeply
+        raise forms.ValidationError("Upload a valid map JSON export.") from exc
+    # A "\u0000" escape decodes to the NUL the raw-text check already refuses.
+    if contains_nul(data):
+        raise forms.ValidationError(JSON_NUL_ERROR)
+    return data
+
+
 class RescueMapImportForm(forms.Form):
     """Import a CMS LineMap JSON export or a legacy scoreboard cells export."""
 
@@ -379,10 +395,7 @@ class RescueMapImportForm(forms.Form):
 
     def clean_file(self):
         upload = self.cleaned_data["file"]
-        try:
-            data = json.loads(upload.read().decode("utf-8"))
-        except (UnicodeDecodeError, ValueError) as exc:
-            raise forms.ValidationError("Upload a valid map JSON export.") from exc
+        data = _load_map_json(upload)
         if not isinstance(data, dict) or not ("tiles" in data or "cells" in data):
             raise forms.ValidationError("This file is not a map export.")
         try:
@@ -538,8 +551,7 @@ def normalize_maze_map_definition(data, *, instance=None):
             if change_floor_to is not None and not (0 <= change_floor_to < height):
                 change_floor_to = None
             victims = {
-                edge: _maze_victim(raw_victims.get(edge, "None"))
-                for edge in RESCUE_MAZE_VICTIM_EDGES
+                edge: _maze_victim(raw_victims.get(edge)) for edge in RESCUE_MAZE_VICTIM_EDGES
             }
             cognitive_targets = {}
             for edge in RESCUE_MAZE_VICTIM_EDGES:
@@ -553,13 +565,7 @@ def normalize_maze_map_definition(data, *, instance=None):
                     "rings": _maze_cognitive_rings(raw_edge_target.get("rings"))
                 }
             tile = {
-                "checkpoint": bool(raw_tile.get("checkpoint")),
-                "black": bool(raw_tile.get("black")),
-                "speedbump": bool(raw_tile.get("speedbump")),
-                "blue": bool(raw_tile.get("blue")),
-                "red": bool(raw_tile.get("red")),
-                "ramp": bool(raw_tile.get("ramp")),
-                "steps": bool(raw_tile.get("steps")),
+                **{flag: bool(raw_tile.get(flag)) for flag in MAZE_TILE_FLAGS},
                 "victims": victims,
                 "cognitiveTargets": cognitive_targets,
                 "changeFloorTo": change_floor_to,
@@ -596,6 +602,8 @@ class RescueMazeMapEditorForm(forms.ModelForm):
     simply excluded here and stay at their unused model defaults.
     """
 
+    is_finished = MapStatusField()
+
     definition_json = forms.CharField(
         required=False, widget=forms.HiddenInput(attrs={"data-map-definition-input": "true"})
     )
@@ -617,7 +625,7 @@ class RescueMazeMapEditorForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        existing = self.instance.definition if self.instance and self.instance.pk else {}
+        existing = self.instance.definition if self.instance.pk else {}
         if isinstance(existing, dict) and existing.get("leagueType"):
             self.fields["league_type"].initial = existing["leagueType"]
 
@@ -689,10 +697,7 @@ class RescueMazeMapImportForm(forms.Form):
 
     def clean_file(self):
         upload = self.cleaned_data["file"]
-        try:
-            data = json.loads(upload.read().decode("utf-8"))
-        except (UnicodeDecodeError, ValueError) as exc:
-            raise forms.ValidationError("Upload a valid map JSON export.") from exc
+        data = _load_map_json(upload)
         if not isinstance(data, dict) or "cells" not in data:
             raise forms.ValidationError("This file is not a maze map export.")
         try:
@@ -707,10 +712,9 @@ class RescueRunForm(forms.ModelForm):
     for one-off stragglers and edits from the run overview page."""
 
     #: Read and shown in the tournament's timezone (see ``__init__``).
-    start_time = forms.DateTimeField(
-        required=False,
-        widget=forms.DateTimeInput(attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"),
-    )
+    start_time = forms.DateTimeField(required=False)
+
+    time_seconds = RunTimeField(required=False)
 
     class Meta:
         model = RescueRun
@@ -734,6 +738,9 @@ class RescueRunForm(forms.ModelForm):
     def __init__(self, *args, stage, **kwargs):
         super().__init__(*args, **kwargs)
         self.stage = stage
+        limit = run_time_limit(stage, self.instance.map if self.instance.map_id else None)
+        self.fields["time_seconds"].help_text = f"Maximum {limit // 60:02d}:{limit % 60:02d}."
+        self.fields["adjustment"].label = "Score adjustment (%)"
         if stage.stage_type not in RUN_STAGE_TYPES:
             raise ValidationError("Runs are only available for Rescue Line/Maze/Simulation stages.")
         tournament = stage.league.tournament
@@ -747,8 +754,16 @@ class RescueRunForm(forms.ModelForm):
         self.fields["field"].queryset = RescueField.objects.filter(tournament=tournament).order_by(
             "name"
         )
+        for name in ("round", "field"):
+            field = self.fields[name]
+            field.choices = [
+                ("", "---------"),
+                *[(obj.pk, obj.name) for obj in sorted(field.queryset, key=natural_name_key)],
+            ]
         if stage.stage_type in MAP_STAGE_TYPES:
-            self.fields["map"].queryset = stage.rescue_maps.order_by("name")
+            self.fields["map"].queryset = stage.rescue_maps.filter(is_finished=True).order_by(
+                "name"
+            )
             self.fields["map"].required = True
         else:
             # Simulation has no map concept at all (source: models/simRun.js
@@ -758,19 +773,32 @@ class RescueRunForm(forms.ModelForm):
 
     def clean(self):
         cleaned = super().clean()
-        round_ = cleaned.get("round")
-        team = cleaned.get("team")
-        field = cleaned.get("field")
         map_ = cleaned.get("map")
-        tournament_id = self.stage.league.tournament_id
-        if round_ is not None and round_.tournament_id != tournament_id:
-            self.add_error("round", "Round must belong to this tournament.")
-        if team is not None and team.league_id != self.stage.league_id:
-            self.add_error("team", "Team must belong to this league.")
-        if field is not None and field.tournament_id != tournament_id:
-            self.add_error("field", "Field must belong to this tournament.")
-        if map_ is not None and map_.stage_id != self.stage.pk:
-            self.add_error("map", "Map must belong to this stage.")
+        # Preserve imported values when correcting unrelated result fields.
+        # A new map or elapsed time must satisfy today's course duration.
+        time_changed = cleaned.get("time_seconds") != self.instance.time_seconds
+        map_changed = (map_.pk if map_ else None) != self.instance.map_id
+        if "time_seconds" in cleaned and (not self.instance.pk or time_changed or map_changed):
+            try:
+                validate_run_time(cleaned["time_seconds"], self.stage, map_)
+            except ValidationError as exc:
+                self.add_error("time_seconds", exc)
+        start = cleaned.get("start_time")
+        original_start = self.instance.start_time
+        # The datetime-local widget displays minutes. Preserve seconds from
+        # an imported start if its displayed minute was left unchanged.
+        if (
+            self.instance.pk
+            and original_start
+            and start
+            and original_start.replace(second=0, microsecond=0) == start
+        ):
+            cleaned["start_time"] = start = original_start
+        if not self.instance.pk or start != original_start:
+            try:
+                validate_tournament_date(start, self.stage.league.tournament)
+            except ValidationError as exc:
+                self.add_error("start_time", exc)
         status = cleaned.get("status")
         has_result = cleaned.get("score") or cleaned.get("time_seconds")
         if status in RescueRun.UNPLAYED_STATUSES and has_result:
@@ -795,8 +823,6 @@ class RescueRunForm(forms.ModelForm):
 #: (``games_bulk.js``): "scrambled" rotates teams across fields/maps so every
 #: team plays every map once; "fixedMap" pins one map/normalization group to
 #: the whole round across every field.
-SCHEDULE_MODE_SCRAMBLED = "scrambled"
-SCHEDULE_MODE_FIXED_MAP = "fixedMap"
 SCHEDULE_MODE_CHOICES = [
     (SCHEDULE_MODE_SCRAMBLED, "Scrambled / Rotating Normalization Groups"),
     (SCHEDULE_MODE_FIXED_MAP, "Fixed Map / Fixed Normalization Group"),
@@ -826,10 +852,8 @@ class RescueScheduleGeneratorForm(forms.Form):
     slot_minutes = forms.IntegerField(min_value=1, initial=12)
     small_break_multiplier = forms.IntegerField(min_value=0, initial=3)
     lunch_minutes = forms.IntegerField(min_value=0, initial=90)
-    start_time = forms.DateTimeField(
-        input_formats=["%Y-%m-%dT%H:%M"],
-        widget=forms.DateTimeInput(attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"),
-    )
+    #: Read and shown in the tournament's timezone (see ``__init__``).
+    start_time = forms.DateTimeField()
     schedule_mode = forms.ChoiceField(
         choices=SCHEDULE_MODE_CHOICES, initial=SCHEDULE_MODE_SCRAMBLED
     )
@@ -838,6 +862,7 @@ class RescueScheduleGeneratorForm(forms.Form):
         super().__init__(*args, **kwargs)
         self.stage = stage
         tournament = stage.league.tournament
+        localize_datetime_fields(self, tournament, "start_time")
         self.fields["teams"].queryset = stage.league.teams.order_by("name")
         self.fields["rounds"].queryset = RescueRound.objects.filter(tournament=tournament).order_by(
             "name"
@@ -845,7 +870,16 @@ class RescueScheduleGeneratorForm(forms.Form):
         self.fields["fields_"].queryset = RescueField.objects.filter(
             tournament=tournament
         ).order_by("name")
-        self.fields["maps"].queryset = stage.rescue_maps.order_by("name")
+        self.fields["maps"].queryset = stage.rescue_maps.filter(is_finished=True).order_by("name")
+        self.fields["start_time"].initial = timezone.make_aware(
+            datetime.combine(tournament.start_date, time(9)), tournament_tz(tournament)
+        )
+        for name in ("teams", "rounds", "fields_", "maps"):
+            field = self.fields[name]
+            field.widget = forms.CheckboxSelectMultiple()
+            field.choices = [
+                (obj.pk, obj.name) for obj in sorted(field.queryset, key=natural_name_key)
+            ]
         # Default ``label_from_instance`` renders ``RescueMap.__str__``
         # ("<stage name> (<league name>): <map name>") -- redundant and
         # too wide for this select's column here, since every option is
@@ -864,7 +898,7 @@ class RescueScheduleGeneratorForm(forms.Form):
                 self.add_error(
                     "rounds", "Number of selected rounds must match number of selected maps."
                 )
-        if rounds is not None and fields_qs is not None and fields_qs:
+        if rounds is not None and fields_qs:
             if len(rounds) % len(fields_qs) != 0:
                 self.add_error(
                     "rounds",
@@ -877,8 +911,13 @@ class RescueScheduleGeneratorForm(forms.Form):
                 if days is not None and days != expected_days:
                     self.add_error(
                         "days",
-                        f"Selected days ({days}) must equal rounds / fields ({expected_days}).",
+                        f"Selected days ({days}) must equal rounds / fields ({expected_days}). "
+                        "Each field hosts one map per day, so select that many tournament days.",
                     )
+        try:
+            validate_tournament_date(cleaned.get("start_time"), self.stage.league.tournament)
+        except ValidationError as exc:
+            self.add_error("start_time", exc)
         return cleaned
 
 
@@ -990,11 +1029,6 @@ class RescueDocumentConfigForm(forms.ModelForm):
     class Meta:
         model = RescueDocumentConfig
         fields = ["enabled", "default_deadline", "max_length"]
-        widgets = {
-            "default_deadline": forms.DateTimeInput(
-                attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"
-            ),
-        }
 
     def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, **kwargs)
@@ -1026,11 +1060,6 @@ class RescueTeamDocumentForm(forms.ModelForm):
     class Meta:
         model = RescueTeamDocument
         fields = ["enabled", "public", "deadline", "penalty_percent"]
-        widgets = {
-            "deadline": forms.DateTimeInput(
-                attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"
-            ),
-        }
 
     def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, **kwargs)
@@ -1059,7 +1088,7 @@ class RescueDocumentFileUploadForm(forms.Form):
     _RULES = {
         "picture": (
             "MAX_PICTURE_BYTES",
-            {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"},
+            PICTURE_EXTENSIONS,
             lambda ct: ct.startswith("image/"),
         ),
         "movie": ("MAX_MOVIE_BYTES", {".mp4"}, lambda ct: ct == "video/mp4"),
@@ -1107,7 +1136,6 @@ class RescueDocumentAnswerImageUploadForm(forms.Form):
     ``picture``-type question."""
 
     MAX_IMAGE_BYTES = 5 * 1024 * 1024
-    _EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"}
 
     file = forms.ImageField()
 
@@ -1118,9 +1146,9 @@ class RescueDocumentAnswerImageUploadForm(forms.Form):
                 f"Image is too large (max {self.MAX_IMAGE_BYTES // (1024 * 1024)} MB)."
             )
         name = (upload.name or "").lower()
-        if not any(name.endswith(ext) for ext in self._EXTENSIONS):
+        if not any(name.endswith(ext) for ext in PICTURE_EXTENSIONS):
             raise forms.ValidationError(
-                f"Invalid image extension (expected one of {sorted(self._EXTENSIONS)})."
+                f"Invalid image extension (expected one of {sorted(PICTURE_EXTENSIONS)})."
             )
         return upload
 
@@ -1160,7 +1188,8 @@ class RescueSurveyBuilderForm(forms.ModelForm):
     (``validate_questions_shape``), not a rich client-side builder.
     ``leagues``/``teams`` are scoped to this survey's tournament's Rescue
     leagues/teams -- both may be left empty, which targets the whole
-    tournament (see ``Survey.targets_team``)."""
+    tournament (see ``Survey.targets_team``); ``require_targets`` (set for
+    callers who are not hosts) makes at least one of them mandatory."""
 
     questions_json = forms.CharField(
         required=False,
@@ -1190,17 +1219,12 @@ class RescueSurveyBuilderForm(forms.ModelForm):
         ]
         widgets = {
             "top_description": forms.Textarea(attrs={"rows": 3}),
-            "opens_at": forms.DateTimeInput(
-                attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"
-            ),
-            "deadline": forms.DateTimeInput(
-                attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"
-            ),
         }
 
-    def __init__(self, *args, tournament, **kwargs):
+    def __init__(self, *args, tournament, require_targets=False, **kwargs):
         super().__init__(*args, **kwargs)
         self.tournament = tournament
+        self.require_targets = require_targets
         localize_datetime_fields(self, tournament, "opens_at", "deadline")
         # Widget must be swapped in BEFORE the queryset assignment below:
         # ModelMultipleChoiceField's `queryset` setter propagates choices
@@ -1236,6 +1260,17 @@ class RescueSurveyBuilderForm(forms.ModelForm):
         opens_at, deadline = cleaned.get("opens_at"), cleaned.get("deadline")
         if opens_at and deadline and opens_at >= deadline:
             self.add_error("deadline", "Deadline must be after the opening time.")
+        if (
+            self.require_targets
+            and "leagues" in cleaned
+            and "teams" in cleaned
+            and not cleaned["leagues"]
+            and not cleaned["teams"]
+        ):
+            self.add_error(
+                "leagues",
+                "Pick at least one league or team: an untargeted survey reaches every team.",
+            )
         return cleaned
 
     def save(self, commit=True):

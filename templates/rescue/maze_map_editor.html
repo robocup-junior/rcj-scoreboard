@@ -3,10 +3,6 @@
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
-  <a href="{% url 'rescue:landing' slug=tournament.slug %}">Rescue</a>
-  <span class="sep">/</span>
-  <a href="{% url 'rescue:league' slug=tournament.slug abbrev=league.abbrev %}">{{ league.abbrev }}</a>
-  <span class="sep">/</span>
   <a href="{% url 'rescue:stage_maps' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Maps</a>
   <span class="sep">/</span>
   <span class="cur">{{ map.name }}</span>
@@ -19,6 +15,7 @@
 {% endblock %}
 
 {% block tournament_content %}
+{% include "rescue/_map_readiness_recovery.html" %}
 <div data-maze-editor>
   {{ map_definition|json_script:"maze-definition-data" }}
 
@@ -33,7 +30,7 @@
           <label>Length (tiles) {{ form.length }}</label>
           <label>Duration (s) {{ form.duration_seconds }}</label>
           <label>League type {{ form.league_type }}</label>
-          <label class="map-editor-check">{{ form.is_finished }} Finished</label>
+          <label class="map-editor-check">Status {{ form.is_finished }}</label>
         </div>
         <div class="map-editor-actions">
           <button type="button" class="btn btn-sm" data-maze-undo>Undo</button>
@@ -41,17 +38,11 @@
           <button type="button" class="btn btn-sm" data-maze-maxscore>Max score</button>
           <button type="button" class="btn btn-sm" data-maze-png>PNG</button>
           <button type="submit" class="btn btn-sm" name="action" value="duplicate">Duplicate</button>
-          {% if can_save_as %}<button type="button" class="btn btn-sm" data-open-save-as>Save As</button>{% endif %}
-          <button type="submit" class="btn btn-primary btn-sm" name="action" value="save">Save map</button>
+          {% if "tournament.maps.copy" in caps %}<button type="button" class="btn btn-sm" data-open-save-as>Save As</button>{% endif %}
         </div>
       </div>
 
-      {% if form.non_field_errors or form.errors %}
-        <div class="alert alert-danger">
-          {% for error in form.non_field_errors %}<div>{{ error }}</div>{% endfor %}
-          {% for field in form %}{% for error in field.errors %}<div>{{ field.label }}: {{ error }}</div>{% endfor %}{% endfor %}
-        </div>
-      {% endif %}
+      {% include "_error_summary.html" %}
 
       <div class="map-editor-workbench maze-editor-workbench">
         <aside class="map-editor-side">
@@ -84,6 +75,10 @@
       </div>
     </div>
 
+    <div class="panel-body d-flex gap-2">
+      <button type="submit" class="btn btn-primary" name="action" value="save">Save map</button>
+      <a class="btn" href="{% url 'rescue:stage_maps' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Back to maps</a>
+    </div>
     {{ form.definition_json }}
   </form>
 </div>
@@ -97,6 +92,6 @@
   </form>
 </div>
 
-{% if can_save_as %}{% include "rescue/_map_save_as_modal.html" %}{% endif %}
+{% if "tournament.maps.copy" in caps %}{% include "rescue/_map_save_as_modal.html" %}{% endif %}
 <script src="{% static 'js/rescue_maze_map_editor.js' %}"></script>
 {% endblock %}

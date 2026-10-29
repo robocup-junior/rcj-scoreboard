@@ -1,0 +1,39 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <a href="{% url 'tournament:mail_compose' slug=tournament.slug %}">Compose</a>
+  <span class="sep">/</span>
+  <span class="cur">Confirm</span>
+{% endblock %}
+
+{% block tournament_heading %}Confirm mass mail{% endblock %}
+
+{% block tournament_content %}
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">Send to {{ recipient_count }} recipient{{ recipient_count|pluralize }}?</div>
+  </div>
+  <div class="panel-body">
+    <p>
+      This email goes to <strong>{{ recipient_count }}</strong> recipient{{ recipient_count|pluralize }}
+      ({{ address_count }} distinct address{{ address_count|pluralize:"es" }}) across
+      <strong>{{ teams|length }}</strong> teams. It cannot be recalled once sent.
+    </p>
+    {% if skipped %}
+      <p class="muted">{{ skipped }} selected team{{ skipped|pluralize }} ha{{ skipped|pluralize:"s,ve" }} no matching contact and will be skipped.</p>
+    {% endif %}
+    <p class="mb-3"><strong>Subject:</strong> {{ form.cleaned_data.subject }}</p>
+    <ul class="mb-3">
+      {% for team in teams %}<li>{{ team.name }} <span class="muted">({{ team.league.abbrev }})</span></li>{% endfor %}
+    </ul>
+    <form method="post">
+      {% csrf_token %}
+      {% for key, value in hidden_fields %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
+      <input type="hidden" name="{{ confirm_field }}" value="{{ recipient_count }}">
+      <button type="submit" class="btn btn-primary">Send to {{ recipient_count }} recipient{{ recipient_count|pluralize }}</button>
+      <a class="btn btn-outline-secondary" href="{% url 'tournament:mail_compose' slug=tournament.slug %}" onclick="history.back(); return false;">Back to edit</a>
+    </form>
+  </div>
+</div>
+{% endblock %}

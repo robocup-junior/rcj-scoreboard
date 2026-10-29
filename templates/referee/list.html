@@ -1,7 +1,9 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load nav_extras %}
+{% load nav_extras %}{% load form_extras %}
 {% block tournament_actions %}
-  {% if can_edit %}
+  {% if "referees.manage" in caps %}
+    <a class="btn btn-outline-secondary btn-sm"
+       href="{% url 'tournament:referee_import' slug=tournament.slug %}">Import CSV</a>
     <a class="btn btn-primary btn-sm"
        href="{% url_with_next 'tournament:referee_create' slug=tournament.slug%}">New referee</a>
   {% endif %}
@@ -11,6 +13,8 @@
 {% include "_back_link.html" %}
 <h2 class="h4 mb-3">Referees</h2>
 
+{% include "_saved_filter_bar.html" with controls="referee/_filter_controls.html" %}
+
 {% if referees %}
   <div class="table-wrap">
   <table class="table table-sm align-middle stack">
@@ -18,9 +22,12 @@
       <tr>
         <th scope="col">Name</th>
         <th scope="col">Active</th>
+        {% if "referees.manage" in caps %}<th scope="col">Experience</th>{% endif %}
+        {% if "referees.manage" in caps %}<th scope="col">Organization / region</th>{% endif %}
         <th scope="col">Eligible leagues</th>
-        {% if can_enter_results %}<th scope="col" class="text-end">Windows</th>{% endif %}
-        {% if can_edit %}<th scope="col" class="text-end">Actions</th>{% endif %}
+        {% if "referees.manage" in caps %}<th scope="col" class="text-end">Windows</th>{% endif %}
+        {% if "referees.manage" in caps %}<th scope="col" class="text-end">Conflicts</th>{% endif %}
+        {% if "referees.manage" in caps %}<th scope="col" class="text-end">Actions</th>{% endif %}
       </tr>
     </thead>
     <tbody>
@@ -30,11 +37,14 @@
             <a href="{% url_with_next 'tournament:referee_detail' slug=tournament.slug pk=referee.pk%}">{{ referee.first_name }} {{ referee.last_name }}</a>
           </td>
           <td data-label="Active">{% if referee.active %}<span class="pill ok">Active</span>{% else %}<span class="pill mute">Inactive</span>{% endif %}</td>
+          {% if "referees.manage" in caps %}<td data-label="Experience">{% if referee.experience_level is not None %}{{ referee.experience_level }}{% else %}<span class="text-muted">&mdash;</span>{% endif %}</td>{% endif %}
+          {% if "referees.manage" in caps %}<td data-label="Organization / region">{% for org in referee.organizations %}<div>{{ org }}</div>{% endfor %}{% if referee.regions %}<small class="text-muted">{{ referee.regions|region_names }}</small>{% endif %}{% if not referee.organizations and not referee.regions %}<span class="text-muted">&mdash;</span>{% endif %}</td>{% endif %}
           <td data-label="Eligible leagues">
             {% for elig in referee.league_eligibilities.all %}<code>{{ elig.league.abbrev }}</code>{% if not forloop.last %} {% endif %}{% empty %}<span class="text-muted">—</span>{% endfor %}
           </td>
-          {% if can_enter_results %}<td class="text-end" data-label="Windows">{{ referee.availability_count }}</td>{% endif %}
-          {% if can_edit %}
+          {% if "referees.manage" in caps %}<td class="text-end" data-label="Windows">{{ referee.availability_count }}</td>{% endif %}
+          {% if "referees.manage" in caps %}<td class="text-end" data-label="Conflicts">{% if referee.conflict_count %}<a href="{% url 'tournament:referee_detail' slug=tournament.slug pk=referee.pk %}#conflicts">{{ referee.conflict_count }}</a>{% else %}<span class="text-muted">0</span>{% endif %}</td>{% endif %}
+          {% if "referees.manage" in caps %}
             <td class="text-end stack-actions" data-label="">
               <span class="row-actions">
                 <a class="btn btn-sm btn-outline-secondary"
@@ -49,10 +59,12 @@
     </tbody>
   </table>
   </div>
+{% elif chips %}
+  <p class="text-muted">No referees match these filters.</p>
 {% else %}
   <p class="text-muted">
     No referees yet.
-    {% if can_edit %}
+    {% if "referees.manage" in caps %}
       <a href="{% url_with_next 'tournament:referee_create' slug=tournament.slug%}">Add one.</a>
     {% endif %}
   </p>

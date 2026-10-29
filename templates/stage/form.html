@@ -5,6 +5,11 @@
   {% if source_stage %}
     <p class="text-muted mb-3">Seeding from <strong>{{ source_stage.name }}</strong>: a single-elimination stage takes its top teams (by bracket size) from these standings.</p>
   {% endif %}
+  {% if early_exit %}
+    <div class="alert alert-warning" role="alert">
+      {{ early_exit }} won't be played: generating the next stage now ends {{ source_stage.name }} early.
+    </div>
+  {% endif %}
   {% include "tournament/_form_field.html" with field=form.name %}
   {% include "tournament/_form_field.html" with field=form.stage_type %}
   {# stage_config_toggle.js shows only the selected type's field; without JS all three stay visible. #}
@@ -16,6 +21,10 @@
   </div>
   <div data-stage-config-for="single_elim">
     {% include "tournament/_form_field.html" with field=form.se_bracket_size %}
+    {# Hidden (not disabled) for a lone final, so the stored choice survives a size change. #}
+    <div data-third-place-row data-page-playoff-help="The play-off loser plays the 4th-placed team for 3rd (takes 4 teams); without it the stage takes 3 teams and has no third-place match.">
+      {% include "tournament/_form_field.html" with field=form.third_place_match %}
+    </div>
   </div>
 {% endblock %}
 

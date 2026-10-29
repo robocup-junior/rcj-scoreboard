@@ -44,7 +44,8 @@ up; it is never created here -- the CMS ``Competition`` document has no
 region/start_date/end_date/timezone, which scoreboard's Tournament
 requires and only a human can sensibly choose). On success the
 Tournament is stamped with ``external_ref["cms_competition_id"]`` so a
-tournament can only ever be linked to one source competition.
+tournament can only ever be linked to one source competition. An archived
+Tournament is read-only and refused.
 
 ``--dry-run`` runs the entire import inside a savepoint and rolls it
 back at the end, after printing the summary that WOULD have been
@@ -69,6 +70,8 @@ from django.db.models import Max
 from django_countries import countries
 from pymongo.errors import ConfigurationError, PyMongoError
 
+from core.archive import TournamentArchived, lock_tournament
+from core.audit import import_context
 from core.models import League, Stage, Team, Tournament
 from rescue.constants import RESCUE_APP_LABEL
 from rescue.forms import normalize_line_map_definition, normalize_maze_map_definition
@@ -171,6 +174,10 @@ def _handle_row_error(stats, strict, entity, message):
 def _record_skip(stats, entity, message):
     stats.skipped[entity] += 1
     stats.skip_notes.append(f"[{entity}] {message}")
+
+
+def _record_upsert(stats, entity, created):
+    (stats.created if created else stats.updated)[entity] += 1
 
 
 def _league_abbrev(code):
@@ -414,43 +421,23 @@ def _import_ranking_configs(competition_doc, stages_by_code, stats):
                 "disclose": bool(entry.get("disclose", False)),
             },
         )
-        stats.created["ranking_config"] += 1 if created else 0
-        if not created:
-            stats.updated["ranking_config"] += 1
+        _record_upsert(stats, "ranking_config", created)
 
 
-def _import_rounds(db, competition_id, tournament, stats, *, strict):
-    """CMS ``Round`` (competition.js roundSchema) -> RescueRound.
-    Tournament-scoped, no league -- matches the source exactly."""
-    rounds_by_id = {}
-    for doc in db.rounds.find({"competition": competition_id}):
+def _import_named(collection, model, entity, competition_id, tournament, stats, *, strict):
+    """CMS ``Round``/``Field`` (competition.js roundSchema/fieldSchema) ->
+    RescueRound/RescueField. Tournament-scoped, no league -- matches the
+    source exactly."""
+    objs_by_id = {}
+    for doc in collection.find({"competition": competition_id}):
         name = (doc.get("name") or "").strip()
         if not name:
-            _handle_row_error(stats, strict, "round", f"round {doc['_id']}: blank/missing name.")
+            _handle_row_error(stats, strict, entity, f"{entity} {doc['_id']}: blank/missing name.")
             continue
-        round_obj, created = RescueRound.objects.update_or_create(tournament=tournament, name=name)
-        stats.created["round"] += 1 if created else 0
-        if not created:
-            stats.updated["round"] += 1
-        rounds_by_id[doc["_id"]] = round_obj
-    return rounds_by_id
-
-
-def _import_fields(db, competition_id, tournament, stats, *, strict):
-    """CMS ``Field`` (competition.js fieldSchema) -> RescueField.
-    Tournament-scoped, no league -- matches the source exactly."""
-    fields_by_id = {}
-    for doc in db.fields.find({"competition": competition_id}):
-        name = (doc.get("name") or "").strip()
-        if not name:
-            _handle_row_error(stats, strict, "field", f"field {doc['_id']}: blank/missing name.")
-            continue
-        field_obj, created = RescueField.objects.update_or_create(tournament=tournament, name=name)
-        stats.created["field"] += 1 if created else 0
-        if not created:
-            stats.updated["field"] += 1
-        fields_by_id[doc["_id"]] = field_obj
-    return fields_by_id
+        obj, created = model.objects.update_or_create(tournament=tournament, name=name)
+        _record_upsert(stats, entity, created)
+        objs_by_id[doc["_id"]] = obj
+    return objs_by_id
 
 
 def _import_teams(db, competition_id, tournament, leagues_by_code, stats, *, strict):
@@ -542,6 +529,17 @@ def _import_teams(db, competition_id, tournament, leagues_by_code, stats, *, str
     return teams_by_id
 
 
+def _map_defaults(doc):
+    """RescueMap fields shared by Line and Maze CMS map documents."""
+    return {
+        "width": max(int(doc.get("width") or 1), 1),
+        "length": max(int(doc.get("length") or 1), 1),
+        "height": max(int(doc.get("height") or 1), 1),
+        "duration_seconds": max(int(doc.get("duration") or 480), 1),
+        "is_finished": bool(doc.get("finished")),
+    }
+
+
 def _import_line_maps(db, competition_id, stages_by_code, stats, *, strict):
     """CMS ``LineMap`` (models/lineMap.js) -> RescueMap.
 
@@ -591,11 +589,7 @@ def _import_line_maps(db, competition_id, stages_by_code, stats, *, strict):
         definition = normalize_line_map_definition({**doc, "tiles": tiles})
         victims = doc.get("victims") or {}
         defaults = {
-            "width": max(int(doc.get("width") or 1), 1),
-            "length": max(int(doc.get("length") or 1), 1),
-            "height": max(int(doc.get("height") or 1), 1),
-            "duration_seconds": max(int(doc.get("duration") or 480), 1),
-            "is_finished": bool(doc.get("finished")),
+            **_map_defaults(doc),
             "live_victims": max(int(victims.get("live", 2) or 0), 0),
             "dead_victims": max(int(victims.get("dead", 1) or 0), 0),
             "definition": definition,
@@ -603,9 +597,7 @@ def _import_line_maps(db, competition_id, stages_by_code, stats, *, strict):
         map_obj, created = RescueMap.objects.update_or_create(
             stage=stage_obj, name=name, defaults=defaults
         )
-        stats.created["line_map"] += 1 if created else 0
-        if not created:
-            stats.updated["line_map"] += 1
+        _record_upsert(stats, "line_map", created)
         maps_by_id[raw_doc["_id"]] = map_obj
     return maps_by_id
 
@@ -634,20 +626,11 @@ def _import_maze_maps(db, competition_id, stages_by_code, stats, *, strict):
             continue
         name = doc.get("name") or f"Map {doc['_id'][-6:]}"
         definition = normalize_maze_map_definition(doc)
-        defaults = {
-            "width": max(int(doc.get("width") or 1), 1),
-            "length": max(int(doc.get("length") or 1), 1),
-            "height": max(int(doc.get("height") or 1), 1),
-            "duration_seconds": max(int(doc.get("duration") or 480), 1),
-            "is_finished": bool(doc.get("finished")),
-            "definition": definition,
-        }
+        defaults = {**_map_defaults(doc), "definition": definition}
         map_obj, created = RescueMap.objects.update_or_create(
             stage=stage_obj, name=name, defaults=defaults
         )
-        stats.created["maze_map"] += 1 if created else 0
-        if not created:
-            stats.updated["maze_map"] += 1
+        _record_upsert(stats, "maze_map", created)
         maps_by_id[raw_doc["_id"]] = map_obj
     return maps_by_id
 
@@ -673,7 +656,6 @@ def _import_runs(
     without a team (empty schedule slots) have no natural key at all.
     A re-import updates the same run in place.
     """
-    runs_by_id = {}
     for doc in collection.find({"competition": competition_id}):
         run_ref = str(doc["_id"])
         round_obj = rounds_by_id.get(doc.get("round"))
@@ -754,8 +736,7 @@ def _import_runs(
         try:
             run_obj.full_clean()
         except ValidationError as exc:
-            message = exc.message_dict if hasattr(exc, "message_dict") else str(exc)
-            _handle_row_error(stats, strict, entity, f"run {run_ref}: {message}")
+            _handle_row_error(stats, strict, entity, f"run {run_ref}: {exc.message_dict}")
             continue
 
         try:
@@ -764,11 +745,7 @@ def _import_runs(
         except IntegrityError as exc:
             _handle_row_error(stats, strict, entity, f"run {run_ref}: {exc}")
             continue
-        stats.created[entity] += 1 if created else 0
-        if not created:
-            stats.updated[entity] += 1
-        runs_by_id[doc["_id"]] = run_obj
-    return runs_by_id
+        _record_upsert(stats, entity, created)
 
 
 class Command(BaseCommand):
@@ -836,7 +813,15 @@ class Command(BaseCommand):
 
         stats = ImportStats()
 
-        with transaction.atomic():
+        with import_context("rescue_cms"), transaction.atomic():
+            # Under the row lock, like the CatiGoal committer: an archive that commits
+            # while Mongo is read still stops the import.
+            try:
+                tournament = lock_tournament(tournament.pk)
+            except TournamentArchived as exc:
+                raise CommandError(
+                    f"Tournament {tournament.slug!r} is archived and read-only; unarchive it first."
+                ) from exc
             sid = transaction.savepoint()
 
             _stamp_tournament_provenance(tournament, competition_id, stats)
@@ -847,19 +832,20 @@ class Command(BaseCommand):
             stages_by_code = _import_stages(leagues_by_code, created_codes, stats, strict=strict)
             _import_ranking_configs(competition_doc, stages_by_code, stats)
 
-            rounds_by_id = _import_rounds(db, competition_id, tournament, stats, strict=strict)
-            fields_by_id = _import_fields(db, competition_id, tournament, stats, strict=strict)
+            rounds_by_id = _import_named(
+                db.rounds, RescueRound, "round", competition_id, tournament, stats, strict=strict
+            )
+            fields_by_id = _import_named(
+                db.fields, RescueField, "field", competition_id, tournament, stats, strict=strict
+            )
             teams_by_id = _import_teams(
                 db, competition_id, tournament, leagues_by_code, stats, strict=strict
             )
 
-            maps_by_id = {}
-            maps_by_id.update(
-                _import_line_maps(db, competition_id, stages_by_code, stats, strict=strict)
-            )
-            maps_by_id.update(
-                _import_maze_maps(db, competition_id, stages_by_code, stats, strict=strict)
-            )
+            maps_by_id = {
+                **_import_line_maps(db, competition_id, stages_by_code, stats, strict=strict),
+                **_import_maze_maps(db, competition_id, stages_by_code, stats, strict=strict),
+            }
 
             _import_runs(
                 db.lineruns,

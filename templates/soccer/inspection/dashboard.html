@@ -3,8 +3,6 @@
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
-  <a href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">{{ league.abbrev }}</a>
-  <span class="sep">/</span>
   <span class="cur">Inspection</span>
 {% endblock %}
 
@@ -15,7 +13,7 @@
 
 {% block tournament_actions %}
   <a class="btn" href="{% url 'soccer:inspection_modules' slug=tournament.slug %}">Module registry</a>
-  {% if can_edit %}
+  {% if "league.configure" in caps %}
     <a class="btn"
        href="{% url 'soccer:inspection_profile' slug=tournament.slug abbrev=league.abbrev %}">Edit profile</a>
   {% endif %}
@@ -57,7 +55,14 @@
     </div>
 
     {% if not has_profile %}
-      <div class="panel-empty">No inspection profile configured for this league.</div>
+      <div class="panel-empty">
+        No inspection profile configured for this league.
+        {% if "league.configure" in caps %}
+          <a href="{% url 'soccer:inspection_profile' slug=tournament.slug abbrev=league.abbrev %}">Set up the inspection profile</a>
+        {% else %}
+          Ask a tournament host to set one up.
+        {% endif %}
+      </div>
     {% endif %}
 
     {% if rows %}

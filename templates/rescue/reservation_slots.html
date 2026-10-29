@@ -3,10 +3,6 @@
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
-  <a href="{% url 'rescue:landing' slug=tournament.slug %}">Rescue</a>
-  <span class="sep">/</span>
-  <a href="{% url 'rescue:reservation_list' slug=tournament.slug %}">Reservations</a>
-  <span class="sep">/</span>
   <a href="{% url 'rescue:reservation_edit' slug=tournament.slug pk=reservation.pk %}">{{ reservation.name }}</a>
   <span class="sep">/</span>
   <span class="cur">Slots</span>
@@ -15,6 +11,11 @@
 {% block tournament_heading %}Slots &middot; {{ reservation.name }}{% endblock %}
 
 {% block tournament_content %}
+{% if edit_form.errors %}
+  {% include "_error_summary.html" with form=edit_form %}
+{% else %}
+  {% include "_error_summary.html" with form=create_form %}
+{% endif %}
 <div class="panel">
   <div class="panel-head">
     <div class="panel-title">Add a slot</div>

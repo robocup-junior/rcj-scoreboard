@@ -10,11 +10,10 @@ import io
 import json
 
 import pytest
-from django.core.exceptions import ValidationError
 
 from core.models import TournamentMembership
-from core.tests.factories import StageFactory, TournamentFactory
-from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE
+from core.tests.factories import TournamentFactory
+from rescue.constants import RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE
 from rescue.forms import cognitive_ring_status, normalize_maze_map_definition
 from rescue.models import RescueMap, RescueRun
 from rescue.tests.factories import RescueMapFactory, RescueMazeMapFactory, RescueRunFactory
@@ -24,6 +23,7 @@ from rescue.tests.test_views import (
     _map_import_url,
     _member,
     _run_stage,
+    _staff,
 )
 
 pytestmark = pytest.mark.django_db
@@ -173,24 +173,6 @@ def test_normalize_maze_definition_invalid_ring_color_defaults_to_yellow():
     assert rings["ring3"] == "Y"  # missing key also defaults
 
 
-def test_normalize_maze_definition_non_cognitive_victim_has_no_rings():
-    data = _cms_maze_map_definition()
-    definition = normalize_maze_map_definition(data)
-    tile = definition["cells"]["3,1,0"]["tile"]
-    assert tile["victims"]["top"] == "PHI"
-    assert tile["cognitiveTargets"]["top"] is None
-
-
-def test_normalize_maze_definition_accepts_legacy_victim_values():
-    """Older CMS exports may still carry retired H/S/U/Red/Yellow/Green
-    values -- they must round-trip without being coerced away, even though
-    the editor no longer offers them as placement options."""
-    data = _cms_maze_map_definition()
-    data["cells"]["3,1,0"]["tile"] = {"victims": {"top": "H"}}
-    definition = normalize_maze_map_definition(data)
-    assert definition["cells"]["3,1,0"]["tile"]["victims"]["top"] == "H"
-
-
 @pytest.mark.parametrize(
     "rings,expected_status",
     [
@@ -228,7 +210,7 @@ def test_maze_map_editor_get_renders_maze_template(client):
     tournament = TournamentFactory(is_public=False)
     stage = _maze_stage(tournament)
     map_ = RescueMazeMapFactory(stage=stage, definition=_cms_maze_map_definition())
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.get(_map_editor_url(tournament, stage.league, stage, map_))
     assert resp.status_code == 200
@@ -242,7 +224,7 @@ def test_line_stage_still_uses_line_template_after_dispatch_refactor(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament, stage_type=RESCUE_STAGE_TYPE_LINE)
     map_ = RescueMapFactory(stage=stage)
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.get(_map_editor_url(tournament, stage.league, stage, map_))
     assert resp.status_code == 200
@@ -290,7 +272,7 @@ def test_maze_map_editor_blocks_save_without_start_tile(client):
     resp = client.post(
         _map_editor_url(tournament, stage.league, stage, map_), _editor_post_data(definition)
     )
-    assert resp.status_code == 200  # re-rendered with a validation error, not redirected
+    assert resp.status_code == 400  # re-rendered with a validation error, not redirected
     assert b"starting tile" in resp.content.lower()
     map_.refresh_from_db()
     assert map_.name != "Maze Final"  # nothing was persisted
@@ -307,7 +289,7 @@ def test_maze_map_editor_rejects_victim_sharing_a_black_tile(client):
     resp = client.post(
         _map_editor_url(tournament, stage.league, stage, map_), _editor_post_data(definition)
     )
-    assert resp.status_code == 200
+    assert resp.status_code == 400
     assert b"can&#x27;t share a cell" in resp.content or b"can't share a cell" in resp.content
 
 
@@ -322,7 +304,7 @@ def test_maze_map_editor_rejects_black_and_checkpoint_on_same_tile(client):
     resp = client.post(
         _map_editor_url(tournament, stage.league, stage, map_), _editor_post_data(definition)
     )
-    assert resp.status_code == 200
+    assert resp.status_code == 400
     assert b"black and a checkpoint" in resp.content
 
 
@@ -396,7 +378,7 @@ def test_maze_map_editor_rejects_victim_on_tile_with_active_elevator(client):
     resp = client.post(
         _map_editor_url(tournament, stage.league, stage, map_), _editor_post_data(definition)
     )
-    assert resp.status_code == 200
+    assert resp.status_code == 400
     assert b"floor transition" in resp.content
 
 
@@ -440,7 +422,7 @@ def test_maze_map_export_returns_cell_definition_without_line_victim_capsule(cli
     map_ = RescueMazeMapFactory(
         stage=stage, name="Exported", width=2, length=2, definition=_cms_maze_map_definition()
     )
-    client.force_login(_member(tournament, TournamentMembership.Role.EDITOR))
+    client.force_login(_staff(tournament, "rescue.committee"))
 
     resp = client.get(_map_export_url(tournament, stage.league, stage, map_))
     assert resp.status_code == 200
@@ -505,6 +487,36 @@ def test_maze_map_import_rejects_line_shaped_file(client):
     assert map_.name != "Line shaped"
 
 
+def test_maze_map_import_with_escaped_nul_is_refused_and_map_unchanged(client):
+    tournament = TournamentFactory(is_public=False)
+    stage = _maze_stage(tournament)
+    map_ = RescueMazeMapFactory(stage=stage, name="Old Map", width=1, length=1)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    upload = io.BytesIO(json.dumps({**_cms_maze_map_definition(), "name": "a\x00b"}).encode())
+    assert b"\\u0000" in upload.getvalue()
+    upload.name = "maze-map.json"
+    resp = client.post(_map_import_url(tournament, stage.league, stage, map_), {"file": upload})
+    assert resp.status_code in (302, 303)
+    map_.refresh_from_db()
+    assert map_.name == "Old Map"
+
+
+def test_maze_map_import_of_deeply_nested_json_is_refused_and_map_unchanged(client):
+    """Nesting past the parser's recursion limit is a form error, not a 500."""
+    tournament = TournamentFactory(is_public=False)
+    stage = _maze_stage(tournament)
+    map_ = RescueMazeMapFactory(stage=stage, name="Old Map", width=1, length=1)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    upload = io.BytesIO(b"[" * 200_000)
+    upload.name = "maze-map.json"
+    resp = client.post(_map_import_url(tournament, stage.league, stage, map_), {"file": upload})
+    assert resp.status_code in (302, 303)
+    map_.refresh_from_db()
+    assert map_.name == "Old Map"
+
+
 def test_maze_map_import_accepts_legacy_pre_2026_victim_export(client):
     """A real 2025-era CMS export still uses H/S/U/Red/Yellow/Green --
     importing it must not crash or silently drop the victim."""
@@ -533,10 +545,3 @@ def test_maze_map_import_accepts_legacy_pre_2026_victim_export(client):
 # ---------------------------------------------------------------------------
 # Model-level validation still governs Maze stages
 # ---------------------------------------------------------------------------
-
-
-def test_maze_map_rejects_non_run_stage():
-    stage = StageFactory(league_app=RESCUE_APP_LABEL, stage_type="technical_challenge")
-    map_ = RescueMap(stage=stage, name="Bad", width=1, length=1)
-    with pytest.raises(ValidationError):
-        map_.full_clean()

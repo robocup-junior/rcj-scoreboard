@@ -81,8 +81,8 @@
   for (let i = 0; i <= checkpointCount; i++) {
     const wrap = document.createElement("div");
     wrap.className = "d-flex flex-column align-items-center";
-    wrap.innerHTML = `<label class="form-label mb-0" style="font-size:.75rem">Seg. ${i + 1}</label>
-      <input type="number" min="0" class="form-control form-control-sm" style="width:4.5rem" data-lop-input value="${savedLops[i] || 0}">`;
+    wrap.innerHTML = `<label for="line-lop-${i}" class="form-label mb-0" style="font-size:.75rem">Segment ${i + 1}</label>
+      <input id="line-lop-${i}" type="number" min="0" class="form-control form-control-sm" style="width:4.5rem" data-lop-input value="${savedLops[i] || 0}">`;
     lopsRow.appendChild(wrap);
   }
 
@@ -104,11 +104,17 @@
     rescueOrder.forEach((entry, i) => {
       const li = document.createElement("li");
       li.className = "d-flex justify-content-between align-items-center mb-1";
-      li.innerHTML = `<span>${entry.victimType} &middot; ${entry.zoneType} zone</span>
+      li.innerHTML = `<span>${entry.victimType === "LIVE" ? "Live" : "Dead"} victim &middot; ${entry.zoneType === "GREEN" ? "Green" : "Red"} zone</span>
         <button type="button" class="btn btn-sm btn-outline-danger" data-remove-rescue="${i}">Remove</button>`;
       rescueOrderList.appendChild(li);
     });
+    const type = root.querySelector("[data-victim-type]").value;
+    const count = countVictims(type), max = maxVictims[type] || 0;
+    root.querySelector("[data-add-rescue]").disabled = count >= max;
+    const hint = root.querySelector("[data-evacuation-status]");
+    if (hint) hint.textContent = max ? `${count} of ${max} ${type.toLowerCase()} victims recorded. Add them in evacuation order.` : `This map has no ${type.toLowerCase()} victims.`;
   }
+  root.querySelector("[data-victim-type]").addEventListener("change", renderRescueOrder);
   renderRescueOrder();
 
   root.querySelector("[data-add-rescue]").addEventListener("click", () => {

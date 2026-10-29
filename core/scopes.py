@@ -1,20 +1,27 @@
 """Tournament permission predicates and composable (unordered) visibility querysets."""
 
-from collections.abc import Iterable
+from dataclasses import dataclass
 
 from django.contrib.auth.models import AnonymousUser
 from django.db.models import Q, QuerySet
 
 from core.models import (
+    League,
     OrganizerRequest,
-    Region,
     RegionAdmin,
+    StaffGrant,
     Tournament,
     TournamentMembership,
     User,
 )
-
-_EDIT_ROLES = [TournamentMembership.Role.HOST, TournamentMembership.Role.EDITOR]
+from core.regions import RCJ_REGIONS
+from core.roles import (
+    REVIEWER_ROLE,
+    ROLES,
+    Cap,
+    Role,
+    Sport,
+)
 
 
 def _resolve_principal(user_or_token) -> User | None:
@@ -32,15 +39,14 @@ def _admin_regions(user):
 
 
 def tournaments_visible_to(user_or_token) -> QuerySet[Tournament]:
-    user = _resolve_principal(user_or_token)
-    if user is None:
+    """Anonymous callers see public tournaments; any signed-in account sees them all.
+
+    A private tournament is "login required": a signed-in account without a role sees what a
+    visitor sees in a public one. Internal pages stay behind capabilities (``staff_snapshot``).
+    """
+    if _resolve_principal(user_or_token) is None:
         return Tournament.objects.filter(is_public=True)
-    if user.is_superuser:
-        return Tournament.objects.all()
-    member_of = TournamentMembership.objects.filter(user=user).values("tournament")
-    return Tournament.objects.filter(
-        Q(is_public=True) | Q(region__in=_admin_regions(user)) | Q(pk__in=member_of)
-    )
+    return Tournament.objects.all()
 
 
 def tournaments_editable_by(user_or_token) -> QuerySet[Tournament]:
@@ -49,39 +55,19 @@ def tournaments_editable_by(user_or_token) -> QuerySet[Tournament]:
         return Tournament.objects.none()
     if user.is_superuser:
         return Tournament.objects.all()
-    # Roles are filtered explicitly so a future non-editing role never gains edit rights here.
-    member_of = TournamentMembership.objects.filter(user=user, role__in=_EDIT_ROLES)
-    member_of = member_of.values("tournament")
+    # Membership is host-only, so any membership grants edit rights.
+    member_of = TournamentMembership.objects.filter(user=user).values("tournament")
     return Tournament.objects.filter(Q(region__in=_admin_regions(user)) | Q(pk__in=member_of))
 
 
-def _is_admin_of(user: User, region_id) -> bool:
-    return user.is_superuser or RegionAdmin.objects.filter(user=user, region_id=region_id).exists()
+def _is_admin_of(user: User, region: str) -> bool:
+    return user.is_superuser or RegionAdmin.objects.filter(user=user, region=region).exists()
 
 
-def _has_role(user_or_token, tournament: Tournament, roles: Iterable[str]) -> bool:
+def can_create_tournament_in_region(user_or_token, region: str) -> bool:
+    """``region`` is a slug from ``core.regions``."""
     user = _resolve_principal(user_or_token)
-    if user is None:
-        return False
-    # region_id avoids the lazy FK fetch; this runs on every request.
-    if _is_admin_of(user, tournament.region_id):
-        return True
-    memberships = TournamentMembership.objects.filter(user=user, tournament=tournament)
-    return memberships.filter(role__in=roles).exists()
-
-
-def can_edit_tournament(user_or_token, tournament: Tournament) -> bool:
-    """Site admin, region admin or host."""
-    return _has_role(user_or_token, tournament, [TournamentMembership.Role.HOST])
-
-
-def can_enter_results(user_or_token, tournament: Tournament) -> bool:
-    """Site admin, region admin, host or editor."""
-    return _has_role(user_or_token, tournament, _EDIT_ROLES)
-
-
-def can_manage_members(user_or_token, tournament: Tournament) -> bool:
-    return can_edit_tournament(user_or_token, tournament)
+    return user is not None and _is_admin_of(user, region)
 
 
 def can_create_tournaments(user_or_token) -> bool:
@@ -92,13 +78,14 @@ def can_create_tournaments(user_or_token) -> bool:
     )
 
 
-def regions_administered_by(user_or_token) -> QuerySet[Region]:
+def regions_administered_by(user_or_token) -> list[str]:
+    """Region slugs the caller may decide requests for (every region for a site admin)."""
     user = _resolve_principal(user_or_token)
     if user is None:
-        return Region.objects.none()
+        return []
     if user.is_superuser:
-        return Region.objects.all()
-    return Region.objects.filter(pk__in=_admin_regions(user))
+        return [r.slug for r in RCJ_REGIONS]
+    return list(_admin_regions(user).values_list("region", flat=True))
 
 
 def reviewable_requests(user_or_token) -> QuerySet[OrganizerRequest]:
@@ -106,9 +93,175 @@ def reviewable_requests(user_or_token) -> QuerySet[OrganizerRequest]:
     return OrganizerRequest.objects.filter(
         status=OrganizerRequest.Status.PENDING,
         region__in=regions_administered_by(user_or_token),
-    ).select_related("requester", "region")
+    ).select_related("requester")
 
 
-def can_create_tournament_in_region(user_or_token, region: Region) -> bool:
+# ---------------------------------------------------------------------------
+# Capabilities (core.roles): the guard every staff page uses.
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class StaffSnapshot:
+    """Everything that decides a caller's capabilities in one tournament.
+
+    Loaded once (:func:`staff_snapshot`), then answered in Python for any league.
+    """
+
+    everything: bool = False  # site admin, region admin or host
+    grants: frozenset[str] = frozenset()  # role keys
+    reviewed: frozenset[int] = frozenset()  # league ids with a RescueDocumentReviewer row
+
+    def caps(self, league: League | None = None, sport: str | None = None) -> frozenset[Cap]:
+        """Capabilities in ``league`` (or anywhere in ``sport``, or anywhere at all)."""
+        if self.everything:
+            return frozenset(Cap)
+        if league is not None:
+            sport = league.league_type
+        caps: set[Cap] = set()
+        for role_key in self.grants:
+            role = ROLES.get(role_key)
+            if role is not None and (sport is None or role.sport == sport):
+                caps |= role.caps
+        if league is not None:
+            reviews = league.pk in self.reviewed
+        else:
+            reviews = bool(self.reviewed) and sport in (None, Sport.RESCUE)
+        if reviews:
+            caps |= ROLES[REVIEWER_ROLE].caps
+        return frozenset(caps)
+
+    @property
+    def has_role(self) -> bool:
+        """Any staff seat here: admin, host, a role grant or a reviewer row (not referees)."""
+        return self.everything or bool(self.grants) or bool(self.reviewed)
+
+    def role_labels(self) -> list[str]:
+        keys = set(self.grants)
+        if self.reviewed:
+            keys.add(REVIEWER_ROLE)
+        return [role.label for key, role in ROLES.items() if key in keys]
+
+
+_NOBODY = StaffSnapshot()
+_EVERYTHING = StaffSnapshot(everything=True)
+
+
+def staff_snapshot(
+    user_or_token,
+    tournament: Tournament | None = None,
+    *,
+    slug: str | None = None,
+    is_admin: bool | None = None,
+    membership_role: str | None = None,
+    with_reviews: bool = True,
+) -> StaffSnapshot:
+    """Load the caller's snapshot for ``tournament`` (or the tournament with ``slug``).
+
+    Callers that already know ``is_admin`` and ``membership_role`` (the sidebar) pass
+    them to save the queries; then ``membership_role=None`` means "no membership".
+    ``with_reviews=False`` skips the reviewer lookup (no rescue league to review in).
+    """
     user = _resolve_principal(user_or_token)
-    return user is not None and _is_admin_of(user, region.pk)
+    if user is None:
+        return _NOBODY
+    where = {"tournament": tournament} if tournament is not None else {"tournament__slug": slug}
+    if is_admin is None:
+        if tournament is None:
+            raise ValueError("staff_snapshot(slug=...) needs is_admin and membership_role")
+        is_admin = _is_admin_of(user, tournament.region)
+        membership_role = (
+            TournamentMembership.objects.filter(user=user, **where)
+            .values_list("role", flat=True)
+            .first()
+        )
+    if is_admin or membership_role == TournamentMembership.Role.HOST:
+        return _EVERYTHING
+    return StaffSnapshot(
+        grants=frozenset(
+            StaffGrant.objects.filter(user=user, **where).values_list("role", flat=True)
+        ),
+        reviewed=_reviewed_leagues(user, **where) if with_reviews else frozenset(),
+    )
+
+
+def _reviewed_leagues(user: User, **where) -> frozenset[int]:
+    from rescue.models import RescueDocumentReviewer
+
+    where = {f"league__{key}": value for key, value in where.items()}
+    return frozenset(
+        RescueDocumentReviewer.objects.filter(user=user, **where).values_list(
+            "league_id", flat=True
+        )
+    )
+
+
+def can(
+    user_or_token,
+    tournament: Tournament,
+    cap: Cap,
+    *,
+    league: League | None = None,
+    sport: str | None = None,
+) -> bool:
+    """Whether the caller holds ``cap`` in ``league`` (or anywhere in ``sport``, or
+    anywhere in the tournament when neither is given)."""
+    snapshot = staff_snapshot(
+        user_or_token, tournament, with_reviews=cap in ROLES[REVIEWER_ROLE].caps
+    )
+    return cap in snapshot.caps(league, sport)
+
+
+def leagues_with(user_or_token, tournament: Tournament, cap: Cap) -> QuerySet[League]:
+    """The tournament's leagues in which the caller holds ``cap``."""
+    leagues = League.objects.filter(tournament=tournament)
+    snapshot = staff_snapshot(user_or_token, tournament)
+    if snapshot.everything:
+        return leagues
+    ids = [lg.pk for lg in leagues if cap in snapshot.caps(lg)]
+    return leagues.filter(pk__in=ids)
+
+
+# ---------------------------------------------------------------------------
+# Who may grant which role (Users & roles panel).
+# ---------------------------------------------------------------------------
+
+
+def _chair_sports(user: User, tournament: Tournament) -> set[str]:
+    """Sports in which ``user`` sits on the committee."""
+    return {
+        ROLES[key].sport
+        for key in StaffGrant.objects.filter(
+            user=user,
+            tournament=tournament,
+            role__in=[r.key for r in ROLES.values() if r.committee],
+        ).values_list("role", flat=True)
+    }
+
+
+def grantable_roles(user_or_token, tournament: Tournament) -> list[Role]:
+    """The roles the caller may grant and revoke.
+
+    Hosts and admins: every role. A committee member: the non-committee roles of their
+    sport.
+    """
+    user = _resolve_principal(user_or_token)
+    if user is None:
+        return []
+    if staff_snapshot(user, tournament).everything:
+        return list(ROLES.values())
+    chair_sports = _chair_sports(user, tournament)
+    return [r for r in ROLES.values() if r.sport in chair_sports and not r.committee]
+
+
+def is_linked_referee(user, slug: str) -> bool:
+    """Whether ``user`` is linked to a Referee of the tournament ``slug``.
+
+    Remembered on the user object, so the view and the nav context processor share one query.
+    """
+    from soccer.models import Referee
+
+    cache = user.__dict__.setdefault("_linked_referee", {})
+    if slug not in cache:
+        cache[slug] = Referee.objects.filter(tournament__slug=slug, user=user).exists()
+    return cache[slug]
