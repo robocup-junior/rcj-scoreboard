@@ -44,8 +44,14 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     purpose. The feed address is a secret (a calendar's "secret address" works as a
     password): only hosts can see its host name, it is stored as text but never shown, never
     in an error message and never in the audit log (a change is logged as "replaced").
-  - *Imported info entries are staff-only* unless the host marks the feed "show on public
-    schedules", because shared calendars often hold private entries.
+  - *Public or not.* A team feed also lists the lunch and blocked periods of its league, and
+    info blocks only when they are public. New hand-made blocks are public by default (the
+    choice sits at the top of the block form). Imported entries are staff-only unless the host
+    sets the feed "public by default" or marks single entries public, because shared calendars
+    often hold private entries. A per-entry choice survives later syncs.
+  - *A held sync keeps the fetched entries* (title, time, place, category: never the address)
+    on its history row so that "Apply anyway" applies exactly what the host saw, for up to ten
+    minutes. The stored copy is cleared once a later attempt replaces it.
 
 ## Open
 
