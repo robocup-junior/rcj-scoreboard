@@ -21,6 +21,9 @@ from core.actions import (
 from core.models import StageEntry, StageRound
 from soccer import standings
 from soccer.fixtures import (
+    DELETED_ROW_COUNT_ATTR,
+    NEEDS_SLOT_COUNT_ATTR,
+    UNASSIGNED_REFEREE_COUNT_ATTR,
     FixtureGenerationError,
     first_message_of,
     generate_swiss_round,
@@ -108,8 +111,9 @@ def build_next_round_plan(stage) -> NextRoundPlan:
     # Withdrawn teams won't be paired, so hide them; ranks stay absolute (gaps are intended).
     active_rows = [row for row in standings.compute(stage) if row.team.pk in active_ids]
     active = len(active_rows)
+    # Rounds planned ahead (pairing pending) are not generated yet.
     current = (
-        StageRound.objects.filter(stage=stage)
+        StageRound.objects.filter(stage=stage, paired_at__isnull=False)
         .order_by("-index")
         .values_list("index", flat=True)
         .first()
@@ -238,8 +242,24 @@ class StageNextRoundView(StageActionView):
                 "A database integrity error occurred while generating the round. The stage "
                 "state appears corrupted; please contact an operator before retrying."
             )
-        self.flash_autoplace_link(
-            f"Generated round {round_.index} with {match_count(generated_match_count(round_))}.",
-            "Schedule these matches.",
+        message = (
+            f"Generated round {round_.index} with {match_count(generated_match_count(round_))}."
         )
+        if deleted := getattr(round_, DELETED_ROW_COUNT_ATTR, 0):
+            message += (
+                f" {deleted} planned match{pluralize(deleted, 'es')} no longer needed "
+                f"{pluralize(deleted, 'was,were')} deleted."
+            )
+        if unassigned := getattr(round_, UNASSIGNED_REFEREE_COUNT_ATTR, 0):
+            message += (
+                f" {unassigned} referee{pluralize(unassigned)} "
+                f"{pluralize(unassigned, 'was,were')} unassigned (conflict of interest "
+                f"with a paired team); those matches need a referee."
+            )
+        if needs_slot := getattr(round_, NEEDS_SLOT_COUNT_ATTR, 0):
+            message += (
+                f" {needs_slot} pairing{pluralize(needs_slot)} need{pluralize(needs_slot, 's,')} "
+                "a slot."
+            )
+        self.flash_autoplace_link(message, "Schedule these matches.")
         return redirect(self.url("soccer:stage_progress"))

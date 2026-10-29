@@ -593,7 +593,13 @@ def test_final_ranking_and_add_stage_are_hidden_from_non_hosts(
 
 
 def _report_all(stage):
-    for match in stage.matches.filter(is_bye=False, status=Match.Status.SCHEDULED):
+    # Rows planned ahead have no teams yet: nothing to report.
+    for match in stage.matches.filter(
+        is_bye=False,
+        status=Match.Status.SCHEDULED,
+        home_team__isnull=False,
+        away_team__isnull=False,
+    ):
         report_match(match, 1, 0)
 
 

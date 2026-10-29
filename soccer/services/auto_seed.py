@@ -14,6 +14,7 @@ from core.audit import audit_context, created_changes, log_bulk
 from core.models import Stage, StageEntry, Team
 from soccer import standings
 from soccer.fixtures.common import actor_context
+from soccer.fixtures.swiss import discard_unpaired_rounds
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match, SoccerStageConfig
 
 logger = logging.getLogger(__name__)
@@ -136,7 +137,7 @@ def _build_plan(target: Stage, source: Stage, config: SoccerStageConfig) -> Seed
     """Validate and rank; the caller holds the locks when it matters (``auto_seed_from_source``)."""
     _assert_source_invariants(target, source)
     _assert_target_empty(target)
-    n_open = Match.objects.filter(stage=source, status=Match.Status.SCHEDULED).count()
+    n_open = _open_scheduled_count(source)
     if n_open:
         raise AutoSeedError(
             f"Source stage {source.name!r} has {n_open} scheduled match(es); "
@@ -368,6 +369,8 @@ def auto_seed_from_source(
         _assert_source_invariants(target, source)
         _assert_target_empty(target)
         _lock_source(source)
+        # Swiss rounds that were planned ahead but will not be played go (one entry each).
+        discard_unpaired_rounds(source)
         if selected_team_ids is not None:
             return _seed_selection(target, source, config, selected_team_ids, actor)
         plan = _build_plan(target, source, config)
@@ -414,8 +417,17 @@ def _seed_selection(target, source, config, selected_team_ids, actor):
     return AutoSeedResult(entries=entries, tied_at_cut=[])
 
 
+def _open_scheduled_count(source) -> int:
+    """Scheduled matches that still block seeding; rounds planned ahead (unpaired) do not (#378)."""
+    return (
+        Match.objects.filter(stage=source, status=Match.Status.SCHEDULED)
+        .exclude(stage_round__isnull=False, stage_round__paired_at__isnull=True)
+        .count()
+    )
+
+
 def _assert_source_settled(source):
-    n_open = Match.objects.filter(stage=source, status=Match.Status.SCHEDULED).count()
+    n_open = _open_scheduled_count(source)
     if n_open:
         raise AutoSeedError(
             f"Source stage {source.name!r} has {n_open} scheduled match(es); "
