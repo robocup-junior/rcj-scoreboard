@@ -3,6 +3,7 @@
 {% block tournament_content %}
 {% include "_back_link.html" %}
 <h2 class="h4 mb-3">Referee plan</h2>
+<p><a href="{% url 'tournament:referee_plan_settings' slug=tournament.slug %}">Planning settings</a> (experienced levels and planner weights)</p>
 
 {% if not solver.available %}
   <div class="alert alert-warning" role="alert">The referee planner is not available. {{ solver.reason }}</div>
