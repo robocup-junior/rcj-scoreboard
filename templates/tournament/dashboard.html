@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load tz %}
+{% load static tz %}
 
 {% block tournament_actions %}
   <a class="btn" href="{% url 'tournament:field_list_all' slug=tournament.slug %}">Fields</a>
@@ -35,6 +35,30 @@
 {% endblock %}
 
 {% block tournament_content %}
+{% if pending_volunteer_requests %}
+  <div class="alert alert-info" role="status">
+    <a href="{% url 'tournament:referee_list' slug=tournament.slug %}#volunteer-requests">
+      {{ pending_volunteer_requests }} volunteer request{{ pending_volunteer_requests|pluralize }} awaiting your review →
+    </a>
+  </div>
+{% endif %}
+
+{% if decidable_requests %}
+  <div class="panel" aria-labelledby="decide-title">
+    <div class="panel-head"><div class="panel-title" id="decide-title">Volunteer requests <span class="muted">· {{ decidable_requests|length }}</span></div></div>
+    <div class="panel-body">
+      {% for req in decidable_requests %}
+        {% url 'tournament:volunteer_request_decide' slug=tournament.slug pk=req.pk as decide_action %}
+        <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+          <span><strong>{{ req.full_name }}</strong>{% if req.referee %} · referee{% endif %}{% for league in req.leagues.all %} <code>{{ league.abbrev }}</code>{% endfor %}{% if req.note %} · {{ req.note|truncatechars:80 }}{% endif %}</span>
+          <form method="post" action="{{ decide_action }}" class="d-inline">{% csrf_token %}<button type="submit" name="action" value="approve" class="btn btn-sm btn-primary">Accept</button></form>
+          <form method="post" action="{{ decide_action }}" class="d-inline" data-confirm="Decline the request from {{ req.full_name }}? They get an email and can ask again later.">{% csrf_token %}<button type="submit" name="action" value="deny" class="btn btn-sm btn-outline-danger">Decline</button></form>
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+{% endif %}
+
 {% if setup_steps %}
   <div class="panel" aria-labelledby="setup-title">
     <div class="panel-head">
@@ -87,6 +111,21 @@
        href="{% url 'soccer:results_entry' slug=tournament.slug %}">
       Enter results →
     </a>
+  </div>
+{% endif %}
+
+{% if join_link %}
+  <div class="panel" aria-labelledby="invite-title">
+    <div class="panel-head">
+      <div class="panel-title" id="invite-title">Invite referees</div>
+    </div>
+    <div class="panel-body">
+      <p class="mb-2">
+        Share this link or QR code with volunteers who want to referee. They
+        sign in and add themselves to the referee list.
+      </p>
+      {% include "join/_join_link.html" %}
+    </div>
   </div>
 {% endif %}
 
@@ -173,4 +212,24 @@
     </div>
   {% endif %}
 </div>
+
+{# Below the leagues: for signed-out spectators they are the only way to standings. #}
+{% if volunteer_link %}
+  <div class="panel" aria-labelledby="volunteer-title">
+    <div class="panel-head">
+      <div class="panel-title" id="volunteer-title">Volunteer as a referee</div>
+    </div>
+    <div class="panel-body">
+      <p class="mb-2">
+        Want to help run {{ tournament.name }}? Scan the QR code or open the
+        link, sign in and ask the hosts to add you as a referee.
+      </p>
+      {% include "volunteer/_volunteer_link.html" %}
+    </div>
+  </div>
+{% endif %}
+
+{% if join_link or volunteer_link %}
+  <script src="{% static 'js/join_link.js' %}" defer></script>
+{% endif %}
 {% endblock %}

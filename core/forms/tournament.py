@@ -145,6 +145,9 @@ class TournamentUpdateForm(forms.ModelForm):
             "timezone",
             "has_third_place_match",
             "is_public",
+            "show_join_link_to_members",
+            "accept_volunteer_requests",
+            "volunteers_may_decide_requests",
             "description",
             "default_roles_for_self_added",
         ]

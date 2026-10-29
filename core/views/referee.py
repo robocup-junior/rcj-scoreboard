@@ -8,7 +8,7 @@ import zoneinfo
 from functools import cached_property
 
 from django.db import transaction
-from django.db.models import Count, F, Q
+from django.db.models import Count, Exists, F, OuterRef, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.views.generic import FormView, ListView, TemplateView
@@ -29,6 +29,7 @@ from core.mixins import (
     PublicOrMemberMixin,
     TournamentScopedMixin,
 )
+from core.models import VolunteerRequest
 from core.nav import NextUrlMixin, safe_next_url
 from core.roles import Cap, Sport
 from core.saved_filters import (
@@ -39,6 +40,7 @@ from core.saved_filters import (
     resolve_filters,
 )
 from core.schedule import partition_assignments, referee_assignments_qs
+from core.views.join import join_link
 from soccer.assignments import UnassignNeedsConfirmation
 from soccer.models import Referee
 
@@ -132,6 +134,18 @@ class RefereeListView(NextUrlMixin, PublicOrMemberMixin, ListView):
             leagues=self.tournament.leagues.order_by("order", "abbrev"),
             status_choices=list(STATUS_LABELS.items()),
         )
+        if Cap.TOURNAMENT_SETTINGS in self.staff.caps():
+            ctx["host_join_panel"] = True
+            ctx["join_link"] = join_link(self.request, self.tournament)
+            # A requester may have joined meanwhile (join link, a host linking them).
+            already_referee = Exists(self.tournament.referees.filter(user=OuterRef("user")))
+            ctx["volunteer_requests"] = (
+                self.tournament.volunteer_requests.filter(status=VolunteerRequest.Status.PENDING)
+                .annotate(already_referee=already_referee)
+                .select_related("user")
+                .prefetch_related("leagues")
+                .order_by("created_at", "id")
+            )
         return ctx
 
 

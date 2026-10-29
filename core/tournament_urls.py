@@ -8,6 +8,7 @@ from core.views import (
     catigoal_import,
     event_block,
     field,
+    join,
     league,
     referee,
     referee_import,
@@ -18,6 +19,7 @@ from core.views import (
     team_import,
     tournament,
     volunteer,
+    volunteer_request,
 )
 from soccer.views import autoplace, fixtures, seeding, swiss
 
@@ -157,6 +159,12 @@ league_patterns = [
 referee_patterns = [
     path("", referee.RefereeListView.as_view(), name="referee_list"),
     path("new/", referee.RefereeCreateView.as_view(), name="referee_create"),
+    path("join-code/", join.JoinCodeActionView.as_view(), name="referee_join_code"),
+    path(
+        "requests/<int:pk>/",
+        volunteer_request.VolunteerRequestDecideView.as_view(),
+        name="volunteer_request_decide",
+    ),
     path("import/", referee_import.RefereeImportUploadView.as_view(), name="referee_import"),
     path(
         "import/template.csv",
@@ -333,4 +341,5 @@ urlpatterns = [
         mail_views.MailTemplateDeleteView.as_view(),
         name="mail_template_delete",
     ),
+    path("volunteer/", volunteer_request.VolunteerRequestView.as_view(), name="volunteer_request"),
 ]

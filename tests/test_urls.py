@@ -5,6 +5,7 @@ from django.urls import URLResolver, get_resolver, reverse
 from core import mixins
 from core.apps import CoreConfig
 from core.shorturl import SiteAdminRequiredMixin
+from core.views.volunteer_request import _VolunteerRequestDeciderMixin
 from rescue.portal import TeamPortalMixin
 from rescue.review import _ReviewerOrHostRequiredMixin
 from soccer.apps import SoccerConfig
@@ -33,6 +34,7 @@ def test_apps_use_their_own_appconfig_classes():
 GATES = (
     MatchEditAccessMixin,
     _ReviewerOrHostRequiredMixin,
+    _VolunteerRequestDeciderMixin,
     mixins.CapabilityRequiredMixin,
     mixins.LoginRequiredVisibleMixin,
     mixins.PublicOrMemberMixin,
@@ -268,7 +270,11 @@ EXPECTED_GATES = {
         "tournament:delete",
         "tournament:edit",
         "tournament:schedule_settings",
+        "tournament:referee_join_code",
         "tournament:setup_checklist_toggle",
+    },
+    "_VolunteerRequestDeciderMixin": {
+        "tournament:volunteer_request_decide",
     },
     "LoginRequiredMixin": {
         "core:my_teams",
@@ -279,6 +285,7 @@ EXPECTED_GATES = {
     },
     "LoginRequiredVisibleMixin": {
         "tournament:my_matches",
+        "tournament:volunteer_request",
     },
     "MatchEditAccessMixin": {
         "soccer:match_edit",
@@ -350,6 +357,8 @@ EXPECTED_GATES = {
         "android_assetlinks",
         "apple_app_site_association",
         "core:home",
+        "core:join",
+        "core:join_code",
         "core:mail_click",
         "core:mail_open",
         "core:shortlink_redirect",

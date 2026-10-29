@@ -134,6 +134,8 @@ LOCKED = frozenset(
         "tournament:delete",
         "tournament:catigoal_refresh",
         "tournament:setup_checklist_toggle",
+        "tournament:referee_join_code",
+        "tournament:volunteer_request_decide",
         "tournament:league_create",
         "tournament:league_select",
         "tournament:field_fill_availability",
@@ -275,11 +277,15 @@ LOCKED = frozenset(
 # ``allow_when_archived = True``: a POST that must keep working on an archived tournament.
 ALLOWED = {
     "tournament:archive": "the archive switch itself: a host must be able to unarchive",
+    "tournament:volunteer_request": 'answers "closed" itself on an archived tournament; a late request is refused under the lock',
     "soccer:dashboard_jump_to_match": "looks a match code up and redirects; writes nothing",
 }
 
 # What each root-mounted route does to an archived tournament's data.
 R_NONE = "touches no tournament data"
+R_JOIN = (
+    "a referee joins under the tournament row lock, which refuses an archived one (test_join_views)"
+)
 R_NEW = "creates a new tournament; there is no archived one to protect"
 R_API = "referee API: refuses with 423 in MatchResultAPIView (tests below)"
 R_IMPORT = "CatiGoal: commit_plan raises ImportConflict (tests below)"
@@ -312,6 +318,8 @@ ROOT = {
     "soccer_api:match_result": R_API,
     "core:mail_open": R_TELEMETRY,
     "core:mail_click": R_TELEMETRY,
+    "core:join": R_NONE,  # the code entry form; writes nothing
+    "core:join_code": R_JOIN,
     "core:my_teams": R_NONE,  # lists the caller's teams; writes nothing
     "core:organizer_request_create": R_NONE,  # a request, not a tournament row
     "core:organizer_request_list": R_NONE,
@@ -497,6 +505,9 @@ def archived_expected(route, caller, method: str, *, public: bool, sport, world)
     the page's 403/404 and only an authorised writer gets the 423.
     """
     method = method.upper()
+    if route.name == "tournament:volunteer_request" and caller.anonymous and public:
+        # Closed reads the same for everyone, so a visitor is told before signing in.
+        return Outcome.NOT_FOUND
     if method == "GET" or route.name in ALLOWED:
         return expected_outcome(route, caller, method, public=public, sport=sport, world=world)
     gate = _gate_outcome(route, caller, method, public=public, sport=sport, world=world)
