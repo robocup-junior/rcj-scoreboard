@@ -374,18 +374,22 @@ def _apply_changes(
     open_grid = {} if confirm_blocked else dict(grid_confirmed)
     if open_blocked or open_rest or open_grid:
         by_pk = {p.match.pk: p.match for p in placements}
-        warnings = [
-            f"{by_pk[pk].code}: this is during a blocked period: {label}. "
-            "Confirm to place it there anyway."
-            for pk, label in open_blocked.items()
-        ] + [
-            f"{by_pk[pk].code}: the {who} would get less rest than the {rest_slots_label(by_pk[pk])} "
-            "between matches. Confirm to place it there anyway."
-            for pk, who in open_rest.items()
-        ] + [
-            f"{by_pk[pk].code}: {label}. Confirm to place it there anyway."
-            for pk, label in open_grid.items()
-        ]
+        warnings = (
+            [
+                f"{by_pk[pk].code}: this is during a blocked period: {label}. "
+                "Confirm to place it there anyway."
+                for pk, label in open_blocked.items()
+            ]
+            + [
+                f"{by_pk[pk].code}: the {who} would get less rest than the {rest_slots_label(by_pk[pk])} "
+                "between matches. Confirm to place it there anyway."
+                for pk, who in open_rest.items()
+            ]
+            + [
+                f"{by_pk[pk].code}: {label}. Confirm to place it there anyway."
+                for pk, label in open_grid.items()
+            ]
+        )
         raise ScheduleChangeError(warnings, needs_confirm=True)
     if persist:
         for placement in placements:
