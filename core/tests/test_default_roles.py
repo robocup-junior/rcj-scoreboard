@@ -19,8 +19,10 @@ from core.forms.volunteer import VolunteerForm
 from core.models import StaffGrant, Tournament, TournamentMembership, Volunteer
 from core.roles import ROLES
 from core.tests.factories import UserFactory
+from core.tests.volunteer_import_helpers import post_confirm
 from soccer.referee_link import link_referees
 from soccer.tests.factories import RefereeFactory
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -194,7 +196,8 @@ def _upload(*rows):
 
 def _import(client, tournament, rows, **confirm):
     preview = client.post(_url("volunteer_import", tournament), {"csv_file": _upload(*rows)})
-    client.post(_url("volunteer_import_confirm", tournament), confirm)
+    # Default roles are staff grants, so the preview asks the host to tick the staff box.
+    post_confirm(client, tournament, {"confirm_staff": "on", **confirm})
     return preview
 
 
@@ -233,6 +236,20 @@ def test_import_grants_defaults_to_new_volunteers_with_an_email_only(host_client
     assert _held(tournament, "judy@example.test") == ALL
     assert Volunteer.objects.get(first_name="Nomail").user_id is None
     assert len(mail.outbox) == 1
+
+
+def test_import_preview_counts_the_default_roles_as_staff_grants(host_client, tournament):
+    preview = _import(host_client, tournament, ROWS)
+    summary = preview.context["summary"]
+    assert summary["staff_grants"] == len(ROLES) and summary["new_accounts"] == 1
+    assert 'name="confirm_staff"' in preview.content.decode()
+
+
+def test_import_confirm_without_the_staff_tick_grants_no_default_roles(host_client, tournament):
+    host_client.post(_url("volunteer_import", tournament), {"csv_file": _upload(*ROWS)})
+    post_confirm(host_client, tournament)
+    assert not Volunteer.objects.exists()
+    assert not StaffGrant.objects.filter(tournament=tournament).exists()
 
 
 def test_import_honours_unticked_default_roles(host_client, tournament):
@@ -479,7 +496,10 @@ def test_a_non_host_cannot_change_the_defaults(client, tournament, soccer_chair)
 
 
 def test_settings_are_locked_when_archived(host_client, tournament):
-    Tournament.objects.filter(pk=tournament.pk).update(is_archived=True, archived_at=timezone.now())
+    with unlogged_writes("test data: the tournament is archived before the settings post"):
+        Tournament.objects.filter(pk=tournament.pk).update(
+            is_archived=True, archived_at=timezone.now()
+        )
     tournament.refresh_from_db()
     response = host_client.post(
         _url("edit", tournament), _settings_post(tournament, default_roles=[])

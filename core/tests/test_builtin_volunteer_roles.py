@@ -350,6 +350,14 @@ def test_importing_the_removed_referee_role_makes_a_custom_general_role(host_cli
 # -- staff roles go through grantable_roles, as on Users & roles ----------------------
 
 
+@pytest.fixture(autouse=True)
+def no_default_roles(tournament):
+    """These tests count the staff grants a file asks for; a default role (#413) would add
+    its own to every new volunteer with an email."""
+    tournament.default_roles_excluded = list(ROLES)
+    tournament.save()
+
+
 @pytest.fixture
 def grants_only(monkeypatch):
     """Narrow what the caller may grant, as a role that may manage volunteers but not

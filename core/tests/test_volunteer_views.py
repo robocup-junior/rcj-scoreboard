@@ -40,7 +40,13 @@ def _csv_upload(*rows: dict):
 
 @pytest.fixture
 def tour(public_tournament):
-    """Public on purpose: volunteer data must stay host-only even then."""
+    """Public on purpose: volunteer data must stay host-only even then.
+
+    No default roles (#413): these tests are about the file's own roles, and a default
+    would add staff grants and the staff confirmation to every import.
+    """
+    public_tournament.default_roles_excluded = list(ROLES)
+    public_tournament.save()
     return public_tournament
 
 

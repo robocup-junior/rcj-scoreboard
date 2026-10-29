@@ -449,9 +449,13 @@ def _flag_file_duplicates(rows: list[ParsedRow]) -> None:
             row.errors["first_name"] = f"Same person as row(s) {others} in this file."
 
 
-def parse_volunteers_csv(file_like: IO[bytes], tournament, grantable=None) -> ParsedImport:
+def parse_volunteers_csv(
+    file_like: IO[bytes], tournament, grantable=None, default_keys=()
+) -> ParsedImport:
     """``grantable``: the staff role keys the importing user may grant (``None``: any);
-    a row giving any other staff role is an error, as it would be on Users & roles."""
+    a row giving any other staff role is an error, as it would be on Users & roles.
+    ``default_keys``: the tournament's default roles (#413), which every new volunteer with
+    an email also gets on confirm, so the preview counts them as staff grants."""
     data_rows = read_csv(file_like, EXPECTED_COLUMNS)
     if isinstance(data_rows, ParsedImport):
         return data_rows
@@ -462,11 +466,11 @@ def parse_volunteers_csv(file_like: IO[bytes], tournament, grantable=None) -> Pa
     _flag_file_duplicates(rows)
     summary = summarize(rows)
     summary["new_roles"] = len(new_role_specs(rows))
-    summary.update(_staff_effects(rows, catalog))
+    summary.update(_staff_effects(rows, catalog, default_keys))
     return ParsedImport(rows=rows, file_errors=[], summary=summary)
 
 
-def _staff_effects(rows, catalog) -> dict:
+def _staff_effects(rows, catalog, default_keys=()) -> dict:
     """What confirming would do beyond the volunteer rows: staff roles granted, login
     accounts created, and the role notification mails sent (one per granted role)."""
     grants = 0
@@ -475,6 +479,8 @@ def _staff_effects(rows, catalog) -> dict:
         if row.action != "create":
             continue
         keys = [spec["builtin"] for spec in row.data["assigned_role_specs"] if spec["builtin"]]
+        if row.data["email"]:
+            keys += [key for key in default_keys if key not in keys]
         if not keys:
             continue
         grants += len(catalog.new_grants(row.data["email"], keys))

@@ -528,10 +528,12 @@ class VolunteerImportUploadView(FormPageMixin, _VolunteerManagerMixin, FormView)
         # A stash from an earlier upload must never outlive a newer, failing one: the old
         # Confirm button would import the old file.
         self.request.session.pop(_session_key_for(self.tournament), None)
+        default_keys = default_role_keys_for(self.tournament, self.request.user)
         parsed = parse_volunteers_csv(
             form.cleaned_data["csv_file"],
             self.tournament,
             grantable=grantable_keys(self.request.user, self.tournament),
+            default_keys=default_keys,
         )
         if parsed.file_errors:
             return self.render_to_response(
@@ -540,7 +542,6 @@ class VolunteerImportUploadView(FormPageMixin, _VolunteerManagerMixin, FormView)
 
         has_errors = any(row.action == "error" for row in parsed.rows)
         preview_id = None
-        default_keys = default_role_keys_for(self.tournament, self.request.user)
         people = [] if has_errors else self.people_who_get_roles(parsed.rows, default_keys)
         if not has_errors:
             # Bound to this preview: a confirm from an older tab carries another id.
