@@ -187,7 +187,7 @@ class InspectionSurplusRobotsView(
         )
 
     def post(self, request, *args, **kwargs):
-        ids = [pk for pk in request.POST.getlist("robot") if pk.isdigit()]
+        ids = [pk for pk in request.POST.getlist("robot") if re.fullmatch("[0-9]+", pk)]
         deleted = 0
         for robot in self.surplus().filter(pk__in=ids):
             robot.delete()  # per row: the cascade is logged
@@ -377,7 +377,7 @@ def photo_context(robot, day):
     }
 
 
-class RobotInspectionView(_RobotScopedMixin, TemplateView):
+class RobotInspectionView(TournamentLockedPostMixin, _RobotScopedMixin, TemplateView):
     """Record today's inspection for one robot; ``?date=`` shows another day read-only."""
 
     template_name = "soccer/inspection/robot.html"
@@ -395,7 +395,7 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
             form_class(initial=self._initial_for(view_date, match)), day=view_date, match=match
         )
 
-    def post(self, request, *args, **kwargs):
+    def locked_post(self, request, *args, **kwargs):
         form = build_inspection_form_class(self.profile.category)(request.POST)
         today = tournament_today(self.tournament)
         day = self.posted_day(today)
@@ -564,8 +564,8 @@ class RobotInspectionClearView(TournamentLockedPostMixin, _RobotScopedMixin, Vie
 
     required_caps = Cap.SOCCER_INSPECTION_OVERRIDE
 
-    def post(self, request, *args, **kwargs):
-        note = (request.POST.get("clear_note") or "").strip()
+    def locked_post(self, request, *args, **kwargs):
+        note = (request.POST.get("clear_note") or "").strip()[:500]
         block = self.open_conditional()
         if block is None:
             messages.info(request, f"Robot {self.robot.number} has no open conditions.")
