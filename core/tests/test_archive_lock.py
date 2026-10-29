@@ -210,6 +210,7 @@ LOCKED = frozenset(
         "soccer:match_edit",
         "soccer:match_referee_app",
         "soccer:match_referee_app_revoke",
+        "soccer:match_inspection_confirm",
         "soccer:match_referee_assign",
         "soccer:match_referee_remove",
         "soccer:match_referee_pin",
@@ -224,6 +225,7 @@ LOCKED = frozenset(
         "soccer:inspection_item_update",
         "soccer:inspection_standard_item",
         "soccer:robot_inspection",
+        "soccer:robot_inspection_clear",
         "soccer:robot_module_register",
         "soccer:robot_module_attach",
         "soccer:robot_module_detach",
@@ -347,6 +349,7 @@ ROOT = {
     "core:catigoal_import_confirm": R_IMPORT,
     "soccer_api:match_detail": R_NONE,
     "soccer_api:match_result": R_API,
+    "soccer_api:match_conditions": R_API,
     "core:mail_open": R_TELEMETRY,
     "core:mail_click": R_TELEMETRY,
     "core:join": R_NONE,  # the code entry form; writes nothing

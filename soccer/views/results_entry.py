@@ -21,7 +21,14 @@ from core.roles import Cap, Sport
 from core.scopes import leagues_with
 from core.team_reach import attach_reach
 from core.todo import TodoContext, league_todo, tournament_next_step
-from soccer.inspection import day_bounds, team_inspection_statuses, tournament_today
+from soccer.inspection import (
+    block_message,
+    day_bounds,
+    match_inspection_block,
+    match_inspection_blocks,
+    team_inspection_statuses,
+    tournament_today,
+)
 from soccer.models import LeagueInspectionProfile, Match
 from soccer.services.match_writes import (
     SCHEDULED_WITH_TEAMS,
@@ -72,7 +79,12 @@ def annotate_entry_rows(tournament, rows, tz):
                 profile_by_team[team_id] = profile
                 pairs.add((team_id, m.inspection_date))
     statuses = team_inspection_statuses(pairs, profile_by_team) if pairs else {}
+    # The pre-kick-off block: per robot, carried over from any earlier day.
+    blocks = match_inspection_blocks([m for m in rows if m.is_submittable])
     for m in rows:
+        m.home_block = m.away_block = None
+        for block in blocks.get(m.pk, []):
+            setattr(m, f"{block.side}_block", block)
         m.home_inspection = m.away_inspection = None
         if m.inspection_date is not None:
             m.home_inspection = statuses[(m.home_team_id, m.inspection_date)]
@@ -260,6 +272,9 @@ class MatchResultJSONView(MatchMixin, CapabilityRequiredMixin, View):
         if errors:
             return invalid_response(errors)
 
+        # Informational only: a score is never refused for an inspection (a team that cannot
+        # meet its conditions forfeits instead).
+        blocks = match_inspection_block(match)
         payload = completion_payload(match, home, away, comment, request.user)
         model_errors = shadow_validate_match_payload(match, payload)
         if model_errors:
@@ -289,6 +304,8 @@ class MatchResultJSONView(MatchMixin, CapabilityRequiredMixin, View):
         )
         body = result_body(match, propagation_failed)
         body["unlocked"] = self._enterable_codes(request.user, unlocked)
+        if blocks:
+            body["inspection_warning"] = block_message(blocks)
         return JsonResponse(body)
 
     def _enterable_codes(self, user, codes):

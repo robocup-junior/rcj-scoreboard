@@ -347,6 +347,7 @@ CAPABILITIES = {
     "soccer:inspection_standard_item": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "soccer:inspection_scan_robot": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
     "soccer:robot_inspection": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
+    "soccer:robot_inspection_clear": CapabilityRule(Cap.SOCCER_INSPECTION_OVERRIDE, "league"),
     "soccer:robot_module_register": CapabilityRule(Cap.SOCCER_MODULES_MANAGE, "league"),
     "soccer:robot_module_attach": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
     "soccer:robot_module_detach": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
@@ -555,6 +556,7 @@ EXCEPTIONS: dict[str, Rule] = {
     "soccer:match_edit": _MATCH_EDIT,
     "soccer:match_referee_app": _MATCH_EDIT,
     "soccer:match_referee_app_revoke": _MATCH_EDIT,
+    "soccer:match_inspection_confirm": _MATCH_EDIT,
     "soccer:match_referee_assign": _REFEREE_ASSIGN,
     "soccer:match_referee_remove": _REFEREE_ASSIGN,
     "soccer:match_referee_pin": _REFEREE_ASSIGN,
@@ -641,6 +643,7 @@ GLOBAL = {
     "core:shortlink_delete": G_SITE_ADMIN,
     "soccer_api:match_detail": G_API_TOKEN,
     "soccer_api:match_result": G_API_TOKEN,
+    "soccer_api:match_conditions": G_API_TOKEN,
 }
 
 

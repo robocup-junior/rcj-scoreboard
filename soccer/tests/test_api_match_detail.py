@@ -91,6 +91,10 @@ def test_full_payload_without_inspection_profile(stage, get_detail):
         "away_inspection_status": "missing",
         "away_inspection_notes": [],
         "away_inspection_robots": [],
+        "home_inspection_conditions": [],
+        "away_inspection_conditions": [],
+        "blocked": False,
+        "block_message": "",
         "field": None,
         "venue": None,  # deprecated alias read by soccer-referee-app
         "scheduled_start": None,
