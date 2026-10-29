@@ -13,8 +13,8 @@ from decimal import Decimal
 from core.models import League, Stage, Team
 from rescue.documents import RescueDocumentConfig
 from rescue.review import compute_material_scores
-from soccer import standings
 from soccer.models import SOCCER_LEAGUE_APP, AwardScore
+from soccer.ranking import stage_ranking
 
 #: Table 1 of the published rubric: 30, 27 and 25 points for the first three places, then
 #: ``28 - place``. Editable per tournament (``Tournament.award_scoring``).
@@ -46,10 +46,9 @@ def gameplay_points(place: int | None, scoring: dict) -> Decimal:
 def gameplay_places(league: League) -> dict[int, int]:
     """``{team_id: place}`` of the league's gameplay, from its last stage.
 
-    The one seam to the league's final ranking (#373, shared places from #432): it uses
-    ``soccer.ranking.stage_ranking`` of the last stage once that exists, and until then the
-    standings of the last finished stage. Teams without a place (nothing finished yet) are
-    left out and score no gameplay points."""
+    The one seam to the league's final ranking (#373, shared places from #432): the final
+    ranking of the last finished stage (``soccer.ranking.stage_ranking``). Teams without a
+    place (nothing finished yet) are left out and score no gameplay points."""
     stages = list(
         Stage.objects.filter(
             league=league, league_app=SOCCER_LEAGUE_APP, status=Stage.Status.COMPLETE
@@ -58,10 +57,6 @@ def gameplay_places(league: League) -> dict[int, int]:
     if not stages:
         return {}
     stage = stages[0]
-    try:
-        from soccer.ranking import stage_ranking
-    except ImportError:  # #373's final ranking has not landed: use the standings
-        return {row.team.pk: row.rank for row in standings.compute(stage)}
     return {row.team.pk: row.place for row in stage_ranking(stage) if row.place is not None}
 
 
