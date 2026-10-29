@@ -357,6 +357,18 @@ def test_an_import_marks_its_source_and_kind(league):
     assert (data["source"], data["import"], data["category"]) == ("import", "team_csv", "setup")
 
 
+def test_team_csv_import_is_tagged_as_an_import(host_client, league):
+    from django.core.files.uploadedfile import SimpleUploadedFile
+
+    kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev}
+    body = b"name,country,seed,start_number,mentor_name,mentor_email,members\nAlice,SK,,,,,\n"
+    upload = SimpleUploadedFile("teams.csv", body, content_type="text/csv")
+    host_client.post(reverse("tournament:team_import", kwargs=kwargs), {"csv_file": upload})
+    host_client.post(reverse("tournament:team_import_confirm", kwargs=kwargs))
+    data = _latest(Team.objects.get(league=league, name="Alice"), CREATE).additional_data
+    assert (data["source"], data["import"]) == ("import", "team_csv")
+
+
 # --- Query budget -----------------------------------------------------------------------
 
 

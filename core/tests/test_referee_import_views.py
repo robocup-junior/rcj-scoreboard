@@ -330,6 +330,7 @@ def test_import_is_audited(host_client, tournament, league):
     eligibility = LogEntry.objects.filter(content_type__model="refereeleagueeligibility")
     assert eligibility.exists()
     assert {e.additional_data["tournament_id"] for e in eligibility} == {tournament.pk}
+    assert {e.additional_data["source"] for e in [*entries, *eligibility]} == {"import"}
 
 
 def test_list_shows_import_button_to_referee_managers_only(client_as, tournament):

@@ -70,6 +70,7 @@ from django.db.models import Max
 from django_countries import countries
 from pymongo.errors import ConfigurationError, PyMongoError
 
+from core.audit import import_context
 from core.models import League, Stage, Team, Tournament
 from rescue.constants import RESCUE_APP_LABEL
 from rescue.forms import normalize_line_map_definition, normalize_maze_map_definition
@@ -811,7 +812,7 @@ class Command(BaseCommand):
 
         stats = ImportStats()
 
-        with transaction.atomic():
+        with import_context("rescue_cms"), transaction.atomic():
             # Under the row lock, like the CatiGoal committer: an archive that commits
             # while Mongo is read still stops the import.
             tournament = Tournament.objects.select_for_update().get(pk=tournament.pk)

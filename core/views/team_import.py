@@ -12,6 +12,7 @@ from django.shortcuts import redirect, render
 from django.views import View
 from django.views.generic.edit import FormView
 
+from core.audit import import_context
 from core.crud import FormPageMixin
 from core.csv_import import COLUMNS, parse_teams_csv
 from core.forms.team import CsvUploadForm
@@ -163,7 +164,7 @@ class TeamImportConfirmView(CapabilityRequiredMixin, LeagueScopedMixin, View):
 
         row = None
         try:
-            with transaction.atomic():
+            with import_context("team_csv"), transaction.atomic():
                 # Serialise concurrent confirms on the same league.
                 League.objects.select_for_update().get(pk=self.league.pk)
                 for row in stash["rows"]:

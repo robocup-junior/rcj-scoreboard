@@ -6,6 +6,7 @@ from datetime import UTC, date, datetime, time
 from zoneinfo import ZoneInfo
 
 import pytest
+from auditlog.models import LogEntry
 from django.contrib.messages import get_messages
 from django.urls import reverse
 
@@ -650,6 +651,11 @@ def test_map_import_accepts_cms_definition_and_updates_columns(client):
     assert resp.status_code in (302, 303)
 
     map_.refresh_from_db()
+    entry = LogEntry.objects.get_for_object(map_).latest("pk")
+    assert (entry.additional_data["source"], entry.additional_data["import"]) == (
+        "import",
+        "rescue_map_json",
+    )
     assert map_.name == "CMS Final"
     assert map_.width == 5
     assert map_.length == 6
@@ -894,6 +900,9 @@ def test_csv_import_preview_then_execute(client):
     assert run.round == round_
     assert run.field == field
     assert run.map == map_
+    data = LogEntry.objects.get_for_object(run).get().additional_data
+    assert (data["source"], data["import"]) == ("import", "rescue_csv")
+    assert data["involves"] == {"league_ids": [stage.league_id], "team_ids": [team.pk]}
 
 
 def test_csv_import_rejects_missing_columns(client):

@@ -18,6 +18,7 @@ from django.shortcuts import redirect, render
 from django.views import View
 from django.views.generic.edit import FormView
 
+from core.audit import import_context
 from core.crud import FormPageMixin
 from core.forms.referee import RefereeImportUploadForm
 from core.mixins import CapabilityRequiredMixin
@@ -287,7 +288,7 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
         # Popped before any work: every outcome (success or failure) consumes the stash.
         request.session.pop(key)
         try:
-            with transaction.atomic():
+            with import_context("referee_csv"), transaction.atomic():
                 self.apply(stash["rows"], set(stash["columns"]))
         except _ImportAborted as exc:
             return self.fail(f"Import aborted: {exc} No rows were committed.")
