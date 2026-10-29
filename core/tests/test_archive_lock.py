@@ -638,7 +638,8 @@ def _seed_one_entry(world):
     from core.models import StageEntry
 
     stage = world.stage["soccer"]
-    StageEntry.objects.filter(stage=stage).update(frozen_at=None, seed=None, group=None)
+    with unlogged_writes("test data: unfrozen, unseeded entries"):
+        StageEntry.objects.filter(stage=stage).update(frozen_at=None, seed=None, group=None)
     entries = list(stage.entries.order_by("pk"))
     body = {
         "form-TOTAL_FORMS": str(len(entries)),

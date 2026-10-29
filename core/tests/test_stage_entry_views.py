@@ -300,7 +300,8 @@ def test_bulk_update_reports_a_concurrent_edit_and_writes_nothing(host_client, s
 def test_bulk_update_does_not_conflict_on_an_untouched_row_edited_meanwhile(host_client, stage):
     a = StageEntryFactory(stage=stage, group=1, seed=1)
     b = StageEntryFactory(stage=stage, group=1, seed=2)
-    StageEntry.objects.filter(pk=b.pk).update(seed=9)
+    with unlogged_writes("test data: a concurrent edit of one row"):
+        StageEntry.objects.filter(pk=b.pk).update(seed=9)
     body = _bulk_body([a, b], {a: (1, 5)}, orig={a: (1, 1), b: (1, 2)})
     # b is submitted with its old values: not a host edit, so it is left alone.
     response = host_client.post(_url("entry_bulk_update", stage), body)
@@ -392,7 +393,8 @@ def test_delete_refused_when_the_team_has_a_reported_match(host_client, stage):
         home_team=entry.team,
         away_team=other.team,
     )
-    Match.objects.filter(stage=stage).update(status=Match.Status.COMPLETED)
+    with unlogged_writes("test data: a completed match"):
+        Match.objects.filter(stage=stage).update(status=Match.Status.COMPLETED)
     response = host_client.post(_url("entry_delete", stage, entry))
     assert response.status_code == 200
     assert "reported match" in response.context["delete_error"]

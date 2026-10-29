@@ -187,9 +187,10 @@ class TestResolve:
 
     def test_tied_feeder_without_dependents_is_a_noop(self):
         match = MatchFactory()
-        Match.objects.filter(pk=match.pk).update(
-            status=S.COMPLETED, home_goals=1, away_goals=1, home_points=1, away_points=1
-        )
+        with unlogged_writes("test data: a completed drawn match set up directly"):
+            Match.objects.filter(pk=match.pk).update(
+                status=S.COMPLETED, home_goals=1, away_goals=1, home_points=1, away_points=1
+            )
         assert resolve_downstream_placeholders(*_fresh(match)) == 0
 
     def test_does_not_cross_into_another_tournament_with_colliding_codes(self):
