@@ -145,6 +145,38 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             return None
         return join_link(self.request, tournament)
 
+    def _todo_groups(self):
+        """Per league: what is left, what is done and what was dismissed (#386).
+
+        Leaves the dashboard only when every item of every league is done.
+        """
+        todo_ctx = TodoContext.load(self.tournament, staff=self.staff)
+        started = todo_ctx.now >= todo_ctx.event_start
+        groups = []
+        for league, items in tournament_todo(
+            self.tournament, staff=self.staff, ctx=todo_ctx
+        ).items():
+            panel = build_panel(
+                items,
+                staff=self.staff,
+                now=todo_ctx.now,
+                started=started,
+                read_only=self.tournament.is_archived,
+            )
+            if not panel.empty:
+                label = league.name if league else "Whole tournament"
+                groups.append(
+                    {
+                        "key": league.abbrev if league else "tournament",
+                        "label": label,
+                        "abbrev": league.abbrev if league else "",
+                        "panel": panel,
+                    }
+                )
+        if all(group["panel"].all_done for group in groups):
+            return []
+        return groups
+
 
 class SetupChecklistToggleView(CapabilityRequiredMixin, View):
     """POST ``hidden=1`` dismisses the dashboard checklist; anything else shows it again."""
@@ -192,38 +224,6 @@ def create_tournament(form: TournamentCreateForm, host) -> Tournament:
                 tournament, template, keep_hours=bool(form.cleaned_data.get("day_starts_at"))
             )
     return tournament
-
-    def _todo_groups(self):
-        """Per league: what is left, what is done and what was dismissed (#386).
-
-        Leaves the dashboard only when every item of every league is done.
-        """
-        todo_ctx = TodoContext.load(self.tournament, staff=self.staff)
-        started = todo_ctx.now >= todo_ctx.event_start
-        groups = []
-        for league, items in tournament_todo(
-            self.tournament, staff=self.staff, ctx=todo_ctx
-        ).items():
-            panel = build_panel(
-                items,
-                staff=self.staff,
-                now=todo_ctx.now,
-                started=started,
-                read_only=self.tournament.is_archived,
-            )
-            if not panel.empty:
-                label = league.name if league else "Whole tournament"
-                groups.append(
-                    {
-                        "key": league.abbrev if league else "tournament",
-                        "label": label,
-                        "abbrev": league.abbrev if league else "",
-                        "panel": panel,
-                    }
-                )
-        if all(group["panel"].all_done for group in groups):
-            return []
-        return groups
 
 
 class TournamentCreateView(RegionAdminRequiredMixin, FailedSaveStatusMixin, FormView):
