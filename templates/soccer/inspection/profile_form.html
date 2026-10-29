@@ -1,6 +1,21 @@
 {% extends "crud/form.html" %}
+{% load static %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
   <span class="cur">Inspection profile</span>
 {% endblock %}
+
+{% block form_fields %}
+  {% for field in form %}
+    {% include "tournament/_form_field.html" with field=field %}
+  {% endfor %}
+  {% if pregame_today %}
+    {# inspection_profile_warning.js shows this only while "Before every game" is selected. #}
+    <div class="alert alert-warning" role="alert" data-pregame-warning{% if not pregame_selected %} hidden{% endif %}>
+      {{ pregame_today }} match{{ pregame_today|pluralize:"es" }} today {{ pregame_today|pluralize:"needs,will need" }} a pre-game inspection.
+    </div>
+  {% endif %}
+{% endblock %}
+
+{% block form_after %}<script src="{% static 'js/inspection_profile_warning.js' %}" defer></script>{% endblock %}

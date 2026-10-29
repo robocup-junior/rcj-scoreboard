@@ -41,6 +41,7 @@ from soccer.inspection_forms import (
     build_inspection_form_class,
 )
 from soccer.inspection_photos import ROBOT_PHOTO_MAX_BYTES
+from soccer.inspection_rules import pregame_matches_today, pregame_warning_text
 from soccer.models import (
     Inspection,
     InspectionMeasurement,
@@ -80,10 +81,29 @@ class LeagueInspectionProfileView(
         kwargs["instance"] = LeagueInspectionProfile.objects.filter(league=self.league).first()
         return kwargs
 
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        saved = ctx["form"].instance
+        already = saved.pk is not None and saved.mode == LeagueInspectionProfile.Mode.EVERY_GAME
+        # Shown while "before every game" is selected and not yet saved (JS follows the radios).
+        ctx["pregame_today"] = 0 if already else pregame_matches_today(self.league)
+        ctx["pregame_selected"] = ctx["form"]["mode"].value() == "every_game"
+        return ctx
+
     def form_valid(self, form):
         form.instance.league = self.league
+        was_every_game = (
+            form.instance.pk is not None
+            and LeagueInspectionProfile.objects.filter(
+                pk=form.instance.pk, mode=LeagueInspectionProfile.Mode.EVERY_GAME
+            ).exists()
+        )
         form.save()
         messages.success(self.request, "Inspection profile saved.")
+        if form.instance.mode == LeagueInspectionProfile.Mode.EVERY_GAME and not was_every_game:
+            count = pregame_matches_today(self.league)
+            if count:
+                messages.warning(self.request, pregame_warning_text(count))
         self.has_surplus = Robot.objects.filter(
             team__league=self.league, number__gt=form.instance.robots_per_team
         ).exists()

@@ -184,7 +184,8 @@ auto-configure its screen.
     forfeits. A result response may carry `inspection_warning` (same text).
 
   - Inspection modes (#403): the per-league profile's "Inspection required" setting is
-    `once`, `daily` (default) or `every_game`. The payload carries `inspection_mode`
+    `once`, `daily` or `every_game` (the default for soccer leagues; Rescue and OnStage
+    profiles default to `daily`). The payload carries `inspection_mode`
     (`null` without a profile), `{side}_can_play`, and per robot `can_play`, `needs`
     (`inspection`, `inspection_today`, `failed`, `conditions`, `pregame_inspection`) and
     `pregame_inspected` (`null` outside `every_game`). All of it is computed for the
@@ -196,7 +197,8 @@ auto-configure its screen.
     reason per robot is in `needs`. Only conditions can be confirmed through
     `match/conditions/`; the others are fixed at the inspection desk.
 
-  - What each mode means (#403): `once` counts a robot's latest inspection for the whole
+  - What each mode means (#403): the default is `every_game`, so a robot without an inspection
+    for the match shows as blocked until it is inspected (a score is still never refused). `once` counts a robot's latest inspection for the whole
     event; `daily` needs one on the match's day; `every_game` needs a full inspection
     recorded for that match (`pregame_inspected`), made at the inspection desk or from the
     match page's "Inspect robot N now". The block is a pre-kick-off gate, not a score
