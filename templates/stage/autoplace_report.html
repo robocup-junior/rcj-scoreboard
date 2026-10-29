@@ -70,6 +70,7 @@
       {% for fix in autoplace_fixes %}
         {% if fix.cap in caps %}<a class="btn btn-sm" href="{{ fix.url }}">{{ fix.label }}</a>{% else %}<span class="muted">Ask a host to {{ fix.label|lower }}.</span>{% endif %}
       {% endfor %}
+      {% if report.rest_clashes %}<a class="btn btn-sm" href="{% url 'soccer:stage_rest_clashes' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Resolve {{ report.rest_clashes }} rest clash{{ report.rest_clashes|pluralize:",es" }}</a>{% endif %}
       {% if report.all_waiting_for_teams %}
         <span class="muted">These matches are placed once the matches before them have a time.</span>
       {% else %}

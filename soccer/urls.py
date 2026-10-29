@@ -11,6 +11,7 @@ from soccer.views import (
     inspection,
     match_edit,
     progress,
+    rest_clashes,
     results_entry,
     schedule,
     standings,
@@ -74,6 +75,11 @@ robot_patterns = [
 
 league_patterns = [
     path("stages/<int:pk>/schedule/", schedule.StageScheduleView.as_view(), name="stage_schedule"),
+    path(
+        "stages/<int:pk>/rest-clashes/",
+        rest_clashes.StageRestClashesView.as_view(),
+        name="stage_rest_clashes",
+    ),
     path(
         "inspection/",
         inspection.LeagueInspectionDashboardView.as_view(),

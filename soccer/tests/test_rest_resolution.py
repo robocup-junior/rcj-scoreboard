@@ -1,0 +1,257 @@
+"""#388 B4b: ranked options for a match that only fits by breaking a team's rest."""
+
+import datetime
+
+import pytest
+from auditlog.models import LogEntry
+
+from core.models import EventBlock
+from core.tests.factories import StageFactory, TeamFactory, UserFactory
+from soccer import scheduling
+from soccer.models import Match
+from soccer.rest_resolution import rest_clashes
+from soccer.schedule_changes import ScheduleChange, ScheduleChangeError, change_schedule
+from soccer.schedule_problems import BLOCKED_PERIOD, TEAM_REST
+from soccer.tests.scheduling_helpers import (
+    at,
+    eligible_referee,
+    open_field,
+    pending_match,
+    scheduled_match,
+    slot_25,
+)
+from soccer.views.rest_clashes import rest_clashes_url
+
+pytestmark = pytest.mark.django_db
+
+
+def _rest(tournament, **flags):
+    template = tournament.schedule_template
+    template.rest_free_slots = 1
+    for name, value in flags.items():
+        setattr(template, name, value)
+    template.save()
+
+
+def _url(stage):
+    return rest_clashes_url(stage)
+
+
+def _clash(tournament, league, *, window_end=datetime.time(9, 50)):
+    """Team ``a`` plays 09:00 and has a second match that fits only at 09:25 or later, no rest."""
+    slot_25(tournament)
+    _rest(tournament)
+    open_field(tournament, start=datetime.time(9), end=window_end)
+    eligible_referee(league)
+    stage = StageFactory(league=league)
+    a = TeamFactory(league=league)
+    pending_match(stage, sequence=1, home_team=a, away_team=TeamFactory(league=league))
+    second = pending_match(stage, sequence=2, home_team=a, away_team=TeamFactory(league=league))
+    scheduling.autoplace_stage(stage)  # places the first and leaves the second as TEAM_REST
+    return stage, a, second
+
+
+def test_lists_the_clash_with_options_and_places_nothing(tournament, league):
+    stage, a, second = _clash(tournament, league)
+
+    [clash] = rest_clashes(stage)
+
+    assert clash.match == second
+    assert clash.options and clash.options[0].recommended
+    assert clash.options[0].start == at(tournament, 9, 25)
+    assert [hit.team for hit in clash.options[0].hits] == [a]
+    second.refresh_from_db()
+    assert second.scheduled_start is None
+    assert Match.objects.filter(stage=stage, scheduled_start__isnull=False).count() == 1
+
+
+def test_spread_evenly_ranks_the_team_with_fewest_back_to_back_first(tournament, league):
+    slot_25(tournament)
+    _rest(tournament, rest_spread_evenly=True, rest_suggest_candidates=True)
+    field = open_field(tournament, start=datetime.time(9), end=datetime.time(12))
+    eligible_referee(league)
+    stage = StageFactory(league=league)
+    busy, calm = (TeamFactory(league=league) for _ in range(2))
+    other_field = open_field(tournament, start=datetime.time(9), end=datetime.time(12))
+    # ``busy`` already plays three in a row; ``calm`` has one match at 09:50-10:15.
+    for hour, minute in ((9, 0), (9, 25), (9, 50)):
+        scheduled_match(
+            stage,
+            start=at(tournament, hour, minute),
+            field=field,
+            home_team=busy,
+            away_team=TeamFactory(league=league),
+        )
+    scheduled_match(
+        stage,
+        start=at(tournament, 10, 15),
+        field=other_field,
+        home_team=calm,
+        away_team=TeamFactory(league=league),
+    )
+    # busy and calm meet: free fields leave only slots next to one of their matches.
+    match = pending_match(stage, sequence=9, home_team=busy, away_team=calm)
+    state = scheduling._build_preload(stage)
+    from soccer.rest_resolution import _options_for, _standing_lookup
+
+    options = _options_for(
+        match, state, tournament.schedule_template, _standing_lookup(stage), 1, None
+    )
+
+    assert options
+    counts = [max(h.back_to_back for h in o.hits) for o in options]
+    assert counts == sorted(counts)  # the fewest back-to-back first
+    assert options[0].recommended and not any(o.recommended for o in options[1:])
+
+
+def _multi(tournament, league):
+    """Team ``a`` plays at 09:00 and 10:15; every free slot on the field touches one of them."""
+    slot_25(tournament)
+    _rest(tournament)
+    field = open_field(tournament, start=datetime.time(9), end=datetime.time(11, 5))
+    eligible_referee(league)
+    stage = StageFactory(league=league)
+    a = TeamFactory(league=league)
+    for sequence, (hour, minute) in enumerate(((9, 0), (10, 15)), start=1):
+        scheduled_match(
+            stage,
+            sequence=sequence,
+            start=at(tournament, hour, minute),
+            field=field,
+            home_team=a,
+            away_team=TeamFactory(league=league),
+        )
+    return stage, a, pending_match(stage, sequence=9, home_team=a)
+
+
+def test_suggestions_list_several_slots_ranked_earliest_first_on_a_tie(tournament, league):
+    stage, _a, _match = _multi(tournament, league)
+    options = rest_clashes(stage)[0].options
+    assert [o.start for o in options] == [
+        at(tournament, 9, 25),
+        at(tournament, 9, 50),
+        at(tournament, 10, 40),
+    ]
+    # 9:25 and 9:50 each touch one match; so does 10:40: the first one is the best.
+    assert [o.recommended for o in options] == [True, False, False]
+
+
+def test_without_suggestions_only_the_earliest_option_is_listed(tournament, league):
+    stage, _a, _match = _multi(tournament, league)
+    _rest(tournament, rest_suggest_candidates=False)
+    [clash] = rest_clashes(stage)
+    assert len(clash.options) == 1
+
+
+def test_confirming_places_the_match_and_logs_the_accepted_rest(client, host, tournament, league):
+    stage, _a, second = _clash(tournament, league)
+    [clash] = rest_clashes(stage)
+    option = clash.options[0]
+    client.force_login(host)
+
+    page = client.get(_url(stage))
+    assert page.status_code == 200 and b"Place here" in page.content
+
+    response = client.post(
+        _url(stage),
+        {
+            "match": second.pk,
+            "version": second.version,
+            "start": option.start.isoformat(),
+            "field": option.field.pk,
+            "confirm": "1",
+        },
+    )
+
+    assert response.status_code == 302
+    second.refresh_from_db()
+    assert second.scheduled_start == option.start
+    entry = LogEntry.objects.filter(object_pk=str(second.pk)).latest("timestamp")
+    assert "confirmed_team_rest" in entry.changes
+
+
+def test_nothing_is_placed_without_the_confirmation(client, host, tournament, league):
+    stage, _a, second = _clash(tournament, league)
+    [clash] = rest_clashes(stage)
+    option = clash.options[0]
+    client.force_login(host)
+
+    response = client.post(
+        _url(stage),
+        {
+            "match": second.pk,
+            "version": second.version,
+            "start": option.start.isoformat(),
+            "field": option.field.pk,
+        },
+    )
+
+    assert response.status_code == 200 and b"Nothing was placed" in response.content
+    second.refresh_from_db()
+    assert second.scheduled_start is None
+
+
+def test_a_stale_version_is_refused(client, host, tournament, league):
+    stage, _, second = _clash(tournament, league)
+    [clash] = rest_clashes(stage)
+    option = clash.options[0]
+    client.force_login(host)
+    response = client.post(
+        _url(stage),
+        {
+            "match": second.pk,
+            "version": second.version + 5,
+            "start": option.start.isoformat(),
+            "field": option.field.pk,
+            "confirm": "1",
+        },
+    )
+    assert response.status_code == 409
+    second.refresh_from_db()
+    assert second.scheduled_start is None
+
+
+def test_accepting_a_rest_clash_does_not_wave_a_blocked_period(tournament, stage):
+    slot_25(tournament)
+    _rest(tournament)
+    field = open_field(tournament)
+    team = scheduled_match(stage, start=at(tournament, 9), field=field).home_team
+    match = pending_match(stage, home_team=team)
+    EventBlock.objects.create(
+        tournament=tournament,
+        name="Ceremony",
+        date=tournament.start_date,
+        starts_at=datetime.time(9, 25),
+        ends_at=datetime.time(9, 50),
+        kind=EventBlock.Kind.BLOCKED,
+        grid_after="restart",
+    )
+    change = ScheduleChange(match, match.version, at(tournament, 9, 25), field)
+
+    with pytest.raises(ScheduleChangeError) as caught:
+        change_schedule([change], accepted_problems={(match.pk, TEAM_REST)})
+    assert caught.value.needs_confirm and "blocked period" in caught.value.errors[0]
+    assert "less rest" not in " ".join(caught.value.errors)
+
+    change_schedule([change], accepted_problems={(match.pk, TEAM_REST), (match.pk, BLOCKED_PERIOD)})
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 9, 25)
+
+
+def test_the_page_shows_schedule_problems_from_the_scan(client, host, tournament, stage):
+    slot_25(tournament)
+    _rest(tournament)
+    field = open_field(tournament)
+    first = scheduled_match(stage, start=at(tournament, 9), field=field)
+    scheduled_match(stage, start=at(tournament, 9, 25), field=field, home_team=first.home_team)
+    client.force_login(host)
+
+    page = client.get(_url(stage))
+
+    assert b'data-problem="team_rest"' in page.content
+
+
+def test_a_viewer_without_schedule_edit_is_refused(client, tournament, stage):
+    client.force_login(UserFactory())
+    assert client.get(_url(stage)).status_code in (403, 404)
+    assert client.post(_url(stage), {}).status_code in (403, 404)

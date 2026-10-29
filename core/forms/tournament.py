@@ -677,12 +677,23 @@ class ScheduleTemplateForm(forms.ModelForm):
         "apply_grid_anchor_to_leagues",
         "referees_per_match",
         "rest_free_slots",
+        "rest_suggest_candidates",
+        "rest_spread_evenly",
+        "rest_prefer_low_stakes",
         "autoplace_enabled",
     ]
 
     class Meta:
         model = ScheduleTemplate
-        fields = ["grid_anchor", "referees_per_match", "rest_free_slots", "autoplace_enabled"]
+        fields = [
+            "grid_anchor",
+            "referees_per_match",
+            "rest_free_slots",
+            "rest_suggest_candidates",
+            "rest_spread_evenly",
+            "rest_prefer_low_stakes",
+            "autoplace_enabled",
+        ]
         help_texts = {
             "autoplace_enabled": (
                 "When on, auto-placement may schedule this tournament's "

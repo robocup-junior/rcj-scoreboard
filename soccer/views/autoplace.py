@@ -207,6 +207,13 @@ class _AutoplaceReport:
     cancelled_remaining: int = 0
 
     @property
+    def rest_clashes(self) -> int:
+        """Unplaced matches that only fit by breaking a team's rest: the host decides (#388)."""
+        return sum(
+            1 for row in self.unplaced if row.get("reason") == UnplacedReason.TEAM_REST.value
+        )
+
+    @property
     def understaffed(self) -> list[dict]:
         """Placed matches that got fewer referees than the stage asked for."""
         return [row for row in self.placed if row.get("staffing_label")]
