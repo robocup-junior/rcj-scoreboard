@@ -197,15 +197,25 @@ def _apply_fallback(tied):
     return ordered
 
 
-def _fallback_key(r):
-    # Team.seed (tournament-wide), not StageEntry.seed, which is an auto-seed output.
-    t = r.team
+def forced_tiebreak_key(team):
+    """Sort key that forces an order on teams the sporting criteria cannot separate.
+
+    The one place that decides the forced order (start number, then team seed, then id), so
+    it can become a per-league setting (#432). Used where an order is needed (the cut into
+    the next stage, Swiss pairing, listing teams that share a place); a final ranking lets
+    such teams share a place instead.
+    """
     inf = float("inf")
     return (
-        t.start_number if t.start_number is not None else inf,
-        t.seed if t.seed is not None else inf,
-        t.id,
+        team.start_number if team.start_number is not None else inf,
+        team.seed if team.seed is not None else inf,
+        team.id,
     )
+
+
+def _fallback_key(r):
+    # Team.seed (tournament-wide), not StageEntry.seed, which is an auto-seed output.
+    return forced_tiebreak_key(r.team)
 
 
 def _group_consecutive(rows, key):
