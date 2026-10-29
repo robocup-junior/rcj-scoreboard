@@ -16,14 +16,16 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.archive import ARCHIVED_MESSAGE, TournamentArchived, lock_tournament
-from core.models import Field, League, Tournament
+from core.models import Field, League, StageEntry, Tournament
 from core.referee_import import COLUMNS
 from core.tests.factories import FieldFactory, LeagueFactory
 from rescue.models import RescueField, RescueRound
 from soccer.assignments import AssignmentError, assign_referee, remove_referee
-from soccer.fixtures import FixtureGenerationError, generate_single_elim
+from soccer.fixtures import FixtureGenerationError, generate_fixtures, generate_single_elim
 from soccer.models import (
+    STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
+    STAGE_TYPE_SWISS,
     FieldAvailability,
     Match,
     MatchReferee,
@@ -36,6 +38,7 @@ from soccer.schedule_changes import (
     resolve_match,
 )
 from soccer.scheduling import autoplace_stage
+from soccer.services import AutoSeedError, auto_seed_from_source
 from soccer.tests.factories import (
     FieldAvailabilityFactory,
     MatchFactory,
@@ -240,6 +243,18 @@ def test_rescue_bulk_add_refuses_an_archive_after_dispatch(
     assert model.objects.filter(tournament=tournament).count() == before
 
 
+@pytest.mark.parametrize(("plural", "model"), [("rounds", RescueRound), ("fields", RescueField)])
+def test_rescue_single_add_refuses_an_archive_after_dispatch(
+    host_client, tournament, plural, model, archive_after_dispatch
+):
+    before = model.objects.filter(tournament=tournament).count()
+    response = host_client.post(
+        reverse(f"rescue:{plural}", kwargs={"slug": tournament.slug}), {"name": "Late 1"}
+    )
+    _assert_locked_page(response)
+    assert model.objects.filter(tournament=tournament).count() == before
+
+
 def test_bulk_add_answers_json_callers_in_their_shape(
     host_client, tournament, archive_after_dispatch
 ):
@@ -320,6 +335,25 @@ def test_autoplace_refuses_an_archive_after_the_check(stage):
         autoplace_stage(stage)
     match.refresh_from_db()
     assert match.scheduled_start is None
+
+
+@pytest.mark.parametrize("stage_type", [STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SWISS])
+def test_round_robin_and_swiss_generation_refuse_an_archive_after_the_check(stage_type):
+    stage, _ = make_soccer_stage(stage_type, entries=4)
+    _archive(stage.league.tournament)
+    with pytest.raises(FixtureGenerationError, match="archived"):
+        generate_fixtures(stage)
+    assert not Match.objects.filter(stage=stage).exists()
+    assert not stage.entries.filter(frozen_at__isnull=False).exists()
+
+
+def test_auto_seed_refuses_an_archive_after_the_check(stage):
+    entries = list(StageEntry.objects.filter(stage=stage).values_list("pk", flat=True))
+    _archive(stage.league.tournament)
+    # AutoSeedError is what the seeding and advance views already render.
+    with pytest.raises(AutoSeedError, match="archived"):
+        auto_seed_from_source(stage)
+    assert list(StageEntry.objects.filter(stage=stage).values_list("pk", flat=True)) == entries
 
 
 def test_single_elim_generation_refuses_an_archive_after_the_check():

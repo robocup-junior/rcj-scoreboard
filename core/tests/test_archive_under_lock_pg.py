@@ -15,7 +15,11 @@ from django.urls import reverse
 
 from core.models import Tournament
 from core.tests.factories import FieldFactory, LeagueFactory
-from soccer.models import FieldAvailability
+from rescue.models import RescueField, RescueRound
+from soccer.fixtures import FixtureGenerationError, generate_fixtures
+from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SWISS, FieldAvailability, Match
+from soccer.services import AutoSeedError, auto_seed_from_source
+from soccer.tests.factories import make_soccer_stage
 
 pytestmark = [
     pytest.mark.django_db(transaction=True),
@@ -135,3 +139,34 @@ def test_availability_create_refuses_an_archive_that_commits_while_it_waits(host
     response = race(league.tournament, lambda: host_client.post(url, data))
     assert response.status_code == 423
     assert not FieldAvailability.objects.exists()
+
+
+def _raised(call):
+    try:
+        call()
+    except Exception as exc:  # the refusal is the result under test
+        return exc
+    return None
+
+
+@pytest.mark.parametrize("stage_type", [STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SWISS])
+def test_fixture_generation_refuses_an_archive_that_commits_while_it_waits(stage_type):
+    stage, _ = make_soccer_stage(stage_type, entries=4)
+    exc = race(stage.league.tournament, lambda: _raised(lambda: generate_fixtures(stage)))
+    assert isinstance(exc, FixtureGenerationError) and "archived" in str(exc)
+    assert not Match.objects.filter(stage=stage).exists()
+
+
+def test_auto_seed_refuses_an_archive_that_commits_while_it_waits(stage):
+    exc = race(stage.league.tournament, lambda: _raised(lambda: auto_seed_from_source(stage)))
+    assert isinstance(exc, AutoSeedError) and "archived" in str(exc)
+
+
+@pytest.mark.parametrize(("plural", "model"), [("rounds", RescueRound), ("fields", RescueField)])
+def test_rescue_single_add_refuses_an_archive_that_commits_while_it_waits(
+    host_client, tournament, plural, model
+):
+    url = reverse(f"rescue:{plural}", kwargs={"slug": tournament.slug})
+    response = race(tournament, lambda: host_client.post(url, {"name": "Late 1"}))
+    assert response.status_code == 423
+    assert not model.objects.filter(tournament=tournament).exists()
