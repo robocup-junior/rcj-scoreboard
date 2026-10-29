@@ -35,6 +35,7 @@ from core.scopes import can_create_tournaments, reviewable_requests, tournaments
 from core.setup_apply import apply_template
 from core.team_contacts import linked_teams
 from core.views.join import join_link
+from core.views.setup_wizard import next_open_step
 from core.views.volunteer_request import volunteer_link
 
 
@@ -105,6 +106,9 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
                 if not self.tournament.setup_checklist_hidden:
                     ctx["setup_steps"] = steps
                     ctx["setup_done"] = sum(step.done for step in steps)
+            ctx["continue_setup"] = (
+                next_open_step(self.tournament) if self.tournament.setup_template else None
+            )
             ctx["pending_volunteer_requests"] = self.tournament.volunteer_requests.filter(
                 status=VolunteerRequest.Status.PENDING
             ).count()

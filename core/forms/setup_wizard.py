@@ -78,7 +78,8 @@ class LeaguesStepForm(forms.Form):
         if unknown := ticked - set(BY_KEY):
             raise forms.ValidationError(f"Unknown league: {', '.join(sorted(unknown))}.")
         # An existing league stays whatever the box says: this step only adds.
-        return sorted(ticked | self.existing)
+        # In catalog order, so leagues are created (and numbered) the way the picker does.
+        return [e.key for e in CATALOG if e.key in ticked | self.existing]
 
     def clean_grid_start(self):
         value = self.cleaned_data["grid_start"]

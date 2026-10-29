@@ -36,6 +36,12 @@
 {% endblock %}
 
 {% block tournament_content %}
+{% if continue_setup %}
+  <div class="alert alert-info" role="status">
+    <a href="{% url 'tournament:setup' slug=tournament.slug %}">Continue setup: {{ continue_setup.label }} →</a>
+  </div>
+{% endif %}
+
 {% if pending_volunteer_requests %}
   <div class="alert alert-info" role="status">
     <a href="{% url 'tournament:referee_list' slug=tournament.slug %}#volunteer-requests">

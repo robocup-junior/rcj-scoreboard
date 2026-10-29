@@ -38,7 +38,7 @@
   {% endfor %}
   <div class="page-actions d-flex gap-2">
     <a class="btn btn-outline-secondary" href="{% url 'tournament:setup_venue' slug=tournament.slug %}">Back</a>
-    <a class="btn btn-outline-secondary" href="{% url 'tournament:setup' slug=tournament.slug %}">Skip</a>
+    <a class="btn btn-outline-secondary" href="{% url 'tournament:setup_people' slug=tournament.slug %}">Skip</a>
     <button type="submit" class="btn btn-primary">Save and continue</button>
   </div>
 </form>
