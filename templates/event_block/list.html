@@ -4,6 +4,7 @@
 
 {% block tournament_actions %}
   <a class="btn" href="{% url 'tournament:ical_links' slug=tournament.slug %}">Calendar links</a>
+  {% if "tournament.settings" in caps %}<a class="btn" href="{% url 'tournament:calendar_feeds' slug=tournament.slug %}">Calendar feeds</a>{% endif %}
   {% if can_add %}<a class="btn btn-primary" href="{% url 'tournament:event_block_create' slug=tournament.slug %}">Add block</a>{% endif %}
 {% endblock %}
 

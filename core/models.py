@@ -914,9 +914,10 @@ for _model, _path in (
     (StageRound, "stage__league__tournament"),
     (StaffGrant, "tournament"),
     (TournamentMembership, "tournament"),
-    (EventBlock, "tournament"),
 ):
     audit_register(_model, tournament=_path)
+# ``source_event`` is plumbing: deleting a feed's staged events clears it by SET_NULL.
+audit_register(EventBlock, tournament="tournament", exclude_fields=["source_event"])
 audit_register(Field, tournament="tournament", m2m_fields={"leagues"})
 # Above any tournament: their entries are site-scoped (core.audit.SITE_MODELS). The password
 # hash never reaches the log, a login is not a change to the account, and the sidebar's

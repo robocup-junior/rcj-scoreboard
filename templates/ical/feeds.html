@@ -1,0 +1,54 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block tournament_heading %}Calendar feeds{% endblock %}
+
+{% block tournament_actions %}
+  <a class="btn" href="{% url 'tournament:event_block_list' slug=tournament.slug %}">Event blocks</a>
+  {% if can_add %}<a class="btn btn-primary" href="{% url 'tournament:calendar_feed_create' slug=tournament.slug %}">Add a calendar</a>{% endif %}
+{% endblock %}
+
+{% block tournament_content %}
+<p class="text-muted">
+  Subscribe the event to a shared calendar (Google, Nextcloud, Outlook). Its entries become event
+  blocks: <strong>blocked</strong> keeps matches out, <strong>soft</strong> is avoided but may be used with a
+  warning, <strong>info</strong> is shown only, <strong>hidden</strong> is counted but not shown. Changes in the
+  calendar update the blocks. Only hosts see the calendar's address.
+</p>
+{% if not runner_alive %}
+  <div class="alert alert-secondary" role="status">Automatic sync is not running on this server. Use <em>Sync now</em>, or ask whoever runs the server to schedule <code>manage.py sync_calendar_feeds</code>.</div>
+{% endif %}
+<div class="panel mb-3">
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless stack" aria-label="Calendar feeds">
+      <thead><tr><th>Calendar</th><th>Entries mean</th><th>Imported</th><th>Last sync</th><th style="text-align:right">Actions</th></tr></thead>
+      <tbody>
+        {% for row in rows %}
+          <tr>
+            <td class="stack-title">
+              <a href="{% url 'tournament:calendar_feed_detail' slug=tournament.slug pk=row.feed.pk %}">{{ row.feed.name }}</a>
+              <div class="text-muted small">{{ row.host|default:"" }}{% if not row.feed.enabled %} &middot; paused{% endif %}</div>
+            </td>
+            <td><span class="pill {% if row.feed.default_kind == 'blocked' %}accent{% elif row.feed.default_kind == 'soft' %}warn{% else %}mute{% endif %}">{{ row.feed.get_default_kind_display|truncatechars:12 }}</span></td>
+            <td>{{ row.feed.event_count }} entries, {{ row.feed.block_count }} blocks</td>
+            <td>
+              {% if row.last_run %}
+                {{ row.last_run.started_at|date:"j M H:i" }}
+                <span class="pill {% if row.last_run.status == 'error' %}danger{% elif row.last_run.status == 'held' %}warn{% else %}mute{% endif %}">{{ row.last_run.get_status_display }}</span>
+              {% else %}<span class="text-muted">Never</span>{% endif %}
+              {% if row.failing %}<div class="text-danger small">Failing since {{ row.feed.consecutive_failures }} attempts: {{ row.feed.last_error }}</div>{% endif %}
+              {% if row.stale and not row.failing %}<div class="text-muted small">Not updated for a while.</div>{% endif %}
+              {% if row.held %}<div class="small"><a href="{% url 'tournament:calendar_feed_detail' slug=tournament.slug pk=row.feed.pk %}">Held for your review</a></div>{% endif %}
+            </td>
+            <td class="stack-actions" style="text-align:right">
+              <form method="post" action="{% url 'tournament:calendar_feed_sync' slug=tournament.slug pk=row.feed.pk %}" class="d-inline">{% csrf_token %}<button type="submit" class="btn btn-sm btn-outline-secondary">Sync now</button></form>
+              <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:calendar_feed_edit' slug=tournament.slug pk=row.feed.pk %}">Edit</a>
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="5" class="text-muted">No calendars yet. <a href="{% url 'tournament:calendar_feed_create' slug=tournament.slug %}">Add the first one</a>.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
