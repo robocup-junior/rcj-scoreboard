@@ -30,7 +30,7 @@ from tests.helpers import assert_access, make_scorer
 
 pytestmark = pytest.mark.django_db
 
-COLUMNS = ["Match", "Teams", "Status / result", "Kickoff", "Field", "Referees", "Action"]
+COLUMNS = ["Match", "Teams", "Status / result", "Time", "Field", "Referees", "Action"]
 
 
 def progress_url(stage):
@@ -183,7 +183,7 @@ def test_row_renders_every_column(scorer_client, tournament, league, stage):
     assert cell(html, "Status / result") == "Scheduled —"
     assert "status-scheduled" in html
     # Tournament timezone is Europe/London: 09:30 UTC is 10:30 BST.
-    assert cell(html, "Kickoff") == "Fri 1 May 10:30"
+    assert cell(html, "Time") == "Fri 1 May 10:30"
     assert cell(html, "Field") == "Pitch A"
     assert cell(html, "Referees") == "AS"
     edit_url = reverse("soccer:match_edit", kwargs={"slug": tournament.slug, "code": "RR-A"})
@@ -203,9 +203,27 @@ def test_completed_row_shows_score(scorer_client, stage):
 def test_unplaced_row_shows_explicit_missing_copy(scorer_client, stage):
     MatchFactory(stage=stage, group=1, scheduled_start=None, field=None)
     html = get_html(scorer_client, stage)
-    assert cell(html, "Kickoff") == "No kickoff"
+    # D-SCH-1 (#376): a generated match without a time is "Not scheduled", not "Scheduled".
+    assert cell(html, "Status / result") == "Not scheduled —"
+    assert cell(html, "Time") == "Not scheduled"
     assert cell(html, "Field") == "No field"
     assert cell(html, "Referees") == "No refs"
+
+
+@pytest.mark.parametrize("status", [Match.Status.CANCELLED, Match.Status.COMPLETED])
+def test_finished_match_without_a_time_shows_a_dash_not_not_scheduled(scorer_client, stage, status):
+    # "Not scheduled" is only for matches still to be played (#376).
+    reported(stage, status, group=1, scheduled_start=None, field=None)
+    html = get_html(scorer_client, stage)
+    assert cell(html, "Time") == "—"
+    assert "Not scheduled" not in html
+
+
+def test_schedule_button_is_called_schedule(host_client, stage):
+    MatchFactory(stage=stage, group=1, scheduled_start=None, field=None)
+    html = get_html(host_client, stage)
+    assert ">Schedule</a>" in html
+    assert "Adjust schedule" not in html
 
 
 def test_unresolved_teams_show_placeholders(scorer_client, league):

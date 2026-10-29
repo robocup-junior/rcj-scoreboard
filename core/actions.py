@@ -36,7 +36,15 @@ class Checklist(list):
     def warn(self, label, detail=""):
         self.append(Precondition(label, WARN, detail))
 
-    def fail(self, label, detail="", *, fix_url=None, fix_label=None, fix_cap=None):
+    def fail(
+        self,
+        label,
+        detail="",
+        *,
+        fix_url=None,
+        fix_label=None,
+        fix_cap=None,
+    ):
         self.append(Precondition(label, FAIL, detail, fix_url, fix_label, fix_cap))
 
     def check(self, condition, label, ok_detail="", fail_detail="", **fail_kwargs):
@@ -61,6 +69,11 @@ class ActionPlan:
     @property
     def can_run(self) -> bool:
         return self.preconditions.passes
+
+    @property
+    def blocked_reason(self) -> str:
+        """Why the submit button is disabled; only read while ``can_run`` is false."""
+        return "Resolve the failing preconditions above to enable this action."
 
     @property
     def summary(self) -> list[tuple[str, object]]:

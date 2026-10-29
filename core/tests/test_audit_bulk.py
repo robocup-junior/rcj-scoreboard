@@ -172,10 +172,14 @@ def test_autoplace_reset_logs_cleared_schedule(tournament, stage):
     before = snapshot()
     actor = UserFactory()
 
-    # No eligible referee, so the cleared match stays unplaced.
+    # No eligible referee: the match is cleared, then placed again without one.
     scheduling.autoplace_stage(stage, mode="reset", actor=actor)
 
-    (entry,) = new_entries(before, Match, LogEntry.Action.UPDATE)
+    (entry,) = [
+        e
+        for e in new_entries(before, Match, LogEntry.Action.UPDATE)
+        if e.changes_dict.get("field", [None, None])[1] == "None"  # the clearing entry
+    ]
     assert entry.object_pk == str(match.pk)
     assert entry.changes_dict == {
         "scheduled_start": [old_start, "None"],

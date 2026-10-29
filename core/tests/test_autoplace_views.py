@@ -1,9 +1,13 @@
 import datetime
+import threading
+import time
 import zoneinfo
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote
 
 import pytest
 from django.contrib.messages import get_messages
+from django.db import connection, transaction
 from django.urls import reverse
 
 from core.models import StaffGrant
@@ -167,7 +171,7 @@ class TestConfirmPage:
         assert "Ask a host to edit tournament settings." in body
         assert "Ask a host to add field availability." in body
         # The committee manages referees itself, so that fix stays a link.
-        assert "Add referees →" in body
+        assert "Add referees</a>" in body
 
 
 def _unfreeze(stage):
@@ -187,6 +191,25 @@ def _disable_autoplace(stage):
 def _break_timezone(stage):
     stage.league.tournament.timezone = "Not/A/Real/Zone"
     stage.league.tournament.save()
+
+
+def _another_transaction_waits_on_this_one(timeout=10.0):
+    """PostgreSQL: poll ``pg_locks`` until another transaction waits on this one's row locks.
+
+    A row-lock waiter queues on the holder's transaction ID, so this sees exactly the
+    transactions blocked by the current one. Returns False after ``timeout`` seconds.
+    """
+    deadline = time.monotonic() + timeout
+    with connection.cursor() as cursor:
+        while time.monotonic() < deadline:
+            cursor.execute(
+                "SELECT count(*) FROM pg_locks WHERE locktype = 'transactionid' "
+                "AND NOT granted AND transactionid = xid(pg_current_xact_id())"
+            )
+            if cursor.fetchone()[0]:
+                return True
+            time.sleep(0.02)
+    return False
 
 
 def _drop_fields(stage):
@@ -218,12 +241,6 @@ _GENERATE = ("tournament:stage_generate_fixtures_confirm", ("slug", "abbrev", "p
             ("tournament:field_list", ("slug", "abbrev")),
             True,
         ),
-        (
-            "Referee availability present",
-            _drop_referees,
-            ("tournament:referee_list", ("slug",)),
-            True,
-        ),
     ],
 )
 def test_failing_precondition_blocks_run_and_skips_preview(
@@ -247,29 +264,99 @@ def test_failing_precondition_blocks_run_and_skips_preview(
     assert (f"next={quote(_url(ready_stage), safe='')}" in failing.fix_url) is loops_back
 
 
+def _progress_url(stage):
+    return _url(stage, "soccer:stage_progress")
+
+
+def _place_all(stage):
+    """Give every match a time, as a finished auto-place run would."""
+    field = stage.league.tournament.fields.get()
+    kickoff = datetime.datetime.combine(
+        stage.league.tournament.start_date,
+        datetime.time(9, 0),
+        tzinfo=zoneinfo.ZoneInfo(stage.league.tournament.timezone),
+    )
+    Match.objects.filter(stage=stage).update(scheduled_start=kickoff, field=field)
+
+
 class TestPost:
-    def test_places_stashes_report_and_redirects(self, host_client, ready_stage):
+    def test_places_and_lands_on_progress_with_times(self, host_client, ready_stage):
         resp = host_client.post(_url(ready_stage))
-        assert resp.url == _url(ready_stage, "tournament:stage_autoplace_report")
+        assert resp.url == _progress_url(ready_stage)
         match = Match.objects.get(stage=ready_stage)
         assert match.scheduled_start is not None and match.field is not None
-        assert host_client.session[f"autoplace_report_{ready_stage.pk}"] == {
-            "placed_count": 1,
-            "unplaced": [],
-        }
-        [flash] = get_messages(resp.wsgi_request)
-        assert (flash.level_tag, str(flash)) == ("success", "Auto-placed 1 match.")
+        report = host_client.session[f"autoplace_report_{ready_stage.pk}"]
+        assert (report["placed_count"], report["unplaced"], report["reset"]) == (1, [], False)
+        [placed] = report["placed"]
+        referee = Referee.objects.get()
+        assert placed["match_code"] == match.code
+        assert placed["field_name"] == "Field 1"
+        assert placed["referee_names"] == f"{referee.first_name} {referee.last_name}"
+        # Progress, not a flash, tells the host what happened.
+        assert list(get_messages(resp.wsgi_request)) == []
 
-    def test_partial_run_warns_and_stashes_labels(self, host_client, ready_stage):
+        body = host_client.get(resp.url).content.decode()
+        assert "Auto-place:" in body and "1 match placed" in body
+        assert placed["time_label"] in body  # e.g. "Fri 1 May 09:00", in the tournament's zone
+        assert placed["time_label"].endswith("09:00")
+        assert f"{referee.first_name} {referee.last_name}" in body
+        tournament = ready_stage.league.tournament
+        assert reverse("soccer:results_entry", kwargs={"slug": tournament.slug}) in body
+        assert "Enter results" in body
+        # Every match has a time now, so nothing offers another auto-place run.
+        assert _url(ready_stage) not in body
+        assert "Run again" not in body
+        assert "Back to entries" not in body
+        # The report is shown once; the table below keeps the times.
+        assert "Auto-place:" not in host_client.get(resp.url).content.decode()
+
+    def test_partial_run_lists_the_unplaced_with_reasons_and_fixes(self, host_client, ready_stage):
         placeholder = _unplaced_match(ready_stage, 2)
         resp = host_client.post(_url(ready_stage))
-        [flash] = get_messages(resp.wsgi_request)
-        assert flash.level_tag == "warning"
-        assert str(flash) == "Auto-placed 1 match; 1 couldn't be placed."
         [row] = host_client.session[f"autoplace_report_{ready_stage.pk}"]["unplaced"]
         assert row["match_code"] == placeholder.code
         assert row["reason"] == "teams_not_resolved"
         assert row["reason_label"] == "Teams not yet resolved"
+
+        body = host_client.get(resp.url).content.decode()
+        assert "1 match placed, 1 couldn't be placed" in body
+        assert placeholder.code in body and "Teams not yet resolved" in body
+        # Every unplaced match waits for teams: nothing to schedule by hand yet.
+        assert "Schedule them by hand" not in body
+        assert "These matches are placed once earlier results are in." in body
+        assert "as the matches are played" not in body  # no "Enter results" next step yet
+
+    def test_too_few_referees_place_the_match_understaffed(
+        self, host_client, ready_stage, tournament, league
+    ):
+        # Two referees pass the check, but the second is only free after the fields close.
+        template = tournament.schedule_template
+        template.referees_per_match = 2
+        template.save()
+        late = RefereeFactory(tournament=tournament)
+        RefereeLeagueEligibilityFactory(referee=late, league=league)
+        evening = datetime.datetime.combine(
+            tournament.start_date,
+            datetime.time(18, 0),
+            tzinfo=zoneinfo.ZoneInfo(tournament.timezone),
+        )
+        RefereeAvailabilityFactory(
+            referee=late, starts_at=evening, ends_at=evening + datetime.timedelta(hours=2)
+        )
+        preview = host_client.get(_url(ready_stage))
+        assert preview.context["plan"].can_run
+        assert "will be understaffed" in preview.content.decode()
+        resp = host_client.post(_url(ready_stage))
+        match = Match.objects.get(stage=ready_stage)
+        assert match.scheduled_start is not None  # placed, not left unplaced
+        body = host_client.get(resp.url).content.decode()
+        assert "1 match placed" in body and "couldn't be placed" not in body
+        assert "Understaffed · 1 match" in body
+        assert "1 of 2 referees" in body
+        assign = reverse(
+            "soccer:match_schedule", kwargs={"slug": tournament.slug, "code": match.code}
+        )
+        assert f'href="{assign}">Assign referees</a>' in body
 
     def test_value_error_rerenders_confirm(self, host_client, ready_stage, monkeypatch):
         def boom(*args, **kwargs):
@@ -283,13 +370,392 @@ class TestPost:
         assert Match.objects.get(stage=ready_stage).scheduled_start is None
 
 
-class TestReport:
-    def test_empty_without_a_stashed_report(self, host_client, frozen_stage):
-        resp = host_client.get(_url(frozen_stage, "tournament:stage_autoplace_report"))
-        assert resp.context["report"] is None
-        assert b"No report yet" in resp.content
+class TestRefereeRule:
+    def test_confirm_page_shows_referees_per_match_with_change_link(self, host_client, ready_stage):
+        body = host_client.get(_url(ready_stage)).content.decode()
+        settings = reverse(
+            "tournament:schedule_settings", kwargs={"slug": ready_stage.league.tournament.slug}
+        )
+        assert "Referees per match: <strong>1</strong>" in body
+        assert "the tournament default" in body
+        assert (
+            f'href="{settings}?next={quote(_url(ready_stage), safe="")}">'
+            "Change the tournament default</a>" in body
+        )
+        # The precondition is green, so there's no "place without referees" offer.
+        assert "Place this stage without referees" not in body
+        assert "Use the tournament default" not in body
 
-    def test_renders_stashed_report_once(self, host_client, frozen_stage):
+    def test_change_link_is_a_hint_without_settings_rights(self, client, frozen_stage):
+        committee = UserFactory()
+        StaffGrant.objects.create(
+            user=committee, tournament=frozen_stage.league.tournament, role="soccer.committee"
+        )
+        client.force_login(committee)
+        body = client.get(_url(frozen_stage)).content.decode()
+        assert "Ask a host to change it" in body
+        assert "ask a host to place this stage without referees" in body
+        resp = client.post(_url(frozen_stage), {"action": "without_referees"})
+        assert resp.status_code == 403
+        resp = client.post(_url(frozen_stage), {"action": "default_referees"})
+        assert resp.status_code == 403
+        assert frozen_stage.soccer_config.referees_per_match is None
+        assert frozen_stage.league.tournament.schedule_template.referees_per_match == 1
+
+    def test_failing_referee_check_offers_placing_without_referees(self, host_client, ready_stage):
+        _drop_referees(ready_stage)
+        body = host_client.get(_url(ready_stage)).content.decode()
+        assert "0 active league-eligible referees with availability; each match needs 1." in body
+        # A warning, not a blocker: the matches are still placed, understaffed.
+        plan = host_client.get(_url(ready_stage)).context["plan"]
+        assert plan.can_run
+        assert [
+            p.status for p in plan.preconditions if p.label == "Referee availability present"
+        ] == ["warn"]
+        assert "Add referees</a>" in body
+        assert 'name="action" value="without_referees"' in body
+        assert "Place this stage without referees" in body
+
+        resp = host_client.post(_url(ready_stage), {"action": "without_referees"})
+        assert resp.url == _url(ready_stage)
+        # The override is on the stage; the tournament-wide setting is untouched.
+        config = SoccerStageConfig.objects.get(stage=ready_stage)
+        assert config.referees_per_match == 0
+        template = ready_stage.league.tournament.schedule_template
+        template.refresh_from_db()
+        assert template.referees_per_match == 1
+        assert Match.objects.get(stage=ready_stage).scheduled_start is None  # preview first
+        page = host_client.get(resp.url)
+        plan = page.context["plan"]
+        assert plan.can_run and plan.proposed_placed[0].referee_names == ""
+        assert (plan.required_referee_count, plan.referee_count_source) == (0, "stage")
+        body = page.content.decode()
+        assert "set for this stage only (the tournament default is 1)" in body
+        assert "Use the tournament default" in body
+        assert "Change the tournament default" in body
+
+    def test_other_stages_keep_the_tournament_default(self, host_client, ready_stage, league):
+        _drop_referees(ready_stage)
+        host_client.post(_url(ready_stage), {"action": "without_referees"})
+        other = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        SoccerStageConfig.objects.create(stage=other, rr_legs=1)
+        assert build_plan(other).required_referee_count == 1
+        assert build_plan(other).referee_count_source == "tournament"
+
+    def test_stage_override_is_used_by_the_run(self, host_client, ready_stage):
+        _drop_referees(ready_stage)
+        host_client.post(_url(ready_stage), {"action": "without_referees"})
+        host_client.post(_url(ready_stage))
+        match = Match.objects.get(stage=ready_stage)
+        assert match.scheduled_start is not None
+        assert match.match_referees.count() == 0
+
+    def test_use_the_tournament_default_clears_the_override(self, host_client, ready_stage):
+        SoccerStageConfig.objects.filter(stage=ready_stage).update(referees_per_match=0)
+        resp = host_client.post(_url(ready_stage), {"action": "default_referees"})
+        assert resp.url == _url(ready_stage)
+        assert SoccerStageConfig.objects.get(stage=ready_stage).referees_per_match is None
+        assert build_plan(ready_stage).required_referee_count == 1
+
+    def test_the_change_is_audit_logged(self, host_client, ready_stage):
+        from auditlog.models import LogEntry
+
+        _drop_referees(ready_stage)
+        host_client.post(_url(ready_stage), {"action": "without_referees"})
+        entry = LogEntry.objects.get_for_object(ready_stage.soccer_config).latest("pk")
+        assert entry.changes_dict["referees_per_match"] == ["None", "0"]
+        assert entry.additional_data["tournament_id"] == ready_stage.league.tournament_id
+
+
+class TestNothingLeftToPlace:
+    def test_confirm_page_says_why_and_offers_clear_and_rerun(self, host_client, ready_stage):
+        _place_all(ready_stage)
+        resp = host_client.get(_url(ready_stage))
+        plan = resp.context["plan"]
+        assert plan.preconditions.passes and not plan.can_run and plan.can_reset
+        body = resp.content.decode()
+        assert "The stage&#x27;s only match already has a time." in body
+        assert "Resolve the failing preconditions" not in body
+        assert "Clear the schedule and re-run" in body
+
+    def test_blocked_reason_mentions_cancelled_matches(self, ready_stage):
+        _place_all(ready_stage)
+        Match.objects.filter(stage=ready_stage).update(
+            status=Match.Status.CANCELLED, scheduled_start=None, field=None
+        )
+        assert build_plan(ready_stage).blocked_reason == "The stage's only match is cancelled."
+        extra = _unplaced_match(
+            ready_stage, 2, *(TeamFactory(league=ready_stage.league) for _ in "ab")
+        )
+        Match.objects.filter(pk=extra.pk).update(status=Match.Status.CANCELLED)
+        assert build_plan(ready_stage).blocked_reason == "All 2 matches are cancelled."
+
+    def test_blocked_reason_mixes_timed_and_cancelled(self, ready_stage):
+        extra = _unplaced_match(
+            ready_stage, 2, *(TeamFactory(league=ready_stage.league) for _ in "ab")
+        )
+        Match.objects.filter(pk=extra.pk).update(status=Match.Status.CANCELLED)
+        _place_all(ready_stage)
+        Match.objects.filter(pk=extra.pk).update(scheduled_start=None, field=None)
+        assert build_plan(ready_stage).blocked_reason == (
+            "All 2 matches already have a time or a result, or are cancelled."
+        )
+
+    def test_empty_run_report_mentions_cancelled_matches(self, host_client, ready_stage):
+        extra = _unplaced_match(
+            ready_stage, 2, *(TeamFactory(league=ready_stage.league) for _ in "ab")
+        )
+        Match.objects.filter(pk=extra.pk).update(status=Match.Status.CANCELLED)
+        _place_all(ready_stage)
+        Match.objects.filter(pk=extra.pk).update(scheduled_start=None, field=None)
+        resp = host_client.post(_url(ready_stage))  # a plain run with nothing left to place
+        body = host_client.get(resp.url).content.decode()
+        assert "Nothing was left to place: the remaining 1 match is cancelled." in body
+
+    def test_blocked_reason_counts_matches(self, ready_stage):
+        _unplaced_match(ready_stage, 2, *(TeamFactory(league=ready_stage.league) for _ in "ab"))
+        _place_all(ready_stage)
+        assert build_plan(ready_stage).blocked_reason == "All 2 matches already have a time."
+
+    def test_failing_checks_keep_the_precondition_text(self, ready_stage):
+        _place_all(ready_stage)
+        _drop_fields(ready_stage)
+        plan = build_plan(ready_stage)
+        assert not plan.can_reset
+        assert plan.blocked_reason.startswith("Resolve the failing preconditions")
+
+    def test_clear_and_rerun_replaces_the_schedule(self, host_client, ready_stage):
+        _place_all(ready_stage)
+        match = Match.objects.get(stage=ready_stage)
+        match.scheduled_start += datetime.timedelta(hours=1)  # a hand-made change
+        match.save()
+        resp = host_client.post(_url(ready_stage), {"action": "reset"})
+        assert resp.url == _progress_url(ready_stage)
+        match.refresh_from_db()
+        assert match.scheduled_start.astimezone(
+            zoneinfo.ZoneInfo(ready_stage.league.tournament.timezone)
+        ).time() == datetime.time(9, 0)
+        assert match.match_referees.count() == 1
+        body = host_client.get(resp.url).content.decode()
+        assert "Schedule cleared and re-run:" in body
+
+    def test_clear_and_rerun_refused_while_matches_are_unplaced(self, host_client, ready_stage):
+        resp = host_client.post(_url(ready_stage), {"action": "reset"})
+        assert resp.status_code == 200
+        assert b"Nothing was cleared" in resp.content
+        assert Match.objects.get(stage=ready_stage).scheduled_start is None
+
+    def test_clear_and_rerun_rechecks_under_the_schedule_lock(
+        self, host_client, ready_stage, monkeypatch
+    ):
+        """A field window removed while the reset waits for its lock must not clear anything."""
+        from soccer import scheduling
+        from soccer.models import FieldAvailability
+        from soccer.views import autoplace
+
+        _place_all(ready_stage)
+        before = Match.objects.get(stage=ready_stage).scheduled_start
+        lock = scheduling._lock_tournament_rows
+        removed = []
+
+        def lock_after_a_concurrent_delete(stage):
+            if not removed:  # the other request commits just before this one gets the lock
+                removed.append(
+                    FieldAvailability.objects.filter(
+                        field__tournament=stage.league.tournament
+                    ).delete()
+                )
+            lock(stage)
+
+        for module in (scheduling, autoplace):
+            monkeypatch.setattr(module, "_lock_tournament_rows", lock_after_a_concurrent_delete)
+        resp = host_client.post(_url(ready_stage), {"action": "reset"})
+        assert removed
+        assert resp.status_code == 200
+        assert b"Nothing was cleared" in resp.content
+        match = Match.objects.get(stage=ready_stage)
+        assert match.scheduled_start == before and match.field_id is not None
+
+    def test_clear_and_rerun_reads_the_schedule_settings_under_the_lock(
+        self, host_client, ready_stage, monkeypatch
+    ):
+        """Auto-placement turned off while the reset waits for its lock must not clear anything."""
+        from soccer.models import ScheduleTemplate
+        from soccer.views import autoplace
+
+        _place_all(ready_stage)
+        before = Match.objects.get(stage=ready_stage).scheduled_start
+        lock = autoplace._lock_tournament_rows
+
+        def lock_after_settings_change(stage):
+            tournament = stage.league.tournament
+            assert tournament.schedule_template.autoplace_enabled  # read (and cached) before
+            ScheduleTemplate.objects.filter(tournament=tournament).update(autoplace_enabled=False)
+            lock(stage)
+
+        monkeypatch.setattr(autoplace, "_lock_tournament_rows", lock_after_settings_change)
+        resp = host_client.post(_url(ready_stage), {"action": "reset"})
+        assert resp.status_code == 200
+        assert b"Nothing was cleared" in resp.content
+        assert Match.objects.get(stage=ready_stage).scheduled_start == before
+
+    @pytest.mark.django_db(transaction=True)
+    @pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
+    def test_clear_and_rerun_waits_for_an_uncommitted_settings_save(self, host_client, ready_stage):
+        """Real row locks: a reset racing a settings save that turns auto-placement off waits
+        for it, then refuses."""
+        from soccer.models import ScheduleTemplate
+
+        _place_all(ready_stage)
+        before = Match.objects.get(stage=ready_stage).scheduled_start
+        saving = threading.Event()
+        reset_waited = []
+
+        def settings_save():
+            try:
+                with transaction.atomic():
+                    ScheduleTemplate.objects.filter(
+                        tournament=ready_stage.league.tournament
+                    ).update(autoplace_enabled=False)
+                    saving.set()
+                    # Commit only once the reset is blocked on this save, so the test cannot
+                    # pass by the reset arriving late and reading the committed value.
+                    reset_waited.append(_another_transaction_waits_on_this_one())
+            finally:
+                connection.close()
+
+        def reset():
+            try:
+                assert saving.wait(timeout=5)
+                return host_client.post(_url(ready_stage), {"action": "reset"})
+            finally:
+                connection.close()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            saved = pool.submit(settings_save)
+            resp = pool.submit(reset).result(timeout=15)
+            saved.result(timeout=15)
+        assert reset_waited == [True], "the reset never waited on the uncommitted save"
+        assert resp.status_code == 200
+        assert b"Nothing was cleared" in resp.content
+        assert Match.objects.get(stage=ready_stage).scheduled_start == before
+
+    def test_plain_post_rechecks_the_preconditions(self, host_client, ready_stage):
+        """A stale confirm page must not place with a field window that is gone."""
+        from soccer.models import FieldAvailability
+
+        FieldAvailability.objects.all().delete()  # after the page loaded
+        resp = host_client.post(_url(ready_stage))
+        assert resp.status_code == 200
+        assert b"Nothing was placed" in resp.content
+        assert Match.objects.get(stage=ready_stage).scheduled_start is None
+        assert f"autoplace_report_{ready_stage.pk}" not in host_client.session
+
+    @pytest.mark.django_db(transaction=True)
+    @pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
+    def test_plain_post_waits_for_an_uncommitted_field_window_removal(
+        self, host_client, ready_stage
+    ):
+        """Real row locks: a plain run racing a field window removal waits, then refuses."""
+        from soccer.models import FieldAvailability
+
+        deleting = threading.Event()
+        waited = []
+
+        def remove_windows():
+            try:
+                with transaction.atomic():
+                    FieldAvailability.objects.all().delete()
+                    deleting.set()
+                    waited.append(_another_transaction_waits_on_this_one())
+            finally:
+                connection.close()
+
+        def run():
+            try:
+                assert deleting.wait(timeout=5)
+                return host_client.post(_url(ready_stage))
+            finally:
+                connection.close()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            removed = pool.submit(remove_windows)
+            resp = pool.submit(run).result(timeout=15)
+            removed.result(timeout=15)
+        assert waited == [True], "the run never waited on the uncommitted removal"
+        assert b"Nothing was placed" in resp.content
+        assert Match.objects.get(stage=ready_stage).scheduled_start is None
+
+    @pytest.mark.django_db(transaction=True)
+    @pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
+    def test_clear_and_rerun_waits_for_an_uncommitted_referee_deactivation(
+        self, host_client, ready_stage
+    ):
+        """Real row locks: a referee deactivated while the reset runs either waits for it or is
+        seen by it; the match is never left silently unstaffed."""
+        _place_all(ready_stage)
+        referee = Referee.objects.get()
+        deactivating = threading.Event()
+        waited = []
+
+        def reset():
+            try:
+                return host_client.post(_url(ready_stage), {"action": "reset"})
+            finally:
+                connection.close()
+
+        def deactivate():
+            try:
+                with transaction.atomic():
+                    # Take the referee row first, as a save that began before the reset would.
+                    Referee.objects.select_for_update().get(pk=referee.pk)
+                    deactivating.set()
+                    waited.append(_another_transaction_waits_on_this_one())
+                    Referee.objects.filter(pk=referee.pk).update(active=False)
+            finally:
+                connection.close()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            saving = pool.submit(deactivate)
+            assert deactivating.wait(timeout=5)
+            resp = pool.submit(reset).result(timeout=15)
+            saving.result(timeout=15)
+        assert waited == [True], "the reset never waited on the referee row"
+        assert resp.status_code in (200, 302)
+        match = Match.objects.get(stage=ready_stage)
+        # Re-placed after the deactivation committed: with nobody left it is understaffed, and
+        # the report says so (or the reset refused and kept the schedule).
+        if resp.status_code == 302:
+            body = host_client.get(resp.url).content.decode()
+            assert not match.match_referees.exists()
+            assert "Understaffed" in body
+        else:
+            assert match.scheduled_start is not None
+
+    def test_progress_and_fixtures_swap_auto_place_for_rerun(self, host_client, ready_stage):
+        unplaced_progress = host_client.get(_progress_url(ready_stage)).content.decode()
+        assert "Auto-place schedule" in unplaced_progress
+        _place_all(ready_stage)
+        for name in ("soccer:stage_progress", "tournament:entry_list"):
+            body = host_client.get(_url(ready_stage, name)).content.decode()
+            assert "Auto-place schedule" not in body, name
+            assert "Re-run auto-place" in body, name
+
+
+class TestOldReportUrl:
+    def test_head_does_not_consume_the_report(self, host_client, ready_stage):
+        host_client.post(_url(ready_stage))
+        assert host_client.head(_progress_url(ready_stage)).status_code == 200
+        body = host_client.get(_progress_url(ready_stage)).content.decode()
+        assert "1 match placed" in body
+        assert "1 match placed" not in host_client.get(_progress_url(ready_stage)).content.decode()
+
+    def test_redirects_to_progress(self, host_client, frozen_stage):
+        resp = host_client.get(_url(frozen_stage, "tournament:stage_autoplace_report"))
+        assert resp.status_code == 302
+        assert resp.url == _progress_url(frozen_stage)
+
+    def test_progress_renders_a_stashed_report_once(self, host_client, frozen_stage):
         session = host_client.session
         session[f"autoplace_report_{frozen_stage.pk}"] = {
             "placed_count": 3,
@@ -311,13 +777,19 @@ class TestReport:
             ],
         }
         session.save()
-        url = _url(frozen_stage, "tournament:stage_autoplace_report")
-        resp = host_client.get(url)
-        assert resp.context["report"].placed_count == 3
-        body = resp.content.decode()
-        for text in ("F1", "SF1", "No valid field + time slot", "0 of 1 needed at Field 1"):
+        url = _progress_url(frozen_stage)
+        body = host_client.get(url).content.decode()
+        for text in (
+            "F1",
+            "SF1",
+            "No valid field + time slot",
+            "0 of 1 needed at Field 1",
+            "Add field availability",
+            "Add referees",
+            "Change referees per match",
+        ):
             assert text in body
-        assert b"No report yet" in host_client.get(url).content
+        assert "No valid field + time slot" not in host_client.get(url).content.decode()
 
 
 def test_insufficient_referee_detail_names_field_and_slot():
@@ -342,6 +814,33 @@ class TestEntryListCta:
 
     def test_shown_to_host_once_frozen_with_matches(self, host_client, frozen_stage):
         assert b"Auto-place schedule" in self._body(host_client, frozen_stage)
+
+    def test_hidden_once_every_match_has_a_time(self, host_client, ready_stage):
+        _place_all(ready_stage)
+        assert b"Auto-place schedule" not in self._body(host_client, ready_stage)
+
+    def test_rerun_link_replaces_it_once_every_match_has_a_time(self, host_client, ready_stage):
+        _place_all(ready_stage)
+        body = self._body(host_client, ready_stage)
+        assert body.count(b"Re-run auto-place") == 2  # header button and fixtures notice
+        assert _url(ready_stage).encode() in body
+
+    def test_rerun_link_hidden_when_nothing_can_be_cleared(self, host_client, ready_stage):
+        _place_all(ready_stage)
+        Match.objects.filter(stage=ready_stage).update(status=Match.Status.COMPLETED)
+        assert b"Re-run auto-place" not in self._body(host_client, ready_stage)
+
+    def test_rerun_link_hidden_from_viewers(self, viewer_client, public_tournament, ready_stage):
+        _place_all(ready_stage)
+        assert b"Re-run auto-place" not in self._body(viewer_client, ready_stage)
+
+    def test_progress_shows_the_rerun_link_once_every_match_has_a_time(
+        self, host_client, ready_stage
+    ):
+        assert b"Re-run auto-place" not in host_client.get(_progress_url(ready_stage)).content
+        _place_all(ready_stage)
+        body = host_client.get(_progress_url(ready_stage)).content
+        assert b"Re-run auto-place" in body and _url(ready_stage).encode() in body
 
     def test_hidden_without_matches(self, host_client, frozen_stage):
         _delete_matches(frozen_stage)

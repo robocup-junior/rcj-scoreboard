@@ -62,7 +62,8 @@
             {% if not plan.can_run %}disabled aria-disabled="true" aria-describedby="form-actions-help"{% endif %}>{{ submit_label }}</button>
     <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a>
     {% if not plan.can_run %}
-      <span id="form-actions-help" class="form-actions-help">Resolve the failing preconditions above to enable this action.</span>
+      <span id="form-actions-help" class="form-actions-help">{{ plan.blocked_reason }}</span>
     {% endif %}
   </form>
+  {% block after_actions %}{% endblock %}
 {% endblock %}
