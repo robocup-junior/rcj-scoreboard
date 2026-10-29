@@ -19,6 +19,7 @@ from django.utils import timezone
 from django.views.generic import TemplateView, View
 from django.views.generic.edit import CreateView
 
+from core.archive import TournamentArchived, lock_tournament
 from core.audit import audit_context, created_changes, log_bulk
 from core.crud import FailedSaveStatusMixin
 from core.mixins import (
@@ -26,6 +27,7 @@ from core.mixins import (
     LeagueScopedMixin,
     PublicOrMemberMixin,
     StageScopedMixin,
+    archived_response,
     role_denied_message,
 )
 from core.models import League, Stage, tournament_tz
@@ -139,12 +141,20 @@ class RescueRoundListView(CapabilityRequiredMixin, TemplateView):
         return ctx
 
     def post(self, request, *args, **kwargs):
+        # Both adds (one and bulk) run under the tournament lock: it serialises parallel
+        # bulk adds and re-checks the archive on the locked row (#213).
+        with transaction.atomic():
+            try:
+                lock_tournament(self.tournament.pk)
+            except TournamentArchived as exc:
+                return archived_response(request, exc.tournament)
+            return self._add(request)
+
+    def _add(self, request):
         if request.POST.get("action") == "bulk":
             form = RescueBulkNamedForm(request.POST)
             if form.is_valid():
                 with transaction.atomic():
-                    # Serialize parallel bulk requests for the same tournament.
-                    type(self.tournament).objects.select_for_update().get(pk=self.tournament.pk)
                     existing = set(
                         RescueRound.objects.filter(tournament=self.tournament).values_list(
                             "name", flat=True
@@ -215,12 +225,20 @@ class RescueFieldListView(CapabilityRequiredMixin, TemplateView):
         return ctx
 
     def post(self, request, *args, **kwargs):
+        # Both adds (one and bulk) run under the tournament lock: it serialises parallel
+        # bulk adds and re-checks the archive on the locked row (#213).
+        with transaction.atomic():
+            try:
+                lock_tournament(self.tournament.pk)
+            except TournamentArchived as exc:
+                return archived_response(request, exc.tournament)
+            return self._add(request)
+
+    def _add(self, request):
         if request.POST.get("action") == "bulk":
             form = RescueBulkNamedForm(request.POST)
             if form.is_valid():
                 with transaction.atomic():
-                    # Serialize parallel bulk requests for the same tournament.
-                    type(self.tournament).objects.select_for_update().get(pk=self.tournament.pk)
                     existing = set(
                         RescueField.objects.filter(tournament=self.tournament).values_list(
                             "name", flat=True

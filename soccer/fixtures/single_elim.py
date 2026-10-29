@@ -38,7 +38,7 @@ def generate_single_elim(stage, *, actor=None):
             stage,
             STAGE_TYPE_SINGLE_ELIM,
             supported=SUPPORTED_SE_BRACKET_SIZES,
-            lock_parents=("league", "league__tournament"),
+            lock_parents=("league",),
         )
         assert_no_existing_matches(stage)
         # Entries are locked too: admin paths that re-point a team do not take the Stage lock.

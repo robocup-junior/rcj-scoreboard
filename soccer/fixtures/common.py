@@ -6,6 +6,7 @@ from auditlog.models import LogEntry
 from django.db.models import F
 from django.utils import timezone
 
+from core.archive import TournamentArchived, lock_tournament
 from core.audit import audit_context, log_bulk, updated_changes
 from core.models import Stage, StageEntry
 from soccer.fixtures.errors import FixtureGenerationError
@@ -35,9 +36,15 @@ def actor_context(actor):
 def lock_stage(stage, stage_type, *, supported=None, lock_parents=()):
     """Re-read ``stage`` under a row lock; return ``(stage, config)`` after type/config checks.
 
+    The tournament row is locked first, as every writer that locks it does, and an
+    archive that committed after the view's check refuses (#213).
     Lock targets are explicit via ``of=``: PostgreSQL refuses FOR UPDATE on the nullable
     side of an outer join. ``lock_parents`` also locks the named inner-joined ancestors.
     """
+    try:
+        lock_tournament(stage.league.tournament_id)
+    except TournamentArchived as exc:
+        raise FixtureGenerationError(str(exc)) from exc
     locked = (
         Stage.objects.select_for_update(of=("self", *lock_parents))
         .select_related("league__tournament")

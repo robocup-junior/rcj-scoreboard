@@ -17,6 +17,7 @@ _KIND_LABELS = {
     "placeholder_dropped": "Dropped — fixtures with no teams assigned yet",
     "unknown_stage": "Skipped — stage type could not be recognized",
     "score_not_imported": "Score not imported (tied knockout)",
+    "field_not_usable": "Field not open to the match's league (imported without a field)",
 }
 
 

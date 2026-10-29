@@ -119,7 +119,8 @@ def test_stage_lock_names_explicit_targets(stage_type):
     assert captured
     expected = {
         STAGE_TYPE_ROUND_ROBIN: ("self",),
-        STAGE_TYPE_SINGLE_ELIM: ("self", "league", "league__tournament"),
+        # The tournament row is locked first, by core.archive.lock_tournament.
+        STAGE_TYPE_SINGLE_ELIM: ("self", "league"),
         STAGE_TYPE_SWISS: ("self", "league"),
     }[stage_type]
     assert all(of == expected for of in captured), captured
