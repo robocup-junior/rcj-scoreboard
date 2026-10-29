@@ -197,6 +197,7 @@ LOCKED = frozenset(
         "soccer:inspection_profile",
         "soccer:inspection_items",
         "soccer:inspection_item_update",
+        "soccer:inspection_standard_item",
         "soccer:robot_inspection",
         "soccer:robot_module_register",
         "soccer:robot_module_attach",

@@ -22,6 +22,29 @@
 {% include "_error_summary.html" %}
 
 <div class="panel mb-3">
+  <div class="panel-head"><div class="panel-title">Rulebook checks ({{ profile.get_category_display }})</div></div>
+  <div class="table-wrap">
+    <table class="table table-sm align-middle mb-0">
+      <tbody>
+        {% for row in standard_items %}
+          <tr{% if row.off %} class="muted"{% endif %}>
+            <td>{{ row.crit.label }}{% if row.off %} <span class="pill danger">switched off for this league</span>{% endif %}</td>
+            <td class="text-end">
+              <form method="post" action="{% url 'soccer:inspection_standard_item' slug=tournament.slug abbrev=league.abbrev %}">
+                {% csrf_token %}
+                <input type="hidden" name="key" value="{{ row.crit.key }}">
+                <input type="hidden" name="action" value="{% if row.off %}on{% else %}off{% endif %}">
+                <button type="submit" class="btn btn-sm">{% if row.off %}Switch back on{% else %}Switch off...{% endif %}</button>
+              </form>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="panel mb-3">
   <div class="panel-head"><div class="panel-title">Your items</div></div>
   {% if items %}
   <div class="table-wrap">

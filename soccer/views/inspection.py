@@ -29,8 +29,8 @@ from soccer.inspection import (
     rollup_status,
     tournament_today,
 )
-from soccer.inspection_criteria import BATTERY, describe_battery
-from soccer.inspection_custom import checklist_for, custom_items_for
+from soccer.inspection_criteria import BATTERY, describe_battery, template_for
+from soccer.inspection_custom import checklist_for, custom_items_for, switched_off_keys
 from soccer.inspection_forms import (
     InspectionCustomItemForm,
     LeagueInspectionProfileForm,
@@ -43,6 +43,7 @@ from soccer.models import (
     Inspection,
     InspectionCustomItem,
     InspectionMeasurement,
+    InspectionSwitchedOffItem,
     LeagueInspectionProfile,
     Module,
     Robot,
@@ -113,9 +114,14 @@ class InspectionItemsView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateVi
 
     def get_context_data(self, **kwargs):
         kwargs.setdefault("form", self._form())
+        off = switched_off_keys(self.league)
         return super().get_context_data(
             profile=self.profile,
             items=custom_items_for(self.league, self.profile.category, include_inactive=True),
+            standard_items=[
+                {"crit": crit, "off": crit.key in off}
+                for crit in template_for(self.profile.category)
+            ],
             can_scope_tournament=self.can_scope_tournament,
             **kwargs,
         )
@@ -175,6 +181,50 @@ class InspectionItemUpdateView(CapabilityRequiredMixin, LeagueScopedMixin, View)
             else:
                 return HttpResponseBadRequest("Unknown action.")
         messages.success(request, "Checklist item updated.")
+        return redirect(self.url("soccer:inspection_items"))
+
+
+class InspectionStandardItemView(InspectionItemsView):
+    """POST: switch a standard (rulebook) item off for this league, or back on.
+
+    Switching off asks first: the first POST renders a confirmation naming the item, and only
+    one carrying ``confirm`` switches it off. Both directions are audited saves.
+    """
+
+    template_name = "soccer/inspection/confirm_switch_off.html"
+    http_method_names = ["post", "options"]
+
+    def post(self, request, *args, **kwargs):
+        crit = next(
+            (c for c in template_for(self.profile.category) if c.key == request.POST.get("key")),
+            None,
+        )
+        if crit is None:
+            raise Http404("No such standard item in this league's checklist.")
+        action = request.POST.get("action")
+        if action == "off" and not request.POST.get("confirm"):
+            return render(request, self.template_name, self.get_context_data(crit=crit))
+        if action not in ("off", "on"):
+            return HttpResponseBadRequest("Unknown action.")
+        with transaction.atomic():
+            lock_tournament(self.tournament.pk)
+            rows = InspectionSwitchedOffItem.objects.filter(
+                league=self.league, criterion_key=crit.key
+            )
+            if action == "off":
+                InspectionSwitchedOffItem.objects.get_or_create(
+                    league=self.league, criterion_key=crit.key
+                )
+            else:
+                for row in rows:  # per row, so the audit log sees each delete
+                    row.delete()
+        if action == "off":
+            messages.warning(
+                request,
+                f"'{crit.label}' is switched off for {self.league.name}: it is not checked.",
+            )
+        else:
+            messages.success(request, f"'{crit.label}' is checked again.")
         return redirect(self.url("soccer:inspection_items"))
 
 
@@ -431,12 +481,18 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
         measurements = (
             {m.criterion_key: m for m in inspection.measurements.all()} if inspection else {}
         )
-        criteria, notices = checklist_for(
-            self.league, self.profile.category, recorded_keys=set(measurements)
+        criteria, notices, off = checklist_for(
+            self.league,
+            self.profile.category,
+            recorded_keys=set(measurements),
+            with_switched_off=True,
         )
+        # An item switched off since still shows its recorded answer.
+        criteria = (*criteria, *(c for c in off if c.key in measurements))
         context = self.robot_context(
             inspection=inspection,
             notices=notices,
+            switched_off=[c for c in off if c.key not in measurements],
             crit_rows=[
                 {
                     "crit": crit,

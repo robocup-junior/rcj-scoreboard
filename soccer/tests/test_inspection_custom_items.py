@@ -10,7 +10,12 @@ from django.urls import reverse
 from core.models import StaffGrant
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
 from soccer.inspection_custom import checklist_for
-from soccer.models import Inspection, InspectionCustomItem, InspectionMeasurement
+from soccer.models import (
+    Inspection,
+    InspectionCustomItem,
+    InspectionMeasurement,
+    InspectionSwitchedOffItem,
+)
 from soccer.tests.factories import InspectionCustomItemFactory, LeagueInspectionProfileFactory
 from tests.audit_guard import unlogged_writes
 
@@ -176,3 +181,70 @@ class TestManagement:
 
     def test_a_league_without_a_profile_has_no_items_page(self, host_client, league):
         assert host_client.get(url("soccer:inspection_items", league)).status_code == 404
+
+
+@pytest.mark.django_db
+class TestSwitchOffStandardItems:
+    def off_url(self, league):
+        return url("soccer:inspection_standard_item", league)
+
+    def test_switching_off_asks_first_and_names_the_item(self, host_client, league, profile):
+        resp = host_client.post(self.off_url(league), {"key": "colors_ok", "action": "off"})
+        assert resp.status_code == 200
+        page = resp.content.decode()
+        assert "rulebook" in page and "No visible yellow/blue" in page
+        assert not InspectionSwitchedOffItem.objects.exists()
+
+    def test_confirmed_switch_off_is_audited_and_listed(self, host_client, league, profile):
+        host_client.post(
+            self.off_url(league), {"key": "colors_ok", "action": "off", "confirm": "1"}
+        )
+        row = InspectionSwitchedOffItem.objects.get()
+        assert (row.league, row.criterion_key) == (league, "colors_ok")
+        entry = LogEntry.objects.get(
+            content_type=ContentType.objects.get_for_model(InspectionSwitchedOffItem),
+            action=LogEntry.Action.CREATE,
+        )
+        assert entry.additional_data["tournament_id"] == league.tournament_id
+        page = host_client.get(url("soccer:inspection_items", league)).content.decode()
+        assert "switched off for this league" in page and "Switch back on" in page
+
+    def test_a_switched_off_item_leaves_the_form_but_stays_visible(
+        self, inspector_client, host_client, league, profile
+    ):
+        host_client.post(
+            self.off_url(league), {"key": "colors_ok", "action": "off", "confirm": "1"}
+        )
+        team = TeamFactory(league=league)
+        robot_url = url("soccer:robot_inspection", league, team_pk=team.pk, number=1)
+        page = inspector_client.get(robot_url).content.decode()
+        assert "crit_colors_ok" not in page
+        assert "Switched off for this league" in page
+
+    def test_switching_back_on_is_audited_too(self, host_client, league, profile):
+        host_client.post(
+            self.off_url(league), {"key": "colors_ok", "action": "off", "confirm": "1"}
+        )
+        resp = host_client.post(self.off_url(league), {"key": "colors_ok", "action": "on"})
+        assert resp.status_code == 302
+        assert not InspectionSwitchedOffItem.objects.exists()
+        assert LogEntry.objects.filter(
+            content_type=ContentType.objects.get_for_model(InspectionSwitchedOffItem),
+            action=LogEntry.Action.DELETE,
+        ).exists()
+        _, _, off = checklist_for(league, "entry_sk", with_switched_off=True)
+        assert off == []
+
+    def test_an_unknown_key_is_a_404(self, host_client, league, profile):
+        resp = host_client.post(
+            self.off_url(league), {"key": "nope", "action": "off", "confirm": "1"}
+        )
+        assert resp.status_code == 404
+
+    def test_a_host_added_item_needs_no_confirmation(self, host_client, league, profile):
+        item = InspectionCustomItemFactory(tournament=league.tournament, league=league)
+        host_client.post(
+            url("soccer:inspection_item_update", league, pk=item.pk), {"action": "toggle"}
+        )
+        item.refresh_from_db()
+        assert item.active is False

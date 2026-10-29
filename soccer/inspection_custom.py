@@ -3,7 +3,7 @@
 from django.db.models import Q
 
 from soccer.inspection_criteria import BOOL, Criterion, template_for
-from soccer.models import InspectionCustomItem
+from soccer.models import InspectionCustomItem, InspectionSwitchedOffItem
 
 RULE_TEXT = "Added by the hosts"
 
@@ -25,11 +25,21 @@ def criterion_for(item) -> Criterion:
     return Criterion(item.key, item.label, BOOL, rule=RULE_TEXT)
 
 
-def checklist_for(league, category, *, recorded_keys=()):
+def switched_off_keys(league) -> set[str]:
+    """Keys of the standard items switched off for ``league``."""
+    return set(
+        InspectionSwitchedOffItem.objects.filter(league=league).values_list(
+            "criterion_key", flat=True
+        )
+    )
+
+
+def checklist_for(league, category, *, recorded_keys=(), with_switched_off=False):
     """``(criteria, notices)``: the standard criteria, then the hosts' checks and notices.
 
     Inactive checks stay listed when they have a recorded answer (``recorded_keys``), so
-    history keeps showing what was asked.
+    history keeps showing what was asked. Standard items the hosts switched off for the
+    league are left out; with ``with_switched_off`` a third value lists them.
     """
     items = custom_items_for(league, category, include_inactive=bool(recorded_keys))
     checks = [
@@ -38,4 +48,9 @@ def checklist_for(league, category, *, recorded_keys=()):
         if item.is_check and (item.active or item.key in recorded_keys)
     ]
     notices = [item for item in items if not item.is_check and item.active]
-    return (*template_for(category), *checks), notices
+    off = switched_off_keys(league)
+    standard = [c for c in template_for(category) if c.key not in off]
+    result = ((*standard, *checks), notices)
+    if with_switched_off:
+        return (*result, [c for c in template_for(category) if c.key in off])
+    return result

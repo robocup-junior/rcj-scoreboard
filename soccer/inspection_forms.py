@@ -236,8 +236,10 @@ def build_inspection_form_class(category: str, league=None):
     With ``league``, the hosts' own checks join the standard ones and their notices are kept
     on ``form.notices`` (shown to the inspector, never recorded).
     """
-    criteria, notices = (
-        checklist_for(league, category) if league is not None else (template_for(category), [])
+    criteria, notices, switched_off = (
+        checklist_for(league, category, with_switched_off=True)
+        if league is not None
+        else (template_for(category), [], [])
     )
     fields = {}
     for crit in criteria:
@@ -320,6 +322,7 @@ def build_inspection_form_class(category: str, league=None):
         return cleaned
 
     fields["notices"] = notices
+    fields["switched_off"] = switched_off
     fields["resolve_batteries"] = resolve_batteries
     fields["measurement_rows"] = measurement_rows
     fields["clean"] = clean

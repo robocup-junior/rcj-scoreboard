@@ -19,6 +19,10 @@
           </ul>
         </div>
       {% endif %}
+      {% if form.switched_off %}
+        <p class="muted">Switched off for this league (not checked):
+          {% for crit in form.switched_off %}{{ crit.label }}{% if not forloop.last %}; {% endif %}{% endfor %}</p>
+      {% endif %}
       {# Measurement criteria in a two-column grid; result + notes full width. #}
       <div class="form-grid">
         {% for field in form.visible_fields %}

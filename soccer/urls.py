@@ -90,6 +90,11 @@ league_patterns = [
         name="inspection_items",
     ),
     path(
+        "inspection/items/standard/",
+        inspection.InspectionStandardItemView.as_view(),
+        name="inspection_standard_item",
+    ),
+    path(
         "inspection/items/<int:pk>/",
         inspection.InspectionItemUpdateView.as_view(),
         name="inspection_item_update",

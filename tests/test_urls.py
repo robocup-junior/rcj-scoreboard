@@ -63,6 +63,7 @@ EXPECTED_GATES = {
         "soccer:inspection_profile",
         "soccer:inspection_items",
         "soccer:inspection_item_update",
+        "soccer:inspection_standard_item",
         "tournament:entry_activate",
         "tournament:entry_copy_from_league",
         "tournament:entry_create",

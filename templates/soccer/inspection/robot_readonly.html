@@ -56,6 +56,10 @@
           </tbody>
         </table>
       </div>
+      {% if switched_off %}
+        <div class="panel-body muted">Switched off for this league (not checked):
+          {% for crit in switched_off %}{{ crit.label }}{% if not forloop.last %}; {% endif %}{% endfor %}</div>
+      {% endif %}
       {% if notices %}
         <div class="panel-body">
           <div class="mre-toolbar-label">Notices for the team</div>
