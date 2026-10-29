@@ -61,7 +61,7 @@ class LeagueInspectionProfile(models.Model):
     league = models.OneToOneField(
         League, on_delete=models.CASCADE, related_name="inspection_profile"
     )
-    mode = models.CharField(max_length=12, choices=Mode.choices, default=Mode.DAILY)
+    mode = models.CharField(max_length=12, choices=Mode.choices, default=Mode.EVERY_GAME)
     # mint_robots() inserts rows per team from a GET, so a typo here must not mass-insert.
     MAX_ROBOTS_PER_TEAM = 10
 
@@ -109,6 +109,12 @@ class LeagueInspectionProfile(models.Model):
             raise ValidationError(
                 {"mode": "This inspection mode is not available for this league."}
             )
+
+    @classmethod
+    def default_mode_for_league_type(cls, league_type):
+        """Before every game wherever it is offered (soccer), else once a day (#403)."""
+        modes = cls.MODES_BY_LEAGUE_TYPE.get(league_type, ())
+        return cls.Mode.EVERY_GAME if cls.Mode.EVERY_GAME in modes else cls.Mode.DAILY
 
     @classmethod
     def mode_choices_for_league_type(cls, league_type):

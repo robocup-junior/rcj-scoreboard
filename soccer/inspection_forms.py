@@ -16,10 +16,10 @@ from soccer.models import Inspection, LeagueInspectionProfile, Module, RobotPhot
 
 MODE_HELP = (
     "Once per event: a robot's latest inspection counts for the rest of the event. "
-    "Once a day: each match day needs its own inspection (the default). "
+    "Once a day: each match day needs its own inspection. "
     "Before every game: each robot needs a full inspection right before each game "
-    "(soccer only). An open Conditional carries over in every mode until it is cleared "
-    "or the robot is inspected again. Changing this applies to matches from now on; "
+    "(soccer only, the default); a robot without one shows as blocked until it is inspected. "
+    "An open Conditional carries over in every mode until it is cleared or the robot is inspected again. Changing this applies to matches from now on; "
     "past results stay as they are."
 )
 
@@ -41,7 +41,8 @@ class LeagueInspectionProfileForm(forms.ModelForm):
         self.fields["category"].choices = self.allowed_category_choices
         mode_choices = LeagueInspectionProfile.mode_choices_for_league_type(league_type)
         self.fields["mode"].choices = mode_choices or LeagueInspectionProfile.Mode.choices
-        self.fields["mode"].initial = LeagueInspectionProfile.Mode.DAILY
+        self.default_mode = LeagueInspectionProfile.default_mode_for_league_type(league_type)
+        self.fields["mode"].initial = self.default_mode
         self.fields["mode"].required = False  # left out: keep the current mode
         self.fields["mode"].label = "Inspection required"
         self.fields["mode"].help_text = MODE_HELP
@@ -85,7 +86,7 @@ class LeagueInspectionProfileForm(forms.ModelForm):
 
     def clean_mode(self):
         mode = self.cleaned_data.get("mode") or (
-            self.instance.mode if self.instance.pk else LeagueInspectionProfile.Mode.DAILY
+            self.instance.mode if self.instance.pk else self.default_mode
         )
         if mode not in {value for value, _label in self.fields["mode"].choices}:
             raise forms.ValidationError("This inspection mode is not available for this league.")

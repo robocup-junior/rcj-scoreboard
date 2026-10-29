@@ -230,6 +230,8 @@ class LeagueInspectionProfileFactory(factory.django.DjangoModelFactory):
     league = factory.SubFactory("core.tests.factories.LeagueFactory")
     category = LeagueInspectionProfile.Category.INFRARED
     robots_per_team = 2
+    # The model default is every game; most tests describe the once-a-day rule.
+    mode = LeagueInspectionProfile.Mode.DAILY
 
 
 class RobotFactory(factory.django.DjangoModelFactory):
