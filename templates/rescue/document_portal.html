@@ -1,12 +1,12 @@
 {% extends "base.html" %}
 {% load static tz %}
 
-{% block title %}{{ team.name }} · Document Submission{% endblock %}
+{% block title %}{{ team.name }} · {% if config.kind == "document" %}Document Submission{% else %}{{ config.get_kind_display }}{% endif %}{% endblock %}
 
 {% block content %}
 <div class="panel">
   <div class="panel-head">
-    <div class="panel-title">Document Submission</div>
+    <div class="panel-title">{% if config.kind == "document" %}Document Submission{% else %}{{ config.get_kind_display }}{% endif %}</div>
     <span class="muted">{{ team.name }} &middot; {{ team.league.name }}</span>
   </div>
   <div class="panel-body">
@@ -16,7 +16,9 @@
     {% with deadline=document.deadline|default:config.default_deadline %}
       {% if deadline %}
         <p class="muted">Deadline: {% timezone tournament.timezone %}{{ deadline|date:"Y-m-d H:i" }}{% endtimezone %} ({{ tournament.timezone }})</p>
+        {% if config.late_policy == "accept_late" and past_deadline %}<p class="late-note">The deadline has passed. Your hand-in is still accepted and marked late{% if config.late_penalty_percent %}, with a {{ config.late_penalty_percent }}% penalty{% endif %}.</p>{% endif %}
       {% endif %}
+    {% if document.late %}<p class="late-note"><span class="pill mute">Late</span> Your last change was after the deadline.</p>{% endif %}
     {% endwith %}
   </div>
 </div>
@@ -63,7 +65,7 @@
                 <textarea name="{{ question.question_id }}" class="form-control" rows="4"
                   data-rich-text="true"
                   data-question-id="{{ question.question_id }}"
-                  data-image-upload-url="{% url 'rescue:team_document_upload_image' slug=tournament.slug team_pk=team.pk token=portal_token %}"
+                  data-image-upload-url="{{ upload_image_url }}"
                   {% if question.max_length %}data-placeholder="Max {{ question.max_length }} characters"{% endif %}
                 >{{ question.answer }}</textarea>
               {% elif question.type == "select" %}

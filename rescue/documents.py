@@ -413,7 +413,16 @@ class RescueTeamDocument(models.Model):
         deadline = self.deadline or config.default_deadline
         if not deadline:
             return True
-        return deadline >= (at or timezone.now())
+        if deadline >= (at or timezone.now()):
+            return True
+        # Past the deadline: soccer materials accept the hand-in and mark it late; Rescue
+        # (and a host's hard close) refuses.
+        return config.late_policy == RescueDocumentConfig.LatePolicy.ACCEPT_LATE
+
+    def is_late(self, config, *, at=None):
+        """Whether a save at ``at`` (default now) is past this team's deadline."""
+        deadline = self.deadline or config.default_deadline
+        return bool(deadline) and deadline < (at or timezone.now())
 
 
 class RescueDocumentFile(models.Model):
@@ -1123,12 +1132,51 @@ class RescueDocumentFormView(TeamPortalMixin, View):
 
     template_name = "rescue/document_portal.html"
 
+    @property
+    def kind(self):
+        return self.kwargs.get("kind", RescueDocumentConfig.Kind.DOCUMENT)
+
     def _config(self):
-        return get_object_or_404(
-            RescueDocumentConfig,
-            league=self.team.league,
-            kind=RescueDocumentConfig.Kind.DOCUMENT,
-            enabled=True,
+        config = get_object_or_404(
+            RescueDocumentConfig, league=self.team.league, kind=self.kind, enabled=True
+        )
+        if config.requirement == RescueDocumentConfig.Requirement.OFF:
+            raise Http404
+        return config
+
+    def _done_url(self):
+        if self.kind == RescueDocumentConfig.Kind.DOCUMENT:
+            return reverse(
+                "rescue:team_document",
+                kwargs={
+                    "slug": self.tournament.slug,
+                    "team_pk": self.team.pk,
+                    "token": self.portal_token,
+                },
+            )
+        return reverse(
+            "materials:team_material",
+            kwargs={
+                "slug": self.tournament.slug,
+                "team_pk": self.team.pk,
+                "token": self.portal_token,
+                "kind": self.kind,
+            },
+        )
+
+    def _upload_image_url(self):
+        if self.kind == RescueDocumentConfig.Kind.DOCUMENT:
+            name, extra = "rescue:team_document_upload_image", {}
+        else:
+            name, extra = "materials:team_material_upload_image", {"kind": self.kind}
+        return reverse(
+            name,
+            kwargs={
+                "slug": self.tournament.slug,
+                "team_pk": self.team.pk,
+                "token": self.portal_token,
+                **extra,
+            },
         )
 
     def _document(self, config):
@@ -1174,7 +1222,20 @@ class RescueDocumentFormView(TeamPortalMixin, View):
 
         with transaction.atomic():
             document.answers = answers
-            document.save(update_fields=["answers"])
+            fields = ["answers"]
+            if answers or file_uploads:
+                now = timezone.now()
+                document.submitted_at = now
+                fields.append("submitted_at")
+                # A hand-in after the deadline is accepted (``accept_late``) and marked late,
+                # with the host's penalty if any. Staff edits are never late.
+                if not self.staff_can(Cap.DOCS_CONFIGURE) and document.is_late(config, at=now):
+                    document.late = True
+                    document.penalty_percent = max(
+                        document.penalty_percent, config.late_penalty_percent
+                    )
+                    fields += ["late", "penalty_percent"]
+            document.save(update_fields=fields)
             for qid, upload in file_uploads.items():
                 RescueDocumentFile.objects.filter(document=document, question_id=qid).delete()
                 RescueDocumentFile.objects.create(
@@ -1182,12 +1243,7 @@ class RescueDocumentFormView(TeamPortalMixin, View):
                 )
 
         messages.success(request, "Your answers were saved.")
-        return redirect(
-            "rescue:team_document",
-            slug=self.tournament.slug,
-            team_pk=self.team.pk,
-            token=self.portal_token,
-        )
+        return redirect(self._done_url())
 
     def _render(
         self, request, config, document, *, editable, errors=None, answers=None, status=200
@@ -1203,6 +1259,8 @@ class RescueDocumentFormView(TeamPortalMixin, View):
                 "config": config,
                 "document": document,
                 "editable": editable,
+                "upload_image_url": self._upload_image_url(),
+                "past_deadline": document.is_late(config),
                 "blocks": _render_blocks(config, document, errors, answers),
             },
             status=status,
@@ -1227,7 +1285,9 @@ class RescueDocumentAnswerImageUploadView(TeamPortalMixin, View):
         from rescue.forms import RescueDocumentAnswerImageUploadForm
 
         config = RescueDocumentConfig.objects.filter(
-            league=self.team.league, kind=RescueDocumentConfig.Kind.DOCUMENT, enabled=True
+            league=self.team.league,
+            kind=self.kwargs.get("kind", RescueDocumentConfig.Kind.DOCUMENT),
+            enabled=True,
         ).first()
         if config is None:
             return JsonResponse({"error": "Document submission is not enabled."}, status=404)
