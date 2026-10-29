@@ -30,7 +30,7 @@ Decided (walkthrough follow-up, 2026-10-29):
 | D-SETUP-04-1 (#232) | Where templates come from | D: built-in RCJ standard first, copy from a previous tournament second |
 | D-SETUP-04-2 (#232) | Where templates live | B: JSON files in the repo; the league catalog stays in Python |
 | D-SETUP-01-2 (#307) | Which leagues are pre-ticked | A: all selectable now; C: pre-ticked per template |
-| Codes (D-SETUP-02-x, #308/#232) | League codes | Template names catalog keys only, so codes can change without touching it |
+| Codes (D-SETUP-02-x, #308/#232) | League codes | Template names catalog keys only, so the catalog stays independent of the code list (league codes themselves never change) |
 | Rescue template values | Document deadline offset, rounds, ranking, Simulation values (D-SETUP-06-1) | Ship as `null` (model defaults) until the rescue committee confirms: deadline 21 days before start, 8 rounds, best 7 at 60/20/20 |
 
 ## What a template holds
@@ -90,7 +90,7 @@ database model. Published versions are never edited in place; changes become
     "stage_plan": [
       {"name": "Swiss", "type": "swiss", "rounds": "auto"},
       {"name": "Finals", "type": "single_elim", "format": "page_playoff",
-       "qualifiers": 3}
+       "qualifiers": 3, "third_place_match": false}
     ]
   },
   "rescue": {"fields_prefix": "Field", "rounds": null,
@@ -158,7 +158,8 @@ checkbox ("Use the shared start for SIR, now 10:00"), unticked by default, so
 an earlier host choice is never silently overwritten.
 
 **Event days.** One row per day with weekday and date. Lunch is a soft window
-and is not subtracted from playing times; blocked periods are. Each block has
+and is not subtracted from playing times; blocked periods are. A third kind,
+"info", only labels the timeline (a note, nothing is blocked or subtracted). Each block has
 a "grid after" choice (restart, keep rhythm, custom start) and an optional
 league scope; global is the default.
 
