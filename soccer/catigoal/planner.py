@@ -8,6 +8,7 @@ from .plan import (
     FIELD_NOT_USABLE,
     Action,
     Plan,
+    PlannedEvent,
     PlannedField,
     PlannedLeague,
     PlannedMatch,
@@ -18,7 +19,15 @@ from .plan import (
     PlannedTournament,
     field_not_usable_message,
 )
-from .stages import ROUND_ROBIN, SINGLE_ELIM, SWISS, UNKNOWN, classify_stage, group_name_to_int
+from .stages import (
+    ROUND_ROBIN,
+    SINGLE_ELIM,
+    SWISS,
+    UNKNOWN,
+    classify_stage,
+    group_name_to_int,
+    is_interview,
+)
 
 _RR_ROUNDS = "rr_rounds"  # numbered "Groupphase N" run, collapsed into one RR stage
 
@@ -185,6 +194,53 @@ def plan_matches(feed, stages, params):
     return matches, warnings
 
 
+def plan_events(feed, snapshot, known_leagues):
+    """``(events, [(warning_kind, message)])``: the interview entries as draft events.
+
+    One event per CatiGoal entry, keyed by its number. The league is set when it is one the
+    import knows; teams are attached later from the entry's own teams when they are imported.
+    An entry without a start time cannot be scheduled and is reported.
+    """
+    abbrev_of = {lg.name: lg.abbrev for lg in feed.leagues}
+    events, warnings = [], []
+    for m in feed.matches:
+        if not is_interview(m.league_stage):
+            continue
+        if not m.start:
+            warnings.append(
+                (
+                    "event_no_time",
+                    f"Entry {m.number} ({m.league_stage}) has no start time; skipped.",
+                )
+            )
+            continue
+        abbrev = abbrev_of.get(m.league_name, m.league_name)
+        # The feed pairs an interview slot with a pseudo team called "INTERVIEW" (the jury).
+        cids = tuple(
+            cid
+            for cid in (m.team1_id, m.team2_id)
+            if cid is not None and feed.teams[cid].name.strip().lower() != "interview"
+        )
+        names = ", ".join(feed.teams[cid].name for cid in cids if cid in feed.teams)
+        label = f"{m.league_stage.strip()}: {names}" if names else m.league_stage.strip()
+        event = PlannedEvent(
+            action=Action.CREATE,
+            number=m.number,
+            league_abbrev=abbrev if abbrev in known_leagues else None,
+            name=label[:120],
+            starts_at=m.start,
+            duration=m.duration,
+            place=(m.pitch or "")[:120],
+            last_published=m.last_published,
+            team_cids=cids,
+        )
+        prev = snapshot.event_lastpub_by_number.get(m.number)
+        if prev is not None:
+            event.action = Action.SKIP if prev == m.last_published else Action.UPDATE
+        events.append(event)
+    return events, warnings
+
+
 def _date_range(feed):
     dates = []
     for m in feed.matches:
@@ -296,6 +352,10 @@ def build_plan(feed, params, snapshot):
             m.action = Action.SKIP
     _drop_unusable_fields(matches, snapshot, plan)
     plan.matches = matches
+    known = competitive | {a for a in snapshot.league_pk_by_abbrev}
+    plan.events, event_warnings = plan_events(feed, snapshot, known)
+    for kind, message in event_warnings:
+        plan.warn(kind, message)
 
     # Entries carry the match group so multi-group RR stages get per-group standings.
     seen = set()
