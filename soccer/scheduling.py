@@ -22,6 +22,7 @@ from soccer.breaks import assess, keeps_lunch
 from soccer.fixtures.common import actor_context
 from soccer.fixtures.single_elim import RUNNERUP_PREFIX, WINNER_PREFIX
 from soccer.grid import Block, Grid, resolve_anchor
+from soccer.importance import ImportanceContext, match_importance
 from soccer.models import (
     SOCCER_LEAGUE_APP,
     STAGE_TYPE_SINGLE_ELIM,
@@ -181,6 +182,8 @@ class SchedulingState:
     lunches: list[tuple[int | None, datetime.datetime, datetime.datetime]] = field(
         default_factory=list
     )
+    # Match importance (soccer.importance), loaded once per stage and shared by every match.
+    importance_ctx: ImportanceContext = field(default_factory=ImportanceContext)
 
     def add_placement(self, placement: PlannedPlacement) -> None:
         match, field = placement.match, placement.field
@@ -472,9 +475,11 @@ def _earliest_slot(match, state: SchedulingState, *, not_before=None, rest=True)
     return None if best is None else (best[0], best[2])
 
 
-def match_is_important(match) -> bool:
-    """Matches that decide something (knockout) get the experienced referees (#388 workload)."""
-    return match.stage.stage_type == STAGE_TYPE_SINGLE_ELIM
+def match_is_important(match, ctx: ImportanceContext | None = None) -> bool:
+    """Matches that decide something get the experienced referees (#388 workload): the one
+    importance value of ``soccer.importance`` (knockout, or a league match that can still
+    decide who qualifies, unless the host set it by hand)."""
+    return match_importance(match, ctx).important
 
 
 def _pick_referees(match, start, state: SchedulingState, n_referees_per_match):
@@ -486,7 +491,7 @@ def _pick_referees(match, start, state: SchedulingState, n_referees_per_match):
         for ref in state.active_referees
         if _ref_eligible_for_slot(ref, match, start, duration, state)
     ]
-    important = match_is_important(match)
+    important = match_is_important(match, state.importance_ctx)
     window = lunch_window(match.stage.league, start.date(), state)
     added = (start, start + duration)
     slot = league_slot(match.stage.league)

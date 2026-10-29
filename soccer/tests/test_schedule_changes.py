@@ -146,6 +146,47 @@ def test_equal_workload_goes_to_the_more_experienced_for_a_knockout_match(league
     assert MatchReferee.objects.get(match=match).referee == high
 
 
+def test_a_hand_set_importance_decides_who_gets_the_experienced_referee(stage):
+    open_field(stage.league.tournament)
+    high = eligible_referee(stage.league, experience_level=4)
+    eligible_referee(stage.league, experience_level=1)
+    match = pending_match(stage, importance_override=0.9)
+    autoplace_stage(stage)
+    assert MatchReferee.objects.get(match=match).referee == high
+
+
+def test_a_knockout_set_to_normal_by_hand_goes_to_the_less_experienced(league):
+    open_field(league.tournament)
+    knockout = StageFactory(league=league, stage_type="single_elim")
+    eligible_referee(league, experience_level=4)
+    low = eligible_referee(league, experience_level=1)
+    match = pending_match(knockout, importance_override=0.1)
+    autoplace_stage(knockout)
+    assert MatchReferee.objects.get(match=match).referee == low
+
+
+def test_a_league_match_that_can_decide_who_qualifies_gets_the_experienced(stage):
+    """A 4-team round robin, 2 qualify: A 6, B 3, C 3, D 0 with A-D and B-C left."""
+    from core.tests.factories import StageEntryFactory, TeamFactory
+    from soccer.models import SoccerStageConfig
+    from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
+
+    SoccerStageConfigFactory(stage=stage, num_qualifiers=2)
+    assert SoccerStageConfig.objects.get(stage=stage).num_qualifiers == 2
+    open_field(stage.league.tournament)
+    teams = [TeamFactory(league=stage.league) for _ in range(4)]
+    for team in teams:
+        StageEntryFactory(stage=stage, team=team)
+    for a, b in [(0, 1), (0, 2), (1, 3), (2, 3)]:
+        report_match(MatchFactory(stage=stage, home_team=teams[a], away_team=teams[b]), 1, 0)
+    high = eligible_referee(stage.league, experience_level=4)
+    eligible_referee(stage.league, experience_level=1)
+    match = pending_match(stage, home_team=teams[0], away_team=teams[3])
+    pending_match(stage, home_team=teams[1], away_team=teams[2])
+    autoplace_stage(stage)
+    assert MatchReferee.objects.get(match=match).referee == high
+
+
 def test_match_counts_even_out_and_the_report_shows_them(stage):
     tournament = stage.league.tournament
     slot_25(tournament)
