@@ -115,3 +115,27 @@ def test_main_goes_to_the_experienced_one_even_when_a_fresh_referee_is_picked_fi
 def test_priority_is_gone_from_the_model():
     assert "position" not in {f.name for f in Referee._meta.get_fields()}
     assert not hasattr(Referee, "legacy_priority")
+
+
+def test_the_tournament_threshold_drives_the_label_everywhere():
+    from soccer.experience import experienced_threshold
+    from soccer.models.refplan import RefereePlanSettings
+
+    referee = RefereeFactory(experience_level=Decimal("3.5"))
+    assert experienced_threshold(referee.tournament) == Decimal("3.0")  # no settings row yet
+    assert referee.is_experienced
+    assert not RefereePlanSettings.objects.filter(tournament=referee.tournament).exists()
+    RefereePlanSettings.objects.create(
+        tournament=referee.tournament,
+        experienced_threshold=Decimal("4.0"),
+        very_experienced_threshold=Decimal("5.0"),
+    )
+    referee = Referee.objects.get(pk=referee.pk)
+    assert not referee.is_experienced  # the page label follows the planner's setting
+    assert Referee.objects.get(pk=referee.pk).tournament.referee_plan_settings
+
+
+def test_the_midday_break_weight_is_gone():
+    from soccer.models.refplan import RefereePlanSettings
+
+    assert "w_midday_break" not in {f.name for f in RefereePlanSettings._meta.get_fields()}
