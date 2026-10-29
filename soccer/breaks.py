@@ -61,8 +61,23 @@ def has_lunch(busy: list[Interval], window: Interval, slot: datetime.timedelta) 
     return any(end - start >= slot for start, end in free_gaps(busy, window))
 
 
+def busy_on_day(busy: list[Interval], window: Interval) -> list[Interval]:
+    """The busy intervals that touch the local calendar day of ``window``.
+
+    Occupancy covers the whole tournament; without this the night between two days would
+    count as a free interval "on their day".
+    """
+    tz = window[0].tzinfo
+    day_start = datetime.datetime.combine(window[0].date(), datetime.time.min, tzinfo=tz)
+    day_end = datetime.datetime.combine(
+        window[0].date() + datetime.timedelta(days=1), datetime.time.min, tzinfo=tz
+    )
+    return [(s, e) for s, e in busy if e > day_start and s < day_end]
+
+
 def assess(busy: list[Interval], window: Interval, slot: datetime.timedelta) -> Lunch:
     """The cascade above for one person's busy intervals on the window's day."""
+    busy = busy_on_day(busy, window)
     if has_lunch(busy, window, slot):
         gap = next(g for g in free_gaps(busy, window) if g[1] - g[0] >= slot)
         return Lunch(1, gap)

@@ -5,19 +5,27 @@ import datetime
 import pytest
 from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
+from django.contrib.messages import get_messages
+from django.urls import reverse
 
 from core.models import StageRound
 from soccer import scheduling
 from soccer.fixtures import (
     DELETED_ROW_COUNT_ATTR,
     NEEDS_SLOT_COUNT_ATTR,
+    UNASSIGNED_REFEREE_COUNT_ATTR,
+    FixtureGenerationError,
     discard_unpaired_rounds,
     generate_swiss_round,
     previous_round_status,
 )
 from soccer.models import STAGE_TYPE_SWISS, Match, MatchReferee
-from soccer.tests.factories import make_soccer_stage
-from soccer.tests.scheduling_helpers import eligible_referee, open_field, slot_25
+from soccer.tests.factories import (
+    MatchRefereeFactory,
+    RefereeTeamConflictFactory,
+    make_soccer_stage,
+)
+from soccer.tests.scheduling_helpers import at, eligible_referee, open_field, slot_25
 from soccer.tests.test_swiss_fixtures import _play
 from tests.audit_guard import unlogged_writes
 
@@ -173,3 +181,95 @@ def test_discarding_unpaired_rounds_removes_them_one_entry_each():
     assert discard_unpaired_rounds(stage) == 4
     assert StageRound.objects.filter(stage=stage).count() == 1
     assert Match.objects.filter(stage=stage).count() == 2
+
+
+def _lower_cap(stage, rounds):
+    with unlogged_writes("test data: the host lowered swiss_rounds"):
+        stage.soccer_config.swiss_rounds = rounds
+        stage.soccer_config.save()
+
+
+def test_pairing_respects_a_lowered_swiss_rounds_cap():
+    stage, _ = _swiss(4, rounds=3)
+    generate_swiss_round(stage)
+    _play(StageRound.objects.get(stage=stage, index=1))
+    _lower_cap(stage, 2)
+    generate_swiss_round(stage)
+    _play(StageRound.objects.get(stage=stage, index=2))
+
+    with pytest.raises(FixtureGenerationError, match="configured maximum"):
+        generate_swiss_round(stage)
+
+    assert not StageRound.objects.filter(stage=stage, index=3, paired_at__isnull=False).exists()
+
+
+def test_lowering_the_cap_in_the_stage_form_deletes_the_planned_rounds_above_it(
+    host_client, league
+):
+    stage, _ = make_soccer_stage(STAGE_TYPE_SWISS, entries=4, league=league, swiss_rounds=3)
+    generate_swiss_round(stage)
+    round_three = [m.pk for m in _rows(stage, 3)]
+    before = LogEntry.objects.filter(
+        content_type=ContentType.objects.get_for_model(Match), action=LogEntry.Action.DELETE
+    ).count()
+
+    response = host_client.post(
+        reverse(
+            "tournament:stage_edit",
+            kwargs={
+                "slug": stage.league.tournament.slug,
+                "abbrev": stage.league.abbrev,
+                "pk": stage.pk,
+            },
+        ),
+        {"name": stage.name, "stage_type": STAGE_TYPE_SWISS, "swiss_rounds": 2},
+    )
+
+    assert response.status_code == 302
+    assert not StageRound.objects.filter(stage=stage, index=3).exists()
+    assert not Match.objects.filter(pk__in=round_three).exists()
+    assert StageRound.objects.filter(stage=stage, index=2).exists()
+    assert LogEntry.objects.filter(
+        content_type=ContentType.objects.get_for_model(Match), action=LogEntry.Action.DELETE
+    ).count() == before + len(round_three)
+
+
+def _conflicted_referee_on_round_two(stage):
+    """A referee on a planned round-2 row who has a conflict with every team of the stage."""
+    referee = eligible_referee(stage.league)
+    for entry in stage.entries.all():
+        RefereeTeamConflictFactory(referee=referee, team=entry.team)
+    row = _rows(stage, 2)[0]
+    with unlogged_writes("test data: a referee on a planned row"):
+        row.scheduled_start = at(stage.league.tournament, 9)
+        row.save()
+        MatchRefereeFactory(match=row, referee=referee)
+    return referee, row
+
+
+def test_a_referee_removed_for_a_conflict_when_pairing_fills_a_row_is_counted():
+    stage, _ = _swiss(4)
+    generate_swiss_round(stage)
+    _play(StageRound.objects.get(stage=stage, index=1))
+    _, row = _conflicted_referee_on_round_two(stage)
+
+    round_ = generate_swiss_round(stage)
+
+    assert getattr(round_, UNASSIGNED_REFEREE_COUNT_ATTR) == 1
+    assert not MatchReferee.objects.filter(match=row).exists()
+
+
+def test_the_pairing_flash_names_the_referee_taken_off_a_row(host_client, league):
+    stage, _ = make_soccer_stage(STAGE_TYPE_SWISS, entries=4, league=league, swiss_rounds=3)
+    generate_swiss_round(stage)
+    _play(StageRound.objects.get(stage=stage, index=1))
+    _conflicted_referee_on_round_two(stage)
+    url = reverse(
+        "tournament:stage_next_round",
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
+    )
+
+    response = host_client.post(url, follow=True)
+
+    texts = [str(m) for m in get_messages(response.wsgi_request)]
+    assert any("1 referee was unassigned (conflict of interest" in t for t in texts), texts

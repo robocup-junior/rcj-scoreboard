@@ -843,3 +843,32 @@ def test_a_referee_who_would_lose_their_lunch_gap_is_passed_over_for_one_who_kee
     assert list(MatchReferee.objects.filter(match=target).values_list("referee", flat=True)) == [
         busy_morning.pk
     ]
+
+
+def test_a_lunch_block_shorter_than_a_slot_is_judged_by_its_own_length(tournament, league):
+    from core.models import EventBlock
+
+    slot_25(tournament)
+    with_rest(tournament, 0)
+    open_field(tournament, start=datetime.time(9), end=datetime.time(10))
+    EventBlock.objects.create(
+        tournament=tournament,
+        name="Lunch",
+        date=tournament.start_date,
+        starts_at=datetime.time(12),
+        ends_at=datetime.time(12, 15),
+        kind=EventBlock.Kind.LUNCH,
+    )
+    stage = StageFactory(league=league)
+    pending_match(
+        stage,
+        sequence=1,
+        home_team=TeamFactory(league=league),
+        away_team=TeamFactory(league=league),
+    )
+
+    report = scheduling.autoplace_stage(stage, n_referees_per_match=0)
+
+    assert report.placed_count == 1
+    # Free at 12:00-12:15, which is all a 15-minute block can ask for.
+    assert report.lunch_missed == []
