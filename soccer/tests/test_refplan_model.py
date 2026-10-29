@@ -10,7 +10,7 @@ import pytest
 
 pytest.importorskip("ortools")
 
-from soccer.refplan.model import (  # noqa: E402
+from soccer.refplan.model import (
     LunchWindow,
     PlanInput,
     PMatch,

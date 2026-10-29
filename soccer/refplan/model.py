@@ -28,6 +28,7 @@ import datetime
 from collections import defaultdict
 from dataclasses import dataclass, field
 from decimal import Decimal
+from itertools import pairwise
 
 SEED = 1
 LUNCH_GAP = datetime.timedelta(minutes=30)
@@ -81,6 +82,7 @@ class PlanInput:
     referees: list[PRef]
     allowed: set[tuple[int, int]]  # (referee id, match id) the rules permit
     kept: dict[tuple[int, int], str] = field(default_factory=dict)  # pair -> role, forced to 1
+    roles: dict[tuple[int, int], str] = field(default_factory=dict)  # movable pair -> its role
     movable: set[tuple[int, int]] = field(default_factory=set)  # existing unpinned (replan)
     fixed_busy: dict[int, list[tuple[datetime.datetime, datetime.datetime]]] = field(
         default_factory=dict
@@ -115,16 +117,14 @@ def _overlap(a_start, a_end, b_start, b_end) -> bool:
     return a_start < b_end and b_start < a_end
 
 
-def plan(data: PlanInput) -> PlanResult:  # noqa: C901 - one model, kept in one place
+def plan(data: PlanInput) -> PlanResult:
     from ortools.sat.python import cp_model
 
     w = data.weights
     model = cp_model.CpModel()
     matches = {m.id: m for m in data.matches}
     refs = {r.id: r for r in data.referees}
-    pairs = {
-        (r, m) for (r, m) in data.allowed | set(data.kept) if r in refs and m in matches
-    }
+    pairs = {(r, m) for (r, m) in data.allowed | set(data.kept) if r in refs and m in matches}
     x = {pair: model.NewBoolVar(f"x_{pair[0]}_{pair[1]}") for pair in sorted(pairs)}
     by_match = defaultdict(list)
     by_ref = defaultdict(list)
@@ -164,8 +164,10 @@ def plan(data: PlanInput) -> PlanResult:  # noqa: C901 - one model, kept in one 
     klass = {}
     for r in refs.values():
         g = _grade10(r)
-        klass[r.id] = 2 if r.grade is not None and g >= vexp_thr else (
-            1 if r.grade is not None and g >= exp_thr else 0
+        klass[r.id] = (
+            2
+            if r.grade is not None and g >= vexp_thr
+            else (1 if r.grade is not None and g >= exp_thr else 0)
         )
     all_grades = [_grade10(r) for r in refs.values() if r.id in by_ref]
     mean_grade = sum(all_grades) / len(all_grades) if all_grades else 0
@@ -260,7 +262,7 @@ def plan(data: PlanInput) -> PlanResult:  # noqa: C901 - one model, kept in one 
                 window = points[i : i + length]
                 if len(window) < length or window[0].date() != window[-1].date():
                     break
-                if any(b - a > longest for a, b in zip(window, window[1:], strict=False)):
+                if any(b - a > longest for a, b in pairwise(window)):
                     break
                 expressions = [busy_at(t) for t in window]
                 if any(isinstance(e, int) and e == 0 for e in expressions):
@@ -290,9 +292,7 @@ def plan(data: PlanInput) -> PlanResult:  # noqa: C901 - one model, kept in one 
             for t in sorted(starts):
                 if t + gap > window.end or any(_overlap(s, e, t, t + gap) for s, e in busy):
                     continue
-                touching = [
-                    m for m in ms if _overlap(matches[m].start, matches[m].end, t, t + gap)
-                ]
+                touching = [m for m in ms if _overlap(matches[m].start, matches[m].end, t, t + gap)]
                 if any((r, m) in forced for m in touching):
                     continue
                 free = model.NewBoolVar(f"free_{r}_{window_index}_{int(t.timestamp())}")
@@ -327,15 +327,16 @@ def plan(data: PlanInput) -> PlanResult:  # noqa: C901 - one model, kept in one 
         members = sorted(chosen.get(m.id, []))
         for r in members:
             counts[r] += 1
-        kept_main = any(data.kept.get((r, m.id)) == ROLE_MAIN for r in members)
-        free_members = [r for r in members if (r, m.id) not in forced]
+        known = {**data.roles, **data.kept}
+        kept_main = any(known.get((r, m.id)) == ROLE_MAIN for r in members)
+        new_members = [r for r in members if (r, m.id) not in known]
         lead = None
-        if not kept_main and free_members:
-            lead = max(free_members, key=lambda r: (_grade10(refs[r]), -r))
+        if not kept_main and new_members:
+            lead = max(new_members, key=lambda r: (_grade10(refs[r]), -r))
         rows = []
         for r in members:
-            if (r, m.id) in forced:
-                rows.append((r, data.kept[r, m.id]))
+            if (r, m.id) in known:
+                rows.append((r, known[r, m.id]))
             else:
                 rows.append((r, ROLE_MAIN if r == lead else ROLE_ASSISTANT))
         assignments[m.id] = rows
