@@ -79,6 +79,8 @@ fi
   -e DATABASE_URL="$DATABASE_URL" \
   -e BROWSER_ARTIFACTS_DIR=/work/test-results/browser \
   -e UV_PYTHON_PREFERENCE=only-managed \
+  -e UV_CACHE_DIR=/uvcache -e UV_LINK_MODE=copy \
+  -v rcj-browser-uv-cache:/uvcache \
   "$IMAGE" \
   bash -euc '
     pip install --quiet --break-system-packages "uv=='"$UV_VERSION"'"

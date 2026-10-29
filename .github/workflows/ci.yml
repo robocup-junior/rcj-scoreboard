@@ -84,7 +84,9 @@ jobs:
   # check. To make it required, delete `continue-on-error` below and add "browser-smoke" to the
   # required checks in the branch protection rules (see README, "Browser smoke tests").
   browser-smoke:
+    needs: lint-and-test
     runs-on: [self-hosted, linux, x64, portainer, docker]
+    timeout-minutes: 30
     continue-on-error: true
     steps:
       - uses: actions/checkout@v6

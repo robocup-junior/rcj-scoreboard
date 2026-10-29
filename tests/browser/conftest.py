@@ -15,8 +15,6 @@ import pytest
 # calls while one is running. The tests only touch the ORM between browser calls.
 os.environ.setdefault("DJANGO_ALLOW_ASYNC_UNSAFE", "true")
 
-pytest_plugins = []
-
 ARTIFACTS = Path(os.environ.get("BROWSER_ARTIFACTS_DIR", "test-results/browser"))
 
 
