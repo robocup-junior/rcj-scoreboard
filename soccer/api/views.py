@@ -15,12 +15,8 @@ from django_ratelimit.decorators import ratelimit
 from core.archive import TournamentArchived, lock_tournament
 from core.audit import audit_context
 from core.ratelimit import client_ip
-from soccer.inspection import (
-    block_message,
-    confirm_conditions,
-    match_inspection_block,
-)
-from soccer.inspection_rules import match_clearances
+from soccer.inspection import confirm_conditions
+from soccer.inspection_rules import block_message, match_block, match_clearances
 from soccer.models import Match, MatchCapabilityToken, Module, ResultSubmission
 from soccer.scheduling import effective_match_timing
 from soccer.services.match_writes import (
@@ -208,7 +204,7 @@ def _team_module_macs(team):
 
 def _block_payload(match):
     """The pre-kick-off block as the app reads it (``blocked`` only when no robot can play)."""
-    blocks = match_inspection_block(match)
+    blocks = match_block(match)
     payload = {
         "home_inspection_conditions": [],
         "away_inspection_conditions": [],
@@ -218,8 +214,8 @@ def _block_payload(match):
     for block in blocks:
         payload[f"{block.side}_inspection_conditions"] = [
             {"id": c.pk, "robot": robot.number, "text": c.text, "met": c.is_met}
-            for robot in block.robots
-            for c in robot.conditions
+            for robot in block.cant_play
+            for c in robot.open_conditions
         ]
     return payload
 
@@ -380,7 +376,7 @@ class MatchResultAPIView(View):
 
         match = token.match
         # Informational only: the app may still send a score for a blocked robot's team.
-        warning = block_message(match_inspection_block(match))
+        warning = block_message(match_block(match))
         payload = completion_payload(
             match,
             sub.home,

@@ -98,6 +98,17 @@ class TeamClearance:
         return tuple(robot for robot in self.robots if not robot.can_play)
 
     @property
+    def label(self) -> str:
+        """The short marker on Enter results."""
+        if not self.cant_play:
+            return ""
+        if not self.blocked:
+            return f"Robot {self.cant_play[0].number} blocked"
+        if any(Need.CONDITIONS in robot.needs for robot in self.cant_play):
+            return "Blocked: confirm conditions"
+        return "Needs inspection before this match"
+
+    @property
     def message(self) -> str:
         if not self.cant_play:
             return ""
@@ -324,14 +335,27 @@ def match_clearances(matches, *, today=None) -> dict:
     return _resolve(requests)
 
 
-def match_block(match) -> list:
-    """The ``TeamClearance`` of each team of ``match`` that cannot play (``[]``: all may play).
+def match_blocks(matches, *, today=None) -> dict:
+    """``{match_id: [TeamClearance, ...]}``: for each scheduled match the teams with a robot
+    that may not play (``TeamClearance.blocked`` says whether the whole team cannot).
 
-    Only scheduled matches are gated: a match that was played or forfeited is over.
+    Only scheduled matches are gated: a match that was played or forfeited is over, and a
+    forfeit or withdrawal is never blocked.
     """
     from soccer.models import Match
 
-    if match.status != Match.Status.SCHEDULED:
-        return []
-    clearances = match_clearances([match])
-    return [c for c in clearances.values() if c.blocked]
+    scheduled = [m for m in matches if m.status == Match.Status.SCHEDULED]
+    out = {}
+    for (match_id, _side), clearance in match_clearances(scheduled, today=today).items():
+        if clearance.cant_play:
+            out.setdefault(match_id, []).append(clearance)
+    return out
+
+
+def match_block(match) -> list:
+    """The ``TeamClearance``s of one match with robots that may not play (``[]``: all may)."""
+    return match_blocks([match]).get(match.pk, [])
+
+
+def block_message(blocks) -> str:
+    return " ".join(block.message for block in blocks)

@@ -3,9 +3,7 @@
 import datetime
 import re
 import zoneinfo
-from dataclasses import dataclass
 
-from django.db import models
 from django.db.models import Q
 from django.utils import timezone
 
@@ -177,138 +175,6 @@ def clear_if_all_met(inspection, *, user=None, now=None) -> bool:
     return True
 
 
-@dataclass(frozen=True)
-class RobotBlock:
-    """A robot that may not play: its latest inspection is an open Conditional."""
-
-    number: int
-    inspection: object
-    conditions: tuple
-
-    @property
-    def unmet(self) -> tuple:
-        return tuple(c for c in self.conditions if not c.is_met)
-
-
-@dataclass(frozen=True)
-class TeamBlock:
-    """The blocked robots of one team in a match, and how many robots the team fields."""
-
-    team: object
-    side: str
-    fielded: int
-    robots: tuple
-
-    @property
-    def blocked(self) -> bool:
-        """The team is blocked only when none of its fielded robots can play."""
-        return len(self.robots) >= self.fielded
-
-    @property
-    def message(self) -> str:
-        names = ", ".join(f"robot {r.number}" for r in self.robots)
-        if self.blocked:
-            return f"{self.team.name} cannot play: {names} must meet their inspection conditions."
-        return f"{self.team.name}: {names} may not play until the conditions are confirmed."
-
-
-def open_conditionals(teams) -> dict:
-    """``{team_id: {robot_number: RobotBlock}}``: each fielded robot whose newest inspection is
-    an open Conditional (carried over from any earlier day) in three queries.
-
-    A newer inspection of the robot, whatever its result, replaces an older Conditional, so only
-    the newest record per robot is looked at. Teams without a profile have no robots here.
-    """
-    from soccer.models import Inspection
-
-    team_ids = {team.pk for team in teams}
-    newest = {}
-    rows = (
-        Inspection.objects.filter(
-            robot__team_id__in=team_ids,
-            robot__number__lte=models.F("robot__team__league__inspection_profile__robots_per_team"),
-        )
-        .select_related("robot")
-        .order_by("robot_id", "-inspection_date", "-pk")
-    )
-    for inspection in rows:
-        newest.setdefault(inspection.robot_id, inspection)
-    open_ones = [i for i in newest.values() if i.is_open_conditional]
-    conditions = {}
-    for condition in _conditions_of(open_ones):
-        conditions.setdefault(condition.inspection_id, []).append(condition)
-    blocks = {}
-    for inspection in open_ones:
-        robot = inspection.robot
-        blocks.setdefault(robot.team_id, {})[robot.number] = RobotBlock(
-            robot.number, inspection, tuple(conditions.get(inspection.pk, ()))
-        )
-    return blocks
-
-
-def _conditions_of(inspections):
-    from soccer.models import InspectionCondition
-
-    return InspectionCondition.objects.filter(inspection__in=inspections).order_by(
-        "inspection_id", "position", "id"
-    )
-
-
-def match_inspection_blocks(matches) -> dict:
-    """``{match_id: [TeamBlock, ...]}`` for scheduled matches; only teams with blocked robots.
-
-    Forfeits and withdrawals are never blocked: a match that is no longer scheduled has none.
-    """
-    from soccer.models import Match
-
-    matches = [m for m in matches if m.status == Match.Status.SCHEDULED]
-    sides = [
-        (match, side, team)
-        for match in matches
-        for side in ("home", "away")
-        if (team := getattr(match, f"{side}_team", None)) is not None
-    ]
-    if not sides:
-        return {}
-    teams = {team.pk: team for _, _, team in sides}
-    fielded = _robots_per_team(teams)
-    by_team = open_conditionals(teams.values())
-    result = {}
-    for match, side, team in sides:
-        robots = by_team.get(team.pk)
-        if not robots or team.pk not in fielded:
-            continue
-        result.setdefault(match.pk, []).append(
-            TeamBlock(team, side, fielded[team.pk], tuple(robots[n] for n in sorted(robots)))
-        )
-    return result
-
-
-def _robots_per_team(teams):
-    from soccer.models import LeagueInspectionProfile
-
-    league_by_team = {team.pk: team.league_id for team in teams.values()}
-    per_league = dict(
-        LeagueInspectionProfile.objects.filter(
-            league_id__in=set(league_by_team.values())
-        ).values_list("league_id", "robots_per_team")
-    )
-    return {
-        team_id: per_league[league_id]
-        for team_id, league_id in league_by_team.items()
-        if league_id in per_league
-    }
-
-
-def match_inspection_block(match) -> list:
-    """The ``TeamBlock``s of one match (``[]`` when every team may play)."""
-    return match_inspection_blocks([match]).get(match.pk, [])
-
-
-def block_message(blocks) -> str:
-    return " ".join(block.message for block in blocks)
-
-
 def confirm_conditions(match, condition_ids, *, user, via) -> int:
     """Mark the match's open conditions in ``condition_ids`` as met; the count newly confirmed.
 
@@ -319,9 +185,13 @@ def confirm_conditions(match, condition_ids, *, user, via) -> int:
     wanted = {int(pk) for pk in condition_ids}
     now = timezone.now()
     confirmed, touched = 0, {}
-    for block in match_inspection_block(match):
+    from soccer.inspection_rules import Need, match_block
+
+    for block in match_block(match):
         for robot in block.robots:
-            for condition in robot.conditions:
+            if Need.CONDITIONS not in robot.needs:
+                continue
+            for condition in robot.open_conditions:
                 if condition.pk in wanted and not condition.is_met:
                     condition.met_at, condition.met_by = now, user
                     condition.met_match, condition.met_via = match, via

@@ -22,13 +22,10 @@ from core.scopes import leagues_with
 from core.team_reach import attach_reach
 from core.todo import TodoContext, league_todo, tournament_next_step
 from soccer.inspection import (
-    block_message,
     day_bounds,
-    match_inspection_block,
-    match_inspection_blocks,
     tournament_today,
 )
-from soccer.inspection_rules import match_clearances
+from soccer.inspection_rules import block_message, match_block, match_clearances
 from soccer.models import Match
 from soccer.services.match_writes import (
     SCHEDULED_WITH_TEAMS,
@@ -69,23 +66,17 @@ def annotate_entry_rows(tournament, rows, tz):
         m.time_label = local.strftime("%H:%M") if local else "Unscheduled"
     submittable = [m for m in rows if m.is_submittable]
     clearances = match_clearances(submittable, today=today)
-    # The pre-kick-off block: per robot, carried over from any earlier day.
-    blocks = match_inspection_blocks(submittable)
+    # The pre-kick-off gate, per robot: the marker links to the match page's panel.
     for m in rows:
         m.home_block = m.away_block = None
-        for block in blocks.get(m.pk, []):
-            setattr(m, f"{block.side}_block", block)
-        m.home_inspection = m.away_inspection = None
-        m.home_inspection_reason = m.away_inspection_reason = ""
         for side in ("home", "away"):
             clearance = clearances.get((m.pk, side))
-            if clearance is None or clearance.mode is None:
+            if clearance is None or clearance.mode is None or not clearance.cant_play:
                 continue
             # Daily recording is today-only, so a future day can never be cleared ahead of time.
             if clearance.mode == "daily" and clearance.date > today:
                 continue
-            setattr(m, f"{side}_inspection", clearance.status)
-            setattr(m, f"{side}_inspection_reason", clearance.message)
+            setattr(m, f"{side}_block", clearance)
 
 
 class DashboardJumpToMatchView(CapabilityRequiredMixin, View):
@@ -271,7 +262,7 @@ class MatchResultJSONView(MatchMixin, CapabilityRequiredMixin, View):
 
         # Informational only: a score is never refused for an inspection (a team that cannot
         # meet its conditions forfeits instead).
-        blocks = match_inspection_block(match)
+        blocks = match_block(match)
         payload = completion_payload(match, home, away, comment, request.user)
         model_errors = shadow_validate_match_payload(match, payload)
         if model_errors:
