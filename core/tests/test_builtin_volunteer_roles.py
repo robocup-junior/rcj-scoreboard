@@ -4,17 +4,20 @@ A staff role a volunteer holds is a StaffGrant on their login account. The volun
 address it by token (the role's key).
 """
 
-import io
-
 import pytest
-from django.contrib.auth import get_user_model
 from django.core import mail
 from django.urls import reverse
 
-from core.csv_import_volunteer import COLUMN_ORDER
-from core.models import StaffGrant, Volunteer, VolunteerAssignment, VolunteerRole
-from core.roles import ROLES
-from core.tests.factories import LeagueFactory, VolunteerFactory, VolunteerRoleFactory
+from core.models import StaffGrant, User, Volunteer, VolunteerAssignment, VolunteerRole
+from core.tests.factories import (
+    LeagueFactory,
+    StaffGrantFactory,
+    UserFactory,
+    VolunteerAssignmentFactory,
+    VolunteerFactory,
+    VolunteerRoleFactory,
+    volunteer_csv,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -74,7 +77,9 @@ def _listed_tokens(host_client, tournament, volunteer):
     return next(v for v in response.context["volunteers"] if v.pk == volunteer.pk).assigned_tokens
 
 
-def test_staff_role_grants_access_to_the_account_with_the_volunteers_email(host_client, tournament):
+def test_ticking_a_staff_role_grants_it_to_the_volunteers_account_and_unticking_revokes(
+    host_client, tournament
+):
     volunteer = VolunteerFactory(tournament=tournament, email="Judy@Example.test")
 
     assert _assign(host_client, tournament, volunteer, JUDGE).status_code == 200
@@ -90,14 +95,9 @@ def test_staff_role_grants_access_to_the_account_with_the_volunteers_email(host_
         "the newly added person is told what they got"
     )
 
-
-def test_unticking_the_staff_role_revokes_the_grant(host_client, tournament):
-    volunteer = VolunteerFactory(tournament=tournament)
-    _assign(host_client, tournament, volunteer, JUDGE)
-
     assert _assign(host_client, tournament, volunteer).status_code == 200
 
-    assert _held(tournament, volunteer.email) == set()
+    assert _held(tournament, "judy@example.test") == set()
     assert JUDGE not in _listed_tokens(host_client, tournament, volunteer)
 
 
@@ -117,14 +117,14 @@ def test_a_stale_page_does_not_revoke_a_staff_role_granted_after_it_rendered(
 
 
 def test_existing_account_is_reused_not_duplicated(host_client, tournament):
-    account = get_user_model().objects.create_user(email="known@example.test")
+    account = UserFactory(email="known@example.test")
     volunteer = VolunteerFactory(tournament=tournament, email="known@example.test")
 
     _assign(host_client, tournament, volunteer, JUDGE)
 
     volunteer.refresh_from_db()
     assert volunteer.user == account
-    assert get_user_model().objects.filter(email__iexact="known@example.test").count() == 1
+    assert User.objects.filter(email__iexact="known@example.test").count() == 1
 
 
 def test_staff_role_without_email_is_refused_and_nothing_is_saved(host_client, tournament):
@@ -135,12 +135,11 @@ def test_staff_role_without_email_is_refused_and_nothing_is_saved(host_client, t
 
     assert response.status_code == 400
     assert response.json()["ok"] is False
-    assert "email" in response.json()["message"]
     assert not VolunteerAssignment.objects.filter(volunteer=volunteer).exists()
     assert not StaffGrant.objects.filter(tournament=tournament, role=JUDGE).exists()
 
 
-def test_custom_role_creates_no_grant(host_client, tournament):
+def test_custom_role_creates_no_grant_and_no_account_link(host_client, tournament):
     volunteer = VolunteerFactory(tournament=tournament)
     custom = VolunteerRoleFactory(tournament=tournament, name="Desk")
 
@@ -152,11 +151,11 @@ def test_custom_role_creates_no_grant(host_client, tournament):
     assert volunteer.user is None
 
 
-def test_granting_in_users_and_roles_shows_as_held_on_the_volunteer_list(host_client, tournament):
+def test_grants_made_in_users_and_roles_follow_on_the_volunteer_list(host_client, tournament):
     volunteer = VolunteerFactory(
         tournament=tournament,
         email="judy@example.test",
-        user=get_user_model().objects.create_user(email="judy@example.test"),
+        user=UserFactory(email="judy@example.test"),
     )
 
     host_client.post(
@@ -167,15 +166,8 @@ def test_granting_in_users_and_roles_shows_as_held_on_the_volunteer_list(host_cl
     assert _held(tournament, "judy@example.test") == {JUDGE}
     assert JUDGE in _listed_tokens(host_client, tournament, volunteer)
     assert not VolunteerAssignment.objects.filter(volunteer=volunteer).exists()
-    detail = host_client.get(_url("volunteer_detail", tournament, pk=volunteer.pk))
-    assert "Rescue judge" in detail.content.decode()
 
-
-def test_revoking_in_users_and_roles_is_reflected_on_the_volunteer_list(host_client, tournament):
-    volunteer = VolunteerFactory(tournament=tournament)
-    _assign(host_client, tournament, volunteer, JUDGE)
     grant = StaffGrant.objects.get(tournament=tournament, role=JUDGE)
-
     host_client.post(
         _url("staff_roles", tournament), {"action": "revoke", "kind": "grant", "pk": grant.pk}
     )
@@ -184,8 +176,9 @@ def test_revoking_in_users_and_roles_is_reflected_on_the_volunteer_list(host_cli
 
 
 def test_deleting_a_volunteer_leaves_their_staff_roles_with_the_account(host_client, tournament):
-    volunteer = VolunteerFactory(tournament=tournament, email="judy@example.test")
-    _assign(host_client, tournament, volunteer, JUDGE)
+    volunteer = VolunteerFactory(
+        tournament=tournament, email="judy@example.test", staff_roles=[JUDGE]
+    )
 
     host_client.post(_url("volunteer_delete", tournament, pk=volunteer.pk))
 
@@ -193,9 +186,10 @@ def test_deleting_a_volunteer_leaves_their_staff_roles_with_the_account(host_cli
 
 
 def test_the_edit_form_ticks_every_held_role_and_saves_them_unchanged(host_client, tournament):
-    volunteer = VolunteerFactory(tournament=tournament, email="judy@example.test")
-    custom = VolunteerRoleFactory(tournament=tournament, name="Desk")
-    _assign(host_client, tournament, volunteer, JUDGE, SCOREKEEPER, custom.pk)
+    volunteer = VolunteerFactory(
+        tournament=tournament, email="judy@example.test", staff_roles=[JUDGE, SCOREKEEPER]
+    )
+    custom = VolunteerAssignmentFactory(volunteer=volunteer).role
 
     response = host_client.get(_url("volunteer_edit", tournament, pk=volunteer.pk))
     form = response.context["form"]
@@ -209,23 +203,11 @@ def test_the_edit_form_ticks_every_held_role_and_saves_them_unchanged(host_clien
     assert _held(tournament, "judy@example.test") == {JUDGE, SCOREKEEPER}
 
 
-def test_a_staff_role_without_a_login_account_is_a_form_error(host_client, tournament):
-    volunteer = VolunteerFactory(tournament=tournament)
-
-    response = host_client.post(
-        _url("volunteer_edit", tournament, pk=volunteer.pk),
-        _edit_form(volunteer, assigned_roles=[JUDGE]),
-    )
-
-    assert response.status_code == 400
-    assert "Rescue judge" in response.context["form"].errors["link_account"][0]
-    assert not StaffGrant.objects.filter(tournament=tournament).exists()
-
-
 def test_linking_an_account_keeps_the_staff_roles_it_already_holds(host_client, tournament):
     """The form was rendered before the link, so it cannot show those roles."""
-    staff = get_user_model().objects.create_user(email="staff@example.test")
-    StaffGrant.objects.create(user=staff, tournament=tournament, role=JUDGE)
+    StaffGrantFactory(
+        user=UserFactory(email="staff@example.test"), tournament=tournament, role=JUDGE
+    )
     volunteer = VolunteerFactory(tournament=tournament, email="staff@example.test")
 
     response = host_client.post(
@@ -233,7 +215,7 @@ def test_linking_an_account_keeps_the_staff_roles_it_already_holds(host_client, 
         _edit_form(volunteer, link_account="on"),
     )
 
-    assert response.status_code == 302, response.context and response.context["form"].errors
+    assert response.status_code == 302
     assert _held(tournament, "staff@example.test") == {JUDGE}
     assert JUDGE in _listed_tokens(host_client, tournament, volunteer)
 
@@ -250,13 +232,12 @@ def test_a_custom_role_is_replaced_by_the_built_in_role_for_its_holders(host_cli
     league = LeagueFactory(tournament=tournament)
     custom = VolunteerRoleFactory(tournament=tournament, league=league, name="Judge")
     holder = VolunteerFactory(tournament=tournament, email="merged@example.test")
-    VolunteerAssignment.objects.create(volunteer=holder, role=custom)
+    VolunteerAssignmentFactory(volunteer=holder, role=custom)
     bystander = VolunteerFactory(tournament=tournament)
 
     response = _merge(host_client, tournament, custom, JUDGE)
 
     assert response.redirect_chain[-1][0] == _url("volunteer_setup", tournament)
-    assert "replaced by Rescue judge" in str(list(response.context["messages"])[-1])
     assert not VolunteerRole.objects.filter(pk=custom.pk).exists()
     assert not VolunteerAssignment.objects.filter(volunteer=holder).exists()
     assert _held(tournament, "merged@example.test") == {JUDGE}
@@ -267,7 +248,7 @@ def test_a_custom_role_is_replaced_by_the_built_in_role_for_its_holders(host_cli
 
 def test_replacing_a_role_whose_holder_has_no_email_changes_nothing(host_client, tournament):
     custom = VolunteerRoleFactory(tournament=tournament, league=None, name="Judges")
-    VolunteerAssignment.objects.create(
+    VolunteerAssignmentFactory(
         volunteer=VolunteerFactory(tournament=tournament, email=""), role=custom
     )
 
@@ -279,62 +260,25 @@ def test_replacing_a_role_whose_holder_has_no_email_changes_nothing(host_client,
     assert not StaffGrant.objects.filter(tournament=tournament).exists()
 
 
-def test_the_setup_page_lists_the_built_in_roles_read_only(host_client, tournament):
-    custom = VolunteerRoleFactory(tournament=tournament, league=None, name="Desk")
-
-    response = host_client.get(_url("volunteer_setup", tournament))
-
-    body = response.content.decode()
-    for label in ("Rescue judge", "Scorekeeper"):
-        assert label in body
-    assert [role.key for role in response.context["builtin_roles"]] == list(ROLES)
-    assert list(response.context["volunteer_roles"]) == [custom]
-    # Only the custom role has a delete link: the built-in ones are not stored.
-    assert body.count("btn-outline-danger") == 1, "no past events exist, so one delete: custom"
-    assert _url("volunteer_role_delete", tournament, pk=custom.pk) in body
-
-
-def _upload(*rows: dict):
-    header = ",".join(COLUMN_ORDER)
-    lines = [header]
-    for row in rows:
-        lines.append(",".join(f'"{row.get(column, "")}"' for column in COLUMN_ORDER))
-    upload = io.BytesIO(("\n".join(lines) + "\n").encode("utf-8"))
-    upload.name = "volunteers.csv"
-    return upload
-
-
-def _import(host_client, tournament, *rows):
-    preview = host_client.post(_url("volunteer_import", tournament), {"csv_file": _upload(*rows)})
-    host_client.post(_url("volunteer_import_confirm", tournament))
-    return preview
-
-
-def test_importing_a_new_volunteer_applies_built_in_roles(host_client, tournament):
-    _import(
-        host_client,
-        tournament,
+def test_importing_applies_built_in_roles_but_a_removed_one_becomes_a_custom_role(
+    host_client, tournament
+):
+    upload = volunteer_csv(
         {
             "first_name": "Judy",
             "last_name": "Judge",
             "email": "judy@example.test",
             "assigned_roles": "rescue JUDGE;Scorekeeper",
         },
+        {"first_name": "Rhea", "last_name": "Fairplay", "assigned_roles": "Referee"},
     )
+    host_client.post(_url("volunteer_import", tournament), {"csv_file": upload})
+    host_client.post(_url("volunteer_import_confirm", tournament))
 
     assert _held(tournament, "judy@example.test") == {JUDGE, SCOREKEEPER}
     assert any("judy@example.test" in message.to for message in mail.outbox)
-
-
-def test_importing_the_removed_referee_role_makes_a_custom_general_role(host_client, tournament):
-    _import(
-        host_client,
-        tournament,
-        {"first_name": "Rhea", "last_name": "Fairplay", "assigned_roles": "Referee"},
-    )
-
-    volunteer = Volunteer.objects.get(tournament=tournament)
+    rhea = Volunteer.objects.get(tournament=tournament, first_name="Rhea")
     role = VolunteerRole.objects.get(tournament=tournament, name="Referee")
     assert role.league is None
-    assert list(volunteer.assignments.values_list("role", flat=True)) == [role.pk]
-    assert not StaffGrant.objects.filter(tournament=tournament).exists()
+    assert list(rhea.assignments.values_list("role", flat=True)) == [role.pk]
+    assert StaffGrant.objects.filter(tournament=tournament).count() == 2

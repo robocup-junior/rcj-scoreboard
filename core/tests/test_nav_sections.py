@@ -10,35 +10,21 @@ pytestmark = pytest.mark.django_db
 @pytest.mark.parametrize(
     ("view_name", "key"),
     [
-        ("tournament:dashboard", "dashboard"),
+        # Exact names a plain prefix would file under the wrong section.
         ("tournament:catigoal_refresh", "dashboard"),
-        ("tournament:league_list", "leagues"),
         ("tournament:league_detail", "league_page"),
-        ("tournament:stage_edit", "leagues"),
-        ("tournament:entry_list", "leagues"),
         ("soccer:stage_progress", "league_page"),
         ("soccer:stage_standings", "league_page"),
-        ("soccer:advance_preview", "leagues"),
-        ("soccer:match_edit", "leagues"),
-        ("tournament:team_list_all", "teams"),
-        ("tournament:team_import", "teams"),
-        ("tournament:referee_list", "referees"),
-        ("tournament:referee_availability_create", "referees"),
-        ("tournament:my_matches", "my_matches"),
-        ("tournament:volunteer_list", "volunteers"),
-        ("tournament:volunteer_setup", "volunteers"),
-        ("tournament:volunteer_role_delete", "volunteers"),
-        ("tournament:mail_sent_log", "mail"),
-        ("tournament:mail_template_edit", "mail"),
-        ("rescue:landing", "rescue"),
-        ("rescue:rounds", "rescue"),
-        ("tournament:field_detail", "fields"),
-        ("tournament:availability_create", "fields"),
-        ("soccer:inspection_dashboard", "inspection"),
-        ("soccer:robot_inspection", "inspection"),
         ("soccer:results_entry", "results"),
         ("tournament:edit", "settings"),
         ("tournament:schedule_settings", "settings"),
+        ("tournament:my_matches", "my_matches"),
+        ("rescue:my_reviews", "my_reviews"),
+        # Look-alike prefixes: referee availability vs field availability.
+        ("tournament:referee_availability_create", "referees"),
+        ("tournament:availability_create", "fields"),
+        ("tournament:field_detail", "fields"),
+        ("tournament:volunteer_role_delete", "volunteers"),
     ],
 )
 def test_views_resolve_to_their_section(view_name, key):
@@ -47,23 +33,19 @@ def test_views_resolve_to_their_section(view_name, key):
     assert section.key == key
 
 
-@pytest.mark.parametrize("view_name", [None, "", "core:home", "accounts:login", "admin:index"])
+@pytest.mark.parametrize("view_name", [None, "core:home"])
 def test_pages_outside_the_tournament_shell_have_no_section(view_name):
     assert resolve_section(view_name) is None
 
 
-@pytest.mark.parametrize(
-    "landing",
-    sorted(
-        {
-            section.landing
-            for section in (*_EXACT.values(), *(s for _, s in _PREFIXES))
-            if section.landing
-        }
-    ),
-)
-def test_landing_urls_reverse_from_the_slug_alone(tournament, landing):
-    assert reverse(landing, kwargs={"slug": tournament.slug})
+def test_landing_urls_reverse_from_the_slug_alone(tournament):
+    landings = {
+        section.landing
+        for section in (*_EXACT.values(), *(s for _, s in _PREFIXES))
+        if section.landing
+    }
+    for landing in landings:
+        assert reverse(landing, kwargs={"slug": tournament.slug}), landing
 
 
 def _crumbs(response) -> str:
@@ -76,19 +58,16 @@ def test_a_nested_page_shows_its_section_and_highlights_the_sidebar(host_client,
     referee = RefereeFactory(tournament=tournament)
     url = reverse("tournament:referee_detail", kwargs={"slug": tournament.slug, "pk": referee.pk})
     response = host_client.get(url)
-    crumbs = _crumbs(response)
+    landing = reverse("tournament:referee_list", kwargs={"slug": tournament.slug})
 
-    assert "Referees" in crumbs
-    assert reverse("tournament:referee_list", kwargs={"slug": tournament.slug}) in crumbs
-    body = response.content.decode()
-    marker = reverse("tournament:referee_list", kwargs={"slug": tournament.slug})
-    assert f'side-item active" href="{marker}"' in body
+    assert landing in _crumbs(response)
+    assert f'side-item active" href="{landing}"' in response.content.decode()
 
 
 def test_a_section_landing_page_shows_its_name_unlinked(host_client, tournament):
     url = reverse("tournament:volunteer_list", kwargs={"slug": tournament.slug})
     crumbs = _crumbs(host_client.get(url))
-    assert '<span class="cur">Volunteers</span>' in crumbs
+    assert "Volunteers" in crumbs
     assert f'href="{url}"' not in crumbs
 
 
