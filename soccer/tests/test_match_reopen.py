@@ -256,3 +256,37 @@ def test_reporter_sees_toast_once_and_row_is_back(client, host, tournament, matc
     assert b"was reopened by" in first.content
     assert b"was reopened by" not in second.content
     assert f'data-submit-url="{_url("match_result_json", match)}"'.encode() in first.content
+
+
+def test_reopen_refused_when_the_field_no_longer_serves_the_league(
+    host_client, match, actor, tournament
+):
+    from core.models import Field
+    from core.tests.factories import FieldFactory, LeagueFactory
+
+    other = LeagueFactory(tournament=tournament, abbrev="OTH")
+    field = FieldFactory(tournament=tournament, name="Table 1")
+    field.leagues.set([match.stage.league, other])
+    Match.objects.filter(pk=match.pk).update(field=field)
+    field.leagues.set([other])  # the league was removed from the field afterwards
+    assert not Field.usable_by(match.stage.league).filter(pk=field.pk).exists()
+    match.refresh_from_db()
+
+    outcome = reopen_match(match=match, actor=actor, submitted_version=match.version)
+    assert outcome.reason == "field_not_shared"
+    assert outcome.message == (
+        f"Field Table 1 no longer serves league {match.stage.league.abbrev}: share the field "
+        f"with {match.stage.league.abbrev} again or move the match first."
+    )
+    match.refresh_from_db()
+    assert match.status == Match.Status.COMPLETED
+
+    response = host_client.post(
+        _url("match_reopen", match), {"version": match.version}, follow=True
+    )
+    assert "no longer serves league" in response.content.decode()
+    match.refresh_from_db()
+    assert match.status == Match.Status.COMPLETED
+
+    field.leagues.set([match.stage.league])  # shared again: reopen works
+    assert reopen_match(match=match, actor=actor, submitted_version=match.version).ok

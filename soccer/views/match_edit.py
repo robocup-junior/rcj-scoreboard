@@ -346,6 +346,9 @@ class MatchReopenView(MatchMixin, CapabilityRequiredMixin, View):
             return self.dashboard(
                 f"{match.code} is {match.get_status_display()} and cannot be reopened."
             )
+        if outcome.reason == "field_not_shared":
+            messages.error(request, outcome.message)
+            return self._render_confirm(request, match, conflict=False)
         if outcome.reason == "version_mismatch":
             return self._render_confirm(request, match, conflict=True)
         messages.success(request, f"Match {match.code} reopened.")
