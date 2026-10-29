@@ -9,6 +9,7 @@ from core.affiliation import OrganizationsField, add_regions_fields, clean_regio
 from core.csv_import import MAX_ROWS
 from core.forms.datetime import TournamentDateTimeField
 from core.models import League, Team
+from core.notifications import optin
 from soccer.assignments import update_conflicts
 from soccer.models import (
     Referee,
@@ -120,6 +121,13 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
 
     organizations = OrganizationsField()
 
+    notify = forms.BooleanField(required=False, label="Schedule emails")
+    notify_consent = forms.BooleanField(
+        required=False,
+        label="The referee agreed to receive schedule emails",
+        help_text="Needs the login email above. The referee can switch the emails off themselves.",
+    )
+
     conflict_teams = conflict_teams_field(
         required=False, label="Conflicts of interest", help_text=CONFLICT_EDIT_HELP
     )
@@ -145,9 +153,10 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
         ]
         widgets = {"notes": forms.Textarea(attrs={"rows": 3})}
 
-    def __init__(self, *args, tournament, **kwargs):
+    def __init__(self, *args, tournament, recorded_by=None, **kwargs):
         super().__init__(*args, **kwargs)
         self._tournament = tournament
+        self.recorded_by = recorded_by
         self._linked_user = None
         add_regions_fields(self, self.instance.regions or [])
         self.fields["leagues"].queryset = tournament.leagues.order_by("order", "abbrev")
@@ -183,6 +192,10 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
             self.fields["email"].initial = self.instance.user.email
         elif self.instance.login_email:
             self.fields["email"].initial = self.instance.login_email
+        self.fields["notify"].initial = bool(
+            self.fields["email"].initial
+            and optin.has_active_optin(tournament, self.fields["email"].initial)
+        )
 
     def _eligible_league_ids(self):
         return self.instance.league_eligibilities.values_list("league_id", flat=True)
@@ -224,9 +237,41 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
                 )
         return email
 
+    def _clean_notify(self, cleaned):
+        """Ticking "Schedule emails" needs an address and, for a new one, the consent tick."""
+        if not cleaned.get("notify") or "email" in self.errors:
+            return
+        email = cleaned.get("email")
+        if not email:
+            self.add_error("notify", "Schedule emails need the referee's login email above.")
+        elif not optin.has_active_optin(self._tournament, email) and not cleaned.get(
+            "notify_consent"
+        ):
+            self.add_error(
+                "notify_consent",
+                "Tick that the referee agreed before switching schedule emails on.",
+            )
+
+    def record_notification_choice(self, referee):
+        """After the referee row is saved: record or withdraw the consent (hosts only)."""
+        email = self.cleaned_data.get("email") or ""
+        if not email:
+            return
+        notify = bool(self.cleaned_data.get("notify"))
+        if not notify and not self.fields["notify"].initial:
+            return
+        optin.apply_host_choice(
+            self._tournament,
+            email,
+            notify=notify,
+            recorded_by=self.recorded_by,
+            note="Agreed to receive schedule emails (ticked on the referee form)",
+        )
+
     def clean(self):
         cleaned = super().clean()
         self.instance.regions = clean_regions_fields(self)
+        self._clean_notify(cleaned)
         if self.instance.pk is None:
             if cleaned.get("add_initial_availability"):
                 start, end = cleaned.get("availability_start"), cleaned.get("availability_end")

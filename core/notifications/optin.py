@@ -60,6 +60,31 @@ def opt_out(optin: NotificationOptIn) -> bool:
     return True
 
 
+def has_active_optin(tournament, email: str) -> bool:
+    return NotificationOptIn.objects.filter(
+        tournament=tournament, email__iexact=(email or "").strip(), opted_out_at__isnull=True
+    ).exists()
+
+
+def apply_host_choice(tournament, email: str, *, notify: bool, recorded_by, note: str) -> None:
+    """A host ticked or unticked "Schedule emails" for an address (team contact or referee).
+
+    Ticking records a host consent (who, when, how) and queues the one welcome mail; an
+    address that is already opted in is left as it is. Unticking withdraws it.
+    """
+    if notify:
+        if has_active_optin(tournament, email):
+            return
+        row, _ = record_optin(
+            tournament, email, source=Source.HOST, recorded_by=recorded_by, note=note
+        )
+        queue_welcome(row)
+        return
+    existing = NotificationOptIn.objects.filter(tournament=tournament, email__iexact=email).first()
+    if existing is not None:
+        opt_out(existing)
+
+
 def welcome_payload(optin: NotificationOptIn, tournament) -> dict:
     who = "a host recorded your agreement" if optin.source != Source.SELF else "you asked for them"
     return {
