@@ -16,18 +16,16 @@ from core.roles import Cap, Sport
 from soccer.models import RefereePlanDraft
 from soccer.refplan import solver_status
 from soccer.refplan.apply import MovesNeedConfirmation, apply_draft
-from soccer.refplan.snapshot import SCOPE_ALL, SCOPE_DAY, SCOPE_STAGE
-from soccer.refplan.solve import PlanBusy, run_plan
+from soccer.refplan.snapshot import SCOPE_DAY, SCOPE_STAGE, default_plan_day
+from soccer.refplan.solve import MAX_SCOPE_MATCHES, PlanBusy, PlanTooBig, run_plan
 
 
 class PlanForm(forms.Form):
     scope = forms.ChoiceField(
-        choices=[
-            (SCOPE_ALL, "All upcoming matches"),
-            (SCOPE_DAY, "One day"),
-            (SCOPE_STAGE, "One stage"),
-        ],
-        initial=SCOPE_ALL,
+        # Whole-event planning waits for the background worker (#184): a solve has to fit in
+        # one request, so the host plans a day or a stage at a time.
+        choices=[(SCOPE_DAY, "One day"), (SCOPE_STAGE, "One stage")],
+        initial=SCOPE_DAY,
         widget=forms.RadioSelect,
     )
     date = forms.DateField(
@@ -69,7 +67,7 @@ class PlanForm(forms.Form):
             return {"kind": kind, "date": self.cleaned_data["date"].isoformat()}
         if kind == SCOPE_STAGE:
             return {"kind": kind, "stage_id": self.cleaned_data["stage"].pk}
-        return {"kind": SCOPE_ALL}
+        raise ValueError(kind)
 
 
 class _PlanMixin(CapabilityRequiredMixin):
@@ -98,13 +96,15 @@ class RefereePlanView(_PlanMixin, View):
                 "tournament": self.tournament,
                 "form": form,
                 "solver": solver_status(),
+                "max_matches": MAX_SCOPE_MATCHES,
                 "drafts": RefereePlanDraft.objects.filter(tournament=self.tournament)[:5],
             },
             status=status,
         )
 
     def get(self, request, *args, **kwargs):
-        return self.render_page(request, PlanForm(tournament=self.tournament))
+        initial = {"scope": SCOPE_DAY, "date": default_plan_day(self.tournament)}
+        return self.render_page(request, PlanForm(tournament=self.tournament, initial=initial))
 
     def post(self, request, *args, **kwargs):
         status = solver_status()
@@ -124,6 +124,9 @@ class RefereePlanView(_PlanMixin, View):
         except PlanBusy as exc:
             messages.error(request, str(exc))
             return self.render_page(request, form, status=409)
+        except PlanTooBig as exc:
+            messages.error(request, str(exc))
+            return self.render_page(request, form, status=400)
         return redirect(
             reverse(
                 "soccer:referee_plan_preview",
