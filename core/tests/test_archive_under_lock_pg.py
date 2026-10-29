@@ -15,6 +15,7 @@ from django.urls import reverse
 
 from core.models import Tournament
 from core.tests.factories import FieldFactory, LeagueFactory
+from soccer.models import FieldAvailability
 
 pytestmark = [
     pytest.mark.django_db(transaction=True),
@@ -108,3 +109,29 @@ def test_admin_field_leagues_edit_waits_for_the_tournament_lock(admin_client, to
     )
     assert response.status_code == 302
     assert list(field.leagues.all()) == [other]
+
+
+def test_field_edit_refuses_an_archive_that_commits_while_it_waits(host_client, league):
+    field = FieldFactory(tournament=league.tournament, name="Main Pitch")
+    kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": field.pk}
+    url = reverse("tournament:field_edit", kwargs=kwargs)
+    response = race(
+        league.tournament, lambda: host_client.post(url, {"name": "Renamed", "short_name": "RN"})
+    )
+    assert response.status_code == 423
+    field.refresh_from_db()
+    assert field.name == "Main Pitch"
+
+
+def test_availability_create_refuses_an_archive_that_commits_while_it_waits(host_client, league):
+    field = FieldFactory(tournament=league.tournament)
+    kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": field.pk}
+    url = reverse("tournament:availability_create", kwargs=kwargs)
+    data = {
+        "date": league.tournament.start_date.isoformat(),
+        "starts_at": "09:00",
+        "ends_at": "12:00",
+    }
+    response = race(league.tournament, lambda: host_client.post(url, data))
+    assert response.status_code == 423
+    assert not FieldAvailability.objects.exists()

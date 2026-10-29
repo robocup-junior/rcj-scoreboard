@@ -75,7 +75,7 @@ class _FieldFormMixin(UniqueRaceMixin, FormPageMixin, NextUrlMixin, CapabilityRe
         return self.with_next(self.url("tournament:field_list"))
 
 
-# Create and delete re-check the archive on the locked tournament row (#213).
+# Create, edit and delete re-check the archive on the locked tournament row (#213).
 class FieldCreateView(TournamentLockedPostMixin, _FieldFormMixin, _FieldScopedMixin, CreateView):
     submit_label = "Create"
 
@@ -89,7 +89,7 @@ class FieldCreateView(TournamentLockedPostMixin, _FieldFormMixin, _FieldScopedMi
         return self.url("tournament:field_list")
 
 
-class FieldUpdateView(_FieldFormMixin, _FieldScopedMixin, UpdateView):
+class FieldUpdateView(TournamentLockedPostMixin, _FieldFormMixin, _FieldScopedMixin, UpdateView):
     def get_object(self, queryset=None):
         return self.field
 
@@ -138,7 +138,8 @@ class FieldDeleteView(
         return ctx
 
 
-class _AvailabilityMixin(CapabilityRequiredMixin, _FieldScopedMixin):
+# Window create, edit and delete re-check the archive on the locked tournament row (#213).
+class _AvailabilityMixin(TournamentLockedPostMixin, CapabilityRequiredMixin, _FieldScopedMixin):
     required_caps = Cap.TOURNAMENT_FIELDS_MANAGE
     pk_url_kwarg = "aid"
     context_object_name = "window"

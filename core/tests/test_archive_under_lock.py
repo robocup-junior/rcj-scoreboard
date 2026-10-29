@@ -22,7 +22,13 @@ from core.tests.factories import FieldFactory, LeagueFactory
 from rescue.models import RescueField, RescueRound
 from soccer.assignments import AssignmentError, assign_referee, remove_referee
 from soccer.fixtures import FixtureGenerationError, generate_single_elim
-from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match, MatchReferee, Referee
+from soccer.models import (
+    STAGE_TYPE_SINGLE_ELIM,
+    FieldAvailability,
+    Match,
+    MatchReferee,
+    Referee,
+)
 from soccer.schedule_changes import (
     ScheduleChange,
     ScheduleChangeError,
@@ -31,6 +37,7 @@ from soccer.schedule_changes import (
 )
 from soccer.scheduling import autoplace_stage
 from soccer.tests.factories import (
+    FieldAvailabilityFactory,
     MatchFactory,
     MatchRefereeFactory,
     RefereeFactory,
@@ -129,6 +136,44 @@ def test_league_reorder_answers_json_callers_in_their_shape(host_client, tournam
     assert response.status_code == 423
     assert response.json() == {"ok": False, "reason": "archived"}
     assert [League.objects.get(pk=lg.pk).order for lg in leagues] == [1, 2, 3]
+
+
+def test_field_edit_refuses_an_archive_after_dispatch(host_client, league, monkeypatch):
+    field = FieldFactory(tournament=league.tournament, name="Main Pitch")
+    monkeypatch.setattr("core.mixins.archive_lock", lambda *args, **kwargs: None)
+    _archive(league.tournament)
+    url = _field_url("field_edit", league, field)
+    _assert_locked_page(host_client.post(url, {"name": "Renamed", "short_name": "RN"}))
+    field.refresh_from_db()
+    assert field.name == "Main Pitch"
+
+
+def _window_url(name, league, field, window=None):
+    kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": field.pk}
+    if window is not None:
+        kwargs["aid"] = window.pk
+    return reverse(f"tournament:{name}", kwargs=kwargs)
+
+
+@pytest.mark.parametrize("action", ["create", "edit", "delete"])
+def test_availability_writes_refuse_an_archive_after_dispatch(
+    host_client, league, monkeypatch, action
+):
+    field = FieldFactory(tournament=league.tournament)
+    window = FieldAvailabilityFactory(field=field)
+    before = list(FieldAvailability.objects.values_list("pk", "date", "starts_at", "ends_at"))
+    monkeypatch.setattr("core.mixins.archive_lock", lambda *args, **kwargs: None)
+    _archive(league.tournament)
+    data = {"date": window.date.isoformat(), "starts_at": "07:00", "ends_at": "08:00"}
+    url = {
+        "create": _window_url("availability_create", league, field),
+        "edit": _window_url("availability_edit", league, field, window),
+        "delete": _window_url("availability_delete", league, field, window),
+    }[action]
+    _assert_locked_page(host_client.post(url, {} if action == "delete" else data))
+    assert list(FieldAvailability.objects.values_list("pk", "date", "starts_at", "ends_at")) == (
+        before
+    )
 
 
 def test_tournament_edit_does_not_unarchive_an_archive_after_dispatch(
