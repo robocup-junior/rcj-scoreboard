@@ -26,6 +26,7 @@ from core.forms.referee import (
     RefereeForm,
     RefereePlanSettingsForm,
 )
+from core.ical.views import referee_calendar
 from core.mixins import (
     CapabilityRequiredMixin,
     LoginRequiredVisibleMixin,
@@ -292,6 +293,8 @@ class MyMatchesView(_ScheduleMixin, LoginRequiredVisibleMixin, TemplateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["notify"] = own_toggle(self.request.user, self.tournament)
+        ctx["calendar"] = referee_calendar(self.request, ctx["referee"])
+        ctx["calendar_action_url"] = self.url("tournament:my_matches_calendar")
         return ctx
 
 

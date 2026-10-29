@@ -335,6 +335,7 @@ EXPECTED_GATES = {
         "tournament:volunteer_request_decide",
     },
     "LoginRequiredMixin": {
+        "core:my_team_calendar",
         "core:my_teams",
         "core:organizer_request_create",
         "core:organizer_request_list",
@@ -347,6 +348,9 @@ EXPECTED_GATES = {
     },
     "LoginRequiredVisibleMixin(has_required_role=MyNotificationsView)": {
         "tournament:my_notifications",
+    },
+    "LoginRequiredVisibleMixin(has_required_role=MyMatchesCalendarView)": {
+        "tournament:my_matches_calendar",
     },
     "MatchEditAccessMixin": {
         "soccer:match_edit",

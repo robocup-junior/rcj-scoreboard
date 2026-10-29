@@ -78,3 +78,26 @@ def feed_url(link: CalendarExportLink, request=None) -> str:
 def webcal_url(url: str) -> str:
     parts = urlsplit(url)
     return url.replace(f"{parts.scheme}://", "webcal://", 1) if parts.scheme else url
+
+
+ACTIONS = ("create", "rotate", "revoke")
+
+
+def apply_action(action, tournament, scope, *, team=None, referee=None, actor=None) -> str | None:
+    """Create, rotate or revoke the active link of a team or referee. Returns the message to
+    show, or ``None`` for an unknown action. The caller holds the tournament lock."""
+    if action not in ACTIONS:
+        return None
+    if action == "create":
+        _link, created = get_or_create_link(
+            tournament, scope, team=team, referee=referee, actor=actor
+        )
+        return "Calendar link created." if created else "Your calendar link already exists."
+    link = active_link(tournament, scope, team=team, referee=referee)
+    if link is None:
+        return "There is no calendar link to change."
+    if action == "rotate":
+        rotate_link(link)
+        return "New calendar link made. The old link no longer works."
+    revoke_link(link)
+    return "Calendar link revoked."

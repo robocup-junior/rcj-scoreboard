@@ -2,7 +2,7 @@
 
 import zoneinfo
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from django.db.models import Q
 from django.utils import timezone
@@ -25,6 +25,9 @@ class TeamAppointment:
     result: str = ""
     # "match", "run" or "event": the template shows a badge for the last.
     kind: str = "match"
+    # For the calendar export (#411): when it ends and a stable id; the pages ignore both.
+    ends: datetime | None = None
+    key: str = ""
 
 
 def team_schedule(team, *, include_results=False, public=False):
@@ -71,6 +74,8 @@ def team_schedule(team, *, include_results=False, public=False):
                 if public
                 else match.status in Match.TERMINAL_STATUSES,
                 result=result,
+                ends=_match_end(match),
+                key=f"match-{match.pk}",
             )
         )
     rows.extend(_event_rows(team, public=public))
@@ -101,6 +106,8 @@ def team_schedule(team, *, include_results=False, public=False):
                 status=run.get_status_display() if include_results else "",
                 finished=finished,
                 result=result,
+                ends=_run_end(run),
+                key=f"run-{run.pk}",
             )
         )
     upcoming = sorted((r for r in rows if not r.finished and r.when), key=lambda r: r.when)
@@ -132,6 +139,26 @@ def _event_rows(team, *, public):
             )
         )
     return rows
+
+
+def _match_end(match):
+    if match.scheduled_start is None:
+        return None
+    from django.core.exceptions import ObjectDoesNotExist
+
+    from soccer.scheduling import effective_match_duration
+
+    try:
+        return match.scheduled_start + effective_match_duration(match)
+    except ObjectDoesNotExist:
+        return None
+
+
+def _run_end(run):
+    if run.start_time is None:
+        return None
+    seconds = run.round.duration_seconds if run.round_id else 480
+    return run.start_time + timedelta(seconds=seconds)
 
 
 def _planned_rounds(team, *, public, include_results):
@@ -187,6 +214,8 @@ def _planned_rounds(team, *, public, include_results):
                 ),
                 status="Pairing pending" if include_results else "",
                 finished=public and last < timezone.now(),
+                ends=last,
+                key=f"round-{round_.pk}",
             )
         )
     return appointments

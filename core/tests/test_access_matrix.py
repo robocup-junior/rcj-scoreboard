@@ -636,6 +636,11 @@ EXCEPTIONS: dict[str, Rule] = {
         lambda c, w: c.referee_linked,
         "the caller is a contact of a team here or a linked referee (403 for everyone else)",
     ),
+    "tournament:my_matches_calendar": Rule(
+        lambda c, w: c.referee_linked,
+        "the caller is a referee of this tournament (404 for everyone else, hosts too)",
+        denied=Outcome.NOT_FOUND,
+    ),
     "rescue:my_reviews": Rule(
         lambda c, w: c.reviewer_rows,
         "the caller has a document reviewer row (404 for everyone else, hosts too)",
@@ -676,6 +681,7 @@ GLOBAL = {
     "accounts:verify": G_PUBLIC,
     "accounts:logout": G_LOGOUT,
     "core:my_teams": G_SIGNED_IN,  # the teams the user is a contact of
+    "core:my_team_calendar": G_SIGNED_IN,  # a non-contact is sent back with a message
     "core:sport_order": G_SIGNED_IN,  # the user's own sidebar order, any tournament
     "core:organizer_request_create": G_SIGNED_IN,  # region admins are sent on to the create form
     "core:organizer_request_list": G_SIGNED_IN,  # your own requests, plus those you may decide
@@ -1572,6 +1578,7 @@ def _global_kwargs(route: Route, world: World) -> dict:
         "app_label": "core",
         "url": "nothing-here/",
     }
+    values["team_pk"] = world.team[SOCCER].pk
     if route.name == "core:ical_feed":
         values["token"] = world.export_link[SOCCER].token
     return {name: values[name] for name in route.kwarg_names}
