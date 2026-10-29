@@ -89,21 +89,22 @@ def _field_url(name, league, field=None):
     return reverse(f"tournament:{name}", kwargs=kwargs)
 
 
+def _field_data(league, name="Field 01", short_name="F1"):
+    """A complete field form POST: since #377 the form also sets the field's leagues."""
+    return {"name": name, "short_name": short_name, "scope": "listed", "leagues": [league.pk]}
+
+
 def test_field_create_refuses_an_archive_after_dispatch(
     host_client, league, archive_after_dispatch
 ):
-    response = host_client.post(
-        _field_url("field_create", league), {"name": "Field 01", "short_name": "F1"}
-    )
+    response = host_client.post(_field_url("field_create", league), _field_data(league))
     _assert_locked_page(response)
     assert not Field.objects.exists()
 
 
 def test_field_create_still_writes_when_live(host_client, league, monkeypatch):
     monkeypatch.setattr("core.mixins.archive_lock", lambda *args, **kwargs: None)
-    response = host_client.post(
-        _field_url("field_create", league), {"name": "Field 01", "short_name": "F1"}
-    )
+    response = host_client.post(_field_url("field_create", league), _field_data(league))
     assert response.status_code == 302
     assert Field.objects.filter(name="Field 01").exists()
 
@@ -150,7 +151,7 @@ def test_field_edit_refuses_an_archive_after_dispatch(host_client, league, monke
     monkeypatch.setattr("core.mixins.archive_lock", lambda *args, **kwargs: None)
     _archive(league.tournament)
     url = _field_url("field_edit", league, field)
-    _assert_locked_page(host_client.post(url, {"name": "Renamed", "short_name": "RN"}))
+    _assert_locked_page(host_client.post(url, _field_data(league, name="Renamed", short_name="RN")))
     field.refresh_from_db()
     assert field.name == "Main Pitch"
 
