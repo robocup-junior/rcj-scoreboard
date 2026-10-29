@@ -48,6 +48,12 @@
 
 /* Base */
 *, *::before, *::after { box-sizing: border-box; }
+/* Heights of what covers the viewport edges: the 48px site header plus the sticky .main-head
+   (22+14 padding, eyebrow, wrapped title and actions), and the sticky bottom bar (a wrapped
+   status line, the batch rows and the safe-area inset). Generous on purpose: a focused field
+   scrolled into view must clear them. */
+:root { --head-h: 160px; --bar-h: 144px; }
+html { scroll-padding-top: var(--head-h); scroll-padding-bottom: var(--bar-h); }
 html, body {
   background: var(--bg);
   color: var(--ink);
@@ -475,6 +481,11 @@ a.side-group-link:hover { background: var(--surface-2); color: var(--ink); text-
 
 /* Page head */
 .main-head {
+  /* Sticks under the 48px site header; solid so rows scrolling beneath never show through. */
+  position: sticky;
+  top: 48px;
+  z-index: 15;
+  background: var(--bg);
   padding: 22px 28px 14px;
   display: flex;
   align-items: flex-start;
@@ -544,7 +555,7 @@ a.side-group-link:hover { background: var(--surface-2); color: var(--ink); text-
   border-radius: 0;
 }
 .volunteer-grid th, .volunteer-grid td { background: var(--surface); }
-.volunteer-grid thead th { position: sticky; z-index: 2; }
+.volunteer-grid thead th { position: sticky; z-index: 2; } /* stays inside .volunteer-grid-wrap's own scroll box, below .main-head (15) */
 .volunteer-grid thead tr:first-child th { top: 0; height: 2.25rem; }
 .volunteer-grid thead tr:last-child th { top: 2.25rem; }
 .volunteer-grid .grid-group { text-align: center; white-space: nowrap; font-size: 12px; }
@@ -823,15 +834,73 @@ main .table:not(.table-borderless) {
 .btn:disabled, .btn[disabled], button.btn:disabled { opacity: 0.5; cursor: not-allowed; filter: grayscale(0.4); }
 .btn:disabled:hover, .btn[disabled]:hover, button.btn:disabled:hover { background: inherit; border-color: inherit; color: inherit; }
 
-/* Form action row */
+/* Action bar (#386): sticky at the bottom of the page, Back/Cancel left, the one primary right.
+   Sticky rather than fixed, so the last row of the page is never covered. .form-actions is a
+   compatibility alias for the in-form rows that have not moved to the bar. */
+.page-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 14;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 28px calc(10px + env(safe-area-inset-bottom));
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+  box-shadow: 0 -3px 10px rgb(44 26 16 / 5%);
+}
+.page-actions .page-actions-status { flex: 1; min-width: 0; font-size: 12.5px; color: var(--ink-2); text-align: right; }
+.page-actions .page-actions-primary { margin-left: auto; }
+.page-actions .page-actions-status + .page-actions-primary { margin-left: 0; }
+.page-actions form { margin: 0; display: contents; }
 .form-actions { display: flex; align-items: center; gap: 10px; padding: 14px 0 0; margin-top: 6px; }
-.form-actions .form-actions-help {
+.form-actions .form-actions-help,
+.page-actions .form-actions-help {
   flex: 1;
   font-size: 12.5px;
   color: var(--ink-2);
   text-align: right;
   padding-right: 4px;
 }
+/* A phone in landscape is wider than 760px but too short for two sticky bars. */
+@media (max-height: 600px) {
+  .main-head { position: static; }
+  :root { --head-h: 60px; --bar-h: 100px; }
+}
+@media (max-width: 760px) {
+  :root { --head-h: 72px; --bar-h: 144px; }
+  .page-actions { padding-left: 14px; padding-right: 14px; flex-wrap: wrap; }
+  .page-actions .page-actions-status { flex: 0 0 100%; order: -1; text-align: left; }
+  .main-head { position: static; padding: 12px 14px 8px; gap: 8px; }
+  .main-head .eyebrow { display: none; }
+  .main-head h1 { font-size: 18px; }
+}
+
+/* Scroll hints (#386): an arrow shows on an edge while there is more to see there.
+   scroll_hints.js toggles has-more-{top,bottom,left,right}; the arrows are decorative. */
+.scroll-hint { display: none; position: absolute; z-index: 3; width: 28px; height: 28px; align-items: center; justify-content: center;
+  border-radius: 50%; background: var(--surface); border: 1px solid var(--line-2); color: var(--ink-2); font-size: 14px; line-height: 1;
+  box-shadow: 0 2px 6px rgb(44 26 16 / 12%); cursor: pointer; }
+.scroll-frame { position: relative; }
+.has-more-top ~ .scroll-hint-top, .has-more-bottom ~ .scroll-hint-bottom,
+.has-more-left ~ .scroll-hint-left, .has-more-right ~ .scroll-hint-right { display: flex; }
+.scroll-hint-top { top: 6px; left: 50%; margin-left: -14px; }
+.scroll-hint-bottom { bottom: 6px; left: 50%; margin-left: -14px; }
+.scroll-hint-left { left: 6px; top: 50%; margin-top: -14px; }
+.scroll-hint-right { right: 6px; top: 50%; margin-top: -14px; }
+.scroll-sentinel { height: 1px; margin: 0; pointer-events: none; }
+.page-actions .scroll-hint-page { display: none; position: static; flex: none; margin: 0; }
+.page-actions.has-more-bottom .scroll-hint-page { display: flex; }
+@media (prefers-reduced-motion: no-preference) {
+  .has-more-bottom ~ .scroll-hint-bottom, .page-actions.has-more-bottom .scroll-hint-page { animation: scroll-hint-bob 1.6s ease-in-out infinite; }
+  @keyframes scroll-hint-bob { 50% { transform: translateY(2px); } }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scroll-hint { animation: none; }
+}
+/* The in-panel save row of the teams list (a plain button: the page's one primary is in the bar). */
+.teams-save-row { display: flex; align-items: center; gap: 10px; padding: 10px 14px; }
+.teams-save-help { flex: 1; font-size: 12.5px; color: var(--ink-2); text-align: right; padding-right: 4px; }
 /* A precondition's second fix, posted back to the confirm page (auto-place: no referees). */
 .precondition-alt { margin: 6px 0 0; }
 .autoplace-report-next { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -1169,6 +1238,7 @@ dl.kv .desc { white-space: pre-wrap; line-height: 1.55; color: var(--ink-2); }
 .status-cancelled { color: var(--mute); border-color: var(--line-2); background: var(--surface-2); }
 .status-withdrawn_forfeit { color: var(--danger); border-color: rgba(77, 11, 24, 0.28); background: var(--danger-soft); }
 @media (max-width: 760px) {
+  .progress-team { white-space: normal; overflow-wrap: anywhere; }
   .progress-table-wrap { overflow-x: visible; }
   .progress-table { min-width: 0; }
   .progress-table, .progress-table tbody, .progress-table tr, .progress-table td { display: block; width: 100% !important; }

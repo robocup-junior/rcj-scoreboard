@@ -3,7 +3,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="csrf-token" content="{{ csrf_token }}">
     <title>{% block title %}RCJ Scoreboard{% endblock %}</title>
 
@@ -111,6 +111,8 @@
         {% endif %}
 
         {% block content %}{% endblock %}
+        {# Sticky bottom bar: Back/Cancel left, the one primary right (see _page_actions.html). #}
+        {% block page_actions %}{% endblock %}
       </main>
 
       <footer class="site-footer">
@@ -148,6 +150,7 @@
     <script src="{% static 'js/kbar.js' %}" defer></script>
     <script src="{% static 'js/row-link.js' %}" defer></script>
     <script src="{% static 'js/error_summary.js' %}" defer></script>
+    <script src="{% static 'js/scroll_hints.js' %}" defer></script>
     <script src="{% static 'js/auto-submit.js' %}" defer></script>
     <script src="{% static 'js/toasts.js' %}" defer></script>
     <script src="{% static 'js/saved_filters.js' %}" defer></script>

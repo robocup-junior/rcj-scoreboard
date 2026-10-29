@@ -56,14 +56,15 @@
 
   {% block after_preconditions %}{% endblock %}
 
-  <form method="post" action="{{ post_url }}" class="form-actions" style="margin:0 0 14px">
-    {% csrf_token %}
-    <button type="submit" class="btn btn-primary"
-            {% if not plan.can_run %}disabled aria-disabled="true" aria-describedby="form-actions-help"{% endif %}>{{ submit_label }}</button>
-    <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a>
-    {% if not plan.can_run %}
-      <span id="form-actions-help" class="form-actions-help">{{ plan.blocked_reason }}</span>
-    {% endif %}
-  </form>
+  {# The submit button lives in the sticky bar below and points at this form. #}
+  <form id="action-form" method="post" action="{{ post_url }}">{% csrf_token %}</form>
   {% block after_actions %}{% endblock %}
+{% endblock %}
+
+{% block page_actions %}
+  {% if plan.can_run %}
+    {% include "_page_actions.html" with back_url=cancel_url primary_label=submit_label form_id="action-form" %}
+  {% else %}
+    {% include "_page_actions.html" with back_url=cancel_url primary_label=submit_label primary_disabled=True status=plan.blocked_reason status_id="form-actions-help" %}
+  {% endif %}
 {% endblock %}

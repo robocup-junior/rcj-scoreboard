@@ -3,15 +3,15 @@
   const board = document.querySelector('[data-schedule-board]');
   if (board) {
     const checks = [...board.querySelectorAll('[data-match-select]')];
-    const batch = board.querySelector('[data-batch-form]');
+    const batch = document.querySelector('[data-batch-form]');
     if (batch) {
-      const all = board.querySelector('[data-select-all]');
-      const clear = board.querySelector('[data-clear-selection]');
-      const count = board.querySelector('[data-selection-count]');
-      const submit = board.querySelector('[data-batch-submit]');
-      const hint = board.querySelector('[data-selection-hint]');
+      const all = document.querySelector('[data-select-all]');
+      const clear = document.querySelector('[data-clear-selection]');
+      const count = document.querySelector('[data-selection-count]');
+      const submit = document.querySelector('[data-batch-submit]');
+      const hint = document.querySelector('[data-selection-hint]');
       const stale = board.hasAttribute('data-stale-schedule');
-      board.querySelector('[data-select-all-control]').hidden = checks.length === 0;
+      document.querySelector('[data-select-all-control]').hidden = checks.length === 0;
       function updateSelection() {
         const selected = checks.filter((check) => check.checked);
         count.textContent = `${selected.length} selected`;

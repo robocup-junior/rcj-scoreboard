@@ -8,7 +8,7 @@
     <div class="panel-head">
       <div class="panel-title">Checklist</div>
     </div>
-    <form method="post" novalidate class="panel-body">
+    <form id="checklist-form" method="post" novalidate class="panel-body">
       {% csrf_token %}
       {% include "_error_summary.html" %}
       {% if form.notices %}
@@ -33,7 +33,6 @@
       </div>
       {% include "tournament/_form_field.html" with field=form.result %}
       {% include "tournament/_form_field.html" with field=form.notes %}
-      <button type="submit" class="btn btn-primary">Save checklist</button>
     </form>
   </div>
 
@@ -114,4 +113,9 @@
   <script src="{% static 'js/mac_scanner.js' %}" defer></script>
   <script src="{% static 'js/module_combobox.js' %}" defer></script>
   <script src="{% static 'js/robot_photo_upload.js' %}" defer></script>
+{% endblock %}
+
+{% block page_actions %}
+  {% url 'soccer:inspection_dashboard' slug=tournament.slug abbrev=league.abbrev as back %}
+  {% include "_page_actions.html" with back_url=back back_label="Back" primary_label="Save checklist" form_id="checklist-form" %}
 {% endblock %}
