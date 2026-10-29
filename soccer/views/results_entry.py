@@ -14,12 +14,12 @@ from django.utils import timezone
 from django.views.generic import View
 
 from core.mixins import CapabilityRequiredMixin
-from core.models import tournament_tz
+from core.models import League, tournament_tz
 from core.nav import safe_next_url
 from core.numbering import natural_name_key
 from core.roles import Cap, Sport
 from core.scopes import leagues_with
-from core.todo import tournament_next_step, tournament_todo
+from core.todo import TodoContext, league_todo, tournament_next_step
 from soccer.inspection import day_bounds, team_inspection_statuses, tournament_today
 from soccer.models import LeagueInspectionProfile, Match
 from soccer.services.match_writes import (
@@ -162,15 +162,28 @@ class MatchResultsEntryView(CapabilityRequiredMixin, View):
             effective_date=filters["date"],
             next_match_day=next_match_day,
             display_tz=tz,
-            todo_next=self._todo_next(),
+            todo_next=self._todo_next(entry_leagues),
         )
         return render(request, "soccer/match_results_entry.html", context)
 
-    def _todo_next(self):
-        """What comes after scoring (next round, Advance, ...), from the to-do engine (#386)."""
+    def _todo_next(self, entry_leagues):
+        """What comes after scoring (next round, Advance), from the to-do engine (#386).
+
+        Only the stage steps of the soccer leagues this user can schedule: no setup rows, no
+        other leagues, nothing at all for a scorekeeper.
+        """
         if self.tournament.is_archived:
             return None
-        grouped = tournament_todo(self.tournament, staff=self.staff)
+        leagues = [
+            league
+            for league in entry_leagues
+            if league.league_type == League.Type.SOCCER
+            and Cap.SCHEDULE_EDIT in self.staff.caps(league)
+        ]
+        if not leagues:
+            return None
+        ctx = TodoContext.load(self.tournament, staff=self.staff, leagues=leagues, setup=False)
+        grouped = {league: league_todo(league, ctx=ctx) for league in leagues}
         return tournament_next_step(
             grouped, self.staff, timezone.now(), skip=("enter_results", "final_ranking")
         )

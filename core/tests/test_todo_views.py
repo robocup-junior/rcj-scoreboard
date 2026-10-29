@@ -353,3 +353,32 @@ def test_a_stale_dismissal_can_only_be_cleared_by_a_host(client_for, host_client
         == 302
     )
     assert not TodoDismissal.objects.exists()
+
+
+# --- Enter results builds only what it needs ----------------------------------------------
+
+
+def _results_url(tournament):
+    return reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
+
+
+def test_enter_results_loads_only_the_stage_steps(host_client, soccer, monkeypatch):
+    calls = []
+    real = TodoContext.load.__func__
+
+    def spy(cls, *args, **kwargs):
+        calls.append(kwargs)
+        return real(cls, *args, **kwargs)
+
+    monkeypatch.setattr(TodoContext, "load", classmethod(spy))
+    assert host_client.get(_results_url(soccer.tournament)).status_code == 200
+    assert calls and all(call.get("setup") is False for call in calls)
+    assert all(call.get("leagues") == [soccer] for call in calls)
+
+
+def test_enter_results_builds_no_todo_list_for_a_scorekeeper(client_for, soccer, monkeypatch):
+    def boom(*args, **kwargs):
+        raise AssertionError("the to-do list was built for a scorekeeper")
+
+    monkeypatch.setattr(TodoContext, "load", classmethod(boom))
+    assert client_for("scorer").get(_results_url(soccer.tournament)).status_code == 200
