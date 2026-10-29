@@ -219,6 +219,7 @@ class _TeamFormMixin(UniqueRaceMixin, FormPageMixin, _TeamMixin):
                 data=data,
                 instance=self.object,
                 prefix="contacts",
+                form_kwargs={"user": self.request.user},
             )
         return self.contact_formset
 
