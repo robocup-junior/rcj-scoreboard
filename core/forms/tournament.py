@@ -451,6 +451,66 @@ class StageEntryForm(PinnedParentUniqueMixin, forms.ModelForm):
             )
 
 
+def blank_if_none(value) -> str:
+    return "" if value is None else str(value)
+
+
+class StageEntryBulkForm(forms.ModelForm):
+    """Inline group / seed of one entry (#374).
+
+    ``orig_group`` / ``orig_seed`` carry the values the page was rendered with, so
+    the view can tell "the host changed this" from "someone else changed it meanwhile".
+    """
+
+    orig_group = forms.CharField(required=False, widget=forms.HiddenInput)
+    orig_seed = forms.CharField(required=False, widget=forms.HiddenInput)
+
+    class Meta:
+        model = StageEntry
+        fields = ["group", "seed"]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        instance = self.instance
+        self.initial.setdefault("orig_group", blank_if_none(instance.group))
+        self.initial.setdefault("orig_seed", blank_if_none(instance.seed))
+        name = instance.team.name if instance.team_id else "entry"
+        for field_name, label in (("group", "Group"), ("seed", "Seed")):
+            widget = self.fields[field_name].widget
+            widget.attrs.update(
+                {"min": 0, "class": "form-control form-control-sm", "form": "bulk-form"}
+            )
+            widget.attrs["aria-label"] = f"{label} for {name}"
+            self.fields[field_name].label = f"{label} ({name})"
+        for field_name in ("orig_group", "orig_seed"):
+            self.fields[field_name].widget.attrs["form"] = "bulk-form"
+
+    def changed_fields(self) -> list[str]:
+        """The fields the host edited: submitted value differs from the rendered original."""
+        return [
+            name
+            for name in ("group", "seed")
+            if blank_if_none(self.cleaned_data.get(name))
+            != (self.cleaned_data.get(f"orig_{name}") or "").strip()
+        ]
+
+
+class _BaseStageEntryBulkFormSet(forms.BaseModelFormSet):
+    def add_fields(self, form, index):
+        super().add_fields(form, index)
+        # The inputs sit in the team table, outside the one <form id="bulk-form">.
+        form.fields["id"].widget.attrs["form"] = "bulk-form"
+
+
+StageEntryBulkFormSet = forms.modelformset_factory(
+    StageEntry,
+    form=StageEntryBulkForm,
+    formset=_BaseStageEntryBulkFormSet,
+    extra=0,
+    can_delete=False,
+)
+
+
 class ScheduleTemplateForm(forms.ModelForm):
     """Edits the tournament's existing template (created by signal) in whole minutes."""
 

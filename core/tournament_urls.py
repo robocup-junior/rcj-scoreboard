@@ -35,7 +35,7 @@ entry_patterns = [
         seeding.StageEntryPopulateFromSourceView.as_view(),
         name="entry_populate_from_source",
     ),
-    path("<int:eid>/edit/", stage_entry.StageEntryUpdateView.as_view(), name="entry_edit"),
+    path("save/", stage_entry.StageEntryBulkUpdateView.as_view(), name="entry_bulk_update"),
     path("<int:eid>/delete/", stage_entry.StageEntryDeleteView.as_view(), name="entry_delete"),
     path(
         "<int:eid>/withdraw/", stage_entry.StageEntryWithdrawView.as_view(), name="entry_withdraw"
