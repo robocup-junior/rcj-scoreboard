@@ -52,7 +52,7 @@
   };
   const prepare = row => {
     const checkbox = row.querySelector('[name$="-DELETE"]');
-    const fields = row.querySelector('.team-contact-fields');
+    const fields = row.querySelectorAll('.team-contact-fields, .team-contact-messaging');
     const removed = row.querySelector('[data-contact-removed]');
     const removeButton = row.querySelector('[data-remove-contact]');
     const undo = row.querySelector('[data-undo-contact]');
@@ -62,7 +62,7 @@
     row.querySelector('.team-contact-native-delete').hidden = true;
     removeButton.hidden = false;
     const sync = () => {
-      fields.hidden = checkbox.checked;
+      fields.forEach(part => { part.hidden = checkbox.checked; });
       removed.hidden = !checkbox.checked;
       row.classList.toggle('is-removed', checkbox.checked);
       row.querySelector('[data-removed-contact-name]').textContent = email.value.trim() || name.value.trim() || 'New contact';

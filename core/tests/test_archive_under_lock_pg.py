@@ -267,3 +267,36 @@ def test_rescue_run_edit_refuses_an_archive_that_commits_while_it_waits(host_cli
     assert response.status_code == 423
     run.refresh_from_db()
     assert (run.status, run.score) == (RescueRun.Status.SCORED, 42)
+
+
+def test_contact_edit_cannot_restore_data_after_the_archive_purge(host_client, league):
+    # The archive purges under the lock; a contact edit that was already waiting refuses.
+    from django.utils.timezone import now
+
+    from core.contact_retention import purge_unconsented_messaging
+    from core.models import TeamContact
+
+    team = TeamFactory(league=league, name="Wolves")
+    contact = TeamContact.objects.create(
+        team=team, email="a@example.test", discord_handle="wolf", consent_at=now()
+    )
+    kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": team.pk}
+    data = {
+        "name": "Wolves",
+        "country": "SK",
+        "contacts-TOTAL_FORMS": "1",
+        "contacts-INITIAL_FORMS": "1",
+        "contacts-0-id": str(contact.pk),
+        "contacts-0-kind": "member",
+        "contacts-0-email": "a@example.test",
+        "contacts-0-discord_handle": "wolf",
+        "contacts-0-consent": "on",
+    }
+    response = race(
+        league.tournament,
+        lambda: host_client.post(reverse("tournament:team_edit", kwargs=kwargs), data),
+        while_blocked=lambda: purge_unconsented_messaging(league.tournament),
+    )
+    assert response.status_code == 423
+    contact.refresh_from_db()
+    assert contact.discord_handle == ""

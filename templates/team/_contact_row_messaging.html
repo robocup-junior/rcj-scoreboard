@@ -1,0 +1,13 @@
+{# Discord / phone / consent for one contact row (#384). Staff only, consent recorded. #}
+<div class="team-contact-messaging">
+  {% include "team/_contact_field.html" with field=contact.discord_handle label="Discord handle (optional)" %}
+  {% include "team/_contact_field.html" with field=contact.phone label="Phone / WhatsApp (optional, with country code)" %}
+  <div class="team-contact-field team-contact-field-consent">
+    <label for="{{ contact.consent.id_for_label }}">{{ contact.consent }} The contact agreed that staff may store these</label>
+    {% if contact.consent.errors %}<span id="{{ contact.consent.id_for_label }}_errors" class="team-field-error">{% for error in contact.consent.errors %}{{ error }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</span>{% endif %}
+  </div>
+  <div class="team-contact-field team-contact-field-keep">
+    <label for="{{ contact.keep_after_archive.id_for_label }}">{{ contact.keep_after_archive }} Also keep them after the tournament is archived</label>
+    {% if contact.keep_after_archive.errors %}<span id="{{ contact.keep_after_archive.id_for_label }}_errors" class="team-field-error">{% for error in contact.keep_after_archive.errors %}{{ error }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</span>{% endif %}
+  </div>
+</div>

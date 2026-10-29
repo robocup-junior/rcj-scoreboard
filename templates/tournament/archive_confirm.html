@@ -11,6 +11,11 @@
     Archiving makes the tournament read-only. Results, schedule, teams and
     settings can no longer be changed, and the referee app stops accepting
     results, until a host unarchives it.
+    {% if purge_count %}
+      <strong>Archiving deletes the Discord handles and phone numbers of
+      {{ purge_count }} contact{{ purge_count|pluralize }} who didn't opt in to keep them.
+      Unarchiving does not bring them back.</strong>
+    {% endif %}
   {% endif %}
 {% endblock %}
 
