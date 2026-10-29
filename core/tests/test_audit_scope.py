@@ -58,7 +58,6 @@ UNAUDITED = {
         "never reach the log"
     ),
     "soccer.ResultSubmission": "idempotency record; the match write it guards is logged",
-    "rescue.RescueTeamProfile": "team access token holder",
     "rescue.RescueLeagueConfig": "not yet decided: per-league Rescue settings",
     "rescue.RescueRankingConfig": "not yet decided: per-stage ranking settings",
     "rescue.CabinetFile": "uploaded file store",
