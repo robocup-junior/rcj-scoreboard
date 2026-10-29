@@ -4,9 +4,9 @@ from django.db.migrations.executor import MigrationExecutor
 
 BEFORE = [
     ("core", "0031_merge_0028_user_nav_sport_order_0030_merge"),
-    ("soccer", "0033_scheduling_controls"),
+    ("soccer", "0035_referee_login_email"),
 ]
-AFTER = [("soccer", "0034_soccerstageconfig_third_place_match")]
+AFTER = [("soccer", "0036_soccerstageconfig_third_place_match")]
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

@@ -9,7 +9,7 @@ from django.db.models.functions import Lower
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('soccer', '0033_scheduling_controls'),
+        ('soccer', '0034_stage_referees_per_match'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 

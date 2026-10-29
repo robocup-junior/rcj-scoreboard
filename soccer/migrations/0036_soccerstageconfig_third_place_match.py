@@ -28,7 +28,7 @@ def backfill_third_place_match(apps, schema_editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('soccer', '0033_scheduling_controls'),
+        ('soccer', '0035_referee_login_email'),
     ]
 
     operations = [
