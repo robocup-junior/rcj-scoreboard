@@ -121,6 +121,7 @@ READ_ONLY = frozenset(
         "tournament:activity",
         "tournament:activity_csv",
         "tournament:event_block_list",
+        "tournament:ical_links",
         "soccer:landing",
         "soccer:volunteers",
         "rescue:volunteers",
@@ -261,6 +262,9 @@ LOCKED = frozenset(
         "tournament:event_block_create",
         "tournament:event_block_edit",
         "tournament:event_block_delete",
+        "tournament:ical_link_create",
+        "tournament:ical_link_rotate",
+        "tournament:ical_link_revoke",
         "soccer:match_schedule",
         "soccer:stage_schedule",
     }
@@ -296,6 +300,7 @@ ROOT = {
     "core:shortlink_edit": R_NONE,
     "core:shortlink_delete": R_NONE,
     "core:shortlink_redirect": R_NONE,
+    "core:ical_feed": R_NONE,  # read-only; an archived tournament still serves its feed
     "referee_app_link": R_NONE,
     "android_assetlinks": R_NONE,
     "apple_app_site_association": R_NONE,

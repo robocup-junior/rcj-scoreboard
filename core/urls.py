@@ -3,12 +3,15 @@
 from django.urls import path
 
 from core import mail_views, shorturl
+from core.ical import views as ical_views
 from core.views import catigoal_import, my_teams, sport, tournament
 
 app_name = "core"
 
 urlpatterns = [
     path("my-teams/", my_teams.MyTeamsView.as_view(), name="my_teams"),
+    # Bearer-token iCal feed (#411): the 43-character token is the whole credential.
+    path("ical/<str:token>.ics", ical_views.feed, name="ical_feed"),
     path("", tournament.HomeView.as_view(), name="home"),
     path(
         "tournaments/new/",

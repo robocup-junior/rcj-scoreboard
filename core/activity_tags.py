@@ -154,6 +154,8 @@ TAGS: dict[str, Tags] = {
     # One query for the current leagues, on update entries only: a new field has no leagues
     # yet (they are set after the insert, by a link entry that names them).
     "core.EventBlock": Tags(SETUP, leagues=("league_id",)),
+    # Rotating or revoking a team link concerns that team; the whole-event link has neither.
+    "core.CalendarExportLink": Tags(SETUP, leagues=("league_id",), teams=("team_id",)),
     "core.Field": Tags(
         SETUP,
         leagues=("leagues__id",),
