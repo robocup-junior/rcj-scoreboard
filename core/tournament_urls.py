@@ -147,6 +147,11 @@ league_patterns = [
 referee_patterns = [
     path("", referee.RefereeListView.as_view(), name="referee_list"),
     path("new/", referee.RefereeCreateView.as_view(), name="referee_create"),
+    path(
+        "planning-settings/",
+        referee.RefereePlanSettingsView.as_view(),
+        name="referee_plan_settings",
+    ),
     path("import/", referee_import.RefereeImportUploadView.as_view(), name="referee_import"),
     path(
         "import/template.csv",

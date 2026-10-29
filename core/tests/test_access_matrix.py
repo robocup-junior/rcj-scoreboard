@@ -263,6 +263,7 @@ CAPABILITIES = {
     "soccer:referee_plan_preview": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "soccer:referee_plan_apply": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "tournament:referee_import": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
+    "tournament:referee_plan_settings": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "tournament:referee_import_template": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "tournament:referee_import_confirm": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "tournament:referee_edit": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),

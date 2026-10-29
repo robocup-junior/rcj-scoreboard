@@ -18,6 +18,7 @@ from soccer.models import (
     Referee,
     RefereeAvailability,
     RefereeLeagueEligibility,
+    RefereePlanSettings,
     RefereeTeamConflict,
 )
 from soccer.past_events import counts_for
@@ -496,3 +497,35 @@ class RefereeImportUploadForm(forms.Form):
                 "File too large (max 1 MB). Got %(size)s bytes.", params={"size": f.size}
             )
         return f
+
+
+class RefereePlanSettingsForm(forms.ModelForm):
+    """The referee planner's thresholds and weights (#382), one row per tournament."""
+
+    class Meta:
+        model = RefereePlanSettings
+        fields = [
+            "experienced_threshold",
+            "very_experienced_threshold",
+            "w_coverage",
+            "w_experienced",
+            "w_importance_grade",
+            "w_importance_extra",
+            "w_composition",
+            "w_workload",
+            "w_lunch",
+            "w_long_run",
+            "w_stability",
+            "time_limit_seconds",
+        ]
+
+    def clean(self):
+        cleaned = super().clean()
+        low = cleaned.get("experienced_threshold")
+        high = cleaned.get("very_experienced_threshold")
+        if low is not None and high is not None and low > high:
+            self.add_error(
+                "very_experienced_threshold",
+                "Very experienced cannot start below the experienced level.",
+            )
+        return cleaned
