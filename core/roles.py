@@ -42,7 +42,10 @@ class Cap(StrEnum):
     DOCS_REVIEW = "documents.review"  # review queue and form
 
     # Rescue only.
-    RESCUE_TEAM_SERVICES = "rescue.team_services"  # cabinet, reservations, surveys
+    RESCUE_TEAM_SERVICES = "rescue.team_services"  # reservations, rescue team portal links
+
+    # Every sport (#402): the Cabinet and surveys are for the teams of any league.
+    TEAM_RESOURCES = "teams.resources"  # cabinet files and surveys
 
     # Soccer only.
     SOCCER_INSPECT = "soccer.inspect"  # robot inspection desk: checks, photos, module assignment
@@ -83,7 +86,8 @@ CAP_LABELS: dict[Cap, str] = {
     Cap.VOLUNTEERS_MANAGE: "See and assign the sport's volunteers",
     Cap.DOCS_CONFIGURE: "Set up documents and reviews",
     Cap.DOCS_REVIEW: "Review assigned team documents",
-    Cap.RESCUE_TEAM_SERVICES: "Manage cabinet, reservations and surveys",
+    Cap.RESCUE_TEAM_SERVICES: "Manage reservations and rescue team portal links",
+    Cap.TEAM_RESOURCES: "Manage the Cabinet and surveys",
     Cap.SOCCER_INSPECT: "Inspect robots and assign them modules",
     Cap.SOCCER_MODULES_MANAGE: "Register, edit and delete modules",
     Cap.MAIL_SEND: "Email teams of the sport and read the sent log",
