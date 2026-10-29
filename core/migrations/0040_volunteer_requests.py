@@ -8,7 +8,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0038_referee_join_code'),
+        ('core', '0039_referee_join_code'),
     ]
 
     operations = [

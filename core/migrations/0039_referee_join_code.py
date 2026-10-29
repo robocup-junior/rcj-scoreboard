@@ -4,7 +4,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0037_tournament_league_day_window'),
+        ('core', '0038_league_catalog_key'),
     ]
 
     operations = [
