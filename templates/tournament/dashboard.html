@@ -69,7 +69,7 @@
         {% if group.abbrev %}<a class="btn btn-sm" href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=group.abbrev %}">Open league</a>{% endif %}
       </h2>
       <div class="todo-body" id="todo-body-{{ group.key }}">
-        {% include "todo/_list.html" with panel=group.panel can_dismiss=todo_can_dismiss next_url=request.path %}
+        {% include "todo/_list.html" with panel=group.panel next_url=request.path %}
       </div>
     </section>
   {% endfor %}

@@ -173,8 +173,8 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
             staff=self.staff,
             now=todo_ctx.now,
             started=todo_ctx.now >= todo_ctx.event_start,
+            read_only=archived,
         )
-        ctx["todo_can_dismiss"] = Cap.TOURNAMENT_SETTINGS in self.staff.caps() and not archived
         ctx["todo_archived"] = archived
         if not archived:
             ctx["todo_next"] = next_step(todo_items, self.staff)

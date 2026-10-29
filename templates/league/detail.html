@@ -53,7 +53,7 @@
     {% if todo_archived %}<span class="pill mute">Archived: read-only</span>{% endif %}
   </div>
   <div class="panel-body">
-    {% include "todo/_list.html" with panel=todo_panel can_dismiss=todo_can_dismiss next_url=request.path %}
+    {% include "todo/_list.html" with panel=todo_panel next_url=request.path %}
   </div>
 </div>
 {% endif %}

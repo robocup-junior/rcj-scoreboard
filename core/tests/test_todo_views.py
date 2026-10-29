@@ -132,13 +132,84 @@ def test_next_must_stay_on_this_site(host_client, soccer):
     assert response["Location"] == _dashboard(soccer.tournament)
 
 
-@pytest.mark.parametrize("role", ["scorer", "viewer", "soccer.committee"])
-def test_only_hosts_dismiss(client_for, soccer, role):
+@pytest.mark.parametrize("role", ["scorer", "viewer", "anon"])
+def test_people_without_league_rights_cannot_dismiss(client_for, soccer, role):
+    response = _post(client_for(role), "todo_dismiss", soccer.tournament, key=_key(soccer))
+    assert response.status_code in (302, 403)  # anon is sent to the login page
+    assert not TodoDismissal.objects.exists()
+
+
+@pytest.fixture
+def rescue(public_tournament):
+    from rescue.league_provisioning import provision_rescue_league
+
+    league = LeagueFactory(
+        tournament=public_tournament, abbrev="RL", name="Line", league_type="rescue", order=5
+    )
+    provision_rescue_league(league, "line")
+    return league
+
+
+def test_a_committee_dismisses_and_undoes_in_its_own_sport(client_for, soccer):
+    committee = client_for("soccer.committee")
+    response = _post(committee, "todo_dismiss", soccer.tournament, key=_key(soccer))
+    assert response.status_code == 302
+    assert TodoDismissal.objects.get().dismissed_by is not None
+    body = committee.get(_league_url(soccer)).content.decode()
+    assert "Dismissed (1)" in body and "Undo" in body
+    assert _post(committee, "todo_restore", soccer.tournament, key=_key(soccer)).status_code == 302
+    assert not TodoDismissal.objects.exists()
+
+
+def test_a_rescue_committee_dismisses_in_rescue_leagues(client_for, rescue):
+    response = _post(
+        client_for("rescue.committee"), "todo_dismiss", rescue.tournament, key=_key(rescue)
+    )
+    assert response.status_code == 302
+    assert TodoDismissal.objects.filter(key=_key(rescue)).exists()
+
+
+@pytest.mark.parametrize(
+    ("role", "other"), [("soccer.committee", "rescue"), ("rescue.committee", "soccer")]
+)
+def test_a_committee_cannot_dismiss_or_undo_in_another_sport(
+    client_for, soccer, rescue, role, other
+):
+    league = rescue if other == "rescue" else soccer
+    client = client_for(role)
+    assert _post(client, "todo_dismiss", league.tournament, key=_key(league)).status_code == 403
+    assert not TodoDismissal.objects.exists()
+    TodoDismissal.objects.create(tournament=league.tournament, key=_key(league))
+    assert _post(client, "todo_restore", league.tournament, key=_key(league)).status_code == 403
+    assert TodoDismissal.objects.count() == 1
+
+
+def test_items_no_league_owns_stay_host_only(client_for, host_client, soccer):
+    key = "tournament:referees"
     assert (
-        _post(client_for(role), "todo_dismiss", soccer.tournament, key=_key(soccer)).status_code
+        _post(
+            client_for("soccer.committee"), "todo_dismiss", soccer.tournament, key=key
+        ).status_code
         == 403
     )
-    assert not TodoDismissal.objects.exists()
+    assert _post(host_client, "todo_dismiss", soccer.tournament, key=key).status_code == 302
+    assert (
+        _post(
+            client_for("soccer.committee"), "todo_restore", soccer.tournament, key=key
+        ).status_code
+        == 403
+    )
+
+
+def test_a_committee_sees_dismiss_buttons_only_where_it_may_act(client_for, soccer, rescue):
+    client = client_for("soccer.committee")
+    soccer_body = client.get(_league_url(soccer)).content.decode()
+    assert "/todo/dismiss/" in soccer_body
+    # Rescue items it only sees on the dashboard: muted, with no Dismiss.
+    dash = client.get(_dashboard(soccer.tournament)).content.decode()
+    assert 'data-todo-league="RL"' in dash
+    rescue_part = dash[dash.index('data-todo-league="RL"') :].split("</section>")[0]
+    assert "/todo/dismiss/" not in rescue_part
 
 
 def test_dismissing_on_an_archived_tournament_is_refused(host_client, soccer):
@@ -268,3 +339,17 @@ def test_archived_has_no_next_button_and_says_so(host_client, soccer):
     body = host_client.get(_league_url(soccer)).content.decode()
     assert "btn-primary page-actions-primary" not in body
     assert "Archived: read-only, no next step." in body
+
+
+def test_a_stale_dismissal_can_only_be_cleared_by_a_host(client_for, host_client, soccer):
+    TodoDismissal.objects.create(tournament=soccer.tournament, key="league:99999:teams")
+    committee = client_for("soccer.committee")
+    assert (
+        _post(committee, "todo_restore", soccer.tournament, key="league:99999:teams").status_code
+        == 403
+    )
+    assert (
+        _post(host_client, "todo_restore", soccer.tournament, key="league:99999:teams").status_code
+        == 302
+    )
+    assert not TodoDismissal.objects.exists()

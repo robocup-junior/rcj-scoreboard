@@ -1,6 +1,7 @@
 """Dismiss and restore a to-do item (#386). Both POST-only, host-level, logged by the audit trail."""
 
 from django.contrib import messages
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.http import HttpResponseBadRequest
 from django.shortcuts import redirect
@@ -12,12 +13,13 @@ from core.archive_views import TournamentLockedPostMixin
 from core.mixins import CapabilityRequiredMixin
 from core.models import TodoDismissal
 from core.roles import Cap
-from core.todo import State, tournament_todo
+from core.todo import State, can_dismiss, tournament_todo
 
 
 class _TodoWriteView(TournamentLockedPostMixin, CapabilityRequiredMixin, View):
-    # Hosts decide which items a tournament does without; committees only see the list.
-    required_caps = Cap.TOURNAMENT_SETTINGS
+    # Hosts dismiss anywhere, committees in their own sport's leagues (``can_dismiss``);
+    # the gate lets in anyone who configures some league, the item decides the rest.
+    required_caps = Cap.LEAGUE_CONFIGURE
     http_method_names = ["post", "options"]
 
     def current_items(self):
@@ -39,6 +41,8 @@ class TodoDismissView(_TodoWriteView):
         item = self.current_items().get(key)
         if item is None:
             return HttpResponseBadRequest("Unknown to-do item.")
+        if not can_dismiss(self.staff, item):
+            raise PermissionDenied("Only a host can dismiss this item.")
         if item.state == State.DONE:
             messages.info(request, f"“{item.title}” is already done.")
         else:
@@ -53,6 +57,16 @@ class TodoDismissView(_TodoWriteView):
 class TodoRestoreView(_TodoWriteView):
     def post(self, request, *args, **kwargs):
         key = request.POST.get("key", "")
+        item = self.current_items().get(key)
+        # A dismissal whose item is gone can only be cleared by a host.
+        stale = (
+            item is None
+            and TodoDismissal.objects.filter(tournament=self.tournament, key=key).exists()
+        )
+        if stale and Cap.TOURNAMENT_SETTINGS not in self.staff.caps():
+            raise PermissionDenied("Only a host can restore this item.")
+        if item is not None and not can_dismiss(self.staff, item):
+            raise PermissionDenied("Only a host can restore this item.")
         with transaction.atomic():
             for row in TodoDismissal.objects.filter(tournament=self.tournament, key=key):
                 row.delete()  # one by one, so each removal reaches the audit trail

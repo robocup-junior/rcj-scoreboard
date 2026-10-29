@@ -119,7 +119,9 @@ class StageProgressView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
     def _todo_next(self):
         if self.tournament.is_archived:
             return None
-        todo_ctx = TodoContext.load(self.tournament, staff=self.staff, leagues=[self.league])
+        todo_ctx = TodoContext.load(
+            self.tournament, staff=self.staff, leagues=[self.league], setup=False
+        )
         items = [
             item
             for item in league_todo(self.league, ctx=todo_ctx)

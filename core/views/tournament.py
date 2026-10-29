@@ -81,9 +81,6 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             .order_by("league__order", "name")
         )
         ctx["todo_groups"] = self._todo_groups() if self.has_staff_role else []
-        ctx["todo_can_dismiss"] = (
-            Cap.TOURNAMENT_SETTINGS in self.staff.caps() and not self.tournament.is_archived
-        )
         ctx["is_catigoal_import"] = bool(
             (self.tournament.external_ref or {}).get("catigoal", {}).get("slug")
         )
@@ -100,7 +97,13 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         for league, items in tournament_todo(
             self.tournament, staff=self.staff, ctx=todo_ctx
         ).items():
-            panel = build_panel(items, staff=self.staff, now=todo_ctx.now, started=started)
+            panel = build_panel(
+                items,
+                staff=self.staff,
+                now=todo_ctx.now,
+                started=started,
+                read_only=self.tournament.is_archived,
+            )
             if not panel.empty:
                 label = league.name if league else "Whole tournament"
                 groups.append(

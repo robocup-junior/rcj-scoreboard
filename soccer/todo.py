@@ -59,10 +59,17 @@ def load(ctx: TodoContext) -> SoccerData:
         .annotate(n=Count("pk"))
         .order_by()
     )
-    fields = list(
-        Field.objects.filter(tournament=ctx.tournament)
-        .annotate(has_availability=Exists(FieldAvailability.objects.filter(field=OuterRef("pk"))))
-        .prefetch_related("leagues")
+    setup = ctx.setup
+    fields = (
+        []
+        if not setup
+        else list(
+            Field.objects.filter(tournament=ctx.tournament)
+            .annotate(
+                has_availability=Exists(FieldAvailability.objects.filter(field=OuterRef("pk")))
+            )
+            .prefetch_related("leagues")
+        )
     )
     field_counts = {}
     for league_id in league_ids:
@@ -70,15 +77,21 @@ def load(ctx: TodoContext) -> SoccerData:
             f for f in fields if not f.leagues.all() or league_id in {x.pk for x in f.leagues.all()}
         ]
         field_counts[league_id] = (len(usable), sum(f.has_availability for f in usable))
-    referee_flags = list(
-        Referee.objects.filter(tournament=ctx.tournament, active=True)
-        .annotate(
-            has_availability=Exists(RefereeAvailability.objects.filter(referee=OuterRef("pk")))
+    referee_flags = (
+        []
+        if not setup
+        else list(
+            Referee.objects.filter(tournament=ctx.tournament, active=True)
+            .annotate(
+                has_availability=Exists(RefereeAvailability.objects.filter(referee=OuterRef("pk")))
+            )
+            .values_list("has_availability", flat=True)
         )
-        .values_list("has_availability", flat=True)
     )
     per_match = (
-        ScheduleTemplate.objects.filter(tournament=ctx.tournament)
+        None
+        if not setup
+        else ScheduleTemplate.objects.filter(tournament=ctx.tournament)
         .values_list("referees_per_match", flat=True)
         .first()
     )
@@ -92,6 +105,8 @@ def load(ctx: TodoContext) -> SoccerData:
             LeagueInspectionProfile.objects.filter(league__in=leagues).values_list(
                 "league_id", flat=True
             )
+            if setup
+            else ()
         ),
         advance={},
     )
@@ -107,16 +122,19 @@ def _advance_state(stage: Stage, data: SoccerData):
 
 def items(league: League, ctx: TodoContext) -> list[TodoItem]:
     data: SoccerData = ctx.data["soccer"]
-    tournament = ctx.tournament
-    slug = tournament.slug
-    league_kw = {"slug": slug, "abbrev": league.abbrev}
     stages = [s for s in ctx.stages_by_league.get(league.pk, []) if s.league_app == "soccer"]
+    out: list[TodoItem] = _setup_items(league, ctx, data, stages) if ctx.setup else []
+    return _with_stages(out, league, ctx, data, stages)
+
+
+def _setup_items(league, ctx, data, stages) -> list[TodoItem]:
+    league_kw = {"slug": ctx.tournament.slug, "abbrev": league.abbrev}
+    slug = ctx.tournament.slug
     out: list[TodoItem] = []
 
     def add(**kwargs):
         out.append(ctx.item(league=kwargs.pop("league", league), **kwargs))
 
-    # --- Setup (#309) -------------------------------------------------------------------
     usable, with_availability = data.field_counts.get(league.pk, (0, 0))
     add(
         key=f"league:{league.pk}:fields",
@@ -194,6 +212,10 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
         step="plan",
     )
 
+    return out
+
+
+def _with_stages(out, league, ctx, data, stages) -> list[TodoItem]:
     # --- Each stage ---------------------------------------------------------------------
     follower = dict(pairwise(stages))
     for index, stage in enumerate(stages):

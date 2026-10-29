@@ -136,10 +136,20 @@ class TodoContext:
     team_counts: dict[int, int]
     dismissed: frozenset[str]
     tz: tzinfo
+    #: False: stage steps only (Progress's Next), so the setup rows are not even read.
+    setup: bool = True
     data: dict[str, object] = field(default_factory=dict)
 
     @classmethod
-    def load(cls, tournament, *, staff, now=None, leagues: Iterable[League] | None = None):
+    def load(
+        cls,
+        tournament,
+        *,
+        staff,
+        now=None,
+        leagues: Iterable[League] | None = None,
+        setup: bool = True,
+    ):
         now = now or timezone.now()
         leagues = list(
             leagues if leagues is not None else tournament.leagues.order_by("order", "name")
@@ -152,11 +162,15 @@ class TodoContext:
             .order_by("league_id", "order")
         ):
             stages_by_league[stage.league_id].append(stage)
-        team_counts = dict(
-            Team.objects.filter(league_id__in=league_ids)
-            .values_list("league_id")
-            .annotate(n=Count("pk"))
-            .order_by()
+        team_counts = (
+            dict(
+                Team.objects.filter(league_id__in=league_ids)
+                .values_list("league_id")
+                .annotate(n=Count("pk"))
+                .order_by()
+            )
+            if setup
+            else {}
         )
         ctx = cls(
             tournament=tournament,
@@ -169,6 +183,7 @@ class TodoContext:
                 TodoDismissal.objects.filter(tournament=tournament).values_list("key", flat=True)
             ),
             tz=_zone(tournament),
+            setup=setup,
         )
         for league_type in {league.league_type for league in leagues}:
             sport = sport_for(league_type)
@@ -308,6 +323,17 @@ def all_done(items: Iterable[TodoItem]) -> bool:
 # --- What the panels show ---------------------------------------------------------------
 
 
+def can_dismiss(staff, item: TodoItem) -> bool:
+    """Hosts dismiss anywhere; a committee member only in leagues of their own sport.
+
+    Items no league owns (referees, rescue fields and rounds) stay host-only. The check is
+    the league's ``league.configure`` capability, which a committee holds per sport.
+    """
+    if item.league is None:
+        return Cap.TOURNAMENT_SETTINGS in staff.caps()
+    return Cap.LEAGUE_CONFIGURE in staff.caps(item.league)
+
+
 @dataclass(frozen=True)
 class TodoRow:
     """One line of a panel: the item, whether this user can do it, and its due text."""
@@ -315,6 +341,7 @@ class TodoRow:
     item: TodoItem
     actionable: bool
     due_text: str
+    can_dismiss: bool = False
 
 
 @dataclass
@@ -349,13 +376,23 @@ def _due_text(item: TodoItem, now: datetime) -> str:
 
 
 def build_panel(
-    items: Iterable[TodoItem], *, staff, now: datetime, started: bool = False
+    items: Iterable[TodoItem],
+    *,
+    staff,
+    now: datetime,
+    started: bool = False,
+    read_only: bool = False,
 ) -> TodoPanel:
     """The panel for what ``staff`` may see (:func:`visible_items`)."""
     shown = visible_items(items, staff)
 
     def row(item):
-        return TodoRow(item, item.actionable_by(staff), _due_text(item, now))
+        return TodoRow(
+            item,
+            item.actionable_by(staff),
+            _due_text(item, now),
+            can_dismiss=not read_only and can_dismiss(staff, item),
+        )
 
     parts = split_by_state(shown)
     groups = [
