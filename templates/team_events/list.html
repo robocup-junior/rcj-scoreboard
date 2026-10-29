@@ -1,0 +1,75 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block tournament_heading %}Team events{% endblock %}
+
+{% block tournament_actions %}
+  {% if can_add %}
+    <a class="btn btn-primary" href="{% url 'tournament:team_event_create' slug=tournament.slug %}">Add event</a>
+    <a class="btn" href="{% url 'tournament:team_event_series' slug=tournament.slug %}">Generate a series</a>
+    {% if draft_count %}<a class="btn" href="{% url 'tournament:team_event_publish' slug=tournament.slug %}">Publish {{ draft_count }} draft{{ draft_count|pluralize }}</a>{% endif %}
+  {% endif %}
+{% endblock %}
+
+{% block tournament_content %}
+<p class="text-muted">
+  Interviews, technical challenges, presentations and ceremonies that teams attend. A scheduled
+  event keeps its teams (and its table, if it has one) busy for scheduling, draft or not.
+  Calendar notes with no teams are <a href="{% url 'tournament:event_block_list' slug=tournament.slug %}">event blocks</a>.
+</p>
+<div class="fbar">
+  <form class="fbar-row" method="get">
+    <div>
+      <label for="f-kind">Kind</label>
+      <select id="f-kind" name="kind" class="form-select form-select-sm">
+        <option value="">Any</option>
+        {% for value, label in kinds %}<option value="{{ value }}"{% if filters.kind == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="f-league">League</label>
+      <select id="f-league" name="league" class="form-select form-select-sm">
+        <option value="">All leagues</option>
+        {% for league in leagues %}<option value="{{ league.pk }}"{% if filters.league == league.pk|stringformat:"s" %} selected{% endif %}>{{ league.abbrev }}</option>{% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="f-day">Day</label>
+      <input id="f-day" name="day" type="date" class="form-control form-control-sm" value="{{ filters.day }}">
+    </div>
+    <div>
+      <label for="f-visibility">Shown to</label>
+      <select id="f-visibility" name="visibility" class="form-select form-select-sm">
+        <option value="">Anyone</option>
+        {% for value, label in visibilities %}<option value="{{ value }}"{% if filters.visibility == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+    <button type="submit" class="btn btn-outline-secondary btn-sm">Filter</button>
+    {% if has_filters %}<a class="btn btn-sm" href="{% url 'tournament:team_event_list' slug=tournament.slug %}">Clear</a>{% endif %}
+    <span class="fbar-count">{{ total }} event{{ total|pluralize }}</span>
+  </form>
+</div>
+{% for group in groups %}
+  <div class="panel mb-3">
+    <div class="panel-head">
+      <div class="panel-title">
+        {% if group.series %}Series of {{ group.events|length }}: {{ group.events.0.name }}{% else %}{{ group.events.0.name }}{% endif %}
+      </div>
+      {% if group.series and group.drafts and can_add %}
+        <a class="btn btn-sm" href="{% url 'tournament:team_event_publish' slug=tournament.slug %}?series={{ group.series }}">Publish {{ group.drafts }} draft{{ group.drafts|pluralize }}</a>
+      {% endif %}
+    </div>
+    <div class="table-wrap">
+      <table class="table table-sm table-borderless stack" aria-label="Team events">
+        <thead>
+          <tr><th>Time</th><th>Name</th><th>For</th><th>Where</th><th>Shown to</th><th>Conflicts</th>{% if can_add %}<th style="text-align:right">Actions</th>{% endif %}</tr>
+        </thead>
+        <tbody>
+          {% for event in group.events %}{% include "team_events/_event_row.html" %}{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+{% empty %}
+  <p class="text-muted">{% if has_filters %}No events match these filters.{% else %}No team events yet.{% if can_add %} <a href="{% url 'tournament:team_event_create' slug=tournament.slug %}">Add the first one</a> or <a href="{% url 'tournament:team_event_series' slug=tournament.slug %}">generate a series</a>.{% endif %}{% endif %}</p>
+{% endfor %}
+{% endblock %}

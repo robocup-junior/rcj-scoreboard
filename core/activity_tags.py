@@ -161,6 +161,17 @@ TAGS: dict[str, Tags] = {
         on_update=frozenset({"leagues__id"}),
         links={"leagues": "league_ids"},
     ),
+    # Planning rows (#435). Their links are set after the insert, so a new event names its
+    # leagues, teams and staff through the link entries, as a field does.
+    "core.TeamEvent": Tags(
+        SETUP,
+        leagues=("leagues__id",),
+        teams=("teams__id",),
+        referees=("staff_referees__id",),
+        fields=("field_id",),
+        on_update=frozenset({"leagues__id", "teams__id", "staff_referees__id"}),
+        links={"leagues": "league_ids", "teams": "team_ids", "staff_referees": "referee_ids"},
+    ),
     "core.StaffGrant": _none(ACCESS, "a role over the whole tournament"),
     "core.TournamentMembership": _none(ACCESS, "a host of the whole tournament"),
     "core.Volunteer": _none(SETUP, "volunteers are tournament-wide"),

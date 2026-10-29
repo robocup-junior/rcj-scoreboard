@@ -899,7 +899,13 @@ from core.models_volunteer import (  # noqa: E402
     VolunteerRole,
 )
 from core.shorturl import ShortLink  # noqa: E402, F401
+from core.team_event_models import TeamEvent  # noqa: E402
 
+audit_register(
+    TeamEvent,
+    tournament="tournament",
+    m2m_fields={"leagues", "teams", "staff_referees", "staff_users"},
+)
 audit_register(VolunteerRole, tournament="tournament")
 audit_register(VolunteerEvent, tournament="tournament")
 audit_register(VolunteerAssignment, tournament="volunteer__tournament")
