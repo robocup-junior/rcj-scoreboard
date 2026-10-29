@@ -468,6 +468,12 @@ class League(models.Model):
             "league ticked."
         ),
     )
+    catalog_key = models.CharField(
+        max_length=40,
+        blank=True,
+        default="",
+        help_text="Which standard league of the catalog this is (core.league_catalog).",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -476,6 +482,11 @@ class League(models.Model):
             _day_window_constraint("core_league"),
             models.UniqueConstraint(
                 "tournament", Upper("abbrev"), name="core_league_tournament_abbrev_ci_uniq"
+            ),
+            models.UniqueConstraint(
+                fields=["tournament", "catalog_key"],
+                condition=~models.Q(catalog_key=""),
+                name="core_league_tournament_catalog_key_uniq",
             ),
             models.UniqueConstraint(
                 fields=["tournament", "name"], name="core_league_tournament_name_uniq"

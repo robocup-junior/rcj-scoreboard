@@ -249,6 +249,15 @@ class ModuleFactory(factory.django.DjangoModelFactory):
     module_type = "comm"
 
 
+class InspectionCustomItemFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "soccer.InspectionCustomItem"
+
+    tournament = factory.SubFactory(TournamentFactory)
+    label = factory.Sequence(lambda n: f"Host item {n}")
+    kind = "check"
+
+
 class InspectionFactory(factory.django.DjangoModelFactory):
     class Meta:
         model = "soccer.Inspection"
