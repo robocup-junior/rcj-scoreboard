@@ -23,7 +23,7 @@
       <div class="panel p-3">
         <div class="text-muted text-uppercase small">Current (from {{ other_editor }})</div>
         <table class="table table-sm mb-0">
-            <tr><th>Status</th><td>{{ match.get_status_display }}</td></tr>
+            <tr><th>Status</th><td>{{ match.status_label }}</td></tr>
             {% include "soccer/_match_edit_result_rows.html" %}
         </table>
       </div>
