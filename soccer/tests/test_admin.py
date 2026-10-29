@@ -2,6 +2,7 @@ import pytest
 from django.contrib import admin
 from django.test import RequestFactory
 from django.urls import reverse
+from django.utils import timezone
 
 from core.tests.factories import (
     LeagueFactory,
@@ -190,3 +191,19 @@ def test_conflict_changelist_does_not_expose_reason(admin_client):
     factories.RefereeTeamConflictFactory(reason="long sensitive note")
     response = admin_client.get(reverse("admin:soccer_refereeteamconflict_changelist"))
     assert b"long sensitive note" not in response.content
+
+
+def test_admin_refuses_conflict_with_upcoming_assigned_match(admin_client):
+    match = factories.MatchFactory(code="X#1:1", scheduled_start=timezone.now())
+    ref = factories.RefereeFactory(tournament=match.stage.league.tournament)
+    factories.MatchRefereeFactory(match=match, referee=ref)
+    data = {"referee": ref.pk, "team": match.home_team_id, "reason": ""}
+    response = admin_client.post(reverse("admin:soccer_refereeteamconflict_add"), data)
+    assert response.status_code == 200
+    assert "X#1:1" in response.content.decode()
+    assert not RefereeTeamConflict.objects.exists()
+
+    Match.objects.filter(pk=match.pk).update(status=Match.Status.COMPLETED)
+    response = admin_client.post(reverse("admin:soccer_refereeteamconflict_add"), data)
+    assert response.status_code == 302
+    assert RefereeTeamConflict.objects.count() == 1
