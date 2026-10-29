@@ -192,8 +192,23 @@ class _ScheduleMixin:
             upcoming=upcoming,
             unscheduled=unscheduled,
             past=past,
+            events=self.staff_events(referee),
         )
         return ctx
+
+    def staff_events(self, referee):
+        """Events this referee runs, linked on the event; drafts only on their own page."""
+        from core.team_events import events_for_staff
+
+        own = getattr(self, "request", None) and self.request.user == referee.user
+        return list(
+            events_for_staff(
+                referee.tournament,
+                referee_ids=[referee.pk],
+                user=self.request.user if own else None,
+                include_draft=bool(own),
+            )
+        )
 
 
 class RefereeMatchesView(_ScheduleMixin, PublicOrMemberMixin, _RefereeScopedMixin, TemplateView):

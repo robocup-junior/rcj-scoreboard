@@ -637,3 +637,52 @@ def create_series(
                 )
             created.append(event)
         return created
+
+
+# --- Reading for display ---------------------------------------------------------------
+
+
+def events_for_team(team, *, public: bool):
+    """The events a team may see: public ones for the public page, else teams and public.
+
+    Draft events never. Cancelled events are returned (the team is told) unless ``public``.
+    """
+    levels = [TeamEvent.Visibility.PUBLIC]
+    if not public:
+        levels.append(TeamEvent.Visibility.TEAMS)
+    rows = TeamEvent.objects.filter(
+        Q(teams=team) | Q(leagues=team.league_id),
+        tournament_id=team.league.tournament_id,
+        visibility__in=levels,
+    ).select_related("field")
+    if public:
+        rows = rows.exclude(status=TeamEvent.Status.CANCELLED)
+    return rows.distinct().order_by("starts_at", "pk")
+
+
+def events_for_staff(tournament, *, referee_ids=(), user=None, include_draft: bool):
+    """Events a linked referee or account runs, for their own schedule.
+
+    ``include_draft`` is for the person's own page; a page others can open leaves drafts out.
+    """
+    who = Q(staff_referees__in=list(referee_ids))
+    if user is not None and user.is_authenticated:
+        who |= Q(staff_users=user)
+    rows = TeamEvent.objects.filter(who, tournament=tournament).select_related("field")
+    if not include_draft:
+        rows = rows.exclude(visibility=TeamEvent.Visibility.DRAFT)
+    return rows.prefetch_related("leagues", "teams").distinct().order_by("starts_at", "pk")
+
+
+def public_events(tournament):
+    """Public, not cancelled: what the public schedule's "Other events" lists."""
+    return (
+        TeamEvent.objects.filter(
+            tournament=tournament,
+            visibility=TeamEvent.Visibility.PUBLIC,
+            status=TeamEvent.Status.SCHEDULED,
+        )
+        .select_related("field")
+        .prefetch_related("leagues", "teams")
+        .order_by("starts_at", "pk")
+    )

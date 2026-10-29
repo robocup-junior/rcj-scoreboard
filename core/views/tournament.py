@@ -79,6 +79,9 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             .select_related("league")
             .order_by("league__order", "name")
         )
+        from core.team_events import public_events
+
+        ctx["other_events"] = list(public_events(self.tournament))
         ctx["is_catigoal_import"] = bool(
             (self.tournament.external_ref or {}).get("catigoal", {}).get("slug")
         )
