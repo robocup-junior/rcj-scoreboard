@@ -1,8 +1,20 @@
 {
-  "version": 1,
+  "version": 2,
   "year": 2026,
   "kind": "video",
-  "label": "Short-form video TDP",
+  "label": "Short form video TDP",
+  "source": {
+    "document": "RoboCupJunior Soccer Award Criteria and Rubrics 2026",
+    "url": "https://robocup-junior.github.io/soccer-rules/master/scoring.html",
+    "source_file": "https://github.com/robocup-junior/soccer-rules/blob/master/scoring.adoc",
+    "last_updated": "2026-06-03",
+    "changelog_latest": "2026-04-10 (short form video TDP); TDP max 7 corrected 2026-05-26",
+    "section": "Score Criteria and Rubrics > Short Form Video TDP (added 2026-04-10)",
+    "table": "Short Form Video TDP rubric; Scoring Values (0/1)"
+  },
+  "notes": [
+    "Video shorter than 3 minutes about the feature the team is most proud of; scored on whether it explains clearly what the feature is and why the team finds it the most interesting."
+  ],
   "scoring": {
     "max_points": 1,
     "bonus_points": 0,
@@ -19,16 +31,18 @@
       "questions": [
         {
           "client_key": "video",
-          "title": "Short-form video (under 3 minutes) presenting the team and robot",
-          "description": "",
+          "title": "Short Form Video TDP",
+          "description": "A video shorter than 3 minutes about the feature the team is most proud of.",
           "levels": [
             {
-              "label": "No",
-              "points": 0
+              "label": "Developing",
+              "points": 0,
+              "description": "The explanation is not easy to follow and other teams cannot figure out what has gone into this feature inside the robot."
             },
             {
-              "label": "Yes",
-              "points": 1
+              "label": "Satisfactory",
+              "points": 1,
+              "description": "The video is easy to follow and a fellow competitor can understand how this feature has been done and why it can be impactful in the robot."
             }
           ],
           "bonus": false
