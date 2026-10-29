@@ -239,21 +239,12 @@ def _install(monkeypatch):
     monkeypatch.setattr(BaseDatabaseWrapper, "commit", commit)
 
 
-def _field_name(model, key) -> str:
-    from django.core.exceptions import FieldDoesNotExist
-
-    try:
-        return model._meta.get_field(key).name
-    except FieldDoesNotExist:
-        return key
-
-
 def unlogged(guard: _Guard) -> list[str]:
     """One line per write whose rows lack the entries described in the module docstring."""
     from auditlog.models import LogEntry
     from django.contrib.contenttypes.models import ContentType
 
-    from core.audit import audited_fields
+    from core.audit import audited_fields, field_name
 
     # Each row's values before its first recorded write: only what still differs from them
     # counts, so a row parked on a temporary value and put back needs no entry.
@@ -285,7 +276,7 @@ def unlogged(guard: _Guard) -> list[str]:
             if action in (LogEntry.Action.CREATE, LogEntry.Action.UPDATE):
                 # Hand-written entries may name a foreign key by its attname (``x_id``).
                 named.setdefault(object_pk, set()).update(
-                    _field_name(write.model, key)
+                    field_name(write.model, key)
                     for key in (changes if isinstance(changes, dict) else ())
                 )
         missing = {}

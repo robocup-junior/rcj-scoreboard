@@ -19,10 +19,8 @@ from django.dispatch import receiver
 from django.utils import timezone as dj_timezone
 
 from core.affiliation import home_region, validate_organizations, validate_regions
-from core.audit import REDACTED, created_changes, log_bulk, not_yet_logged, redact_for_audit
+from core.audit import created_changes, log_bulk, not_yet_logged
 from soccer.models.match import Match
-
-__all__ = ["REDACTED", "redact_for_audit"]  # moved to core.audit; kept importable here
 
 #: 3.0 and up counts as experienced; the auto-placer and the labels read this one value.
 EXPERIENCED_LEVEL = Decimal("3.0")
