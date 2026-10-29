@@ -637,3 +637,12 @@ def create_series(
                 )
             created.append(event)
         return created
+
+
+def publish_notice(tournament, events, target: str) -> dict | None:
+    """What publishing tells people, or ``None`` (notifications off, or not installed)."""
+    try:
+        from core.team_events_notify import affected_recipients
+    except ImportError:  # the notification system (#184) is not part of this build
+        return None
+    return affected_recipients(tournament, events, target)

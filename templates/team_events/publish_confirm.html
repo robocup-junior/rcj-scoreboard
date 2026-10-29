@@ -9,7 +9,12 @@
     <strong>Publishing {{ ready|length }} event{{ ready|length|pluralize }} for {{ team_total }} team{{ team_total|pluralize }}.</strong>
     {% if target == "public" %}They will appear on the public schedule too.{% else %}They will appear on each team's schedule.{% endif %}
     Draft events stay staff-only until you do this.
-    <span class="small d-block mt-1">Notifications are not available yet: nobody is mailed.</span>
+    {% if notify %}
+      <span class="d-block mt-1"><strong>This notifies about {{ notify.addresses }} address{{ notify.addresses|pluralize:"es" }}</strong>
+        ({{ notify.teams }} team{{ notify.teams|pluralize }}), in one batched message each within about {{ notify.batch_minutes }} minutes{% if notify.reminders %}, and each gets a reminder before its event{% endif %}.</span>
+    {% else %}
+      <span class="small d-block mt-1">Notifications are off for this tournament: nobody is mailed.</span>
+    {% endif %}
   </div>
 {% else %}
   <p class="text-muted">There are no drafts ready to publish.</p>
