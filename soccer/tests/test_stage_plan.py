@@ -17,15 +17,15 @@ def _standard(rounds=4):
     return specs_from_template(plan, swiss_rounds=rounds)
 
 
-def test_the_standard_plan_is_swiss_then_a_page_playoff_of_the_top_three():
+def test_the_standard_plan_is_swiss_then_a_top_four_bracket_with_a_third_place_match():
     swiss, finals = _standard(rounds=5)
-    assert (swiss.name, swiss.swiss_rounds, swiss.num_qualifiers) == ("Swiss", 5, 3)
+    assert (swiss.name, swiss.swiss_rounds, swiss.num_qualifiers) == ("Swiss", 5, 4)
     assert (finals.name, finals.se_bracket_size, finals.knockout_format) == (
         "Finals",
-        3,
-        "page_playoff",
+        4,
+        "bracket",
     )
-    assert finals.third_place_match is False
+    assert finals.third_place_match is True
 
 
 def test_creating_a_plan_makes_linked_stages_with_their_configs():
@@ -36,12 +36,13 @@ def test_creating_a_plan_makes_linked_stages_with_their_configs():
         ("Finals", 2, "single_elim"),
     ]
     swiss, finals = (s.soccer_config for s in stages)
-    assert (swiss.swiss_rounds, swiss.num_qualifiers, swiss.seed_source_stage) == (4, 3, None)
+    assert (swiss.swiss_rounds, swiss.num_qualifiers, swiss.seed_source_stage) == (4, 4, None)
     assert (finals.se_bracket_size, finals.knockout_format, finals.seed_source_stage) == (
-        3,
-        "page_playoff",
+        4,
+        "bracket",
         stages[0],
     )
+    assert finals.third_place_match is True
     assert SoccerStageConfig.objects.filter(stage__league=league).count() == 2
 
 

@@ -97,10 +97,55 @@ def test_saving_twice_makes_no_duplicates(host_client, templated):
     assert templated.leagues.count() == 1
 
 
-def test_an_existing_league_stays_when_unticked(host_client, templated):
+def test_unticking_an_unused_league_asks_first_and_removes_it_on_confirm(host_client, templated):
+    _post(host_client, templated, ["soccer_vision", "soccer_infrared"])
+    response = _post(host_client, templated, ["soccer_infrared"])
+    assert response.status_code == 200  # the confirmation page, nothing deleted yet
+    assert [lg.abbrev for lg in response.context["confirm_removal"]] == ["SV"]
+    assert b"Remove and save" in response.content
+    assert templated.leagues.count() == 2
+    confirmed = _post(host_client, templated, ["soccer_infrared"], confirm_remove="1")
+    assert confirmed.status_code == 302
+    assert list(templated.leagues.values_list("abbrev", flat=True)) == ["SIR"]
+
+
+def test_a_league_with_data_is_locked_and_links_to_its_delete_page(host_client, templated):
+    from core.tests.factories import TeamFactory
+
+    _post(host_client, templated, ["soccer_vision", "soccer_infrared"])
+    sv = templated.leagues.get(abbrev="SV")
+    TeamFactory.create_batch(2, league=sv)
+    page = host_client.get(_url("leagues", templated))
+    row = next(r for r in page.context["form"].rows if r["entry"].abbrev == "SV")
+    assert row["locked"] == "In use: 2 teams." and row["checked"]
+    delete = reverse("tournament:league_delete", kwargs={"slug": templated.slug, "abbrev": "SV"})
+    assert delete.encode() in page.content
+    # A disabled box is never posted; the league survives its absence, with no confirmation.
+    response = _post(host_client, templated, ["soccer_infrared"])
+    assert response.status_code == 302
+    assert templated.leagues.filter(abbrev="SV").exists()
+
+
+def test_a_league_used_since_the_page_loaded_is_kept_on_confirm(host_client, templated):
+    from core.tests.factories import TeamFactory
+
     _post(host_client, templated, ["soccer_vision"])
-    _post(host_client, templated, [])
-    assert list(templated.leagues.values_list("abbrev", flat=True)) == ["SV"]
+    TeamFactory(league=templated.leagues.get())  # added in another tab after the page loaded
+    # A stale form: the box looks unticked, the league has meanwhile become locked, so it stays.
+    response = _post(host_client, templated, [], confirm_remove="1")
+    assert response.status_code == 302
+    assert templated.leagues.filter(abbrev="SV").exists()
+
+
+def test_unticking_nothing_never_asks(host_client, templated):
+    _post(host_client, templated, ["soccer_vision"])
+    assert _post(host_client, templated, ["soccer_vision"]).status_code == 302
+
+
+def test_removing_only_the_unticked_and_adding_in_one_save(host_client, templated):
+    _post(host_client, templated, ["soccer_vision"])
+    _post(host_client, templated, ["soccer_infrared"], confirm_remove="1")
+    assert list(templated.leagues.values_list("abbrev", flat=True)) == ["SIR"]
 
 
 def test_a_taken_code_is_refused_and_creates_nothing(host_client, templated):
@@ -404,7 +449,7 @@ def test_the_plans_step_makes_the_templates_plan_for_each_league(host_client, so
     assert sir.stages.get(name="Swiss").soccer_config.swiss_rounds == 4
     assert sv.stages.get(name="Swiss").soccer_config.swiss_rounds == 3
     finals = sir.stages.get(name="Finals").soccer_config
-    assert (finals.knockout_format, finals.se_bracket_size) == ("page_playoff", 3)
+    assert (finals.knockout_format, finals.se_bracket_size) == ("bracket", 4)
 
 
 def test_a_league_that_has_stages_is_left_alone(host_client, soccer_leagues):

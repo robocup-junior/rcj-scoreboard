@@ -26,14 +26,15 @@ from core.forms.setup_wizard import (
     LeaguesStepForm,
     PlansStepForm,
     VenueStepForm,
-    existing_catalog_keys,
+    existing_catalog_leagues,
 )
 from core.forms.tournament import set_league_overrides
 from core.league_catalog import BY_KEY
 from core.league_setup import create_catalog_leagues
 from core.mixins import CapabilityRequiredMixin
-from core.models import Stage, Team
+from core.models import League, Stage, Team
 from core.roles import Cap
+from core.views.league import _in_use, _with_usage
 from soccer.models import LeagueScheduleOverrides
 from soccer.stage_plan import create_stage_plan, specs_from_template
 
@@ -155,11 +156,16 @@ class SetupLeaguesView(TournamentLockedPostMixin, _SetupMixin, FailedSaveStatusM
         return labels
 
     def get_form_kwargs(self):
+        existing = existing_catalog_leagues(self.tournament.leagues.all())
+        usage = {
+            league.pk: _in_use(league) for league in _with_usage(self.tournament.leagues.all())
+        }
         return {
             **super().get_form_kwargs(),
             "tournament": self.tournament,
             "template": self.template,
-            "existing": existing_catalog_keys(self.tournament.leagues.all()),
+            "existing": existing,
+            "locked": {key: usage[lg.pk] for key, lg in existing.items() if usage[lg.pk]},
             "own_values": self._own_values,
         }
 
@@ -168,10 +174,43 @@ class SetupLeaguesView(TournamentLockedPostMixin, _SetupMixin, FailedSaveStatusM
         ctx["current"] = "leagues"
         return ctx
 
+    def _posted(self) -> list[tuple[str, str]]:
+        """The submitted fields, to repeat on the confirmation page."""
+        skip = {"csrfmiddlewaretoken", "confirm_remove"}
+        return [
+            (name, value)
+            for name, values in self.request.POST.lists()
+            if name not in skip
+            for value in values
+        ]
+
+    def _remove(self, leagues) -> tuple[list[str], list[str]]:
+        """Delete the confirmed leagues that are still unused, re-counted under the lock.
+
+        One league at a time, so each delete reaches the audit log. Returns the removed and the
+        kept abbreviations.
+        """
+        removed, kept = [], []
+        for league in leagues:
+            fresh = _with_usage(League.objects.filter(pk=league.pk)).first()
+            if fresh is None:
+                continue
+            if _in_use(fresh):
+                kept.append(fresh.abbrev)
+            else:
+                fresh.delete()
+                removed.append(fresh.abbrev)
+        return removed, kept
+
     def form_valid(self, form):
         tournament = self.tournament
         existing = form.existing
         new = [BY_KEY[key] for key in form.cleaned_data["leagues"] if key not in existing]
+        removals = [form.existing_leagues[key] for key in form.removals]
+        if removals and not self.request.POST.get("confirm_remove"):
+            return self.render_to_response(
+                self.get_context_data(form=form, confirm_removal=removals, posted=self._posted())
+            )
         taken = {league.abbrev for league in tournament.leagues.all()}
         clash = [entry.abbrev for entry in new if entry.abbrev in taken]
         if clash:
@@ -182,6 +221,7 @@ class SetupLeaguesView(TournamentLockedPostMixin, _SetupMixin, FailedSaveStatusM
             )
             return self.form_invalid(form)
         with transaction.atomic():
+            removed, kept = self._remove(removals)
             created = create_catalog_leagues(tournament, new)
             schedule = tournament.schedule_template
             schedule.default_match_duration = form.slot
@@ -189,6 +229,10 @@ class SetupLeaguesView(TournamentLockedPostMixin, _SetupMixin, FailedSaveStatusM
             schedule.save(update_fields=["default_match_duration", "grid_anchor"])
             for league in tournament.leagues.filter(pk__in=form.cleaned_data["use_shared"]):
                 set_league_overrides(league, match_duration=None, grid_anchor=None)
+        if removed:
+            messages.success(self.request, f"Removed {', '.join(removed)}.")
+        for abbrev in kept:
+            messages.warning(self.request, f"Kept {abbrev}: it was used since the page loaded.")
         if created:
             messages.success(
                 self.request, f"Added {', '.join(league.abbrev for league in created)}."
@@ -296,7 +340,7 @@ class SetupVenueView(TournamentLockedPostMixin, _SetupMixin, FailedSaveStatusMix
 class SetupPlansView(TournamentLockedPostMixin, _SetupMixin, FailedSaveStatusMixin, FormView):
     """``setup/plans/``: the template's stage plan for each soccer league that has no stages.
 
-    "Swiss (auto rounds) → Finals (page playoff, top 3)" by default. A league that already has
+    "Swiss (auto rounds) → Finals (a top-4 bracket with a third-place match)" by default. A league that already has
     stages is left alone and shown with a link to its page. Only stages and their configs are
     made now; planned knockout slots come with ``soccer.stage_plan.create_stage_plan`` once #378's
     planned rounds are on this branch.
