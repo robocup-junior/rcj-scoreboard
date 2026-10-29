@@ -768,6 +768,25 @@ def referees_per_match_for(stage: Stage) -> tuple[int, str]:
         raise ValueError("Tournament has no ScheduleTemplate; cannot auto-place.") from exc
 
 
+MAX_REFEREES_PER_MATCH = 5
+
+
+def referee_staffing_for(stage: Stage) -> tuple[int, int]:
+    """``(minimum, maximum)`` referees per match of ``stage`` for the referee planner.
+
+    The minimum is :func:`referees_per_match_for`. The maximum is the stage's own, else the
+    tournament's, else one more than the minimum; never above 5 and never below the minimum.
+    """
+    least = referees_per_match_for(stage)[0]
+    config = SoccerStageConfig.objects.filter(stage=stage).only("referees_per_match_max").first()
+    most = config.referees_per_match_max if config is not None else None
+    if most is None:
+        most = stage.league.tournament.schedule_template.referees_per_match_max
+    if most is None:
+        most = least + 1
+    return least, max(least, min(most, MAX_REFEREES_PER_MATCH))
+
+
 def autoplace_stage(
     stage: Stage,
     *,

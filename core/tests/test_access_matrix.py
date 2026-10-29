@@ -482,6 +482,7 @@ EXCEPTIONS: dict[str, Rule] = {
     "soccer:match_referee_app_revoke": _MATCH_EDIT,
     "soccer:match_referee_assign": _REFEREE_ASSIGN,
     "soccer:match_referee_remove": _REFEREE_ASSIGN,
+    "soccer:match_referee_pin": _REFEREE_ASSIGN,
     "rescue:document_review_queue": _DOCS,
     "rescue:document_review_team": _DOCS,
     "rescue:document_review_file": _DOCS,

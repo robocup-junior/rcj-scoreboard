@@ -39,6 +39,11 @@ match_patterns = [
         match_edit.MatchRefereeRemoveView.as_view(),
         name="match_referee_remove",
     ),
+    path(
+        "referees/<int:mr_pk>/pin/",
+        match_edit.MatchRefereePinView.as_view(),
+        name="match_referee_pin",
+    ),
     path("result.json", results_entry.MatchResultJSONView.as_view(), name="match_result_json"),
     path("entry-row/", results_entry.MatchEntryRowView.as_view(), name="match_entry_row"),
     # GET on /confirm/ renders the confirmation, POST on /reopen/ performs it.

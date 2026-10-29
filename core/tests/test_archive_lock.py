@@ -190,6 +190,7 @@ LOCKED = frozenset(
         "soccer:match_referee_app_revoke",
         "soccer:match_referee_assign",
         "soccer:match_referee_remove",
+        "soccer:match_referee_pin",
         "soccer:match_result_json",
         "soccer:match_reopen",
         "soccer:match_reopen_confirm",

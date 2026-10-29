@@ -278,6 +278,7 @@ EXPECTED_GATES = {
     "MatchEditAccessMixin(has_required_role=_RefereeAssignmentView)": {
         "soccer:match_referee_assign",
         "soccer:match_referee_remove",
+        "soccer:match_referee_pin",
     },
     "PublicOrMemberMixin": {
         "tournament:team_schedule",

@@ -26,6 +26,8 @@ __all__ = ["REDACTED", "redact_for_audit"]  # moved to core.audit; kept importab
 
 #: 3.0 and up counts as experienced; the auto-placer and the labels read this one value.
 EXPERIENCED_LEVEL = Decimal("3.0")
+#: 4.0 and up counts as very experienced (#382). A constant for now, to be tuned on real events.
+VERY_EXPERIENCED_LEVEL = Decimal("4.0")
 
 
 class Referee(models.Model):
@@ -291,6 +293,13 @@ class MatchReferee(models.Model):
     referee = models.ForeignKey(Referee, on_delete=models.PROTECT, related_name="match_assignments")
     role = models.CharField(max_length=16, choices=Role.choices, default=Role.MAIN)
     assigned_at = models.DateTimeField(auto_now_add=True)
+    pinned = models.BooleanField(
+        default=False,
+        help_text=(
+            "A pinned assignment is kept by the referee planner, even when it re-plans. "
+            "Assignments made by hand are pinned."
+        ),
+    )
 
     class Meta:
         # ``role`` is deliberately not in the ordering: alphabetical role order is misleading.

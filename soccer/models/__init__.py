@@ -32,6 +32,7 @@ from soccer.models.referee import (
     RefereeTeamConflict,
 )
 from soccer.models.referee_app import MatchCapabilityToken, ResultSubmission
+from soccer.models.refplan import RefereePlanSettings
 from soccer.models.schedule import FieldAvailability, LeagueScheduleOverrides, ScheduleTemplate
 
 __all__ = [
@@ -54,6 +55,7 @@ __all__ = [
     "Referee",
     "RefereeAvailability",
     "RefereeLeagueEligibility",
+    "RefereePlanSettings",
     "RefereeTeamConflict",
     "ResultSubmission",
     "Robot",
@@ -91,6 +93,7 @@ for model, path in (
     (RefereeTeamConflict, "referee__tournament"),
     (MatchReferee, "match__stage__league__tournament"),
     (SoccerStageConfig, "stage__league__tournament"),
+    (RefereePlanSettings, "tournament"),
     (FieldAvailability, "field__tournament"),
 ):
     audit_register(model, tournament=path, **_AUDIT_OPTIONS.get(model, {}))

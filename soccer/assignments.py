@@ -14,7 +14,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import F, Q
 
 from core.archive import TournamentArchived, lock_tournament
-from core.audit import audit_context, created_changes, log_bulk
+from core.audit import audit_context, created_changes, log_bulk, updated_changes
 from soccer.conflicts import conflict_map
 from soccer.models import (
     Match,
@@ -104,7 +104,7 @@ def assign_referee(
             if conflict and not confirm_conflict:
                 raise ConflictNeedsConfirmation(referee, current, conflict)
             rows = MatchReferee.objects.bulk_create(
-                [MatchReferee(match=match, referee=referee, role=role)]
+                [MatchReferee(match=match, referee=referee, role=role, pinned=True)]
             )
             override = {"event": CONFLICT_OVERRIDE_EVENT, "conflict": conflict}
             log_bulk(
@@ -253,6 +253,27 @@ def remove_referee(match, mr_pk) -> bool:
         if deleted:
             Match.objects.filter(pk=match.pk).update(version=F("version") + 1)
         return bool(deleted)
+
+
+def set_pinned(match, mr_pk, pinned: bool, *, actor=None) -> bool:
+    """Pin or unpin one assignment of ``match``; True when the flag changed.
+
+    A pinned assignment is kept by the referee planner, even by "Re-plan". Runs under the
+    tournament lock and is audit-logged.
+    """
+    with transaction.atomic():
+        _lock_tournament(match)
+        current = Match.objects.select_for_update().get(pk=match.pk)
+        if current.status != Match.Status.SCHEDULED:
+            raise AssignmentError("Only scheduled matches can have their referees changed.")
+        row = MatchReferee.objects.filter(match=match, pk=mr_pk).first()
+        if row is None or row.pinned == pinned:
+            return False
+        changes = updated_changes(row, pinned=pinned)
+        MatchReferee.objects.filter(pk=row.pk).update(pinned=pinned)
+        row.pinned = pinned
+        log_bulk([row], action=LogEntry.Action.UPDATE, actor=actor, changes_for=lambda _: changes)
+        return True
 
 
 def update_conflicts(referee, *, add=(), remove=(), reason: str = "", unassign=()) -> None:

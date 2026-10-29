@@ -266,7 +266,7 @@ def _apply_changes(changes, *, persist, confirm_blocked=False):
             # bulk_create skips auditlog's signals; log the new rows like assign_referee does.
             added = MatchReferee.objects.bulk_create(
                 [
-                    MatchReferee(match=match, referee=ref, role=role)
+                    MatchReferee(match=match, referee=ref, role=role, pinned=True)
                     for ref, role in placement.assignments
                     if before.get(ref.pk) != role
                 ]
