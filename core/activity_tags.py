@@ -213,6 +213,7 @@ TAGS: dict[str, Tags] = {
         leagues=("inspection__robot__team__league_id",),
         teams=("inspection__robot__team_id",),
     ),
+    "soccer.InspectionCustomItem": Tags(SETUP, leagues=("league_id",)),  # null: every league
     "soccer.Module": _none(SETUP, "tournament-wide hardware registry"),
     "rescue.RescueRound": _none(SETUP, "tournament-wide Rescue round names"),
     "rescue.RescueField": _none(SETUP, "a Rescue field, not a core Field (plan Q6)"),

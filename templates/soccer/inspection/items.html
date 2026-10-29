@@ -1,0 +1,75 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load static %}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <a href="{% url 'soccer:inspection_dashboard' slug=tournament.slug abbrev=league.abbrev %}">Inspection</a>
+  <span class="sep">/</span>
+  <span class="cur">Checklist items</span>
+{% endblock %}
+
+{% block tournament_heading %}
+  <span class="lg-code">{{ league.abbrev }}</span>
+  Checklist items
+{% endblock %}
+
+{% block tournament_content %}
+<p class="muted">
+  The {{ profile.get_category_display }} checklist from the rules always applies. Add your own
+  checks (answered yes or no, they can fail a robot) or notices (things to tell the team, never
+  recorded) below it.
+</p>
+{% include "_error_summary.html" %}
+
+<div class="panel mb-3">
+  <div class="panel-head"><div class="panel-title">Your items</div></div>
+  {% if items %}
+  <div class="table-wrap">
+    <table class="table table-sm align-middle mb-0">
+      <thead>
+        <tr><th scope="col">Item</th><th scope="col">Type</th><th scope="col">Applies to</th><th scope="col" class="text-end">Actions</th></tr>
+      </thead>
+      <tbody>
+        {% for item in items %}
+          <tr{% if not item.active %} class="muted"{% endif %}>
+            <td>
+              <form method="post" action="{% url 'soccer:inspection_item_update' slug=tournament.slug abbrev=league.abbrev pk=item.pk %}" class="d-flex gap-2">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="rename">
+                <input type="text" name="label" value="{{ item.label }}" maxlength="200"
+                       class="form-control form-control-sm" aria-label="Text of the item">
+                <button type="submit" class="btn btn-sm">Rename</button>
+              </form>
+            </td>
+            <td>{{ item.get_kind_display }}</td>
+            <td>
+              {% if item.league_id %}This league{% else %}Every league{% endif %},
+              {% if item.category %}{{ item.get_category_display }}{% else %}every checklist{% endif %}
+            </td>
+            <td class="text-end">
+              <form method="post" action="{% url 'soccer:inspection_item_update' slug=tournament.slug abbrev=league.abbrev pk=item.pk %}">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="toggle">
+                <button type="submit" class="btn btn-sm">{% if item.active %}Switch off{% else %}Switch on{% endif %}</button>
+              </form>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    <div class="panel-body muted">No items of your own yet.</div>
+  {% endif %}
+</div>
+
+<div class="panel">
+  <div class="panel-head"><div class="panel-title">Add an item</div></div>
+  <form method="post" novalidate class="panel-body">
+    {% csrf_token %}
+    <div class="form-grid">{{ form }}</div>
+    <button type="submit" class="btn btn-primary btn-sm">Add item</button>
+    <a class="btn btn-sm" href="{% url 'soccer:inspection_dashboard' slug=tournament.slug abbrev=league.abbrev %}">Back to inspection</a>
+  </form>
+</div>
+{% endblock %}

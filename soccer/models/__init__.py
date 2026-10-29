@@ -16,6 +16,7 @@ from soccer.models.config import (
 )
 from soccer.models.inspection import (
     Inspection,
+    InspectionCustomItem,
     InspectionMeasurement,
     LeagueInspectionProfile,
     Module,
@@ -44,6 +45,7 @@ __all__ = [
     "_SOCCER_TYPE_FIELD",
     "FieldAvailability",
     "Inspection",
+    "InspectionCustomItem",
     "InspectionMeasurement",
     "LeagueInspectionProfile",
     "LeagueScheduleOverrides",
@@ -82,6 +84,7 @@ for model, path in (
     (LeagueInspectionProfile, "league__tournament"),
     (Robot, "team__league__tournament"),
     (Module, "tournament"),
+    (InspectionCustomItem, "tournament"),
     (Inspection, "robot__team__league__tournament"),
     (InspectionMeasurement, "inspection__robot__team__league__tournament"),
     (RobotPhoto, "robot__team__league__tournament"),

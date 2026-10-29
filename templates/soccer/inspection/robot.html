@@ -11,6 +11,14 @@
     <form method="post" novalidate class="panel-body">
       {% csrf_token %}
       {% include "_error_summary.html" %}
+      {% if form.notices %}
+        <div class="notice-list mb-3" role="note">
+          <div class="mre-toolbar-label">Tell the team</div>
+          <ul class="mb-0">
+            {% for notice in form.notices %}<li>{{ notice.label }}</li>{% endfor %}
+          </ul>
+        </div>
+      {% endif %}
       {# Measurement criteria in a two-column grid; result + notes full width. #}
       <div class="form-grid">
         {% for field in form.visible_fields %}

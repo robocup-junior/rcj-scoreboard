@@ -195,6 +195,8 @@ LOCKED = frozenset(
         "soccer:match_reopen_confirm",
         "soccer:advance_confirm",
         "soccer:inspection_profile",
+        "soccer:inspection_items",
+        "soccer:inspection_item_update",
         "soccer:robot_inspection",
         "soccer:robot_module_register",
         "soccer:robot_module_attach",

@@ -56,6 +56,12 @@
           </tbody>
         </table>
       </div>
+      {% if notices %}
+        <div class="panel-body">
+          <div class="mre-toolbar-label">Notices for the team</div>
+          <ul class="mb-0">{% for notice in notices %}<li>{{ notice.label }}</li>{% endfor %}</ul>
+        </div>
+      {% endif %}
       {% if inspection.notes %}
         <div class="panel-body">
           <div class="mre-toolbar-label">Notes</div>
