@@ -6,6 +6,7 @@ from django.utils import timezone
 from core.models import Field, League, Stage, Tournament
 from core.tests import factories
 from rescue.models import RescueLeagueConfig
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -84,9 +85,10 @@ def test_field_leagues_edit_stays_open_to_site_admins_on_an_archived_tournament(
     # The admin takes the tournament lock for a leagues edit, but does not refuse archives.
     field = factories.FieldFactory()
     league = factories.LeagueFactory(tournament=field.tournament)
-    Tournament.objects.filter(pk=field.tournament_id).update(
-        is_archived=True, archived_at=timezone.now()
-    )
+    with unlogged_writes("test data: an archived tournament"):
+        Tournament.objects.filter(pk=field.tournament_id).update(
+            is_archived=True, archived_at=timezone.now()
+        )
     data = {"tournament": field.tournament_id, "name": field.name, "short_name": field.short_name}
     url = reverse("admin:core_field_change", args=[field.pk])
     response = admin_client.post(url, {**data, "leagues": [league.pk]})

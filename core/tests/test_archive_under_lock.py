@@ -47,12 +47,16 @@ from soccer.tests.factories import (
     make_soccer_stage,
 )
 from soccer.tests.scheduling_helpers import at, open_field, pending_match
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
 
 def _archive(tournament):
-    Tournament.objects.filter(pk=tournament.pk).update(is_archived=True, archived_at=timezone.now())
+    with unlogged_writes("test data: another request archives the tournament"):
+        Tournament.objects.filter(pk=tournament.pk).update(
+            is_archived=True, archived_at=timezone.now()
+        )
 
 
 @pytest.fixture
