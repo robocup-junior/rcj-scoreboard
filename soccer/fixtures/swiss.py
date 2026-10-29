@@ -10,16 +10,15 @@ from django.db import transaction
 
 from core.models import StageRound
 from soccer import standings
-from soccer.fixtures.common import actor_context, freeze_active_entries, lock_stage
+from soccer.fixtures.common import actor_context, lock_stage
+from soccer.fixtures.edits import commit_review, review
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.fixtures.proposal import (
     FixtureProposal,
     ProposedMatch,
     Seat,
-    check_fingerprint,
     load_roster,
     match_code,
-    write_matches,
 )
 from soccer.models import STAGE_TYPE_SWISS, Match
 
@@ -120,15 +119,13 @@ def plan_swiss_round(stage, config, roster=None) -> FixtureProposal:
     )
 
 
-def generate_swiss_round(stage, *, actor=None, fingerprint=None) -> StageRound:
+def generate_swiss_round(stage, *, actor=None, fingerprint=None, edits=None) -> StageRound:
     """Generate the next Swiss round for ``stage`` inside one locked transaction."""
     with transaction.atomic(), actor_context(actor):
         stage, config = lock_stage(stage, STAGE_TYPE_SWISS, lock_parents=("league",))
-        proposal = plan_swiss_round(stage, config, load_roster(stage, for_update=True))
-        check_fingerprint(proposal, fingerprint)
-        created = write_matches(stage, proposal)
-        round_ = proposal.written_round
-        freeze_active_entries(stage)
+        result = review(stage, config, plan_swiss_round, load_roster(stage, for_update=True), edits)
+        created = commit_review(stage, result, edits, fingerprint)
+        round_ = result.proposal.written_round
         setattr(round_, GENERATED_MATCH_COUNT_ATTR, len(created))
     return round_
 

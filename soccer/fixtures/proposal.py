@@ -75,6 +75,10 @@ class FixtureProposal:
     def team_at(self, key):
         return self.assignment.get(key)
 
+    def _team_id(self, seat_key):
+        team = self.team_at(seat_key) if seat_key else None
+        return team.pk if team else None
+
     def side_label(self, seat_key, placeholder):
         from soccer.fixtures.labels import humanize_placeholder
 
@@ -102,6 +106,8 @@ class FixtureProposal:
                 "is_bye": m.is_bye,
                 "home_seat": m.home_seat,
                 "away_seat": m.away_seat,
+                "home_id": self._team_id(m.home_seat),
+                "away_id": self._team_id(m.away_seat),
             }
             for m in self.matches
         ]

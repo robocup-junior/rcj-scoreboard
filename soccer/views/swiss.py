@@ -18,19 +18,20 @@ from core.actions import (
     manage_teams_fix,
     match_count,
 )
-from core.models import StageEntry, StageRound
+from core.models import StageRound
 from soccer import standings
 from soccer.fixtures import (
     FixtureGenerationError,
     first_message_of,
     generate_swiss_round,
-    plan_swiss_round,
     previous_round_status,
     prior_bye_team_ids,
     select_bye,
 )
-from soccer.fixtures.proposal import FixtureProposal
+from soccer.fixtures.edits import FixtureEdits
+from soccer.fixtures.swiss import _rank_roster
 from soccer.models import STAGE_TYPE_SWISS, max_rounds_for
+from soccer.views.fixture_preview import PreviewData, build_preview, parse_edits, roster_for_checks
 from soccer.views.fixtures import generated_match_count
 
 logger = logging.getLogger(__name__)
@@ -54,11 +55,11 @@ class NextRoundPlan(ActionPlan):
     predicted_match_count: int
     bye_recipient_name: str | None = None
     top_standings: list[_StandingsLine] = field(default_factory=list)
-    proposal: FixtureProposal | None = None
+    preview: PreviewData | None = None
 
     @property
     def fingerprint(self) -> str:
-        return self.proposal.fingerprint() if self.proposal else ""
+        return self.preview.fingerprint if self.preview else ""
 
     @property
     def top_standings_has_results(self) -> bool:
@@ -77,7 +78,7 @@ class NextRoundPlan(ActionPlan):
             ("Active teams", self.active_entry_count),
             (
                 "Matches to create",
-                self.proposal.match_count if self.proposal else self.predicted_match_count,
+                self.preview.proposal.match_count if self.preview else self.predicted_match_count,
             ),
         ]
 
@@ -107,17 +108,16 @@ def _previous_round_check(stage, target_round_index, checks):
         checks.ok(label)
 
 
-def build_next_round_plan(stage) -> NextRoundPlan:
+def build_next_round_plan(stage, edits=None, edit_error="") -> NextRoundPlan:
     """Pure read: the canonical "can the next Swiss round be generated now?" predicate."""
     config = getattr(stage, "soccer_config", None)
     rounds_max = config.swiss_rounds if config is not None else None
 
-    active_ids = set(
-        stage.entries.filter(status=StageEntry.Status.ACTIVE).values_list("team_id", flat=True)
-    )
+    roster, roster_error = roster_for_checks(stage, edits or FixtureEdits())
+    active_ids = {row.team.pk for row in roster}
     # Withdrawn teams won't be paired, so hide them; ranks stay absolute (gaps are intended).
     active_rows = [row for row in standings.compute(stage) if row.team.pk in active_ids]
-    active = len(active_rows)
+    active = len(roster)
     current = (
         StageRound.objects.filter(stage=stage)
         .order_by("-index")
@@ -129,10 +129,13 @@ def build_next_round_plan(stage) -> NextRoundPlan:
     bye = None
     if needs_bye:
         bye = select_bye(
-            [row.team for row in active_rows], prior_bye_team_ids=prior_bye_team_ids(stage)
+            _rank_roster(stage, roster, first_round=current == 0),
+            prior_bye_team_ids=prior_bye_team_ids(stage),
         )
 
     checks = Checklist()
+    if edit_error or roster_error:
+        checks.fail("Edits", edit_error or roster_error)
     checks.check(
         stage.stage_type == STAGE_TYPE_SWISS,
         "Stage is Swiss",
@@ -185,15 +188,10 @@ def build_next_round_plan(stage) -> NextRoundPlan:
             **manage_teams_fix(stage),
         )
 
-    proposal = None
-    if checks.passes:
-        try:
-            proposal = plan_swiss_round(stage, config)
-        except FixtureGenerationError as exc:
-            checks.fail("Pairings", first_message_of(exc), **manage_teams_fix(stage))
+    preview = build_preview(stage, edits or FixtureEdits(), checks) if checks.passes else None
 
     return NextRoundPlan(
-        proposal=proposal,
+        preview=preview,
         stage_name=stage.name,
         current_round_index=current,
         target_round_index=target,
@@ -214,9 +212,15 @@ class StageNextRoundView(StageActionView):
     title = "Generate next round"
     cancel_url_name = "soccer:stage_progress"
     post_url_name = "tournament:stage_next_round"
+    page_url_name = "tournament:stage_next_round_confirm"
+
+    def request_edits(self):
+        params = self.request.POST if self.request.method == "POST" else self.request.GET
+        return parse_edits(params)
 
     def build_plan(self):
-        return build_next_round_plan(self.stage)
+        edits, error = self.request_edits()
+        return build_next_round_plan(self.stage, edits, error)
 
     def get_submit_label(self, plan):
         return f"Generate round {plan.target_round_index}"
@@ -224,6 +228,7 @@ class StageNextRoundView(StageActionView):
     def post(self, request, *args, **kwargs):
         stage = self.stage
         plan = self.build_plan()
+        edits, _error = self.request_edits()
         if not plan.can_run:
             # The disabled button is advisory; direct POSTs must still be refused.
             return self.render_error(
@@ -231,7 +236,10 @@ class StageNextRoundView(StageActionView):
             )
         try:
             round_ = generate_swiss_round(
-                stage, actor=request.user, fingerprint=request.POST.get("fingerprint")
+                stage,
+                actor=request.user,
+                fingerprint=request.POST.get("fingerprint"),
+                edits=edits,
             )
         except ValidationError as exc:
             # A plain ValidationError (not the domain FixtureGenerationError) is a

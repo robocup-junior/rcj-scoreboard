@@ -16,18 +16,17 @@ from core.actions import (
     match_count,
     stage_type_label,
 )
-from core.models import StageEntry, StageRound
+from core.models import StageRound
 from soccer.fixtures import (
     GENERATED_MATCH_COUNT_ATTR,
     FixtureGenerationError,
     StaleProposal,
     first_message_of,
     generate_fixtures,
-    plan_fixtures,
     predict_single_elim_specs,
 )
 from soccer.fixtures.common import group_sort_key
-from soccer.fixtures.proposal import FixtureProposal
+from soccer.fixtures.edits import FixtureEdits
 from soccer.fixtures.single_elim import bracket_round_count
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
@@ -39,6 +38,7 @@ from soccer.models import (
     bracket_size_choices,
     bracket_size_label,
 )
+from soccer.views.fixture_preview import PreviewData, build_preview, parse_edits, roster_for_checks
 
 
 @dataclass(kw_only=True)
@@ -47,7 +47,7 @@ class FixturePlan(ActionPlan):
     active_entry_count: int = 0
     predicted_match_count: int = 0
     predicted_round_count: int | None = None
-    proposal: FixtureProposal | None = None
+    preview: PreviewData | None = None
 
     @property
     def can_run(self) -> bool:
@@ -55,8 +55,9 @@ class FixturePlan(ActionPlan):
 
     @property
     def summary(self):
-        matches = self.proposal.match_count if self.proposal else self.predicted_match_count
-        rounds = self.proposal.round_count if self.proposal else self.predicted_round_count
+        proposal = self.preview.proposal if self.preview else None
+        matches = proposal.match_count if proposal else self.predicted_match_count
+        rounds = proposal.round_count if proposal else self.predicted_round_count
         text = str(matches)
         if rounds:
             text += f" · {rounds} round{pluralize(rounds)}"
@@ -68,7 +69,7 @@ class FixturePlan(ActionPlan):
 
     @property
     def fingerprint(self) -> str:
-        return self.proposal.fingerprint() if self.proposal else ""
+        return self.preview.fingerprint if self.preview else ""
 
 
 _CONFIRM_URL_NAME = "tournament:stage_generate_fixtures_confirm"
@@ -222,8 +223,8 @@ _EXISTING_MATCHES_DETAIL = {
 }
 
 
-def build_plan(stage) -> FixturePlan:
-    """Pure read: preconditions and predicted counts for ``stage``."""
+def build_plan(stage, edits=None, edit_error="") -> FixturePlan:
+    """Pure read: preconditions and predicted counts for ``stage``, with hand ``edits`` applied."""
     if stage.stage_type not in _PLANNERS:
         plan = FixturePlan(stage_type_display=stage_type_label(stage) or stage.stage_type)
         plan.preconditions.fail(
@@ -233,9 +234,11 @@ def build_plan(stage) -> FixturePlan:
 
     planner = _PLANNERS[stage.stage_type]
     checks = Checklist()
-    group_sizes = Counter(
-        stage.entries.filter(status=StageEntry.Status.ACTIVE).values_list("group", flat=True)
-    )
+    edits = edits or FixtureEdits()
+    roster, roster_error = roster_for_checks(stage, edits)
+    group_sizes = Counter(row.group for row in roster)
+    if edit_error or roster_error:
+        checks.fail("Edits", edit_error or roster_error)
     matches, rounds = planner(stage, getattr(stage, "soccer_config", None), group_sizes, checks)
     existing = Match.objects.filter(stage=stage).count()
     detail = _EXISTING_MATCHES_DETAIL.get(
@@ -247,15 +250,10 @@ def build_plan(stage) -> FixturePlan:
         fail_detail=detail.format(n=existing),
         **fix_link(stage, "tournament:stage_unfreeze", "Unfreeze stage"),
     )
-    proposal = None
-    if checks.passes:
-        try:
-            proposal = plan_fixtures(stage)
-        except FixtureGenerationError as exc:
-            checks.fail("Pairings", first_message_of(exc), **manage_teams_fix(stage))
+    preview = build_preview(stage, edits, checks) if checks.passes else None
     return FixturePlan(
         stage_type_display=stage_type_label(stage),
-        proposal=proposal,
+        preview=preview,
         active_entry_count=sum(group_sizes.values()),
         predicted_match_count=matches,
         predicted_round_count=rounds,
@@ -282,13 +280,24 @@ class StageGenerateFixturesView(StageActionView):
     submit_label = "Generate"
     post_url_name = _CONFIRM_URL_NAME
 
+    def request_edits(self):
+        params = self.request.POST if self.request.method == "POST" else self.request.GET
+        return parse_edits(params)
+
     def build_plan(self):
-        return build_plan(self.stage)
+        edits, error = self.request_edits()
+        return build_plan(self.stage, edits, error)
 
     def post(self, request, *args, **kwargs):
         try:
+            edits, error = self.request_edits()
+            if error:
+                return self.render_error(error)
             result = generate_fixtures(
-                self.stage, actor=request.user, fingerprint=request.POST.get("fingerprint")
+                self.stage,
+                actor=request.user,
+                fingerprint=request.POST.get("fingerprint"),
+                edits=edits,
             )
         except StaleProposal as exc:
             # Re-render with the current preview; the new fingerprint confirms that one.
