@@ -31,4 +31,5 @@ class ExistingSnapshot:
     field_leagues_by_name: dict = field(default_factory=dict)
     match_lastpub_by_seq: dict = field(default_factory=dict)  # catigoal number -> last_published
     match_status_by_seq: dict = field(default_factory=dict)  # catigoal number -> Match.status
+    event_lastpub_by_number: dict = field(default_factory=dict)  # catigoal number -> last_published
     has_non_catigoal_matches: bool = False
