@@ -418,7 +418,24 @@ def test_generating_fixtures_adds_no_query_per_match(stage, teams, tag_queries):
 def test_field_writes_read_their_leagues_in_one_query(league, tag_queries):
     field = Field.objects.create(tournament=league.tournament, name="F1")
     field.leagues.add(league)
-    assert tag_queries == [1, 1]  # the create, then the link entry
+    assert tag_queries == [0, 1]  # the create reads no league; the link entry reads them
+
+
+def test_a_volunteer_role_involves_its_league(league):
+    role = factories.VolunteerRoleFactory(tournament=league.tournament, league=league)
+    assert _latest(role, CREATE).additional_data["involves"] == {"league_ids": [league.pk]}
+    general = factories.VolunteerRoleFactory(tournament=league.tournament)
+    assert (
+        "involves" not in _latest(general, CREATE).additional_data
+        or not _latest(general, CREATE).additional_data["involves"]
+    )
+
+
+def test_a_logged_entry_leaves_no_action_note_on_the_instance(league):
+    team = factories.TeamFactory(league=league)
+    team.name = "Renamed"
+    team.save()
+    assert "_audit_action" not in team.__dict__
 
 
 def test_bulk_match_updates_read_their_referees_in_one_query(stage):

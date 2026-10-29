@@ -35,6 +35,8 @@ GAMEPLAY, SETUP, ACCESS = "gameplay", "setup", "access"
 CATEGORIES = (GAMEPLAY, SETUP, ACCESS)
 
 #: Where a write came from. A marker may name one; otherwise ``source_of`` derives it.
+#: ``portal`` is reserved for writes made through a team or volunteer portal link; nothing
+#: sets it yet.
 SOURCES = ("web", "referee_app", "import", "cli", "portal", "system")
 
 #: Named events. A marker may name one (``match_reopen`` does); otherwise ``classify``
@@ -149,14 +151,21 @@ TAGS: dict[str, Tags] = {
     "core.StageEntry": Tags(SETUP, leagues=("stage__league_id",), teams=("team_id",)),
     "core.Team": Tags(SETUP, leagues=("league_id",), teams=("pk",)),
     "core.TeamContact": Tags(SETUP, leagues=("team__league_id",), teams=("team_id",)),
-    # One query for the current leagues; a link entry adds the leagues it changed.
+    # One query for the current leagues, on update entries only: a new field has no leagues
+    # yet (they are set after the insert, by a link entry that names them).
     "core.Field": Tags(
-        SETUP, leagues=("leagues__id",), fields=("pk",), links={"leagues": "league_ids"}
+        SETUP,
+        leagues=("leagues__id",),
+        fields=("pk",),
+        on_update=frozenset({"leagues__id"}),
+        links={"leagues": "league_ids"},
     ),
     "core.StaffGrant": _none(ACCESS, "a role over the whole tournament"),
     "core.TournamentMembership": _none(ACCESS, "a host of the whole tournament"),
     "core.Volunteer": _none(SETUP, "volunteers are tournament-wide"),
-    "core.VolunteerRole": _none(SETUP, "volunteer setup"),
+    "core.VolunteerRole": Tags(
+        SETUP, leagues=("league_id",)
+    ),  # league is null for a tournament-wide role
     "core.VolunteerEvent": _none(SETUP, "volunteer setup"),
     "core.VolunteerAssignment": _none(SETUP, "volunteer setup"),
     "soccer.Match": Tags(
@@ -261,16 +270,18 @@ def prefetched_tags(objs: list[Model], action: int):
         for head in dict.fromkeys(path.split("__")[0] for path in tags.paths(action)):
             relation = relations.get(head)  # None for "pk" or an attname ("league_id")
             many = relation is not None and (relation.one_to_many or relation.many_to_many)
-            if many and not any(_prefetched(obj, head) for obj in objs):
+            if many and not all(_prefetched(obj, head) for obj in objs):
                 names.append(head)
+    # Only the rows this call prefetches for are cleaned up again: a caller's own prefetch
+    # on some rows stays.
+    fresh = [(obj, name) for name in names for obj in objs if not _prefetched(obj, name)]
     if names:
         prefetch_related_objects(objs, *names)
     try:
         yield
     finally:
-        for obj in objs:
-            for name in names:
-                obj._prefetched_objects_cache.pop(name, None)
+        for obj, name in fresh:
+            obj._prefetched_objects_cache.pop(name, None)
 
 
 def _prefetched(obj: Model, name: str) -> bool:

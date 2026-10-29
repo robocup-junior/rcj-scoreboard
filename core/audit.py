@@ -34,7 +34,7 @@ from auditlog.diff import model_instance_diff
 from auditlog.models import LogEntry, _get_manager_from_settings
 from auditlog.receivers import check_disable
 from auditlog.registry import auditlog
-from auditlog.signals import pre_log
+from auditlog.signals import post_log, pre_log
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import FieldDoesNotExist, ImproperlyConfigured, ValidationError
 from django.db.models import SET_NULL, Model
@@ -145,6 +145,13 @@ def _involves_data(obj, action: int) -> dict:
 def _note_action(sender, instance, action, **kwargs):
     if sender in _SCOPES:
         instance._audit_action = action
+
+
+@receiver(post_log, dispatch_uid="audit_forget_action")
+def _forget_action(sender, instance, **kwargs):
+    # ``_get_additional_data`` pops the note when it runs; an entry that never got that far
+    # (disabled, or no additional data) must not leave it on the instance.
+    instance.__dict__.pop("_audit_action", None)
 
 
 def _get_site_additional_data(self) -> dict:

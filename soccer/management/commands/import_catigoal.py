@@ -90,7 +90,7 @@ class Command(BaseCommand):
         actor = self._resolve_actor(opts["actor_email"])
         try:
             # Signal-written entries (new referees, removed assignments) need the actor too.
-            with actor_context(actor), import_context("catigoal"):
+            with actor_context(actor), import_context("catigoal", source="cli"):
                 result = commit_plan(plan, params, actor=actor)
         except ImportConflict as exc:
             raise CommandError(str(exc)) from exc
