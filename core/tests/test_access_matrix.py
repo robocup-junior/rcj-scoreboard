@@ -184,6 +184,7 @@ SOCCER_ONLY = frozenset(
         "tournament:stage_create_next",
         "materials:hub",
         "materials:config",
+        "materials:team_portal_create",
     }
 )
 
@@ -337,6 +338,7 @@ CAPABILITIES = {
     "rescue:round_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:fields": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "materials:hub": CapabilityRule(Cap.DOCS_CONFIGURE, SOCCER),
+    "materials:team_portal_create": CapabilityRule(Cap.DOCS_CONFIGURE, SOCCER),
     "materials:config": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "rescue:document_admin": CapabilityRule(Cap.DOCS_CONFIGURE, RESCUE),
     "rescue:document_config_teams": CapabilityRule(Cap.DOCS_CONFIGURE, RESCUE),
@@ -434,6 +436,9 @@ OBJECT_SPORT_404 = {"tournament:mail_detail": (Cap.MAIL_SEND, SOCCER)}
 # no visibility check, no sign-in, identical for every caller. A wrong token is a 404.
 TOKEN = frozenset(
     {
+        "materials:team_portal_home",
+        "materials:team_material",
+        "materials:team_material_upload_image",
         "rescue:team_portal_home",
         "rescue:team_cabinet",
         "rescue:team_cabinet_file",
@@ -819,7 +824,8 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
 
     values = {
         "slug": world.tournament.slug,
-        "kind": "tdp",
+        # A team's material pages are the document form of a rescue team's league here.
+        "kind": "document" if "/materials/<slug:kind>/" in path and "/team/" in path else "tdp",
         "abbrev": world.league[sport].abbrev,
         "eid": world.entry[sport].pk,
         "aid": (world.field_availability if "/fields/" in path else world.referee_availability).pk,

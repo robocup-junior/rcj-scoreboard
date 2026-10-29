@@ -103,6 +103,7 @@ EXPECTED_GATES = {
     },
     "CapabilityRequiredMixin(DOCS_CONFIGURE; sport=soccer)": {
         "materials:hub",
+        "materials:team_portal_create",
     },
     "CapabilityRequiredMixin(DOCS_CONFIGURE)": {
         "materials:config",
@@ -321,6 +322,9 @@ EXPECTED_GATES = {
         "core:shortlink_list",
     },
     "TeamPortalMixin": {
+        "materials:team_material",
+        "materials:team_material_upload_image",
+        "materials:team_portal_home",
         "rescue:team_cabinet",
         "rescue:team_cabinet_file",
         "rescue:team_document",

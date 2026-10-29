@@ -5,7 +5,7 @@ engineering journal per league. Rescue keeps its own ``rescue:`` names."""
 
 from django.urls import path
 
-from rescue import materials
+from rescue import documents, materials, portal
 
 app_name = "materials"
 
@@ -15,5 +15,26 @@ urlpatterns = [
         "leagues/<str:abbrev>/materials/<slug:kind>/",
         materials.MaterialConfigView.as_view(),
         name="config",
+    ),
+    # The team portal for every sport. Rescue's own ``rescue/team/...`` links keep working.
+    path(
+        "team-portal-access/<int:team_pk>/create/",
+        portal.SoccerTeamPortalCreateView.as_view(),
+        name="team_portal_create",
+    ),
+    path(
+        "team/<int:team_pk>/<str:token>/",
+        portal.TeamPortalHomeView.as_view(),
+        name="team_portal_home",
+    ),
+    path(
+        "team/<int:team_pk>/<str:token>/materials/<slug:kind>/",
+        documents.RescueDocumentFormView.as_view(),
+        name="team_material",
+    ),
+    path(
+        "team/<int:team_pk>/<str:token>/materials/<slug:kind>/upload-image/",
+        documents.RescueDocumentAnswerImageUploadView.as_view(),
+        name="team_material_upload_image",
     ),
 ]
