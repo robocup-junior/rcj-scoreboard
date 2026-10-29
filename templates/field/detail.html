@@ -12,6 +12,7 @@
 {% block tournament_content %}
 {% include "_back_link.html" %}
 <h2 class="h4 mb-3">{{ field.name }} <small class="text-muted">({{ field.short_name }})</small></h2>
+<p class="mb-1"><span class="text-muted">Table type:</span> {% include "field/_type_badge.html" %}</p>
 <p class="mb-0"><span class="text-muted">Leagues that play here:</span> {% include "field/_leagues.html" %}</p>
 
 <div class="d-flex justify-content-between align-items-center mt-4 mb-2">

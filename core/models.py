@@ -279,6 +279,9 @@ SOCCER_POINTS_DRAW_DEFAULT = 1
 SOCCER_POINTS_LOSS_DEFAULT = 0
 
 
+TABLE_TYPE_CHOICES = [("1v1", "1v1"), ("2v2", "2v2"), ("other", "Other")]
+
+
 class League(models.Model):
     tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="leagues")
     name = models.CharField(max_length=100)
@@ -307,6 +310,15 @@ class League(models.Model):
     points_loss = models.PositiveSmallIntegerField(null=True, blank=True)
     bye_home_goals = models.PositiveSmallIntegerField(
         default=10, help_text="Goals credited to the present team in a bye win (away gets 0)."
+    )
+    table_type = models.CharField(
+        max_length=8,
+        choices=[("", "None"), *TABLE_TYPE_CHOICES],
+        blank=True,
+        help_text=(
+            "The kind of table this league plays on. New tables of that type start with this "
+            "league ticked."
+        ),
     )
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -484,6 +496,12 @@ class Field(models.Model):
         max_length=20,
         validators=[RegexValidator(r"\d", "Field short name must contain a number.")],
         help_text="Must contain a number, e.g. 'F1'.",
+    )
+    table_type = models.CharField(
+        max_length=8,
+        choices=TABLE_TYPE_CHOICES,
+        default="other",
+        help_text="1v1 or 2v2 for soccer tables; Other for anything else.",
     )
     leagues = models.ManyToManyField(
         League,

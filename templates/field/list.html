@@ -18,6 +18,7 @@
       <tr>
         <th scope="col">Name</th>
         <th scope="col">Short</th>
+        <th scope="col">Type</th>
         <th scope="col">Leagues</th>
         <th scope="col" class="text-end">Windows</th>
         {% if "tournament.fields.manage" in caps %}<th scope="col" class="text-end">Actions</th>{% endif %}
@@ -35,6 +36,7 @@
             {% endwith %}
           </td>
           <td data-label="Short"><code>{{ field.short_name }}</code></td>
+          <td data-label="Type">{% include "field/_type_badge.html" %}</td>
           <td data-label="Leagues">{% include "field/_leagues.html" %}</td>
           <td class="text-end" data-label="Windows">{{ field.availability_count }}</td>
           {% if "tournament.fields.manage" in caps %}

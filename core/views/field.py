@@ -26,6 +26,7 @@ from core.mixins import (
 )
 from core.models import Field, Tournament
 from core.nav import NextUrlMixin, safe_next_url
+from core.numbering import natural_name_key
 from core.roles import Cap
 
 SHARED_FIELD_WARNING = "This field is shared by every league in this tournament."
@@ -62,13 +63,14 @@ class FieldListView(NextUrlMixin, PublicOrMemberMixin, _FieldScopedMixin, ListVi
     context_object_name = "fields"
 
     def get_queryset(self):
-        return (
+        fields = (
             self.league_fields()
             .annotate(availability_count=Count("availability"))
             .prefetch_related("leagues")
-            # Meta.ordering is dropped from GROUP BY queries.
-            .order_by("name", "id")
+            .order_by("id")
         )
+        # "Table 2" before "Table 10": the database can only sort the names as text.
+        return sorted(fields, key=natural_name_key)
 
 
 class FieldDetailView(NextUrlMixin, PublicOrMemberMixin, _FieldScopedMixin, TemplateView):
@@ -90,7 +92,7 @@ class _FieldFormMixin(UniqueRaceMixin, FormPageMixin, NextUrlMixin, CapabilityRe
     )
 
     def get_form_kwargs(self):
-        return {**super().get_form_kwargs(), "league": self.league}
+        return {**super().get_form_kwargs(), "tournament": self.tournament, "league": self.league}
 
     def get_cancel_url(self):
         return self.with_next(self.url("tournament:field_list"))

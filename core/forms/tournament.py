@@ -217,6 +217,7 @@ class LeagueForm(forms.ModelForm):
             "points_draw",
             "points_loss",
             "bye_home_goals",
+            "table_type",
         ]
 
     def __init__(self, *args, **kwargs):
@@ -235,9 +236,13 @@ class LeagueForm(forms.ModelForm):
                         self.initial.setdefault(field_name, default)
 
     def clean(self):
-        return clean_league_type_scoring(
+        cleaned = clean_league_type_scoring(
             super().clean(), instance=self.instance, add_error=self.add_error
         )
+        # Tables are a soccer notion.
+        if cleaned.get("league_type") != League.Type.SOCCER:
+            cleaned["table_type"] = ""
+        return cleaned
 
     def save(self, commit=True):
         with transaction.atomic():

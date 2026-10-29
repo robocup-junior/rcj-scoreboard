@@ -3,6 +3,7 @@ import datetime
 import pytest
 
 from core.forms.field import FieldAvailabilityForm, FieldForm
+from core.models import Field
 from core.tests.factories import FieldFactory, LeagueFactory
 
 pytestmark = pytest.mark.django_db
@@ -104,3 +105,73 @@ def test_leagues_of_another_tournament_are_not_offered():
     assert foreign not in form.fields["leagues"].queryset
     assert not form.is_valid()
     assert "leagues" in form.errors
+
+
+def test_table_type_is_saved_and_defaults_to_other():
+    league = LeagueFactory()
+    typed = _form(league, scope="any", table_type="2v2")
+    assert typed.is_valid(), typed.errors
+    assert typed.save().table_type == "2v2"
+    untyped = _form(league, scope="any", name="Field 02", short_name="F2")
+    assert untyped.is_valid(), untyped.errors
+    assert untyped.save().table_type == "other"
+
+
+def test_edit_without_a_table_type_keeps_the_stored_one():
+    league = LeagueFactory()
+    field = FieldFactory(tournament=league.tournament, table_type="1v1")
+    form = _form(league, instance=field, scope="any")
+    assert form.is_valid(), form.errors
+    assert form.save().table_type == "1v1"
+
+
+def test_invalid_table_type_is_refused():
+    form = _form(LeagueFactory(), scope="any", table_type="3v3")
+    assert not form.is_valid()
+    assert "table_type" in form.errors
+
+
+def test_create_pre_ticks_the_leagues_of_the_fields_type():
+    tournament = LeagueFactory().tournament
+    sesk = LeagueFactory(tournament=tournament, abbrev="SESK", table_type="1v1")
+    seir = LeagueFactory(tournament=tournament, abbrev="SEIR", table_type="1v1")
+    LeagueFactory(tournament=tournament, abbrev="SIR", table_type="2v2")
+    form = FieldForm(instance=Field(table_type="1v1"), tournament=tournament)
+    assert set(form["leagues"].initial) == {sesk.pk, seir.pk}
+    assert form["scope"].initial == "listed"
+
+
+def test_edit_never_pre_ticks_by_type():
+    tournament = LeagueFactory().tournament
+    LeagueFactory(tournament=tournament, abbrev="SESK", table_type="1v1")
+    field = FieldFactory(tournament=tournament, table_type="1v1")
+    form = FieldForm(instance=field, tournament=tournament)
+    assert form["scope"].initial == "any"
+    assert form["leagues"].initial == []
+
+
+def test_form_works_for_a_tournament_without_a_league_page():
+    tournament = LeagueFactory().tournament
+    sir = LeagueFactory(tournament=tournament, abbrev="SIR")
+    form = FieldForm(
+        data={
+            "name": "Table 5",
+            "short_name": "T5",
+            "table_type": "2v2",
+            "scope": "listed",
+            "leagues": [sir.pk],
+        },
+        tournament=tournament,
+    )
+    assert form.is_valid(), form.errors
+    field = form.save()
+    assert field.tournament_id == tournament.pk
+    assert list(field.leagues.all()) == [sir]
+    assert form["scope"].initial == "any"
+
+
+def test_checkboxes_carry_the_leagues_table_type():
+    tournament = LeagueFactory().tournament
+    LeagueFactory(tournament=tournament, abbrev="SESK", table_type="1v1")
+    html = str(FieldForm(tournament=tournament)["leagues"])
+    assert 'data-table-type="1v1"' in html

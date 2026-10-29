@@ -7,14 +7,7 @@ from django.core.exceptions import ValidationError
 from django.utils import timezone
 
 from core.models import tournament_tz
-
-
-def natural_name_key(value):
-    name = value.name if hasattr(value, "name") else value
-    return tuple(
-        (1, int(part)) if part.isdigit() else (0, part.casefold())
-        for part in re.split(r"(\d+)", name)
-    )
+from core.numbering import natural_name_key  # noqa: F401  (re-exported for Rescue callers)
 
 
 class RunTimeField(forms.CharField):

@@ -9,7 +9,8 @@
 {% block form_fields %}
   {% include "tournament/_form_field.html" with field=form.name %}
   {% include "tournament/_form_field.html" with field=form.short_name %}
-  <fieldset class="mb-3" data-field-leagues
+  {% include "tournament/_form_field.html" with field=form.table_type %}
+  <fieldset class="mb-3" data-field-leagues{% if not form.instance.pk %} data-create{% endif %}
             aria-describedby="field-leagues-help{% if form.scope.errors %} {{ form.scope.auto_id }}_errors{% endif %}{% if form.leagues.errors %} {{ form.leagues.auto_id }}_errors{% endif %}">
     <legend class="form-label mb-1">{{ form.scope.label }}</legend>
     <p id="field-leagues-help" class="form-text mt-0 mb-2">
