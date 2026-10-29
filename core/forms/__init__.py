@@ -1,9 +1,10 @@
+import json
 import zoneinfo
 
 from django import forms
 from django.db.models import BLANK_CHOICE_DASH
 
-from core.regions import canonical_timezone, region_choices
+from core.regions import canonical_timezone, region_choices, timezone_regions
 from core.scopes import can_create_tournament_in_region
 
 TIMEZONE_CHOICES = sorted((tz, tz) for tz in zoneinfo.available_timezones())
@@ -44,7 +45,13 @@ class RegionPickerMixin:
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
         self._user = user
-        self.fields["region"].choices = admin_region_choices(user)
+        region = self.fields["region"]
+        region.choices = admin_region_choices(user)
+        # Regions to suggest by browser timezone (js/tournament_create.js); on every render,
+        # as it keeps the choice.
+        zones = timezone_regions(slug for slug, _ in region.choices if slug)
+        if zones:
+            region.widget.attrs["data-region-timezones"] = json.dumps(zones)
 
     def clean_region(self):
         region = self.cleaned_data["region"]
