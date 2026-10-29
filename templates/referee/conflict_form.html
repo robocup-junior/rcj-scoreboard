@@ -1,0 +1,10 @@
+{% extends "crud/form.html" %}
+
+{% block form_fields %}
+{% if form.teams.field.choices or form.unassign_matches %}
+  {% include "referee/_unassign_confirm.html" %}
+  {{ block.super }}
+{% else %}
+  <p class="text-muted">Every soccer team is already listed as a conflict for this referee, or the tournament has no soccer teams yet.</p>
+{% endif %}
+{% endblock %}

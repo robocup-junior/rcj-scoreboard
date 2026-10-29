@@ -493,14 +493,22 @@ def test_assignment_problem_window_must_cover_whole_match(tournament, assigned):
     assert "no longer be available" in row.errors["assignments"]
 
 
-def test_assignment_problem_team_conflict(tournament, league, assigned):
+def test_new_team_conflict_lists_the_assignment_it_unassigns(tournament, league, assigned):
     _, match = assigned
     row = _file_row(tournament, teams=match.home_team.name)
-    assert row.action == "error"
-    assert row.errors["assignments"] == (
-        f"Mia Schulz is assigned to IR#1:3 but would no longer be allowed to referee "
-        f"{match.home_team.name}"
+    assert (row.action, row.errors) == ("update", {})
+    assert row.data["unassign_match_ids"] == [match.pk]
+    assert row.warnings["unassign"] == (
+        f"from IR#1:3 (conflict with {match.home_team.name}) when imported"
     )
+
+
+def test_team_conflict_leaves_played_matches_alone(tournament, league, assigned):
+    _, match = assigned
+    Match.objects.filter(pk=match.pk).update(status=Match.Status.COMPLETED)
+    row = _file_row(tournament, teams=match.home_team.name)
+    assert "unassign_match_ids" not in row.data
+    assert "unassign" not in row.warnings
 
 
 def test_completed_match_is_not_reported(tournament, assigned):

@@ -3,19 +3,32 @@
 import threading
 
 import pytest
+from auditlog.models import LogEntry
 from django.db import connection, connections, transaction
+from django.urls import reverse
+from django.utils import timezone
 
 from core.models import Stage
-from core.tests.factories import LeagueFactory, TournamentFactory
+from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
+from soccer.assignments import CONFLICT_UNASSIGN_EVENT, assign_referee
 from soccer.fixtures import (
     FixtureGenerationError,
     generate_single_elim,
     resolve_downstream_placeholders,
 )
 from soccer.fixtures.resolve import _winner_loser
-from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
-from soccer.tests.factories import MatchFactory, make_soccer_stage, report_match
+from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match, MatchReferee
+from soccer.services.match_writes import resolve_downstream_placeholders_best_effort
+from soccer.tests.factories import (
+    MatchFactory,
+    RefereeFactory,
+    RefereeTeamConflictFactory,
+    make_soccer_stage,
+    report_match,
+)
+from soccer.views.schedule import stage_schedule_url
 from tests.audit_guard import unlogged_writes
+from tests.helpers import make_caller
 
 S = Match.Status
 _CLEARED = {
@@ -219,3 +232,83 @@ def test_concurrent_semis_both_land_in_the_final():
         m["SF1"].home_team_id,
         m["SF2"].home_team_id,
     )
+
+
+@pytest.mark.django_db
+class TestConflictedRefereeInAFilledSlot:
+    """A slot that fills with a team one of the match's referees conflicts with (#382)."""
+
+    def _referees(self, match, *names):
+        tournament = match.stage.league.tournament
+        return [RefereeFactory(tournament=tournament, last_name=name) for name in names]
+
+    def test_the_conflicted_referee_is_unassigned_and_logged(self):
+        m = _bracket()
+        final = m["F"]
+        conflicted, free = self._referees(final, "Conflicted", "Free")
+        RefereeTeamConflictFactory(referee=conflicted, team=m["SF1"].home_team, reason="Private")
+        assign_referee(final, conflicted)
+        assign_referee(final, free, MatchReferee.Role.ASSISTANT)
+        actor = UserFactory()
+
+        report_match(m["SF1"], 3, 1)
+        resolve_downstream_placeholders(m["SF1"], actor=actor)
+
+        final.refresh_from_db()
+        assert final.home_team_id == m["SF1"].home_team_id
+        assert list(final.match_referees.values_list("referee_id", flat=True)) == [free.pk]
+        [entry] = LogEntry.objects.get_for_model(MatchReferee).filter(action=LogEntry.Action.DELETE)
+        assert entry.actor == actor
+        assert entry.additional_data["event"] == CONFLICT_UNASSIGN_EVENT
+        assert entry.additional_data["conflict"] == (
+            f"conflict of interest with the home team ({m['SF1'].home_team.name})"
+        )
+        assert "Private" not in str(entry.additional_data)
+
+    def test_a_confirmed_conflict_with_the_team_already_there_stays(self):
+        m = _bracket()
+        final = m["F"]
+        [referee] = self._referees(final, "Confirmed")
+        report_match(m["SF1"], 3, 1)
+        resolve_downstream_placeholders(m["SF1"])
+        final.refresh_from_db()
+        RefereeTeamConflictFactory(referee=referee, team=final.home_team)
+        assign_referee(final, referee, confirm_conflict=True)
+
+        report_match(m["SF2"], 2, 0)
+        resolve_downstream_placeholders(m["SF2"])
+
+        assert list(final.match_referees.values_list("referee_id", flat=True)) == [referee.pk]
+
+    def test_the_match_then_shows_as_needing_a_referee(self, client):
+        m = _bracket()
+        final = m["F"]
+        final.scheduled_start = timezone.now()
+        final.save()
+        [referee] = self._referees(final, "Conflicted")
+        RefereeTeamConflictFactory(referee=referee, team=m["SF1"].home_team)
+        assign_referee(final, referee)
+        client.force_login(make_caller("host", final.stage.league.tournament))
+        schedule = stage_schedule_url(final.stage)
+
+        def final_row():
+            body = client.get(schedule).content.decode()
+            row = body[body.index(f'data-match-code="{final.code}"') :]
+            return row[: row.index("</article>")]
+
+        assert "Needs a referee" not in final_row()
+
+        sf1 = report_match(m["SF1"], 3, 1)
+        assert resolve_downstream_placeholders_best_effort(
+            sf1, actor=None, expected_feeder_version=sf1.version
+        )
+
+        assert not final.match_referees.exists()
+        assert "Needs a referee" in final_row()
+        edit = client.get(
+            reverse(
+                "soccer:match_edit",
+                kwargs={"slug": final.stage.league.tournament.slug, "code": final.code},
+            )
+        )
+        assert b"Needs a referee." in edit.content

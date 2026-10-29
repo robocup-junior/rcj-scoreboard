@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="{% static 'css/soccer-scheduling.css' %}">
 <div class="soccer-scheduling" data-schedule-board{% if schedule_stale %} data-stale-schedule{% endif %}>
   <div class="soccer-context">
-    <div><strong>{{ league.name }}</strong><p>{{ rows|length }} match{{ rows|length|pluralize:"es" }}{% if unscheduled_count %} <span class="soccer-needs-time">{{ unscheduled_count }} not scheduled</span>{% endif %}</p></div>
+    <div><strong>{{ league.name }}</strong><p>{{ rows|length }} match{{ rows|length|pluralize:"es" }}{% if unscheduled_count %} <span class="soccer-needs-time">{{ unscheduled_count }} not scheduled</span>{% endif %}{% if needs_referee_count %} <span class="soccer-needs-time">{{ needs_referee_count }} need{{ needs_referee_count|pluralize:"s," }} a referee</span>{% endif %}</p></div>
     <p class="soccer-timezone">All times in <strong>{{ tournament.timezone }}</strong></p>
   </div>
   {% if schedule_errors %}
@@ -49,7 +49,7 @@
           </div>
           <div class="soccer-fixture-time">{% if m.scheduled_start %}{% timezone tournament.timezone %}<time datetime="{{ m.scheduled_start|date:'c' }}">{{ m.scheduled_start|date:"H:i" }}</time><span>to {{ row.end|date:"H:i" }}</span>{% endtimezone %}{% elif m.is_unscheduled %}<strong class="soccer-missing">Not set</strong>{% else %}—{% endif %}</div>
           <div class="soccer-fixture-field"><span class="soccer-mobile-label">Field</span>{{ m.field.name|default:"Not set" }}</div>
-          <div class="soccer-fixture-teams"><span class="soccer-fixture-code">{{ m.code }}</span><h3>{{ m.home_team|default:m.home_placeholder }} <span class="soccer-vs">vs</span> {{ m.away_team|default:m.away_placeholder }}</h3><p>{% for assignment in m.match_referees.all %}{{ assignment.referee.first_name }} {{ assignment.referee.last_name }}{% if not forloop.last %}, {% endif %}{% empty %}No referees assigned{% endfor %}</p></div>
+          <div class="soccer-fixture-teams"><span class="soccer-fixture-code">{{ m.code }}</span><h3>{{ m.home_team|default:m.home_placeholder }} <span class="soccer-vs">vs</span> {{ m.away_team|default:m.away_placeholder }}</h3><p>{% for assignment in m.match_referees.all %}{{ assignment.referee.first_name }} {{ assignment.referee.last_name }}{% if not forloop.last %}, {% endif %}{% empty %}No referees assigned{% endfor %}{% if row.needs_referee %} <strong class="soccer-missing" data-needs-referee>Needs a referee</strong>{% endif %}</p></div>
           <div class="soccer-fixture-status">{% if m.is_unscheduled %}<a class="soccer-status" data-status="unscheduled" href="{{ row.url }}" aria-label="{{ m.code }} is not scheduled: schedule it">{{ m.status_label }}</a>{% else %}<span class="soccer-status" data-status="{{ m.status }}">{{ m.status_label }}</span>{% endif %}</div>
           <div class="soccer-fixture-action">{% if m.status == "scheduled" %}<a class="btn" href="{{ row.url }}" data-quick-edit-toggle aria-controls="editor-{{ m.pk }}" aria-expanded="false" aria-label="Schedule {{ m.code }}">Schedule<span aria-hidden="true"> ↓</span></a>{% endif %}</div>
         </div>

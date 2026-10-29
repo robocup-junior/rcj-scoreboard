@@ -164,8 +164,13 @@ def _overlaps(start, end, intervals):
     return any(not (end <= s or start >= e) for s, e in intervals)
 
 
-def _ref_eligible_for_slot(ref: Referee, match: Match, start, duration, state) -> bool:
-    """In-memory mirror of ``MatchReferee.clean``; keep the two in step."""
+def _ref_eligible_for_slot(
+    ref: Referee, match: Match, start, duration, state, *, ignore_conflicts=False
+) -> bool:
+    """In-memory mirror of ``MatchReferee.clean``; keep the two in step.
+
+    ``ignore_conflicts`` is for a referee whose conflict was confirmed on assignment.
+    """
     if not ref.active:
         return False
     if match.stage.league_id not in state.ref_eligible_league_ids.get(ref.id, ()):
@@ -173,7 +178,7 @@ def _ref_eligible_for_slot(ref: Referee, match: Match, start, duration, state) -
     end = start + duration
     if not any(ws <= start and we >= end for ws, we in state.ref_availability.get(ref.id, [])):
         return False
-    conflicts = state.ref_team_conflicts.get(ref.id, ())
+    conflicts = () if ignore_conflicts else state.ref_team_conflicts.get(ref.id, ())
     if match.home_team_id in conflicts or match.away_team_id in conflicts:
         return False
     return not _overlaps(start, end, state.ref_occupancy.get(ref.id, []))

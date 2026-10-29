@@ -57,6 +57,7 @@ class Cap(StrEnum):
     TOURNAMENT_MAPS_COPY = "tournament.maps.copy"  # rescue map Save As
     TOURNAMENT_HOSTS_MANAGE = "tournament.hosts.manage"  # add / remove hosts
     TOURNAMENT_ACTIVITY_VIEW = "tournament.activity.view"  # activity log and its CSV export
+    TOURNAMENT_REFEREE_CONFLICT_REASONS = "tournament.referees.conflict_reasons"  # why, per team
     TOURNAMENT_VOLUNTEERS_MANAGE = "tournament.volunteers.manage"  # volunteer manager (PII)
 
 
@@ -90,6 +91,9 @@ CAP_LABELS: dict[Cap, str] = {
     Cap.TOURNAMENT_MAPS_COPY: "Copy rescue maps (Save As) into other tournaments",
     Cap.TOURNAMENT_HOSTS_MANAGE: "Add and remove hosts",
     Cap.TOURNAMENT_ACTIVITY_VIEW: "See every change made in the tournament",
+    Cap.TOURNAMENT_REFEREE_CONFLICT_REASONS: (
+        "See and edit why a referee has a conflict of interest with a team"
+    ),
     Cap.TOURNAMENT_VOLUNTEERS_MANAGE: "Manage volunteers, their roles and imports",
 }
 

@@ -1,6 +1,12 @@
 <section class="card mb-3">
   <div class="card-header">Referees</div>
   <div class="card-body">
+    {% if referee_section.needs_referee %}
+      <p class="alert alert-warning py-2 mb-3" data-needs-referee>
+        <strong>Needs a referee.</strong>
+        {{ referee_section.assignees|length }} of {{ referee_section.required }} assigned.
+      </p>
+    {% endif %}
     {% if referee_section.assignees %}
       <ul class="list-unstyled mb-3">
         {% for item in referee_section.assignees %}
@@ -26,8 +32,12 @@
         <label class="form-label small mb-0">Referee</label>
         <select name="referee" class="form-select form-select-sm" required>
           <option value="">Choose…</option>
-          {% for ref in referee_section.assignable %}
-            <option value="{{ ref.pk }}">{{ ref }}</option>
+          {% for choice in referee_section.assignable %}
+            {% if choice.conflict %}
+              <option value="{{ choice.referee.pk }}">{{ choice.referee }} — {{ choice.conflict }}</option>
+            {% else %}
+              <option value="{{ choice.referee.pk }}">{{ choice.referee }}</option>
+            {% endif %}
           {% endfor %}
         </select>
       </div>
@@ -41,5 +51,12 @@
       </div>
       <button type="submit" class="btn btn-sm btn-primary">Assign</button>
     </form>
+    {% if referee_section.conflicted %}
+      <ul class="list-unstyled small text-muted mt-2 mb-0" aria-label="Referees with a conflict of interest">
+        {% for choice in referee_section.conflicted %}
+          <li>{{ choice.referee }}: {{ choice.conflict }}. Assigning them asks you to confirm.</li>
+        {% endfor %}
+      </ul>
+    {% endif %}
   </div>
 </section>

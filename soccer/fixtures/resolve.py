@@ -5,6 +5,7 @@ import logging
 from django.db import transaction
 from django.db.models import Q
 
+from soccer.assignments import unassign_conflicted_referees
 from soccer.fixtures.common import actor_context
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.fixtures.single_elim import RUNNERUP_PREFIX, WINNER_PREFIX
@@ -16,8 +17,11 @@ logger = logging.getLogger(__name__)
 def resolve_downstream_placeholders(match, *, actor=None):
     """Write ``match``'s winner / loser into scheduled dependents in the same tournament.
 
-    Must run inside the caller's ``transaction.atomic()`` and ``match`` must reflect
+    Must run inside the caller's ``transaction.atomic()``, holding the tournament row lock
+    (taken before any match row, as ``assign_referee`` does), and ``match`` must reflect
     committed state. A scheduled or cancelled feeder clears the slots (reopen path).
+    A referee assigned to a dependent that conflicts with a team just placed there is
+    unassigned, so the match shows as needing a referee.
     Raises ``FixtureGenerationError`` for a bye feeder, a reported feeder without a
     determinable winner, or a dependent that would change but is no longer scheduled.
     Returns the number of dependents written.
@@ -52,10 +56,14 @@ def resolve_downstream_placeholders(match, *, actor=None):
         written = 0
         for dep in deps:
             changed = False
+            placed = set()
             for side in ("home", "away"):
                 placeholder = getattr(dep, f"{side}_placeholder")
-                if placeholder in slot_for:
-                    changed |= _set_if_changed(dep, f"{side}_team", slot_for[placeholder])
+                if placeholder in slot_for and _set_if_changed(
+                    dep, f"{side}_team", slot_for[placeholder]
+                ):
+                    changed = True
+                    placed.add(getattr(dep, f"{side}_team_id"))
             if not changed:
                 continue
             if dep.status != Match.Status.SCHEDULED:
@@ -63,6 +71,7 @@ def resolve_downstream_placeholders(match, *, actor=None):
                     f"Cannot propagate feeder {match.code} into {dep.code}: "
                     f"dependent is {dep.status!r}, not scheduled; reopen it first."
                 )
+            unassign_conflicted_referees(dep, placed)
             dep.save()
             written += 1
 

@@ -32,11 +32,11 @@ from core.referee_import import (
     parse_referee_file,
 )
 from core.roles import Cap, Sport
+from soccer.assignments import UnassignNeedsConfirmation, update_conflicts
 from soccer.models import (
     Referee,
     RefereeAvailability,
     RefereeLeagueEligibility,
-    RefereeTeamConflict,
 )
 from soccer.models.referee import check_window_in_tournament
 
@@ -62,6 +62,7 @@ _ERROR_LABELS = {
     "cannot_host": "Can't referee",
     "name": "Name",
     "assignments": "Match assignments",
+    "unassign": "Unassigned",
     "__all__": "Row",
 }
 # ``ParsedRow.data`` key -> the file column that supplies it.
@@ -436,14 +437,24 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
                 ),
             )
         if is_new or "cannot_host" in columns:
-            _sync(
-                referee.conflicts.all(),
-                key=lambda row: row.team_id,
-                wanted=data["conflict_team_ids"],
-                create=lambda team_id: RefereeTeamConflict.objects.create(
-                    referee=referee, team_id=team_id
-                ),
-            )
+            # The in-app rule: a new conflict unassigns the referee from upcoming matches
+            # of that team. Only the matches the preview listed may go.
+            wanted = set(data["conflict_team_ids"])
+            have = set(referee.conflicts.values_list("team_id", flat=True))
+            try:
+                update_conflicts(
+                    referee,
+                    add=wanted - have,
+                    remove=have - wanted,
+                    unassign=data.get("unassign_match_ids", []),
+                )
+            except UnassignNeedsConfirmation as exc:
+                codes = ", ".join(match.code for match in exc.matches)
+                raise _ImportAborted(
+                    f"{referee.first_name} {referee.last_name} is now also assigned to {codes} "
+                    "with a team the file marks as a conflict (not shown in the preview). "
+                    "Please re-upload."
+                ) from None
 
     def fail(self, message):
         logger.warning(
