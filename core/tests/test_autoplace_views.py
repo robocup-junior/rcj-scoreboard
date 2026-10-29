@@ -278,7 +278,8 @@ def _place_all(stage):
         datetime.time(9, 0),
         tzinfo=zoneinfo.ZoneInfo(stage.league.tournament.timezone),
     )
-    Match.objects.filter(stage=stage).update(scheduled_start=kickoff, field=field)
+    with unlogged_writes("test data: every match already has a time"):
+        Match.objects.filter(stage=stage).update(scheduled_start=kickoff, field=field)
 
 
 class TestPost:
@@ -482,23 +483,27 @@ class TestNothingLeftToPlace:
 
     def test_blocked_reason_mentions_cancelled_matches(self, ready_stage):
         _place_all(ready_stage)
-        Match.objects.filter(stage=ready_stage).update(
-            status=Match.Status.CANCELLED, scheduled_start=None, field=None
-        )
+        with unlogged_writes("test data: match status and slot"):
+            Match.objects.filter(stage=ready_stage).update(
+                status=Match.Status.CANCELLED, scheduled_start=None, field=None
+            )
         assert build_plan(ready_stage).blocked_reason == "The stage's only match is cancelled."
         extra = _unplaced_match(
             ready_stage, 2, *(TeamFactory(league=ready_stage.league) for _ in "ab")
         )
-        Match.objects.filter(pk=extra.pk).update(status=Match.Status.CANCELLED)
+        with unlogged_writes("test data: match status and slot"):
+            Match.objects.filter(pk=extra.pk).update(status=Match.Status.CANCELLED)
         assert build_plan(ready_stage).blocked_reason == "All 2 matches are cancelled."
 
     def test_blocked_reason_mixes_timed_and_cancelled(self, ready_stage):
         extra = _unplaced_match(
             ready_stage, 2, *(TeamFactory(league=ready_stage.league) for _ in "ab")
         )
-        Match.objects.filter(pk=extra.pk).update(status=Match.Status.CANCELLED)
+        with unlogged_writes("test data: match status and slot"):
+            Match.objects.filter(pk=extra.pk).update(status=Match.Status.CANCELLED)
         _place_all(ready_stage)
-        Match.objects.filter(pk=extra.pk).update(scheduled_start=None, field=None)
+        with unlogged_writes("test data: match status and slot"):
+            Match.objects.filter(pk=extra.pk).update(scheduled_start=None, field=None)
         assert build_plan(ready_stage).blocked_reason == (
             "All 2 matches already have a time or a result, or are cancelled."
         )
@@ -507,9 +512,11 @@ class TestNothingLeftToPlace:
         extra = _unplaced_match(
             ready_stage, 2, *(TeamFactory(league=ready_stage.league) for _ in "ab")
         )
-        Match.objects.filter(pk=extra.pk).update(status=Match.Status.CANCELLED)
+        with unlogged_writes("test data: match status and slot"):
+            Match.objects.filter(pk=extra.pk).update(status=Match.Status.CANCELLED)
         _place_all(ready_stage)
-        Match.objects.filter(pk=extra.pk).update(scheduled_start=None, field=None)
+        with unlogged_writes("test data: match status and slot"):
+            Match.objects.filter(pk=extra.pk).update(scheduled_start=None, field=None)
         resp = host_client.post(_url(ready_stage))  # a plain run with nothing left to place
         body = host_client.get(resp.url).content.decode()
         assert "Nothing was left to place: the remaining 1 match is cancelled." in body
@@ -592,7 +599,10 @@ class TestNothingLeftToPlace:
         def lock_after_settings_change(stage):
             tournament = stage.league.tournament
             assert tournament.schedule_template.autoplace_enabled  # read (and cached) before
-            ScheduleTemplate.objects.filter(tournament=tournament).update(autoplace_enabled=False)
+            with unlogged_writes("test data: another request changes the schedule settings"):
+                ScheduleTemplate.objects.filter(tournament=tournament).update(
+                    autoplace_enabled=False
+                )
             lock(stage)
 
         monkeypatch.setattr(autoplace, "_lock_tournament_rows", lock_after_settings_change)
@@ -829,7 +839,8 @@ class TestEntryListCta:
 
     def test_rerun_link_hidden_when_nothing_can_be_cleared(self, host_client, ready_stage):
         _place_all(ready_stage)
-        Match.objects.filter(stage=ready_stage).update(status=Match.Status.COMPLETED)
+        with unlogged_writes("test data: match status and slot"):
+            Match.objects.filter(stage=ready_stage).update(status=Match.Status.COMPLETED)
         assert b"Re-run auto-place" not in self._body(host_client, ready_stage)
 
     def test_rerun_link_hidden_from_viewers(self, viewer_client, public_tournament, ready_stage):

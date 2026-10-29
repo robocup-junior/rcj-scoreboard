@@ -33,6 +33,7 @@ from soccer.tests.scheduling_helpers import (
     open_field,
     pending_match,
 )
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -307,7 +308,8 @@ def test_stage_override_wins_over_the_tournament_setting(tournament, league, sta
     assert scheduling.referees_per_match_for(stage) == (2, "tournament")
 
     SoccerStageConfig.objects.update_or_create(stage=stage, defaults={"rr_legs": 1})
-    SoccerStageConfig.objects.filter(stage=stage).update(referees_per_match=0)
+    with unlogged_writes("test data: the stage asks for no referees"):
+        SoccerStageConfig.objects.filter(stage=stage).update(referees_per_match=0)
     assert scheduling.referees_per_match_for(stage) == (0, "stage")
 
     open_field(tournament)
