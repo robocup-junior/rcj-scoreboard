@@ -13,6 +13,7 @@ from auditlog.models import LogEntry, _get_manager_from_settings
 from auditlog.registry import auditlog
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
+from django.core.cache import cache
 from django.core.exceptions import FieldDoesNotExist, ValidationError
 from django.db import connection
 from django.db.models import BooleanField, Prefetch, Q, QuerySet
@@ -96,6 +97,7 @@ SOURCE_LABELS = {
     "portal": "Portal link",
     "system": "System",
 }
+UNINDEXED_CACHE_SECONDS = 60
 _MATCH_CODE = re.compile(r"^[^\x00-\x1f\x7f]{1,40}$")
 
 
@@ -120,10 +122,19 @@ def involves_q(key: str, value: int) -> Q:
 
 
 def unindexed_count_exists(tournament: Tournament) -> bool:
-    """Whether older entries still wait for ``backfill_activity_tags`` (one ``exists()``)."""
+    """Whether older entries still wait for ``backfill_activity_tags``.
+
+    Proving "none" scans the tournament's entries, so the answer is cached for a minute
+    instead of being worked out on every page view and every paged click.
+    """
     from core.activity_backfill import pending
 
-    return pending(tournament_id=tournament.pk).exists()
+    key = f"activity-unindexed:{tournament.pk}"
+    answer = cache.get(key)
+    if answer is None:
+        answer = pending(tournament_id=tournament.pk).exists()
+        cache.set(key, answer, UNINDEXED_CACHE_SECONDS)
+    return answer
 
 
 @dataclass(frozen=True)
@@ -290,7 +301,7 @@ def activity_queryset(tournament: Tournament, flt: ActivityFilter) -> QuerySet[L
         if value is not None:
             qs = qs.filter(involves_q(key, value))
     if flt.match is not None:
-        qs = qs.filter(additional_data__involves__match_code=flt.match)
+        qs = qs.filter(additional_data__involves__match_code__iexact=flt.match)
     if flt.source is not None:
         qs = qs.filter(additional_data__source=flt.source)
     if flt.event in ACTION_EVENTS:

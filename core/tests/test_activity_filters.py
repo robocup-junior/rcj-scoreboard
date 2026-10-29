@@ -8,6 +8,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from auditlog.models import LogEntry
+from django.core.cache import cache
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
@@ -295,11 +296,13 @@ def test_the_not_indexed_note_follows_the_backfill(world, host_client):
     LogEntry.objects.filter(pk__in=list(for_obj(world["plain"]))).update(
         additional_data={"tournament_id": t.pk}
     )
+    cache.clear()
     assert "not yet indexed" in host_client.get(url(t)).content.decode()
     from django.core.management import call_command
 
     call_command("backfill_activity_tags", "--apply", stdout=io.StringIO())
     assert not pending(tournament_id=t.pk).exists()
+    cache.clear()  # the answer is cached for a minute
     assert "not yet indexed" not in host_client.get(url(t)).content.decode()
 
 
@@ -327,3 +330,19 @@ def test_filter_queries_stay_flat_as_entries_grow(world, host_client):
     for i in range(50):
         log_change(team, action=UPDATE, changes={"name": [f"c{i}", f"d{i}"]})
     assert count() == few
+
+
+def test_the_not_indexed_check_is_cached_between_page_views(world, django_assert_num_queries):
+    from core.activity import unindexed_count_exists
+
+    t = world["tournament"]
+    cache.clear()
+    unindexed_count_exists(t)
+    with django_assert_num_queries(0):
+        unindexed_count_exists(t)
+
+
+def test_the_match_filter_ignores_case(world, host_client):
+    code = world["match"].code
+    upper = entry_pks(world, host_client, match=code)[0]
+    assert upper and upper == entry_pks(world, host_client, match=code.lower())[0]
