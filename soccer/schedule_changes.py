@@ -31,9 +31,12 @@ from soccer.scheduling import (
 
 
 class ScheduleChangeError(Exception):
-    def __init__(self, errors, *, stale=False):
+    """``needs_confirm``: only blocked-period warnings stand in the way; a host may confirm."""
+
+    def __init__(self, errors, *, stale=False, needs_confirm=False):
         self.errors = errors
         self.stale = stale
+        self.needs_confirm = needs_confirm
         super().__init__(" ".join(errors))
 
 
@@ -181,7 +184,23 @@ def _fresh_changes(changes):
     return placements
 
 
-def _apply_changes(changes, *, persist):
+def blocked_overlaps(placement, state) -> list:
+    """The blocked periods that apply to the match's league and overlap its proposed slot."""
+    match = placement.match
+    end = placement.start + effective_match_duration(match)
+    return [
+        block
+        for block in state.blocks
+        if block.applies_to(match.stage.league_id) and block.overlaps(placement.start, end)
+    ]
+
+
+def _block_label(block, tz):
+    start, end = block.start.astimezone(tz), block.end.astimezone(tz)
+    return f"{block.name} ({start:%H:%M}-{end:%H:%M})"
+
+
+def _apply_changes(changes, *, persist, confirm_blocked=False):
     placements = _fresh_changes(changes)
     state = _build_preload(
         placements[0].match.stage,
@@ -197,6 +216,23 @@ def _apply_changes(changes, *, persist):
         state.add_placement(placement)
     if errors:
         raise ScheduleChangeError(errors)
+    # Blocked time warns and allows: the host confirms, and the confirmation is logged.
+    tz = zoneinfo.ZoneInfo(placements[0].match.stage.league.tournament.timezone)
+    confirmed = {}
+    for placement in placements:
+        overlaps = blocked_overlaps(placement, state)
+        if overlaps:
+            confirmed[placement.match.pk] = ", ".join(_block_label(b, tz) for b in overlaps)
+    if confirmed and not confirm_blocked:
+        by_pk = {p.match.pk: p.match for p in placements}
+        raise ScheduleChangeError(
+            [
+                f"{by_pk[pk].code}: this is during a blocked period: {label}. "
+                "Confirm to place it there anyway."
+                for pk, label in confirmed.items()
+            ],
+            needs_confirm=True,
+        )
     if persist:
         for placement in placements:
             match = placement.match
@@ -230,9 +266,11 @@ def _apply_changes(changes, *, persist):
             )
             log_bulk(added, action=LogEntry.Action.CREATE, changes_for=created_changes)
             slot_change = {}
+            if match.pk in confirmed:
+                slot_change["confirmed_blocked_period"] = ["", confirmed[match.pk]]
             previous = getattr(match, "previous_duration", match.duration)
             if previous != match.duration:
-                slot_change = {"duration": [str(previous), str(match.duration)]}
+                slot_change["duration"] = [str(previous), str(match.duration)]
             log_change(
                 match,
                 action=LogEntry.Action.UPDATE,
@@ -253,15 +291,19 @@ def _lock_schedule(stage):
         raise ScheduleChangeError([str(exc)]) from exc
 
 
-def change_schedule(changes, *, actor=None, persist=True):
-    """All selected rows change together, or none do. Preview follows the same checks."""
+def change_schedule(changes, *, actor=None, persist=True, confirm_blocked=False):
+    """All selected rows change together, or none do. Preview follows the same checks.
+
+    A slot that overlaps a blocked period is refused (``needs_confirm``) unless
+    ``confirm_blocked``; a confirmed placement is logged on the match.
+    """
     if not persist:
-        return _apply_changes(changes, persist=False)
+        return _apply_changes(changes, persist=False, confirm_blocked=confirm_blocked)
     if not changes:
         raise ScheduleChangeError(["Select at least one match."])
     with transaction.atomic(), actor_context(actor):
         _lock_schedule(changes[0].match.stage)
-        return _apply_changes(changes, persist=True)
+        return _apply_changes(changes, persist=True, confirm_blocked=confirm_blocked)
 
 
 def resolve_match(match, *, version, actor=None):

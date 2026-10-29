@@ -5,6 +5,7 @@
   {% if "tournament.settings" in caps %}
     <a class="btn" href="{% url 'tournament:edit' slug=tournament.slug %}">Edit</a>
     <a class="btn" href="{% url 'tournament:schedule_settings' slug=tournament.slug %}">Schedule</a>
+    <a class="btn" href="{% url 'tournament:event_block_list' slug=tournament.slug %}">Event blocks</a>
   {% endif %}
   {% if is_catigoal_import and "tournament.catigoal.refresh" in caps %}
     <form method="post" action="{% url 'tournament:catigoal_refresh' slug=tournament.slug %}"

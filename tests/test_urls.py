@@ -46,6 +46,11 @@ EXPECTED_GATES = {
     "CapabilityRequiredMixin(GET=SCHEDULE_VIEW, POST=SCHEDULE_EDIT)": {
         "rescue:stage_runs",
         "rescue:stage_schedule",
+        "tournament:event_block_list",
+    },
+    "CapabilityRequiredMixin(SCHEDULE_EDIT; has_required_role=_BlockObjectMixin; capability_league=_BlockObjectMixin)": {
+        "tournament:event_block_delete",
+        "tournament:event_block_edit",
     },
     "CapabilityRequiredMixin(LEAGUE_CONFIGURE)": {
         "rescue:stage_create",
@@ -141,6 +146,7 @@ EXPECTED_GATES = {
         "soccer:match_schedule",
     },
     "CapabilityRequiredMixin(SCHEDULE_EDIT)": {
+        "tournament:event_block_create",
         "soccer:advance_confirm",
         "soccer:advance_preview",
         "soccer:advance_report",

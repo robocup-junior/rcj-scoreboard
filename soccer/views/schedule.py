@@ -73,7 +73,7 @@ class MatchScheduleView(MatchMixin, CapabilityRequiredMixin, View):
             can_manage_referees=Cap.REFEREES_MANAGE in self.staff.caps(match.stage.league),
         )
 
-    def render_form(self, form, *, errors=(), status=200, checked=False):
+    def render_form(self, form, *, errors=(), status=200, checked=False, needs_confirm=False):
         match = self.get_match()
         return render(
             self.request,
@@ -83,6 +83,7 @@ class MatchScheduleView(MatchMixin, CapabilityRequiredMixin, View):
                 form=form,
                 schedule_errors=errors,
                 schedule_stale=status == 409,
+                schedule_needs_confirm=needs_confirm,
                 schedule_checked=checked,
                 saved_end=(match.scheduled_start + effective_match_duration(match))
                 if match.scheduled_start
@@ -104,6 +105,7 @@ class MatchScheduleView(MatchMixin, CapabilityRequiredMixin, View):
         form = self.get_form(request.POST)
         errors = []
         stale = False
+        needs_confirm = False
         if request.POST.get("action") == "resolve" and not preview:
             # Resolve submits only its action/version, not the editing fields.
             # Keep the persisted schedule visible if automatic placement fails.
@@ -121,9 +123,14 @@ class MatchScheduleView(MatchMixin, CapabilityRequiredMixin, View):
                     errors, stale = exc.errors, exc.stale
         elif form.is_valid():
             try:
-                change_schedule([_change(form)], actor=request.user, persist=not preview)
+                change_schedule(
+                    [_change(form)],
+                    actor=request.user,
+                    persist=not preview,
+                    confirm_blocked=request.POST.get("confirm_blocked") == "1",
+                )
             except ScheduleChangeError as exc:
-                errors, stale = exc.errors, exc.stale
+                errors, stale, needs_confirm = exc.errors, exc.stale, exc.needs_confirm
         else:
             errors = [
                 f"{form.fields[name].label or name}: {error}"
@@ -136,6 +143,7 @@ class MatchScheduleView(MatchMixin, CapabilityRequiredMixin, View):
                 errors=errors,
                 checked=not errors,
                 status=409 if stale else 400 if errors else 200,
+                needs_confirm=needs_confirm,
             )
         if preview:
             overlaps = []
@@ -156,10 +164,18 @@ class MatchScheduleView(MatchMixin, CapabilityRequiredMixin, View):
                     for other in overlapping_matches(placement)
                 ]
             return JsonResponse(
-                {"valid": not errors, "errors": errors, "overlaps": overlaps}, status=200
+                {
+                    "valid": not errors,
+                    "errors": errors,
+                    "overlaps": overlaps,
+                    "needs_confirm": needs_confirm,
+                },
+                status=200,
             )
         if errors:
-            return self.render_form(form, errors=errors, status=409 if stale else 400)
+            return self.render_form(
+                form, errors=errors, status=409 if stale else 400, needs_confirm=needs_confirm
+            )
         messages.success(request, f"Schedule updated for {self.get_match().code}.")
         return redirect(stage_schedule_url(self.get_match().stage))
 
@@ -175,7 +191,7 @@ class StageScheduleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
             .order_by(F("scheduled_start").asc(nulls_first=True), "sequence", "id")
         )
 
-    def render_page(self, *, batch_form=None, errors=(), status=200):
+    def render_page(self, *, batch_form=None, errors=(), status=200, needs_confirm=False):
         manage_refs = Cap.REFEREES_MANAGE in self.staff.caps(self.league)
         selected = (
             set(self.request.POST.getlist("matches")) if self.request.method == "POST" else set()
@@ -219,6 +235,7 @@ class StageScheduleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
                 batch_form=batch_form or BatchShiftForm(),
                 schedule_errors=errors,
                 schedule_stale=status == 409,
+                schedule_needs_confirm=needs_confirm,
                 can_manage_referees=manage_refs,
                 shiftable_count=sum(row["can_shift"] for row in rows),
                 selected_count=sum(row["selected"] for row in rows),
@@ -234,6 +251,7 @@ class StageScheduleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
         form = BatchShiftForm(request.POST)
         errors = []
         stale = False
+        needs_confirm = False
         if form.is_valid():
             selected = request.POST.getlist("matches")
             matches = {str(match.pk): match for match in self.get_matches()}
@@ -264,13 +282,22 @@ class StageScheduleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
                         )
                 if not errors:
                     try:
-                        change_schedule(changes, actor=request.user)
+                        change_schedule(
+                            changes,
+                            actor=request.user,
+                            confirm_blocked=request.POST.get("confirm_blocked") == "1",
+                        )
                     except ScheduleChangeError as exc:
-                        errors, stale = exc.errors, exc.stale
+                        errors, stale, needs_confirm = exc.errors, exc.stale, exc.needs_confirm
         else:
             errors = [str(error) for field_errors in form.errors.values() for error in field_errors]
         if errors:
-            return self.render_page(batch_form=form, errors=errors, status=409 if stale else 400)
+            return self.render_page(
+                batch_form=form,
+                errors=errors,
+                status=409 if stale else 400,
+                needs_confirm=needs_confirm,
+            )
         messages.success(
             request, f"Shifted {len(changes)} matches by {form.cleaned_data['minutes']} minutes."
         )
