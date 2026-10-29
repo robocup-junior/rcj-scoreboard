@@ -177,11 +177,20 @@ class TestModeSetting:
         self.post_profile(host_client, league)
         assert LeagueInspectionProfile.objects.get(league=league).mode == "once"
 
-    def test_default_is_daily_and_the_form_offers_three_radios(self, host_client, league):
+    def test_default_is_every_game_and_the_form_offers_three_radios(self, host_client, league):
         page = html(host_client.get(league_url("soccer:inspection_profile", league)))
         for value in ("once", "daily", "every_game"):
             assert f'value="{value}"' in page
+        assert re.search(r'value="every_game"[^>]*checked', page)
         self.post_profile(host_client, league)
+        assert LeagueInspectionProfile.objects.get(league=league).mode == "every_game"
+
+    @pytest.mark.parametrize("league_type", [League.Type.RESCUE, League.Type.ONSTAGE])
+    def test_non_soccer_leagues_default_to_daily(self, host_client, tournament, league_type):
+        league = LeagueFactory(tournament=tournament, abbrev="ND", league_type=league_type)
+        url = league_url("soccer:inspection_profile", league)
+        assert re.search(r'value="daily"[^>]*checked', html(host_client.get(url)))
+        assert host_client.post(url, {}).status_code == 302
         assert LeagueInspectionProfile.objects.get(league=league).mode == "daily"
 
     @pytest.mark.parametrize("league_type", [League.Type.RESCUE, League.Type.ONSTAGE])
