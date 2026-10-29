@@ -241,14 +241,11 @@ class LeagueForm(forms.ModelForm):
     match_duration_minutes = forms.IntegerField(
         min_value=1,
         required=False,
-        label="Match duration (minutes)",
-        help_text="Soccer only. Leave blank to use the tournament default.",
-    )
-    break_between_matches_minutes = forms.IntegerField(
-        min_value=0,
-        required=False,
-        label="Break between matches (minutes)",
-        help_text="Soccer only. Leave blank to use the tournament default. Shared fields use the longer of the adjacent leagues' breaks.",
+        label="Slot length (minutes)",
+        help_text=(
+            "Soccer only. The time one match reserves on its field, setup and buffer included. "
+            "Leave blank to use the tournament default."
+        ),
     )
 
     class Meta:
@@ -266,9 +263,8 @@ class LeagueForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        for name in ("match_duration", "break_between_matches"):
-            value = getattr(getattr(self.instance, "schedule_overrides", None), name, None)
-            self.initial.setdefault(f"{name}_minutes", self._override_minutes(name, value))
+        value = getattr(getattr(self.instance, "schedule_overrides", None), "match_duration", None)
+        self.initial.setdefault("match_duration_minutes", self._override_minutes(value))
         if self.instance.pk:
             # Type and subleague are fixed at creation (see clean_league_type_scoring).
             self.fields["league_type"].disabled = True
@@ -296,28 +292,24 @@ class LeagueForm(forms.ModelForm):
         return league
 
     @staticmethod
-    def _override_minutes(name, value):
+    def _override_minutes(value):
         if value is None:
             return None
-        minutes = round(value.total_seconds() / 60)
-        return max(1, minutes) if name == "match_duration" else minutes
+        return max(1, round(value.total_seconds() / 60))
 
     def save_schedule_overrides(self, league):
         if league.league_type != League.Type.SOCCER:
             return
-        values = {}
-        for name in ("match_duration", "break_between_matches"):
-            minutes = self.cleaned_data.get(f"{name}_minutes")
-            stored = getattr(getattr(league, "schedule_overrides", None), name, None)
-            values[name] = (
-                stored
-                if stored is not None and minutes == self._override_minutes(name, stored)
-                else None
-                if minutes is None
-                else datetime.timedelta(minutes=minutes)
+        minutes = self.cleaned_data.get("match_duration_minutes")
+        stored = getattr(getattr(league, "schedule_overrides", None), "match_duration", None)
+        if stored is not None and minutes == self._override_minutes(stored):
+            duration = stored
+        else:
+            duration = None if minutes is None else datetime.timedelta(minutes=minutes)
+        if duration is not None:
+            LeagueScheduleOverrides.objects.update_or_create(
+                league=league, defaults={"match_duration": duration}
             )
-        if any(value is not None for value in values.values()):
-            LeagueScheduleOverrides.objects.update_or_create(league=league, defaults=values)
         else:
             LeagueScheduleOverrides.objects.filter(league=league).delete()
 
@@ -603,10 +595,11 @@ class ScheduleTemplateForm(forms.ModelForm):
 
     default_match_duration_minutes = forms.IntegerField(
         min_value=1,
-        label="Default match duration (minutes)",
+        label="Default slot length (minutes)",
         help_text=(
-            "Applied to matches with no explicit duration of their own. "
-            "Also drives referee availability checks and auto-placement."
+            "The time each match reserves on its field, including setup, half-time and a buffer. "
+            "Applied to matches with no slot length of their own; also drives referee "
+            "availability checks and auto-placement."
         ),
     )
     default_period_duration_minutes = forms.IntegerField(
@@ -622,24 +615,16 @@ class ScheduleTemplateForm(forms.ModelForm):
         label="Half-time duration (minutes)",
         help_text="Referee-app break between the two periods.",
     )
-    break_between_matches_minutes = forms.IntegerField(
-        min_value=0,
-        label="Break between matches (minutes)",
-        help_text="Gap the auto-placer leaves between matches on a field.",
-    )
-
     DURATION_FIELDS = {
         "default_match_duration": "default_match_duration_minutes",
         "default_period_duration": "default_period_duration_minutes",
         "default_half_time_duration": "default_half_time_duration_minutes",
-        "break_between_matches": "break_between_matches_minutes",
     }
 
     field_order = [
         "default_match_duration_minutes",
         "default_period_duration_minutes",
         "default_half_time_duration_minutes",
-        "break_between_matches_minutes",
         "referees_per_match",
         "autoplace_enabled",
     ]

@@ -94,8 +94,8 @@ def test_full_payload_without_inspection_profile(stage, get_detail):
         "field": None,
         "venue": None,  # deprecated alias read by soccer-referee-app
         "scheduled_start": None,
-        "duration_seconds": 1500,
-        "slot_duration_seconds": 1500,
+        "duration_seconds": 2400,
+        "slot_duration_seconds": 2400,
         "period_duration_seconds": 600,
         "half_time_duration_seconds": 300,
         "play_duration_seconds": 1200,

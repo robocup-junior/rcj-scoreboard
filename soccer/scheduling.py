@@ -61,19 +61,6 @@ def effective_match_duration(match: Match) -> datetime.timedelta:
     return league.tournament.schedule_template.default_match_duration
 
 
-def effective_match_break(match: Match) -> datetime.timedelta:
-    league = match.stage.league
-    override = getattr(league, "schedule_overrides", None)
-    if override is not None and override.break_between_matches is not None:
-        return override.break_between_matches
-    return league.tournament.schedule_template.break_between_matches
-
-
-def _field_span(span, default_break):
-    # Two-element intervals remain accepted by the small pure scheduling helper.
-    return (*span, default_break) if len(span) == 2 else span
-
-
 def effective_match_timing(match: Match) -> MatchTiming:
     template = match.stage.league.tournament.schedule_template
     slot = effective_match_duration(match)
@@ -139,9 +126,7 @@ class SchedulingState:
 
     template: ScheduleTemplate
     eligible_fields: list[tuple[Field, list[Interval]]]
-    field_occupancy: dict[
-        int, list[tuple[datetime.datetime, datetime.datetime, datetime.timedelta]]
-    ]
+    field_occupancy: dict[int, list[Interval]]
     team_occupancy: dict[int, list[Interval]]
     ref_occupancy: dict[int, list[Interval]]
     active_referees: list[Referee]
@@ -152,7 +137,7 @@ class SchedulingState:
     def add_placement(self, placement: PlannedPlacement) -> None:
         match, field = placement.match, placement.field
         span = (placement.start, placement.start + effective_match_duration(match))
-        self.field_occupancy.setdefault(field.id, []).append((*span, effective_match_break(match)))
+        self.field_occupancy.setdefault(field.id, []).append(span)
         for tid in (match.home_team_id, match.away_team_id):
             if tid is not None:
                 self.team_occupancy.setdefault(tid, []).append(span)
@@ -185,15 +170,13 @@ def _ref_eligible_for_slot(
     return not _overlaps(start, end, state.ref_occupancy.get(ref.id, []))
 
 
-def field_slot_blockers(start, end, occupancy, break_between_matches):
-    """Return blocker ends, including each adjacent league's required field break."""
-    blockers = []
-    for span in occupancy:
-        other_start, other_end, other_break = _field_span(span, break_between_matches)
-        gap = max(break_between_matches, other_break)
-        if not (end + gap <= other_start or start >= other_end + gap):
-            blockers.append(other_end + gap)
-    return blockers
+def field_slot_blockers(start, end, occupancy):
+    """Return the end of every occupied span that overlaps ``[start, end)`` on the field."""
+    return [
+        other_end
+        for other_start, other_end in occupancy
+        if not (end <= other_start or start >= other_end)
+    ]
 
 
 def _round_up_to_minute(dt: datetime.datetime) -> datetime.datetime:
@@ -209,13 +192,12 @@ def _earliest_valid_start(
     duration: datetime.timedelta,
     field_occupancy_in_window: list[Interval],
     team_occupancy_combined: list[Interval],
-    break_between_matches: datetime.timedelta,
 ) -> datetime.datetime | None:
-    """Earliest whole-minute start in the window clear of field (+break) and team blockers."""
+    """Earliest whole-minute start in the window clear of field and team blockers."""
     start = _round_up_to_minute(window_start)
     while start + duration <= window_end:
         end = start + duration
-        blockers = field_slot_blockers(start, end, field_occupancy_in_window, break_between_matches)
+        blockers = field_slot_blockers(start, end, field_occupancy_in_window)
         blockers.extend(te for ts, te in team_occupancy_combined if not (end <= ts or start >= te))
         if not blockers:
             return start
@@ -286,9 +268,7 @@ def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
         template=tournament.schedule_template,
         eligible_fields=eligible_fields,
         field_occupancy=_grouped(
-            (m.field_id, (*_span(m), effective_match_break(m)))
-            for m in scheduled
-            if m.field_id is not None
+            (m.field_id, _span(m)) for m in scheduled if m.field_id is not None
         ),
         team_occupancy=_grouped(
             (tid, _span(m))
@@ -330,7 +310,6 @@ def _earliest_slot(match, state: SchedulingState, *, not_before=None):
                 team_occupancy_combined=[
                     (ts, te) for ts, te in team_combined if te > ws and ts < we
                 ],
-                break_between_matches=effective_match_break(match),
             )
             if start is not None:
                 candidates.append((start, rank, pitch))

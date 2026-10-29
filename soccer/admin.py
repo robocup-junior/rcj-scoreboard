@@ -244,7 +244,6 @@ class ScheduleTemplateAdmin(FrozenOneToOneMixin, admin.ModelAdmin):
         "default_match_duration",
         "default_period_duration",
         "default_half_time_duration",
-        "break_between_matches",
         "referees_per_match",
         "autoplace_enabled",
     )
@@ -257,7 +256,7 @@ class ScheduleTemplateAdmin(FrozenOneToOneMixin, admin.ModelAdmin):
 @admin.register(LeagueScheduleOverrides)
 class LeagueScheduleOverridesAdmin(FrozenOneToOneMixin, admin.ModelAdmin):
     frozen_field = "league"
-    list_display = ("league", "match_duration", "break_between_matches")
+    list_display = ("league", "match_duration")
     list_select_related = ("league__tournament",)
     search_fields = ("league__name", "league__tournament__name")
     autocomplete_fields = ("league",)

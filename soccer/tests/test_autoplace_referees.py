@@ -147,7 +147,8 @@ def test_match_moves_to_the_window_that_holds_it_whole(tournament, league, stage
 
 
 def test_one_referee_is_not_double_booked_across_fields(tournament, league, stage):
-    first_field, second_field = open_field(tournament), open_field(tournament)
+    first_field = open_field(tournament)
+    open_field(tournament)
     ref = eligible_referee(league)
     teams = [TeamFactory(league=league) for _ in range(4)]
     first = pending_match(stage, home_team=teams[0], away_team=teams[1])
@@ -158,15 +159,12 @@ def test_one_referee_is_not_double_booked_across_fields(tournament, league, stag
     second.refresh_from_db()
     assert (first.scheduled_start, first.field) == (at(tournament, 9), first_field)
     # The free second field at 09:00 is no use: the only referee is busy until 09:25.
-    assert (second.scheduled_start, second.field) == (at(tournament, 9, 25), second_field)
+    assert (second.scheduled_start, second.field) == (at(tournament, 9, 25), first_field)
     assert _assigned(first) == _assigned(second) == [ref.pk]
 
 
-def test_field_break_does_not_apply_to_referees(tournament, league, stage):
-    """``break_between_matches`` spaces matches on one field, not a referee's day."""
-    template = tournament.schedule_template
-    template.break_between_matches = datetime.timedelta(minutes=15)
-    template.save()
+def test_referee_can_work_back_to_back_slots_on_two_fields(tournament, league, stage):
+    """Referees switching tables between consecutive slots is fine."""
     open_field(tournament)
     open_field(tournament)
     eligible_referee(league)
