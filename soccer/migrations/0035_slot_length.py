@@ -38,9 +38,12 @@ def fold_break_into_slot(apps, schema_editor):
     for template in ScheduleTemplate.objects.all():
         template.default_match_duration += template.break_between_matches
         template.save(update_fields=["default_match_duration"])
-    # 4. Per-match overrides (imported rows included) gain the break of their league.
+    # 4. Per-match overrides gain the break of their league. CatiGoal-imported rows already
+    #    carry the full slot (kick-off to kick-off), so they stay as they are.
     matches = Match.objects.filter(duration__isnull=False).select_related("stage__league")
     for match in matches.iterator():
+        if match.external_ref:
+            continue
         league = match.stage.league
         if league.id in leagues:
             brk = leagues[league.id]
