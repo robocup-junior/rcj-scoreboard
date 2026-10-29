@@ -46,9 +46,22 @@ class LeagueInspectionProfile(models.Model):
     # The Entry leagues are 1v1: one robot per team.
     ROBOTS_PER_TEAM_BY_CATEGORY = {Category.ENTRY_STANDARD_KIT: 1, Category.ENTRY_INFRARED: 1}
 
+    class Mode(models.TextChoices):
+        ONCE = "once", "Once per event"
+        DAILY = "daily", "Once a day"
+        EVERY_GAME = "every_game", "Before every game"
+
+    #: Rescue and OnStage have no matches to inspect before, so they get Once and Daily only.
+    MODES_BY_LEAGUE_TYPE = {
+        League.Type.SOCCER: (Mode.ONCE, Mode.DAILY, Mode.EVERY_GAME),
+        League.Type.RESCUE: (Mode.ONCE, Mode.DAILY),
+        League.Type.ONSTAGE: (Mode.ONCE, Mode.DAILY),
+    }
+
     league = models.OneToOneField(
         League, on_delete=models.CASCADE, related_name="inspection_profile"
     )
+    mode = models.CharField(max_length=12, choices=Mode.choices, default=Mode.DAILY)
     # mint_robots() inserts rows per team from a GET, so a typo here must not mass-insert.
     MAX_ROBOTS_PER_TEAM = 10
 
@@ -79,10 +92,28 @@ class LeagueInspectionProfile(models.Model):
                 condition=models.Q(robots_per_team__gte=1, robots_per_team__lte=10),
                 name="soccer_inspectionprofile_robots_per_team_range",
             ),
+            models.CheckConstraint(
+                condition=models.Q(mode__in=["once", "daily", "every_game"]),
+                name="soccer_inspectionprofile_mode_valid",
+            ),
         ]
 
     def __str__(self):
         return f"Inspection profile for {self.league.name}"
+
+    def clean(self):
+        if self.league_id is None:  # a form validates before the view sets the league
+            return
+        allowed = self.MODES_BY_LEAGUE_TYPE.get(self.league.league_type, ())
+        if self.mode not in allowed:
+            raise ValidationError(
+                {"mode": "This inspection mode is not available for this league."}
+            )
+
+    @classmethod
+    def mode_choices_for_league_type(cls, league_type):
+        modes = cls.MODES_BY_LEAGUE_TYPE.get(league_type, ())
+        return [(mode.value, mode.label) for mode in modes]
 
     @classmethod
     def category_choices_for_league_type(cls, league_type):
@@ -194,6 +225,14 @@ class Inspection(models.Model):
     robot = models.ForeignKey(Robot, on_delete=models.CASCADE, related_name="inspections")
     inspection_date = models.DateField()
     result = models.CharField(max_length=12, choices=Result.choices)
+    # Before-every-game mode: the match this full inspection was done right before.
+    for_match = models.ForeignKey(
+        "soccer.Match",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="pregame_inspections",
+    )
     inspected_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
@@ -212,8 +251,16 @@ class Inspection(models.Model):
     class Meta:
         ordering = ["-inspection_date", "robot"]
         constraints = [
+            # One record per robot and day, except the full inspections recorded for a match.
             models.UniqueConstraint(
-                fields=["robot", "inspection_date"], name="soccer_inspection_robot_date_uniq"
+                fields=["robot", "inspection_date"],
+                condition=models.Q(for_match__isnull=True),
+                name="soccer_inspection_robot_date_uniq",
+            ),
+            models.UniqueConstraint(
+                fields=["robot", "for_match"],
+                condition=models.Q(for_match__isnull=False),
+                name="soccer_inspection_robot_match_uniq",
             ),
             models.CheckConstraint(
                 condition=models.Q(result__in=["pass", "fail", "conditional"]),

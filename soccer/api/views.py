@@ -19,11 +19,8 @@ from soccer.inspection import (
     block_message,
     confirm_conditions,
     match_inspection_block,
-    team_inspection_notes,
-    team_inspection_robots,
-    team_inspection_status,
-    tournament_today,
 )
+from soccer.inspection_rules import match_clearances
 from soccer.models import Match, MatchCapabilityToken, Module, ResultSubmission
 from soccer.scheduling import effective_match_timing
 from soccer.services.match_writes import (
@@ -230,18 +227,39 @@ def _block_payload(match):
 def _match_payload(match):
     tournament = match.stage.league.tournament
     timing = effective_match_timing(match)
-    today = tournament_today(tournament)
+    clearances = match_clearances([match])
     payload = {"match_code": match.code}
+    mode = None
     # Every per-side key is always present; an unresolved placeholder side is empty/"missing".
     for side in ("home", "away"):
         team = side_team(match, side)
+        clearance = clearances.get((match.pk, side))
+        mode = mode or (clearance.mode if clearance else None)
         payload[f"{side}_team"] = team.name if team else None
         payload[f"{side}_module_macs"] = _team_module_macs(team) if team else []
-        payload[f"{side}_inspection_status"] = (
-            team_inspection_status(team, today) if team else "missing"
+        payload[f"{side}_inspection_status"] = clearance.status if clearance else "missing"
+        payload[f"{side}_inspection_notes"] = (
+            [{"robot": r.number, "note": r.note} for r in clearance.robots if r.note]
+            if clearance
+            else []
         )
-        payload[f"{side}_inspection_notes"] = team_inspection_notes(team, today) if team else []
-        payload[f"{side}_inspection_robots"] = team_inspection_robots(team, today) if team else []
+        payload[f"{side}_inspection_robots"] = (
+            [
+                {
+                    "robot": r.number,
+                    "status": r.status,
+                    "note": r.note,
+                    "can_play": r.can_play,
+                    "needs": [str(need) for need in r.needs],
+                    "pregame_inspected": r.pregame_inspected,
+                }
+                for r in clearance.robots
+            ]
+            if clearance
+            else []
+        )
+        payload[f"{side}_can_play"] = clearance.can_play if clearance else True
+    payload["inspection_mode"] = mode
     payload.update(_block_payload(match))
     payload.update(
         field=match.field.short_name if match.field_id else None,

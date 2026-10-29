@@ -78,66 +78,23 @@ def first_match_starts(team_ids, date, tz) -> dict:
     return starts
 
 
-def _status(result, cleared_at=None) -> str:
-    """``"missing"`` (no record), ``"failed"``, ``"conditional"`` (open) or ``"ok"``.
-
-    A Conditional whose conditions were all met, or that the committee cleared, counts as ok.
-    """
-    from soccer.models import Inspection
-
-    if result is None:
-        return "missing"
-    if result == Inspection.Result.CONDITIONAL:
-        return "ok" if cleared_at is not None else "conditional"
-    return "ok" if result in Inspection.OK_RESULTS else "failed"
-
-
-# Worst first: the team's status is its worst robot's.
-_STATUS_RANK = ("missing", "failed", "conditional", "ok")
-
-
-def _worst(statuses) -> str:
-    present = set(statuses)
-    return next((status for status in _STATUS_RANK if status in present), "ok")
-
-
 def team_inspection_statuses(pairs, profile_by_team) -> dict:
-    """Batch ``(team_id, date) -> "ok" | "conditional" | "failed" | "missing"`` in two queries.
+    """Batch ``(team_id, date) -> "ok" | "conditional" | "pregame" | "failed" | "missing"``.
 
-    A team is "ok" when every fielded robot (``number <= robots_per_team``) has a Pass (or a
-    cleared Conditional) on the day, "conditional" when all are recorded and one has an open
-    Conditional, "failed" when all are recorded but one failed (worse than conditional), and
-    "missing" otherwise (no profile, an unminted robot, or a robot without a record).
+    Thin wrapper over ``soccer.inspection_rules.day_clearances``'s rules for one release:
+    the team's status is its worst fielded robot's (no profile: "missing").
     """
-    from soccer.models import Inspection, Robot
+    from core.models import Team
+    from soccer.inspection_rules import resolve_days
 
     pairs = set(pairs)
-    team_ids = {team_id for team_id, _ in pairs}
-    dates = {date for _, date in pairs}
-    robots_by_team = {}
-    for team_id, robot_id, number in Robot.objects.filter(team_id__in=team_ids).values_list(
-        "team_id", "id", "number"
-    ):
-        robots_by_team.setdefault(team_id, []).append((robot_id, number))
-    robot_ids = [rid for robots in robots_by_team.values() for rid, _ in robots]
-    results = {
-        (robot_id, date): (result, cleared_at)
-        for robot_id, date, result, cleared_at in Inspection.objects.filter(
-            robot_id__in=robot_ids, inspection_date__in=dates
-        ).values_list("robot_id", "inspection_date", "result", "cleared_at")
-    }
-
-    statuses = {}
-    for team_id, date in pairs:
-        profile = profile_by_team.get(team_id)
-        needed = profile.robots_per_team if profile else 0
-        fielded = [rid for rid, number in robots_by_team.get(team_id, []) if number <= needed]
-        day = [_status(*results.get((rid, date), (None, None))) for rid in fielded]
-        if profile is None or len(fielded) < needed or "missing" in day:
-            statuses[(team_id, date)] = "missing"
-        else:
-            statuses[(team_id, date)] = _worst(day)
-    return statuses
+    teams = {t.pk: t for t in Team.objects.filter(pk__in={team_id for team_id, _ in pairs})}
+    resolved = resolve_days(
+        (team_id, date, teams[team_id], profile_by_team.get(team_id))
+        for team_id, date in pairs
+        if team_id in teams
+    )
+    return {key: clearance.status for key, clearance in resolved.items()}
 
 
 def team_inspection_status(team, date) -> str:
@@ -152,42 +109,26 @@ def team_inspection_robots(team, date) -> list:
 
 
 def league_inspection_robots(teams, profile, date) -> dict:
-    """``{team_id: team_inspection_robots(team, date)}`` for teams sharing ``profile``, in one query."""
-    from soccer.models import Inspection
+    """``{team_id: team_inspection_robots(team, date)}`` for teams sharing ``profile``."""
+    from soccer.inspection_rules import day_clearances
 
+    teams = list(teams)
     if profile is None:
         return {team.pk: [] for team in teams}
-    records = {
-        (inspection.robot.team_id, inspection.robot.number): inspection
-        for inspection in Inspection.objects.filter(
-            robot__team__in=teams, robot__number__lte=profile.robots_per_team, inspection_date=date
-        ).select_related("robot")
+    return {
+        team_id: [{"robot": r.number, "status": r.status, "note": r.note} for r in clearance.robots]
+        for team_id, clearance in day_clearances(teams, profile, date).items()
     }
-    by_team = {}
-    for team in teams:
-        robots = by_team[team.pk] = []
-        for number in range(1, profile.robots_per_team + 1):
-            inspection = records.get((team.pk, number))
-            status = _status(
-                inspection.result if inspection else None,
-                inspection.cleared_at if inspection else None,
-            )
-            robots.append(
-                {
-                    "robot": number,
-                    "status": status,
-                    "note": (inspection.notes if inspection else "") or "",
-                }
-            )
-    return by_team
 
 
 def rollup_status(robots) -> str:
     """The team status for ``team_inspection_robots()`` rows, as ``team_inspection_statuses()``."""
+    from soccer.inspection_rules import worst_status
+
     statuses = {row["status"] for row in robots}
     if not robots or "missing" in statuses:
         return "missing"
-    return _worst(statuses)
+    return worst_status(statuses)
 
 
 def team_inspection_notes(team, date) -> list:

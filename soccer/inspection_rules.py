@@ -1,0 +1,312 @@
+"""One resolver for "may this robot play, and what is missing?" (#403).
+
+Everything that shows or enforces inspection asks here: the dashboard, the team list, Enter
+results, the match page and the referee API. The rules depend on the league profile's mode:
+
+- ``once``: the robot's latest inspection counts for the rest of the event.
+- ``daily``: each match day needs its own inspection.
+- ``every_game``: each robot needs a full inspection recorded for that match.
+
+In every mode an open Conditional on the robot's latest inspection blocks it (it carries over
+until cleared or replaced by a newer inspection), and a robot above ``robots_per_team`` is
+ignored. A team can play when any fielded robot can; with no profile nothing is enforced.
+Forfeits and withdrawals are never blocked: this only describes who may take the field.
+"""
+
+from __future__ import annotations
+
+import datetime
+from dataclasses import dataclass
+from enum import StrEnum
+
+from core.models import tournament_tz
+from soccer.inspection import tournament_today
+
+
+class Need(StrEnum):
+    INSPECTION = "inspection"  # once: never inspected
+    INSPECTION_TODAY = "inspection_today"  # daily: nothing on the match's date
+    FAILED = "failed"  # the inspection that counts is Fail
+    CONDITIONS = "conditions"  # the latest inspection is an open Conditional
+    PREGAME_INSPECTION = "pregame_inspection"  # every game: none recorded for this match
+
+
+NEED_TEXT = {
+    Need.INSPECTION: "not inspected",
+    Need.INSPECTION_TODAY: "not inspected today",
+    Need.FAILED: "failed its inspection",
+    Need.CONDITIONS: "has open conditions",
+    Need.PREGAME_INSPECTION: "needs an inspection before this match",
+}
+
+# Worst first, for the team rollup.
+STATUS_RANK = ("missing", "failed", "conditional", "pregame", "ok")
+
+
+def worst_status(statuses) -> str:
+    present = set(statuses)
+    return next((status for status in STATUS_RANK if status in present), "ok")
+
+
+@dataclass(frozen=True)
+class RobotClearance:
+    number: int
+    robot_id: int | None
+    name: str
+    inspection: object | None  # the record that counts (latest on or before the date)
+    open_conditions: tuple  # every condition of an open Conditional, met or not
+    pregame_inspected: bool | None  # None outside every_game
+    needs: tuple
+    status: str  # "ok" | "conditional" | "failed" | "missing" | "pregame" (display)
+    note: str = ""  # the notes of the inspection recorded on the date itself
+
+    @property
+    def can_play(self) -> bool:
+        return not self.needs
+
+    @property
+    def reasons(self) -> str:
+        return ", ".join(NEED_TEXT[need] for need in self.needs)
+
+
+@dataclass(frozen=True)
+class TeamClearance:
+    team: object
+    mode: str | None  # None: no profile, nothing is enforced
+    date: datetime.date
+    robots: tuple
+    side: str = ""
+    match: object | None = None
+
+    @property
+    def can_play(self) -> bool:
+        return self.mode is None or any(robot.can_play for robot in self.robots)
+
+    @property
+    def blocked(self) -> bool:
+        return not self.can_play
+
+    @property
+    def status(self) -> str:
+        if self.mode is None:
+            return "missing"
+        return worst_status(robot.status for robot in self.robots) if self.robots else "missing"
+
+    @property
+    def cant_play(self) -> tuple:
+        """The fielded robots that may not play (all of them when the team is blocked)."""
+        return tuple(robot for robot in self.robots if not robot.can_play)
+
+    @property
+    def message(self) -> str:
+        if not self.cant_play:
+            return ""
+        parts = "; ".join(f"robot {r.number} {r.reasons}" for r in self.cant_play)
+        if self.blocked:
+            return f"{self.team.name} cannot play: {parts}."
+        return f"{self.team.name}: {parts}; it may not play."
+
+
+def match_date(match, today: datetime.date) -> datetime.date:
+    """The match's local date, or ``today`` when it has no start time."""
+    if match.scheduled_start is None:
+        return today
+    return match.scheduled_start.astimezone(tournament_tz(match.stage.league.tournament)).date()
+
+
+@dataclass(frozen=True)
+class _Request:
+    key: object
+    team: object
+    profile: object
+    date: datetime.date
+    side: str = ""
+    match: object | None = None
+
+
+def _resolve(requests) -> dict:
+    """``{request.key: TeamClearance}`` for ``requests`` in a constant number of queries."""
+    from soccer.models import Inspection, InspectionCondition, Robot
+
+    requests = list(requests)
+    profiled = [r for r in requests if r.profile is not None]
+    team_ids = {r.team.pk for r in profiled}
+    robots = {}
+    if team_ids:
+        for robot in Robot.objects.filter(team_id__in=team_ids):
+            robots.setdefault(robot.team_id, {})[robot.number] = robot
+    by_robot = {}
+    open_ids = []
+    if team_ids:
+        max_date = max(r.date for r in profiled)
+        for inspection in Inspection.objects.filter(
+            robot__team_id__in=team_ids, inspection_date__lte=max_date
+        ).order_by("robot_id", "-inspection_date", "-pk"):
+            by_robot.setdefault(inspection.robot_id, []).append(inspection)
+            if inspection.is_open_conditional:
+                open_ids.append(inspection.pk)
+    conditions = {}
+    if open_ids:
+        for condition in InspectionCondition.objects.filter(inspection_id__in=open_ids).order_by(
+            "inspection_id", "position", "id"
+        ):
+            conditions.setdefault(condition.inspection_id, []).append(condition)
+    match_ids = {
+        r.match.pk
+        for r in profiled
+        if r.match is not None and r.profile.mode == r.profile.Mode.EVERY_GAME
+    }
+    pregame = {}
+    if match_ids:
+        for inspection in Inspection.objects.filter(for_match_id__in=match_ids):
+            pregame[(inspection.robot_id, inspection.for_match_id)] = inspection
+
+    out = {}
+    for req in requests:
+        if req.profile is None:
+            out[req.key] = TeamClearance(req.team, None, req.date, (), req.side, req.match)
+            continue
+        out[req.key] = TeamClearance(
+            req.team,
+            req.profile.mode,
+            req.date,
+            tuple(
+                _robot_clearance(
+                    req, number, robots.get(req.team.pk, {}), by_robot, conditions, pregame
+                )
+                for number in range(1, req.profile.robots_per_team + 1)
+            ),
+            req.side,
+            req.match,
+        )
+    return out
+
+
+def _robot_clearance(req, number, robots, by_robot, conditions, pregame) -> RobotClearance:
+    from soccer.models import Inspection
+
+    mode = req.profile.mode
+    Mode = req.profile.Mode
+    robot = robots.get(number)
+    history = by_robot.get(robot.pk, []) if robot else []
+    latest = next((i for i in history if i.inspection_date <= req.date), None)
+    needs = []
+    open_conditions = ()
+    pregame_inspected = None
+    counted = latest
+
+    if latest is not None and latest.is_open_conditional:
+        needs.append(Need.CONDITIONS)
+        open_conditions = tuple(conditions.get(latest.pk, ()))
+    elif mode == Mode.EVERY_GAME:
+        recorded = pregame.get((robot.pk, req.match.pk)) if robot and req.match else None
+        pregame_inspected = recorded is not None
+        counted = recorded
+        if recorded is None:
+            needs.append(Need.PREGAME_INSPECTION)
+        elif recorded.result == Inspection.Result.FAIL:
+            needs.append(Need.FAILED)
+    elif latest is None:
+        needs.append(Need.INSPECTION if mode == Mode.ONCE else Need.INSPECTION_TODAY)
+    elif latest.result == Inspection.Result.FAIL:
+        if mode == Mode.ONCE or latest.inspection_date == req.date:
+            needs.append(Need.FAILED)
+        else:
+            needs.append(Need.INSPECTION_TODAY)
+    elif mode == Mode.DAILY and latest.inspection_date < req.date:
+        needs.append(Need.INSPECTION_TODAY)
+
+    if Need.CONDITIONS in needs:
+        status = "conditional"
+    elif Need.FAILED in needs:
+        status = "failed"
+    elif Need.INSPECTION in needs or Need.INSPECTION_TODAY in needs:
+        status = "missing"
+    elif Need.PREGAME_INSPECTION in needs:
+        status = "pregame"
+    else:
+        status = "ok"
+    shown = counted if counted is not None else latest
+    return RobotClearance(
+        number=number,
+        robot_id=robot.pk if robot else None,
+        name=robot.name if robot else "",
+        inspection=shown,
+        open_conditions=open_conditions,
+        pregame_inspected=pregame_inspected,
+        needs=tuple(needs),
+        status=status,
+        note=(shown.notes or "") if shown and shown.inspection_date == req.date else "",
+    )
+
+
+def resolve_days(items) -> dict:
+    """``{(team_id, date): TeamClearance}`` for ``(team_id, date, team, profile)`` items."""
+    items = list(items)
+    resolved = _resolve(
+        _Request((tid, date), team, profile, date) for tid, date, team, profile in items
+    )
+    return resolved
+
+
+def day_clearances(teams, profile, date) -> dict:
+    """``{team_id: TeamClearance}`` for ``teams`` of one league on ``date`` (no match).
+
+    In every-game mode there is no match to look at: robots read "pregame" ("Inspection before
+    each match") unless something else blocks them.
+    """
+    teams = list(teams)
+    return _resolve(_Request(team.pk, team, profile, date) for team in teams)
+
+
+def match_clearances(matches, *, today=None) -> dict:
+    """``{(match_id, side): TeamClearance}`` for the scheduled-with-teams matches.
+
+    The date is the match's local date (today when unscheduled). Byes and sides whose team is
+    not known yet (pairing pending) are skipped. Matches need ``stage__league__tournament``,
+    ``home_team`` and ``away_team`` loaded.
+    """
+    from soccer.models import LeagueInspectionProfile
+
+    matches = [m for m in matches if not m.is_bye]
+    if not matches:
+        return {}
+    league_ids = {m.stage.league_id for m in matches}
+    profiles = {
+        p.league_id: p for p in LeagueInspectionProfile.objects.filter(league_id__in=league_ids)
+    }
+    todays = {}
+    requests = []
+    for match in matches:
+        tournament = match.stage.league.tournament
+        if tournament.pk not in todays:
+            todays[tournament.pk] = today or tournament_today(tournament)
+        date = match_date(match, todays[tournament.pk])
+        for side in ("home", "away"):
+            team = getattr(match, f"{side}_team") if getattr(match, f"{side}_team_id") else None
+            if team is None:
+                continue
+            requests.append(
+                _Request(
+                    (match.pk, side),
+                    team,
+                    profiles.get(match.stage.league_id),
+                    date,
+                    side,
+                    match,
+                )
+            )
+    return _resolve(requests)
+
+
+def match_block(match) -> list:
+    """The ``TeamClearance`` of each team of ``match`` that cannot play (``[]``: all may play).
+
+    Only scheduled matches are gated: a match that was played or forfeited is over.
+    """
+    from soccer.models import Match
+
+    if match.status != Match.Status.SCHEDULED:
+        return []
+    clearances = match_clearances([match])
+    return [c for c in clearances.values() if c.blocked]
