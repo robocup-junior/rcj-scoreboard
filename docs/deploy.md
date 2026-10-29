@@ -163,3 +163,33 @@ House style matches `rcj-slot-manager`.
   projects deploy the same way. Revisit if/when something needs ASGI.
 - **Metrics** (`/metrics/`, issue #44) and **Sentry** are Phase 2 /
   opt-in items, not included here.
+
+- **iCal calendar feeds** (issue #411). Hosts subscribe a tournament to shared calendars
+  (Settings, Event blocks, Calendar feeds). Syncing is one idempotent command; the app starts
+  no worker of its own, so something has to call it. Pick whichever fits the deployment:
+  - host cron: `*/5 * * * * docker exec <web> python manage.py sync_calendar_feeds --once`;
+  - a loop container: `python manage.py sync_calendar_feeds` (checks every `--every` seconds,
+    60 by default, and stops cleanly on SIGTERM);
+  - the notifier tick of issue #184: its loop calls `core.periodic.run_tick()`, which runs the
+    same job (`core/periodic.py` lists the tick tasks), so no second container is needed.
+
+  A feed is checked when its own interval (at least 15 minutes) has passed, its tournament is
+  not archived and today is within 14 days before the start to a day after the end. "Sync now"
+  on the feed page works without any runner; until one has ticked in the last 20 minutes the
+  feed pages say "Automatic sync is not running". `sync_calendar_feeds --dry-run` lists what
+  would run. Settings: `ICAL_MAX_BYTES` (5 MB), `ICAL_MAX_EVENTS` (5000), `ICAL_FEEDS_PER_TOURNAMENT`
+  (10), `ICAL_CONNECT_TIMEOUT` / `ICAL_READ_TIMEOUT` / `ICAL_FETCH_TIMEOUT` (5 / 10 / 15 s),
+  `ICAL_ALLOWED_PORTS` (443; add a port for a self-hosted calendar on another https port),
+  `ICAL_EXPORT_MAX_EVENTS` (5000). Feeds must be `https`. The server fetches the address a
+  host typed in, so it only connects to public addresses (no private, loopback, link-local or
+  cloud-metadata ranges, re-checked on every redirect); if a calendar is on an internal host
+  it cannot be used. Set `PUBLIC_BASE_URL` so a feed that points at this site's own
+  calendar export is refused and exported event ids carry the site's host name.
+  Calendar export links (`/ical/<token>.ics`) are private bearer URLs. The app's own logs
+  redact them (`/ical/[redacted]`); keep the reverse proxy's access log private or have it
+  drop that path, because it records full request paths. The per-token rate limit needs the
+  shared cache (`CACHE_URL`), as the other rate limits do.
+
+- **Licences of the iCal libraries.** `icalendar` is BSD; `recurring-ical-events` is
+  LGPL-3.0, pure Python and used unmodified as an ordinary dependency (installed from PyPI,
+  not copied into the repository).
