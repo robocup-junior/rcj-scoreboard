@@ -7,6 +7,7 @@ handed in, the deadline and the late rule, the rubric and its points.
 
 from django import forms
 from django.contrib import messages
+from django.contrib.auth.views import redirect_to_login
 from django.db import transaction
 from django.db.models import Count
 from django.http import Http404
@@ -14,9 +15,10 @@ from django.shortcuts import redirect
 from django.urls import reverse
 from django.views.generic import TemplateView
 
-from core.mixins import CapabilityRequiredMixin
+from core.mixins import CapabilityRequiredMixin, TournamentScopedMixin
 from core.models import League
 from core.roles import Cap, Sport
+from rescue.conflicts import RULES
 from rescue.documents import (
     RescueDocumentConfig,
     RescueDocumentConfigView,
@@ -24,7 +26,7 @@ from rescue.documents import (
     document_config_for,
 )
 from rescue.forms import RescueDocumentConfigForm
-from rescue.review import sync_review_blocks
+from rescue.review import review_path, sync_review_blocks
 from soccer.materials import CATALOGUE, KINDS, blocks_for, load_template
 
 
@@ -154,17 +156,30 @@ class MaterialsHubView(CapabilityRequiredMixin, TemplateView):
                 "tournament": self.tournament,
                 "rows": rows,
                 "kinds": [(kind, CATALOGUE[kind].label) for kind in KINDS],
+                "conflict_rules": [
+                    (key, text, key not in (self.tournament.materials_conflicts_off or []))
+                    for key, text in RULES.items()
+                ],
                 "missing": any(cell["config"] is None for row in rows for cell in row["cells"]),
             }
         )
         return ctx
 
     def post(self, request, *args, **kwargs):
+        if request.POST.get("action") == "conflict_rules":
+            return self._save_conflict_rules(request)
         created = sum(ensure_soccer_materials(league) for league in self._leagues())
         messages.success(
             request,
             f"Set up {created} material(s) with the defaults." if created else "Nothing to set up.",
         )
+        return redirect("materials:hub", slug=self.tournament.slug)
+
+    def _save_conflict_rules(self, request):
+        on = set(request.POST.getlist("rules")) & set(RULES)
+        self.tournament.materials_conflicts_off = [rule for rule in RULES if rule not in on]
+        self.tournament.save(update_fields=["materials_conflicts_off"])
+        messages.success(request, "Reviewer conflict rules saved.")
         return redirect("materials:hub", slug=self.tournament.slug)
 
 
@@ -301,6 +316,16 @@ class MaterialConfigView(RescueDocumentConfigView):
             )
         return league, config
 
+    def post(self, request, *args, **kwargs):
+        if request.POST.get("action") == "load_template":
+            league, config = self._get_or_create_config()
+            sync_review_blocks(league, rubric_payload(load_template(config.kind)), config=config)
+            messages.success(
+                request, "The published rubric was loaded. Your scoring settings stay."
+            )
+            return self._redirect(league)
+        return super().post(request, *args, **kwargs)
+
     def _redirect(self, league):
         return redirect(
             "materials:config",
@@ -317,7 +342,60 @@ class MaterialConfigView(RescueDocumentConfigView):
                 "material_label": CATALOGUE[self._kind()].label,
                 "hub_url": reverse("materials:hub", kwargs={"slug": self.tournament.slug}),
                 "teams_url": None,
+                "review_links": [
+                    (label, review_path(page, self.tournament, league, kind=self._kind()))
+                    for label, page in (
+                        ("Rubric", "config"),
+                        ("Reviewers", "assignments"),
+                        ("Status", "status"),
+                        ("Review queue", "queue"),
+                    )
+                ],
                 "material_fields": [form[name] for name in MaterialConfigForm.ORDER],
             }
         )
+        return ctx
+
+
+class MaterialsMyReviewsView(TournamentScopedMixin, TemplateView):
+    """The signed-in reviewer's soccer materials: for each soccer league they hold a reviewer
+    row in, the materials that are on, linking to that material's queue. Like Rescue's page,
+    a user with nothing to list gets a 404 (hosts included: their entry is the hub)."""
+
+    template_name = "materials/my_reviews.html"
+
+    def dispatch(self, request, *args, **kwargs):
+        from rescue.documents import RescueDocumentReviewer
+
+        self.grants = (
+            list(
+                RescueDocumentReviewer.objects.filter(
+                    user=request.user,
+                    league__tournament=self.tournament,
+                    league__league_type=League.Type.SOCCER,
+                ).select_related("league")
+            )
+            if request.user.is_authenticated
+            else []
+        )
+        if not self.grants:
+            self.ensure_visible(request)
+            if not request.user.is_authenticated:
+                return redirect_to_login(request.get_full_path())
+            raise Http404("You are not a materials reviewer in this tournament.")
+        return super().dispatch(request, *args, **kwargs)
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        leagues = sorted((g.league for g in self.grants), key=lambda lg: (lg.order, lg.name))
+        configs = RescueDocumentConfig.objects.filter(league__in=leagues, enabled=True).exclude(
+            kind=RescueDocumentConfig.Kind.DOCUMENT
+        )
+        by_league = {}
+        for config in configs.exclude(requirement=RescueDocumentConfig.Requirement.OFF):
+            by_league.setdefault(config.league_id, []).append(config)
+        ctx["tournament"] = self.tournament
+        ctx["groups"] = [
+            {"league": league, "configs": by_league.get(league.pk, [])} for league in leagues
+        ]
         return ctx

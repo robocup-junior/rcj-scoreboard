@@ -185,6 +185,12 @@ SOCCER_ONLY = frozenset(
         "materials:hub",
         "materials:config",
         "materials:team_portal_create",
+        "materials:review_config",
+        "materials:review_assignments",
+        "materials:review_status",
+        "materials:review_queue",
+        "materials:review_team",
+        "materials:review_file",
     }
 )
 
@@ -368,6 +374,9 @@ CAPABILITIES = {
     "rescue:reservation_slots": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
     "rescue:reservation_slot_delete": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
     "rescue:reservation_bookings": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
+    "materials:review_config": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
+    "materials:review_assignments": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
+    "materials:review_status": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "rescue:document_review_config": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "rescue:document_review_assignments": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "rescue:document_review_status": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
@@ -424,6 +433,8 @@ EMPTY_POST_404 = frozenset(
         "rescue:stage_schedule",  # action
         "rescue:document_review_assignments",  # block / reviewer
         "rescue:document_review_status",  # team_pk
+        "materials:review_assignments",  # block / reviewer
+        "materials:review_status",  # reviewer_pk
     }
 )
 
@@ -473,6 +484,10 @@ def _reviews_or_configures_docs(caller, world):
     return bool(caller.caps(RESCUE) & {Cap.DOCS_CONFIGURE, Cap.DOCS_REVIEW})
 
 
+def _reviews_or_configures_soccer_docs(caller, world):
+    return bool(caller.caps(SOCCER) & {Cap.DOCS_CONFIGURE, Cap.DOCS_REVIEW})
+
+
 _REFEREE_ASSIGN = Rule(
     lambda c, w: _holds(c, Cap.REFEREES_MANAGE, SOCCER),
     "referees.manage in the match's league (view overrides has_required_role)",
@@ -485,6 +500,11 @@ _DOCS = Rule(
     "documents.configure or documents.review in the league",
 )
 
+_DOCS_SOCCER = Rule(
+    _reviews_or_configures_soccer_docs,
+    "documents.configure or documents.review in the soccer league",
+)
+
 EXCEPTIONS: dict[str, Rule] = {
     "soccer:match_edit": _MATCH_EDIT,
     "soccer:match_referee_app": _MATCH_EDIT,
@@ -494,6 +514,14 @@ EXCEPTIONS: dict[str, Rule] = {
     "rescue:document_review_queue": _DOCS,
     "rescue:document_review_team": _DOCS,
     "rescue:document_review_file": _DOCS,
+    "materials:review_queue": _DOCS_SOCCER,
+    "materials:review_team": _DOCS_SOCCER,
+    "materials:review_file": _DOCS_SOCCER,
+    "materials:my_reviews": Rule(
+        lambda c, w: c.soccer_reviewer_rows,
+        "the caller has a soccer reviewer row (404 for everyone else, hosts too)",
+        denied=Outcome.NOT_FOUND,
+    ),
     "tournament:my_matches": Rule(
         lambda c, w: c.referee_linked,
         "the caller is a referee of this tournament (404 for everyone else, hosts too)",
@@ -566,6 +594,7 @@ class Caller:
     everything: bool = False  # host, region admin of the tournament, site admin
     roles: tuple[str, ...] = ()
     reviewer_rows: bool = False
+    soccer_reviewer_rows: bool = False
     referee_linked: bool = False
     assigned_referee: bool = False
     site_admin: bool = False
@@ -594,7 +623,12 @@ CALLERS = {
         Caller("foreign_admin", any_region_admin=True),
         Caller("scorer", roles=("rescue.judge", "soccer.scorekeeper")),
         *(
-            Caller(key, roles=(key,), reviewer_rows=key == REVIEWER_ROLE)  # grant mirrors rows
+            Caller(
+                key,
+                roles=(key,),
+                reviewer_rows=key == REVIEWER_ROLE,  # a grant mirrors its rows
+                soccer_reviewer_rows=key == "soccer.reviewer",
+            )
             for key in ROLES
         ),
         Caller("reviewer_row", reviewer_rows=True),
@@ -643,6 +677,7 @@ class World:
     rescue_round: object
     profile: object
     document_file: object
+    material_file: object  # an uploaded file of a soccer team's TDP
     answer_image: object
     cabinet_file: object
     survey: object
@@ -666,6 +701,18 @@ def _event_block(tournament, league):
         ends_at=datetime.time(10),
         grid_after="keep",
     )
+
+
+def _material_file(league, team):
+    """An uploaded file of a soccer team's TDP, for the soccer review file route."""
+    from rescue.documents import RescueTeamDocument
+    from rescue.materials import ensure_material
+
+    config, _ = ensure_material(league, "tdp")
+    document = RescueTeamDocument.objects.create(
+        profile=RescueTeamProfileFactory(team=team), config=config
+    )
+    return RescueDocumentFileFactory(document=document, question_id="q")
 
 
 def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
@@ -742,6 +789,7 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
         rescue_round=RescueRoundFactory(tournament=tournament),
         profile=profile,
         document_file=RescueDocumentFileFactory(document=document),
+        material_file=_material_file(so, so_team),
         answer_image=RescueDocumentAnswerImage.objects.create(
             document=document, question_id="q", file=ContentFile(_PNG, name="answer.png")
         ),
@@ -816,6 +864,8 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
         }[kind].pk
 
     def file_pk():
+        if "/materials/" in path and "/review/" in path:
+            return world.material_file.pk
         if "/review/" in path:
             return world.document_file.pk
         if "/answers/files/" in path:
@@ -1142,7 +1192,7 @@ def _wrong_abbrev_expected(route, caller, method, *, public, sport):
     if route.name == "tournament:stage_create":
         return Outcome.NOT_FOUND
     if route.name in EXCEPTIONS:
-        assert route.name.startswith("rescue:document_review_")
+        assert route.name.startswith(("rescue:document_review_", "materials:review_"))
         if not caller.caps(sport) & {Cap.DOCS_CONFIGURE, Cap.DOCS_REVIEW}:
             return Outcome.FORBIDDEN
     else:
