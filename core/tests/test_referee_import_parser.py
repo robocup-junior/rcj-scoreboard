@@ -1109,6 +1109,13 @@ def test_regions_are_read_by_name_or_code_in_order(tournament, cell, expected):
     assert (row.errors, row.data["regions"]) == ({}, expected)
 
 
+def test_old_region_header_is_read_as_regions(tournament):
+    (row,) = _parse(
+        tournament, 'Mia,Schulz,"Austria; Germany"', header="first_name,last_name,region"
+    ).rows
+    assert (row.errors, row.data["regions"]) == ({}, ["austria", "germany"])
+
+
 @pytest.mark.parametrize("cell", ["Atlantis", "Germany; Atlantis"])
 def test_unknown_region_is_a_row_error(tournament, cell):
     header = "first_name,last_name,regions"

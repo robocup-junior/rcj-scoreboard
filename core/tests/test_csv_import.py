@@ -229,3 +229,14 @@ def test_contact_lines_are_capped_per_team(league):
     lines = [f",,,,,,,member,,m{i}@example.test" for i in range(101)]
     alice = _parse_contacts(league, "Alice,SK,,,,,,,,", *lines).rows[0]
     assert alice.errors == {"contacts": "At most 100 contacts per team."}
+
+
+def test_old_region_header_is_read_as_regions(league):
+    body = f"{HEADER},region\nNew Team,SK,,,,,,Germany\n".encode()
+    (row,) = parse_teams_csv(io.BytesIO(body), league).rows
+    assert (row.errors, row.data["regions"]) == ({}, ["germany"])
+
+
+def test_old_region_header_next_to_regions_is_a_duplicate(league):
+    body = f"{HEADER},region,regions\nNew Team,SK,,,,,,Germany,Austria\n".encode()
+    assert "Duplicate" in " ".join(parse_teams_csv(io.BytesIO(body), league).file_errors)

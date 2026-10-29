@@ -184,7 +184,8 @@ def clean_regions_fields(form) -> list[str]:
     data = form.cleaned_data
     home = data.get("home_region", "")
     others = list(data.get("other_regions") or [])
-    if others and not home:
+    # An invalid home region already has its own error; don't add a second one on top.
+    if others and not home and "home_region" not in form.errors:
         form.add_error("home_region", "Choose a home region first.")
     regions = normalize_regions([home, *others])
     try:

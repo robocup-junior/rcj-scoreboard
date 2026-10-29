@@ -185,6 +185,15 @@ def test_team_form_needs_a_home_region_before_other_regions(league):
     assert "home_region" in form.errors
 
 
+def test_team_form_invalid_home_region_gets_no_second_error(league):
+    form = TeamForm(
+        data=_team_data(home_region="atlantis", other_regions=["germany"]), league=league
+    )
+    assert not form.is_valid()
+    assert len(form.errors["home_region"]) == 1
+    assert "Choose a home region first." not in form.errors["home_region"]
+
+
 def test_team_form_allows_at_most_five_regions(league):
     four = ["germany", "austria", "japan", "india"]
     assert TeamForm(

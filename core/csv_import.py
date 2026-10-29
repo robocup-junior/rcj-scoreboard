@@ -36,6 +36,8 @@ COLUMNS = (
     *CONTACT_COLUMNS,
 )
 EXPECTED_COLUMNS = frozenset(COLUMNS) - set(CONTACT_COLUMNS) - set(AFFILIATION_COLUMNS)
+# Header spellings older files used, read as the current column.
+HEADER_ALIASES = {"region": "regions"}
 # Older files may put all of a team's contacts in one quoted ``contacts`` cell instead.
 _ALLOWED_COLUMNS = frozenset(COLUMNS) | {"contacts"}
 
@@ -99,7 +101,8 @@ def read_csv(
 
     try:
         reader = csv.DictReader(io.StringIO(text), restkey=_EXTRA_CELLS_KEY)
-        fieldnames = list(reader.fieldnames or [])
+        fieldnames = [HEADER_ALIASES.get(name, name) for name in reader.fieldnames or []]
+        reader.fieldnames = fieldnames
         data_rows = list(reader)
     except csv.Error as exc:
         return _file_error(f"File is not valid CSV: {exc}")

@@ -226,6 +226,12 @@ def parse_referee_file(file_like: IO[bytes], filename: str, tournament) -> Parse
     if isinstance(loaded, ParsedImport):
         return loaded
     header, records = loaded
+    if "region" in header and "regions" not in header:
+        # The old single-region column: read as the list column.
+        header = ["regions" if h == "region" else h for h in header]
+        for _, raw in records:
+            if "region" in raw:
+                raw["regions"] = raw.pop("region")
 
     file_errors = []
     dupes = sorted(name for name, count in Counter(header).items() if count > 1)
