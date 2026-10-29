@@ -235,6 +235,9 @@ class Tournament(models.Model):
     setup_checklist_hidden = models.BooleanField(
         default=False, help_text="A host dismissed the dashboard's setup checklist."
     )
+    # The setup template this tournament was started from, e.g. "rcj-standard@1" (#310), or
+    # "copy:<slug>" for a copy of an earlier tournament. Blank: started from nothing.
+    setup_template = models.CharField(max_length=60, blank=True, default="", editable=False)
     # Naive times in ``timezone``, the same on every tournament day.
     day_starts_at = models.TimeField(
         null=True,

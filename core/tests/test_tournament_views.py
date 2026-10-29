@@ -263,6 +263,53 @@ class TestTournamentCreateView:
         ).exists()
         assert _audit_actors(created, LogEntry.Action.CREATE) == [region_admin]
 
+    def test_start_from_the_standard_template(self, client, region_admin, tournament):
+        client.force_login(region_admin)
+        form = client.get(CREATE_URL).context["form"]
+        assert form["start_from"].value() == "rcj-standard"
+        response = client.post(
+            CREATE_URL, _create_payload(tournament.region, start_from="rcj-standard")
+        )
+        assert response.status_code == 302
+        created = Tournament.objects.get(slug="my-tournament")
+        assert created.setup_template == "rcj-standard@1"
+        assert (created.day_starts_at, created.day_ends_at) == (datetime.time(9), datetime.time(18))
+        schedule = created.schedule_template
+        assert (schedule.default_match_duration, schedule.referees_per_match) == (
+            datetime.timedelta(minutes=40),
+            1,
+        )
+        entries = LogEntry.objects.filter(
+            additional_data__tournament_id=created.pk, additional_data__template="rcj-standard@1"
+        )
+        assert entries.exists()
+
+    def test_hours_typed_on_the_form_beat_the_template(self, client, region_admin, tournament):
+        client.force_login(region_admin)
+        payload = _create_payload(
+            tournament.region, start_from="rcj-standard", day_starts_at="08:00", day_ends_at="12:00"
+        )
+        client.post(CREATE_URL, payload)
+        created = Tournament.objects.get(slug="my-tournament")
+        assert (created.day_starts_at, created.day_ends_at) == (datetime.time(8), datetime.time(12))
+
+    @pytest.mark.parametrize("start_from", ["", None])
+    def test_no_template_keeps_todays_behaviour(self, client, region_admin, tournament, start_from):
+        client.force_login(region_admin)
+        payload = _create_payload(tournament.region)
+        if start_from is not None:
+            payload["start_from"] = start_from
+        client.post(CREATE_URL, payload)
+        created = Tournament.objects.get(slug="my-tournament")
+        assert created.setup_template == ""
+        assert created.day_starts_at is None
+
+    def test_an_unknown_template_is_a_form_error(self, client, region_admin, tournament):
+        client.force_login(region_admin)
+        response = client.post(CREATE_URL, _create_payload(tournament.region, start_from="nope"))
+        assert response.status_code == 400
+        assert "start_from" in response.context["form"].errors
+
     @pytest.mark.parametrize("keeps_region_admin", [True, False])
     def test_creator_can_add_fields_referees_and_autoplace(
         self, client, region_admin, tournament, keeps_region_admin
