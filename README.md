@@ -129,6 +129,35 @@ test secret key, `testserver` host, and the plain static-files backend
 (the WhiteNoise manifest backend needs a `collectstatic` run that test
 environments don't have).
 
+### Browser smoke tests
+
+`tests/browser/` holds a few Playwright tests (magic-link login, league page and Progress,
+Enter results, stage schedule; each also fails on any browser console error). They are
+excluded from `uv run pytest` and need a real browser, so they run inside the official
+Playwright image through one script, with Docker or Podman and nothing installed on the host:
+
+```sh
+scripts/browser-tests.sh                    # starts a throwaway Postgres, runs all four
+scripts/browser-tests.sh -k enter_results   # extra arguments go to pytest
+```
+
+On failure, screenshots and Playwright traces land in `test-results/browser/`
+(`npx playwright show-trace <file>.trace.zip`, or trace.playwright.dev).
+
+How it works: the script creates a container from
+`mcr.microsoft.com/playwright/python:v<version>-noble`, copies the working tree in with
+`docker cp`, installs the dependencies with `uv sync --group browser`, and runs pytest. The
+tests use pytest-django's `live_server` and the factories in the same process as the browser,
+so the server, the browser and the seed data share one container and `localhost`; only Postgres
+is a second container, reached by IP on a shared network. The checkout is copied rather than
+bind-mounted because the CI runner is itself a container, so a bind-mount path would be
+resolved on the Portainer host. To bump Playwright, change `PLAYWRIGHT_VERSION` in the script
+and `playwright==` in the `browser` group of `pyproject.toml` together, then `uv lock`.
+
+CI runs this as the `browser-smoke` job in `.github/workflows/ci.yml`, with
+`continue-on-error: true` for now. To make it required, remove that line and add
+`browser-smoke` to the required status checks in the branch protection rules.
+
 ## Production deployment
 
 Production runs as a Portainer stack — gunicorn behind a
