@@ -20,6 +20,7 @@ from soccer.scheduling import (
 )
 from soccer.tests.scheduling_helpers import (
     at,
+    eligible_referee,
     open_field,
     pending_match,
     scheduled_match,
@@ -257,3 +258,64 @@ def test_an_event_counts_as_busy_when_looking_for_a_lunch_gap(setup):
     match = pending_match(stage, home_team=team, away_team=TeamFactory(league=league))
     autoplace_stage(stage, n_referees_per_match=0)
     assert not (at(tournament, 10, 35) <= start_of(match) < at(tournament, 11))
+
+
+# --- the people running an event are not sent to referee then (#435) -------------------
+
+
+def test_auto_place_does_not_assign_a_referee_during_an_event_they_run(setup):
+    tournament, league, stage, _pitch, _team = setup
+    busy = eligible_referee(league, first_name="Busy", last_name="Judge")
+    free = eligible_referee(league, first_name="Free", last_name="Judge")
+    row = event(tournament, (9, 0), (9, 25), teams=[TeamFactory(league=league)])
+    row.staff_referees.add(busy)
+    match = pending_match(stage)
+    autoplace_stage(stage, n_referees_per_match=1)
+    assert start_of(match) == at(tournament, 9)
+    assert list(match.match_referees.values_list("referee_id", flat=True)) == [free.pk]
+
+
+def test_an_account_running_an_event_counts_as_its_referee_for_auto_place(setup):
+    from core.tests.factories import UserFactory
+
+    tournament, league, stage, _pitch, _team = setup
+    user = UserFactory()
+    busy = eligible_referee(league, user=user)
+    free = eligible_referee(league)
+    row = event(tournament, (9, 0), (9, 25), teams=[TeamFactory(league=league)])
+    row.staff_users.add(user)
+    match = pending_match(stage)
+    autoplace_stage(stage, n_referees_per_match=1)
+    assert list(match.match_referees.values_list("referee_id", flat=True)) == [free.pk]
+    assert busy.pk != free.pk
+
+
+def test_a_referee_is_free_again_once_their_event_is_over_or_cancelled(setup):
+    tournament, league, stage, _pitch, _team = setup
+    only = eligible_referee(league)
+    over = event(tournament, (9, 0), (9, 25), teams=[TeamFactory(league=league)], name="Done")
+    over.staff_referees.add(only)
+    gone = event(
+        tournament, (9, 25), (9, 50), teams=[TeamFactory(league=league)], status="cancelled"
+    )
+    gone.staff_referees.add(only)
+    match = pending_match(stage)
+    autoplace_stage(stage, n_referees_per_match=1)
+    # The only referee is busy 09:00-09:25, so the match goes to 09:25 with them (the
+    # cancelled event no longer holds them).
+    assert start_of(match) == at(tournament, 9, 25)
+    assert list(match.match_referees.values_list("referee_id", flat=True)) == [only.pk]
+
+
+def test_a_hand_assignment_over_the_referees_own_event_warns_then_confirms(setup, host):
+    tournament, league, stage, pitch, _team = setup
+    ref = eligible_referee(league, first_name="Rita", last_name="Ref")
+    row = event(tournament, (10, 0), (10, 30), teams=[TeamFactory(league=league)], name="Jury")
+    row.staff_referees.add(ref)
+    match = scheduled_match(stage, field=pitch, start=at(tournament, 9))
+    change = ScheduleChange(match, match.version, at(tournament, 10, 5), pitch, referees=[ref])
+    with pytest.raises(ScheduleChangeError) as error:
+        change_schedule([change], persist=False)
+    assert error.value.needs_confirm and "Rita runs Jury (10:00-10:30)" in error.value.errors[0]
+    change_schedule([change], actor=host, confirm_blocked=True)
+    assert list(match.match_referees.values_list("referee_id", flat=True)) == [ref.pk]

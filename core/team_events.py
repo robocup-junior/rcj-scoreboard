@@ -169,6 +169,42 @@ def team_event_spans(
     return dict(spans)
 
 
+def staff_event_spans(
+    tournament, referee_ids: Iterable[int] | None = None, *, start=None, end=None
+) -> dict[int, list[tuple[datetime.datetime, datetime.datetime, str]]]:
+    """``{referee id: [(start, end, event name), ...]}``: scheduled events a referee runs.
+
+    A referee runs an event when linked to it directly or through their account. Draft events
+    count, cancelled ones do not. Auto-place keeps a referee off matches during these spans.
+    """
+    from soccer.models import Referee
+
+    wanted = None if referee_ids is None else set(referee_ids)
+    events = list(
+        _blocking(tournament, start, end).prefetch_related("staff_referees", "staff_users")
+    )
+    user_ids = {user.pk for event in events for user in event.staff_users.all()}
+    by_user: dict[int, int] = (
+        dict(
+            Referee.objects.filter(tournament=tournament, user_id__in=user_ids).values_list(
+                "user_id", "pk"
+            )
+        )
+        if user_ids
+        else {}
+    )
+    spans: dict[int, list] = defaultdict(list)
+    for event in events:
+        running = {ref.pk for ref in event.staff_referees.all()}
+        running |= {by_user[user.pk] for user in event.staff_users.all() if user.pk in by_user}
+        for referee_id in running:
+            if wanted is None or referee_id in wanted:
+                spans[referee_id].append((event.starts_at, event.ends_at, event.name))
+    for referee_spans in spans.values():
+        referee_spans.sort()
+    return dict(spans)
+
+
 def field_event_spans(
     tournament, field_ids: Iterable[int] | None = None, *, start=None, end=None
 ) -> dict[int, list[tuple[datetime.datetime, datetime.datetime, str]]]:

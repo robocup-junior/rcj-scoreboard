@@ -55,7 +55,7 @@ class ScheduleChange:
     # None preserves existing roles and assignees. An empty list removes them.
     referees: list[Referee] | None = None
     # A new per-match slot length, ``None`` to inherit the league's, or ``KEEP_SLOT``.
-    duration: datetime.timedelta | None | object = KEEP_SLOT
+    duration: datetime.timedelta | object | None = KEEP_SLOT
 
 
 def placement_conflicts(placement, state, *, allow_unconfigured_field=False):
@@ -264,6 +264,12 @@ def team_event_overlaps(placement, state, tz) -> list[str]:
                 f"{placement.field.name} is held by {name} ({e_start.astimezone(tz):%H:%M}-"
                 f"{e_end.astimezone(tz):%H:%M})"
             )
+    for ref, _role in placement.assignments:
+        for e_start, e_end, name in state.ref_events.get(ref.pk, []):
+            if start < e_end and e_start < end:
+                found.append(
+                    f"{ref} runs {name} ({e_start.astimezone(tz):%H:%M}-{e_end.astimezone(tz):%H:%M})"
+                )
     return found
 
 

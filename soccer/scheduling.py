@@ -18,7 +18,7 @@ from core.archive import TournamentArchived, lock_tournament
 from core.audit import created_changes, log_bulk, updated_changes
 from core.models import EventBlock, Field, Stage, User
 from core.numbering import natural_name_key
-from core.team_events import field_event_spans, team_event_spans
+from core.team_events import field_event_spans, staff_event_spans, team_event_spans
 from soccer.breaks import assess, keeps_lunch
 from soccer.fixtures.common import actor_context
 from soccer.fixtures.single_elim import RUNNERUP_PREFIX, WINNER_PREFIX
@@ -189,6 +189,11 @@ class SchedulingState:
     field_events: dict[int, list[tuple[datetime.datetime, datetime.datetime, str]]] = field(
         default_factory=dict
     )
+    # Events a referee runs (linked on the event): auto-place keeps them off matches then, a
+    # hand edit warns.
+    ref_events: dict[int, list[tuple[datetime.datetime, datetime.datetime, str]]] = field(
+        default_factory=dict
+    )
     # Blocked periods of the tournament (all leagues; filter with ``Block.applies_to``).
     blocks: list[Block] = field(default_factory=list)
     # Lunch windows: ``(league_id or None, start, end)``; soft, they only steer placement.
@@ -222,11 +227,20 @@ def _overlaps(start, end, intervals):
 
 
 def _ref_eligible_for_slot(
-    ref: Referee, match: Match, start, duration, state, *, ignore_conflicts=False
+    ref: Referee,
+    match: Match,
+    start,
+    duration,
+    state,
+    *,
+    ignore_conflicts=False,
+    avoid_own_events=False,
 ) -> bool:
     """In-memory mirror of ``MatchReferee.clean``; keep the two in step.
 
     ``ignore_conflicts`` is for a referee whose conflict was confirmed on assignment.
+    ``avoid_own_events`` (auto-place only) also refuses a referee who runs a team event
+    then; a hand edit asks to confirm that instead (``team_event_overlaps``).
     """
     if not ref.active:
         return False
@@ -237,6 +251,10 @@ def _ref_eligible_for_slot(
         return False
     conflicts = () if ignore_conflicts else state.ref_team_conflicts.get(ref.id, ())
     if match.home_team_id in conflicts or match.away_team_id in conflicts:
+        return False
+    if avoid_own_events and _overlaps(
+        start, end, [(s, e) for s, e, _name in state.ref_events.get(ref.id, [])]
+    ):
         return False
     return not _overlaps(start, end, state.ref_occupancy.get(ref.id, []))
 
@@ -455,6 +473,7 @@ def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
         ref_team_conflicts=_grouped(conflicts.values_list("referee_id", "team_id")),
         team_events=team_event_spans(tournament),
         field_events=field_event_spans(tournament),
+        ref_events=staff_event_spans(tournament),
         blocks=_load_blocks(tournament, tz),
         lunches=[
             (
@@ -528,7 +547,7 @@ def _pick_referees(match, start, state: SchedulingState, n_referees_per_match):
     eligible = [
         ref
         for ref in state.active_referees
-        if _ref_eligible_for_slot(ref, match, start, duration, state)
+        if _ref_eligible_for_slot(ref, match, start, duration, state, avoid_own_events=True)
     ]
     important = match_is_important(match, state.importance_ctx)
     window = lunch_window(match.stage.league, start.date(), state)
@@ -767,7 +786,11 @@ def _attempt_match(
     boundaries = sorted(
         {
             boundary
-            for intervals in (state.ref_availability.values(), state.ref_occupancy.values())
+            for intervals in (
+                state.ref_availability.values(),
+                state.ref_occupancy.values(),
+                [[(s, e) for s, e, _name in spans] for spans in state.ref_events.values()],
+            )
             for spans in intervals
             for span in spans
             for boundary in span
