@@ -27,16 +27,21 @@ from soccer.fixtures import (
 )
 from soccer.fixtures.common import group_sort_key
 from soccer.fixtures.edits import FixtureEdits
-from soccer.fixtures.single_elim import bracket_round_count
+from soccer.fixtures.single_elim import bracket_round_count, team_count_problem
 from soccer.models import (
+    FINAL_THIRD_SIZE,
+    KNOCKOUT_BRACKET,
+    KNOCKOUT_FINAL_THIRD,
+    KNOCKOUT_PAGE_PLAYOFF,
+    PAGE_PLAYOFF_SIZES,
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
     SUPPORTED_RR_LEGS,
     SUPPORTED_SE_BRACKET_SIZES,
     Match,
-    bracket_size_choices,
-    bracket_size_label,
+    knockout_choices,
+    knockout_label,
 )
 from soccer.views.fixture_preview import PreviewData, build_preview, parse_edits, roster_for_checks
 
@@ -164,7 +169,7 @@ def _plan_swiss(stage, config, group_sizes, checks):
 
 
 def _size_options():
-    return ", ".join(label for _, label in bracket_size_choices())
+    return ", ".join(label for _, label in knockout_choices())
 
 
 def _plan_single_elim(stage, config, group_sizes, checks):
@@ -177,14 +182,21 @@ def _plan_single_elim(stage, config, group_sizes, checks):
             **edit_stage_fix(stage, _CONFIRM_URL_NAME),
         )
         return 0, None
-    if size not in SUPPORTED_SE_BRACKET_SIZES:
+    knockout_format = config.knockout_format
+    supported = {
+        KNOCKOUT_BRACKET: SUPPORTED_SE_BRACKET_SIZES,
+        KNOCKOUT_PAGE_PLAYOFF: PAGE_PLAYOFF_SIZES,
+        KNOCKOUT_FINAL_THIRD: (FINAL_THIRD_SIZE,),
+    }.get(knockout_format, ())
+    if size not in supported:
         checks.fail(
             "Bracket size",
-            f"A {size}-team bracket isn't supported. Pick one of: {_size_options()}.",
+            f"A {size}-team {knockout_format.replace('_', ' ')} isn't supported. "
+            f"Pick one of: {_size_options()}.",
             **edit_stage_fix(stage, _CONFIRM_URL_NAME),
         )
         return 0, None
-    checks.ok("Bracket size", bracket_size_label(size))
+    checks.ok("Bracket size", knockout_label(knockout_format, size))
 
     label = "Active entries within bracket"
     teams = manage_teams_fix(stage)
@@ -195,10 +207,12 @@ def _plan_single_elim(stage, config, group_sizes, checks):
     elif active > size:
         checks.fail(
             label,
-            f"{active} teams exceed {bracket_size_label(size)}; widen the bracket or "
-            "withdraw teams.",
+            f"{active} teams exceed {knockout_label(knockout_format, size)}; widen the bracket "
+            "or withdraw teams.",
             **teams,
         )
+    elif too_few := team_count_problem(knockout_format, active):
+        checks.fail(label, too_few, **teams)
     else:
         checks.ok(label, f"{active} / {size}")
         # Rounds come from the emitted specs: undersized brackets collapse early rounds.
@@ -206,6 +220,7 @@ def _plan_single_elim(stage, config, group_sizes, checks):
             t=active,
             bracket_size=size,
             has_bronze=config.third_place_match,
+            knockout_format=knockout_format,
         )
         return len(specs), bracket_round_count(spec.label for spec in specs)
     return 0, None

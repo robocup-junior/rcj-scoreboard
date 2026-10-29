@@ -17,10 +17,19 @@
         el.disabled = !matches;
       });
     });
-    // A final alone has no semi-finals to lose, so there is no third-place match to ask about.
+    // A lone final has no semi-finals to lose, and final and third place always plays for third.
     const size = document.querySelector("[name=se_bracket_size]");
     const row = document.querySelector("[data-third-place-row]");
-    if (size && row) row.hidden = size.disabled || size.value === "2";
+    if (size && row) {
+      row.hidden = size.disabled || size.value === "2" || size.value === "final_third";
+      // The checkbox means something else in a page playoff: the play-off loser's match.
+      const help = row.querySelector(".form-text");
+      if (help) {
+        if (!("defaultHelp" in row.dataset)) row.dataset.defaultHelp = help.textContent;
+        help.textContent =
+          size.value === "page_playoff" ? row.dataset.pagePlayoffHelp : row.dataset.defaultHelp;
+      }
+    }
   }
 
   // Swap the suggested name ([data-stage-name-defaults]) with the type, but

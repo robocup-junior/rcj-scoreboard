@@ -89,3 +89,71 @@ def test_planning_is_deterministic_across_runs(stage):
     first = [(m.code, m.home_seat, m.away_seat) for m in plan_fixtures(stage).matches]
     second = [(m.code, m.home_seat, m.away_seat) for m in plan_fixtures(stage).matches]
     assert first == second
+
+
+# One planner test per knockout format (#437/#438 merged under the proposal layer).
+FORMATS = {
+    "page_playoff_3": ("page_playoff", 3, 3, False, ["PO", "F"]),
+    "page_playoff_4": ("page_playoff", 4, 4, True, ["PO", "F", "3RD"]),
+    "final_third": ("final_third", 4, 4, True, ["F", "3RD"]),
+}
+
+
+def _format_stage(case):
+    knockout_format, size, teams, third, _ = FORMATS[case]
+    return make_soccer_stage(
+        STAGE_TYPE_SINGLE_ELIM,
+        entries=teams,
+        se_bracket_size=size,
+        knockout_format=knockout_format,
+        third_place_match=third,
+    )[0]
+
+
+@pytest.mark.parametrize("case", list(FORMATS))
+def test_each_knockout_format_previews_what_it_commits(case):
+    stage = _format_stage(case)
+    proposal = plan_fixtures(stage)
+    assert [m.code.rpartition(":")[2] for m in proposal.matches] == FORMATS[case][4]
+    planned = [
+        (m.code, proposal.team_at(m.home_seat), proposal.team_at(m.away_seat))
+        for m in proposal.matches
+    ]
+    committed = commit_proposal(stage, fingerprint=proposal.fingerprint())
+    assert planned == [(m.code, m.home_team, m.away_team) for m in committed]
+    assert [m.home_placeholder for m in proposal.matches] == [m.home_placeholder for m in committed]
+    assert [m.away_placeholder for m in proposal.matches] == [m.away_placeholder for m in committed]
+
+
+def test_page_playoff_sections_are_named():
+    proposal = plan_fixtures(_format_stage("page_playoff_4"))
+    assert [m.section for m in proposal.matches] == ["Play-off", "Final", "Third place"]
+
+
+def test_final_and_third_sections_and_seats():
+    proposal = plan_fixtures(_format_stage("final_third"))
+    assert [m.section for m in proposal.matches] == ["Final", "Third place"]
+    assert [(m.home_seat, m.away_seat) for m in proposal.matches] == [("s1", "s2"), ("s3", "s4")]
+
+
+@pytest.mark.parametrize(
+    ("knockout_format", "size", "teams", "message"),
+    [
+        ("page_playoff", 3, 2, "page playoff needs at least 3 teams"),
+        ("final_third", 4, 3, "needs exactly 4 teams"),
+    ],
+)
+def test_the_preview_planner_refuses_teams_that_do_not_fit_the_format(
+    knockout_format, size, teams, message
+):
+    from soccer.fixtures import FixtureGenerationError
+
+    stage = make_soccer_stage(
+        STAGE_TYPE_SINGLE_ELIM,
+        entries=teams,
+        se_bracket_size=size,
+        knockout_format=knockout_format,
+        third_place_match=True,
+    )[0]
+    with pytest.raises(FixtureGenerationError, match=message):
+        plan_fixtures(stage)

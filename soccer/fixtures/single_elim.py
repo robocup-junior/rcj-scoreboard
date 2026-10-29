@@ -18,9 +18,24 @@ from soccer.fixtures.proposal import (
     Seat,
     load_roster,
 )
-from soccer.models import STAGE_TYPE_SINGLE_ELIM, SUPPORTED_SE_BRACKET_SIZES
+from soccer.models import (
+    FINAL_THIRD_SIZE,
+    KNOCKOUT_BRACKET,
+    KNOCKOUT_FINAL_THIRD,
+    KNOCKOUT_PAGE_PLAYOFF,
+    PAGE_PLAYOFF_SIZES,
+    STAGE_TYPE_SINGLE_ELIM,
+    SUPPORTED_SE_BRACKET_SIZES,
+)
 
 logger = logging.getLogger(__name__)
+
+# The se_bracket_size values each knockout format may store.
+_SIZES_BY_FORMAT = {
+    KNOCKOUT_BRACKET: SUPPORTED_SE_BRACKET_SIZES,
+    KNOCKOUT_PAGE_PLAYOFF: PAGE_PLAYOFF_SIZES,
+    KNOCKOUT_FINAL_THIRD: (FINAL_THIRD_SIZE,),
+}
 
 # Placeholder prefixes; ``resolve`` matches dependents on these.
 WINNER_PREFIX = "Winner of "
@@ -41,7 +56,13 @@ def bracket_round_count(labels) -> int:
     return len({round_bucket(label) for label in labels if label != "3RD"})
 
 
-_SECTION_NAMES = {"F": "Final", "SF": "Semi-finals", "QF": "Quarter-finals", "3RD": "Third place"}
+_SECTION_NAMES = {
+    "F": "Final",
+    "SF": "Semi-finals",
+    "QF": "Quarter-finals",
+    "3RD": "Third place",
+    "PO": "Play-off",
+}
 
 
 def _section(label: str) -> str:
@@ -61,6 +82,12 @@ def plan_single_elim(stage, config, roster=None) -> FixtureProposal:
         roster = load_roster(stage)
     roster = sorted(roster, key=lambda r: (r.seed is None, r.seed or 0, r.entry_id or 0))
     bracket_size = config.se_bracket_size
+    supported = _SIZES_BY_FORMAT.get(config.knockout_format, ())
+    if bracket_size not in supported:
+        raise FixtureGenerationError(
+            f"SoccerStageConfig for stage {stage.name!r} has se_bracket_size={bracket_size}, "
+            f"not in {sorted(supported)} for knockout_format={config.knockout_format!r}."
+        )
     t = len(roster)
     if t == 0:
         raise FixtureGenerationError("Stage has no active StageEntry rows; add participants first.")
@@ -68,14 +95,21 @@ def plan_single_elim(stage, config, roster=None) -> FixtureProposal:
         raise FixtureGenerationError(
             "Single-elim stage needs at least 2 teams; a 1-team bracket is degenerate."
         )
+    too_few = team_count_problem(config.knockout_format, t)
+    if too_few:
+        raise FixtureGenerationError(too_few)
     if t > bracket_size:
         raise FixtureGenerationError(
             f"Stage has {t} teams but bracket size is {bracket_size}; "
             f"widen se_bracket_size or withdraw teams before generating."
         )
     code_prefix = f"{stage.league.abbrev}#{stage.order}:"
-    specs = _bracket_plan(
-        t=t, bracket_size=bracket_size, has_bronze=config.third_place_match, code_prefix=code_prefix
+    specs = plan_knockout(
+        config.knockout_format,
+        t=t,
+        bracket_size=bracket_size,
+        has_bronze=config.third_place_match,
+        code_prefix=code_prefix,
     )
     seats = [Seat(key=f"s{i}", team=row.team, seed=i) for i, row in enumerate(roster, start=1)]
     matches = [
@@ -105,7 +139,7 @@ def generate_single_elim(stage, *, actor=None, fingerprint=None, edits=None):
         stage, config = lock_stage(
             stage,
             STAGE_TYPE_SINGLE_ELIM,
-            supported=SUPPORTED_SE_BRACKET_SIZES,
+            supported=(*SUPPORTED_SE_BRACKET_SIZES, *PAGE_PLAYOFF_SIZES),
             lock_parents=("league",),
         )
         assert_no_existing_matches(stage)
@@ -126,6 +160,34 @@ def generate_single_elim(stage, *, actor=None, fingerprint=None, edits=None):
             getattr(actor, "username", None),
         )
         return matches
+
+
+def team_count_problem(knockout_format, t):
+    """Host-facing refusal when ``t`` teams cannot play the format, else ``None``."""
+    if knockout_format == KNOCKOUT_PAGE_PLAYOFF and t < PAGE_PLAYOFF_SIZES[0]:
+        return (
+            f"A page playoff needs at least {PAGE_PLAYOFF_SIZES[0]} teams (has {t}). "
+            "Add teams, or use a Final for two."
+        )
+    if knockout_format == KNOCKOUT_FINAL_THIRD and t != FINAL_THIRD_SIZE:
+        return (
+            f"Final and third place needs exactly {FINAL_THIRD_SIZE} teams (has {t}). "
+            "Add or withdraw teams, or pick another knockout."
+        )
+    return None
+
+
+def plan_knockout(knockout_format, *, t, bracket_size, has_bronze, code_prefix=""):
+    """``MatchSpec`` list for a knockout of the given format; pure, no DB."""
+    if knockout_format == KNOCKOUT_PAGE_PLAYOFF:
+        return _page_playoff_plan(t=t, bracket_size=bracket_size, code_prefix=code_prefix)
+    if knockout_format == KNOCKOUT_FINAL_THIRD:
+        return _final_third_plan(t=t, code_prefix=code_prefix)
+    if knockout_format != KNOCKOUT_BRACKET:
+        raise ValueError(f"Unknown knockout format {knockout_format!r}.")
+    return _bracket_plan(
+        t=t, bracket_size=bracket_size, has_bronze=has_bronze, code_prefix=code_prefix
+    )
 
 
 def _round_labels(round_size):
@@ -217,3 +279,32 @@ def _bracket_seed_order(n):
     if n == 2:
         return [1, 2]
     return [x for s in _bracket_seed_order(n // 2) for x in (s, n + 1 - s)]
+
+
+def _page_playoff_plan(*, t, bracket_size, code_prefix=""):
+    """Page playoff: 1st waits in the final; 2nd plays 3rd for the other place.
+
+    ``PO`` is seed 2 v 3 and ``F`` is seed 1 v the winner of ``PO``. With 4 teams (a size-4
+    config) ``3RD`` is seed 4 v the loser of ``PO``; with 3 there is no third-place match.
+    """
+    if bracket_size not in PAGE_PLAYOFF_SIZES:
+        raise ValueError(f"bracket_size must be one of {PAGE_PLAYOFF_SIZES} (got {bracket_size}).")
+    if not (PAGE_PLAYOFF_SIZES[0] <= t <= bracket_size):
+        raise ValueError(
+            f"t must satisfy 3 <= t <= bracket_size (got t={t}, bracket_size={bracket_size})."
+        )
+    playoff = f"{code_prefix}PO"
+    specs = [
+        MatchSpec(1, "PO", 2, 3, "", ""),
+        MatchSpec(2, "F", 1, None, "", f"{WINNER_PREFIX}{playoff}"),
+    ]
+    if t == 4:
+        specs.append(MatchSpec(3, "3RD", 4, None, "", f"{RUNNERUP_PREFIX}{playoff}"))
+    return specs
+
+
+def _final_third_plan(*, t, code_prefix=""):
+    """Final and third place, no semi-finals: seed 1 v 2 for the title, 3 v 4 for third."""
+    if t != FINAL_THIRD_SIZE:
+        raise ValueError(f"t must be {FINAL_THIRD_SIZE} (got t={t}).")
+    return [MatchSpec(1, "F", 1, 2, "", ""), MatchSpec(2, "3RD", 3, 4, "", "")]

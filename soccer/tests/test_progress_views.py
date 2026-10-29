@@ -336,3 +336,13 @@ class TestEmptyStageNextSteps:
         assert stage_action_url("stage_autoplace_confirm", stage) in html
         assert "0 of 1 matches reported" in html
         assert "No teams entered" not in html
+
+
+def test_se_round_label_names_the_page_playoff():
+    from soccer.views.progress import _se_round_label
+
+    assert [_se_round_label(f"L#1:{x}") for x in ("PO", "F", "3RD")] == [
+        "Play-off",
+        "Final",
+        "Third place",
+    ]

@@ -16,6 +16,7 @@ from soccer.fixtures.proposal import FixtureProposal, RosterRow
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM
 
 SEAT_PREFIX = "seat-"
+RENDERED_ROSTER = "rendered-roster"
 
 
 def _ids(values) -> frozenset[int]:
@@ -35,6 +36,9 @@ class FixtureEdits:
     assignment: dict[str, int] = field(default_factory=dict)
     bench: frozenset[int] = frozenset()
     bring: frozenset[int] = frozenset()
+    # Team ids of the roster the form was rendered with (``None``: not sent). Seat values
+    # are only meaningful against that roster; see ``review``.
+    rendered_roster: frozenset[int] | None = None
 
     def __bool__(self):
         return bool(self.assignment or self.bench or self.bring)
@@ -53,6 +57,11 @@ class FixtureEdits:
             assignment=assignment,
             bench=_ids(params.getlist("bench")),
             bring=_ids(params.getlist("bring")),
+            rendered_roster=(
+                _ids(v for v in params.get(RENDERED_ROSTER, "").split(",") if v)
+                if RENDERED_ROSTER in params
+                else None
+            ),
         )
 
     @property
@@ -168,7 +177,18 @@ def review(stage, config, planner, base_roster, edits: FixtureEdits | None) -> E
     edits = edits or FixtureEdits()
     roster, benched, brought = build_roster(stage, base_roster, edits)
     proposal = planner(stage, config, roster)
-    errors, notices = apply_assignment(proposal, edits.assignment)
+    assignment, stale_notice = edits.assignment, []
+    if (
+        assignment
+        and edits.rendered_roster is not None
+        and edits.rendered_roster != {row.team.pk for row in roster}
+    ):
+        # The form's seat values describe the old team list: every select is submitted, not
+        # only the swapped ones, so applying them would scramble the new plan.
+        assignment = {}
+        stale_notice = ["Pairings were re-planned for the new team list; seat changes were reset."]
+    errors, notices = apply_assignment(proposal, assignment)
+    notices = stale_notice + notices
     return EditReview(proposal, errors, notices, benched, brought)
 
 

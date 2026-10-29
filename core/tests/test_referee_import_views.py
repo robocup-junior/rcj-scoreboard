@@ -97,7 +97,7 @@ def test_upload_preview_and_confirm_creates(host_client, tournament, league, vis
     assert b"2 new" in response.content
     assert b"Yes, overwrite" not in response.content
     stash = host_client.session[_stash_key(tournament)]
-    assert stash["overwrite_count"] == 0
+    assert stash["summary"]["update"] == 0
     assert stash["summary"] == {"create": 2, "update": 0, "unchanged": 0, "error": 0}
 
     response = _confirm(host_client, tournament)
@@ -254,7 +254,7 @@ def test_assignment_conflict_detected_at_confirm(host_client, tournament, league
     mia = RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
     day = _day(tournament)
     _upload(host_client, tournament, f'Mia,Schulz,yes,,IR,"{day} 09:00-12:00",')
-    assert host_client.session[_stash_key(tournament)]["overwrite_count"] == 1
+    assert host_client.session[_stash_key(tournament)]["summary"]["update"] == 1
 
     start = datetime.datetime.combine(
         tournament.start_date, datetime.time(14, 0), tzinfo=zoneinfo.ZoneInfo(tournament.timezone)
@@ -491,7 +491,7 @@ def test_unchanged_referees_need_no_tick(host_client, tournament, league):
     assert "1 will be overwritten" in html
     assert "Yes, overwrite this referee" in html
     assert "Mia Schulz" not in html.split("confirm-box", 1)[1].split("</div>", 1)[0]
-    assert host_client.session[_stash_key(tournament)]["overwrite_count"] == 1
+    assert host_client.session[_stash_key(tournament)]["summary"]["update"] == 1
     response = _confirm(host_client, tournament, confirm_overwrite="on")
     assert "Import complete: 0 created, 1 overwritten, 1 unchanged." in _flash(response)
     assert [(e.content_type.model, e.object_repr) for e in _logged_since(before)] == [

@@ -3,6 +3,8 @@
 {# "Update preview" sends as a GET. Without JavaScript each seat is a select. #}
 {% if plan.preview %}{% with preview=plan.preview %}
   <input type="hidden" name="fingerprint" value="{{ plan.fingerprint }}" form="action-confirm-form">
+  <input type="hidden" name="rendered-roster" form="action-confirm-form"
+         value="{% for team in preview.roster_teams %}{{ team.pk }}{% if not forloop.last %},{% endif %}{% endfor %}">
 
   {% for text in preview.review.notices %}
     <div class="alert alert-info" role="status" style="margin:0 0 10px">{{ text }}</div>

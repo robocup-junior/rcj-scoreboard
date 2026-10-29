@@ -238,6 +238,138 @@ class TestBracketAndGroups:
         assert stage.entries.get(team=teams[1]).group == 2
 
 
+def _browser_fields(shown):
+    """What the browser submits from a rendered preview: every seat select plus the roster."""
+    proposal = shown.context["plan"].preview.proposal
+    data = {f"seat-{seat.key}": proposal.assignment[seat.key].pk for seat in proposal.seats}
+    data["rendered-roster"] = ",".join(str(row.team.pk) for row in proposal.roster)
+    return data
+
+
+class TestUpdatePreviewSubmitsEverySeat:
+    """Every seat <select> is posted, not just the swapped ones (#375 review)."""
+
+    def _seed_order(self, shown):
+        proposal = shown.context["plan"].preview.proposal
+        return [proposal.assignment[seat.key].name for seat in proposal.seats]
+
+    def test_benching_the_top_seed_replans_instead_of_applying_stale_seats(
+        self, host_client, league
+    ):
+        stage, teams = _stage(
+            league, STAGE_TYPE_SINGLE_ELIM, 4, se_bracket_size=4, third_place_match=False
+        )
+        data = _browser_fields(host_client.get(_gen_url(stage)))
+        shown = host_client.get(_gen_url(stage), {**data, "bench": teams[0].pk})
+        assert self._seed_order(shown) == ["T1", "T2", "T3"]
+        assert "re-planned" in shown.content.decode()
+        host_client.post(_gen_url(stage), _post_data(shown, **data, bench=teams[0].pk))
+        final = Match.objects.get(stage=stage, code__endswith=":F")
+        assert "T1" in (
+            final.home_team and final.home_team.name,
+            final.away_team and final.away_team.name,
+        )
+        assert [e.seed for e in stage.entries.order_by("seed")] == [2, 3, 4]  # no hand swap stored
+
+    def test_bringing_in_a_team_replans_too(self, host_client, league):
+        stage, _teams = _stage(
+            league, STAGE_TYPE_SINGLE_ELIM, 3, se_bracket_size=4, third_place_match=False
+        )
+        extra = TeamFactory(league=league, name="Extra")
+        data = _browser_fields(host_client.get(_gen_url(stage)))
+        shown = host_client.get(_gen_url(stage), {**data, "bring": extra.pk})
+        assert self._seed_order(shown) == ["T0", "T1", "T2", "Extra"]
+
+    def test_a_swap_with_an_unchanged_roster_still_applies(self, host_client, league):
+        stage, _teams = _stage(
+            league, STAGE_TYPE_SINGLE_ELIM, 4, se_bracket_size=4, third_place_match=False
+        )
+        data = _browser_fields(host_client.get(_gen_url(stage)))
+        data["seat-s1"], data["seat-s4"] = data["seat-s4"], data["seat-s1"]
+        shown = host_client.get(_gen_url(stage), data)
+        assert self._seed_order(shown) == ["T3", "T1", "T2", "T0"]
+
+    def test_a_swap_made_after_a_bench_survives_the_next_update(self, host_client, league):
+        stage, teams = _stage(
+            league, STAGE_TYPE_SINGLE_ELIM, 4, se_bracket_size=4, third_place_match=False
+        )
+        first = host_client.get(_gen_url(stage), {"bench": teams[0].pk})
+        data = {**_browser_fields(first), "bench": teams[0].pk}
+        data["seat-s1"], data["seat-s2"] = data["seat-s2"], data["seat-s1"]
+        shown = host_client.get(_gen_url(stage), data)
+        assert self._seed_order(shown)[:2] == ["T2", "T1"]
+
+    def test_round_robin_bench_with_every_seat_posted_replans(self, host_client, league):
+        stage, teams = _stage(league, STAGE_TYPE_ROUND_ROBIN, 4, groups=[1, 1, 1, 1], rr_legs=1)
+        data = _browser_fields(host_client.get(_gen_url(stage)))
+        shown = host_client.get(_gen_url(stage), {**data, "bench": teams[0].pk})
+        assert {s.team.name for s in shown.context["plan"].preview.proposal.seats} == {
+            "T1",
+            "T2",
+            "T3",
+        }
+        assert _pairs_of(shown.context["plan"].preview.proposal) == {
+            frozenset({"T1", "T2"}),
+            frozenset({"T1", "T3"}),
+            frozenset({"T2", "T3"}),
+        }
+
+
+class TestKnockoutFormatsWithSeatSwaps:
+    """Page playoff and final+third go through the same hand-edit layer (#437/#438 + #375)."""
+
+    def test_page_playoff_swap_commits_and_warns_out_of_seed_order(self, host_client, league):
+        stage, teams = _stage(
+            league,
+            STAGE_TYPE_SINGLE_ELIM,
+            4,
+            se_bracket_size=4,
+            knockout_format="page_playoff",
+            third_place_match=True,
+        )
+        data = {"seat-s1": teams[1].pk, "seat-s2": teams[0].pk}
+        shown = host_client.get(_gen_url(stage), data)
+        assert "out of seed order" in shown.content.decode()
+        host_client.post(_gen_url(stage), _post_data(shown, **data))
+        codes = {m.code.rpartition(":")[2]: m for m in Match.objects.filter(stage=stage)}
+        assert set(codes) == {"PO", "F", "3RD"}
+        assert codes["F"].home_team.name == "T1"
+        assert {codes["PO"].home_team.name, codes["PO"].away_team.name} == {"T0", "T2"}
+
+    def test_page_playoff_of_three_teams_commits(self, host_client, league):
+        stage, _teams = _stage(
+            league,
+            STAGE_TYPE_SINGLE_ELIM,
+            3,
+            se_bracket_size=3,
+            knockout_format="page_playoff",
+            third_place_match=False,
+        )
+        shown = host_client.get(_gen_url(stage))
+        assert "Play-off" in shown.content.decode()
+        host_client.post(_gen_url(stage), _post_data(shown))
+        assert sorted(m.code.rpartition(":")[2] for m in Match.objects.filter(stage=stage)) == [
+            "F",
+            "PO",
+        ]
+
+    def test_final_and_third_swap_commits(self, host_client, league):
+        stage, teams = _stage(
+            league,
+            STAGE_TYPE_SINGLE_ELIM,
+            4,
+            se_bracket_size=4,
+            knockout_format="final_third",
+            third_place_match=True,
+        )
+        data = {"seat-s2": teams[2].pk, "seat-s3": teams[1].pk}
+        shown = host_client.get(_gen_url(stage), data)
+        host_client.post(_gen_url(stage), _post_data(shown, **data))
+        by_code = {m.code.rpartition(":")[2]: m for m in Match.objects.filter(stage=stage)}
+        assert {by_code["F"].home_team.name, by_code["F"].away_team.name} == {"T0", "T2"}
+        assert {by_code["3RD"].home_team.name, by_code["3RD"].away_team.name} == {"T1", "T3"}
+
+
 def test_the_commit_is_logged_with_the_edits(host_client, league):
     stage, teams = _stage(league, STAGE_TYPE_SWISS, 4, swiss_rounds=2)
     data = {"seat-m0a": teams[2].pk, "seat-m1h": teams[1].pk}
