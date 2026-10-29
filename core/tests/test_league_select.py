@@ -111,11 +111,12 @@ def test_unticking_an_unused_league_deletes_it(host_client, tournament):
 @pytest.mark.parametrize(
     ("make_usage", "reason"),
     [
-        (lambda league: TeamFactory(league=league), "1 team(s)"),
-        (lambda league: StageFactory(league=league), "1 stage(s)"),
+        (lambda league: TeamFactory(league=league), "1 team"),
+        (lambda league: TeamFactory.create_batch(2, league=league), "2 teams"),
+        (lambda league: StageFactory(league=league), "1 stage"),
         (
             lambda league: FieldFactory(tournament=league.tournament).leagues.add(league),
-            "1 field(s)",
+            "1 field",
         ),
     ],
 )
@@ -125,7 +126,7 @@ def test_a_league_in_use_is_locked(host_client, tournament, make_usage, reason):
     row = _rows(host_client.get(_url(tournament)))["OPEN"]
     assert row.checked
     assert row.disabled
-    assert reason in row.blocked
+    assert f"In use: {reason}." in row.blocked
     # A disabled box is never posted: the league must survive its absence.
     _save(host_client, tournament)
     assert _abbrevs(tournament) == ["OPEN"]

@@ -8,6 +8,7 @@ from django.contrib import messages
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Exists, F, OuterRef
 from django.shortcuts import redirect
+from django.template.defaultfilters import pluralize
 from django.urls import reverse
 from django.views import View
 from django.views.generic import ListView, TemplateView
@@ -453,11 +454,11 @@ class _PickerRow:
 def _in_use(league) -> str:
     """Why unticking ``league`` must not delete it ("" when nothing hangs off it)."""
     counts = [
-        (league.team_count, "team(s)"),
-        (league.stage_count, "stage(s)"),
-        (league.field_count, "field(s)"),
+        (league.team_count, "team"),
+        (league.stage_count, "stage"),
+        (league.field_count, "field"),
     ]
-    parts = [f"{n} {noun}" for n, noun in counts if n]
+    parts = [f"{n} {noun}{pluralize(n)}" for n, noun in counts if n]
     return f"In use: {', '.join(parts)}." if parts else ""
 
 

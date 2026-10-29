@@ -381,7 +381,7 @@ def test_fill_adds_the_window_on_every_tournament_day(host_client, tournament, l
     response = host_client.post(_url("field_fill_availability", league))
     assert response.url == _url("field_list", league)
     assert _windows(field) == [(day, NINE, FIVE_PM) for day in days]
-    assert _message(response) == "Added 3 availability window(s) of 09:00-17:00."
+    assert _message(response) == "Added 3 availability windows of 09:00-17:00."
 
 
 def test_fill_skips_field_days_with_a_window_and_is_safe_to_repeat(
@@ -396,7 +396,7 @@ def test_fill_skips_field_days_with_a_window_and_is_safe_to_repeat(
     response = host_client.post(url)
     assert field.availability.count() == 3  # the hand-made window plus two filled days
     assert other.availability.count() == 3
-    assert "Skipped 1 field-day(s)" in _message(response)
+    assert "Skipped 1 field-day that already had" in _message(response)
 
     host_client.post(url)
     assert FieldAvailability.objects.filter(field__in=[field, other]).count() == 6

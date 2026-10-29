@@ -21,6 +21,7 @@ from auditlog.models import LogEntry
 from django.contrib import messages
 from django.db.models import Count
 from django.shortcuts import get_object_or_404, redirect
+from django.template.defaultfilters import pluralize
 from django.views.generic import ListView, TemplateView, View
 from django.views.generic.edit import CreateView, UpdateView
 
@@ -228,9 +229,9 @@ class _FillAvailability(_LeagueFieldScope, CapabilityRequiredMixin, View):
             messages.info(request, "This league has no fields you can change yet.")
             return redirect(list_url)
         skipped = len(days) * len(fields) - len(new)
-        text = f"Added {len(new)} availability window(s) of {window}."
+        text = f"Added {len(new)} availability window{pluralize(len(new))} of {window}."
         if skipped:
-            text += f" Skipped {skipped} field-day(s) that already had a window."
+            text += f" Skipped {skipped} field-day{pluralize(skipped)} that already had a window."
         messages.success(request, text)
         return redirect(list_url)
 
