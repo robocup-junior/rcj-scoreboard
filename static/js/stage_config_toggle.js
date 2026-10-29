@@ -12,7 +12,10 @@
     wrappers.forEach((wrapper) => {
       const matches = wrapper.dataset.stageConfigFor === selected;
       wrapper.hidden = !matches;
-      wrapper.querySelectorAll("input, select").forEach((el) => { el.disabled = !matches; });
+      wrapper.querySelectorAll("input, select").forEach((el) => {
+        if (el.hasAttribute("data-locked")) return; // server-locked (e.g. fixtures exist)
+        el.disabled = !matches;
+      });
     });
     // A final alone has no semi-finals to lose, so there is no third-place match to ask about.
     const size = document.querySelector("[name=se_bracket_size]");

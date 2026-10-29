@@ -185,6 +185,12 @@ def test_third_place_choice_is_locked_once_fixtures_exist():
     field = form.fields["third_place_match"]
     assert field.disabled
     assert "unfreeze" in field.help_text
+    assert 'data-locked="true"' in str(form["third_place_match"])
     assert form.is_valid(), form.errors
     form.save()
     assert SoccerStageConfig.objects.get(stage=stage).third_place_match is True
+
+
+def test_unlocked_third_place_choice_carries_no_lock_marker():
+    form = _form(SE, instance=StageFactory(stage_type=SE), se_bracket_size=4)
+    assert "data-locked" not in str(form["third_place_match"])

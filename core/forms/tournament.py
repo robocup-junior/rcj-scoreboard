@@ -379,6 +379,8 @@ class StageForm(forms.ModelForm):
             # The bracket was generated with this value; changing it needs an unfreeze.
             third = self.fields["third_place_match"]
             third.disabled = True
+            # Marks the lock for stage_config_toggle.js, which re-enables inputs it shows.
+            third.widget.attrs["data-locked"] = "true"
             third.help_text = "Fixtures exist; unfreeze to change."
 
     def clean(self):
