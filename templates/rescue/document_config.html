@@ -17,6 +17,7 @@
 {% include "_error_summary.html" %}
 {{ builder_blocks|json_script:"blocks-data" }}
 
+{% if read_only %}<p class="muted">This tournament is archived, so the config is read-only.</p>{% endif %}
 <div class="panel mb-3">
   <div class="panel-head">
     <div class="panel-title">Settings</div>
@@ -53,7 +54,7 @@
         </div>
       </div>
 
-      <button type="submit" class="btn btn-primary mt-3">Save</button>
+      {% if not read_only %}<button type="submit" class="btn btn-primary mt-3">Save</button>{% endif %}
     </form>
   </div>
 </div>

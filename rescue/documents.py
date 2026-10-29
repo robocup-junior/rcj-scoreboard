@@ -650,7 +650,15 @@ class RescueDocumentConfigView(CapabilityRequiredMixin, LeagueScopedMixin, Templ
     def get(self, request, *args, **kwargs):
         from rescue.forms import RescueDocumentConfigForm
 
-        league, config = self._get_or_create_config()
+        if self.tournament.is_archived:
+            # An archived tournament takes no writes, so the first visit must not create the
+            # row: show the saved config, or the defaults when there is none, read-only.
+            league = _require_rescue_league(self.league)
+            config = RescueDocumentConfig.objects.filter(league=league).first() or (
+                RescueDocumentConfig(league=league, tournament=self.tournament)
+            )
+        else:
+            league, config = self._get_or_create_config()
         form = RescueDocumentConfigForm(instance=config, tournament=self.tournament)
         return render(request, self.template_name, self._context(league, config, form))
 
@@ -698,6 +706,7 @@ class RescueDocumentConfigView(CapabilityRequiredMixin, LeagueScopedMixin, Templ
             "config": config,
             "form": form,
             "builder_blocks": builder_blocks,
+            "read_only": self.tournament.is_archived,
             "raw_blocks_json": raw_blocks_json,
         }
 
@@ -854,7 +863,7 @@ def _render_blocks(config, document, errors=None, answers=None):
     errors = errors or {}
     if answers is None:
         answers = document.answers
-    files_by_qid = {f.question_id: f for f in document.files.all()}
+    files_by_qid = {f.question_id: f for f in document.files.all()} if document.pk else {}
     rendered = []
     for block in config.blocks:
         questions = []
@@ -976,13 +985,19 @@ class RescueDocumentFormView(TeamPortalMixin, View):
         # Lazily create the RescueTeamDocument row itself (not just the
         # RescueTeamProfile, already guaranteed by TeamPortalMixin) the
         # first time this team's portal document page is visited.
+        if self.request.method != "POST" and self.tournament.is_archived:
+            # Archived: no writes, so no row. An unsaved default stands in (nothing submitted).
+            existing = RescueTeamDocument.objects.filter(profile=self.profile).first()
+            return existing or RescueTeamDocument(profile=self.profile)
         document, _created = RescueTeamDocument.objects.get_or_create(profile=self.profile)
         return document
 
     def get(self, request, *args, **kwargs):
         config = self._config()
         document = self._document()
-        editable = self.staff_can(Cap.RESCUE_DOCS_CONFIGURE) or document.is_editable(config)
+        editable = not self.tournament.is_archived and (
+            self.staff_can(Cap.RESCUE_DOCS_CONFIGURE) or document.is_editable(config)
+        )
         return self._render(request, config, document, editable=editable)
 
     def post(self, request, *args, **kwargs):
