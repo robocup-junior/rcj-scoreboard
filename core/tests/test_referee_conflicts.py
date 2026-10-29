@@ -25,6 +25,7 @@ from soccer.tests.scheduling_helpers import (
     pending_match,
     scheduled_match,
 )
+from tests.audit_guard import unlogged_writes
 from tests.helpers import assert_access, make_caller
 
 pytestmark = pytest.mark.django_db
@@ -219,7 +220,8 @@ def test_a_conflict_with_an_upcoming_assignment_asks_then_unassigns(
     played = scheduled_match(stage, start=at(tour, 11), home_team=alpha)
     MatchRefereeFactory(match=match, referee=referee)
     MatchRefereeFactory(match=played, referee=referee)
-    type(played).objects.filter(pk=played.pk).update(status="completed")
+    with unlogged_writes("test data: a played match"):
+        type(played).objects.filter(pk=played.pk).update(status="completed")
     if via == "form":
         url = _url("referee_edit", tour, pk=referee.pk)
         data = _form_data(conflict_teams=[alpha.pk], leagues=[league.pk])

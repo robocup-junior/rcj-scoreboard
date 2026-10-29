@@ -21,6 +21,7 @@ from soccer.models import (
     SoccerStageConfig,
 )
 from soccer.tests import factories
+from tests.audit_guard import unlogged_writes
 from tests.helpers import make_scorer
 
 pytestmark = pytest.mark.django_db
@@ -203,7 +204,8 @@ def test_admin_refuses_conflict_with_upcoming_assigned_match(admin_client):
     assert "X#1:1" in response.content.decode()
     assert not RefereeTeamConflict.objects.exists()
 
-    Match.objects.filter(pk=match.pk).update(status=Match.Status.COMPLETED)
+    with unlogged_writes("test data: a completed match"):
+        Match.objects.filter(pk=match.pk).update(status=Match.Status.COMPLETED)
     response = admin_client.post(reverse("admin:soccer_refereeteamconflict_add"), data)
     assert response.status_code == 302
     assert RefereeTeamConflict.objects.count() == 1

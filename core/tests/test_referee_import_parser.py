@@ -505,7 +505,8 @@ def test_new_team_conflict_lists_the_assignment_it_unassigns(tournament, league,
 
 def test_team_conflict_leaves_played_matches_alone(tournament, league, assigned):
     _, match = assigned
-    Match.objects.filter(pk=match.pk).update(status=Match.Status.COMPLETED)
+    with unlogged_writes("test data: a completed match"):
+        Match.objects.filter(pk=match.pk).update(status=Match.Status.COMPLETED)
     row = _file_row(tournament, teams=match.home_team.name)
     assert "unassign_match_ids" not in row.data
     assert "unassign" not in row.warnings

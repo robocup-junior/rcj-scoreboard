@@ -5,6 +5,7 @@ from soccer import assignments
 from soccer.models import Match, MatchReferee, RefereeTeamConflict
 from soccer.tests.factories import RefereeFactory, RefereeTeamConflictFactory
 from soccer.tests.scheduling_helpers import at, eligible_referee, scheduled_match
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -192,7 +193,8 @@ def test_update_conflicts_asks_again_for_a_match_assigned_since(match, stage):
 def test_update_conflicts_leaves_played_and_cancelled_matches_alone(match, status):
     ref = eligible_referee(match.stage.league)
     assignments.assign_referee(match, ref)
-    Match.objects.filter(pk=match.pk).update(status=status)
+    with unlogged_writes("test data: a played or cancelled match"):
+        Match.objects.filter(pk=match.pk).update(status=status)
     assignments.update_conflicts(ref, add=[match.home_team_id])
     assert MatchReferee.objects.filter(match=match, referee=ref).exists()
     assert ref.conflicts.count() == 1

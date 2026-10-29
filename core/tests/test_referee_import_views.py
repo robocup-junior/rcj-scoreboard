@@ -24,6 +24,7 @@ from soccer.tests.factories import (
     RefereeLeagueEligibilityFactory,
     RefereeTeamConflictFactory,
 )
+from tests.audit_guard import unlogged_writes
 from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
@@ -274,7 +275,8 @@ def _conflict_setup(host_client, tournament, stage, *, played=False):
     )
     MatchRefereeFactory(match=match, referee=mia)
     if played:
-        Match.objects.filter(pk=match.pk).update(status=Match.Status.COMPLETED)
+        with unlogged_writes("test data: a completed match"):
+            Match.objects.filter(pk=match.pk).update(status=Match.Status.COMPLETED)
     league_abbrev = stage.league.abbrev
     row = f'Mia,Schulz,yes,,{league_abbrev},"{day} 09:00-12:00",{match.home_team.name}'
     return mia, match, row
