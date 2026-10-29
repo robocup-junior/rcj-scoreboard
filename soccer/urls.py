@@ -7,6 +7,7 @@ from core.views.sport import SportOverviewView
 from core.views.volunteer import SoccerVolunteerListView
 from soccer.views import (
     advance,
+    award_ranking,
     display,
     inspection,
     match_edit,
@@ -94,6 +95,12 @@ league_patterns = [
     path("standings/", standings.LeagueStandingsRedirectView.as_view(), name="league_standings"),
     path(
         "stages/<int:pk>/standings/", standings.StageStandingsView.as_view(), name="stage_standings"
+    ),
+    path("award-ranking/", award_ranking.AwardRankingView.as_view(), name="award_ranking"),
+    path(
+        "award-ranking/settings/",
+        award_ranking.AwardRankingSettingsView.as_view(),
+        name="award_ranking_settings",
     ),
     path("stages/<int:pk>/progress/", progress.StageProgressView.as_view(), name="stage_progress"),
     path("stages/<int:pk>/advance/", advance.AdvanceConfirmView.as_view(), name="advance_confirm"),

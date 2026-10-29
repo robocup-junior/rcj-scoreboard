@@ -1349,13 +1349,13 @@ def compute_material_scores(config):
     MAX raw score across the whole league, so one team's score cannot be
     computed in isolation.
 
-    Only ``score_mode="normalized"`` (Rescue's behaviour) exists so far; the absolute mode
-    for the soccer award ranking is added with that ranking.
+    ``score_mode="absolute"`` (the soccer materials) scores each team on its own, see
+    :func:`_compute_absolute_scores`.
 
     Returns ``{team_id: {"score": Decimal, "block_titles": [...]}}`` with a
     zero entry for every team in the league."""
-    if config.score_mode != RescueDocumentConfig.ScoreMode.NORMALIZED:
-        raise NotImplementedError("Absolute scoring is added with the award ranking.")
+    if config.score_mode == RescueDocumentConfig.ScoreMode.ABSOLUTE:
+        return _compute_absolute_scores(config)
     league = config.league
     review_blocks = config.review_blocks.prefetch_related("questions")
     teams = list(league.teams.all())
@@ -1440,4 +1440,83 @@ def compute_material_scores(config):
                 }
             )
         result[team.id] = {"score": total, "block_titles": block_titles}
+    return result
+
+
+def _question_average(ratings):
+    """One question's score: the plain average, or the average without the single highest and
+    lowest rating from ``MINIMUM_REVIEWER`` reviewers on (an Olympic trim)."""
+    n = len(ratings)
+    if n >= MINIMUM_REVIEWER:
+        return (sum(ratings) - min(ratings) - max(ratings)) / Decimal(n - 2)
+    if n:
+        return sum(ratings) / Decimal(n)
+    return Decimal(0)
+
+
+def material_max_points(config) -> Decimal:
+    """The most the material can give: the config's points, else the rubric's own maximum."""
+    if config.ranking_points is not None:
+        return Decimal(config.ranking_points)
+    return Decimal(str((config.scoring or {}).get("max_points", 0)))
+
+
+def _compute_absolute_scores(config):
+    """Absolute points (the soccer materials), with no comparison between teams.
+
+    Per question the reviewers' level points are averaged (trimmed from five reviewers on).
+    The rubric items count as the mean of each item's share of its top level, scaled to the
+    material's points less the bonus points; bonus items add their average points on top. The
+    total is capped at the material's points and reduced by the team's penalty percent (a late
+    hand-in's, or the host's). Drafts and reviews by people without a reviewer row do not count.
+
+    TDP (7 points, 2 of them bonus): four items at the top level give 5, two bonus items 2,
+    7 in all. Returns ``{team_id: {"score": Decimal, "reviewed": bool, "max_points": Decimal,
+    "block_titles": []}}`` with an entry for every team of the league.
+    """
+    league = config.league
+    max_points = material_max_points(config)
+    bonus_total = Decimal(str((config.scoring or {}).get("bonus_points", 0)))
+    questions = [q for block in config.review_blocks.all() for q in block.questions.all()]
+    authorized = set(
+        RescueDocumentReviewer.objects.filter(league=league).values_list("user_id", flat=True)
+    )
+    documents = {d.profile.team_id: d for d in config.team_documents.select_related("profile")}
+    reviews_by_document = defaultdict(list)
+    if documents:
+        for review in RescueDocumentReview.objects.filter(
+            document_id__in=[d.id for d in documents.values()], submitted_at__isnull=False
+        ):
+            if review.reviewer_id in authorized:
+                reviews_by_document[review.document_id].append(review)
+
+    def top(question):
+        points = [Decimal(str(level["points"])) for level in question.levels or []]
+        return max(points) if points else Decimal(question.scale_most)
+
+    result = {}
+    for team in league.teams.all():
+        document = documents.get(team.id)
+        reviews = reviews_by_document.get(document.id, []) if document else []
+        shares, bonus = [], Decimal(0)
+        for question in questions:
+            qid = str(question.id)
+            ratings = [
+                Decimal(str(r.scores[qid])) for r in reviews if r.scores.get(qid) not in (None, "")
+            ]
+            average = _question_average(ratings)
+            if question.bonus:
+                bonus += min(average, top(question))
+            elif top(question):
+                shares.append(average / top(question))
+        core = (sum(shares) / Decimal(len(shares))) if shares else Decimal(0)
+        score = min(core * (max_points - bonus_total) + bonus, max_points)
+        penalty = Decimal(document.penalty_percent) if document else Decimal(0)
+        score = score * (Decimal(100) - penalty) / Decimal(100)
+        result[team.id] = {
+            "score": score.quantize(Decimal("0.01")),
+            "reviewed": bool(reviews),
+            "max_points": max_points,
+            "block_titles": [],
+        }
     return result

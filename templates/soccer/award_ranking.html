@@ -1,0 +1,55 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <span class="cur">Award ranking</span>
+{% endblock %}
+
+{% block tournament_heading %}<span class="lg-code">{{ league.abbrev }}</span> Award ranking{% endblock %}
+
+{% block tournament_content %}
+{% if not ranking.scoring.disclosed %}<p class="muted"><span class="pill mute">Not disclosed</span> Only staff can see this page until it is disclosed.</p>{% endif %}
+{% if not ranking.has_gameplay %}<p class="muted">No stage is finished yet, so no gameplay points are counted.</p>{% endif %}
+<div class="table-responsive">
+  <table class="table award-ranking">
+    <thead>
+      <tr>
+        <th scope="col">#</th><th scope="col">Team</th><th scope="col">Gameplay</th>
+        {% for config in ranking.material_columns %}<th scope="col">{{ config.get_kind_display }}</th>{% endfor %}
+        {% for criterion in ranking.criteria %}<th scope="col">{{ criterion|capfirst }}</th>{% endfor %}
+        <th scope="col">Total</th>
+        {% for config in ranking.review_only_columns %}<th scope="col" class="muted">{{ config.get_kind_display }} (review only)</th>{% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in ranking.rows %}
+        <tr>
+          <td data-label="Rank">{{ row.rank }}</td>
+          <td data-label="Team">{{ row.team.name }}</td>
+          <td data-label="Gameplay">{{ row.gameplay|floatformat:"-2" }}{% if row.place %} <span class="muted">(place {{ row.place }})</span>{% endif %}</td>
+          {% for config in ranking.material_columns %}<td data-label="{{ config.get_kind_display }}">{% for kind, value in row.materials.items %}{% if kind == config.kind %}{{ value|floatformat:"-2" }}{% endif %}{% endfor %}</td>{% endfor %}
+          {% for criterion in ranking.criteria %}<td data-label="{{ criterion|capfirst }}">{% for key, value in row.hand_entered.items %}{% if key == criterion %}{{ value|floatformat:"-2" }}{% endif %}{% endfor %}</td>{% endfor %}
+          <td data-label="Total"><strong>{{ row.total|floatformat:"-2" }}</strong></td>
+          {% for config in ranking.review_only_columns %}<td class="muted" data-label="{{ config.get_kind_display }}">{% for kind, value in row.review_only.items %}{% if kind == config.kind %}{{ value|floatformat:"-2" }}{% endif %}{% endfor %}</td>{% endfor %}
+        </tr>
+      {% empty %}
+        <tr><td colspan="9" class="muted">This league has no teams.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+<p class="muted">The total is the plain sum of the criteria. Ties go to the better gameplay place.</p>
+
+{% if can_configure and not tournament.is_archived %}
+<form method="post" action="{% url 'soccer:award_ranking_settings' slug=tournament.slug abbrev=league.abbrev %}" class="panel mt-3">
+  {% csrf_token %}
+  <div class="panel-head"><div class="panel-title">Gameplay points (Table 1) and disclosure</div></div>
+  <div class="panel-body">
+    <label class="d-block">Points of the first places, in order <input type="text" name="top_points" value="{{ top_points_text }}"></label>
+    <label class="d-block">Later places score this number minus the place <input type="number" step="any" name="base" value="{{ ranking.scoring.base|floatformat:'-2' }}"></label>
+    <label class="d-block"><input type="checkbox" name="disclosed"{% if ranking.scoring.disclosed %} checked{% endif %}> Disclosed (visible to everyone)</label>
+    <button type="submit" class="btn btn-primary mt-2">Save</button>
+  </div>
+</form>
+{% endif %}
+{% endblock %}
