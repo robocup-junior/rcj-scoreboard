@@ -1,4 +1,4 @@
-{% load tz %}
+{% load tz reach_tags %}
 <div class="mre-meta">
   <span class="lg-code">{{ m.code }}</span>
   <span class="mre-league-abbrev">{{ m.stage.league.abbrev }}</span>
@@ -16,4 +16,5 @@
   {% else %}
     <a class="mre-open-link" href="{% url 'soccer:match_edit' slug=tournament.slug code=m.code %}">Open →</a>
   {% endif %}
+  {% team_reach m.home_team %}{% team_reach m.away_team %}
 </div>

@@ -247,8 +247,9 @@ def test_query_count_does_not_grow_per_match(scorer_client, stage, django_assert
         MatchFactory(stage=stage, group=1, sequence=sequence)
     scorer_client.get(progress_url(stage))
     # 32 plus the to-do engine's fixed load (stage steps only) for the Next button (#386),
-    # plus 1: the shell looks up reviewer rows whenever the tournament has a soccer league (#402).
-    with django_assert_max_num_queries(39):
+    # plus 1: the shell looks up reviewer rows whenever the tournament has a soccer league (#402),
+    # plus 1: the teams' Discord/phone for "Reach team" (#384).
+    with django_assert_max_num_queries(40):
         scorer_client.get(progress_url(stage))
 
 
