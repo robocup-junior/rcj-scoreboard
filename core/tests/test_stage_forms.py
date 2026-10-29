@@ -96,7 +96,7 @@ def test_save_keeps_seeding_fields():
 def test_edit_form_prefills_existing_config_value():
     stage = StageFactory(stage_type=SE)
     SoccerStageConfig.objects.create(stage=stage, se_bracket_size=16)
-    assert StageForm(instance=stage).initial["se_bracket_size"] == 16
+    assert StageForm(instance=stage).initial["se_bracket_size"] == "16"
 
 
 @pytest.mark.parametrize(
@@ -138,15 +138,80 @@ def test_rerendered_create_form_does_not_offer_the_js_name_swap():
     assert "data-stage-name-defaults" not in form.fields["name"].widget.attrs
 
 
-def test_bracket_size_choices_are_named_by_first_round_in_ascending_order():
-    labels = [label for _, label in StageForm().fields["se_bracket_size"].choices if label][:5]
+def test_knockout_choices_are_named_by_first_round_in_ascending_order():
+    labels = [label for _, label in StageForm().fields["se_bracket_size"].choices if label][:7]
     assert labels == [
         "Final (2 teams)",
+        "Page playoff (1st waits in the final; 2nd plays 3rd)",
+        "Final and third place (top 4, no semi-finals)",
         "Semi-finals (4 teams)",
         "Quarter-finals (8 teams)",
         "Round of 16 (16 teams)",
         "Round of 32 (32 teams)",
     ]
+
+
+@pytest.mark.parametrize(
+    ("choice", "third", "stored"),
+    [
+        ("page_playoff", True, ("page_playoff", 4, True)),
+        ("page_playoff", False, ("page_playoff", 3, False)),
+        # A final plus a third place always plays for third, whatever the checkbox says.
+        ("final_third", False, ("final_third", 4, True)),
+        ("4", False, ("bracket", 4, False)),
+    ],
+)
+def test_save_maps_the_knockout_choice_to_format_and_size(choice, third, stored):
+    stage = StageFactory(stage_type=SE)
+    extra = {"third_place_match": "on"} if third else {}
+    form = _form(SE, instance=stage, se_bracket_size=choice, **extra)
+    assert form.is_valid(), form.errors
+    form.save()
+    config = SoccerStageConfig.objects.get(stage=stage)
+    assert (config.knockout_format, config.se_bracket_size, config.third_place_match) == stored
+
+
+def test_switching_a_stage_back_to_a_bracket_resets_the_format():
+    stage = StageFactory(stage_type=SE)
+    SoccerStageConfig.objects.create(
+        stage=stage, se_bracket_size=3, knockout_format="page_playoff", third_place_match=False
+    )
+    form = _form(SE, instance=stage, se_bracket_size="8")
+    assert form.is_valid(), form.errors
+    form.save()
+    config = SoccerStageConfig.objects.get(stage=stage)
+    assert (config.knockout_format, config.se_bracket_size) == ("bracket", 8)
+
+
+def test_other_stage_types_always_store_the_bracket_format():
+    stage = StageFactory(stage_type=SE)
+    SoccerStageConfig.objects.create(
+        stage=stage, se_bracket_size=3, knockout_format="page_playoff", third_place_match=False
+    )
+    stage.stage_type = RR
+    form = _form(RR, instance=stage, rr_legs=1)
+    assert form.is_valid(), form.errors
+    form.save()
+    config = SoccerStageConfig.objects.get(stage=stage)
+    assert (config.knockout_format, config.rr_legs, config.se_bracket_size) == ("bracket", 1, None)
+
+
+@pytest.mark.parametrize(
+    ("knockout_format", "size", "choice"),
+    [("bracket", 8, "8"), ("page_playoff", 4, "page_playoff"), ("final_third", 4, "final_third")],
+)
+def test_edit_form_preselects_the_stored_knockout(knockout_format, size, choice):
+    stage = StageFactory(stage_type=SE)
+    SoccerStageConfig.objects.create(
+        stage=stage, se_bracket_size=size, knockout_format=knockout_format
+    )
+    assert StageForm(instance=stage).initial["se_bracket_size"] == choice
+
+
+def test_unknown_knockout_choice_is_refused():
+    form = _form(SE, se_bracket_size="3")
+    assert not form.is_valid()
+    assert "se_bracket_size" in form.errors
 
 
 @pytest.mark.parametrize("checked", [True, False])

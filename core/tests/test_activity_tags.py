@@ -175,7 +175,9 @@ def test_an_explicit_event_wins_and_access_events_make_access_entries():
 # --- What the hooks write ---------------------------------------------------------------
 
 
-def test_a_result_entry_involves_both_teams_its_league_field_and_referees(scorer_client, stage):
+def test_a_result_entry_involves_both_teams_its_league_field_and_referees(
+    scorer_client, scorer, stage
+):
     field = factories.FieldFactory(tournament=stage.league.tournament)
     field.leagues.add(stage.league)
     match = _scheduled_match(stage, field=field)
@@ -196,6 +198,7 @@ def test_a_result_entry_involves_both_teams_its_league_field_and_referees(scorer
         "field_ids": [field.pk],
         "match_id": match.pk,
         "match_code": match.code,
+        "user_ids": [scorer.pk],
     }
     assert (data["category"], data["event"], data["source"]) == (
         "gameplay",

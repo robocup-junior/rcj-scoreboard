@@ -16,7 +16,7 @@ from soccer.fixtures import (
     generate_single_elim,
     resolve_downstream_placeholders,
 )
-from soccer.fixtures.resolve import _winner_loser
+from soccer.fixtures.resolve import winner_loser
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match, MatchReferee
 from soccer.services.match_writes import resolve_downstream_placeholders_best_effort
 from soccer.tests.factories import (
@@ -64,7 +64,7 @@ def test_winner_loser(status, goals, points, expected):
     match.refresh_from_db()
     home, away = match.home_team, match.away_team
     want = {"home": (home, away), "away": (away, home), None: (None, None)}[expected]
-    assert _winner_loser(match) == want
+    assert winner_loser(match) == want
 
 
 def _bracket(size=4, *, bronze=True, abbrev=None, stage_order=None):
@@ -320,3 +320,32 @@ class TestConflictedRefereeInAFilledSlot:
             )
         )
         assert b"Needs a referee." in edit.content
+
+
+@pytest.mark.django_db
+class TestPageAndFinalThirdResolve:
+    def _page_playoff(self, size=4):
+        stage, _ = make_soccer_stage(
+            STAGE_TYPE_SINGLE_ELIM,
+            entries=size,
+            se_bracket_size=size,
+            knockout_format="page_playoff",
+            third_place_match=size == 4,
+        )
+        return {m.code.rpartition(":")[2]: m for m in generate_single_elim(stage)}
+
+    def test_the_playoff_winner_goes_to_the_final_and_the_loser_to_third_place(self):
+        m = self._page_playoff()
+        report_match(m["PO"], 1, 2)
+        assert resolve_downstream_placeholders(m["PO"]) == 2
+        final, third = _fresh(m["F"], m["3RD"])
+        assert final.home_team_id == m["F"].home_team_id  # the top seed waited
+        assert final.away_team_id == m["PO"].away_team_id
+        assert third.away_team_id == m["PO"].home_team_id
+        assert third.home_team_id is not None  # seed 4 was there from the start
+
+    def test_without_a_third_place_match_only_the_final_fills(self):
+        m = self._page_playoff(3)
+        report_match(m["PO"], 3, 0)
+        assert resolve_downstream_placeholders(m["PO"]) == 1
+        assert _fresh(m["F"])[0].away_team_id == m["PO"].home_team_id
