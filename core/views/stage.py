@@ -28,7 +28,8 @@ from core.roles import Cap
 from core.views.league import _fixture_summaries, format_suggestion_inputs, next_stage_ready
 from core.views.ordering import AppendOrderMixin, ReorderMixin
 from soccer.format_suggestions import suggest_formats
-from soccer.models import SOCCER_LEAGUE_APP, STAGE_TYPE_SINGLE_ELIM, SoccerStageConfig
+from soccer.models import STAGE_TYPE_SINGLE_ELIM, SoccerStageConfig
+from soccer.stage_plan import create_stage_plan
 
 
 class _StageOrderMixin:
@@ -315,25 +316,7 @@ class StageReorderView(
 
 def create_suggested_stages(league, suggestion) -> list[Stage]:
     """Stages ``1..N`` with their configs; each later stage is seeded from the one before."""
-    stages = []
-    for order, spec in enumerate(suggestion.stages, start=1):
-        stage = Stage.objects.create(
-            league=league,
-            name=spec.name,
-            order=order,
-            league_app=SOCCER_LEAGUE_APP,
-            stage_type=spec.stage_type,
-        )
-        SoccerStageConfig.objects.create(
-            stage=stage,
-            rr_legs=spec.rr_legs,
-            swiss_rounds=spec.swiss_rounds,
-            se_bracket_size=spec.se_bracket_size,
-            num_qualifiers=spec.num_qualifiers,
-            seed_source_stage=stages[-1] if stages else None,
-        )
-        stages.append(stage)
-    return stages
+    return create_stage_plan(league, suggestion.stages)
 
 
 class StageApplySuggestionView(

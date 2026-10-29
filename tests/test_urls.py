@@ -275,6 +275,7 @@ EXPECTED_GATES = {
         "tournament:setup_checklist_toggle",
         "tournament:setup_days",
         "tournament:setup_leagues",
+        "tournament:setup_plans",
         "tournament:setup_venue",
     },
     "_VolunteerRequestDeciderMixin": {

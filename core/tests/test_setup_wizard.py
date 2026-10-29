@@ -28,7 +28,7 @@ def templated(tournament):
 
 
 def test_access(client_for, tournament):
-    for name in ("", "leagues", "days", "venue"):
+    for name in ("", "leagues", "days", "venue", "plans"):
         url = _url(name, tournament)
         assert_access(client_for, url, anon=404, viewer=403, scorer=403, host=200, region_admin=200)
     assert_access(
@@ -429,3 +429,66 @@ def test_the_venue_save_refuses_an_archived_tournament(host_client, soccer_leagu
     soccer_leagues.save()
     assert _venue_post(host_client, soccer_leagues, tables_2v2=1).status_code == 423
     assert not soccer_leagues.fields.exists()
+
+
+# --- the stage plans step --------------------------------------------------------
+
+
+def _plans_post(client, tournament, leagues, **extra):
+    data = {}
+    for league, rounds in leagues:
+        data.update({f"use_{league.pk}": "on", f"rounds_{league.pk}": rounds})
+    return client.post(_url("plans", tournament), {**data, **extra})
+
+
+def test_the_plans_step_makes_the_templates_plan_for_each_league(host_client, soccer_leagues):
+    sir, sv = soccer_leagues.leagues.filter(abbrev__in=["SIR", "SV"]).order_by("abbrev")
+    response = _plans_post(host_client, soccer_leagues, [(sir, 4), (sv, 3)])
+    assert response.status_code == 302
+    assert [s.name for s in sir.stages.order_by("order")] == ["Swiss", "Finals"]
+    assert sir.stages.get(name="Swiss").soccer_config.swiss_rounds == 4
+    assert sv.stages.get(name="Swiss").soccer_config.swiss_rounds == 3
+    finals = sir.stages.get(name="Finals").soccer_config
+    assert (finals.knockout_format, finals.se_bracket_size) == ("bracket", 4)
+
+
+def test_a_league_that_has_stages_is_left_alone(host_client, soccer_leagues):
+    from core.tests.factories import StageFactory
+
+    sir = soccer_leagues.leagues.get(abbrev="SIR")
+    existing = StageFactory(league=sir)
+    page = host_client.get(_url("plans", soccer_leagues))
+    assert [lg.abbrev for lg in page.context["planned_leagues"]] == ["SIR"]
+    assert all(row["league"].abbrev != "SIR" for row in page.context["form"].leagues)
+    sv = soccer_leagues.leagues.get(abbrev="SV")
+    _plans_post(host_client, soccer_leagues, [(sir, 4), (sv, 4)])
+    assert list(sir.stages.all()) == [existing]
+    assert sv.stages.count() == 2
+
+
+def test_unticked_leagues_get_nothing_and_the_step_can_be_skipped(host_client, soccer_leagues):
+    assert host_client.post(_url("plans", soccer_leagues), {}).status_code in (302, 400)
+    assert not soccer_leagues.leagues.filter(stages__isnull=False).exists()
+
+
+def test_swiss_rounds_are_capped_by_the_expected_teams(host_client, soccer_leagues):
+    sir = soccer_leagues.leagues.get(abbrev="SIR")
+    response = _plans_post(host_client, soccer_leagues, [(sir, 9)], **{f"expected_{sir.pk}": 4})
+    assert response.status_code == 400
+    assert "at most 3" in str(response.context["form"].errors)
+    assert not sir.stages.exists()
+
+
+def test_without_a_template_there_is_no_plan_to_apply(host_client, tournament):
+    league = LeagueFactory(tournament=tournament, league_type="soccer")
+    response = _plans_post(host_client, tournament, [(league, 3)])
+    assert response.status_code == 400
+    assert not league.stages.exists()
+
+
+def test_the_plans_save_refuses_an_archived_tournament(host_client, soccer_leagues):
+    sir = soccer_leagues.leagues.get(abbrev="SIR")
+    soccer_leagues.is_archived = True
+    soccer_leagues.save()
+    assert _plans_post(host_client, soccer_leagues, [(sir, 3)]).status_code == 423
+    assert not sir.stages.exists()
