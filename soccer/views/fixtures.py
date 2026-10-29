@@ -25,7 +25,12 @@ from soccer.fixtures import (
     predict_single_elim_specs,
 )
 from soccer.fixtures.common import group_sort_key
-from soccer.fixtures.single_elim import bracket_round_count, is_planned_row, plan_single_elim
+from soccer.fixtures.single_elim import (
+    GeneratedBracket,
+    bracket_round_count,
+    is_planned_row,
+    plan_single_elim,
+)
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
@@ -278,8 +283,10 @@ class StageGenerateFixturesView(StageActionView):
         except FixtureGenerationError as exc:
             return self.render_error(first_message_of(exc))
         fixtures_url = f"{self.url('tournament:entry_list')}#fixtures"
+        notes = result.notes() if isinstance(result, GeneratedBracket) else ""
         self.flash_autoplace_link(
-            f"Generated {match_count(generated_match_count(result))}.",
+            f"Generated {match_count(generated_match_count(result))}."
+            + (f" {notes}" if notes else ""),
             "Auto-place the schedule.",
             fixtures_url=fixtures_url,
         )
