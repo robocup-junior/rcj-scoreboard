@@ -2,6 +2,7 @@
 
 import datetime
 import zoneinfo
+from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.db.models import F
@@ -11,6 +12,7 @@ from django.urls import reverse
 from django.views import View
 
 from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
+from core.nav import safe_next_url
 from core.roles import Cap
 from soccer.assignments import needs_referee, required_referees
 from soccer.schedule_changes import (
@@ -45,6 +47,22 @@ def stage_schedule_url(stage):
     )
 
 
+def calendar_pick_url(match):
+    """The calendar's day view with ``match`` picked: free slots offered around the schedule."""
+    tz = zoneinfo.ZoneInfo(match.stage.league.tournament.timezone)
+    day = (
+        match.scheduled_start.astimezone(tz).date()
+        if match.scheduled_start
+        else match.stage.league.tournament.start_date
+    )
+    query = urlencode({"view": "day", "date": day.isoformat(), "pick": match.code})
+    return (
+        reverse("tournament:calendar", kwargs={"slug": match.stage.league.tournament.slug})
+        + "?"
+        + query
+    )
+
+
 def _change(form):
     data = form.cleaned_data
     return ScheduleChange(
@@ -68,11 +86,27 @@ class MatchScheduleView(MatchMixin, CapabilityRequiredMixin, View):
         match = self.get_match()
         if match.stage.league_app != "soccer":
             raise Http404
-        return MatchScheduleForm(
+        form = MatchScheduleForm(
             data,
             match=match,
             can_manage_referees=Cap.REFEREES_MANAGE in self.staff.caps(match.stage.league),
         )
+        if data is None:
+            self._prefill_from_calendar(form, match)
+        return form
+
+    def _prefill_from_calendar(self, form, match):
+        """The calendar's slot buttons open this form with ``start`` (local ISO) and ``field``."""
+        tz = zoneinfo.ZoneInfo(match.stage.league.tournament.timezone)
+        try:
+            start = datetime.datetime.fromisoformat(self.request.GET.get("start", ""))
+        except ValueError:
+            start = None
+        if start is not None:
+            form.initial["scheduled_start"] = start.replace(tzinfo=tz)
+        field = self.request.GET.get("field", "")
+        if field.isdigit() and form.fields["field"].queryset.filter(pk=int(field)).exists():
+            form.initial["field"] = int(field)
 
     def render_form(self, form, *, errors=(), status=200, checked=False, needs_confirm=False):
         match = self.get_match()
@@ -89,7 +123,9 @@ class MatchScheduleView(MatchMixin, CapabilityRequiredMixin, View):
                 saved_end=(match.scheduled_start + effective_match_duration(match))
                 if match.scheduled_start
                 else None,
-                return_url=stage_schedule_url(match.stage),
+                return_url=safe_next_url(self.request) or stage_schedule_url(match.stage),
+                next_url=safe_next_url(self.request),
+                calendar_pick_url=calendar_pick_url(match),
                 can_manage_referees=Cap.REFEREES_MANAGE in self.staff.caps(match.stage.league),
             ),
             status=status,
@@ -129,6 +165,7 @@ class MatchScheduleView(MatchMixin, CapabilityRequiredMixin, View):
                     actor=request.user,
                     persist=not preview,
                     confirm_blocked=request.POST.get("confirm_blocked") == "1",
+                    check_grid=True,
                 )
             except ScheduleChangeError as exc:
                 errors, stale, needs_confirm = exc.errors, exc.stale, exc.needs_confirm
@@ -178,7 +215,7 @@ class MatchScheduleView(MatchMixin, CapabilityRequiredMixin, View):
                 form, errors=errors, status=409 if stale else 400, needs_confirm=needs_confirm
             )
         messages.success(request, f"Schedule updated for {self.get_match().code}.")
-        return redirect(stage_schedule_url(self.get_match().stage))
+        return redirect(safe_next_url(request) or stage_schedule_url(self.get_match().stage))
 
 
 class StageScheduleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, View):

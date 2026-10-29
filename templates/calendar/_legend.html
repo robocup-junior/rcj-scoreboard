@@ -7,4 +7,8 @@
   <div><dt><span class="cal-swatch cal-run"></span></dt><dd>Rescue run (read-only)</dd></div>
   <div><dt><span class="cal-swatch cal-match is-flagged">&#9888;</span></dt><dd>Clash or warning: point at it for the reason</dd></div>
   <div><dt><span class="cal-swatch cal-closed"></span></dt><dd>Outside the table's playing times</dd></div>
+  {% if pick %}
+  <div><dt><span class="cal-swatch cal-candidate">&nbsp;</span></dt><dd>Free slot for {{ pick.code }}</dd></div>
+  <div><dt><span class="cal-swatch cal-candidate is-warn">&#9888;</span></dt><dd>Slot with a warning: you confirm it on the form</dd></div>
+  {% endif %}
 </dl>

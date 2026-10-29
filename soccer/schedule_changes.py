@@ -21,6 +21,8 @@ from soccer.scheduling import (
     Unplaced,
     _attempt_match,
     _build_preload,
+    _day_blocks,
+    _grid_for,
     _lock_tournament_rows,
     _overlaps,
     _ref_eligible_for_slot,
@@ -236,7 +238,30 @@ def _block_label(block, tz):
     return f"{block.name} ({start:%H:%M}-{end:%H:%M})"
 
 
-def _apply_changes(changes, *, persist, confirm_blocked=False):
+def off_grid_label(placement, state) -> str | None:
+    """Why the placement's start is not a slot-grid point of its league that day, if it is not.
+
+    ``None`` when it is on the grid, when the start did not change (an off-grid time that is
+    already stored stays valid) or when the league has no grid that day (no anchor).
+    """
+    match = placement.match
+    if placement.start == match.scheduled_start:
+        return None
+    league = match.stage.league
+    tz = zoneinfo.ZoneInfo(league.tournament.timezone)
+    local = placement.start.astimezone(tz)
+    day_start = datetime.datetime.combine(local.date(), datetime.time(), tzinfo=tz)
+    grid = _grid_for(league, day_start, state, _day_blocks(league, local.date(), state))
+    if grid is None or grid.snap_up(placement.start) == placement.start:
+        return None
+    anchor = grid.anchor.astimezone(tz)
+    minutes = int(grid.step.total_seconds() // 60)
+    return (
+        f"{local:%H:%M} is not on the {league.abbrev} grid ({anchor:%H:%M} + {minutes} min steps)"
+    )
+
+
+def _apply_changes(changes, *, persist, confirm_blocked=False, check_grid=False):
     placements = _fresh_changes(changes)
     state = _build_preload(
         placements[0].match.stage,
@@ -259,23 +284,35 @@ def _apply_changes(changes, *, persist, confirm_blocked=False):
     tz = zoneinfo.ZoneInfo(placements[0].match.stage.league.tournament.timezone)
     confirmed = {}
     rest_confirmed = {}
+    grid_confirmed = {}
     for placement in placements:
         overlaps = blocked_overlaps(placement, state)
         if overlaps:
             confirmed[placement.match.pk] = ", ".join(_block_label(b, tz) for b in overlaps)
     for pk, who in rest_short.items():
         rest_confirmed[pk] = who
-    if (confirmed or rest_confirmed) and not confirm_blocked:
+    if check_grid:
+        for placement in placements:
+            if label := off_grid_label(placement, state):
+                grid_confirmed[placement.match.pk] = label
+    if (confirmed or rest_confirmed or grid_confirmed) and not confirm_blocked:
         by_pk = {p.match.pk: p.match for p in placements}
-        warnings = [
-            f"{by_pk[pk].code}: this is during a blocked period: {label}. "
-            "Confirm to place it there anyway."
-            for pk, label in confirmed.items()
-        ] + [
-            f"{by_pk[pk].code}: the {who} would get less rest than the {rest_slots_label(by_pk[pk])} "
-            "between matches. Confirm to place it there anyway."
-            for pk, who in rest_confirmed.items()
-        ]
+        warnings = (
+            [
+                f"{by_pk[pk].code}: this is during a blocked period: {label}. "
+                "Confirm to place it there anyway."
+                for pk, label in confirmed.items()
+            ]
+            + [
+                f"{by_pk[pk].code}: the {who} would get less rest than the {rest_slots_label(by_pk[pk])} "
+                "between matches. Confirm to place it there anyway."
+                for pk, who in rest_confirmed.items()
+            ]
+            + [
+                f"{by_pk[pk].code}: {label}. Confirm to place it there anyway."
+                for pk, label in grid_confirmed.items()
+            ]
+        )
         raise ScheduleChangeError(warnings, needs_confirm=True)
     if persist:
         for placement in placements:
@@ -314,6 +351,8 @@ def _apply_changes(changes, *, persist, confirm_blocked=False):
                 slot_change["confirmed_blocked_period"] = ["", confirmed[match.pk]]
             if match.pk in rest_confirmed:
                 slot_change["confirmed_team_rest"] = ["", rest_confirmed[match.pk]]
+            if match.pk in grid_confirmed:
+                slot_change["confirmed_off_grid"] = ["", grid_confirmed[match.pk]]
             previous = getattr(match, "previous_duration", match.duration)
             if previous != match.duration:
                 slot_change["duration"] = [str(previous), str(match.duration)]
@@ -337,19 +376,24 @@ def _lock_schedule(stage):
         raise ScheduleChangeError([str(exc)]) from exc
 
 
-def change_schedule(changes, *, actor=None, persist=True, confirm_blocked=False):
+def change_schedule(changes, *, actor=None, persist=True, confirm_blocked=False, check_grid=False):
     """All selected rows change together, or none do. Preview follows the same checks.
 
     A slot that overlaps a blocked period is refused (``needs_confirm``) unless
-    ``confirm_blocked``; a confirmed placement is logged on the match.
+    ``confirm_blocked`` (which confirms every warning); a confirmed placement is logged on the
+    match. ``check_grid`` also warns about a changed start that is off its league's slot grid.
     """
     if not persist:
-        return _apply_changes(changes, persist=False, confirm_blocked=confirm_blocked)
+        return _apply_changes(
+            changes, persist=False, confirm_blocked=confirm_blocked, check_grid=check_grid
+        )
     if not changes:
         raise ScheduleChangeError(["Select at least one match."])
     with transaction.atomic(), actor_context(actor):
         _lock_schedule(changes[0].match.stage)
-        return _apply_changes(changes, persist=True, confirm_blocked=confirm_blocked)
+        return _apply_changes(
+            changes, persist=True, confirm_blocked=confirm_blocked, check_grid=check_grid
+        )
 
 
 def resolve_match(match, *, version, actor=None):

@@ -45,6 +45,12 @@
     <p class="cal-saved" role="status">Showing your saved calendar view.</p>
   {% endif %}
 
+  {% if pick %}
+    {% include "calendar/_pick.html" %}
+  {% elif pick_missing %}
+    <p class="cal-note" role="status">That match can't be placed from here (it is not yours to schedule, or it is no longer waiting for a slot).</p>
+  {% endif %}
+
   <nav class="cal-days" aria-label="Jump to a day">
     {% for d, link in day_links %}
       <a href="{{ link }}" class="cal-daylink{% if view_name != 'week' and d == day %} on{% endif %}"{% if view_name != 'week' and d == day %} aria-current="date"{% endif %}>{{ d|date:"D j M" }}</a>
@@ -59,6 +65,18 @@
     {% include "calendar/_list.html" %}
   {% else %}
     {% include "calendar/_grid.html" %}
+  {% endif %}
+
+  {% if unplaced and not pick %}
+    <section class="panel" aria-label="Matches without a time">
+      <div class="panel-head"><div class="panel-title">Matches without a time</div></div>
+      <ul class="cal-tray">
+        {% for match, link in unplaced %}
+          <li><a href="{{ link }}">{{ match.code }}</a> <span class="text-muted">{{ match.home_team|default:match.home_placeholder|default:"To be decided" }} v {{ match.away_team|default:match.away_placeholder|default:"To be decided" }}</span></li>
+        {% endfor %}
+      </ul>
+      <p class="cal-tz px-3 pb-2">Choose one to see the free slots.</p>
+    </section>
   {% endif %}
 
   {% include "calendar/_legend.html" %}
