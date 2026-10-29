@@ -782,21 +782,21 @@ def test_a_valid_write_is_refused_when_archived_and_lands_when_live(name, settin
 
 
 def _drop_document_config(world):
-    from rescue.documents import RescueDocumentConfig
+    from rescue.documents import DocumentConfig
 
-    RescueDocumentConfig.objects.filter(league=world.league["rescue"]).delete()
+    DocumentConfig.objects.filter(league=world.league["rescue"]).delete()
 
 
 def _drop_material_config(world):
-    from rescue.documents import RescueDocumentConfig
+    from rescue.documents import DocumentConfig
 
-    RescueDocumentConfig.objects.filter(league=world.league["soccer"], kind="tdp").delete()
+    DocumentConfig.objects.filter(league=world.league["soccer"], kind="tdp").delete()
 
 
 def _drop_team_document(world):
-    from rescue.documents import RescueTeamDocument
+    from rescue.documents import TeamDocument
 
-    RescueTeamDocument.objects.filter(profile=world.profile).delete()
+    TeamDocument.objects.filter(profile=world.profile).delete()
 
 
 def _drop_survey_answer(world):

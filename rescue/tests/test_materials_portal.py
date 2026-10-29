@@ -8,7 +8,7 @@ from django.utils import timezone
 
 from core.models import StaffGrant, TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
-from rescue.documents import RescueDocumentConfig, RescueTeamDocument
+from rescue.documents import DocumentConfig, TeamDocument
 from rescue.materials import ensure_soccer_materials
 from rescue.portal import get_or_create_team_profile
 
@@ -24,7 +24,7 @@ def team():
 
 
 def _config(team, kind):
-    return RescueDocumentConfig.objects.get(league=team.league, kind=kind)
+    return DocumentConfig.objects.get(league=team.league, kind=kind)
 
 
 def _url(team, kind, token=None, name="team_material"):
@@ -58,7 +58,7 @@ def test_link_hand_in_before_the_deadline_is_on_time(client, team):
     _set(team, "video", default_deadline=timezone.now() + timedelta(days=1))
     response = client.post(_url(team, "video"), {"link": "https://youtu.be/abc"})
     assert response.status_code == 302
-    document = RescueTeamDocument.objects.get(config=_config(team, "video"))
+    document = TeamDocument.objects.get(config=_config(team, "video"))
     assert document.answers == {"link": "https://youtu.be/abc"}
     assert document.submitted_at is not None and not document.late
     assert document.penalty_percent == 0
@@ -77,7 +77,7 @@ def test_a_late_hand_in_is_accepted_marked_late_and_penalised(client, team):
     page = client.get(_url(team, "video")).content.decode()
     assert "still accepted and marked late" in page and "20% penalty" in page
     assert client.post(_url(team, "video"), {"link": "https://example.org/v"}).status_code == 302
-    document = RescueTeamDocument.objects.get(config=_config(team, "video"))
+    document = TeamDocument.objects.get(config=_config(team, "video"))
     assert document.late and document.penalty_percent == 20
     assert document.answers["link"] == "https://example.org/v"
 
@@ -86,7 +86,7 @@ def test_a_hard_close_refuses_after_the_deadline(client, team):
     _set(team, "video", default_deadline=timezone.now() - timedelta(hours=1), late_policy="closed")
     response = client.post(_url(team, "video"), {"link": "https://example.org/v"})
     assert response.status_code == 403
-    assert not RescueTeamDocument.objects.filter(
+    assert not TeamDocument.objects.filter(
         config=_config(team, "video"), submitted_at__isnull=False
     ).exists()
     assert "currently read-only" in client.get(_url(team, "video")).content.decode()
@@ -95,7 +95,7 @@ def test_a_hard_close_refuses_after_the_deadline(client, team):
 def test_a_team_deadline_wins_over_the_leagues(client, team):
     _set(team, "video", default_deadline=timezone.now() + timedelta(days=5), late_policy="closed")
     profile = get_or_create_team_profile(team)
-    RescueTeamDocument.objects.create(
+    TeamDocument.objects.create(
         profile=profile,
         config=_config(team, "video"),
         deadline=timezone.now() - timedelta(days=1),
@@ -109,7 +109,7 @@ def test_off_material_is_not_found_and_a_bad_link_is_refused(client, team):
     _set(team, "video", requirement="optional", enabled=True)
     response = client.post(_url(team, "video"), {"link": "javascript:alert(1)"})
     assert response.status_code == 400
-    assert not RescueTeamDocument.objects.filter(
+    assert not TeamDocument.objects.filter(
         config=_config(team, "video"), submitted_at__isnull=False
     ).exists()
 
@@ -121,7 +121,7 @@ def test_staff_edits_after_the_deadline_are_not_late(client, team):
     client.force_login(host)
     url = _url(team, "video", token="account")
     assert client.post(url, {"link": "https://example.org/v"}).status_code == 302
-    document = RescueTeamDocument.objects.get(config=_config(team, "video"))
+    document = TeamDocument.objects.get(config=_config(team, "video"))
     assert not document.late
 
 
@@ -139,7 +139,7 @@ def test_archived_tournament_takes_no_hand_in(client, team):
     tournament.is_archived = True
     tournament.save()
     assert client.post(url, {"link": "https://example.org/v"}).status_code == 423
-    assert not RescueTeamDocument.objects.exists()
+    assert not TeamDocument.objects.exists()
 
 
 def test_soccer_committee_creates_portal_links_rescue_committee_does_not(client, team):

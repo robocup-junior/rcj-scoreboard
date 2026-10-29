@@ -20,9 +20,9 @@ from core.models import League
 from core.roles import Cap, Sport
 from rescue.conflicts import RULES
 from rescue.documents import (
-    RescueDocumentConfig,
+    DocumentConfig,
     RescueDocumentConfigView,
-    RescueTeamDocument,
+    TeamDocument,
     document_config_for,
 )
 from rescue.forms import RescueDocumentConfigForm
@@ -69,20 +69,20 @@ def ensure_material(league, kind, tournament=None):
     published rubric as a starting point, created when missing. Existing rows are untouched."""
     spec = CATALOGUE[kind]
     template = load_template(kind)
-    config, created = RescueDocumentConfig.objects.get_or_create(
+    config, created = DocumentConfig.objects.get_or_create(
         league=league,
         kind=kind,
         defaults={
             "tournament": tournament or league.tournament,
-            "enabled": spec.requirement != RescueDocumentConfig.Requirement.OFF,
+            "enabled": spec.requirement != DocumentConfig.Requirement.OFF,
             "requirement": spec.requirement,
             "hand_in": spec.hand_in,
             "file_formats": list(spec.file_formats),
             "max_file_mb": spec.max_file_mb,
-            "late_policy": RescueDocumentConfig.LatePolicy.ACCEPT_LATE,
+            "late_policy": DocumentConfig.LatePolicy.ACCEPT_LATE,
             "counts_toward_ranking": spec.counts_toward_ranking,
             "ranking_points": spec.ranking_points,
-            "score_mode": RescueDocumentConfig.ScoreMode.ABSOLUTE,
+            "score_mode": DocumentConfig.ScoreMode.ABSOLUTE,
             "scoring": template["scoring"],
             "order": spec.order,
             "blocks": blocks_for(kind, spec.hand_in),
@@ -122,12 +122,12 @@ class MaterialsHubView(CapabilityRequiredMixin, TemplateView):
         leagues = self._leagues()
         configs = {
             (c.league_id, c.kind): c
-            for c in RescueDocumentConfig.objects.filter(league__in=leagues).exclude(
-                kind=RescueDocumentConfig.Kind.DOCUMENT
+            for c in DocumentConfig.objects.filter(league__in=leagues).exclude(
+                kind=DocumentConfig.Kind.DOCUMENT
             )
         }
         handed_in = dict(
-            RescueTeamDocument.objects.filter(config__in=configs.values())
+            TeamDocument.objects.filter(config__in=configs.values())
             .exclude(answers={})
             .values_list("config")
             .annotate(n=Count("pk"))
@@ -201,7 +201,7 @@ class MaterialConfigForm(RescueDocumentConfigForm):
     )
 
     class Meta:
-        model = RescueDocumentConfig
+        model = DocumentConfig
         fields = [
             "requirement",
             "hand_in",
@@ -252,13 +252,11 @@ class MaterialConfigForm(RescueDocumentConfigForm):
     def save(self, commit=True):
         instance = self.instance
         previous_hand_in = (
-            RescueDocumentConfig.objects.filter(pk=instance.pk)
-            .values_list("hand_in", flat=True)
-            .first()
+            DocumentConfig.objects.filter(pk=instance.pk).values_list("hand_in", flat=True).first()
         )
         unchanged_blocks = self.cleaned_data["blocks_json"] == (instance.blocks or [])
         instance.file_formats = self.cleaned_data["formats"]
-        instance.enabled = self.cleaned_data["requirement"] != RescueDocumentConfig.Requirement.OFF
+        instance.enabled = self.cleaned_data["requirement"] != DocumentConfig.Requirement.OFF
         scoring = dict(instance.scoring or {})
         for field, key in (
             ("scoring_max_points", "max_points"),
@@ -307,7 +305,7 @@ class MaterialConfigView(RescueDocumentConfigView):
         config = document_config_for(league, kind)
         if config is None:
             spec = CATALOGUE[kind]
-            config = RescueDocumentConfig(
+            config = DocumentConfig(
                 league=league,
                 tournament=self.tournament,
                 kind=kind,
@@ -366,11 +364,11 @@ class MaterialsMyReviewsView(TournamentScopedMixin, TemplateView):
     template_name = "materials/my_reviews.html"
 
     def dispatch(self, request, *args, **kwargs):
-        from rescue.documents import RescueDocumentReviewer
+        from rescue.documents import DocumentReviewer
 
         self.grants = (
             list(
-                RescueDocumentReviewer.objects.filter(
+                DocumentReviewer.objects.filter(
                     user=request.user,
                     league__tournament=self.tournament,
                     league__league_type=League.Type.SOCCER,
@@ -389,11 +387,11 @@ class MaterialsMyReviewsView(TournamentScopedMixin, TemplateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         leagues = sorted((g.league for g in self.grants), key=lambda lg: (lg.order, lg.name))
-        configs = RescueDocumentConfig.objects.filter(league__in=leagues, enabled=True).exclude(
-            kind=RescueDocumentConfig.Kind.DOCUMENT
+        configs = DocumentConfig.objects.filter(league__in=leagues, enabled=True).exclude(
+            kind=DocumentConfig.Kind.DOCUMENT
         )
         by_league = {}
-        for config in configs.exclude(requirement=RescueDocumentConfig.Requirement.OFF):
+        for config in configs.exclude(requirement=DocumentConfig.Requirement.OFF):
             by_league.setdefault(config.league_id, []).append(config)
         ctx["tournament"] = self.tournament
         ctx["groups"] = [
@@ -427,13 +425,13 @@ def materials_todo(tournament, *, now=None) -> list[dict]:
 
     now = now or timezone.now()
     configs = list(
-        RescueDocumentConfig.objects.filter(
+        DocumentConfig.objects.filter(
             tournament=tournament,
             enabled=True,
-            requirement=RescueDocumentConfig.Requirement.REQUIRED,
+            requirement=DocumentConfig.Requirement.REQUIRED,
             league__league_type=League.Type.SOCCER,
         )
-        .exclude(kind=RescueDocumentConfig.Kind.DOCUMENT)
+        .exclude(kind=DocumentConfig.Kind.DOCUMENT)
         .select_related("league")
         .order_by("league__order", "order", "id")
     )
@@ -441,7 +439,7 @@ def materials_todo(tournament, *, now=None) -> list[dict]:
         return []
     documents = {
         (d.config_id, d.profile.team_id): d
-        for d in RescueTeamDocument.objects.filter(config__in=configs).select_related("profile")
+        for d in TeamDocument.objects.filter(config__in=configs).select_related("profile")
     }
     teams_by_league = {}
     for team in tournament_teams(configs):
@@ -470,7 +468,7 @@ def materials_todo(tournament, *, now=None) -> list[dict]:
                     "config": config,
                     "deadline": deadline,
                     "closed": key == "overdue"
-                    and config.late_policy == RescueDocumentConfig.LatePolicy.CLOSED,
+                    and config.late_policy == DocumentConfig.LatePolicy.CLOSED,
                 }
             )
     for items in buckets.values():

@@ -7,7 +7,7 @@ from django.urls import reverse
 from core.activity import who_label
 from core.models import StaffGrant
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
-from rescue.documents import RescueDocumentReviewer, RescueTeamDocument, sync_reviewer_rows
+from rescue.documents import DocumentReviewer, TeamDocument, sync_reviewer_rows
 from rescue.portal import get_or_create_team_profile
 from rescue.tests.factories import RescueDocumentConfigFactory
 
@@ -43,8 +43,8 @@ def test_portal_save_is_logged_as_the_team_portal_with_the_full_old_text(client,
     )
     assert client.post(url, {"q_text": "first " + LONG}).status_code == 302
     assert client.post(url, {"q_text": "second"}).status_code == 302
-    document = RescueTeamDocument.objects.get(profile=profile)
-    updates = list(_entries(RescueTeamDocument, LogEntry.Action.UPDATE).order_by("pk"))
+    document = TeamDocument.objects.get(profile=profile)
+    updates = list(_entries(TeamDocument, LogEntry.Action.UPDATE).order_by("pk"))
     assert len(updates) == 2
     for entry in updates:
         assert entry.additional_data["via_portal"] == {"team": team.pk, "name": team.name}
@@ -87,5 +87,5 @@ def test_reviewer_sync_is_logged():
     StaffGrant.objects.create(user=user, tournament=tournament, role="rescue.reviewer")
     sync_reviewer_rows(tournament)
     sync_reviewer_rows(tournament)  # idempotent: no second entry
-    assert RescueDocumentReviewer.objects.filter(user=user).count() == 1
-    assert _entries(RescueDocumentReviewer, LogEntry.Action.CREATE).count() == 1
+    assert DocumentReviewer.objects.filter(user=user).count() == 1
+    assert _entries(DocumentReviewer, LogEntry.Action.CREATE).count() == 1

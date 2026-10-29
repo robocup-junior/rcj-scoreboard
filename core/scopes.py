@@ -110,7 +110,7 @@ class StaffSnapshot:
 
     everything: bool = False  # site admin, region admin or host
     grants: frozenset[str] = frozenset()  # role keys
-    reviewed: frozenset[int] = frozenset()  # league ids with a RescueDocumentReviewer row
+    reviewed: frozenset[int] = frozenset()  # league ids with a DocumentReviewer row
     reviewed_sports: frozenset[str] = frozenset()  # the sports of those leagues
 
     def caps(self, league: League | None = None, sport: str | None = None) -> frozenset[Cap]:
@@ -186,11 +186,11 @@ def staff_snapshot(
 
 
 def _reviewed_leagues(user: User, **where) -> dict:
-    from rescue.models import RescueDocumentReviewer
+    from rescue.models import DocumentReviewer
 
     where = {f"league__{key}": value for key, value in where.items()}
     rows = list(
-        RescueDocumentReviewer.objects.filter(user=user, **where).values_list(
+        DocumentReviewer.objects.filter(user=user, **where).values_list(
             "league_id", "league__league_type"
         )
     )

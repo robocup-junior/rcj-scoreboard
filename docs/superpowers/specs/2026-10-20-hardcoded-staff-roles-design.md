@@ -15,7 +15,7 @@ Who holds what:
 |---|---|---|
 | Site admin, region admin, host | unchanged | everything, every sport |
 | Staff role | `StaffGrant(user, tournament, role)`, unique per user, tournament and role | the role's capabilities in its whole sport |
-| Document reviewer | `StaffGrant(role="rescue.reviewer")` for all of rescue, mirrored into per-league `rescue.RescueDocumentReviewer` rows (`rescue.documents.sync_reviewer_rows`, also on league creation) | review queue across every rescue league (My reviews); assignments hang off the per-league row |
+| Document reviewer | `StaffGrant(role="rescue.reviewer")` for all of rescue, mirrored into per-league `rescue.DocumentReviewer` rows (`rescue.documents.sync_reviewer_rows`, also on league creation) | review queue across every rescue league (My reviews); assignments hang off the per-league row |
 | Referee | `soccer.Referee.user` + `MatchReferee` | assigned matches, unchanged |
 
 **The tournament-wide EDITOR membership is removed** (D-ACCESS-00-1, option C). Migration `core/0026_remove_editor_membership` turns every EDITOR into a Rescue judge plus a Scorekeeper and deletes the row; it is one-way. The judge role has no pages until the planned "My runs" page, so the scoring a former editor did in rescue (judge screens, run edit) now needs the rescue committee role; rescue maps, schedules and team contacts need it too. `TournamentMembership` now only holds hosts.
@@ -43,7 +43,7 @@ Behaviour the table does not show:
 - A committee member grants the **non-committee** roles of their own sport and revokes them. Every grant covers its whole sport, leagues created later included; there are no league or sub-league scopes.
 - The grant form picks from accounts already working in this tournament or another tournament of its region, or takes any email ("Someone else"). One account can hold several roles (e.g. judge and document reviewer); its capabilities are the union.
 - A new email gets a passwordless account (`core.views.auth._get_or_create_user`) and a mail naming the role and linking the sign-in page. Login links stay bound to the browser that requested them, so the mail cannot sign them in directly.
-- A reviewer grant is mirrored into `RescueDocumentReviewer` rows (one per rescue league, `via_grant=True`) so review assignments keep a row to hang off; revoking the grant deletes only those rows. Older per-league rows added by hand (`via_grant=False`) are listed here and can be revoked, but no page adds new ones.
+- A reviewer grant is mirrored into `DocumentReviewer` rows (one per rescue league, `via_grant=True`) so review assignments keep a row to hang off; revoking the grant deletes only those rows. Older per-league rows added by hand (`via_grant=False`) are listed here and can be revoked, but no page adds new ones.
 - The panel also lists every grant and who granted it (people by email only), filterable by text, league (Rescue/Soccer: the role's sport) and role, and the role catalogue generated from `core/roles.py`.
 
 ## Private tournaments and navigation

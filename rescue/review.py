@@ -10,7 +10,7 @@ array of rubric blocks, each with its own ``questions[]`` -- see
 assignment (``assignedReviewers`` on each review block, optionally
 scoped to specific teams), and the CSV-import + reminder-email tooling
 on the reviewer roster screen. This is a genuinely SEPARATE structure
-from ``rescue.documents.RescueDocumentConfig.blocks`` (the team-facing
+from ``rescue.documents.DocumentConfig.blocks`` (the team-facing
 submission form) -- reviewers score against the rubric defined here,
 not against the submission's own question tree.
 
@@ -22,7 +22,7 @@ concerns the source keeps apart. This module -- and the migration plan's
 targets a block/question structure authored here, on
 ``RescueReviewConfigView``, not the submission builder's blocks.
 
-``RescueDocumentReviewer`` (the roster grant) and ``RescueDocumentReview``
+``DocumentReviewer`` (the roster grant) and ``DocumentReview``
 (one reviewer's submitted scores for one team) stay defined in
 ``rescue.documents`` -- they are the *account* half of review ("can this
 user review at all"), unrelated to where the rubric/scoring structure
@@ -66,11 +66,11 @@ from core.roles import Cap
 from rescue.conflicts import conflict_reasons
 from rescue.documents import (
     MINIMUM_REVIEWER,
-    RescueDocumentConfig,
-    RescueDocumentFile,
-    RescueDocumentReview,
-    RescueDocumentReviewer,
-    RescueTeamDocument,
+    DocumentConfig,
+    DocumentFile,
+    DocumentReview,
+    DocumentReviewer,
+    TeamDocument,
     _builder_can_load,
     _render_blocks,
     document_config_for,
@@ -94,7 +94,7 @@ class MaterialKindMixin:
     is the material every helper below reads while the request runs."""
 
     def dispatch(self, request, *args, **kwargs):
-        token = _KIND.set(kwargs.get("kind", RescueDocumentConfig.Kind.DOCUMENT))
+        token = _KIND.set(kwargs.get("kind", DocumentConfig.Kind.DOCUMENT))
         try:
             return super().dispatch(request, *args, **kwargs)
         finally:
@@ -104,10 +104,10 @@ class MaterialKindMixin:
 def _require_review_league(league):
     """Rescue leagues review their ``document``; soccer leagues review a material kind."""
     kind = current_kind()
-    is_document = kind == RescueDocumentConfig.Kind.DOCUMENT
+    is_document = kind == DocumentConfig.Kind.DOCUMENT
     if is_document != (league.league_type == League.Type.RESCUE):
         raise Http404
-    if not is_document and kind not in RescueDocumentConfig.Kind.values:
+    if not is_document and kind not in DocumentConfig.Kind.values:
         raise Http404
     return league
 
@@ -117,26 +117,24 @@ def review_path(page, tournament, league, *, kind=None, **extra):
     ``file``) of ``kind`` (default: the current request's material)."""
     kind = kind or current_kind()
     kwargs = {"slug": tournament.slug, "abbrev": league.abbrev, **extra}
-    if kind == RescueDocumentConfig.Kind.DOCUMENT:
+    if kind == DocumentConfig.Kind.DOCUMENT:
         return reverse(f"rescue:document_review_{page}", kwargs=kwargs)
     return reverse(f"materials:review_{page}", kwargs={**kwargs, "kind": kind})
 
 
 def _document_blocks(league):
     """The rubric blocks of the league's current material (Rescue: its ``document``)."""
-    return RescueReviewBlock.objects.filter(league=league, config__kind=current_kind())
+    return ReviewBlock.objects.filter(league=league, config__kind=current_kind())
 
 
 def _league_documents(league):
     """The league's submissions of the current material (see :func:`_document_blocks`)."""
-    return RescueTeamDocument.objects.filter(
-        profile__team__league=league, config__kind=current_kind()
-    )
+    return TeamDocument.objects.filter(profile__team__league=league, config__kind=current_kind())
 
 
 def _material_assignments(league):
     """The current material's reviewer assignments in ``league``."""
-    return RescueReviewAssignment.objects.filter(
+    return ReviewAssignment.objects.filter(
         review_block__league=league, review_block__config__kind=current_kind()
     )
 
@@ -146,7 +144,7 @@ def _material_assignments(league):
 # ---------------------------------------------------------------------------
 
 
-class RescueReviewBlock(models.Model):
+class ReviewBlock(models.Model):
     """A scorable rubric section within one league's review configuration.
 
     ``client_key`` is a UUID minted once by the browser-side builder
@@ -155,7 +153,7 @@ class RescueReviewBlock(models.Model):
     against on every save (this feature reuses the "single big POST, JS
     builder" UX from ``rescue_document_builder.js``, but persists into
     real relational rows rather than a JSONField, since block/question
-    identity here is referenced by ``RescueReviewAssignment`` and joined
+    identity here is referenced by ``ReviewAssignment`` and joined
     against for scoring -- the migration plan's JSON-vs-column rule:
     "promote to real columns when ... permission-checked ... or
     aggregated"). A real Django PK would not exist yet for a block the
@@ -168,7 +166,7 @@ class RescueReviewBlock(models.Model):
     #: The material this rubric section belongs to (Rescue: the league's ``document`` config).
     #: ``league`` stays for the existing lookups; ``clean()`` keeps the two in step.
     config = models.ForeignKey(
-        RescueDocumentConfig, on_delete=models.CASCADE, related_name="review_blocks"
+        DocumentConfig, on_delete=models.CASCADE, related_name="review_blocks"
     )
     client_key = models.CharField(max_length=64)
     title = models.CharField(max_length=200)
@@ -197,16 +195,16 @@ class RescueReviewBlock(models.Model):
             raise ValidationError({"config": "The material must belong to the block's league."})
 
 
-class RescueReviewQuestion(models.Model):
+class ReviewQuestion(models.Model):
     """One scale rubric question (default 1-6, host-configurable bounds)
-    within a :class:`RescueReviewBlock`. ``description`` is the rubric
+    within a :class:`ReviewBlock`. ``description`` is the rubric
     text a reviewer reads before voting -- host-authored, sanitized like
     Mail compose bodies (``core.richtext.sanitize_host_html``), NOT the
     team-authored ``sanitize_answer_html`` used for submission answers
     (different trust level, see that module's docstring)."""
 
     review_block = models.ForeignKey(
-        RescueReviewBlock, on_delete=models.CASCADE, related_name="questions"
+        ReviewBlock, on_delete=models.CASCADE, related_name="questions"
     )
     client_key = models.CharField(max_length=64)
     title = models.CharField(max_length=300)
@@ -242,9 +240,9 @@ class RescueReviewQuestion(models.Model):
             raise ValidationError({"scale_most": "scale_most must be greater than scale_least."})
 
 
-class RescueReviewAssignment(models.Model):
-    """Grants one already-granted :class:`~rescue.documents.RescueDocumentReviewer`
-    the right to score one :class:`RescueReviewBlock` -- optionally
+class ReviewAssignment(models.Model):
+    """Grants one already-granted :class:`~rescue.documents.DocumentReviewer`
+    the right to score one :class:`ReviewBlock` -- optionally
     narrowed to a single ``team`` (a judging panel covering only certain
     teams); ``team=None`` means "every team in the league" (the common
     case). Several reviewers may share a block and one reviewer may
@@ -258,10 +256,10 @@ class RescueReviewAssignment(models.Model):
     duplicate "all teams" grants for the same (block, reviewer)."""
 
     review_block = models.ForeignKey(
-        RescueReviewBlock, on_delete=models.CASCADE, related_name="assignments"
+        ReviewBlock, on_delete=models.CASCADE, related_name="assignments"
     )
     reviewer = models.ForeignKey(
-        RescueDocumentReviewer, on_delete=models.CASCADE, related_name="block_assignments"
+        DocumentReviewer, on_delete=models.CASCADE, related_name="block_assignments"
     )
     team = models.ForeignKey(
         "core.Team", on_delete=models.CASCADE, null=True, blank=True, related_name="+"
@@ -385,10 +383,10 @@ def validate_review_blocks_payload(blocks):
 @transaction.atomic
 def sync_review_blocks(league, payload, config=None):
     """Diff-sync a posted, already-validated block/question tree onto
-    :class:`RescueReviewBlock`/:class:`RescueReviewQuestion` rows for
+    :class:`ReviewBlock`/:class:`ReviewQuestion` rows for
     ``league``, keyed by client-minted ``client_key``: create missing,
     update existing, delete anything no longer present. Cascades
-    (``RescueReviewAssignment`` rows for a removed block) via the FK's
+    (``ReviewAssignment`` rows for a removed block) via the FK's
     ``on_delete=CASCADE``.
 
     Caller MUST validate with :func:`validate_review_blocks_payload`
@@ -405,7 +403,7 @@ def sync_review_blocks(league, payload, config=None):
         weight = Decimal(str(block["weight"] if block.get("weight") is not None else 1))
         row = existing_blocks.get(key)
         if row is None:
-            row = RescueReviewBlock.objects.create(
+            row = ReviewBlock.objects.create(
                 league=league,
                 config=config,
                 client_key=key,
@@ -437,7 +435,7 @@ def sync_review_blocks(league, payload, config=None):
                 fields["bonus"] = bool(question["bonus"])
             qrow = existing_questions.get(qkey)
             if qrow is None:
-                RescueReviewQuestion.objects.create(review_block=row, client_key=qkey, **fields)
+                ReviewQuestion.objects.create(review_block=row, client_key=qkey, **fields)
             else:
                 for field_name, value in fields.items():
                     setattr(qrow, field_name, value)
@@ -458,7 +456,7 @@ class RescueReviewConfigView(
     """League-scoped host builder for this league's review blocks +
     rubric questions -- INDEPENDENT of ``rescue.documents.
     RescueDocumentConfigView`` (the team-facing submission form builder).
-    See :class:`RescueReviewBlock`'s docstring for why these are two
+    See :class:`ReviewBlock`'s docstring for why these are two
     separate structures.
 
     Same visual add/remove/reorder builder pattern as
@@ -606,7 +604,7 @@ class RescueReviewAssignmentView(
             if confirmed
             else None
         ):
-            assignment, created = RescueReviewAssignment.objects.get_or_create(
+            assignment, created = ReviewAssignment.objects.get_or_create(
                 review_block=form.cleaned_data["review_block"],
                 reviewer=reviewer,
                 team=team,
@@ -659,7 +657,7 @@ class RescueReviewAssignmentView(
         blocks_by_title = {b.title.strip().lower(): b for b in _document_blocks(league)}
         reviewers_by_email = {
             r.user.email.lower(): r
-            for r in RescueDocumentReviewer.objects.filter(league=league).select_related("user")
+            for r in DocumentReviewer.objects.filter(league=league).select_related("user")
         }
         teams_by_name = {t.name.strip().lower(): t for t in league.teams.all()}
 
@@ -717,7 +715,7 @@ class RescueReviewAssignmentView(
         created = 0
         with transaction.atomic():
             for row in rows:
-                _assignment, was_created = RescueReviewAssignment.objects.get_or_create(
+                _assignment, was_created = ReviewAssignment.objects.get_or_create(
                     review_block_id=row["block_id"],
                     reviewer_id=row["reviewer_id"],
                     team_id=row["team_id"],
@@ -743,10 +741,10 @@ class RescueReviewAssignmentView(
         return {
             "tournament": self.tournament,
             "league": league,
-            "material": current_kind() != RescueDocumentConfig.Kind.DOCUMENT,
+            "material": current_kind() != DocumentConfig.Kind.DOCUMENT,
             "blocks": list(_document_blocks(league)),
             "reviewers": list(
-                RescueDocumentReviewer.objects.filter(league=league).select_related("user")
+                DocumentReviewer.objects.filter(league=league).select_related("user")
             ),
             "assignments": assignments,
             "csv_preview": self.request.session.get(self._session_key(league)),
@@ -778,7 +776,7 @@ class RescueReviewStatusView(MaterialKindMixin, CapabilityRequiredMixin, LeagueS
     def post(self, request, *args, **kwargs):
         league = _require_review_league(self.league)
         reviewer = get_object_or_404(
-            RescueDocumentReviewer, pk=request.POST.get("reviewer_pk"), league=league
+            DocumentReviewer, pk=request.POST.get("reviewer_pk"), league=league
         )
         back = redirect(review_path("status", self.tournament, league))
         rows = self._pending_rows(league, reviewer)
@@ -822,7 +820,7 @@ class RescueReviewStatusView(MaterialKindMixin, CapabilityRequiredMixin, LeagueS
     def _pending_rows(league, reviewer):
         """Every (team, block) ``reviewer`` is assigned to review in
         ``league`` that they have not yet submitted. A submitted
-        ``RescueDocumentReview`` covers every block assigned to that
+        ``DocumentReview`` covers every block assigned to that
         reviewer for that team at once (one row per document+reviewer),
         so "done" is all-or-nothing per team, not per block."""
         teams = list(league.teams.all())
@@ -842,7 +840,7 @@ class RescueReviewStatusView(MaterialKindMixin, CapabilityRequiredMixin, LeagueS
         }
         done_team_ids = set()
         if documents_by_team:
-            submitted = RescueDocumentReview.objects.filter(
+            submitted = DocumentReview.objects.filter(
                 document_id__in=[d.id for d in documents_by_team.values()],
                 reviewer=reviewer.user,
                 submitted_at__isnull=False,
@@ -864,9 +862,7 @@ class RescueReviewStatusView(MaterialKindMixin, CapabilityRequiredMixin, LeagueS
         return rows
 
     def _context(self, league):
-        reviewers = list(
-            RescueDocumentReviewer.objects.filter(league=league).select_related("user")
-        )
+        reviewers = list(DocumentReviewer.objects.filter(league=league).select_related("user"))
         rows = []
         for reviewer in reviewers:
             has_assignments = _material_assignments(league).filter(reviewer=reviewer).exists()
@@ -885,7 +881,7 @@ class RescueReviewStatusView(MaterialKindMixin, CapabilityRequiredMixin, LeagueS
 
 class _ReviewerOrHostRequiredMixin(MaterialKindMixin, RoleRequiredMixin):
     """Allow staff who configure this league's documents, or a user granted
-    ``RescueDocumentReviewer`` for this league. Source: ``auth.
+    ``DocumentReviewer`` for this league. Source: ``auth.
     authCompetitionRole(req.user, competitionId, "INTERVIEW")`` is checked
     standalone on the reviewer endpoints -- hosts and the rescue committee
     additionally always pass here via ``Cap.DOCS_CONFIGURE``.
@@ -911,11 +907,11 @@ class _ReviewerOrHostRequiredMixin(MaterialKindMixin, RoleRequiredMixin):
 
 def _assigned_block_ids(user, league, team=None):
     """Block ids ``user`` is assigned to review in ``league``, via their
-    ``RescueDocumentReviewer`` grant.
+    ``DocumentReviewer`` grant.
 
     Returns ``None`` -- meaning "unrestricted, see every block" -- when
     this league has not adopted block-level assignment at all yet (zero
-    ``RescueReviewAssignment`` rows exist for it): a granted reviewer in
+    ``ReviewAssignment`` rows exist for it): a granted reviewer in
     a league nobody has ever run through the Assignments screen keeps
     exactly the original whole-league behavior, so turning this feature
     on is opt-in per league.
@@ -939,7 +935,7 @@ def _assigned_block_ids(user, league, team=None):
 def _conflicts(user, league, teams=None) -> dict[int, list[str]]:
     """Conflicts of interest of ``user`` with the league's teams for the current material.
     Rescue's ``document`` keeps its behaviour: no conflict rules apply to it."""
-    if current_kind() == RescueDocumentConfig.Kind.DOCUMENT:
+    if current_kind() == DocumentConfig.Kind.DOCUMENT:
         return {}
     return conflict_reasons(user, league, teams)
 
@@ -973,7 +969,7 @@ def _covers_team(allowed_block_ids) -> bool:
 
 
 def _review_questions(league, allowed_block_ids=None):
-    """Every ``RescueReviewQuestion`` in ``league``'s review blocks, each
+    """Every ``ReviewQuestion`` in ``league``'s review blocks, each
     paired with its parent block -- optionally restricted to
     ``allowed_block_ids`` (see ``_assigned_block_ids``)."""
     blocks = _document_blocks(league).prefetch_related("questions")
@@ -988,21 +984,21 @@ def _review_questions(league, allowed_block_ids=None):
 
 def _with_has_files(documents):
     """Annotate ``has_files``: file questions are stored as
-    ``RescueDocumentFile`` rows, not in ``answers``, so an upload-only
+    ``DocumentFile`` rows, not in ``answers``, so an upload-only
     submission still counts as a submission in the review lists."""
     return documents.annotate(
-        has_files=models.Exists(RescueDocumentFile.objects.filter(document=models.OuterRef("pk")))
+        has_files=models.Exists(DocumentFile.objects.filter(document=models.OuterRef("pk")))
     )
 
 
 class RescueDocumentReviewQueueView(_ReviewerOrHostRequiredMixin, LeagueScopedMixin, TemplateView):
     """Every team in the league with a document submission, plus this
     reviewer's own progress on each. Every reviewer sees every team's
-    row (the ``RescueDocumentReviewer`` grant is whole-league, not
+    row (the ``DocumentReviewer`` grant is whole-league, not
     per-team); what differs per reviewer is *which questions* they're
     asked to score once they open a team -- see
     ``RescueDocumentReviewFormView``, filtered by
-    ``RescueReviewAssignment``."""
+    ``ReviewAssignment``."""
 
     template_name = "rescue/document_review_queue.html"
 
@@ -1015,7 +1011,7 @@ class RescueDocumentReviewQueueView(_ReviewerOrHostRequiredMixin, LeagueScopedMi
         )
         my_reviews = {
             review.document_id: review
-            for review in RescueDocumentReview.objects.filter(
+            for review in DocumentReview.objects.filter(
                 document__profile__team__league=league, reviewer=request.user
             )
         }
@@ -1068,7 +1064,7 @@ def _covered_team_ids(user, league):
 
 class RescueMyReviewsView(TournamentScopedMixin, TemplateView):
     """The signed-in reviewer's document reviews across every Rescue league
-    they hold a ``RescueDocumentReviewer`` grant for in this tournament:
+    they hold a ``DocumentReviewer`` grant for in this tournament:
     each per-league queue merged into one page, restricted to the teams
     their block assignments cover, linking straight to the scoring form.
 
@@ -1083,8 +1079,8 @@ class RescueMyReviewsView(TournamentScopedMixin, TemplateView):
         from core.models import League
 
         if not user.is_authenticated:
-            return RescueDocumentReviewer.objects.none()
-        return RescueDocumentReviewer.objects.filter(
+            return DocumentReviewer.objects.none()
+        return DocumentReviewer.objects.filter(
             user=user,
             league__tournament=self.tournament,
             league__league_type=League.Type.RESCUE,
@@ -1105,7 +1101,7 @@ class RescueMyReviewsView(TournamentScopedMixin, TemplateView):
         leagues = sorted((grant.league for grant in self.grants), key=lambda x: (x.order, x.name))
         my_reviews = {
             review.document_id: review
-            for review in RescueDocumentReview.objects.filter(
+            for review in DocumentReview.objects.filter(
                 reviewer=user, document__profile__team__league__in=leagues
             )
         }
@@ -1135,7 +1131,7 @@ class RescueMyReviewsView(TournamentScopedMixin, TemplateView):
 class RescueDocumentReviewFormView(_ReviewerOrHostRequiredMixin, LeagueScopedMixin, View):
     """Per-team scoring form: one numeric input per rubric question in
     the block(s) this reviewer is assigned to via
-    ``RescueReviewAssignment`` -- a host reviewing sees every block
+    ``ReviewAssignment`` -- a host reviewing sees every block
     regardless (the standard override used throughout ``rescue``), and
     so does a granted reviewer in a league that has never assigned
     *anyone* to *any* block yet (see ``_assigned_block_ids``'s
@@ -1157,15 +1153,15 @@ class RescueDocumentReviewFormView(_ReviewerOrHostRequiredMixin, LeagueScopedMix
         if self.tournament.is_archived:
             # Read-only: show what exists, insert nothing (a POST never gets here).
             document = get_object_or_404(_league_documents(league), profile__team=team)
-            review = RescueDocumentReview.objects.filter(
+            review = DocumentReview.objects.filter(
                 document=document, reviewer=request.user
-            ).first() or RescueDocumentReview(document=document, reviewer=request.user)
+            ).first() or DocumentReview(document=document, reviewer=request.user)
         else:
             profile = get_or_create_team_profile(team)
-            document, _created = RescueTeamDocument.objects.get_or_create(
+            document, _created = TeamDocument.objects.get_or_create(
                 profile=profile, config=get_or_create_document_config(league, kind=current_kind())
             )
-            review, _created = RescueDocumentReview.objects.get_or_create(
+            review, _created = DocumentReview.objects.get_or_create(
                 document=document, reviewer=request.user
             )
         allowed_block_ids = (
@@ -1301,7 +1297,7 @@ class RescueDocumentFileServeView(_ReviewerOrHostRequiredMixin, LeagueScopedMixi
     def get(self, request, *args, **kwargs):
         league = _require_review_league(self.league)
         document_file = get_object_or_404(
-            RescueDocumentFile.objects.select_related("document__profile__team"),
+            DocumentFile.objects.select_related("document__profile__team"),
             pk=kwargs["file_pk"],
             document__profile__team_id=kwargs["team_pk"],
             document__profile__team__league=league,
@@ -1342,7 +1338,7 @@ def compute_material_scores(config):
     gated to submitted reviews from currently authorized reviewers,
     Olympic-trimmed-mean per question at/above ``MINIMUM_REVIEWER``
     reviewers, plain-averaged below it, summed per block, penalty-adjusted
-    (``RescueTeamDocument.penalty_percent``), normalized against the
+    (``TeamDocument.penalty_percent``), normalized against the
     league's per-block maximum, and weighted.
 
     League-wide by necessity: the per-block normalization divides by the
@@ -1354,7 +1350,7 @@ def compute_material_scores(config):
 
     Returns ``{team_id: {"score": Decimal, "block_titles": [...]}}`` with a
     zero entry for every team in the league."""
-    if config.score_mode == RescueDocumentConfig.ScoreMode.ABSOLUTE:
+    if config.score_mode == DocumentConfig.ScoreMode.ABSOLUTE:
         return _compute_absolute_scores(config)
     league = config.league
     review_blocks = config.review_blocks.prefetch_related("questions")
@@ -1375,13 +1371,13 @@ def compute_material_scores(config):
         return zero_result
 
     authorized_reviewer_ids = set(
-        RescueDocumentReviewer.objects.filter(league=league).values_list("user_id", flat=True)
+        DocumentReviewer.objects.filter(league=league).values_list("user_id", flat=True)
     )
 
     documents = {d.profile.team_id: d for d in config.team_documents.select_related("profile")}
     reviews_by_document = defaultdict(list)
     if documents:
-        submitted_reviews = RescueDocumentReview.objects.filter(
+        submitted_reviews = DocumentReview.objects.filter(
             document_id__in=[d.id for d in documents.values()], submitted_at__isnull=False
         )
         for review in submitted_reviews:
@@ -1479,12 +1475,12 @@ def _compute_absolute_scores(config):
     bonus_total = Decimal(str((config.scoring or {}).get("bonus_points", 0)))
     questions = [q for block in config.review_blocks.all() for q in block.questions.all()]
     authorized = set(
-        RescueDocumentReviewer.objects.filter(league=league).values_list("user_id", flat=True)
+        DocumentReviewer.objects.filter(league=league).values_list("user_id", flat=True)
     )
     documents = {d.profile.team_id: d for d in config.team_documents.select_related("profile")}
     reviews_by_document = defaultdict(list)
     if documents:
-        for review in RescueDocumentReview.objects.filter(
+        for review in DocumentReview.objects.filter(
             document_id__in=[d.id for d in documents.values()], submitted_at__isnull=False
         ):
             if review.reviewer_id in authorized:

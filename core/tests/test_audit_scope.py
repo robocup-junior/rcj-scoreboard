@@ -63,7 +63,7 @@ UNAUDITED = {
     "rescue.RescueLeagueConfig": "not yet decided: per-league Rescue settings",
     "rescue.RescueRankingConfig": "not yet decided: per-stage ranking settings",
     "rescue.CabinetFile": "uploaded file store",
-    "rescue.RescueDocumentAnswerImage": "inline image upload; the answer change itself is logged",
+    "rescue.DocumentAnswerImage": "inline image upload; the answer change itself is logged",
     "rescue.Survey": "not yet decided: survey setup",
     "rescue.SurveyAnswer": "team-authored answers",
     "rescue.SurveyFileAnswer": "team-authored upload",
