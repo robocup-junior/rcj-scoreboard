@@ -4,6 +4,12 @@ from core.audit import audit_register, audit_scope
 from soccer.models.awards import AwardScore
 from soccer.models.config import (
     _SOCCER_TYPE_FIELD,
+    FINAL_THIRD_SIZE,
+    KNOCKOUT_BRACKET,
+    KNOCKOUT_FINAL_THIRD,
+    KNOCKOUT_FORMAT_CHOICES,
+    KNOCKOUT_PAGE_PLAYOFF,
+    PAGE_PLAYOFF_SIZES,
     SOCCER_LEAGUE_APP,
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
@@ -11,9 +17,12 @@ from soccer.models.config import (
     SUPPORTED_RR_LEGS,
     SUPPORTED_SE_BRACKET_SIZES,
     SoccerStageConfig,
-    bracket_size_choices,
     bracket_size_label,
+    knockout_choice_for,
+    knockout_choices,
+    knockout_label,
     max_rounds_for,
+    parse_knockout_choice,
 )
 from soccer.models.inspection import (
     Inspection,
@@ -36,6 +45,12 @@ from soccer.models.referee_app import MatchCapabilityToken, ResultSubmission
 from soccer.models.schedule import FieldAvailability, LeagueScheduleOverrides, ScheduleTemplate
 
 __all__ = [
+    "FINAL_THIRD_SIZE",
+    "KNOCKOUT_BRACKET",
+    "KNOCKOUT_FINAL_THIRD",
+    "KNOCKOUT_FORMAT_CHOICES",
+    "KNOCKOUT_PAGE_PLAYOFF",
+    "PAGE_PLAYOFF_SIZES",
     "SOCCER_LEAGUE_APP",
     "STAGE_TYPE_ROUND_ROBIN",
     "STAGE_TYPE_SINGLE_ELIM",
@@ -62,9 +77,12 @@ __all__ = [
     "RobotPhoto",
     "ScheduleTemplate",
     "SoccerStageConfig",
-    "bracket_size_choices",
     "bracket_size_label",
+    "knockout_choice_for",
+    "knockout_choices",
+    "knockout_label",
     "max_rounds_for",
+    "parse_knockout_choice",
     "robot_photo_path",
 ]
 

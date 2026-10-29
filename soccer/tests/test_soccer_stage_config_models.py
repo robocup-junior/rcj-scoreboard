@@ -50,6 +50,21 @@ def _errors(stage, *, entries=0, **fields):
     ("stage_type", "fields", "entries"),
     [
         (SE, {"se_bracket_size": 2}, 0),
+        (
+            SE,
+            {"se_bracket_size": 3, "knockout_format": "page_playoff", "third_place_match": False},
+            0,
+        ),
+        (
+            SE,
+            {"se_bracket_size": 4, "knockout_format": "page_playoff", "third_place_match": True},
+            0,
+        ),
+        (
+            SE,
+            {"se_bracket_size": 4, "knockout_format": "final_third", "third_place_match": True},
+            0,
+        ),
         (SWISS, {"swiss_rounds": 1}, 2),  # max_rounds_for boundaries
         (SWISS, {"swiss_rounds": 3}, 4),
         (SWISS, {"swiss_rounds": 5}, 5),
@@ -70,6 +85,30 @@ def test_clean_accepts(stage_type, fields, entries):
         ("drivetrain", {"rr_legs": 1}, 0, {"__all__"}),
         (RR, {"rr_legs": 3}, 0, {"rr_legs"}),
         *[(SE, {"se_bracket_size": size}, 0, {"se_bracket_size"}) for size in (0, 1, 3, 6, 12)],
+        # A bracket never takes 3; the other formats have their own sizes.
+        (SE, {"se_bracket_size": 8, "knockout_format": "page_playoff"}, 0, {"se_bracket_size"}),
+        (SE, {"se_bracket_size": 2, "knockout_format": "page_playoff"}, 0, {"se_bracket_size"}),
+        # The size has to agree with the third-place match.
+        (
+            SE,
+            {"se_bracket_size": 3, "knockout_format": "page_playoff", "third_place_match": True},
+            0,
+            {"se_bracket_size"},
+        ),
+        (
+            SE,
+            {"se_bracket_size": 4, "knockout_format": "page_playoff", "third_place_match": False},
+            0,
+            {"se_bracket_size"},
+        ),
+        (SE, {"se_bracket_size": 8, "knockout_format": "final_third"}, 0, {"se_bracket_size"}),
+        (
+            SE,
+            {"se_bracket_size": 4, "knockout_format": "final_third", "third_place_match": False},
+            0,
+            {"third_place_match"},
+        ),
+        (RR, {"rr_legs": 1, "knockout_format": "page_playoff"}, 0, {"knockout_format"}),
         (SWISS, {"swiss_rounds": 0}, 4, {"swiss_rounds"}),
         (SWISS, {"swiss_rounds": 3}, 0, {"swiss_rounds"}),
         (SWISS, {"swiss_rounds": 3}, 1, {"swiss_rounds"}),
@@ -164,12 +203,29 @@ def test_seed_source_is_restricted_but_a_tournament_delete_sweeps_everything():
         (RR, {"rr_legs": 3}),
         (SWISS, {"swiss_rounds": 0}),
         *[(SE, {"se_bracket_size": size}) for size in (1, 3, 5, 7, 100, 255, 512)],
+        (SE, {"se_bracket_size": 8, "knockout_format": "page_playoff"}),
+        (SE, {"se_bracket_size": 2, "knockout_format": "page_playoff"}),
+        (SE, {"se_bracket_size": 3, "knockout_format": "final_third"}),
+        (SE, {"se_bracket_size": 4, "knockout_format": "wat"}),
+        (RR, {"rr_legs": 1, "knockout_format": "page_playoff"}),
         (RR, {"rr_legs": 1, "num_qualifiers": 0}),
     ],
 )
 def test_db_check_constraints_backstop_clean(stage_type, fields):
     with pytest.raises(IntegrityError):
         SoccerStageConfig.objects.create(stage=StageFactory(stage_type=stage_type), **fields)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("knockout_format", "size"),
+    [("bracket", 4), ("page_playoff", 3), ("page_playoff", 4), ("final_third", 4)],
+)
+def test_db_accepts_each_format_at_its_own_sizes(knockout_format, size):
+    config = SoccerStageConfig.objects.create(
+        stage=StageFactory(stage_type=SE), se_bracket_size=size, knockout_format=knockout_format
+    )
+    assert config.knockout_format == knockout_format
 
 
 @pytest.mark.django_db
