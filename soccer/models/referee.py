@@ -28,6 +28,14 @@ __all__ = ["REDACTED", "redact_for_audit"]  # moved to core.audit; kept importab
 EXPERIENCED_LEVEL = Decimal("3.0")
 
 
+def format_window(start: datetime.datetime, end: datetime.datetime, tz) -> str:
+    """``start``-``end`` on ``tz``'s wall clock; the end date shows only when the day differs."""
+    start, end = start.astimezone(tz), end.astimezone(tz)
+    if start.date() == end.date():
+        return f"{start:%Y-%m-%d %H:%M}-{end:%H:%M}"
+    return f"{start:%Y-%m-%d %H:%M} - {end:%Y-%m-%d %H:%M}"
+
+
 class Referee(models.Model):
     """``notes`` is host-only free text; keep it out of list/search views."""
 
@@ -164,10 +172,7 @@ class RefereeAvailability(models.Model):
         # Rows read from the database carry UTC; show the tournament's wall clock, as the
         # import and the Activity log do.
         tz = zoneinfo.ZoneInfo(self.referee.tournament.timezone)
-        start, end = self.starts_at.astimezone(tz), self.ends_at.astimezone(tz)
-        if start.date() == end.date():
-            return f"{self.referee} {start:%Y-%m-%d %H:%M}-{end:%H:%M}"
-        return f"{self.referee} {start:%Y-%m-%d %H:%M} - {end:%Y-%m-%d %H:%M}"
+        return f"{self.referee} {format_window(self.starts_at, self.ends_at, tz)}"
 
     def clean(self):
         super().clean()
