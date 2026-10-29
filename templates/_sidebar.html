@@ -20,13 +20,13 @@
     <span class="icon">◎</span><span>Leagues</span><span class="count">{{ nav_tournament_leagues|length }}</span>
   </a>
   <a class="side-item{% if nav_section_key == 'teams' %} active{% endif %}" href="{% url 'tournament:team_list_all' slug=tournament.slug %}">
-    <span class="icon">◍</span><span>Teams</span><span class="count">{{ nav_tournament_team_count }}</span>
+    <span class="icon">◍</span><span>Teams</span><span class="count">{{ nav_tournament_team_count }}</span>{% if "teams" in nav_filtered_lists %}<span class="dot" title="You have a filter on this list"></span>{% endif %}
   </a>
   <a class="side-item{% if nav_section_key == 'rescue' %} active{% endif %}" href="{% url 'rescue:landing' slug=tournament.slug %}">
     <span class="icon">△</span><span>Rescue</span>
   </a>
   <a class="side-item{% if nav_section_key == 'referees' %} active{% endif %}" href="{% url 'tournament:referee_list' slug=tournament.slug %}">
-    <span class="icon">⚑</span><span>Referees</span>
+    <span class="icon">⚑</span><span>Referees</span>{% if "referees" in nav_filtered_lists %}<span class="dot" title="You have a filter on this list"></span>{% endif %}
   </a>
   {% if "tournament.volunteers.manage" in nav_caps %}
     <a class="side-item{% if nav_section_key == 'volunteers' %} active{% endif %}" href="{% url 'tournament:volunteer_list' slug=tournament.slug %}">
@@ -36,6 +36,11 @@
   {% if "mail.send" in nav_caps %}
     <a class="side-item{% if nav_section_key == 'mail' %} active{% endif %}" href="{% url 'tournament:mail_sent_log' slug=tournament.slug %}">
       <span class="icon">&#9993;</span><span>Mail</span>
+    </a>
+  {% endif %}
+  {% if "tournament.activity.view" in nav_caps %}
+    <a class="side-item{% if nav_section_key == 'activity' %} active{% endif %}" href="{% url 'tournament:activity' slug=tournament.slug %}">
+      <span class="icon">☰</span><span>Activity</span>
     </a>
   {% endif %}
   {% if "staff.grant" in nav_caps %}

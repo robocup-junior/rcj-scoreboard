@@ -17,6 +17,7 @@ from django.utils.decorators import method_decorator
 from django.utils.functional import SimpleLazyObject
 from django.views.generic import View
 
+from core.audit import log_change
 from core.mixins import CapabilityRequiredMixin, RoleRequiredMixin
 from core.models import League
 from core.roles import Cap, Sport
@@ -281,7 +282,9 @@ class MatchRefereeAssignView(_RefereeAssignmentView):
             messages.error(request, "Choose a referee to assign.")
             return
         try:
-            assign_referee(match, referee, request.POST.get("role", MatchReferee.Role.MAIN))
+            assign_referee(
+                match, referee, request.POST.get("role", MatchReferee.Role.MAIN), actor=request.user
+            )
         except AssignmentError as exc:
             messages.error(request, str(exc))
             return
@@ -412,7 +415,7 @@ class MatchCapabilityTokenRevokeView(MatchEditAccessMixin, View):
             )
             for token in tokens:
                 # The token model is not auditlog-registered and update() skips signals.
-                LogEntry.objects.log_create(
+                log_change(
                     token,
                     action=LogEntry.Action.UPDATE,
                     actor=request.user,

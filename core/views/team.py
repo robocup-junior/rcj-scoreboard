@@ -1,14 +1,27 @@
 """Team roster and CRUD views. Reads are public-or-member; mutations need ``league.configure``."""
 
+import zoneinfo
+from functools import cached_property
+
 from django.db.models import Q
+from django.utils import timezone
 from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, UpdateView
+from django_countries import countries
 
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.team import TeamForm
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
-from core.models import Team
+from core.models import League, Team
 from core.roles import Cap
+from core.saved_filters import (
+    FilterSpec,
+    clean_text,
+    filter_bar_context,
+    league_cleaner,
+    resolve_filters,
+)
+from soccer.inspection import team_inspection_statuses
 from soccer.models import Match
 
 
@@ -22,36 +35,142 @@ class TeamListView(PublicOrMemberMixin, LeagueScopedMixin, ListView):
         return self.league.teams.all()
 
 
+INSPECTION_LABELS = {
+    "ok": "Passed",
+    "failed": "Failed",
+    "missing": "Not inspected yet",
+    "not_ok": "Not passed today",
+}
+
+
 class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
-    """Tournament-wide roster grouped by league; staff rights are per league."""
+    """Tournament-wide roster grouped by league, narrowed by the saved filter bar.
+
+    Staff rights are per league.
+    """
 
     template_name = "team/list_all.html"
 
+    @cached_property
+    def country_codes(self) -> list[str]:
+        return sorted(
+            set(
+                Team.objects.filter(league__tournament=self.tournament).values_list(
+                    "country", flat=True
+                )
+            )
+            - {""}
+        )
+
+    def inspection_applies(self, league) -> bool:
+        """The inspection filter is for inspectors, on one soccer league with an inspection profile."""
+        return (
+            league is not None
+            and league.league_type == League.Type.SOCCER
+            and hasattr(league, "inspection_profile")
+            and Cap.SOCCER_INSPECT in self.staff.caps(league)
+        )
+
+    @cached_property
+    def filter_spec(self) -> FilterSpec:
+        # Fields clean in order: ``inspection`` only counts for the league ``league`` just
+        # cleaned, so it must stay after it. The spec is built per request, so ``chosen``
+        # starts empty each time.
+        chosen = {}
+        league_clean = league_cleaner(self.tournament)
+
+        def league(raw):
+            chosen["league"] = league_clean(raw)
+            return chosen["league"]
+
+        def country(raw):
+            return raw.upper() if raw.upper() in self.country_codes else None
+
+        def inspection(raw):
+            applies = self.inspection_applies(chosen.get("league"))
+            return raw if applies and raw in INSPECTION_LABELS else None
+
+        return FilterSpec(
+            key="teams",
+            fields={
+                "league": league,
+                "q": clean_text,
+                "country": country,
+                "inspection": inspection,
+            },
+        )
+
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        teams = (
-            Team.objects.filter(league__tournament=self.tournament)
-            .select_related("league")
-            .order_by("league__order", "league__abbrev", "name", "id")
+        state = resolve_filters(self.request, self.tournament, self.filter_spec)
+        values = state.values
+        all_teams = Team.objects.filter(league__tournament=self.tournament)
+        teams = all_teams.select_related("league").order_by(
+            "league__order", "league__abbrev", "name", "id"
         )
+        if "league" in values:
+            teams = teams.filter(league=values["league"])
+        if "q" in values:
+            teams = teams.filter(name__icontains=values["q"])
+        if "country" in values:
+            teams = teams.filter(country=values["country"])
+        teams = list(teams)
+
+        # The inspection control and column exist only where the filter applies.
+        picked = values.get("league")
+        show_inspection = self.inspection_applies(picked)
+        if show_inspection:
+            tz = zoneinfo.ZoneInfo(self.tournament.timezone)
+            today = timezone.now().astimezone(tz).date()
+            profile = picked.inspection_profile
+            pairs = {(t.pk, today) for t in teams}
+            raw = team_inspection_statuses(pairs, {t.pk: profile for t in teams}) if pairs else {}
+            statuses = {team_id: status for (team_id, _), status in raw.items()}
+            wanted = values.get("inspection")
+            if wanted:
+                accepted = {"not_ok": {"failed", "missing"}}.get(wanted, {wanted})
+                teams = [t for t in teams if statuses[t.pk] in accepted]
+            for team in teams:
+                team.inspection_status = statuses[team.pk]
+
         groups: dict = {}
         for team in teams:
             groups.setdefault(team.league, []).append(team)
-        ctx["teams_by_league"] = [
-            (league, league_teams, self.staff.caps(league))
-            for league, league_teams in groups.items()
-        ]
-        # Empty roster: the leagues this user can add a team to (none: create one).
-        ctx["leagues"] = (
-            []
-            if groups
-            else [
-                league
-                for league in self.tournament.leagues.all()
-                if Cap.LEAGUE_CONFIGURE in self.staff.caps(league)
-            ]
+
+        total = all_teams.count()
+        country_names = {code: countries.name(code) for code in self.country_codes}
+        ctx.update(
+            filter_bar_context(
+                self.filter_spec,
+                state,
+                shown=len(teams),
+                total=total,
+                noun="team",
+                choices=(
+                    ("country", "Country", country_names),
+                    ("inspection", "Inspection", INSPECTION_LABELS),
+                ),
+            ),
+            teams_by_league=[
+                (league, league_teams, self.staff.caps(league))
+                for league, league_teams in groups.items()
+            ],
+            total_count=total,
+            leagues=self.tournament.leagues.order_by("order", "abbrev"),
+            country_choices=list(country_names.items()),
+            inspection_choices=list(INSPECTION_LABELS.items()),
+            show_inspection=show_inspection,
+            # Empty roster: the leagues this user can add a team to (none: create one).
+            addable_leagues=(
+                []
+                if total
+                else [
+                    league
+                    for league in self.tournament.leagues.all()
+                    if Cap.LEAGUE_CONFIGURE in self.staff.caps(league)
+                ]
+            ),
         )
-        ctx["total_count"] = len(teams)
         return ctx
 
 

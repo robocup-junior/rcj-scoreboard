@@ -5,6 +5,7 @@ re-checks the freeze under it; the pre-lock freeze redirects are UX only.
 Lock order is always Stage -> StageEntry.
 """
 
+from auditlog.models import LogEntry
 from django.contrib import messages
 from django.db import connection, transaction
 from django.shortcuts import get_object_or_404, redirect, render
@@ -14,6 +15,7 @@ from django.views import View
 from django.views.generic import ListView
 from django.views.generic.edit import CreateView, UpdateView
 
+from core.audit import created_changes, log_bulk, not_yet_logged
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.tournament import StageEntryForm
 from core.mixins import CapabilityRequiredMixin, PublicOrMemberMixin, StageScopedMixin
@@ -254,11 +256,7 @@ class StageEntryActivateView(_EntryStatusView):
 
 
 class StageEntryBulkCopyView(_EntryPageMixin, View):
-    """Enter every league team not yet in the stage; idempotent, pre-freeze only.
-
-    ``bulk_create`` deliberately skips auditlog: per-row entries for a
-    convenience copy would be noise.
-    """
+    """Enter every league team not yet in the stage; idempotent, pre-freeze only."""
 
     http_method_names = ["post", "options"]
 
@@ -279,6 +277,13 @@ class StageEntryBulkCopyView(_EntryPageMixin, View):
             # ignore_conflicts covers a racing manual create where the lock is
             # weaker (SQLite); the reported count may then overcount slightly.
             StageEntry.objects.bulk_create(new_entries, ignore_conflicts=True)
+            # ignore_conflicts leaves the pks unset: re-read, skipping rows a racing add logged.
+            log_bulk(
+                not_yet_logged(stage.entries.filter(team_id__in=[e.team_id for e in new_entries])),
+                action=LogEntry.Action.CREATE,
+                actor=request.user,
+                changes_for=created_changes,
+            )
 
         abbrev = stage.league.abbrev
         if new_entries:

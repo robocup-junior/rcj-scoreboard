@@ -25,6 +25,7 @@ _RESCUE = Section("rescue", "Rescue", "rescue:landing")
 _MY_REVIEWS = Section("my_reviews", "My reviews", "rescue:my_reviews")
 _STAFF = Section("staff", "Users & roles", "tournament:staff_roles")
 _MAIL = Section("mail", "Mail", "tournament:mail_sent_log")
+_ACTIVITY = Section("activity", "Activity", "tournament:activity")
 _FIELDS = Section("fields", "Fields", None)
 _INSPECTION = Section("inspection", "Inspection", None)
 _RESULTS = Section("results", "Enter results", "soccer:results_entry")
@@ -42,6 +43,7 @@ _EXACT: dict[str, Section] = {
     "tournament:schedule_settings": _SETTINGS,
     "tournament:my_matches": _MY_MATCHES,
     "tournament:staff_roles": _STAFF,
+    "tournament:activity": _ACTIVITY,
     "rescue:my_reviews": _MY_REVIEWS,
     "tournament:league_detail": _LEAGUE_PAGE,
     "soccer:stage_progress": _LEAGUE_PAGE,

@@ -4,10 +4,12 @@ from django.urls import include, path
 
 from core import mail_views
 from core.views import (
+    activity,
     catigoal_import,
     field,
     league,
     referee,
+    referee_import,
     staff,
     stage,
     stage_entry,
@@ -114,6 +116,17 @@ league_patterns = [
 referee_patterns = [
     path("", referee.RefereeListView.as_view(), name="referee_list"),
     path("new/", referee.RefereeCreateView.as_view(), name="referee_create"),
+    path("import/", referee_import.RefereeImportUploadView.as_view(), name="referee_import"),
+    path(
+        "import/template.csv",
+        referee_import.RefereeImportTemplateView.as_view(),
+        name="referee_import_template",
+    ),
+    path(
+        "import/confirm/",
+        referee_import.RefereeImportConfirmView.as_view(),
+        name="referee_import_confirm",
+    ),
     path("<int:pk>/", referee.RefereeDetailView.as_view(), name="referee_detail"),
     path("<int:pk>/matches/", referee.RefereeMatchesView.as_view(), name="referee_matches"),
     path("<int:pk>/edit/", referee.RefereeUpdateView.as_view(), name="referee_edit"),
@@ -209,6 +222,8 @@ urlpatterns = [
     path("staff/", staff.StaffRolesView.as_view(), name="staff_roles"),
     path("volunteers/", include(volunteer_patterns)),
     path("my-matches/", referee.MyMatchesView.as_view(), name="my_matches"),
+    path("activity/", activity.ActivityListView.as_view(), name="activity"),
+    path("activity.csv", activity.ActivityCsvView.as_view(), name="activity_csv"),
     path(
         "mail/",
         mail_views.MailComposeView.as_view(),
