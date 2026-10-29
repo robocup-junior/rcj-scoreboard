@@ -54,6 +54,7 @@ def _change(form):
         data["field"],
         list(data["referees"]),
         data["slot_minutes"],
+        data["importance"],
     )
 
 

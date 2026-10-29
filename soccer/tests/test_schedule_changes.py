@@ -623,3 +623,29 @@ def test_field_restricted_to_other_leagues_after_the_form_is_refused(stage, host
     assert "accepts this league" in exc.value.errors[0]
     match.refresh_from_db()
     assert match.scheduled_start is None
+
+
+def test_importance_is_set_kept_and_cleared_from_the_match_editor(stage, host_client):
+    field = FieldFactory(tournament=stage.league.tournament)
+    match = pending_match(stage)
+    # A form that never sends the field leaves the value alone.
+    host_client.post(url(match), data(match, field))
+    match.refresh_from_db()
+    assert match.importance_override is None
+    host_client.post(url(match), data(match, field, importance="important"))
+    match.refresh_from_db()
+    assert match.importance_override == 0.8
+    entry = LogEntry.objects.filter(object_pk=str(match.pk)).latest("pk")
+    assert entry.changes_dict["importance_override"] == ["None", "0.8"]
+    # Untouched, or sent as the choice it already is: a finer value set elsewhere is kept.
+    Match.objects.filter(pk=match.pk).update(importance_override=0.65)
+    match.refresh_from_db()
+    host_client.post(url(match), data(match, field, importance="important"))
+    match.refresh_from_db()
+    assert match.importance_override == 0.65
+    host_client.post(url(match), data(match, field, importance="normal"))
+    match.refresh_from_db()
+    assert match.importance_override == 0.2
+    host_client.post(url(match), data(match, field, importance=""))
+    match.refresh_from_db()
+    assert match.importance_override is None

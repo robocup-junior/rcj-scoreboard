@@ -31,8 +31,8 @@ from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
 from core.models import Field
 from core.nav import append_next
 from core.roles import Cap
+from soccer.importance import ImportanceContext, match_importance
 from soccer.models import Match, Referee, ScheduleTemplate, SoccerStageConfig
-from soccer.refplan.importance import ImportanceContext, match_importance
 from soccer.scheduling import (
     UnplacedReason,
     _lock_tournament_rows,
