@@ -18,6 +18,7 @@ from django.views.generic.edit import CreateView, FormView, UpdateView
 from core.builtin_roles import (
     assign_roles,
     assigned_tokens,
+    grant_staff_defaults,
     group_options,
     holding,
     merge_into_builtin,
@@ -32,6 +33,7 @@ from core.csv_import_volunteer import (
     new_role_specs,
     parse_volunteers_csv,
 )
+from core.default_roles import default_role_keys_for
 from core.forms.team import CsvUploadForm
 from core.forms.volunteer import (
     VolunteerEventForm,
@@ -61,8 +63,9 @@ def _session_key_for(tournament) -> str:
 def _notify(request, granted) -> None:
     """Mail each ``(volunteer, newly granted staff keys)`` pair's account."""
     for volunteer, keys in granted:
-        for key in keys:
-            notify_grant(request, volunteer.user, volunteer.tournament, ROLES[key].label)
+        if keys:
+            labels = [ROLES[key].label for key in keys]
+            notify_grant(request, volunteer.user, volunteer.tournament, labels)
 
 
 class _VolunteerScopedMixin(_VolunteerManagerMixin):
@@ -416,7 +419,11 @@ class _VolunteerFormMixin(FormPageMixin, NextUrlMixin, _VolunteerManagerMixin):
     template_name = "volunteer/form.html"
 
     def get_form_kwargs(self):
-        return {**super().get_form_kwargs(), "tournament": self.tournament}
+        return {
+            **super().get_form_kwargs(),
+            "tournament": self.tournament,
+            "actor": self.request.user,
+        }
 
     def form_valid(self, form):
         try:
@@ -529,6 +536,9 @@ class VolunteerImportUploadView(FormPageMixin, _VolunteerManagerMixin, FormView)
                 "rows": parsed.rows,
                 "summary": parsed.summary,
                 "has_errors": has_errors,
+                "default_roles": [
+                    ROLES[key] for key in default_role_keys_for(self.tournament, self.request.user)
+                ],
             },
         )
 
@@ -568,6 +578,11 @@ class VolunteerImportConfirmView(_VolunteerManagerMixin, View):
         row = None
         self.created_roles = 0
         self.granted = []
+        # The preview showed the default roles as ticked boxes; what is still ticked wins.
+        self.default_keys = default_role_keys_for(self.tournament, request.user)
+        if request.POST.get("default_roles_shown"):
+            ticked = set(request.POST.getlist("default_roles"))
+            self.default_keys = [key for key in self.default_keys if key in ticked]
         try:
             with transaction.atomic():
                 self.role_pks = self.ensure_roles(stash["rows"])
@@ -630,6 +645,20 @@ class VolunteerImportConfirmView(_VolunteerManagerMixin, View):
                 granted_by=self.request.user,
             )
             self.granted.append((volunteer, keys))
+        # New people get the tournament's default roles too (#413), on top of the file's.
+        # Best effort: no email, or an account that cannot hold roles, just gets none.
+        if creating and volunteer.email:
+            keys = grant_staff_defaults(
+                volunteer,
+                self.default_keys,
+                granted_by=self.request.user,
+            )
+            if keys:
+                previous = next((g for g in self.granted if g[0] is volunteer), None)
+                if previous is not None:
+                    previous[1].extend(keys)
+                else:
+                    self.granted.append((volunteer, keys))
 
     def ensure_roles(self, rows) -> dict[tuple, int]:
         """Custom roles named in the file but missing here are created, not rejected.

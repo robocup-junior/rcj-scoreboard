@@ -5,6 +5,7 @@ import re
 from django import forms
 from django.db import transaction
 
+from core.default_roles import configured_keys
 from core.forms import TIMEZONE_CHOICES, RegionPickerMixin
 from core.forms.team import PinnedParentUniqueMixin
 from core.models import (
@@ -18,6 +19,7 @@ from core.models import (
     Tournament,
 )
 from core.regions import timezone_regions
+from core.roles import ROLES
 from rescue.models import RescueLeagueConfig
 from soccer.models import _SOCCER_TYPE_FIELD as _STAGE_TYPE_CONFIG_FIELD
 from soccer.models import (
@@ -74,13 +76,24 @@ class TournamentUpdateForm(forms.ModelForm):
             "has_third_place_match",
             "is_public",
             "description",
+            "default_roles",
+            "default_roles_for_self_added",
         ]
         widgets = {
             "start_date": forms.DateInput(attrs={"type": "date"}),
             "end_date": forms.DateInput(attrs={"type": "date"}),
             "description": forms.Textarea(attrs={"rows": 3}),
         }
+        labels = {
+            "default_roles_for_self_added": (
+                "Also apply to people who added themselves or were added by another volunteer"
+            ),
+        }
         help_texts = {
+            "default_roles_for_self_added": (
+                "For open sign-up and invites from other volunteers, once they exist. "
+                "People you add yourself always get the default roles."
+            ),
             "is_public": (
                 "Public: anyone can view the schedule, standings and results "
                 "without logging in. Private: visible only to you and members "
@@ -89,6 +102,27 @@ class TournamentUpdateForm(forms.ModelForm):
         }
 
     timezone = forms.ChoiceField(choices=TIMEZONE_CHOICES)
+    default_roles = forms.MultipleChoiceField(
+        label="Default roles for people added to this tournament",
+        required=False,
+        widget=forms.CheckboxSelectMultiple,
+        choices=[
+            (key, f"{role.label} ({role.sport.value.title()})") for key, role in ROLES.items()
+        ],
+        help_text=(
+            "Pre-ticked wherever someone is added: the volunteer manager, its CSV import, "
+            "Users & roles, and when a referee's login is linked. Whoever adds a person can "
+            "untick any, and can only give roles they may grant. Host is never a default."
+        ),
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.initial["default_roles"] = configured_keys(self.instance)
+
+    def clean_default_roles(self):
+        chosen = set(self.cleaned_data["default_roles"])
+        return [key for key in ROLES if key in chosen]
 
 
 _SOCCER_SCORING_DEFAULTS = {

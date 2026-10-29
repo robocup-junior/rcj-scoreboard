@@ -127,7 +127,7 @@ def verify_view(request):
     if user is None:
         return render(request, "accounts/login_invalid.html", status=400)
     login(request, user)
-    link_referees(user)
+    link_referees(user, request)
     return HttpResponseRedirect(settings.LOGIN_REDIRECT_URL)
 
 

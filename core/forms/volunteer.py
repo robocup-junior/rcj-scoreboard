@@ -19,6 +19,7 @@ from core.builtin_roles import (
     league_label,
     role_options,
 )
+from core.default_roles import default_role_keys_for
 from core.forms.team import PinnedParentUniqueMixin
 from core.models import League, Volunteer, VolunteerEvent, VolunteerRole
 from core.models_volunteer import next_external_id
@@ -206,7 +207,7 @@ class VolunteerForm(_TournamentPinnedForm):
             "preferences": forms.Textarea(attrs={"rows": 3}),
         }
 
-    def __init__(self, *args, tournament, **kwargs):
+    def __init__(self, *args, tournament, actor=None, **kwargs):
         super().__init__(*args, tournament=tournament, **kwargs)
         self.leagues = list(tournament.leagues.all())
         # Evaluated once: assigned_role_groups pairs these with the field's subwidgets.
@@ -229,6 +230,15 @@ class VolunteerForm(_TournamentPinnedForm):
             for name, value in initial.items():
                 self.fields[name].initial = value
         else:
+            # The tournament's default roles come pre-ticked (#413), with the login account
+            # they need; the host sees them and can untick any.
+            defaults = default_role_keys_for(tournament, actor)
+            if defaults:
+                self.fields["assigned_roles"].initial = defaults
+                self.fields["link_account"].initial = True
+                self.fields[
+                    "assigned_roles"
+                ].help_text += " Pre-ticked: this tournament's default roles (tournament settings)."
             # A suggestion, not a reservation: the host may overwrite or clear it, and the
             # unique constraint still has the last word if two hosts add at once.
             self.fields["external_id"].initial = next_external_id(tournament)

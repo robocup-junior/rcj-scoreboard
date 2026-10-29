@@ -159,21 +159,35 @@ def without_roles(queryset, tournament):
 # -- staff grants -----------------------------------------------------------------
 
 
-def notify_grant(request, person, tournament, label: str) -> None:
+def notify_grant(
+    request, person, tournament, label: str | list[str], *, automatic: bool = False
+) -> None:
     """Tell a newly added person what they got and where to sign in.
 
     Login links only work in the browser that requested them, so this mail points at
     the sign-in page instead of carrying a link. A mail failure never undoes the grant.
+    ``label`` may be a list of roles: one mail per grant, not per role. ``automatic``
+    leaves out who made them, for grants nobody clicked.
     """
+    labels = [label] if isinstance(label, str) else list(label)
+    if not labels:
+        return
+    many = len(labels) > 1
+    label = ", ".join(labels[:-1]) + " and " + labels[-1] if many else labels[0]
     sign_in = request.build_absolute_uri(reverse("accounts:login"))
     dashboard = request.build_absolute_uri(
         reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
     )
+    who = "You were made" if automatic else f"{request.user.email} made you"
     try:
         send_mail(
-            subject=f"You are now {label} at {tournament.name}",
+            subject=(
+                f"Your roles at {tournament.name}"
+                if many
+                else f"You are now {label} at {tournament.name}"
+            ),
             message=(
-                f"{request.user.email} made you {label} at {tournament.name}.\n\n"
+                f"{who} {label} at {tournament.name}.\n\n"
                 f"Sign in with this email address at {sign_in}\n"
                 f"then open {dashboard}\n"
             ),
@@ -260,6 +274,24 @@ def _grant_staff(volunteer, key: str, granted_by) -> bool:
         raise ValidationError(DEACTIVATED.format(email=person.email))
     add_grant(volunteer.tournament, person, key, granted_by)
     return True
+
+
+def grant_staff_defaults(volunteer, keys, *, granted_by) -> list[str]:
+    """Give the volunteer's account each of ``keys``, skipping what cannot be given.
+
+    For default roles (#413), which are a convenience: a missing email, an account
+    linked to another volunteer or a deactivated one yields no grant, never an error.
+    Returns the keys newly granted.
+    """
+    granted = []
+    for key in keys:
+        try:
+            with transaction.atomic():
+                if _grant_staff(volunteer, key, granted_by):
+                    granted.append(key)
+        except ValidationError:
+            break
+    return granted
 
 
 def _revoke_staff(volunteer, key: str) -> None:

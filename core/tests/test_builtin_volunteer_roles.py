@@ -311,6 +311,8 @@ def _import(host_client, tournament, *rows):
 
 
 def test_importing_a_new_volunteer_applies_built_in_roles(host_client, tournament):
+    tournament.default_roles = []  # the defaults have their own tests (test_default_roles)
+    tournament.save()
     _import(
         host_client,
         tournament,
