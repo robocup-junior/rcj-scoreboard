@@ -11,6 +11,10 @@
     </div>
   {% endif %}
   {% include "tournament/_form_field.html" with field=form.name %}
+  {% if form.seed_source_stage %}
+    {% include "tournament/_form_field.html" with field=form.seed_source_stage %}
+    {% include "tournament/_form_field.html" with field=form.source_top_n %}
+  {% endif %}
   {% include "tournament/_form_field.html" with field=form.stage_type %}
   {# stage_config_toggle.js shows only the selected type's field; without JS all three stay visible. #}
   <div data-stage-config-for="round_robin">

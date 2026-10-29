@@ -199,6 +199,7 @@ def test_next_stage_form_prefills_a_four_team_bracket_and_names_the_source(host_
     assert response.context["form"].initial == {
         "name": "Finals",
         "stage_type": STAGE_TYPE_SINGLE_ELIM,
+        "seed_source_stage": played.pk,
         "se_bracket_size": 4,
         "third_place_match": True,
     }
@@ -396,3 +397,56 @@ def test_edit_form_shows_the_stage_choice_not_the_tournament_default(host_client
     SoccerStageConfigFactory(stage=stage, se_bracket_size=4, third_place_match=False)
     response = host_client.get(_url("stage_edit", league, stage))
     assert response.context["form"].initial["third_place_match"] is False
+
+
+def test_a_later_stage_takes_its_teams_from_an_earlier_one_and_sets_the_cut(host_client, league):
+    swiss = StageFactory(league=league, order=1, name="Swiss", stage_type=STAGE_TYPE_SWISS)
+    SoccerStageConfig.objects.create(stage=swiss, swiss_rounds=3)
+    page = host_client.get(_url("stage_create", league)).content.decode()
+    assert "Teams come from" in page and "Top teams that advance" in page
+
+    response = host_client.post(
+        _url("stage_create", league),
+        {
+            "name": "Finals",
+            "stage_type": STAGE_TYPE_SINGLE_ELIM,
+            "se_bracket_size": 4,
+            "seed_source_stage": swiss.pk,
+            "source_top_n": 4,
+        },
+    )
+
+    assert response.status_code == 302
+    finals = league.stages.get(name="Finals")
+    assert finals.soccer_config.seed_source_stage == swiss
+    swiss.soccer_config.refresh_from_db()
+    assert swiss.soccer_config.num_qualifiers == 4
+
+
+def test_the_first_stage_has_no_teams_come_from_field(host_client, league):
+    assert "Teams come from" not in host_client.get(_url("stage_create", league)).content.decode()
+
+
+def test_a_cut_without_a_source_is_refused(host_client, league):
+    StageFactory(league=league, order=1, name="Swiss", stage_type=STAGE_TYPE_SWISS)
+    response = host_client.post(
+        _url("stage_create", league),
+        {"name": "Finals", "stage_type": STAGE_TYPE_SWISS, "swiss_rounds": 2, "source_top_n": 4},
+    )
+    assert response.status_code == 400
+    assert not league.stages.filter(name="Finals").exists()
+
+
+def test_a_stage_cannot_take_its_teams_from_a_later_stage(host_client, league):
+    first = StageFactory(league=league, order=1, name="First")
+    later = StageFactory(league=league, order=2, name="Later")
+    host_client.post(
+        _url("stage_edit", first.league, first),
+        {
+            "name": "First",
+            "stage_type": STAGE_TYPE_SWISS,
+            "swiss_rounds": 2,
+            "seed_source_stage": later.pk,
+        },
+    )
+    assert not SoccerStageConfig.objects.filter(stage=first, seed_source_stage=later).exists()

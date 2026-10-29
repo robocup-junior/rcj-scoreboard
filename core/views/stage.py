@@ -55,6 +55,9 @@ class _StageFormMixin(FormPageMixin):
     form_class = StageForm
     template_name = "stage/form.html"
 
+    def get_form_kwargs(self):
+        return {**super().get_form_kwargs(), "league": self.league}
+
     def get_success_url(self):
         return _league_url(self)
 
@@ -204,6 +207,7 @@ class StageCreateNextView(
             **super().get_initial(),
             "name": "Finals",
             "stage_type": STAGE_TYPE_SINGLE_ELIM,
+            "seed_source_stage": self.stage.pk,
             "se_bracket_size": 4,
             "third_place_match": self.tournament.has_third_place_match,
         }
