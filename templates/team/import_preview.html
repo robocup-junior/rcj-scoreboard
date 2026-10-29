@@ -65,7 +65,7 @@
         {% endif %}
         <td>
           {% for contact in r.contacts %}
-            <div>{{ contact.kind }}: {{ contact.name }} <small class="text-muted">{{ contact.email }}</small></div>
+            <div>{{ contact.kind }}: {{ contact.name }} <small class="text-muted">{{ contact.email }}</small>{% if contact.discord_handle or contact.phone %}<br><small>{% if contact.discord_handle %}Discord {{ contact.discord_handle }}{% endif %}{% if contact.discord_handle and contact.phone %}, {% endif %}{% if contact.phone %}{{ contact.phone }}{% endif %}{% if contact.keep_after_archive %} (kept after archive){% else %} (deleted on archive){% endif %}</small>{% endif %}</div>
           {% endfor %}
         </td>
       </tr>
