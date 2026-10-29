@@ -23,7 +23,7 @@ def backfill_photo_date(apps, schema_editor):
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("soccer", "0033_scheduling_controls"),
+        ("soccer", "0039_inspection_entry_categories"),
     ]
 
     operations = [
