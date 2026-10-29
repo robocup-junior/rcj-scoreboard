@@ -1,0 +1,56 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block tournament_heading %}Calendar links{% endblock %}
+
+{% block tournament_actions %}
+  <a class="btn" href="{% url 'tournament:event_block_list' slug=tournament.slug %}">Event blocks</a>
+{% endblock %}
+
+{% block tournament_content %}
+<p class="text-muted">
+  Subscribe from a phone or desktop calendar and the times follow the schedule. <strong>Anyone with a
+  link can see these times, so don't post it.</strong> If one gets out, rotate it: the old link stops
+  working at once. Links are never put in mails.
+</p>
+<div class="panel mb-3">
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless stack" aria-label="Calendar links">
+      <thead><tr><th>Calendar</th><th>Link</th><th>Last used</th><th style="text-align:right">Actions</th></tr></thead>
+      <tbody>
+        {% for row in rows %}
+          <tr>
+            <td class="stack-title">
+              {{ row.label }}
+              {% if row.scope == "event" %}<span class="pill mute">Staff</span>{% endif %}
+            </td>
+            {% if row.link %}
+              <td>
+                <input type="text" class="form-control form-control-sm" readonly value="{{ row.url }}"
+                       aria-label="Calendar link for {{ row.label }}" onfocus="this.select()" style="min-width:16rem">
+              </td>
+              <td>{% if row.link.last_used_at %}{{ row.link.last_used_at|date:"j M, H:i" }}{% else %}<span class="text-muted">Never</span>{% endif %}</td>
+              <td class="stack-actions" style="text-align:right">
+                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="navigator.clipboard.writeText('{{ row.url|escapejs }}')">Copy</button>
+                <a class="btn btn-sm btn-outline-secondary" href="{{ row.webcal }}">Open in calendar app</a>
+                <form method="post" action="{% url 'tournament:ical_link_rotate' slug=tournament.slug pk=row.link.pk %}" class="d-inline">{% csrf_token %}<button type="submit" class="btn btn-sm btn-outline-secondary">Rotate</button></form>
+                <form method="post" action="{% url 'tournament:ical_link_revoke' slug=tournament.slug pk=row.link.pk %}" class="d-inline">{% csrf_token %}<button type="submit" class="btn btn-sm btn-outline-danger">Revoke</button></form>
+              </td>
+            {% else %}
+              <td colspan="2" class="text-muted">No link yet.</td>
+              <td class="stack-actions" style="text-align:right">
+                <form method="post" action="{% url 'tournament:ical_link_create' slug=tournament.slug %}" class="d-inline">{% csrf_token %}
+                  <input type="hidden" name="scope" value="{{ row.scope }}">
+                  {% if row.league %}<input type="hidden" name="league" value="{{ row.league.pk }}">{% endif %}
+                  <button type="submit" class="btn btn-sm btn-primary">Create link</button>
+                </form>
+              </td>
+            {% endif %}
+          </tr>
+        {% empty %}
+          <tr><td colspan="4" class="text-muted">You can't see any league's schedule here.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

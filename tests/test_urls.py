@@ -56,6 +56,10 @@ EXPECTED_GATES = {
         "tournament:team_event_delete",
         "tournament:team_event_edit",
     },
+    "CapabilityRequiredMixin(SCHEDULE_VIEW; has_required_role=_ObjectAction; capability_league=_ObjectAction)": {
+        "tournament:ical_link_revoke",
+        "tournament:ical_link_rotate",
+    },
     "CapabilityRequiredMixin(SCHEDULE_EDIT; has_required_role=_BlockObjectMixin; capability_league=_BlockObjectMixin)": {
         "tournament:event_block_delete",
         "tournament:event_block_edit",
@@ -205,6 +209,8 @@ EXPECTED_GATES = {
     },
     "CapabilityRequiredMixin(SCHEDULE_VIEW)": {
         "tournament:calendar",
+        "tournament:ical_link_create",
+        "tournament:ical_links",
         "soccer:stage_progress",
     },
     "CapabilityRequiredMixin(SOCCER_INSPECT)": {
@@ -421,6 +427,7 @@ EXPECTED_GATES = {
         "accounts:verify",
         "android_assetlinks",
         "apple_app_site_association",
+        "core:ical_feed",  # the export token in the URL is the whole credential
         "core:home",
         "core:join",
         "core:join_code",

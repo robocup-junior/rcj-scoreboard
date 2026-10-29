@@ -1362,6 +1362,7 @@ audit_register_site(RegionAdmin)
 audit_register_site(OrganizerRequest)
 
 # Bare imports so migration autodetection sees models living in feature modules.
+from core.ical_models import CalendarExportLink  # noqa: E402
 from core.mail_models import MailTemplate, OutboundEmail  # noqa: E402, F401
 from core.models_volunteer import (  # noqa: E402
     Volunteer,
@@ -1388,6 +1389,11 @@ audit_register(
     TeamEvent,
     tournament="tournament",
     m2m_fields={"leagues", "teams", "staff_referees", "staff_users"},
+)
+# The token is a bearer secret and a poll is not a change: neither reaches the log. Creating,
+# rotating (``rotated_at``) and revoking are logged.
+audit_register(
+    CalendarExportLink, tournament="tournament", exclude_fields=["token", "last_used_at"]
 )
 audit_register(VolunteerRole, tournament="tournament")
 audit_register(VolunteerEvent, tournament="tournament")
