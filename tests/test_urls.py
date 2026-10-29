@@ -55,6 +55,8 @@ EXPECTED_GATES = {
         "tournament:event_block_edit",
     },
     "CapabilityRequiredMixin(LEAGUE_CONFIGURE)": {
+        "tournament:todo_dismiss",
+        "tournament:todo_restore",
         "rescue:stage_create",
         "rescue:stage_map_delete",
         "rescue:stage_map_editor",

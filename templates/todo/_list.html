@@ -1,0 +1,31 @@
+{% load static %}
+{# The to-do list of one league (or the tournament-wide group). Needs: panel, tournament, next_url. #}
+<link rel="stylesheet" href="{% static 'css/todo.css' %}">
+{% if panel.open_count %}
+  {% for urgency, label, rows in panel.groups %}
+    <section class="todo-group" aria-label="{{ label }}">
+      <h3 class="todo-urgency todo-urgency-{{ urgency.name|lower }}">{% if urgency.name == "BEFORE_EVENT" and panel.started %}Later{% else %}{{ label }}{% endif %} <span class="muted">· {{ rows|length }}</span></h3>
+      <ul class="todo-list">
+        {% for row in rows %}{% include "todo/_row.html" %}{% endfor %}
+      </ul>
+    </section>
+  {% endfor %}
+{% elif panel.done %}
+  <p class="todo-clear">Everything is done{% if panel.dismissed %}; the rest was dismissed{% endif %}.</p>
+{% endif %}
+{% if panel.done %}
+  <details class="todo-fold todo-fold-done" data-todo-fold="done">
+    <summary>Done ({{ panel.done|length }})</summary>
+    <ul class="todo-list">
+      {% for row in panel.done %}{% include "todo/_row.html" %}{% endfor %}
+    </ul>
+  </details>
+{% endif %}
+{% if panel.dismissed %}
+  <details class="todo-fold todo-fold-dismissed" data-todo-fold="dismissed">
+    <summary>Dismissed ({{ panel.dismissed|length }})</summary>
+    <ul class="todo-list">
+      {% for row in panel.dismissed %}{% include "todo/_row.html" %}{% endfor %}
+    </ul>
+  </details>
+{% endif %}

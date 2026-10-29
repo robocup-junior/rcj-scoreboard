@@ -228,6 +228,8 @@ CAPABILITIES = {
     "tournament:setup_review": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:setup_venue": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:referee_join_code": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:todo_dismiss": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
+    "tournament:todo_restore": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
     "tournament:catigoal_refresh": CapabilityRule(Cap.TOURNAMENT_CATIGOAL_REFRESH, None),
     "tournament:league_create": CapabilityRule(Cap.TOURNAMENT_LEAGUES_MANAGE, None),
     "tournament:league_select": CapabilityRule(Cap.TOURNAMENT_LEAGUES_MANAGE, None),

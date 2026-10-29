@@ -32,7 +32,7 @@ from core.mixins import (
 from core.models import League, StageEntry
 from core.roles import Cap
 from core.stage_summary import fixture_summaries
-from core.todo import TodoContext, league_todo, stage_step
+from core.todo import TodoContext, build_panel, league_todo, next_step, stage_step
 from core.views.ordering import AppendOrderMixin, ReorderMixin
 from rescue.league_provisioning import provision_rescue_league
 from soccer import ranking, standings
@@ -198,6 +198,7 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
             and self.league.league_type == League.Type.SOCCER
         ):
             ctx.update(self._format_suggestions_context())
+        self._add_todo(ctx, todo_ctx, todo_items)
 
         # Standings panel for the latest stage that has matches.
         featured = next((s for s in reversed(stages) if s.fixture_summary), None)
@@ -235,6 +236,24 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
             "format_capacity": available and format_minutes(available * inputs["n_fields"]),
             "format_slot": format_minutes(inputs["slot_minutes"]),
         }
+
+    def _add_todo(self, ctx, todo_ctx, todo_items):
+        """The "To do" panel (staff only) and the one Next step for the bottom bar."""
+        ctx["todo_panel"] = None
+        ctx["todo_next"] = None
+        if not self.staff.has_role:
+            return
+        archived = self.tournament.is_archived
+        ctx["todo_panel"] = build_panel(
+            todo_items,
+            staff=self.staff,
+            now=todo_ctx.now,
+            started=todo_ctx.now >= todo_ctx.event_start,
+            read_only=archived,
+        )
+        ctx["todo_archived"] = archived
+        if not archived:
+            ctx["todo_next"] = next_step(todo_items, self.staff)
 
 
 class LeagueUpdateView(CapabilityRequiredMixin, LeagueScopedMixin, _LeagueFormMixin, UpdateView):

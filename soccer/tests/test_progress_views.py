@@ -246,8 +246,36 @@ def test_query_count_does_not_grow_per_match(scorer_client, stage, django_assert
     for sequence in range(1, 11):
         MatchFactory(stage=stage, group=1, sequence=sequence)
     scorer_client.get(progress_url(stage))
-    with django_assert_max_num_queries(32):
+    # 32 plus the to-do engine's fixed load (stage steps only) for the Next button (#386).
+    with django_assert_max_num_queries(38):
         scorer_client.get(progress_url(stage))
+
+
+def _queries(client, stage):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    client.get(progress_url(stage))  # warm caches
+    with CaptureQueriesContext(connection) as ctx:
+        client.get(progress_url(stage))
+    return len(ctx)
+
+
+def test_progress_queries_stay_constant_as_matches_and_leagues_grow(scorer_client, stage):
+    """The Next button's to-do load is fixed: not per match, not per league (#386)."""
+    from core.tests.factories import LeagueFactory, StageFactory
+
+    for sequence in range(1, 4):
+        MatchFactory(stage=stage, group=1, sequence=sequence)
+    few = _queries(scorer_client, stage)
+    for sequence in range(4, 30):
+        MatchFactory(stage=stage, group=1, sequence=sequence)
+    many = _queries(scorer_client, stage)
+    assert few == many
+    for _ in range(4):
+        other = LeagueFactory(tournament=stage.league.tournament, league_type="soccer")
+        StageFactory(league=other)
+    assert _queries(scorer_client, stage) == many
 
 
 class TestNextRoundCta:
@@ -266,19 +294,21 @@ class TestNextRoundCta:
 
     def test_host_sees_cta_when_round_can_be_generated(self, client, swiss_stage):
         response = self._client(client, swiss_stage, "host").get(progress_url(swiss_stage))
-        assert response.context["next_round_actionable"] is True
+        assert response.context["todo_next"].step == "swiss_round"
         league = swiss_stage.league
         confirm_url = reverse(
             "tournament:stage_next_round_confirm",
             kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": swiss_stage.pk},
         )
         assert confirm_url in response.content.decode()
-        assert "Generate next round" in response.content.decode()
+        assert "Generate round 2 of 3" in response.content.decode()
 
     def test_scorer_never_sees_cta(self, client, swiss_stage):
         response = self._client(client, swiss_stage, "scorer").get(progress_url(swiss_stage))
-        assert response.context["next_round_actionable"] is False
-        assert "Generate next round" not in response.content.decode()
+        assert not (
+            response.context["todo_next"] and response.context["todo_next"].step == "swiss_round"
+        )
+        assert "Generate round" not in response.content.decode()
 
     @pytest.mark.parametrize(
         ("stage_type", "config"),
@@ -294,8 +324,10 @@ class TestNextRoundCta:
         for _ in range(4):
             StageEntryFactory(stage=stage)
         response = self._client(client, stage, "host").get(progress_url(stage))
-        assert response.context["next_round_actionable"] is False
-        assert "Generate next round" not in response.content.decode()
+        assert not (
+            response.context["todo_next"] and response.context["todo_next"].step == "swiss_round"
+        )
+        assert "Generate round" not in response.content.decode()
 
 
 def stage_action_url(name, stage):
