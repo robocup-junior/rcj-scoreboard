@@ -17,12 +17,18 @@ class Migration(migrations.Migration):
             name='accept_volunteer_requests',
             field=models.BooleanField(default=True, help_text='While the tournament is public, its main page shows everyone a link and QR code to ask to volunteer as a referee. You approve or deny each request on the Referees page.', verbose_name='Accept volunteer requests'),
         ),
+        migrations.AddField(
+            model_name='tournament',
+            name='volunteers_may_decide_requests',
+            field=models.BooleanField(default=True, help_text="Besides hosts and the committees of the requested leagues' sports, the tournament's other volunteers may accept or decline a volunteer request.", verbose_name='Volunteers may decide volunteer requests'),
+        ),
         migrations.CreateModel(
             name='VolunteerRequest',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
                 ('first_name', models.CharField(max_length=100)),
                 ('last_name', models.CharField(max_length=100)),
+                ('referee', models.BooleanField(default=True, help_text='They can referee: accepting the request also makes them a referee.')),
                 ('note', models.TextField(blank=True, default='', help_text='Free text from the volunteer.', max_length=1000)),
                 ('status', models.CharField(choices=[('pending', 'Pending'), ('approved', 'Approved'), ('denied', 'Denied')], default='pending', max_length=10)),
                 ('decided_at', models.DateTimeField(blank=True, null=True)),
