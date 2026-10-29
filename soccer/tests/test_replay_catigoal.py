@@ -21,6 +21,7 @@ from soccer.catigoal.replay_input import (
     build_replay_input,
     parse_standings_html,
 )
+from soccer.models import SoccerStageConfig
 
 DATA = Path(__file__).parent / "data" / "go2026_replay.json"
 
@@ -243,6 +244,12 @@ def test_replay_german_open_2026_final_ranking():
     assert Tournament.objects.get(slug="replay-test").external_ref[REPLAY_MARKER] is True
     assert report.stopped == {}
     assert [d for d in report.differences if d.cause == "bug"] == []
+    # The 2vs2 finals are one "final and third place" stage, not two 2-team knockouts.
+    formats = SoccerStageConfig.objects.filter(
+        stage__league__tournament__slug="replay-test", stage__stage_type="single_elim"
+    ).values_list("knockout_format", flat=True)
+    assert list(formats) == ["final_third", "final_third"]
+    assert not [d for d in report.differences if d.area == "format" and d.cause == "unsupported"]
     rankings = report.final_rankings
     for abbrev in ("1vs1e", "2vs2L", "2vs2o"):
         assert _places_ok(rankings[abbrev]["catigoal"], rankings[abbrev]["scoreboard"]) == []

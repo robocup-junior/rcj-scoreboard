@@ -77,7 +77,11 @@ def test_change_form_post_cannot_swap_one_to_one_target(admin_client, model):
     if model == "soccerstageconfig":
         obj = factories.SoccerStageConfigFactory()
         field, original = "stage", obj.stage_id
-        data = {"stage": StageFactory().pk, "rr_legs": obj.rr_legs}
+        data = {
+            "stage": StageFactory().pk,
+            "rr_legs": obj.rr_legs,
+            "knockout_format": obj.knockout_format,
+        }
     else:
         obj = _schedule_template()
         field, original = "tournament", obj.tournament_id
