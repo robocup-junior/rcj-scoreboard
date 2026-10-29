@@ -15,6 +15,15 @@ from soccer.refplan.snapshot import Snapshot, build_snapshot
 ADVISORY_NAMESPACE = 382
 
 
+#: Most matches one run takes. A solve has to fit in a request (gunicorn kills a worker after
+#: 30 s), so a bigger scope is refused until the #184 background worker can run it.
+MAX_SCOPE_MATCHES = 200
+
+
+class PlanTooBig(Exception):
+    """The chosen day or stage has more matches than one run takes."""
+
+
 class PlanBusy(Exception):
     """Another plan for this tournament is being calculated right now."""
 
@@ -110,9 +119,27 @@ def result_json(snapshot: Snapshot, result: planner.PlanResult, mode: str) -> di
     }
 
 
-def run_plan(tournament, scope: dict, mode: str, *, actor=None, workers: int | None = None):
-    """Solve and save a draft; returns it. ``PlanBusy`` when a solve is already running."""
+def run_plan(
+    tournament,
+    scope: dict,
+    mode: str,
+    *,
+    actor=None,
+    workers: int | None = None,
+    deterministic_limit: float | None = None,
+):
+    """Solve and save a draft; returns it. ``PlanBusy`` when a solve is already running.
+
+    ``PlanTooBig`` when the scope has more than ``MAX_SCOPE_MATCHES`` matches. The settings'
+    time limit covers building the model as well as the search.
+    """
     snapshot = build_snapshot(tournament, scope, mode)
+    if len(snapshot.input.matches) > MAX_SCOPE_MATCHES:
+        raise PlanTooBig(
+            f"That is {len(snapshot.input.matches)} matches; the planner takes up to "
+            f"{MAX_SCOPE_MATCHES} in one run. Choose a single day or a smaller stage."
+        )
+    snapshot.input.deterministic_limit = deterministic_limit
     snapshot.input.workers = workers if workers is not None else min(4, os.cpu_count() or 1)
     with one_solve_at_a_time(tournament.pk):
         result = planner.plan(snapshot.input)

@@ -55,6 +55,8 @@ class ScheduleChange:
     referees: list[Referee] | None = None
     # A new per-match slot length, ``None`` to inherit the league's, or ``KEEP_SLOT``.
     duration: datetime.timedelta | None | object = KEEP_SLOT
+    # A new hand-set importance (0 to 1), ``None`` to work it out again, or ``KEEP_SLOT``.
+    importance: float | None | object = KEEP_SLOT
 
 
 def placement_conflicts(placement, state, *, allow_unconfigured_field=False):
@@ -181,6 +183,9 @@ def _fresh_changes(changes):
                 # In memory only: every check below sees the new slot; persisted with the move.
                 match.previous_duration = match.duration
                 match.duration = change.duration
+            if change.importance is not KEEP_SLOT:
+                match.previous_importance = match.importance_override
+                match.importance_override = change.importance
             placements.append(
                 PlannedPlacement(match, change.start, pitch, _assignments(change, match))
             )
@@ -251,6 +256,7 @@ def _apply_changes(changes, *, persist, confirm_blocked=False):
                 scheduled_start=placement.start,
                 field=placement.field,
                 duration=match.duration,
+                importance_override=match.importance_override,
                 version=match.version + 1,
                 updated_at=timezone.now(),
             )
@@ -278,6 +284,12 @@ def _apply_changes(changes, *, persist, confirm_blocked=False):
             previous = getattr(match, "previous_duration", match.duration)
             if previous != match.duration:
                 slot_change["duration"] = [str(previous), str(match.duration)]
+            previous_importance = getattr(match, "previous_importance", match.importance_override)
+            if previous_importance != match.importance_override:
+                slot_change["importance_override"] = [
+                    str(previous_importance),
+                    str(match.importance_override),
+                ]
             log_change(
                 match,
                 action=LogEntry.Action.UPDATE,

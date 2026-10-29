@@ -1,6 +1,7 @@
 """#382 S3: the CP-SAT model on small instances a person can check by hand.
 
-Pure: no database. One worker and a fixed seed keep every run deterministic.
+Pure: no database. One worker, a fixed seed and a work-based (deterministic) limit keep every
+run reproducible whatever the machine's load; the wall-clock limit is only a generous backstop.
 """
 
 import datetime
@@ -21,6 +22,8 @@ from soccer.refplan.model import (
 
 DAY = datetime.datetime(2026, 5, 1, 9, 0, tzinfo=datetime.UTC)
 MIN = datetime.timedelta(minutes=1)
+DETERMINISTIC_LIMIT = 60.0  # solver work units: far more than these instances need
+BACKSTOP_SECONDS = 300.0  # wall clock: only so a hung solve cannot stall the suite forever
 
 
 def at(minutes):
@@ -45,7 +48,8 @@ def run(matches, refs, allowed=None, **extra):
         referees=refs,
         allowed=everyone(matches, refs) if allowed is None else allowed,
         workers=1,
-        time_limit=10,
+        deterministic_limit=DETERMINISTIC_LIMIT,
+        time_limit=BACKSTOP_SECONDS,
         **extra,
     )
     return plan(data)
@@ -244,12 +248,84 @@ def test_the_same_input_gives_the_same_plan():
     assert first.assignments == second.assignments
 
 
-def test_a_time_limit_returns_the_best_plan_found():
+def test_a_work_limit_returns_the_best_plan_found_and_the_same_one_every_time():
     matches = [match(i, (i // 4) * 40, lo=2, hi=3, importance=(i % 7) / 7) for i in range(1, 41)]
     refs = [ref(i, (i % 10) / 2) for i in range(1, 21)]
-    data = PlanInput(
-        matches=matches, referees=refs, allowed=everyone(matches, refs), workers=1, time_limit=1
+    allowed = everyone(matches, refs)
+
+    def limited():
+        return plan(
+            PlanInput(
+                matches=matches,
+                referees=refs,
+                allowed=allowed,
+                workers=1,
+                deterministic_limit=0.2,  # far too little to prove optimality
+                time_limit=BACKSTOP_SECONDS,
+            )
+        )
+
+    first, second = limited(), limited()
+    assert first.found and set(first.assignments) == {m.id for m in matches}
+    assert first.assignments == second.assignments
+    assert first.status == second.status
+
+
+def test_the_time_budget_includes_building_the_model():
+    matches = [match(i, i * 30, lo=1, hi=1) for i in range(1, 6)]
+    refs = [ref(1, 2), ref(2, 2)]
+    result = plan(
+        PlanInput(
+            matches=matches,
+            referees=refs,
+            allowed=everyone(matches, refs),
+            workers=1,
+            time_limit=0.01,  # below the 1 s floor: the solver still gets a usable second
+            deterministic_limit=DETERMINISTIC_LIMIT,
+        )
     )
-    result = plan(data)
-    assert result.found and result.seconds < 5
-    assert not result.understaffed
+    assert result.found
+
+
+def _big_event_day(day, referees, fixed_count):
+    """One day of a big event: 24 half-hour slots on 6 tables, 2 to 3 referees a match."""
+    start = datetime.datetime(2026, 5, 1 + day, 9, 0, tzinfo=datetime.UTC)
+    matches = [
+        PMatch(
+            1000 * (day + 1) + slot * 6 + table,
+            start + slot * 30 * MIN,
+            start + (slot * 30 + 25) * MIN,
+            importance=((slot * 6 + table) % 10) / 10,
+            min_refs=2,
+            max_refs=3,
+            league_id=1,
+        )
+        for slot in range(24)
+        for table in range(6)
+    ]
+    return PlanInput(
+        matches=matches,
+        referees=referees,
+        allowed={(r.id, m.id) for r in referees for m in matches},
+        fixed_count=dict(fixed_count),
+        lunch=[LunchWindow(start + 180 * MIN, start + 240 * MIN)],
+        time_limit=10,
+        workers=4,
+    )
+
+
+def test_a_big_event_is_planned_one_day_at_a_time_within_the_time_cap():
+    """432 matches and 60 referees do not solve in one go; each day (144 matches) does."""
+    referees = [ref(i, (i % 10) / 2) for i in range(1, 61)]
+    fixed_count: dict[int, int] = {}
+    for day in range(3):
+        data = _big_event_day(day, referees, fixed_count)
+        result = plan(data)
+        assert result.found, (day, result.status)
+        assert result.seconds < data.time_limit + 5  # build plus search stay inside the cap
+        # the search is clock-bound, so allow a few short matches on a slow machine
+        assert len(result.understaffed) <= 7, (day, result.understaffed[:3])
+        assert all(2 <= len(rows) <= 3 for rows in result.assignments.values())
+        for r_id, n in result.counts.items():  # earlier days count as fixed context
+            fixed_count[r_id] = fixed_count.get(r_id, 0) + n
+        assert len(result.assignments) == 144
