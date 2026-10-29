@@ -120,6 +120,12 @@ CALLER_KINDS = (
 )
 
 
+#: What the audit layer derives for every tournament entry (``core.activity_tags``), on top
+#: of its markers. A named ``event`` is kept: a marker may set it, and it is rare.
+DERIVED_KEYS = frozenset({"unchanged", "involves", "category", "source", "tag_v"})
+
+
 def entry_markers(entry) -> dict:
-    """An audit entry's ``additional_data`` without the record snapshot (``unchanged``)."""
-    return {key: value for key, value in entry.additional_data.items() if key != "unchanged"}
+    """An audit entry's ``additional_data`` without the record snapshot (``unchanged``) and
+    the filter tags derived for every entry (``DERIVED_KEYS``)."""
+    return {k: v for k, v in entry.additional_data.items() if k not in DERIVED_KEYS}
