@@ -274,6 +274,7 @@ urlpatterns = [
     path("schedule/edit/", tournament.ScheduleSettingsView.as_view(), name="schedule_settings"),
     path("setup/", setup_wizard.SetupOverviewView.as_view(), name="setup"),
     path("setup/leagues/", setup_wizard.SetupLeaguesView.as_view(), name="setup_leagues"),
+    path("setup/days/", setup_wizard.SetupDaysView.as_view(), name="setup_days"),
     path(
         "setup-checklist/",
         tournament.SetupChecklistToggleView.as_view(),

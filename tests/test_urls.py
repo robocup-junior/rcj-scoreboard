@@ -271,6 +271,7 @@ EXPECTED_GATES = {
         "tournament:referee_join_code",
         "tournament:setup",
         "tournament:setup_checklist_toggle",
+        "tournament:setup_days",
         "tournament:setup_leagues",
         "tournament:volunteer_request_decide",
     },

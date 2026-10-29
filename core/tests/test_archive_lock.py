@@ -135,6 +135,7 @@ LOCKED = frozenset(
         "tournament:delete",
         "tournament:catigoal_refresh",
         "tournament:setup_checklist_toggle",
+        "tournament:setup_days",
         "tournament:setup_leagues",
         "tournament:referee_join_code",
         "tournament:volunteer_request_decide",

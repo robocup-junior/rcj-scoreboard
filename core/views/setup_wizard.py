@@ -17,7 +17,8 @@ from django.views.generic.edit import FormView
 from core import setup_templates
 from core.archive_views import TournamentLockedPostMixin
 from core.crud import FailedSaveStatusMixin
-from core.forms.setup_wizard import LeaguesStepForm, existing_catalog_keys
+from core.event_block_setup import create_blocks, event_days, plan_blocks
+from core.forms.setup_wizard import DaysStepForm, LeaguesStepForm, existing_catalog_keys
 from core.forms.tournament import set_league_overrides
 from core.league_catalog import BY_KEY
 from core.league_setup import create_catalog_leagues
@@ -33,7 +34,10 @@ class Step:
     hint: str
 
 
-STEPS = (Step("leagues", "Leagues and defaults", "Pick the leagues and the soccer slot length."),)
+STEPS = (
+    Step("leagues", "Leagues and defaults", "Pick the leagues and the soccer slot length."),
+    Step("days", "Event days", "Playing hours, the opening ceremony, lunch and the awards."),
+)
 
 
 class _SetupMixin(CapabilityRequiredMixin):
@@ -64,6 +68,10 @@ class _SetupMixin(CapabilityRequiredMixin):
     def is_done(self, key: str) -> bool:
         if key == "leagues":
             return self.tournament.leagues.exists()
+        if key == "days":
+            return (
+                self.tournament.event_blocks.exists() or self.tournament.time_window() is not None
+            )
         return False
 
 
@@ -140,3 +148,50 @@ class SetupLeaguesView(TournamentLockedPostMixin, _SetupMixin, FailedSaveStatusM
             )
         messages.success(self.request, "Saved the soccer defaults.")
         return redirect(self.next_step_url("leagues"))
+
+
+class SetupDaysView(TournamentLockedPostMixin, _SetupMixin, FailedSaveStatusMixin, FormView):
+    """``setup/days/``: the daily hours and the template's event blocks on each day."""
+
+    template_name = "setup/days.html"
+    form_class = DaysStepForm
+
+    def get_form_kwargs(self):
+        return {
+            **super().get_form_kwargs(),
+            "tournament": self.tournament,
+            "planned": plan_blocks(self.tournament, self.template),
+        }
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["current"] = "days"
+        blocks = self.tournament.event_blocks.order_by("date", "starts_at")
+        by_day = {day: [] for day in event_days(self.tournament)}
+        for block in blocks:
+            by_day.setdefault(block.date, []).append(block)
+        ctx["days"] = [
+            {
+                "date": day,
+                "number": number,
+                "blocks": by_day[day],
+                "planned": [
+                    p for p in ctx["form"].planned.values() if p.date == day and not p.exists
+                ],
+            }
+            for number, day in enumerate(by_day, start=1)
+        ]
+        return ctx
+
+    def form_valid(self, form):
+        tournament = self.tournament
+        with transaction.atomic():
+            start, end = form.cleaned_data["day_starts_at"], form.cleaned_data["day_ends_at"]
+            if (start, end) != (tournament.day_starts_at, tournament.day_ends_at):
+                tournament.day_starts_at, tournament.day_ends_at = start, end
+                tournament.save(update_fields=["day_starts_at", "day_ends_at", "updated_at"])
+            created = create_blocks(tournament, form.chosen_blocks())
+        if created:
+            messages.success(self.request, f"Added {len(created)} event block(s).")
+        messages.success(self.request, "Saved the event days.")
+        return redirect(self.next_step_url("days"))
