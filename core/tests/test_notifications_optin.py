@@ -264,7 +264,7 @@ def test_one_click_is_audited_without_an_actor_and_marked(optin, client):
 def test_an_unknown_token_gets_a_neutral_page(client):
     for method in (client.get, client.post):
         response = method(reverse("core:notify_manage", args=["nope"]))
-        assert response.status_code == 404 and b"not valid any more" in response.content
+        assert response.status_code == 200 and b"not valid any more" in response.content
 
 
 def test_choosing_parts_and_switching_back_on(optin, client):

@@ -44,6 +44,11 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   never written to the audit log; opt-outs through the link are logged without an actor and
   marked `via: manage_link`. Withdrawing consent works on archived tournaments; switching it
   on again there is refused.
+- **Who reads the notification log** (#184). Hosts see every delivery and the lookup for any
+  address; a sport committee sees deliveries about teams of its sport's leagues (plus referee
+  deliveries with `referees.manage` in soccer). The lookup shows the address's roles, consent
+  record (source, who recorded it, when) and the last 20 messages. Addresses of visitors who
+  follow a team are for hosts only.
 - **Sport committees see volunteers' age, gender and preferences** on their sport's volunteer
   page. Decided 2026-10-29, intended: they plan the volunteers.
 

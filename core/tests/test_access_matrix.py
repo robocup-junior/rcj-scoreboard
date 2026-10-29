@@ -208,6 +208,8 @@ CAPABILITIES = {
     "tournament:edit": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:schedule_settings": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:notification_settings": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:notification_log": CapabilityRule(Cap.MAIL_SEND, None),
+    "tournament:notification_lookup": CapabilityRule(Cap.MAIL_SEND, None),
     "tournament:event_block_list": CapabilityRule(Cap.SCHEDULE_VIEW, None, post=Cap.SCHEDULE_EDIT),
     "tournament:event_block_create": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     # A block's own league decides who may change it (a block for every league: hosts only,

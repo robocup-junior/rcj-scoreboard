@@ -9,12 +9,13 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views import View
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
-from django.views.generic import UpdateView
+from django.views.generic import TemplateView, UpdateView
 from django_ratelimit.decorators import ratelimit
 
 from core.archive_views import TournamentLockedPostMixin
 from core.audit import audit_context
 from core.crud import FormPageMixin
+from core.mail_views import _MailScopeMixin
 from core.mixins import CapabilityRequiredMixin, LoginRequiredVisibleMixin
 from core.models import NotificationOptIn, NotificationSettings, NotifierStatus
 from core.notifications import optin as optins
@@ -151,7 +152,7 @@ class NotifyManageView(View):
     def get(self, request, token):
         optin = self._optin(token)
         if optin is None:
-            return render(request, self.template_name, {"unknown": True}, status=404)
+            return render(request, self.template_name, {"unknown": True})
         return render(request, self.template_name, {"optin": optin, "tournament": optin.tournament})
 
     @method_decorator(ratelimit(key=client_ip, rate="30/h", method="POST", block=False))
@@ -160,7 +161,7 @@ class NotifyManageView(View):
         if getattr(request, "limited", False):
             return render(request, self.template_name, {"limited": True}, status=429)
         if optin is None:
-            return render(request, self.template_name, {"unknown": True}, status=404)
+            return render(request, self.template_name, {"unknown": True})
         body = request.POST
         archived = optin.tournament.is_archived
         with audit_context(additional_data={"via": "manage_link"}):
@@ -198,3 +199,131 @@ class NotifyManageView(View):
             self.template_name,
             {"optin": optin, "tournament": optin.tournament, "saved": True},
         )
+
+
+class _NotificationScopeMixin(_MailScopeMixin):
+    """Who may read which deliveries: hosts all; a committee the deliveries about teams of
+    leagues it holds ``mail.send`` in, plus referee deliveries with ``referees.manage`` in
+    soccer. Addresses of visitors who follow a team are for hosts only."""
+
+    def sees_referees(self) -> bool:
+        from core.roles import Sport
+
+        return self.staff.everything or Cap.REFEREES_MANAGE in self.staff.caps(None, Sport.SOCCER)
+
+    def visible_deliveries(self):
+        from django.db.models import Q
+
+        from core.models import NotificationDelivery
+
+        qs = NotificationDelivery.objects.filter(tournament=self.tournament)
+        if self.staff.everything:
+            return qs
+        qs = qs.exclude(kind=NotificationDelivery.Kind.FOLLOW_CONFIRM)
+        scope = Q(teams__in=self.mail_teams())
+        if self.sees_referees():
+            scope |= Q(for_referee=True)
+        return qs.filter(scope).distinct()
+
+
+class NotificationLogView(_NotificationScopeMixin, TemplateView):
+    """Every notification queued or sent here: what, to whom, when and why (or why not)."""
+
+    template_name = "notifications/log.html"
+
+    def get_context_data(self, **kwargs):
+        from core.models import NotificationDelivery
+
+        ctx = super().get_context_data(**kwargs)
+        qs = self.visible_deliveries().select_related("outbound_email").prefetch_related("teams")
+        get = self.request.GET
+        status, kind = get.get("status", ""), get.get("kind", "")
+        team, q = get.get("team", ""), (get.get("q") or "").strip()
+        if status in NotificationDelivery.Status.values:
+            qs = qs.filter(status=status)
+        else:
+            status = ""
+        if kind in NotificationDelivery.Kind.values:
+            qs = qs.filter(kind=kind)
+        else:
+            kind = ""
+        if team.isdigit():
+            qs = qs.filter(teams__pk=int(team))
+        else:
+            team = ""
+        if q:
+            qs = qs.filter(email__icontains=q)
+        ctx.update(
+            deliveries=qs.order_by("-created_at", "-id")[:300],
+            statuses=NotificationDelivery.Status.choices,
+            kinds=NotificationDelivery.Kind.choices,
+            teams=self.mail_teams().order_by("name"),
+            selected={"status": status, "kind": kind, "team": team, "q": q},
+        )
+        return ctx
+
+
+class NotificationLookupView(_NotificationScopeMixin, TemplateView):
+    """ "Why wasn't I notified?" for one address, answered by the planner's own dry run."""
+
+    template_name = "notifications/lookup.html"
+
+    def get_context_data(self, **kwargs):
+        from core.notifications.planner import plan_tournament
+
+        ctx = super().get_context_data(**kwargs)
+        email = (self.request.GET.get("email") or "").strip().lower()
+        ctx["email"] = email
+        ctx["notifier"] = NotifierStatus.objects.filter(pk=1).first()
+        ctx["notifier_stale"] = ctx["notifier"] is None or ctx["notifier"].is_stale()
+        conf = NotificationSettings.objects.filter(tournament=self.tournament).first()
+        ctx["conf"] = conf
+        if not email:
+            return ctx
+        teams = self.mail_teams().filter(contacts__email__iexact=email).distinct()
+        referees = (
+            self.tournament.referees.filter(user__email__iexact=email)
+            if self.sees_referees()
+            else []
+        )
+        optin = NotificationOptIn.objects.filter(
+            tournament=self.tournament, email__iexact=email, channel="email"
+        ).first()
+        reasons = []
+        if conf is None or not conf.enabled:
+            reasons.append("Notifications are switched off for this tournament.")
+        if not teams and not referees:
+            reasons.append(
+                "This address is not a team contact or a referee login in this tournament "
+                "(a removed contact stops getting mail; a referee without a linked login gets "
+                "nothing until they sign in once)."
+            )
+        if optin is None:
+            reasons.append("They have not opted in: nobody recorded their consent.")
+        elif not optin.active:
+            reasons.append(f"They opted out on {optin.opted_out_at:%Y-%m-%d %H:%M}.")
+        rows, held = [], ""
+        if not reasons:
+            plans = plan_tournament(self.tournament, timezone.now(), only_email=email, dry_run=True)
+            for plan in plans:
+                held = plan.held
+                for state in plan.save:
+                    rows.append(
+                        {
+                            "title": state.title,
+                            "told": state.notified_fp,
+                            "now": state.current_fp,
+                            "pending": state.pending_since,
+                            "note": plan.notes.get(state.item_key, ""),
+                        }
+                    )
+        ctx.update(
+            teams=teams,
+            referees=referees,
+            optin=optin,
+            reasons=reasons,
+            rows=rows,
+            held=held,
+            deliveries=self.visible_deliveries().filter(email__iexact=email)[:20],
+        )
+        return ctx
