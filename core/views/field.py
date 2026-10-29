@@ -9,7 +9,6 @@ foreign field.
 from functools import cached_property
 
 from django.contrib import messages
-from django.db import transaction
 from django.db.models import Count
 from django.shortcuts import get_object_or_404
 from django.views.generic import ListView, TemplateView
@@ -18,13 +17,8 @@ from django.views.generic.edit import CreateView, UpdateView
 from core.archive_views import TournamentLockedPostMixin
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.field import FieldAvailabilityForm, FieldForm
-from core.mixins import (
-    CapabilityRequiredMixin,
-    LeagueScopedMixin,
-    PublicOrMemberMixin,
-    archived_response,
-)
-from core.models import Field, Tournament
+from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
+from core.models import Field
 from core.nav import NextUrlMixin, safe_next_url
 from core.roles import Cap
 
@@ -138,24 +132,15 @@ class FieldCreateView(TournamentLockedPostMixin, _FieldFormMixin, _FieldScopedMi
         return self.url("tournament:field_list")
 
 
+# Schedule writers hold the tournament row while placing matches, so under the mixin's
+# lock the form's "no unplayed matches of a removed league" check and the save see the
+# same schedule.
 class FieldUpdateView(TournamentLockedPostMixin, _FieldFormMixin, _FieldScopedMixin, UpdateView):
     def get_object(self, queryset=None):
         return self.field
 
     def get_form_title(self):
         return f"Edit field: {self.object.name}"
-
-    def post(self, request, *args, **kwargs):
-        # Schedule writers hold the tournament row while placing matches, so the
-        # form's "no unplayed matches of a removed league" check and the save see
-        # the same schedule.
-        # The archive toggle takes the same lock, so re-check it on the locked row: an
-        # archive that committed after dispatch's check must still refuse the edit.
-        with transaction.atomic():
-            locked = Tournament.objects.select_for_update().get(pk=self.tournament.pk)
-            if locked.is_archived:
-                return archived_response(request, locked)
-            return super().post(request, *args, **kwargs)
 
     def get_success_url(self):
         if self.left_league:
