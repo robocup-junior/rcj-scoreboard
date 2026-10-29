@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('soccer', '0035_slot_length'),
+        ('soccer', '0041_slot_length'),
     ]
 
     operations = [
