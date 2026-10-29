@@ -325,3 +325,56 @@ def test_batch_shift_asks_then_confirms(host_client, stage):
     assert host_client.post(url, {**data, "confirm_blocked": "1"}).status_code == 302
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 9, 30)
+
+
+def _shift_url(stage):
+    return reverse(
+        "soccer:stage_schedule",
+        kwargs={
+            "slug": stage.league.tournament.slug,
+            "abbrev": stage.league.abbrev,
+            "pk": stage.pk,
+        },
+    )
+
+
+def test_a_shift_that_lands_off_the_five_minute_grid_asks_then_confirms_and_logs(
+    host_client, stage
+):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    first = scheduled_match(stage, field=field, start=at(tournament, 9))
+    second = scheduled_match(stage, field=field, start=at(tournament, 10))
+    data = {
+        "matches": [first.pk, second.pk],
+        f"version_{first.pk}": first.version,
+        f"version_{second.pk}": second.version,
+        "minutes": "7",
+    }
+
+    response = host_client.post(_shift_url(stage), data)
+
+    assert response.status_code == 400 and response.context["schedule_needs_confirm"]
+    assert b"is not on the 5-minute grid" in response.content
+    first.refresh_from_db()
+    assert first.scheduled_start == at(tournament, 9)  # nothing moved
+
+    assert host_client.post(_shift_url(stage), {**data, "confirm_blocked": "1"}).status_code == 302
+    first.refresh_from_db()
+    second.refresh_from_db()
+    assert first.scheduled_start == at(tournament, 9, 7)
+    assert second.scheduled_start == at(tournament, 10, 7)
+    entry = LogEntry.objects.filter(object_pk=str(first.pk), action=LogEntry.Action.UPDATE).latest(
+        "pk"
+    )
+    assert "confirmed_off_grid" in entry.changes
+
+
+def test_a_shift_that_stays_on_the_five_minute_grid_does_not_ask(host_client, stage):
+    tournament = stage.league.tournament
+    match = scheduled_match(stage, field=open_field(tournament), start=at(tournament, 9))
+    data = {"matches": [match.pk], f"version_{match.pk}": match.version, "minutes": "10"}
+
+    assert host_client.post(_shift_url(stage), data).status_code == 302
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 9, 10)

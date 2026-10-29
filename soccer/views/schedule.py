@@ -329,6 +329,7 @@ class StageScheduleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
                             changes,
                             actor=request.user,
                             confirm_blocked=request.POST.get("confirm_blocked") == "1",
+                            check_five_minutes=True,
                         )
                     except ScheduleChangeError as exc:
                         errors, stale, needs_confirm = exc.errors, exc.stale, exc.needs_confirm

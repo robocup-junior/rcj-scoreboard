@@ -146,7 +146,8 @@ class CalendarView(CapabilityRequiredMixin, TemplateView):
             qs = qs.filter(stage__league=values["league"])
         if "stage" in values:
             qs = qs.filter(stage=values["stage"])
-        return list(qs.order_by("stage__league__order", "stage__order", "sequence")[:40])
+        # All of them, on one page, in one query (teams and leagues are joined, not fetched per row).
+        return list(qs.order_by("stage__league__order", "stage__order", "sequence"))
 
     def query(self, **overrides) -> str:
         """A link back to this page with some parameters changed (``None`` drops one)."""

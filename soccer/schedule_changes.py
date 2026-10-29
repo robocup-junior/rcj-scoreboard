@@ -14,6 +14,7 @@ from core.archive import TournamentArchived
 from core.audit import created_changes, log_bulk, log_change
 from core.models import Field
 from soccer.fixtures.common import actor_context
+from soccer.grid import is_five_minute_mark
 from soccer.models import Match, MatchReferee, Referee
 from soccer.models.referee import conflict_of_interest_label
 from soccer.scheduling import (
@@ -272,7 +273,9 @@ def off_grid_label(placement, state) -> str | None:
     )
 
 
-def _apply_changes(changes, *, persist, confirm_blocked=False, check_grid=False):
+def _apply_changes(
+    changes, *, persist, confirm_blocked=False, check_grid=False, check_five_minutes=False
+):
     placements = _fresh_changes(changes)
     state = _build_preload(
         placements[0].match.stage,
@@ -309,6 +312,15 @@ def _apply_changes(changes, *, persist, confirm_blocked=False, check_grid=False)
         for placement in placements:
             if label := off_grid_label(placement, state):
                 grid_confirmed[placement.match.pk] = label
+    if check_five_minutes:
+        for placement in placements:
+            local = placement.start.astimezone(tz)
+            if placement.start != placement.match.scheduled_start and not is_five_minute_mark(
+                local
+            ):
+                grid_confirmed.setdefault(
+                    placement.match.pk, f"{local:%H:%M:%S} is not on the 5-minute grid"
+                )
     if (confirmed or rest_confirmed or grid_confirmed) and not confirm_blocked:
         by_pk = {p.match.pk: p.match for p in placements}
         warnings = (
@@ -390,23 +402,41 @@ def _lock_schedule(stage):
         raise ScheduleChangeError([str(exc)]) from exc
 
 
-def change_schedule(changes, *, actor=None, persist=True, confirm_blocked=False, check_grid=False):
+def change_schedule(
+    changes,
+    *,
+    actor=None,
+    persist=True,
+    confirm_blocked=False,
+    check_grid=False,
+    check_five_minutes=False,
+):
     """All selected rows change together, or none do. Preview follows the same checks.
 
     A slot that overlaps a blocked period is refused (``needs_confirm``) unless
     ``confirm_blocked`` (which confirms every warning); a confirmed placement is logged on the
-    match. ``check_grid`` also warns about a changed start that is off its league's slot grid.
+    match. ``check_grid`` also warns about a changed start that is off its league's slot grid;
+    ``check_five_minutes`` about one that is off the 5-minute grid (a shift by any number of
+    minutes), which a host may confirm.
     """
     if not persist:
         return _apply_changes(
-            changes, persist=False, confirm_blocked=confirm_blocked, check_grid=check_grid
+            changes,
+            persist=False,
+            confirm_blocked=confirm_blocked,
+            check_grid=check_grid,
+            check_five_minutes=check_five_minutes,
         )
     if not changes:
         raise ScheduleChangeError(["Select at least one match."])
     with transaction.atomic(), actor_context(actor):
         _lock_schedule(changes[0].match.stage)
         return _apply_changes(
-            changes, persist=True, confirm_blocked=confirm_blocked, check_grid=check_grid
+            changes,
+            persist=True,
+            confirm_blocked=confirm_blocked,
+            check_grid=check_grid,
+            check_five_minutes=check_five_minutes,
         )
 
 

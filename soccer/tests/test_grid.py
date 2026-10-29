@@ -252,8 +252,8 @@ def test_an_existing_off_grid_match_stays_editable_on_other_fields(stage):
     assert not _form(match, other_field, "2026-11-28T10:33").is_valid()
 
 
-@pytest.mark.parametrize(("minutes", "valid"), [(7, False), (15, True), (-10, True), (1, False)])
-def test_batch_shift_is_in_steps_of_five(minutes, valid):
+@pytest.mark.parametrize(("minutes", "valid"), [(7, True), (15, True), (-10, True), (0, False)])
+def test_batch_shift_takes_any_nonzero_number_of_minutes(minutes, valid):
     assert BatchShiftForm({"minutes": minutes}).is_valid() is valid
 
 
