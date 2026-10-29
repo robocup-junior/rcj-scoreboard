@@ -114,26 +114,48 @@ def league_cleaner(tournament) -> Callable[[str], League | None]:
     return clean
 
 
-def filter_chips(spec: FilterSpec, active: dict, next_url: str | None = None) -> list[dict]:
-    """One chip per active field, ``active`` mapping field -> ``(label, text, raw GET value)``.
+def filter_bar_context(
+    spec: FilterSpec,
+    state: FilterState,
+    *,
+    shown: int,
+    total: int,
+    noun: str,
+    choices: tuple = (),
+    next_url: str | None = None,
+) -> dict:
+    """What ``_saved_filter_bar.html`` needs: ``state``, ``chips`` and ``count_label``.
 
-    A chip's remove link carries every other active value and the emptied field, so the request
-    still names all of the spec's fields (a request carrying any of them is a full choice).
-    ``next_url`` (the validated Back target) rides along so the Back link survives filtering.
+    ``league`` and ``q`` are the fields every list shares; ``choices`` adds one chip per further
+    field, as ``(field, label, {value: text})``, after them. A chip's remove link carries every
+    other active value and the emptied field, so the request still names all of the spec's
+    fields (a request carrying any of them is a full choice). ``next_url`` (the validated Back
+    target) rides along so the Back link survives filtering.
     """
+    values = state.values
+    active = {}  # field -> (label, text, raw GET value)
+    if "league" in values:
+        active["league"] = ("League", values["league"].abbrev, str(values["league"].pk))
+    if "q" in values:
+        active["q"] = ("Name", values["q"], values["q"])
+    for name, label, texts in choices:
+        if name in values:
+            active[name] = (label, texts[values[name]], values[name])
+
     chips = []
     for name, (label, text, _) in active.items():
         params = {
-            other: "" if other == name else active[other][2] if other in active else ""
+            other: active[other][2] if other in active and other != name else ""
             for other in spec.fields
         }
         if next_url:
             params["next"] = next_url
         chips.append({"label": label, "text": text, "remove_url": "?" + urlencode(params)})
-    return chips
 
-
-def count_label(shown: int, total: int, noun: str, *, filtered: bool) -> str:
-    """ "30 referees" unfiltered, "12 of 30 referees" when a filter is active."""
+    # "30 referees" unfiltered, "12 of 30 referees" when a filter is active.
     unit = noun if total == 1 else f"{noun}s"
-    return f"{shown} of {total} {unit}" if filtered else f"{total} {unit}"
+    return {
+        "state": state,
+        "chips": chips,
+        "count_label": f"{shown} of {total} {unit}" if values else f"{total} {unit}",
+    }

@@ -18,8 +18,7 @@ from core.roles import Cap
 from core.saved_filters import (
     FilterSpec,
     clean_text,
-    count_label,
-    filter_chips,
+    filter_bar_context,
     league_cleaner,
     resolve_filters,
 )
@@ -129,7 +128,6 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
         # The inspection control and column exist only where the filter applies.
         picked = values.get("league")
         show_inspection = self.inspection_applies(picked)
-        statuses = {}
         if show_inspection:
             tz = zoneinfo.ZoneInfo(self.tournament.timezone)
             today = timezone.now().astimezone(tz).date()
@@ -148,34 +146,29 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
         for team in teams:
             groups.setdefault(team.league, []).append(team)
 
-        active = {}
-        if "league" in values:
-            active["league"] = ("League", picked.abbrev, str(picked.pk))
-        if "q" in values:
-            active["q"] = ("Name", values["q"], values["q"])
-        if "country" in values:
-            code = values["country"]
-            active["country"] = ("Country", countries.name(code), code)
-        if "inspection" in values:
-            active["inspection"] = (
-                "Inspection",
-                INSPECTION_LABELS[values["inspection"]],
-                values["inspection"],
-            )
         total = all_teams.count()
+        country_names = {code: countries.name(code) for code in self.country_codes}
         ctx.update(
+            filter_bar_context(
+                self.filter_spec,
+                state,
+                shown=len(teams),
+                total=total,
+                noun="team",
+                choices=(
+                    ("country", "Country", country_names),
+                    ("inspection", "Inspection", INSPECTION_LABELS),
+                ),
+            ),
             teams_by_league=[
                 (league, league_teams, self.staff.caps(league))
                 for league, league_teams in groups.items()
             ],
             total_count=total,
-            state=state,
-            chips=filter_chips(self.filter_spec, active),
             leagues=self.tournament.leagues.order_by("order", "abbrev"),
-            country_choices=[(code, countries.name(code)) for code in self.country_codes],
+            country_choices=list(country_names.items()),
             inspection_choices=list(INSPECTION_LABELS.items()),
             show_inspection=show_inspection,
-            count_label=count_label(len(teams), total, "team", filtered=bool(values)),
             # Empty roster: the leagues this user can add a team to (none: create one).
             addable_leagues=(
                 []

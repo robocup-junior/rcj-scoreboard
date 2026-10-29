@@ -189,6 +189,73 @@ def test_no_tick_means_no_optin(host_client, world):
     assert not NotificationOptIn.objects.exists()
 
 
+# --- host-recorded consent of a referee -------------------------------------------------
+
+
+def referee_post(host_client, referee, **extra):
+    url = reverse(
+        "tournament:referee_edit", kwargs={"slug": referee.tournament.slug, "pk": referee.pk}
+    )
+    data = {
+        "first_name": referee.first_name,
+        "last_name": referee.last_name,
+        "active": "on",
+        "email": "ref@example.test",
+        **extra,
+    }
+    return host_client.post(url, data)
+
+
+def test_host_ticking_notify_on_a_referee_without_consent_is_refused(host_client, world):
+    referee = RefereeFactory(tournament=world[0])
+    assert referee_post(host_client, referee, notify="on").status_code == 400
+    assert not NotificationOptIn.objects.exists()
+
+
+def test_host_ticking_notify_on_a_referee_without_an_email_is_refused(host_client, world):
+    referee = RefereeFactory(tournament=world[0])
+    response = referee_post(host_client, referee, notify="on", notify_consent="on", email="")
+    assert response.status_code == 400
+    assert not NotificationOptIn.objects.exists()
+
+
+def test_host_recorded_referee_consent_stores_who_when_how_and_welcomes_once(host_client, world):
+    tournament = world[0]
+    settings_on(tournament)
+    ref_user = UserFactory(email="ref@example.test")
+    referee = RefereeFactory(tournament=tournament)
+    assert referee_post(host_client, referee, notify="on", notify_consent="on").status_code == 302
+    row = NotificationOptIn.objects.get()
+    assert row.email == "ref@example.test" and row.source == "host"
+    assert row.recorded_by is not None and row.consent_note and row.opted_in_at
+    assert NotificationDelivery.objects.filter(kind="welcome").count() == 1
+    assert LogEntry.objects.filter(content_type__model="notificationoptin").exists()
+    # linked now, so the referee is in the audience
+    referee.refresh_from_db()
+    assert referee.user == ref_user
+    assert audience(tournament)["ref@example.test"].referee_ids == {referee.pk}
+    # saving again with the box still ticked records and welcomes nothing more
+    referee_post(host_client, referee, notify="on")
+    assert NotificationOptIn.objects.count() == 1
+    assert NotificationDelivery.objects.count() == 1
+
+
+def test_host_unticking_withdraws_the_referees_consent_and_the_referee_can_switch_off(
+    host_client, world, client
+):
+    tournament = world[0]
+    user = UserFactory(email="ref@example.test")
+    referee = RefereeFactory(tournament=tournament)
+    referee_post(host_client, referee, notify="on", notify_consent="on")
+    referee_post(host_client, referee)
+    assert not NotificationOptIn.objects.get().active
+    referee_post(host_client, referee, notify="on", notify_consent="on")
+    assert NotificationOptIn.objects.get().active
+    client.force_login(user)
+    client.post(my_url(tournament), {"action": "off"})
+    assert not NotificationOptIn.objects.get().active
+
+
 # --- enabling shows who is reached ------------------------------------------------------
 
 
