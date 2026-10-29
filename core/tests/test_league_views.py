@@ -803,3 +803,26 @@ def test_featured_knockout_without_results_has_no_ranking_panel(host_client, fix
     _stage_with_fixtures(fixture_league, STAGE_TYPE_SINGLE_ELIM, 2, se_bracket_size=2)
     body = host_client.get(_league_url("league_detail", fixture_league)).content.decode()
     assert "Full ranking" not in body and "Full standings" not in body
+
+
+@pytest.mark.parametrize(
+    ("knockout_format", "size", "teams", "pill"),
+    [
+        ("page_playoff", 3, 3, "Knockout · Page playoff"),
+        ("final_third", 4, 4, "Knockout · Final and third place"),
+        ("bracket", 4, 4, None),
+    ],
+)
+def test_detail_type_pill_names_a_non_bracket_knockout(
+    client, fixture_league, knockout_format, size, teams, pill
+):
+    _stage_with_fixtures(
+        fixture_league,
+        STAGE_TYPE_SINGLE_ELIM,
+        teams,
+        se_bracket_size=size,
+        knockout_format=knockout_format,
+        third_place_match=size == 4,
+    )
+    body = client.get(_league_url("league_detail", fixture_league)).content.decode()
+    assert (pill in body) if pill else ("Knockout ·" not in body)

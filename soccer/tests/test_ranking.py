@@ -252,3 +252,67 @@ def test_stage_ranking_shares_a_place_when_the_standings_cannot_separate_teams()
     rows = stage_ranking(stage)
     assert [r.place for r in rows] == [1, 1, 1]
     assert all(r.shared for r in rows)
+
+
+class TestPageAndFinalThirdRanking:
+    def test_page_playoff_of_three_decides_first_to_third(self):
+        ko = knockout(3, knockout_format="page_playoff", third=False)
+        ko.play(upsets={"PO"})  # 3 beats 2, then loses to the top seed
+        assert ko.ranking().complete
+        assert ko.places() == [(1, 1), (2, 3), (3, 2)]
+        assert [r.how for r in ko.ranking().rows] == [
+            "Won the final",
+            "Lost the final",
+            "Lost in the play-off",
+        ]
+
+    def test_the_top_seed_can_still_lose_a_page_playoff_final(self):
+        ko = knockout(3, knockout_format="page_playoff", third=False)
+        ko.play(upsets={"F"})
+        assert ko.places() == [(1, 2), (2, 1), (3, 3)]
+
+    def test_page_playoff_of_four_adds_a_third_place_match(self):
+        ko = knockout(4, knockout_format="page_playoff", third=True)
+        ko.play(upsets={"F"})
+        # 2 beat 3 in the play-off and then 1 in the final; 3 beat seed 4 for third.
+        assert ko.places() == [(1, 2), (2, 1), (3, 3), (4, 4)]
+        assert ko.ranking().rows[2].how == "Won the third-place match"
+
+    def test_page_playoff_below_the_knockout_follows_the_source_ranking(self):
+        ko = TestSourceRanking()._sourced(
+            size=3, teams=5, knockout_format="page_playoff", third_place_match=False
+        )[0]
+        ko.play()
+        places = [(r.place, r.how.split(" · ")[0]) for r in ko.ranking().rows]
+        assert places == [
+            (1, "Won the final"),
+            (2, "Lost the final"),
+            (3, "Lost in the play-off"),
+            (4, "Did not qualify"),
+            (5, "Did not qualify"),
+        ]
+
+    def test_the_playoff_stays_open_until_it_is_played(self):
+        ko = knockout(4, knockout_format="page_playoff", third=True)
+        ko.play(skip={"PO", "F", "3RD"})
+        assert [r.place for r in ko.ranking().rows] == [None] * 4
+        assert not ko.ranking().complete
+
+    def test_final_and_third_place_mirrors_the_german_open_finals(self):
+        # German Open 2026, 2vs2 finals: both away teams won (final 2:3, third place 9:17).
+        ko = knockout(4, knockout_format="final_third", third=True)
+        ko.play(upsets={"F", "3RD"})
+        assert ko.ranking().complete
+        assert ko.places() == [(1, 2), (2, 1), (3, 4), (4, 3)]
+
+    def test_final_and_third_place_with_a_cancelled_third_place_match(self):
+        ko = knockout(4, knockout_format="final_third", third=True)
+        ko.play(**{"3RD": S.CANCELLED})
+        rows = ko.ranking().rows
+        assert [(r.place, r.decided_by_match) for r in rows] == [
+            (1, True),
+            (2, True),
+            (3, False),
+            (4, False),
+        ]
+        assert [ko.seed[r.team.id] for r in rows[2:]] == [3, 4]
