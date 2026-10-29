@@ -16,6 +16,7 @@ from core.archive_views import TournamentLockedPostMixin
 from core.crud import ConfirmDeleteView, FormPageMixin
 from core.forms.event_block import EventBlockForm
 from core.mixins import CapabilityRequiredMixin, role_denied_message
+from core.nav import safe_next_url
 from core.roles import Cap
 
 
@@ -85,7 +86,8 @@ class _BlockObjectMixin(TournamentLockedPostMixin, _BlockAccessMixin):
         return self.block
 
     def get_success_url(self):
-        return self.url("tournament:event_block_list")
+        # The calendar sends people here with ``next`` so they land back on it.
+        return safe_next_url(self.request) or self.url("tournament:event_block_list")
 
 
 class _BlockFormMixin(FormPageMixin):
@@ -101,7 +103,7 @@ class _BlockFormMixin(FormPageMixin):
         }
 
     def get_cancel_url(self):
-        return self.url("tournament:event_block_list")
+        return safe_next_url(self.request) or self.url("tournament:event_block_list")
 
 
 class EventBlockCreateView(
@@ -116,8 +118,25 @@ class EventBlockCreateView(
     def get_form_title(self):
         return "New event block"
 
+    def get_initial(self):
+        """The calendar pre-fills a block from the range picked on it (``date``, ``start``,
+        ``end``, optionally ``kind`` and ``league``); the form validates every value."""
+        get = self.request.GET
+        initial = super().get_initial()
+        for param, name in (
+            ("date", "date"),
+            ("start", "starts_at"),
+            ("end", "ends_at"),
+            ("kind", "kind"),
+            ("league", "league"),
+            ("name", "name"),
+        ):
+            if get.get(param):
+                initial[name] = get[param]
+        return initial
+
     def get_success_url(self):
-        return self.url("tournament:event_block_list")
+        return safe_next_url(self.request) or self.url("tournament:event_block_list")
 
 
 class EventBlockUpdateView(_BlockFormMixin, _BlockObjectMixin, UpdateView):
