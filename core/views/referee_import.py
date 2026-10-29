@@ -37,7 +37,14 @@ from core.referee_import import (
     parse_referee_file,
 )
 from core.roles import Cap, Sport
-from soccer.assignments import UnassignNeedsConfirmation, update_conflicts
+from soccer.assignments import (
+    ImportNeedsConfirmation,
+    UnassignNeedsConfirmation,
+    affiliation_conflicts_if,
+    conflicted_assignments,
+    settle_affiliation_conflicts,
+    update_conflicts,
+)
 from soccer.models import (
     Referee,
     RefereeAvailability,
@@ -168,6 +175,20 @@ def _preview_context(view, display_rows, summary, **extra) -> dict:
     }
 
 
+def _write_affiliations(tournament, rows, columns) -> None:
+    """The organization and region cells of the update rows, as the confirm would save them."""
+    fields = [field for field in ("organizations", "regions") if field in columns]
+    if not fields:
+        return
+    for row in rows:
+        if row.action != "update":
+            continue
+        referee = Referee.objects.get(pk=row.existing_pk, tournament=tournament)
+        for field in fields:
+            setattr(referee, field, row.data[field])
+        referee.save()
+
+
 def template_rows(tournament) -> list[list[str]]:
     """Two example rows that preview cleanly here: this tournament's own league codes and a
     window on its first day (a second one on day two when the tournament has one)."""
@@ -252,12 +273,23 @@ class RefereeImportUploadView(FormPageMixin, _RefereeImportAccessMixin, FormView
 
         display_rows = _display_rows(parsed.rows, self.tournament)
         preview_id = uuid.uuid4().hex
+        has_errors = parsed.summary["error"] > 0
+        # New organizations or regions can put assigned referees in conflict with a team.
+        affiliation_conflicts = (
+            []
+            if has_errors
+            else affiliation_conflicts_if(
+                self.tournament.pk,
+                lambda: _write_affiliations(self.tournament, parsed.rows, parsed.columns),
+            )
+        )
         context = _preview_context(
             self,
             display_rows,
             parsed.summary,
             preview_id=preview_id,
             file_warnings=parsed.file_warnings,
+            affiliation_conflicts=affiliation_conflicts,
         )
         if not context["has_errors"] and context["importable"]:
             self.request.session[_session_key_for(self.tournament)] = {
@@ -276,6 +308,7 @@ class RefereeImportUploadView(FormPageMixin, _RefereeImportAccessMixin, FormView
                 "columns": sorted(parsed.columns),
                 "overwrite_count": parsed.summary["update"],
                 "preview_rows": display_rows,
+                "affiliation_conflicts": affiliation_conflicts,
             }
         return render(self.request, "referee/import_preview.html", context)
 
@@ -327,6 +360,20 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
                 ),
             )
 
+        if stash.get("affiliation_conflicts") and request.POST.get("confirm_unassign") != "on":
+            return render(
+                request,
+                "referee/import_preview.html",
+                _preview_context(
+                    self,
+                    stash["preview_rows"],
+                    stash["summary"],
+                    preview_id=stash["preview_id"],
+                    affiliation_conflicts=stash["affiliation_conflicts"],
+                    confirm_error="Please confirm the unassignments before importing.",
+                ),
+            )
+
         # Popped before any work: every outcome (success or failure) consumes the stash.
         request.session.pop(key)
         try:
@@ -334,6 +381,11 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
                 self.apply(stash["rows"], set(stash["columns"]))
         except TournamentArchived as exc:
             return archived_response(request, exc.tournament)
+        except ImportNeedsConfirmation as exc:
+            return self.fail(
+                f"Import refused: {exc} Upload the file again and tick the box to unassign "
+                "them. No rows were committed."
+            )
         except _ImportAborted as exc:
             return self.fail(f"Import aborted: {exc} No rows were committed.")
         except IntegrityError:
@@ -367,6 +419,7 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
         # that could have changed since the preview before writing a single row,
         # starting with an archive that landed after dispatch's check.
         tournament = lock_tournament(self.tournament.pk)
+        before = conflicted_assignments(tournament_id=tournament.pk, lock=True)
         self.check_windows(tournament, rows, columns)
         updates = [row for row in rows if row["action"] == "update"]
         referees = {
@@ -432,6 +485,14 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
             if changed:
                 referee.save()
             self.sync_children(referee, data, columns, is_new=is_new)
+
+        # Assigned referees the new organizations or regions put in conflict with a team are
+        # unassigned (audited with the derived reason), only on the preview's tick.
+        settle_affiliation_conflicts(
+            before,
+            tournament_id=tournament.pk,
+            confirm_all=self.request.POST.get("confirm_unassign") == "on",
+        )
 
     @staticmethod
     def check_windows(tournament, rows, columns):

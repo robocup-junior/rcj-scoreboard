@@ -198,12 +198,14 @@ def scheduled_assignments_against(referee, team_ids, *, lock=False) -> list[Matc
     return list(matches)
 
 
-def conflicted_assignments(*, referee=None, team=None, lock=False) -> dict:
+def conflicted_assignments(*, referee=None, team=None, tournament_id=None, lock=False) -> dict:
     """``{(match pk, referee pk): (row, match, {team id: kinds})}`` of upcoming assignments
-    that conflict now, for one ``referee``'s assignments or one ``team``'s matches.
+    that conflict now, for one ``referee``'s assignments, one ``team``'s matches or a whole
+    tournament (a CSV import can touch many).
 
     Reads the stored organizations and regions, so call it before and after an affiliation
-    edit and compare. ``lock`` takes the match rows (after the tournament lock).
+    edit and compare. ``lock`` takes the ``MatchReferee`` rows, after the tournament lock;
+    the match rows are only read (every writer takes the tournament lock first).
     """
     rows = MatchReferee.objects.filter(
         match__status=Match.Status.SCHEDULED, match__is_bye=False
@@ -212,6 +214,8 @@ def conflicted_assignments(*, referee=None, team=None, lock=False) -> dict:
         rows = rows.filter(referee=referee)
     if team is not None:
         rows = rows.filter(Q(match__home_team=team) | Q(match__away_team=team))
+    if tournament_id is not None:
+        rows = rows.filter(match__stage__league__tournament_id=tournament_id)
     if lock:
         rows = rows.select_for_update(of=("self",))
     rows = list(rows.order_by("match__scheduled_start", "match__code", "pk"))
@@ -237,21 +241,27 @@ def conflicted_assignments(*, referee=None, team=None, lock=False) -> dict:
     return result
 
 
-def settle_affiliation_conflicts(before, *, referee=None, team=None, confirmed=()) -> list:
+def settle_affiliation_conflicts(
+    before, *, referee=None, team=None, tournament_id=None, confirmed=(), confirm_all=False
+) -> list:
     """Unassign what an organization or region edit made conflict since ``before``.
 
     ``before`` is :func:`conflicted_assignments` read before the edit was saved; call this
     after it, under the tournament lock. Raises ``UnassignNeedsConfirmation`` (a referee's
     edit) or ``AffiliationNeedsConfirmation`` (a team's) unless every affected match is in
-    ``confirmed`` (the pks the host ticked); the caller's transaction then rolls the edit
-    back. A conflict that already existed (and was confirmed on assignment) is left alone.
+    ``confirmed`` (the pks the host ticked) or ``confirm_all`` (an import's single tick); the
+    caller's transaction then rolls the edit back. A conflict that already existed (and was confirmed on assignment) is left alone.
     """
-    after = conflicted_assignments(referee=referee, team=team, lock=True)
+    after = conflicted_assignments(
+        referee=referee, team=team, tournament_id=tournament_id, lock=True
+    )
     new = [after[key] for key in after if key not in before]
     if not new:
         return []
     confirmed = set(confirmed)
-    if any(match.pk not in confirmed for _row, match, _hit in new):
+    if not confirm_all and any(match.pk not in confirmed for _row, match, _hit in new):
+        if referee is None and team is None:
+            raise ImportNeedsConfirmation(describe_conflicts(new))
         if referee is not None:
             raise UnassignNeedsConfirmation(
                 referee, list({match.pk: match for _r, match, _h in new}.values()), affiliation=True
@@ -263,6 +273,53 @@ def settle_affiliation_conflicts(before, *, referee=None, team=None, confirmed=(
         version=F("version") + 1
     )
     return new
+
+
+class ImportNeedsConfirmation(AssignmentError):
+    """A CSV import would make assigned referees conflict; the host must tick to unassign."""
+
+    def __init__(self, conflicts: list[dict]):
+        self.conflicts = conflicts
+        super().__init__(
+            f"{len(conflicts)} assigned referee{'s' if len(conflicts) != 1 else ''} would "
+            "conflict with a team after this import."
+        )
+
+
+def describe_conflicts(new) -> list[dict]:
+    """JSON-safe lines for the import preview: who, which match, and the derived reason."""
+    return [
+        {
+            "referee": f"{row.referee.first_name} {row.referee.last_name}".strip(),
+            "match": match.code,
+            "reason": conflict_of_interest_label(match, hit),
+        }
+        for row, match, hit in new
+    ]
+
+
+class _Undo(Exception):
+    pass
+
+
+def affiliation_conflicts_if(tournament_id, change) -> list[dict]:
+    """What ``change()`` (writes of organizations or regions) would newly conflict, undone.
+
+    For the import preview: runs ``change`` in a savepoint that is always rolled back, and
+    returns :func:`describe_conflicts` of the upcoming assignments that conflict after it but
+    did not before.
+    """
+    found: list[dict] = []
+    try:
+        with transaction.atomic():
+            before = conflicted_assignments(tournament_id=tournament_id)
+            change()
+            after = conflicted_assignments(tournament_id=tournament_id)
+            found = describe_conflicts([after[key] for key in after if key not in before])
+            raise _Undo
+    except _Undo:
+        pass
+    return found
 
 
 def _unassign(rows, match, conflicts_of) -> None:
