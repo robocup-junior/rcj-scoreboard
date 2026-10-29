@@ -75,8 +75,9 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
         fields = ["name", "short_name", "table_type"]
         widgets = {"table_type": forms.RadioSelect}
 
-    def __init__(self, *args, tournament=None, league=None, **kwargs):
+    def __init__(self, *args, tournament=None, league=None, writable_leagues=None, **kwargs):
         super().__init__(*args, **kwargs)
+        self.writable_leagues = writable_leagues
         if tournament is None:
             tournament = league.tournament
         self.tournament = tournament
@@ -96,8 +97,12 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
             current = self.initial_league_pks(leagues, league)
         else:
             current = list(self.instance.leagues.values_list("pk", flat=True))
+        # A caller who controls only some leagues can neither add a field to the others nor
+        # take it out of them: they are not offered (and a tampered POST gets "invalid choice").
+        offered = leagues if writable_leagues is None else writable_leagues
+        self.all_league_pks = {lg.pk for lg in leagues}
         self.fields["leagues"].queryset = League.objects.filter(
-            pk__in=[lg.pk for lg in leagues]
+            pk__in=[lg.pk for lg in offered]
         ).order_by("order", "name")
         self.fields["leagues"].label_from_instance = lambda lg: f"{lg.name} ({lg.abbrev})"
         # Without an opening league, the sport the table types belong to goes first.
@@ -134,6 +139,13 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
         if scope is None or leagues is None:
             return cleaned
         # Under Any league, ticked boxes are ignored (``chosen_leagues`` stores an empty set).
+        restricted = (
+            self.writable_leagues is not None
+            and {lg.pk for lg in self.writable_leagues} != self.all_league_pks
+        )
+        if scope == ANY_LEAGUE and restricted:
+            self.add_error("scope", "A field for any league needs the fields role in every league.")
+            return cleaned
         if scope == LISTED_LEAGUES and not leagues:
             self.add_error("leagues", "Tick at least one league, or choose Any league.")
         elif self.instance.pk is not None:

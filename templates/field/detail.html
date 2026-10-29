@@ -1,7 +1,7 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load field_extras nav_extras %}
 {% block tournament_actions %}
-  {% if "tournament.fields.manage" in caps %}
+  {% if can_write_field %}
     <a class="btn btn-outline-primary btn-sm me-2"
        href="{% field_url 'edit' True pk=field.pk %}">Edit</a>
     <a class="btn btn-outline-danger btn-sm"
@@ -17,7 +17,7 @@
 
 <div class="d-flex justify-content-between align-items-center mt-4 mb-2">
   <h3 class="h5 mb-0">Availability</h3>
-  {% if "tournament.fields.manage" in caps %}
+  {% if can_write_field %}
     <a class="btn btn-primary btn-sm"
        href="{% field_url 'window_create' True pk=field.pk %}">+ Add window</a>
   {% endif %}
@@ -30,7 +30,7 @@
         <th scope="col">Date</th>
         <th scope="col">Starts</th>
         <th scope="col">Ends</th>
-        {% if "tournament.fields.manage" in caps %}<th scope="col" class="text-end">Actions</th>{% endif %}
+        {% if can_write_field %}<th scope="col" class="text-end">Actions</th>{% endif %}
       </tr>
     </thead>
     <tbody>
@@ -39,7 +39,7 @@
           <td>{{ window.date|date:"Y-m-d" }}</td>
           <td>{{ window.starts_at|time:"H:i" }}</td>
           <td>{{ window.ends_at|time:"H:i" }}</td>
-          {% if "tournament.fields.manage" in caps %}
+          {% if can_write_field %}
             <td class="text-end">
               <span class="btn-group btn-group-sm">
                 <a class="btn btn-outline-secondary"
@@ -56,7 +56,7 @@
 {% else %}
   <p class="text-muted">
     No availability yet.
-    {% if "tournament.fields.manage" in caps %}
+    {% if can_write_field %}
       <a href="{% field_url 'window_create' True pk=field.pk %}">Add at least one window</a>
       before the schedule runs.
     {% endif %}

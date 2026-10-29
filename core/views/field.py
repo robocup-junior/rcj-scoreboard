@@ -7,7 +7,10 @@ foreign field.
 
 The tournament-level Fields page (``fields/``) lists every field of the tournament and runs
 the same list, detail, create, edit, delete and window views through
-``_TournamentFieldScope`` instead of ``_LeagueFieldScope``.
+``_TournamentFieldScope`` instead of ``_LeagueFieldScope``. Reading is open to everyone who
+can see the tournament; a write there needs the fields capability for the whole tournament
+(hosts and admins) or in every league the field serves, so a role scoped to one sport cannot
+change another sport's table, or move one into or out of a league it does not run.
 """
 
 from functools import cached_property
@@ -28,7 +31,7 @@ from core.mixins import (
     PublicOrMemberMixin,
     TournamentScopedMixin,
 )
-from core.models import Field
+from core.models import Field, League
 from core.nav import NextUrlMixin, safe_next_url
 from core.numbering import natural_name_key
 from core.roles import Cap
@@ -82,10 +85,21 @@ class _FieldScope:
     def scope_context(self) -> dict:
         return {**super().scope_context(), "fields_all": self.all_fields}
 
+    def may_write(self, field: Field) -> bool:
+        """Whether the caller may change ``field`` from this page."""
+        raise NotImplementedError
+
+    def writable_leagues(self):
+        """The leagues a form may put a field in, or ``None`` for no limit."""
+        return None
+
 
 class _LeagueFieldScope(_FieldScope, LeagueScopedMixin):
     def scope_fields(self):
         return Field.usable_by(self.league)
+
+    def may_write(self, field: Field) -> bool:
+        return Cap.TOURNAMENT_FIELDS_MANAGE in self.staff.caps(self.league)
 
     @property
     def form_league(self):
@@ -97,6 +111,34 @@ class _TournamentFieldScope(_FieldScope, TournamentScopedMixin):
 
     def scope_fields(self):
         return Field.objects.filter(tournament=self.tournament)
+
+    @cached_property
+    def _tournament_leagues(self) -> list[League]:
+        return list(self.tournament.leagues.all())
+
+    @cached_property
+    def _controlled_league_ids(self) -> frozenset[int]:
+        """Leagues in which the caller holds the fields capability."""
+        return frozenset(
+            lg.pk
+            for lg in self._tournament_leagues
+            if Cap.TOURNAMENT_FIELDS_MANAGE in self.staff.caps(lg)
+        )
+
+    def may_write(self, field: Field) -> bool:
+        # Hosts and admins hold every capability tournament-wide. Anyone else needs it in every
+        # league the field serves (a field with no league serves all of them).
+        if self.staff.everything:
+            return True
+        if Cap.TOURNAMENT_FIELDS_MANAGE not in self.staff.caps():
+            return False
+        serves = {lg.pk for lg in field.leagues.all()} or {lg.pk for lg in self._tournament_leagues}
+        return serves <= self._controlled_league_ids
+
+    def writable_leagues(self):
+        if self.staff.everything:
+            return None
+        return [lg for lg in self._tournament_leagues if lg.pk in self._controlled_league_ids]
 
 
 def _sorted_fields(queryset):
@@ -125,6 +167,12 @@ class FieldListView(_FieldListBase, _LeagueFieldScope, ListView):
 class TournamentFieldListView(_FieldListBase, _TournamentFieldScope, ListView):
     template_name = "field/list_all.html"
 
+    def get_queryset(self):
+        fields = super().get_queryset()
+        for field in fields:
+            field.writable = self.may_write(field)
+        return fields
+
 
 class _FieldDetailBase(NextUrlMixin, PublicOrMemberMixin):
     template_name = "field/detail.html"
@@ -132,6 +180,7 @@ class _FieldDetailBase(NextUrlMixin, PublicOrMemberMixin):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["field"] = self.field
+        ctx["can_write_field"] = self.may_write(self.field)
         ctx["availability"] = self.field.availability.order_by("date", "starts_at")
         return ctx
 
@@ -144,8 +193,21 @@ class TournamentFieldDetailView(_FieldDetailBase, _TournamentFieldScope, Templat
     pass
 
 
-class _FieldFormMixin(UniqueRaceMixin, FormPageMixin, NextUrlMixin, CapabilityRequiredMixin):
+class _FieldWriteGate(CapabilityRequiredMixin):
+    """The fields capability, and on the tournament-level pages also for this field's leagues.
+
+    A create has no field yet: its form limits the leagues to the ones the caller controls.
+    """
+
     required_caps = Cap.TOURNAMENT_FIELDS_MANAGE
+
+    def holds(self, cap) -> bool:
+        if not super().holds(cap):
+            return False
+        return "pk" not in self.kwargs or self.may_write(self.field)
+
+
+class _FieldFormMixin(UniqueRaceMixin, FormPageMixin, NextUrlMixin, _FieldWriteGate):
     form_class = FieldForm
     template_name = "field/form.html"
     integrity_error_message = (
@@ -157,6 +219,7 @@ class _FieldFormMixin(UniqueRaceMixin, FormPageMixin, NextUrlMixin, CapabilityRe
             **super().get_form_kwargs(),
             "tournament": self.tournament,
             "league": self.form_league,
+            "writable_leagues": self.writable_leagues(),
         }
 
     def get_cancel_url(self):
@@ -240,9 +303,7 @@ class TournamentFieldUpdateView(_FieldUpdateBase, _TournamentFieldScope, UpdateV
     pass
 
 
-class _FieldDeleteBase(TournamentLockedPostMixin, CapabilityRequiredMixin):
-    required_caps = Cap.TOURNAMENT_FIELDS_MANAGE
-
+class _FieldDeleteBase(TournamentLockedPostMixin, _FieldWriteGate):
     def get_object(self, queryset=None):
         return self.field
 
@@ -285,8 +346,7 @@ class TournamentFieldDeleteView(_FieldDeleteBase, _TournamentFieldScope, Confirm
 
 
 # Window create, edit and delete re-check the archive on the locked tournament row (#213).
-class _AvailabilityMixin(TournamentLockedPostMixin, CapabilityRequiredMixin):
-    required_caps = Cap.TOURNAMENT_FIELDS_MANAGE
+class _AvailabilityMixin(TournamentLockedPostMixin, _FieldWriteGate):
     pk_url_kwarg = "aid"
     context_object_name = "window"
 
