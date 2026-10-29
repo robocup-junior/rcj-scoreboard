@@ -311,6 +311,23 @@ def record_hand_deletion(block: EventBlock, *, actor) -> HandDeletedBlock | None
     return marker
 
 
+def _add_clashes(feed: CalendarFeed, block: EventBlock) -> None:
+    """A restored blocked or soft block may clash with placed matches, like a new one: list them
+    with the feed's latest synced clashes. Nothing is moved."""
+    from core.ical.sync import MAX_CLASHES, clash_rows
+    from core.ical_models import CalendarSyncRun
+
+    rows = clash_rows(feed.tournament, [block.pk])
+    run = feed.runs.filter(status=CalendarSyncRun.Status.OK).first()
+    if not rows or run is None:
+        return
+    known = {(c["match_code"], c.get("block_id")) for c in run.clashes}
+    run.clashes = (
+        run.clashes + [r for r in rows if (r["match_code"], r["block_id"]) not in known]
+    )[:MAX_CLASHES]
+    run.save(update_fields=["clashes"])
+
+
 def restore_hand_deleted(marker: HandDeletedBlock, *, actor) -> str:
     """Bring a hand-deleted imported block back, as the feed describes it now."""
     event, feed = marker.source_event, marker.feed
@@ -322,7 +339,10 @@ def restore_hand_deleted(marker: HandDeletedBlock, *, actor) -> str:
         sync_event_blocks(
             event, feed, league_ids=league_ids, counters=Counters(), upstream_changed=False
         )
-        restored = event.blocks.filter(date=key[0], league_id=key[1]).exists()
+        block = event.blocks.filter(date=key[0], league_id=key[1]).first()
+        restored = block is not None
+        if block is not None and block.kind in _BLOCKING:
+            _add_clashes(feed, block)
         log_change(
             feed,
             action=LogEntry.Action.UPDATE,

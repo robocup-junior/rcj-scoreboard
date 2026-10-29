@@ -303,7 +303,8 @@ def test_new_blocks_are_public_by_default_and_the_toggle_is_near_the_top(host_cl
     assert list(form.fields)[:2] == ["name", "public"]
     html = response.content.decode()
     assert 'name="public"' in html and "checked" in html.split('name="public"')[1].split(">")[0]
-    assert "Off: staff only" in html
+    assert "shown on public schedules and in team calendar feeds" in html
+    assert "Lunch and blocked periods always appear in team feeds." in html
     assert html.index('name="public"') < html.index('name="date"')
 
 
