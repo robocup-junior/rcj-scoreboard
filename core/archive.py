@@ -20,12 +20,14 @@ class TournamentArchived(Exception):
         super().__init__(ARCHIVED_MESSAGE)
 
 
-def lock_tournament(tournament_id) -> Tournament:
+def lock_tournament(tournament_id, *, refuse_archived=True) -> Tournament:
     """Row-lock the tournament for a write; raise ``TournamentArchived`` if it is archived.
 
     Call inside ``transaction.atomic()``: the lock lasts until that transaction ends.
+    ``refuse_archived=False`` is for the Django admin only: site admins may change an
+    archived tournament there, but their writes still serialise on the lock.
     """
     tournament = Tournament.objects.select_for_update().get(pk=tournament_id)
-    if tournament.is_archived:
+    if refuse_archived and tournament.is_archived:
         raise TournamentArchived(tournament)
     return tournament

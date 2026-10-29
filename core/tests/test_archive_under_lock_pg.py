@@ -14,6 +14,7 @@ from django.db import connection, transaction
 from django.urls import reverse
 
 from core.models import Tournament
+from core.tests.factories import FieldFactory, LeagueFactory
 
 pytestmark = [
     pytest.mark.django_db(transaction=True),
@@ -81,3 +82,29 @@ def test_tournament_edit_refuses_an_archive_that_commits_while_it_waits(host_cli
     tournament.refresh_from_db()
     assert tournament.is_archived
     assert tournament.name != "Renamed"
+
+
+def test_admin_field_leagues_edit_waits_for_the_tournament_lock(admin_client, tournament):
+    # The CatiGoal committer reads which fields a league may use under the tournament
+    # lock; a restriction must not land while it holds that lock.
+    field = FieldFactory(tournament=tournament)
+    other = LeagueFactory(tournament=tournament)
+    url = reverse("admin:core_field_change", args=[field.pk])
+    data = {
+        "tournament": tournament.pk,
+        "name": field.name,
+        "short_name": field.short_name,
+        "leagues": [other.pk],
+    }
+
+    def still_unrestricted():
+        assert not field.leagues.exists()
+
+    response = race(
+        tournament,
+        lambda: admin_client.post(url, data),
+        archive=False,
+        while_blocked=still_unrestricted,
+    )
+    assert response.status_code == 302
+    assert list(field.leagues.all()) == [other]
