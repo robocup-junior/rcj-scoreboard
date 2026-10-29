@@ -1,6 +1,7 @@
 import pytest
 from django.contrib import admin
 from django.urls import reverse
+from django.utils import timezone
 
 from core.models import Field, League, Stage, Tournament
 from core.tests import factories
@@ -77,6 +78,20 @@ def test_field_form_rejects_cross_tournament_league(admin_client, existing):
     assert response.status_code == 200
     assert "leagues" in response.context["adminform"].form.errors
     assert not Field.objects.filter(leagues=foreign_league).exists()
+
+
+def test_field_leagues_edit_stays_open_to_site_admins_on_an_archived_tournament(admin_client):
+    # The admin takes the tournament lock for a leagues edit, but does not refuse archives.
+    field = factories.FieldFactory()
+    league = factories.LeagueFactory(tournament=field.tournament)
+    Tournament.objects.filter(pk=field.tournament_id).update(
+        is_archived=True, archived_at=timezone.now()
+    )
+    data = {"tournament": field.tournament_id, "name": field.name, "short_name": field.short_name}
+    url = reverse("admin:core_field_change", args=[field.pk])
+    response = admin_client.post(url, {**data, "leagues": [league.pk]})
+    assert response.status_code == 302
+    assert list(field.leagues.all()) == [league]
 
 
 def test_field_leagues_picker_is_scoped_to_its_tournament(admin_client):

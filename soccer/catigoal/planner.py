@@ -5,6 +5,7 @@ import datetime
 
 from .country import resolve_country
 from .plan import (
+    FIELD_NOT_USABLE,
     Action,
     Plan,
     PlannedField,
@@ -15,6 +16,7 @@ from .plan import (
     PlannedStageEntry,
     PlannedTeam,
     PlannedTournament,
+    field_not_usable_message,
 )
 from .stages import ROUND_ROBIN, SINGLE_ELIM, SWISS, UNKNOWN, classify_stage, group_name_to_int
 
@@ -195,6 +197,22 @@ def _date_range(feed):
     return min(dates), max(dates)
 
 
+def _drop_unusable_fields(matches, snapshot, plan):
+    """Unset (and report) a written match's field when its league may not use it.
+
+    ``Field.usable_by``'s rule: a field listing leagues is only theirs. Fields the
+    import creates list none, so only an existing local field can refuse a league.
+    """
+    for m in matches:
+        leagues = snapshot.field_leagues_by_name.get(m.field_name)
+        if m.action == Action.SKIP or not leagues or m.league_abbrev.upper() in leagues:
+            continue
+        plan.warn(
+            FIELD_NOT_USABLE, field_not_usable_message(m.sequence, m.league_abbrev, m.field_name)
+        )
+        m.field_name = None
+
+
 def build_plan(feed, params, snapshot):
     plan = Plan()
     tz = params.timezone or feed.meta.timezone or "UTC"
@@ -276,6 +294,7 @@ def build_plan(feed, params, snapshot):
             m.action = Action.UPDATE
         else:
             m.action = Action.SKIP
+    _drop_unusable_fields(matches, snapshot, plan)
     plan.matches = matches
 
     # Entries carry the match group so multi-group RR stages get per-group standings.

@@ -12,8 +12,8 @@ from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 from django_ratelimit.decorators import ratelimit
 
+from core.archive import TournamentArchived, lock_tournament
 from core.audit import audit_context
-from core.models import Tournament
 from core.ratelimit import client_ip
 from soccer.inspection import (
     team_inspection_notes,
@@ -340,9 +340,10 @@ class MatchResultAPIView(View):
         # row lock serialises the CAS with TournamentArchiveView the same way; it is taken
         # first, as the tournament delete cascade does, so the two cannot deadlock.
         with transaction.atomic():
-            tournaments = Tournament.objects.select_for_update()
-            if tournaments.get(pk=match.stage.league.tournament_id).is_archived:
-                raise _Archived
+            try:
+                lock_tournament(match.stage.league.tournament_id)
+            except TournamentArchived as exc:
+                raise _Archived from exc
             if _lock_token(token).revoked_at is not None:
                 raise _TokenRefused
             return commit_match_result_cas(

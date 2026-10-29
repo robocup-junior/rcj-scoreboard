@@ -8,6 +8,7 @@ from auditlog.models import LogEntry
 from django.db import transaction
 from django.utils import timezone
 
+from core.archive import TournamentArchived, lock_tournament
 from core.audit import created_changes, log_bulk
 from core.models import Stage, StageEntry, Team
 from soccer import standings
@@ -91,6 +92,12 @@ def auto_seed_from_source(
     does not match the live snapshot exactly.
     """
     with transaction.atomic(), actor_context(actor):
+        # The tournament row first, as every writer that locks it does; an archive that
+        # committed after the view's check refuses (#213).
+        try:
+            lock_tournament(target_stage.league.tournament_id)
+        except TournamentArchived as exc:
+            raise AutoSeedError(str(exc)) from exc
         target = Stage.objects.select_for_update().get(pk=target_stage.pk)
         config = _target_config(target)
         # Target is locked first everywhere, so target-then-source ordering cannot deadlock.

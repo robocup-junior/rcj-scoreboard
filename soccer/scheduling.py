@@ -14,8 +14,9 @@ from django.db import transaction
 from django.db.models import F, Q
 from django.utils import timezone
 
+from core.archive import TournamentArchived, lock_tournament
 from core.audit import created_changes, log_bulk, updated_changes
-from core.models import Field, Stage, Tournament, User
+from core.models import Field, Stage, User
 from soccer.fixtures.common import actor_context
 from soccer.models import (
     SOCCER_LEAGUE_APP,
@@ -452,9 +453,11 @@ def _fill(stage, n_referees_per_match, mode, persist) -> AutoplaceReport:
 
 
 def _lock_tournament_rows(stage) -> None:
+    """Lock the tournament and its schedule rows; ``TournamentArchived`` if archived."""
     tournament = stage.league.tournament
     # Every schedule mutation shares the tournament lock, including different stages.
-    Tournament.objects.select_for_update().get(pk=tournament.pk)
+    # The archive toggle takes it too: is_archived is re-read on the locked row.
+    lock_tournament(tournament.pk)
     for rows in (
         Match.objects.filter(stage__league__tournament=tournament),
         FieldAvailability.objects.filter(field__tournament=tournament),
@@ -477,9 +480,13 @@ def _run(stage, n_referees_per_match, mode, persist, actor=None) -> AutoplaceRep
         persist,
     )
     if persist:
-        with transaction.atomic(), actor_context(actor):
-            _lock_tournament_rows(stage)
-            report = _fill(stage, n_referees_per_match, mode, persist)
+        try:
+            with transaction.atomic(), actor_context(actor):
+                _lock_tournament_rows(stage)
+                report = _fill(stage, n_referees_per_match, mode, persist)
+        except TournamentArchived as exc:
+            # ValueError is what autoplace's callers already show as a refusal.
+            raise ValueError(str(exc)) from exc
     else:
         report = _fill(stage, n_referees_per_match, mode, persist)
     log(
