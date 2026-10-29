@@ -371,8 +371,8 @@ def test_team_feed_shows_lunch_and_blocked_periods_for_its_league_only(world):
     assert "Other league ceremony" not in names
 
 
-def test_team_feed_hides_info_blocks_and_referee_feed_has_no_blocks(world):
-    _block(world, "Staff note", "info")
+def test_team_feed_hides_non_public_info_blocks_and_referee_feed_has_no_blocks(world):
+    _block(world, "Staff note", "info", public=False)
     _block(world, "Lunch", "lunch")
     _, events = feed(team_link(world))
     assert "Staff note" not in {str(e["SUMMARY"]) for e in events}
@@ -380,3 +380,14 @@ def test_team_feed_hides_info_blocks_and_referee_feed_has_no_blocks(world):
     link = links.get_or_create_link(world["t"], "referee", referee=referee)[0]
     _, ref_events = feed(link)
     assert "Lunch" not in {str(e["SUMMARY"]) for e in ref_events}
+
+
+def test_team_feed_shows_info_blocks_only_when_public(world):
+    _block(world, "Open day", "info", public=True)
+    _block(world, "Staff briefing", "info", public=False)
+    _block(world, "Soft thing", "soft", public=True)
+    _, events = feed(team_link(world))
+    names = {str(e["SUMMARY"]) for e in events}
+    assert "Open day" in names
+    assert "Staff briefing" not in names
+    assert "Soft thing" not in names
