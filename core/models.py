@@ -1372,7 +1372,9 @@ from core.models_volunteer import (  # noqa: E402
 from core.notification_models import (  # noqa: E402, F401
     NotificationDelivery,
     NotificationOptIn,
+    NotificationRecipientState,
     NotificationSettings,
+    NotifiedItemState,
     NotifierStatus,
 )
 from core.shorturl import ShortLink  # noqa: E402, F401

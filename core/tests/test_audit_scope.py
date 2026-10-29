@@ -54,6 +54,8 @@ UNAUDITED = {
     "core.OutboundEmail": "the send log is its own record",
     "core.MailTemplate": "not yet decided: mail wording",
     "core.NotificationDelivery": "the notification outbox is itself the log of what was sent",
+    "core.NotificationRecipientState": "planner bookkeeping: who was baselined",
+    "core.NotifiedItemState": "planner bookkeeping: what each person was last told",
     "core.NotifierStatus": "worker heartbeat singleton",
     "core.ShortLink": "redirect rule plus a click counter",
     "soccer.MatchCapabilityToken": (

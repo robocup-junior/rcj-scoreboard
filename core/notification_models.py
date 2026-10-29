@@ -249,3 +249,62 @@ class NotificationOptIn(models.Model):
     @property
     def active(self) -> bool:
         return self.opted_out_at is None
+
+
+class NotificationRecipientState(models.Model):
+    """A recipient the planner has seen. A new one is baselined silently: their current
+    schedule is not reported to them as "changes". Unaudited planner bookkeeping."""
+
+    tournament = models.ForeignKey(
+        "core.Tournament", on_delete=models.CASCADE, related_name="notification_recipients"
+    )
+    email = models.EmailField()
+    channel = models.CharField(max_length=10, choices=CHANNEL_CHOICES, default=CHANNEL_EMAIL)
+    baselined_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tournament", "email", "channel"],
+                name="core_notifrecipient_unique",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.email} baselined {self.baselined_at:%Y-%m-%d %H:%M}"
+
+
+class NotifiedItemState(models.Model):
+    """What one recipient was last told about one schedule item, and what is true now.
+
+    ``notified_fp`` is the fingerprint the person last knew (their baseline or the last
+    message); ``None`` means they were told nothing yet (a newly added item). ``current_fp``
+    is the latest planner reading; ``None`` means the item is gone. ``pending_since`` is set
+    while the two differ: a change that is reverted before it goes out clears it, so it
+    sends nothing. ``reminded_for`` is the start time a reminder already went out for.
+    """
+
+    tournament = models.ForeignKey(
+        "core.Tournament", on_delete=models.CASCADE, related_name="notified_item_states"
+    )
+    email = models.EmailField()
+    channel = models.CharField(max_length=10, choices=CHANNEL_CHOICES, default=CHANNEL_EMAIL)
+    item_key = models.CharField(max_length=80)
+    notified_fp = models.JSONField(null=True, blank=True)
+    current_fp = models.JSONField(null=True, blank=True)
+    title = models.CharField(max_length=200, blank=True)
+    pending_since = models.DateTimeField(null=True, blank=True)
+    reminded_for = models.DateTimeField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tournament", "email", "channel", "item_key"],
+                name="core_notifieditem_unique",
+            )
+        ]
+        indexes = [models.Index(fields=["tournament", "email"], name="core_notifitem_tourn_email")]
+
+    def __str__(self):
+        return f"{self.email} {self.item_key}"
