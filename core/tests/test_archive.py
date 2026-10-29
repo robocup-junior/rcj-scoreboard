@@ -468,6 +468,9 @@ COMMANDS = {
     "import_catigoal": "refused: commit_plan raises ImportConflict (TestCatigoal)",
     "import_cms": "refused: CommandError (rescue/tests/test_import_cms.py)",
     "seed_demo": "refused: CommandError (soccer/tests/test_seed_demo_command.py)",
+    "backfill_robot_photo_thumbnails": (
+        "allowed: only adds derived thumbnails, originals untouched (test below)"
+    ),
     "audit_schedule_templates": (
         "refused: --repair skips archived tournaments (reported) unless --force "
         "(soccer/tests/test_audit_schedule_templates_command.py)"
@@ -491,6 +494,17 @@ def test_schedule_template_repair_skips_an_archived_tournament_unless_forced(tou
     assert tournament.slug in out.getvalue()
     call_command("audit_schedule_templates", repair=True, force=True, stdout=io.StringIO())
     assert ScheduleTemplate.objects.filter(tournament=tournament).exists()
+
+
+def test_thumbnail_backfill_reaches_an_archived_tournament(tournament, settings, tmp_path):
+    from soccer.models import RobotPhoto
+    from soccer.tests.factories import RobotPhotoFactory
+
+    settings.MEDIA_ROOT = tmp_path
+    photo = RobotPhotoFactory(robot__team__league__tournament=tournament)
+    _archive(tournament)
+    call_command("backfill_robot_photo_thumbnails", stdout=io.StringIO())
+    assert RobotPhoto.objects.get(pk=photo.pk).thumbnail
 
 
 # -- deliberately not locked (open product decisions, see #213) ----------------------

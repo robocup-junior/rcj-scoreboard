@@ -1,4 +1,5 @@
 from django import forms
+from PIL import Image
 
 from soccer.inspection import normalize_mac
 from soccer.inspection_criteria import (
@@ -9,7 +10,7 @@ from soccer.inspection_criteria import (
     resolve_battery,
     template_for,
 )
-from soccer.inspection_photos import normalize_robot_photo_upload
+from soccer.inspection_photos import ROBOT_PHOTO_MAX_BYTES, make_thumbnail, validate_original
 from soccer.models import Inspection, LeagueInspectionProfile, Module, RobotPhoto
 
 
@@ -83,20 +84,34 @@ class LeagueInspectionProfileForm(forms.ModelForm):
 
 
 class RobotPhotoForm(forms.ModelForm):
-    MAX_IMAGE_BYTES = 10 * 1024 * 1024
+    MAX_IMAGE_BYTES = ROBOT_PHOTO_MAX_BYTES
 
     class Meta:
         model = RobotPhoto
-        fields = ["image", "caption"]
+        fields = ["image", "caption", "slot"]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["slot"].required = False
+        self.thumbnail = None
+
+    def clean_slot(self):
+        return self.cleaned_data.get("slot") or RobotPhoto.SLOT_OTHER
 
     def clean_image(self):
         image = self.cleaned_data["image"]
         if image.size > self.MAX_IMAGE_BYTES:
-            raise forms.ValidationError("Photo is too large (maximum 10 MB).")
+            raise forms.ValidationError(
+                f"Photo is too large (maximum {self.MAX_IMAGE_BYTES // (1024 * 1024)} MB)."
+            )
+        validate_original(image)
         try:
-            return normalize_robot_photo_upload(image)
-        except (OSError, ValueError) as exc:
+            self.thumbnail = make_thumbnail(image)
+        except Image.DecompressionBombError as exc:
+            raise forms.ValidationError("Photo has too many pixels.") from exc
+        except (OSError, ValueError, SyntaxError) as exc:
             raise forms.ValidationError("Upload a valid image file.") from exc
+        return image
 
 
 def _battery_fields(crit):

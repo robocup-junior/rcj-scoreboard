@@ -1,0 +1,79 @@
+{% comment %}Photo slots (Top/Front/Bottom) and numbered Other photos. Forms only on the editable page (not view_date).{% endcomment %}
+<div class="panel" id="photos">
+  <div class="panel-head">
+    <div class="panel-title">Photos</div>
+  </div>
+  <p class="muted photo-hint">Top, front and bottom of every robot{% if not view_date %}; each upload saves straight away (max {{ photo_max_mb }} MB){% endif %}.</p>
+  <div class="photo-slots">
+    {% for slot, label, photo in photo_slots %}
+      <div class="photo-tile{% if saved == slot %} just-saved{% endif %}" id="photo-{{ slot }}">
+        <div class="photo-tile-head">
+          <strong>{{ label }}</strong>
+          {% if photo %}<span class="pill ok">✓ saved</span>{% else %}<span class="pill mute">missing</span>{% endif %}
+        </div>
+        {% if photo %}
+          <a href="{% url 'soccer:robot_photo_image' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number photo_pk=photo.pk %}" target="_blank" rel="noopener">
+            <img src="{% url 'soccer:robot_photo_image' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number photo_pk=photo.pk %}?variant=thumb" alt="{{ label }} photo of robot {{ robot.number }}" class="photo-thumb">
+          </a>
+        {% else %}
+          <div class="photo-empty muted">No {{ label|lower }} photo{% if view_date %} on this day{% endif %}</div>
+        {% endif %}
+        {% if not view_date %}
+          <form method="post" enctype="multipart/form-data" class="photo-slot-form"
+                data-robot-photo-upload data-max-bytes="{{ photo_max_bytes }}" data-max-mb="{{ photo_max_mb }}"
+                action="{% url 'soccer:robot_photo_upload' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number %}">
+            {% csrf_token %}
+            <input type="hidden" name="slot" value="{{ slot }}">
+            <input type="file" name="image" accept="image/*" capture="environment"
+                   data-robot-photo-input class="form-control" aria-label="{{ label }} photo">
+            <button type="submit" class="btn btn-sm btn-outline-primary">{% if photo %}Replace{% else %}Upload{% endif %} {{ label|lower }} photo</button>
+            <span class="muted" data-robot-photo-status aria-live="polite"></span>
+          </form>
+          {% if photo %}
+            <form method="post"
+                  action="{% url 'soccer:robot_photo_delete' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number photo_pk=photo.pk %}">
+              {% csrf_token %}
+              <button type="submit" class="btn btn-sm btn-outline-danger">Remove</button>
+            </form>
+          {% endif %}
+        {% endif %}
+      </div>
+    {% endfor %}
+  </div>
+
+  <div class="panel-body{% if saved == 'other' %} just-saved{% endif %}" id="photo-other">
+    <div class="photo-tile-head"><strong>Other photos</strong></div>
+    <ul class="photo-list photo-list-flush">
+      {% for photo in other_photos %}
+        <li class="photo-item">
+          <a href="{% url 'soccer:robot_photo_image' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number photo_pk=photo.pk %}" target="_blank" rel="noopener">
+            <img src="{% url 'soccer:robot_photo_image' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number photo_pk=photo.pk %}?variant=thumb" alt="Other photo {{ forloop.counter }}" class="photo-thumb">
+          </a>
+          <span><span class="photo-num">{{ forloop.counter }}</span> <span class="muted">{{ photo.caption }}</span></span>
+          {% if not view_date %}
+            <form method="post"
+                  action="{% url 'soccer:robot_photo_delete' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number photo_pk=photo.pk %}">
+              {% csrf_token %}
+              <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+            </form>
+          {% endif %}
+        </li>
+      {% empty %}
+        <li class="muted">{% if view_date %}No other photos from this day.{% else %}No other photos yet.{% endif %}</li>
+      {% endfor %}
+    </ul>
+    {% if not view_date %}
+      <form method="post" enctype="multipart/form-data" class="photo-upload-row"
+            data-robot-photo-upload data-max-bytes="{{ photo_max_bytes }}" data-max-mb="{{ photo_max_mb }}"
+            action="{% url 'soccer:robot_photo_upload' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number %}">
+        {% csrf_token %}
+        <input type="hidden" name="slot" value="other">
+        <input type="file" name="image" accept="image/*" capture="environment"
+               data-robot-photo-input class="form-control" aria-label="Other photo">
+        <input type="text" name="caption" placeholder="Caption (optional)" class="form-control" aria-label="Caption">
+        <button type="submit" class="btn btn-outline-primary">Add other photo</button>
+        <span class="muted" data-robot-photo-status aria-live="polite"></span>
+      </form>
+    {% endif %}
+  </div>
+</div>

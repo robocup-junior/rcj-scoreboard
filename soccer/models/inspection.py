@@ -7,8 +7,9 @@ from django.db import models
 from django.db.models.functions import Upper
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
+from django.utils import timezone
 
-from core.models import League, Team, Tournament
+from core.models import League, Team, Tournament, tournament_tz
 from core.storage import delete_storage_file_on_commit
 from soccer.inspection import MAC_PATTERN, normalize_mac
 
@@ -243,9 +244,32 @@ def robot_photo_path(instance, filename):
     return f"robots/{team.league.tournament_id}/{team.pk}/{filename}"
 
 
+def robot_photo_thumb_path(instance, filename):
+    team = instance.robot.team
+    return f"robots/{team.league.tournament_id}/{team.pk}/thumbs/{filename}"
+
+
 class RobotPhoto(models.Model):
+    SLOT_TOP = "top"
+    SLOT_FRONT = "front"
+    SLOT_BOTTOM = "bottom"
+    SLOT_OTHER = "other"
+    SLOT_CHOICES = [
+        (SLOT_TOP, "Top"),
+        (SLOT_FRONT, "Front"),
+        (SLOT_BOTTOM, "Bottom"),
+        (SLOT_OTHER, "Other"),
+    ]
+    #: Slots that hold one photo per robot per day; "other" holds any number.
+    STANDARD_SLOTS = (SLOT_TOP, SLOT_FRONT, SLOT_BOTTOM)
+
     robot = models.ForeignKey(Robot, on_delete=models.CASCADE, related_name="photos")
+    # The original upload, stored unchanged; ``thumbnail`` is what the pages display.
     image = models.ImageField(upload_to=robot_photo_path)
+    thumbnail = models.ImageField(upload_to=robot_photo_thumb_path, blank=True)
+    slot = models.CharField(max_length=8, choices=SLOT_CHOICES, default=SLOT_OTHER)
+    # The tournament-local day the photo belongs to (defaults to today on first save).
+    photo_date = models.DateField()
     caption = models.CharField(max_length=200, blank=True)
     inspection = models.ForeignKey(
         Inspection, on_delete=models.SET_NULL, null=True, blank=True, related_name="photos"
@@ -257,11 +281,21 @@ class RobotPhoto(models.Model):
 
     class Meta:
         ordering = ["robot", "-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["robot", "photo_date", "slot"],
+                condition=~models.Q(slot="other"),
+                name="soccer_robotphoto_slot_day_uniq",
+            )
+        ]
 
     def __str__(self):
         return f"Photo of {self.robot}"
 
     def save(self, *args, **kwargs):
+        if self.photo_date is None:
+            tournament = self.robot.team.league.tournament
+            self.photo_date = timezone.now().astimezone(tournament_tz(tournament)).date()
         self.clean()
         super().save(*args, **kwargs)
 
@@ -276,3 +310,4 @@ class RobotPhoto(models.Model):
 def _delete_robot_photo_file(sender, instance, **kwargs):
     """Delete the storage object after the row delete commits (Django never does this itself)."""
     delete_storage_file_on_commit(instance.image, "robot photo file")
+    delete_storage_file_on_commit(instance.thumbnail, "robot photo thumbnail")

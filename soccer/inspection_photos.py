@@ -1,16 +1,20 @@
-"""Normalise robot inspection photo uploads to bounded RGB JPEGs."""
+"""Robot inspection photos: validate the original (stored unchanged) and make a thumbnail."""
 
 import io
 from contextlib import suppress
 from pathlib import Path
 
-from django.core.exceptions import SuspiciousFileOperation
-from django.core.files.uploadedfile import SimpleUploadedFile, UploadedFile
+from django.core.exceptions import SuspiciousFileOperation, ValidationError
+from django.core.files.base import ContentFile
+from django.core.files.uploadedfile import UploadedFile
 from django.utils.text import get_valid_filename
 from PIL import Image, ImageOps
 
-ROBOT_PHOTO_MAX_EDGE = 1920
-ROBOT_PHOTO_JPEG_QUALITY = 80
+#: The app-level upload limit. The reverse proxy allows 25 MB on the photo route (docs/deploy.md).
+ROBOT_PHOTO_MAX_BYTES = 20 * 1024 * 1024
+ROBOT_PHOTO_FORMATS = frozenset({"JPEG", "PNG", "WEBP"})
+ROBOT_PHOTO_THUMB_EDGE = 480
+ROBOT_PHOTO_THUMB_QUALITY = 80
 
 
 def _jpg_name(original_name: str | None) -> str:
@@ -23,27 +27,59 @@ def _jpg_name(original_name: str | None) -> str:
     return f"{safe_stem}.jpg"
 
 
-def normalize_robot_photo_upload(image: UploadedFile) -> SimpleUploadedFile:
-    """Bounded, EXIF-transposed RGB JPEG for ``RobotPhoto.image``; PIL errors propagate."""
+def validate_original(upload: UploadedFile) -> None:
+    """Raise ``ValidationError`` unless ``upload`` is a JPEG/PNG/WebP within the size limit.
+
+    The bytes are not modified; the file pointer is rewound afterwards.
+    """
+    if upload.size > ROBOT_PHOTO_MAX_BYTES:
+        raise ValidationError(
+            f"Photo is too large (maximum {ROBOT_PHOTO_MAX_BYTES // (1024 * 1024)} MB)."
+        )
     try:
-        image.seek(0)
-        with Image.open(image) as opened:
-            normalized = ImageOps.exif_transpose(opened)
-            normalized.thumbnail(
-                (ROBOT_PHOTO_MAX_EDGE, ROBOT_PHOTO_MAX_EDGE), Image.Resampling.LANCZOS
-            )
-            if normalized.mode == "P":
-                # Palette transparency lives in a tRNS chunk, not an A band.
-                normalized = normalized.convert("RGBA")
-            if "A" in normalized.getbands():
-                background = Image.new("RGB", normalized.size, "white")
-                background.paste(normalized, mask=normalized.getchannel("A"))
-                normalized = background
-            else:
-                normalized = normalized.convert("RGB")
-            output = io.BytesIO()
-            normalized.save(output, format="JPEG", quality=ROBOT_PHOTO_JPEG_QUALITY, optimize=True)
+        upload.seek(0)
+        with Image.open(upload) as opened:
+            image_format = opened.format
+            opened.verify()
+    except Image.DecompressionBombError as exc:
+        raise ValidationError("Photo has too many pixels.") from exc
+    except (OSError, ValueError, SyntaxError) as exc:
+        raise ValidationError("Upload a valid image file.") from exc
     finally:
         with suppress(AttributeError, OSError):
-            image.seek(0)
-    return SimpleUploadedFile(_jpg_name(image.name), output.getvalue(), content_type="image/jpeg")
+            upload.seek(0)
+    if image_format not in ROBOT_PHOTO_FORMATS:
+        raise ValidationError("Upload a JPEG, PNG or WebP photo.")
+
+
+def make_thumbnail(upload: UploadedFile) -> ContentFile:
+    """A display thumbnail (JPEG, longest edge 480 px, EXIF-rotated); PIL errors propagate.
+
+    This decodes the whole image, so it also rejects truncated files that
+    ``verify()`` lets through. JPEGs use ``draft`` so a 50-200 MP photo decodes
+    at a fraction of its size.
+    """
+    try:
+        upload.seek(0)
+        with Image.open(upload) as opened:
+            if opened.format == "JPEG":
+                opened.draft("RGB", (ROBOT_PHOTO_THUMB_EDGE * 2, ROBOT_PHOTO_THUMB_EDGE * 2))
+            thumb = ImageOps.exif_transpose(opened)
+            thumb.thumbnail(
+                (ROBOT_PHOTO_THUMB_EDGE, ROBOT_PHOTO_THUMB_EDGE), Image.Resampling.LANCZOS
+            )
+            if thumb.mode == "P":
+                # Palette transparency lives in a tRNS chunk, not an A band.
+                thumb = thumb.convert("RGBA")
+            if "A" in thumb.getbands():
+                background = Image.new("RGB", thumb.size, "white")
+                background.paste(thumb, mask=thumb.getchannel("A"))
+                thumb = background
+            else:
+                thumb = thumb.convert("RGB")
+            output = io.BytesIO()
+            thumb.save(output, format="JPEG", quality=ROBOT_PHOTO_THUMB_QUALITY, optimize=True)
+    finally:
+        with suppress(AttributeError, OSError):
+            upload.seek(0)
+    return ContentFile(output.getvalue(), name=_jpg_name(getattr(upload, "name", None)))
