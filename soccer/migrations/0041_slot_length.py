@@ -62,7 +62,7 @@ def reset_break(apps, schema_editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("soccer", "0034_stage_referees_per_match"),
+        ("soccer", "0040_robotphoto_slots"),
     ]
 
     operations = [

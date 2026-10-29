@@ -4,7 +4,10 @@ import pytest
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 
-BEFORE = [("soccer", "0036_soccerstageconfig_third_place_match")]
+BEFORE = [
+    ("core", "0034_tournament_default_roles"),
+    ("soccer", "0036_soccerstageconfig_third_place_match"),
+]
 AFTER = [("soccer", "0037_referee_experience")]
 
 pytestmark = pytest.mark.django_db(transaction=True)
