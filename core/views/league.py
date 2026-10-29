@@ -21,7 +21,7 @@ from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.tournament import LeagueForm
-from core.league_catalog import CATALOG, CatalogLeague
+from core.league_catalog import CATALOG, CatalogLeague, catalog_entry_by_name
 from core.mixins import (
     CapabilityRequiredMixin,
     LeagueScopedMixin,
@@ -35,6 +35,7 @@ from rescue.league_provisioning import provision_rescue_league
 from soccer import ranking, standings
 from soccer.fixtures.single_elim import bracket_round_count
 from soccer.format_suggestions import format_minutes, suggest_formats
+from soccer.league_provisioning import provision_catalog_league
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
@@ -534,8 +535,9 @@ def _with_usage(leagues):
 def _picker_rows(tournament, ticked=None) -> tuple[list[_PickerRow], list[League]]:
     """Catalog rows plus the tournament's leagues that match no catalog entry.
 
-    A league matches an entry by abbrev, or failing that by name (ignoring
-    case), so a hand-made "Soccer Open" with another abbrev still counts.
+    A league matches an entry by its ``catalog_key``, or failing that by its name or a
+    retired name (ignoring case, see ``core.league_catalog``), or last by the entry's
+    code, so a hand-made "Soccer Open" still counts as Soccer Vision.
     ``ticked`` (submitted abbrevs) overrides the stored state of free rows.
     """
     leagues = list(_with_usage(tournament.leagues.all()).order_by("order", "name"))
@@ -543,17 +545,26 @@ def _picker_rows(tournament, ticked=None) -> tuple[list[_PickerRow], list[League
     by_name = {league.name.casefold(): league for league in leagues}
     rows = [_PickerRow(entry) for entry in CATALOG]
     claimed = set()
-    # Abbrev matches first, so an earlier entry's name match cannot steal one.
-    for row in rows:
-        league = by_abbrev.get(row.entry.abbrev)
-        if league is not None:
-            row.league = league
-            claimed.add(league.pk)
-    for row in rows:
-        league = by_name.get(row.entry.name.casefold())
-        if row.league is None and league is not None and league.pk not in claimed:
-            row.league = league
-            claimed.add(league.pk)
+    # Strongest evidence first, so a weaker match of an earlier entry cannot steal a league.
+    by_key = {league.catalog_key: league for league in leagues if league.catalog_key}
+    matchers = (
+        lambda row: by_key.get(row.entry.key),
+        lambda row: next(
+            (
+                league
+                for league in leagues
+                if catalog_entry_by_name(league.name, league.league_type) is row.entry
+            ),
+            None,
+        ),
+        lambda row: by_abbrev.get(row.entry.abbrev),
+    )
+    for match in matchers:
+        for row in rows:
+            league = match(row)
+            if row.league is None and league is not None and league.pk not in claimed:
+                row.league = league
+                claimed.add(league.pk)
     for row in rows:
         if row.league is not None:
             row.blocked = _in_use(row.league)
@@ -666,7 +677,15 @@ class LeagueSelectView(CapabilityRequiredMixin, TemplateView):
         new = [row.entry for row in rows if row.league is None and row.entry.abbrev in ticked]
         start = _max_order(self.tournament.leagues.all()) + 1
         for order, entry in enumerate(new, start=start):
-            League.objects.create(
-                tournament=self.tournament, name=entry.name, abbrev=entry.abbrev, order=order
+            league = League.objects.create(
+                tournament=self.tournament,
+                name=entry.name,
+                abbrev=entry.abbrev,
+                order=order,
+                league_type=entry.league_type,
+                catalog_key=entry.key,
+                table_type=entry.table_type,
             )
+            # The standard checklist of the league's category, pre-selected (#379).
+            provision_catalog_league(league, entry)
         return [entry.abbrev for entry in new]
