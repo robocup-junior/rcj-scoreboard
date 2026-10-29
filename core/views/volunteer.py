@@ -19,6 +19,7 @@ from django.views import View
 from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, FormView, UpdateView
 
+from core.audit import import_context
 from core.builtin_roles import (
     assign_roles,
     assigned_tokens,
@@ -635,7 +636,7 @@ class VolunteerImportConfirmView(_VolunteerManagerMixin, View):
         self.grantable = grantable_keys(request.user, self.tournament)
         users = get_user_model().objects
         try:
-            with transaction.atomic():
+            with import_context("volunteer_csv"), transaction.atomic():
                 accounts_before = users.count()
                 self.role_pks = self.ensure_roles(stash["rows"])
                 for row in stash["rows"]:

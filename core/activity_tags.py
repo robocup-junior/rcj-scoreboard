@@ -1,0 +1,443 @@
+"""Write-time tags on tournament audit entries (#399, D-ACT-2).
+
+Every tournament entry gets, next to its ``tournament_id``:
+
+- ``involves``: the leagues, teams, referees and fields it is about, and its match (id and
+  code), read from the object when the entry is written;
+- ``category``: gameplay, setup or access;
+- ``event``: a named event when the rules below recognise one (``result_entered``...);
+- ``source``: where the write came from (web, referee app, import, command line...);
+- ``tag_v``: the version of these rules. A backfill re-tags entries below ``TAG_VERSION``.
+
+The Activity page filters on these keys, so entries about deleted objects still filter.
+
+``TAGS`` declares, per audit-scoped model, the paths from a row to the ids it involves. A
+path is Django-style (``stage__league_id``); a hop through a reverse or many-to-many relation
+(``match_referees__referee_id``) yields a list. ``involvement`` is a pure function of the
+values found at those paths, and ``classify`` and ``source_of`` are pure functions of an
+entry's own data, so a backfill can feed them recorded values instead of live rows.
+
+Kept free of ``core.audit`` imports: ``core.audit`` stamps the tags.
+"""
+
+from collections.abc import Callable, Iterable, Mapping
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from typing import Any
+
+from django.core.exceptions import ObjectDoesNotExist
+from django.db.models import Manager, Model, prefetch_related_objects
+
+#: Bump when a rule below changes; older entries are then re-tagged by the backfill.
+TAG_VERSION = 1
+
+GAMEPLAY, SETUP, ACCESS = "gameplay", "setup", "access"
+CATEGORIES = (GAMEPLAY, SETUP, ACCESS)
+
+#: Where a write came from. A marker may name one; otherwise ``source_of`` derives it.
+#: ``portal`` is reserved for writes made through a team or volunteer portal link; nothing
+#: sets it yet.
+SOURCES = ("web", "referee_app", "import", "cli", "portal", "system")
+
+#: Named events. A marker may name one (``match_reopen`` does); otherwise ``classify``
+#: derives it from the entry's changes.
+EVENTS = (
+    "result_entered",
+    "result_corrected",
+    "match_reopen",
+    "rescheduled",
+    "cancelled",
+    "forfeited",
+    "referee_assigned",
+    "referee_removed",
+    "archived",
+    "unarchived",
+    "host_added",
+    "host_removed",
+    "role_granted",
+    "role_revoked",
+    "link_issued",
+    "link_revoked",
+)
+#: Events that make an entry an access entry, whatever its model's category.
+ACCESS_EVENTS = frozenset(
+    {
+        "archived",
+        "unarchived",
+        "host_added",
+        "host_removed",
+        "role_granted",
+        "role_revoked",
+        "link_issued",
+        "link_revoked",
+    }
+)
+
+#: The keys of ``involves``. Id lists are sorted and never empty; an empty one is left out.
+ID_KEYS = ("league_ids", "team_ids", "referee_ids", "field_ids")
+MATCH_ID, MATCH_CODE = "match_id", "match_code"
+
+# auditlog's ``LogEntry.Action`` values, repeated so this module stays import-light.
+CREATE, UPDATE, DELETE = 0, 1, 2
+
+
+@dataclass(frozen=True)
+class Tags:
+    """How one model's entries are tagged.
+
+    Each id field lists paths from the row to ids of that kind. ``on_update`` names paths
+    read only for update entries (they cost a query; a fresh row has nothing there yet and a
+    deleted one logs its own children). ``links`` maps a logged many-to-many field to the id
+    key its added or removed members join (a field's removed league is still involved).
+    ``none`` says why a model involves nothing; it is required when no path is declared.
+    """
+
+    category: str
+    leagues: tuple[str, ...] = ()
+    teams: tuple[str, ...] = ()
+    referees: tuple[str, ...] = ()
+    fields: tuple[str, ...] = ()
+    match: str | None = None
+    match_code: str | None = None
+    on_update: frozenset[str] = frozenset()
+    links: Mapping[str, str] = field(default_factory=dict)
+    none: str = ""
+
+    def __post_init__(self):
+        if self.category not in CATEGORIES:
+            raise ValueError(f"unknown category {self.category!r}")
+        if not self.paths(UPDATE) and not self.none.strip():
+            raise ValueError("a model that involves nothing must say why (none=...)")
+        if self.paths(UPDATE) and self.none:
+            raise ValueError("none= is for models that declare no path")
+        if not self.on_update <= set(self.paths(UPDATE)):
+            raise ValueError("on_update names a path the model does not declare")
+
+    def by_key(self) -> dict[str, tuple[str, ...]]:
+        return {
+            "league_ids": self.leagues,
+            "team_ids": self.teams,
+            "referee_ids": self.referees,
+            "field_ids": self.fields,
+        }
+
+    def paths(self, action: int) -> list[str]:
+        """Every path ``involvement`` reads for an entry of ``action``, in a stable order."""
+        found = [p for paths in self.by_key().values() for p in paths]
+        found += [p for p in (self.match, self.match_code) if p]
+        if action != UPDATE:
+            found = [p for p in found if p not in self.on_update]
+        return list(dict.fromkeys(found))
+
+
+def _none(category: str, reason: str) -> Tags:
+    return Tags(category, none=reason)
+
+
+_MATCH = {
+    "leagues": ("match__stage__league_id",),
+    "teams": ("match__home_team_id", "match__away_team_id"),
+    "match": "match_id",
+    "match_code": "match__code",
+}
+
+#: Model label -> its tags. ``core.tests.test_activity_tags`` requires one per scoped model.
+TAGS: dict[str, Tags] = {
+    # Tournament setup; its archive and unarchive entries are access (``classify``).
+    "core.Tournament": _none(SETUP, "the tournament itself, not one league of it"),
+    "core.League": Tags(SETUP, leagues=("pk",)),
+    "core.Stage": Tags(SETUP, leagues=("league_id",)),
+    "core.StageRound": Tags(GAMEPLAY, leagues=("stage__league_id",)),
+    "core.StageEntry": Tags(SETUP, leagues=("stage__league_id",), teams=("team_id",)),
+    "core.Team": Tags(SETUP, leagues=("league_id",), teams=("pk",)),
+    "core.TeamContact": Tags(SETUP, leagues=("team__league_id",), teams=("team_id",)),
+    # One query for the current leagues, on update entries only: a new field has no leagues
+    # yet (they are set after the insert, by a link entry that names them).
+    "core.Field": Tags(
+        SETUP,
+        leagues=("leagues__id",),
+        fields=("pk",),
+        on_update=frozenset({"leagues__id"}),
+        links={"leagues": "league_ids"},
+    ),
+    "core.StaffGrant": _none(ACCESS, "a role over the whole tournament"),
+    "core.TournamentMembership": _none(ACCESS, "a host of the whole tournament"),
+    "core.Volunteer": _none(SETUP, "volunteers are tournament-wide"),
+    "core.VolunteerRole": Tags(
+        SETUP, leagues=("league_id",)
+    ),  # league is null for a tournament-wide role
+    "core.VolunteerEvent": _none(SETUP, "volunteer setup"),
+    "core.VolunteerAssignment": _none(SETUP, "volunteer setup"),
+    "soccer.Match": Tags(
+        GAMEPLAY,
+        leagues=("stage__league_id",),
+        teams=("home_team_id", "away_team_id"),
+        # Q3 of the plan: a result or reschedule involves the referees assigned then.
+        referees=("match_referees__referee_id",),
+        fields=("field_id",),
+        match="pk",
+        match_code="code",
+        on_update=frozenset({"match_referees__referee_id"}),
+    ),
+    "soccer.MatchReferee": Tags(
+        GAMEPLAY,
+        **_MATCH,
+        referees=("referee_id",),
+        fields=("match__field_id",),
+    ),
+    "soccer.MatchCapabilityToken": Tags(ACCESS, **_MATCH),
+    "soccer.ScheduleTemplate": _none(SETUP, "tournament-wide schedule defaults"),
+    "soccer.LeagueScheduleOverrides": Tags(SETUP, leagues=("league_id",)),
+    "soccer.LeagueInspectionProfile": Tags(SETUP, leagues=("league_id",)),
+    "soccer.SoccerStageConfig": Tags(SETUP, leagues=("stage__league_id",)),
+    "soccer.FieldAvailability": Tags(SETUP, leagues=("field__leagues__id",), fields=("field_id",)),
+    "soccer.Referee": Tags(SETUP, referees=("pk",)),
+    "soccer.RefereeAvailability": Tags(SETUP, referees=("referee_id",)),
+    "soccer.RefereeLeagueEligibility": Tags(
+        SETUP, leagues=("league_id",), referees=("referee_id",)
+    ),
+    "soccer.RefereeTeamConflict": Tags(
+        SETUP, leagues=("team__league_id",), teams=("team_id",), referees=("referee_id",)
+    ),
+    # Inspections are gameplay (#399); a robot belongs to its team's inspections.
+    "soccer.Robot": Tags(GAMEPLAY, leagues=("team__league_id",), teams=("team_id",)),
+    "soccer.RobotPhoto": Tags(
+        GAMEPLAY, leagues=("robot__team__league_id",), teams=("robot__team_id",)
+    ),
+    "soccer.Inspection": Tags(
+        GAMEPLAY, leagues=("robot__team__league_id",), teams=("robot__team_id",)
+    ),
+    "soccer.InspectionMeasurement": Tags(
+        GAMEPLAY,
+        leagues=("inspection__robot__team__league_id",),
+        teams=("inspection__robot__team_id",),
+    ),
+    "soccer.Module": _none(SETUP, "tournament-wide hardware registry"),
+    "rescue.RescueRound": _none(SETUP, "tournament-wide Rescue round names"),
+    "rescue.RescueField": _none(SETUP, "a Rescue field, not a core Field (plan Q6)"),
+    "rescue.RescueMap": Tags(SETUP, leagues=("stage__league_id",)),
+    "rescue.RescueRun": Tags(GAMEPLAY, leagues=("stage__league_id",), teams=("team_id",)),
+}
+
+
+def tags_for(model: type[Model]) -> Tags | None:
+    return TAGS.get(model._meta.label)
+
+
+# --- Reading values from a live row (write time) ---------------------------------------
+
+
+def read_path(obj: Model, path: str) -> Any:
+    """The value at ``path`` from ``obj``, following the relations the row has cached.
+
+    A hop through a related manager returns a list: from a prefetch when there is one, else
+    from one ``values_list`` query. A hop to a row that no longer exists reads as ``None``.
+    """
+    head, _, rest = path.partition("__")
+    try:
+        target = getattr(obj, head)
+    except ObjectDoesNotExist:
+        return None
+    if not rest or target is None:
+        return target
+    if isinstance(target, Manager):
+        if _prefetched(obj, head):
+            return [value for row in target.all() for value in _flat(read_path(row, rest))]
+        if obj.pk is None:
+            return []
+        return list(target.values_list(rest, flat=True))
+    return read_path(target, rest)
+
+
+def involves_of(obj: Model, action: int) -> dict | None:
+    """``obj``'s ``involves`` for an entry of ``action``; ``None`` for an untagged model."""
+    tags = tags_for(type(obj))
+    if tags is None:
+        return None
+    return involvement(tags, {path: read_path(obj, path) for path in tags.paths(action)})
+
+
+@contextmanager
+def prefetched_tags(objs: list[Model], action: int):
+    """For a batch of rows of one model, prefetch the related lists their tags read for
+    ``action`` (one query, not one per row), and drop those caches again afterwards: a
+    caller's later ``match.match_referees.all()`` must not read a stale list."""
+    models = {type(obj) for obj in objs}
+    tags = tags_for(next(iter(models))) if len(objs) > 1 and len(models) == 1 else None
+    names = []
+    if tags is not None:
+        relations = {f.name: f for f in type(objs[0])._meta.get_fields()}
+        for head in dict.fromkeys(path.split("__")[0] for path in tags.paths(action)):
+            relation = relations.get(head)  # None for "pk" or an attname ("league_id")
+            many = relation is not None and (relation.one_to_many or relation.many_to_many)
+            if many and not all(_prefetched(obj, head) for obj in objs):
+                names.append(head)
+    # Only the rows this call prefetches for are cleaned up again: a caller's own prefetch
+    # on some rows stays.
+    fresh = [(obj, name) for name in names for obj in objs if not _prefetched(obj, name)]
+    if names:
+        prefetch_related_objects(objs, *names)
+    try:
+        yield
+    finally:
+        for obj, name in fresh:
+            obj._prefetched_objects_cache.pop(name, None)
+
+
+def _prefetched(obj: Model, name: str) -> bool:
+    return name in getattr(obj, "_prefetched_objects_cache", {})
+
+
+def link_involves(obj: Model, field_name: str, pks: Iterable, involves: dict) -> dict:
+    """``involves`` for a many-to-many entry on ``obj.<field_name>`` changing ``pks``."""
+    tags = tags_for(type(obj))
+    key = tags.links.get(field_name) if tags else None
+    if key is None:
+        return involves
+    ids = sorted(set(involves.get(key, [])) | set(_ids(pks)))
+    return {**involves, key: ids} if ids else involves
+
+
+# --- Pure rules (shared with the backfill) ---------------------------------------------
+
+
+def _flat(value) -> list:
+    if value is None:
+        return []
+    if isinstance(value, list | tuple | set | frozenset):
+        return list(value)
+    return [value]
+
+
+def _ids(values: Iterable) -> list[int]:
+    found = set()
+    for value in values:
+        try:
+            number = int(value)
+        except TypeError, ValueError:
+            continue  # None, "None" or "" as auditlog records an unset key
+        if number > 0:
+            found.add(number)
+    return sorted(found)
+
+
+def involvement(tags: Tags, values: Mapping[str, Any]) -> dict:
+    """``involves`` from ``values`` (path -> value or list of values) for a ``tags`` model.
+
+    Ids may come as ints or as auditlog's strings; unset ones are skipped.
+    """
+    out: dict[str, Any] = {}
+    for key, paths in tags.by_key().items():
+        if ids := _ids(v for path in paths for v in _flat(values.get(path))):
+            out[key] = ids
+    if tags.match and (match_ids := _ids(_flat(values.get(tags.match)))):
+        out[MATCH_ID] = match_ids[0]
+    if tags.match_code:
+        code = values.get(tags.match_code)
+        if code not in (None, "", "None"):
+            out[MATCH_CODE] = str(code)
+    return out
+
+
+# Match statuses, as ``soccer.models.Match.Status`` stores them (checked by a test).
+SCHEDULED, COMPLETED, CANCELLED = "scheduled", "completed", "cancelled"
+FORFEIT_STATUSES = frozenset({"forfeited", "withdrawn_forfeit"})
+REPORTED_STATUSES = frozenset({COMPLETED}) | FORFEIT_STATUSES
+RESULT_FIELDS = ("home_goals", "away_goals", "home_points", "away_points")
+
+
+def _match_event(action: int, changes: Mapping, state: Mapping) -> str | None:
+    if action != UPDATE:
+        return None
+    old, new = (changes["status"] if "status" in changes else [state.get("status")] * 2)[:2]
+    if old != new:
+        if new == CANCELLED:
+            return "cancelled"
+        if new in FORFEIT_STATUSES:
+            return "forfeited"
+        if old == SCHEDULED and new == COMPLETED:
+            return "result_entered"
+        if old in REPORTED_STATUSES and new == SCHEDULED:
+            return "match_reopen"
+        if old in REPORTED_STATUSES and new in REPORTED_STATUSES:
+            return "result_corrected"
+    elif new in REPORTED_STATUSES and any(f in changes for f in RESULT_FIELDS):
+        return "result_corrected"
+    if "scheduled_start" in changes or "field" in changes:
+        return "rescheduled"
+    return None
+
+
+def _on_create_delete(created: str, deleted: str) -> Callable:
+    def rule(action, changes, state):
+        return {CREATE: created, DELETE: deleted}.get(action)
+
+    return rule
+
+
+def _tournament_event(action: int, changes: Mapping, state: Mapping) -> str | None:
+    if action == UPDATE and "is_archived" in changes:
+        return "archived" if changes["is_archived"][1] == "True" else "unarchived"
+    return None
+
+
+def _token_event(action: int, changes: Mapping, state: Mapping) -> str | None:
+    if action == CREATE:
+        return "link_issued"
+    if action == UPDATE and changes.get("revoked_at", [None, "None"])[1] != "None":
+        return "link_revoked"
+    return None
+
+
+_EVENT_RULES: dict[str, Callable[[int, Mapping, Mapping], str | None]] = {
+    "soccer.Match": _match_event,
+    "soccer.MatchReferee": _on_create_delete("referee_assigned", "referee_removed"),
+    "soccer.MatchCapabilityToken": _token_event,
+    "core.Tournament": _tournament_event,
+    "core.TournamentMembership": _on_create_delete("host_added", "host_removed"),
+    "core.StaffGrant": _on_create_delete("role_granted", "role_revoked"),
+}
+
+
+def classify(
+    label: str,
+    action: int,
+    changes: Mapping,
+    *,
+    record: Mapping | None = None,
+    event: str | None = None,
+) -> tuple[str, str | None]:
+    """``(category, event)`` of an entry on a ``label`` model.
+
+    ``changes`` maps field names (not attnames) to auditlog's ``[old, new]`` strings;
+    ``record`` is the entry's ``unchanged`` values. An explicit ``event`` marker wins over
+    the rules; an access event makes the entry an access entry.
+    """
+    tags = TAGS.get(label)
+    category = tags.category if tags else SETUP
+    if event is None and (rule := _EVENT_RULES.get(label)):
+        pairs = {k: v for k, v in changes.items() if isinstance(v, list | tuple) and len(v) >= 2}
+        state = {**(record or {}), **{k: v[1] for k, v in pairs.items()}}
+        event = rule(action, pairs, state)
+    if event in ACCESS_EVENTS:
+        category = ACCESS
+    return category, event
+
+
+def source_of(data: Mapping, *, web: bool) -> str:
+    """Where an entry's write came from: a ``source`` marker, the referee app's
+    ``via_token``, a web request (``web``: a live request context with an address), else
+    the system (signals, data fixes, a shell)."""
+    if data.get("source"):
+        return data["source"]
+    if data.get("via_token"):
+        return "referee_app"
+    return "web" if web else "system"
+
+
+def check_markers(data: Mapping) -> None:
+    """Refuse a ``source`` or ``event`` marker that is not one of the known names."""
+    if "source" in data and data["source"] not in SOURCES:
+        raise ValueError(f"unknown audit source {data['source']!r}; one of {SOURCES}")
+    if "event" in data and data["event"] not in EVENTS:
+        raise ValueError(f"unknown audit event {data['event']!r}; one of {EVENTS}")

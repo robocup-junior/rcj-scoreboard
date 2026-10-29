@@ -71,6 +71,7 @@ def test_repair_records_each_created_template_in_the_audit_log():
     template = ScheduleTemplate.objects.get(tournament=orphan)
     [entry] = LogEntry.objects.get_for_object(template).filter(action=LogEntry.Action.CREATE)
     assert entry.additional_data["tournament_id"] == orphan.pk
+    assert entry.additional_data["source"] == "cli"
 
 
 def _archived_orphan():

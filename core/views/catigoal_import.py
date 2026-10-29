@@ -11,6 +11,7 @@ from django.shortcuts import redirect, render
 from django.views import View
 from django.views.generic import FormView
 
+from core.audit import import_context
 from core.crud import FailedSaveStatusMixin
 from core.forms.catigoal import CatigoalImportForm
 from core.mixins import CapabilityRequiredMixin, RegionAdminDenied, RegionAdminRequiredMixin
@@ -179,7 +180,8 @@ class CatigoalImportConfirmView(RegionAdminRequiredMixin, View):
         if blocker:
             return _restart(request, f"{blocker[1]} Start the import again.")
         try:
-            result = commit_plan(plan, params, actor=request.user)
+            with import_context("catigoal"):
+                result = commit_plan(plan, params, actor=request.user)
         except ImportConflict as exc:
             return _restart(request, str(exc))
         request.session.pop(SESSION_KEY, None)
@@ -235,7 +237,8 @@ class CatigoalRefreshView(CapabilityRequiredMixin, View):
         )
         try:
             plan, _ = _plan(slug, params)
-            result = commit_plan(plan, params, actor=request.user)
+            with import_context("catigoal_refresh"):
+                result = commit_plan(plan, params, actor=request.user)
         except CatigoalError as exc:
             messages.error(request, f"Could not refresh from CatiGoal: {exc}")
             return dashboard

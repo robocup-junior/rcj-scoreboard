@@ -17,6 +17,10 @@ Many-to-many entries list the members a write really added or removed and carry
 ``additional_data["links_exact"]``. auditlog's own receiver logs a ``clear()`` as removing
 every row of the target model, and a ``remove()`` of a non-member as a removal; an entry
 without the flag is such an entry (or predates this), and its removal is not a true delta.
+
+Tournament entries are also tagged for the Activity filters (``core.activity_tags``): the
+object's ``involves`` ids are read when the entry is written (cached at ``pre_delete`` for a
+delete), and ``_tag_entry`` adds ``category``, ``event``, ``source`` and ``tag_v``.
 """
 
 import copy
@@ -30,11 +34,22 @@ from auditlog.diff import model_instance_diff
 from auditlog.models import LogEntry, _get_manager_from_settings
 from auditlog.receivers import check_disable
 from auditlog.registry import auditlog
+from auditlog.signals import post_log, pre_log
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import FieldDoesNotExist, ImproperlyConfigured, ValidationError
 from django.db.models import SET_NULL, Model
 from django.db.models.signals import m2m_changed, post_delete, pre_delete, pre_save
 from django.dispatch import receiver
+
+from core.activity_tags import (
+    TAG_VERSION,
+    check_markers,
+    classify,
+    involves_of,
+    link_involves,
+    prefetched_tags,
+    source_of,
+)
 
 _SCOPES: dict[type[Model], str] = {}
 
@@ -46,8 +61,9 @@ SITE_SCOPE = "site"
 _SITE: set[type[Model]] = set()
 #: ``additional_data`` flag of a many-to-many entry that lists exactly the members changed.
 LINKS_EXACT = "links_exact"
-#: Keys the audit layer writes; markers and ``extra`` may not set them.
-_RESERVED = ("tournament_id", "scope", LINKS_EXACT)
+#: Keys the audit layer writes; markers and ``extra`` may not set them. ``source`` and
+#: ``event`` may be set, to one of ``core.activity_tags.SOURCES`` / ``EVENTS``.
+_RESERVED = ("tournament_id", "scope", LINKS_EXACT, "involves", "category", "tag_v")
 
 # Markers from the enclosing ``audit_context`` blocks, merged into every entry's
 # ``additional_data`` under the stamped ``tournament_id``. Kept apart from auditlog's own
@@ -103,13 +119,39 @@ def tournament_id_for(obj) -> int:
 def _get_additional_data(self) -> dict:
     # pre_delete caches the id while the parent rows of a cascade still exist.
     tournament_id = getattr(self, "_audit_tournament_id", None)
+    # auditlog does not tell this hook the entry's action; ``_note_action`` (its ``pre_log``
+    # signal) does, just before. ``None``: a many-to-many entry, or a caller of its own.
+    action = self.__dict__.pop("_audit_action", None)
     return {
         **(_MARKERS.get() or {}),
         "tournament_id": tournament_id if tournament_id is not None else tournament_id_for(self),
         # Signal-written: ``self`` holds the saved values. Trimmed to what the entry did not
         # change (and dropped from creates and deletes) by ``_trim_record`` below.
         "unchanged": record_state(self),
+        **_involves_data(self, LogEntry.Action.UPDATE if action is None else action),
     }
+
+
+def _involves_data(obj, action: int) -> dict:
+    """``{"involves": ...}`` for a tournament entry on ``obj``; ``{}`` for an untagged model."""
+    if action == LogEntry.Action.DELETE and hasattr(obj, "_audit_involves"):
+        involves = obj._audit_involves  # read at pre_delete, before a cascade
+    else:
+        involves = involves_of(obj, action)
+    return {} if involves is None else {"involves": involves}
+
+
+@receiver(pre_log, dispatch_uid="audit_note_action")
+def _note_action(sender, instance, action, **kwargs):
+    if sender in _SCOPES:
+        instance._audit_action = action
+
+
+@receiver(post_log, dispatch_uid="audit_forget_action")
+def _forget_action(sender, instance, **kwargs):
+    # ``_get_additional_data`` pops the note when it runs; an entry that never got that far
+    # (disabled, or no additional data) must not leave it on the instance.
+    instance.__dict__.pop("_audit_action", None)
 
 
 def _get_site_additional_data(self) -> dict:
@@ -181,6 +223,7 @@ def record_state(obj: Model, *, limit: int | None = RECORD_VALUE_LIMIT) -> dict[
 
 def _cache_tournament_id(sender, instance, **kwargs):
     instance._audit_tournament_id = tournament_id_for(instance)
+    instance._audit_involves = involves_of(instance, LogEntry.Action.DELETE)
 
 
 def _refuse_tournament_move(sender, instance, raw=False, **kwargs):
@@ -272,12 +315,16 @@ def _link_receiver(field):
         if not pks:
             return
         get_data = getattr(instance, "get_additional_data", None)
+        instance._audit_action = LogEntry.Action.UPDATE  # a link entry is an update
+        data = get_data() if callable(get_data) else {}
+        if "involves" in data:  # a removed member is involved too, though no longer linked
+            data["involves"] = link_involves(instance, field.name, pks, data["involves"])
         LogEntry.objects.log_m2m_changes(
             _get_manager_from_settings(model).filter(pk__in=pks),
             instance,
             operation,
             field.name,
-            additional_data={**(get_data() if callable(get_data) else {}), LINKS_EXACT: True},
+            additional_data={**data, LINKS_EXACT: True},
         )
 
     return receiver
@@ -357,6 +404,7 @@ def audit_context(*, additional_data: dict | None = None, **context):
     """
     if reserved := set(_RESERVED) & set(additional_data or {}):
         raise AuditScopeError(f"{sorted(reserved)} is derived from the object, not passed in")
+    check_markers(additional_data or {})
     if "additional_data" in context:
         raise TypeError("pass additional_data as a keyword, not inside the auditlog context")
     outer = auditlog_value.get(None)
@@ -371,11 +419,19 @@ def audit_context(*, additional_data: dict | None = None, **context):
         auditlog_value.reset(context_reset)
 
 
+def import_context(kind: str, *, source: str = "import"):
+    """Mark every entry written inside the block as written by an import of ``kind``
+    (``"team_csv"``, ``"catigoal"``...): the Activity filters read ``source``."""
+    return audit_context(additional_data={"source": source, "import": kind})
+
+
 def log_change(obj, *, action: int, actor=None, changes: dict, extra: dict | None = None):
     """Hand-written ``LogEntry`` for writes that skip the auditlog signals."""
     extra = extra or {}
     if reserved := set(_RESERVED) & set(extra):
         raise AuditScopeError(f"{sorted(reserved)} is derived from the object, not passed in")
+    check_markers(extra)
+    scope = scope_data(obj)
     return LogEntry.objects.log_create(
         obj,
         action=action,
@@ -387,10 +443,11 @@ def log_change(obj, *, action: int, actor=None, changes: dict, extra: dict | Non
         additional_data={
             **(_MARKERS.get() or {}),
             **extra,
-            **scope_data(obj),
+            **scope,
             # ``obj`` may still hold the pre-``update()`` values of the changed fields, which
             # ``_trim_record`` drops; the rest of the row is the same either way.
             "unchanged": record_state(obj),
+            **({} if "scope" in scope else _involves_data(obj, action)),
         },
     )
 
@@ -421,14 +478,15 @@ def log_bulk(
     Per-row entries keep per-object filters working. ``objs`` need primary keys; after a
     ``bulk_create(ignore_conflicts=True)`` the pks are unset, so re-fetch the rows first.
     """
-    entries = []
-    for obj in objs:
-        if obj.pk is None:
-            raise ValueError(f"{type(obj).__name__} has no primary key to log against")
-        entries.append(
+    objs = list(objs)
+    if missing := next((obj for obj in objs if obj.pk is None), None):
+        raise ValueError(f"{type(missing).__name__} has no primary key to log against")
+    # The tags' related lists (a match's referees) in one query for the batch, not one per row.
+    with prefetched_tags(objs, action):
+        return [
             log_change(obj, action=action, actor=actor, changes=changes_for(obj), extra=extra)
-        )
-    return entries
+            for obj in objs
+        ]
 
 
 def not_yet_logged(queryset) -> list[Model]:
@@ -521,11 +579,18 @@ def _verified(create, *, instance_arg: int):
             )
         # An explicit ``content_type`` / ``object_pk`` can point away from ``instance``.
         own = not ({"content_type", "object_pk"} & kwargs.keys())
+        # auditlog calls ``get_additional_data()`` even when it is handed the data
+        # (``kwargs.setdefault``); shadow it, so the row is not read (and queried) twice.
+        shadow = isinstance(data, dict) and callable(getattr(instance, "get_additional_data", None))
+        if shadow:
+            instance.__dict__["get_additional_data"] = lambda: data
         reset = _VERIFIED.set(own)
         try:
             return create(self, *args, **kwargs)
         finally:
             _VERIFIED.reset(reset)
+            if shadow:
+                del instance.__dict__["get_additional_data"]
 
     return wrapper
 
@@ -563,3 +628,30 @@ def field_name(model: type[Model] | None, key: str) -> str:
         return model._meta.get_field(key).name
     except AttributeError, FieldDoesNotExist:
         return key
+
+
+@receiver(pre_save, sender=LogEntry, dispatch_uid="audit_tag_entry")
+def _tag_entry(sender, instance, **kwargs):
+    """Add ``category``, ``event``, ``source`` and ``tag_v`` to an entry carrying
+    ``involves`` (``core.activity_tags``). Site entries and entries written around the audit
+    layer stay untagged, for the backfill to find; their markers are still checked."""
+    data = instance.additional_data
+    if instance.pk or not isinstance(data, dict):
+        return
+    check_markers(data)
+    if "involves" not in data or "tournament_id" not in data:
+        return
+    model = instance.content_type.model_class()
+    changes = instance.changes if isinstance(instance.changes, dict) else {}
+    category, event = classify(
+        model._meta.label if model else "",
+        instance.action,
+        {field_name(model, key): value for key, value in changes.items()},
+        record=data.get("unchanged"),
+        event=data.get("event"),
+    )
+    context = auditlog_value.get(None)
+    web = _is_live(context) and bool(context.get("remote_addr"))
+    data.update(category=category, source=source_of(data, web=web), tag_v=TAG_VERSION)
+    if event is not None:
+        data["event"] = event

@@ -77,6 +77,10 @@ def test_every_audit_entry_names_the_importer():
     )
     assert entries.exists()
     assert set(entries.values_list("actor__email", flat=True)) == {"importer@example.test"}
+    # #399: an import is a source of its own, for the Activity filters.
+    assert {
+        (e.additional_data.get("source"), e.additional_data.get("import")) for e in entries
+    } == {("cli", "catigoal")}  # a command-line run is source cli, with its import kind
 
 
 def test_archived_tournament_is_not_reimported():

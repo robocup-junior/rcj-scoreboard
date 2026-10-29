@@ -5,6 +5,7 @@ import csv
 import io
 import json
 import re
+from contextlib import nullcontext
 from datetime import datetime
 
 from auditlog.models import LogEntry
@@ -21,7 +22,7 @@ from django.views.generic import TemplateView, View
 from django.views.generic.edit import CreateView
 
 from core.archive import TournamentArchived, lock_tournament
-from core.audit import audit_context, created_changes, log_bulk
+from core.audit import audit_context, created_changes, import_context, log_bulk
 from core.crud import FailedSaveStatusMixin
 from core.csv_import import ParsedImport, decode_upload
 from core.mixins import (
@@ -704,7 +705,7 @@ class RescueMapImportView(CapabilityRequiredMixin, StageScopedMixin, View):
                     map_.dead_victims = int(data.get("victims", {}).get("dead", map_.dead_victims))
                 map_.definition = data
                 try:
-                    with transaction.atomic():
+                    with import_context("rescue_map_json"), transaction.atomic():
                         map_.save()
                 except IntegrityError:
                     messages.error(
@@ -867,6 +868,10 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
     def _session_key(self, stage):
         return f"{_SESSION_PREVIEW_KEY}:{stage.pk}"
 
+    def _imported_key(self, stage):
+        """Set while the stashed preview came from a CSV (its runs are logged as imported)."""
+        return f"{self._session_key(stage)}:csv"
+
     def _schedule_redirect(self, stage):
         return redirect(
             "rescue:stage_schedule",
@@ -951,6 +956,7 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
             form.add_error(None, " ".join(errors[:5]))
             return self.render_to_response(self.get_context_data(generator_form=form), status=400)
         request.session[self._session_key(stage)] = preview
+        request.session.pop(self._imported_key(stage), None)
         messages.info(request, f"Generated {len(preview)} runs. Review, then save the runs.")
         return self._schedule_redirect(stage)
 
@@ -1005,6 +1011,7 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
             return self.render_to_response(ctx, status=400)
 
         request.session[self._session_key(stage)] = preview
+        request.session[self._imported_key(stage)] = True
         messages.info(request, f"Parsed {len(preview)} rows. Review, then save the runs.")
         return self._schedule_redirect(stage)
 
@@ -1065,7 +1072,9 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
         if not preview:
             messages.error(request, "Nothing to save: generate or import a schedule first.")
             return self._schedule_redirect(stage)
-        with transaction.atomic():
+        imported = request.session.get(self._imported_key(stage), False)
+        marker = import_context("rescue_csv") if imported else nullcontext()
+        with marker, transaction.atomic():
             to_create, errors = self._prepare_preview(stage, preview, lock=True)
             if errors:
                 messages.error(request, "No runs saved. " + " ".join(errors[:5]))
@@ -1078,6 +1087,7 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
                 changes_for=created_changes,
             )
             del request.session[key]
+            request.session.pop(self._imported_key(stage), None)
         messages.success(request, f"Saved {len(to_create)} runs.")
         return redirect(
             "rescue:stage_runs", slug=self.tournament.slug, abbrev=stage.league.abbrev, pk=stage.pk

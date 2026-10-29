@@ -5,6 +5,7 @@ import zoneinfo
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
 
+from core.audit import import_context
 from core.regions import REGIONS
 from soccer.catigoal.client import DEFAULT_BASE_URL, CatigoalError, fetch_feed
 from soccer.catigoal.committer import ImportConflict, commit_plan
@@ -89,7 +90,7 @@ class Command(BaseCommand):
         actor = self._resolve_actor(opts["actor_email"])
         try:
             # Signal-written entries (new referees, removed assignments) need the actor too.
-            with actor_context(actor):
+            with actor_context(actor), import_context("catigoal", source="cli"):
                 result = commit_plan(plan, params, actor=actor)
         except ImportConflict as exc:
             raise CommandError(str(exc)) from exc

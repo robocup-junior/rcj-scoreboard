@@ -20,6 +20,7 @@ from django.views import View
 from django.views.generic.edit import FormView
 
 from core.archive import TournamentArchived, lock_tournament
+from core.audit import import_context
 from core.crud import FormPageMixin
 from core.csv_safe import csv_safe
 from core.forms.referee import RefereeImportUploadForm
@@ -292,7 +293,7 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
         # Popped before any work: every outcome (success or failure) consumes the stash.
         request.session.pop(key)
         try:
-            with transaction.atomic():
+            with import_context("referee_csv"), transaction.atomic():
                 self.apply(stash["rows"], set(stash["columns"]))
         except TournamentArchived as exc:
             return archived_response(request, exc.tournament)
