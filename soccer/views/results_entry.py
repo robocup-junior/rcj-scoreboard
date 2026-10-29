@@ -33,6 +33,7 @@ from soccer.services.match_writes import (
     shadow_validate_match_payload,
 )
 from soccer.views.match_edit import MatchMixin
+from soccer.views.progress import SCORE_SEPARATOR
 
 
 class DashboardJumpToMatchView(CapabilityRequiredMixin, View):
@@ -65,7 +66,10 @@ class DashboardJumpToMatchView(CapabilityRequiredMixin, View):
 
 
 class MatchResultsEntryView(CapabilityRequiredMixin, View):
-    """Scheduled matches with inline submit forms; rows with unresolved placeholders are inert."""
+    """Every playable match in the filter, unscored ones highlighted and enterable inline.
+
+    Scored rows stay listed (result and Edit link); rows with unresolved placeholders are inert.
+    """
 
     required_caps = Cap.RESULTS_ENTER
     capability_sport = Sport.SOCCER
@@ -74,22 +78,25 @@ class MatchResultsEntryView(CapabilityRequiredMixin, View):
         tournament = self.tournament
         tz = tournament_tz(tournament)
         entry_leagues = leagues_with(request.user, tournament, Cap.RESULTS_ENTER)
-        scheduled = Match.objects.filter(
-            stage__league__in=entry_leagues,
-            status=Match.Status.SCHEDULED,
+        listed = Match.objects.filter(stage__league__in=entry_leagues, is_bye=False).exclude(
+            status=Match.Status.CANCELLED
         )
         filters, lookups = self._parse_filters(request.GET, tz)
-        rows = list(
-            scheduled.filter(**lookups)
+        all_rows = list(
+            listed.filter(**lookups)
             .select_related("home_team", "away_team", "field", "stage__league")
-            .order_by("scheduled_start", "stage__order", "sequence")
+            .order_by("scheduled_start", "stage__order", "sequence", "pk")
         )
-        self._annotate_rows(rows, tz)
+        self._annotate_rows(all_rows, tz)
+        # The counter and the empty text speak about the whole filter, not the toggle.
+        total_count = len(all_rows)
+        remaining_count = sum(1 for m in all_rows if m.is_submittable)
+        rows = [m for m in all_rows if m.row_state != "scored"] if filters["unscored"] else all_rows
 
         next_match_day = None
-        if not rows and filters["date"] is not None:
+        if not all_rows and filters["date"] is not None:
             earliest = (
-                scheduled.filter(scheduled_start__isnull=False)
+                listed.filter(scheduled_start__isnull=False)
                 .order_by("scheduled_start")
                 .values_list("scheduled_start", flat=True)
                 .first()
@@ -100,14 +107,16 @@ class MatchResultsEntryView(CapabilityRequiredMixin, View):
         context = self.get_context_data(
             rows=rows,
             time_groups=self._time_groups(rows),
-            total_count=len(rows),
-            remaining_count=sum(1 for m in rows if m.is_submittable),
+            total_count=total_count,
+            remaining_count=remaining_count,
             leagues=entry_leagues.order_by("order", "name"),
             fields=sorted(tournament.fields.all(), key=natural_name_key),
             filter_league=filters["league"],
             filter_field=filters["field_id"],
             filter_date=filters["date"].isoformat() if filters["date"] else "all",
-            active_filters=bool(lookups),
+            filter_unscored=filters["unscored"],
+            show_all_query=self._show_all_query(request.GET),
+            active_filters=bool(lookups) or filters["unscored"],
             effective_date=filters["date"],
             next_match_day=next_match_day,
             display_tz=tz,
@@ -115,8 +124,18 @@ class MatchResultsEntryView(CapabilityRequiredMixin, View):
         return render(request, "soccer/match_results_entry.html", context)
 
     @staticmethod
+    def _show_all_query(params):
+        """The current query string minus the unscored toggle."""
+        kept = params.copy()
+        kept.pop("unscored", None)
+        return kept.urlencode()
+
+    @staticmethod
     def _parse_filters(params, tz):
-        """``(values, queryset lookups)`` for league / field / date; junk dates mean all dates."""
+        """``(values, queryset lookups)`` for league / field / date; junk dates mean all dates.
+
+        ``unscored`` is a display toggle, not a lookup: the counts ignore it.
+        """
         league = params.get("league") or ""
         field_raw = params.get("field") or ""
         field_id = int(field_raw) if field_raw.isdecimal() else None
@@ -130,10 +149,20 @@ class MatchResultsEntryView(CapabilityRequiredMixin, View):
             lookups["field_id"] = field_id
         if date is not None:
             lookups["scheduled_start__gte"], lookups["scheduled_start__lt"] = day_bounds(date, tz)
-        return {"league": league, "field_id": field_id, "date": date}, lookups
+        values = {
+            "league": league,
+            "field_id": field_id,
+            "date": date,
+            "unscored": params.get("unscored") == "1",
+        }
+        return values, lookups
 
     def _annotate_rows(self, rows, tz):
-        """Per-row ``is_submittable``, ``time_label`` and soft inspection flags.
+        """Per-row ``row_state``, ``is_submittable``, ``time_label``, result text and soft
+        inspection flags.
+
+        ``row_state`` is ``enterable`` (scheduled, both teams), ``waiting`` (scheduled, a team
+        still a placeholder) or ``scored`` (anything reported).
 
         Only profiled leagues are flagged, and only up to today: recording is today-only,
         so a future row could never be cleared.
@@ -145,7 +174,14 @@ class MatchResultsEntryView(CapabilityRequiredMixin, View):
         today = tournament_today(self.tournament)
         pairs, profile_by_team = set(), {}
         for m in rows:
-            m.is_submittable = bool(m.home_team_id and m.away_team_id)
+            scheduled = m.status == Match.Status.SCHEDULED
+            m.is_submittable = scheduled and bool(m.home_team_id and m.away_team_id)
+            m.row_state = (
+                "scored" if not scheduled else "enterable" if m.is_submittable else "waiting"
+            )
+            has_result = m.home_goals is not None and m.away_goals is not None
+            m.result_label = f"{m.home_goals}{SCORE_SEPARATOR}{m.away_goals}" if has_result else ""
+            m.status_display = m.get_status_display()
             local = m.scheduled_start.astimezone(tz) if m.scheduled_start else None
             m.time_label = local.strftime("%H:%M") if local else "Unscheduled"
             m.inspection_date = None

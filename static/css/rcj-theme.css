@@ -1442,11 +1442,20 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-.mre-row.is-scored, .mre-row.is-scored:hover { background: var(--ok-soft); }
-.mre-row.is-scored .match-stepper-input { color: var(--ok); }
-.mre-row.is-scored .match-stepper button,
-.mre-row.is-scored .match-stepper button:hover { cursor: default; background: var(--surface); color: var(--dim); }
-.mre-row.is-scored .mre-save.btn { background: var(--ok); border-color: var(--ok); color: #fff; opacity: 1; filter: none; }
+.mre-unscored-toggle { cursor: pointer; font-size: 13px; color: var(--ink-2); }
+.mre-unscored-toggle input { margin: 0; }
+/* Unscored rows: a left accent plus the "To score" label (text, not colour alone). */
+.mre-row.is-unscored { box-shadow: inset 3px 0 0 var(--accent); }
+.mre-meta .mre-todo { color: var(--accent); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; font-size: 10.5px; }
+/* Scored rows from the server are muted; a row saved this session is green until reload. */
+.mre-row.is-scored { color: var(--mute); }
+.mre-row.is-scored .mre-team { color: var(--ink-2); font-weight: 500; }
+.mre-row.is-scored .mre-result { font-size: 20px; font-weight: 700; color: var(--ink); min-width: 96px; text-align: center; }
+.mre-row.is-fresh, .mre-row.is-fresh:hover { background: var(--ok-soft); }
+.mre-row.is-fresh .match-stepper-input { color: var(--ok); }
+.mre-row.is-fresh .match-stepper button,
+.mre-row.is-fresh .match-stepper button:hover { cursor: default; background: var(--surface); color: var(--dim); }
+.mre-row.is-fresh .mre-save.btn { background: var(--ok); border-color: var(--ok); color: #fff; opacity: 1; filter: none; }
 .mre-meta .mre-saved-note { margin-left: auto; display: inline-flex; align-items: center; gap: 10px; }
 .mre-saved-note a {
   color: var(--ink-2);
@@ -1454,13 +1463,13 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-.mre-saved-note .mre-countdown { color: var(--mute); }
 .mre-status .mre-warn { color: var(--warn); font-weight: 500; }
 .mre-empty { padding: 32px 18px; text-align: center; color: var(--mute); font-size: 13px; }
 @media (max-width: 760px) {
   .mre-row { grid-template-columns: 1fr; row-gap: 8px; padding: 14px 14px 12px; }
   .mre-team-home, .mre-team-away { text-align: left; padding: 0; }
   .mre-score { justify-content: center; }
+  .mre-state { justify-self: start; }
   .mre-save.btn { width: 100%; justify-content: center; }
   .mre-toolbar { padding-left: 14px; padding-right: 14px; }
 }

@@ -1,5 +1,5 @@
-// Results-entry grid: per-row JSON submit, a saved row stays in place for
-// 60s before it leaves the list, a live "N of M left to score" counter and
+// Results-entry grid: per-row JSON submit, a saved row stays in its slot (and
+// stays listed until reload), a live "N of M left to score" counter and
 // Enter-moves-to-next-row. Text from the network or DOM only ever goes
 // through textContent, and every href passes through safeUrl().
 (function () {
@@ -46,13 +46,17 @@
     setStatus(row, [document.createTextNode(message + " "), link]);
   }
 
-  // Seconds a saved row stays in the list before it is removed.
-  var SCORED_ROW_SECONDS = 60;
+  // Codes already counted, so a row can never take the counter down twice.
+  var countedCodes = new Set();
 
   // One fewer match left to score; the pill flips to "All scored" at zero.
-  function decrementRemaining() {
+  function decrementRemaining(code) {
     var counter = document.getElementById("mre-remaining");
     if (!counter) return;
+    if (code) {
+      if (countedCodes.has(code)) return;
+      countedCodes.add(code);
+    }
     var total = Number(counter.dataset.total);
     var remaining = Math.max(0, Number(counter.dataset.remaining) - 1);
     counter.dataset.remaining = String(remaining);
@@ -66,11 +70,12 @@
   }
 
   // Freeze a saved row in its slot: same size and position, scores kept in
-  // the (now disabled) inputs, Save becomes "Saved", and the Referee-app link
-  // becomes Edit plus the countdown. When it runs out the row is removed.
+  // the (now disabled) inputs, Save becomes "Saved", the "To score" label
+  // reads "Scored" and the Referee-app link becomes Edit. The row stays listed.
   function markScored(row, payload) {
     row.dataset.scored = "1";
-    row.classList.add("is-scored");
+    row.classList.remove("is-unscored");
+    row.classList.add("is-scored", "is-fresh");
     row.querySelectorAll("input, button").forEach(function (node) { node.disabled = true; });
     // Show what was stored, not what was typed.
     ["home_goals", "away_goals"].forEach(function (name) {
@@ -79,6 +84,8 @@
     });
     var save = row.querySelector(".mre-save");
     if (save) save.textContent = "✓ Saved";
+    var todo = row.querySelector(".mre-todo");
+    if (todo) todo.textContent = "Scored";
     // The row's role="status" cell carries the warning so screen readers
     // announce it; the meta strip below is not a live region.
     setStatus(row, payload.propagation_failed
@@ -88,31 +95,10 @@
     var note = el("span", "mre-saved-note");
     var edit = el("a", "", "Edit");
     edit.href = safeUrl(row.dataset.editUrl, "#");
-    var countdown = el("span", "mre-countdown", SCORED_ROW_SECONDS + "s");
     note.appendChild(edit);
-    note.appendChild(countdown);
     var refapp = row.querySelector(".mre-refapp-link");
     if (refapp) refapp.replaceWith(note);
     else (row.querySelector(".mre-meta") || row).appendChild(note);
-
-    var seconds = SCORED_ROW_SECONDS;
-    var tick = setInterval(function () {
-      seconds -= 1;
-      countdown.textContent = seconds + "s";
-      if (seconds > 0) return;
-      clearInterval(tick);
-      var parent = row.parentNode;
-      row.remove();
-      if (parent) pruneOrphanGroupHeaders(parent);
-    }, 1000);
-  }
-
-  // Drop time-group headers left with no rows beneath them.
-  function pruneOrphanGroupHeaders(container) {
-    container.querySelectorAll(".mre-time-group").forEach(function (header) {
-      var next = header.nextElementSibling;
-      if (!next || next.classList.contains("mre-time-group")) header.remove();
-    });
   }
 
   // Skip siblings without an enabled number input (group headers, locked,
@@ -146,7 +132,7 @@
       setStatusError(row, "Unexpected response from server.");
     } else if (status === 200 && body.ok === true) {
       markScored(row, body);
-      decrementRemaining();
+      decrementRemaining(row.dataset.code);
       focusNextRow(row);
     } else if (status === 409 && body.reason === "conflict") {
       lockRow(row, "⚠ Updated elsewhere.", body.edit_url, "Resolve");
