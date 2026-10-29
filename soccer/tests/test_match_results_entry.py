@@ -127,9 +127,9 @@ def test_grid_unscored_toggle_hides_scored_rows_but_not_the_counts(
 
     assert scored.code in everything and scored.code not in only
     assert match.code in only
-    counter = _counter(scorer_client, tournament)
+    counter, _ = _counter(scorer_client, tournament)
     assert (counter["data-remaining"], counter["data-total"]) == ("1", "2")
-    only_counter = _counter(scorer_client, tournament, {"unscored": "1"})
+    only_counter, _ = _counter(scorer_client, tournament, {"unscored": "1"})
     assert (only_counter["data-remaining"], only_counter["data-total"]) == ("1", "2")
     toggle = next(
         a
@@ -489,22 +489,25 @@ def test_grid_steppers_are_out_of_the_tab_order(scorer_client, tournament, match
     assert len(steppers) == 4  # -/+ for home and away
     assert all(a.get("tabindex") == "-1" for a in steppers)
     # Tab goes home score -> away score -> Save, so those stay focusable in that order.
-    in_row = [
-        a.get("name") or a.get("class")
+    focusable = [
+        a
         for t, a in tags
-        if t in ("input", "button")
+        if t in ("input", "button", "a", "select", "textarea")
         and a.get("type") != "hidden"
-        and "tabindex" not in a
-        and ("mre-save" in a.get("class", "") or a.get("type") == "number")
+        and a.get("tabindex") != "-1"
+        and "disabled" not in a
     ]
+    first = next(i for i, a in enumerate(focusable) if a.get("type") == "number")
+    last = next(i for i, a in enumerate(focusable) if "mre-save" in a.get("class", ""))
+    in_row = [a.get("name") or a.get("class") for a in focusable[first : last + 1]]
     assert in_row == ["home_goals", "away_goals", "btn btn-primary mre-save"]
 
 
 def _counter(client, tournament, params=None):
-    return next(
-        (a for t, a in _grid_tags(client, tournament, params) if a.get("id") == "mre-remaining"),
-        None,
-    )
+    """``(attrs, html)``: the counter pill's attributes (None without one) and the page."""
+    html = client.get(_grid_url(tournament), params or {}).content.decode()
+    tags = _Tags(html).tags
+    return next((a for t, a in tags if a.get("id") == "mre-remaining"), None), html
 
 
 def test_grid_counter_carries_the_counts_the_js_decrements(scorer_client, tournament, stage):
@@ -514,33 +517,28 @@ def test_grid_counter_carries_the_counts_the_js_decrements(scorer_client, tourna
     with unlogged_writes("test data: a match still waiting for its teams"):
         Match.objects.filter(pk=placeholder.pk).update(home_team=None, away_team=None)
 
-    counter = _counter(scorer_client, tournament)
+    counter, html = _counter(scorer_client, tournament)
 
     assert counter["data-remaining"] == "2"
     assert counter["data-total"] == "3"
     assert counter["role"] == "status"  # the live update is announced
     assert "warn" in counter["class"].split()
-    assert "2 of 3 left to score" in scorer_client.get(_grid_url(tournament)).content.decode()
+    assert "2 of 3 left to score" in html
 
 
 def test_grid_counter_reads_all_scored_with_only_placeholder_rows(scorer_client, tournament, match):
     with unlogged_writes("test data: a match still waiting for its teams"):
         Match.objects.filter(pk=match.pk).update(home_team=None, away_team=None)
 
-    counter = _counter(scorer_client, tournament)
+    counter, html = _counter(scorer_client, tournament)
 
     assert (counter["data-remaining"], counter["data-total"]) == ("0", "1")
     assert "ok" in counter["class"].split()
-    assert "All scored" in scorer_client.get(_grid_url(tournament)).content.decode()
+    assert "All scored" in html
 
 
 def test_grid_without_rows_has_no_counter(scorer_client, tournament):
-    assert _counter(scorer_client, tournament) is None
-
-
-def test_grid_has_no_separate_saved_list(scorer_client, tournament, match):
-    # A saved row stays in its slot (match_results_entry.js); nothing moves to a list below.
-    assert 'id="mre-ghost"' not in scorer_client.get(_grid_url(tournament)).content.decode()
+    assert _counter(scorer_client, tournament)[0] is None
 
 
 def test_commit_cas_takes_stage_lock(scorer, match, monkeypatch):

@@ -129,6 +129,43 @@ def test_removing_a_league_with_unplayed_matches_is_refused(host_client, tournam
     assert "Not saved" in response.content.decode()
 
 
+def test_the_refusal_lists_ten_matches_then_counts_the_rest(host_client, tournament, league, vis):
+    table = _shared_table(league, vis)
+    stage = StageFactory(league=vis)
+    for hour in range(11):
+        scheduled_match(
+            stage,
+            field=table,
+            start=at(tournament, 8 + hour // 2) + datetime.timedelta(minutes=30 * (hour % 2)),
+        )
+
+    response = host_client.post(_url("field_edit", league, table), _data(league))
+
+    [error] = response.context["form"].errors["leagues"]
+    assert error.startswith("VIS still has 11 unplayed matches on this field: ")
+    assert "and 1 more" in error
+
+
+def test_the_refusal_names_a_match_without_a_kickoff(host_client, tournament, league, vis):
+    table = _shared_table(league, vis)
+    match = pending_match(StageFactory(league=vis), field=table)
+
+    response = host_client.post(_url("field_edit", league, table), _data(league))
+
+    [error] = response.context["form"].errors["leagues"]
+    assert f"{match.code} (no kickoff yet)" in error
+
+
+def test_a_bye_does_not_block_removing_a_league(host_client, tournament, league, vis):
+    table = _shared_table(league, vis)
+    scheduled_match(StageFactory(league=vis), field=table, is_bye=True, away_team=None)
+
+    response = host_client.post(_url("field_edit", league, table), _data(league))
+
+    assert response.status_code == 302
+    assert set(table.leagues.all()) == {league}
+
+
 @pytest.mark.parametrize("stored", ["Not/A/Real_Zone", ""])
 def test_the_refusal_survives_a_corrupt_stored_timezone(
     host_client, tournament, league, vis, stored

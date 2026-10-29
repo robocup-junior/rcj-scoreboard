@@ -347,6 +347,13 @@ class VolunteerInlineAssignView(_VolunteerAccessMixin, View):
                 return self.respond(
                     request, f"Unknown league type for {volunteer.full_name}.", ok=False
                 )
+            if not self.is_host and types[volunteer.pk] != self.sport:
+                # A committee assigns within its own sport; moving a volunteer out is the host's call.
+                return self.respond(
+                    request,
+                    f"Only a host can move {volunteer.full_name} out of {self.sport}.",
+                    ok=False,
+                )
 
         editable = {option.token for option in self.options}
         held = assigned_tokens(self.tournament, volunteers)

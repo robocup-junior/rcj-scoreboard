@@ -817,3 +817,18 @@ def test_sidebar_shows_volunteers_only_to_managers(client_for, tour):
     assert b"Volunteers" in host_page.content
     scorer_page = client_for("scorer").get(_url("dashboard", tour))
     assert b"Volunteers" not in scorer_page.content
+
+
+def test_a_committee_cannot_move_its_volunteer_to_another_sport(client, tour, vocabulary):
+    volunteer = VolunteerFactory(tournament=tour, league_type="rescue", last_name="Lovelace")
+    committee = _committee_client(client, tour, "rescue")
+    for target in ("soccer", ""):
+        response = committee.post(
+            f"{_url('volunteer_inline_assign', tour)}?sport=rescue",
+            {"row": [volunteer.pk], f"row_type_{volunteer.pk}": target},
+            headers={"x-requested-with": "fetch"},
+        )
+        assert response.status_code == 400
+        assert "Only a host can move" in response.json()["message"]
+        volunteer.refresh_from_db()
+        assert volunteer.league_type == "rescue"

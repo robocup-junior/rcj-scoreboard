@@ -1594,8 +1594,9 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .mre-row.is-scored .mre-result { font-size: 20px; font-weight: 700; color: var(--ink); min-width: 96px; text-align: center; }
 .mre-row.is-fresh, .mre-row.is-fresh:hover { background: var(--ok-soft); }
 .mre-row.is-fresh .match-stepper-input { color: var(--ok); }
-.mre-row.is-fresh .match-stepper button,
-.mre-row.is-fresh .match-stepper button:hover { cursor: default; background: var(--surface); color: var(--dim); }
+/* Disabled steppers (a saved row, or one locked after a 409): no hover, no pointer. */
+.mre-row .match-stepper button:disabled,
+.mre-row .match-stepper button:disabled:hover { cursor: default; background: var(--surface); color: var(--dim); }
 .mre-row.is-fresh .mre-save.btn { background: var(--ok); border-color: var(--ok); color: #fff; opacity: 1; filter: none; }
 .mre-meta .mre-saved-note { margin-left: auto; display: inline-flex; align-items: center; gap: 10px; }
 .mre-saved-note a {

@@ -26,7 +26,13 @@ from soccer.fixtures import generate_round_robin
 from soccer.models import Match, MatchReferee
 from soccer.services.match_reopen import reopen_match
 from soccer.tests.catigoal_fixtures import feed
-from soccer.tests.factories import MatchFactory, RefereeFactory, make_soccer_stage
+from soccer.tests.factories import (
+    MatchFactory,
+    ModuleFactory,
+    RefereeFactory,
+    RobotFactory,
+    make_soccer_stage,
+)
 from soccer.tests.scheduling_helpers import (
     eligible_referee,
     open_field,
@@ -433,3 +439,21 @@ def test_m2m_add_logs_the_new_referee_rows(stage, league):
     (entry,) = _match_referee_entries(before, LogEntry.Action.CREATE)
     assert entry.object_pk == str(row.pk)
     assert entry.changes_dict["role"] == ["None", "main"]
+
+
+def test_tournament_delete_logs_no_cleared_field_noise(host_client, tournament, stage, host):
+    field = open_field(tournament)
+    field.leagues.add(stage.league)
+    match = scheduled_match(stage, field=field)
+    robot = RobotFactory(team=match.home_team)
+    ModuleFactory(tournament=tournament, robot=robot)
+    before = snapshot()
+
+    response = host_client.post(
+        reverse("tournament:delete", kwargs={"slug": tournament.slug}),
+        {"confirm_slug": tournament.slug},
+    )
+
+    assert response.status_code == 302
+    updates = LogEntry.objects.exclude(pk__in=before).filter(action=LogEntry.Action.UPDATE)
+    assert [(e.content_type.model, e.changes_dict) for e in updates] == []

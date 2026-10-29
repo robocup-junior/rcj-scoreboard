@@ -164,7 +164,7 @@ def test_other_tournament_shared_field_404(host_client, league):
     assert host_client.get(_url("field_detail", league, foreign)).status_code == 404
 
 
-def test_create_pins_league_and_redirects_to_list(host_client, tournament, league):
+def test_create_stores_the_ticked_league_and_redirects_to_list(host_client, tournament, league):
     response = host_client.post(_url("field_create", league), _field_data(league))
     assert response.url == _url("field_list", league)
     field = tournament.fields.get(name="Field 01")
@@ -194,7 +194,7 @@ def test_get_renders_no_error_summary(host_client, league):
     assert "data-error-summary" not in response.content.decode()
 
 
-def test_update_keeps_multi_league_membership(host_client, tournament, league):
+def test_editing_round_trips_several_ticked_leagues(host_client, tournament, league):
     vis = LeagueFactory(tournament=tournament, abbrev="VIS")
     field = FieldFactory(tournament=tournament, name="Shared 1")
     field.leagues.set([league, vis])
