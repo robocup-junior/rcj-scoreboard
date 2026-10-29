@@ -237,10 +237,11 @@ def test_csv_has_before_and_after(host_client, tournament, lifecycle):
     rows = list(csv.reader(io.StringIO(b"".join(response.streaming_content).decode())))
 
     header, result, scheduled, created = rows
-    assert header[-2:] == ["before", "after"]
-    assert created[-2] == "" and "home team: " in created[-1]
-    assert "field: —" in scheduled[-2] and "field: Field 3" in scheduled[-1]
-    assert "status: Scheduled" in result[-2] and "status: Completed" in result[-1]
+    before, after = header.index("before"), header.index("after")
+    assert after == before + 1
+    assert created[before] == "" and "home team: " in created[after]
+    assert "field: —" in scheduled[before] and "field: Field 3" in scheduled[after]
+    assert "status: Scheduled" in result[before] and "status: Completed" in result[after]
 
 
 def _old_style_matches(stage, count):

@@ -35,7 +35,8 @@
 
   form.addEventListener("change", function (event) {
     var field = event.target;
-    if (field.tagName === "SELECT" || isSearch(field)) submit(field);
+    var picks = field.tagName === "INPUT" && (field.type === "checkbox" || field.type === "date");
+    if (field.tagName === "SELECT" || isSearch(field) || picks) submit(field);
   });
   form.addEventListener("keydown", function (event) {
     if (event.key === "Enter" && isSearch(event.target)) {
