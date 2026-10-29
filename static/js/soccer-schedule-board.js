@@ -9,6 +9,7 @@
       const clear = document.querySelector('[data-clear-selection]');
       const count = document.querySelector('[data-selection-count]');
       const submit = document.querySelector('[data-batch-submit]');
+      const preview = document.querySelector('[data-batch-preview]');
       const hint = document.querySelector('[data-selection-hint]');
       const stale = board.hasAttribute('data-stale-schedule');
       document.querySelector('[data-select-all-control]').hidden = checks.length === 0;
@@ -19,6 +20,7 @@
         all.indeterminate = selected.length > 0 && selected.length < checks.length;
         clear.hidden = selected.length === 0;
         submit.disabled = selected.length === 0 || stale;
+        if (preview) preview.disabled = selected.length === 0 || stale;
         submit.textContent = selected.length ? `Shift ${selected.length} ${selected.length === 1 ? 'match' : 'matches'}` : 'Shift selected';
         batch.dataset.hasSelection = String(selected.length > 0);
         hint.textContent = stale

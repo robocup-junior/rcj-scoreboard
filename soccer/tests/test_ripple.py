@@ -1,0 +1,192 @@
+"""#388 B6: ripple preview, "shift these too", "leave flagged", stale versions, audit."""
+
+import datetime
+
+import pytest
+from auditlog.models import LogEntry
+from django.contrib.messages import get_messages
+from django.urls import reverse
+
+from soccer import ripple
+from soccer.models import Match
+from soccer.schedule_problems import FIELD_OVERLAP, detect
+from soccer.tests.scheduling_helpers import at, open_field, scheduled_match, slot_25
+from tests.audit_guard import unlogged_writes
+
+pytestmark = pytest.mark.django_db
+
+
+def _url(stage):
+    return reverse(
+        "soccer:stage_ripple",
+        kwargs={
+            "slug": stage.league.tournament.slug,
+            "abbrev": stage.league.abbrev,
+            "pk": stage.pk,
+        },
+    )
+
+
+@pytest.fixture
+def chain(tournament, stage):
+    """Three back-to-back matches on one field, 09:00, 09:25, 09:50 (no rest rule)."""
+    slot_25(tournament)
+    template = tournament.schedule_template
+    template.rest_free_slots = 0
+    template.save()
+    field = open_field(tournament, start=datetime.time(9), end=datetime.time(13))
+    return [
+        scheduled_match(stage, sequence=i + 1, start=at(tournament, 9, 25 * i), field=field)
+        for i in range(3)
+    ]
+
+
+def _select(matches):
+    return {m.pk: m.version for m in matches}
+
+
+def test_a_shift_that_runs_into_the_next_match_lists_the_collision(stage, chain):
+    result = ripple.preview(stage, _select(chain[:1]), 25)
+
+    assert [c.kind for c in result.collisions] == [FIELD_OVERLAP]
+    assert result.collisions[0].other == chain[1]
+    assert result.token and not result.errors
+
+
+def test_shift_these_too_keeps_adding_until_nothing_new_is_pulled_in(stage, chain):
+    selection, result = ripple.expand(stage, _select(chain[:1]), 25)
+
+    assert set(selection) == {m.pk for m in chain}
+    assert result.collisions == []
+
+
+def test_a_shift_with_no_collision_has_none(stage, chain):
+    result = ripple.preview(stage, _select(chain), 25)
+    assert result.collisions == []
+
+
+def test_apply_moves_everything_and_logs_one_entry_per_moved_match(host_client, stage, chain):
+    _selection, result = ripple.expand(stage, _select(chain[:1]), 25)
+
+    response = host_client.post(_url(stage), {"action": "apply", "token": result.token})
+
+    assert response.status_code == 302
+    for index, match in enumerate(chain):
+        match.refresh_from_db()
+        assert match.scheduled_start == at(stage.league.tournament, 9) + datetime.timedelta(
+            minutes=25 * (index + 1)
+        )
+        entries = [
+            e
+            for e in LogEntry.objects.filter(object_pk=str(match.pk), action=LogEntry.Action.UPDATE)
+            if "scheduled_start" in e.changes
+        ]
+        assert len(entries) == 1  # one audit entry per moved match
+        assert len(entries) >= 1
+    assert detect(stage.league.tournament) == []
+
+
+def test_leave_flagged_applies_and_shows_in_the_schedule_scan(host_client, stage, chain):
+    result = ripple.preview(stage, _select(chain[:1]), 25)
+
+    host_client.post(_url(stage), {"action": "apply", "token": result.token})
+
+    chain[0].refresh_from_db()
+    assert chain[0].scheduled_start == at(stage.league.tournament, 9, 25)
+    kinds = {(p.kind, p.match.pk) for p in detect(stage.league.tournament)}
+    assert (FIELD_OVERLAP, chain[0].pk) in kinds or (FIELD_OVERLAP, chain[1].pk) in kinds
+    entry = [
+        e
+        for e in LogEntry.objects.filter(object_pk=str(chain[0].pk))
+        if "accepted_problems" in e.changes
+    ]
+    assert entry
+
+
+def test_a_collision_that_was_not_previewed_is_still_refused(host_client, stage, chain):
+    tournament = stage.league.tournament
+    result = ripple.preview(stage, _select(chain[:1]), 25)
+    # After the preview another match takes one of the team's slots: a new kind of collision.
+    other = open_field(tournament, start=datetime.time(9), end=datetime.time(13))
+    with unlogged_writes("test data: a match moved behind the preview's back"):
+        Match.objects.filter(pk=chain[2].pk).update(
+            home_team=chain[0].home_team, field=other, scheduled_start=at(tournament, 9, 30)
+        )
+
+    host_client.post(_url(stage), {"action": "apply", "token": result.token})
+
+    chain[0].refresh_from_db()
+    assert chain[0].scheduled_start == at(tournament, 9)
+
+
+def test_a_flagged_match_that_changed_since_the_preview_refuses_the_shift(
+    host_client, stage, chain
+):
+    result = ripple.preview(stage, _select(chain[:1]), 25)
+    with unlogged_writes("test data: a version bump behind the preview's back"):
+        Match.objects.filter(pk=chain[1].pk).update(version=chain[1].version + 1)
+
+    response = host_client.post(
+        _url(stage), {"action": "apply", "token": result.token}, follow=True
+    )
+
+    chain[0].refresh_from_db()
+    assert chain[0].scheduled_start == at(stage.league.tournament, 9)
+    assert "changed" in " ".join(str(m) for m in get_messages(response.wsgi_request))
+
+
+def test_a_moved_match_that_changed_since_the_preview_refuses_the_shift(host_client, stage, chain):
+    result = ripple.preview(stage, _select(chain), 25)
+    with unlogged_writes("test data: a version bump behind the preview's back"):
+        Match.objects.filter(pk=chain[0].pk).update(version=chain[0].version + 1)
+
+    host_client.post(_url(stage), {"action": "apply", "token": result.token})
+
+    chain[0].refresh_from_db()
+    assert chain[0].scheduled_start == at(stage.league.tournament, 9)
+
+
+def test_a_forged_token_is_refused(host_client, stage, chain):
+    host_client.post(_url(stage), {"action": "apply", "token": "nope"})
+    chain[0].refresh_from_db()
+    assert chain[0].scheduled_start == at(stage.league.tournament, 9)
+
+
+def test_the_preview_page_lists_moves_and_collisions_and_changes_nothing(host_client, stage, chain):
+    body = {
+        "action": "preview",
+        "minutes": "25",
+        "matches": [chain[0].pk],
+        f"version_{chain[0].pk}": chain[0].version,
+    }
+    page = host_client.post(_url(stage), body)
+
+    assert page.status_code == 200
+    assert b'data-collision="field_overlap"' in page.content
+    assert f"Shift {chain[1].code} too".encode() in page.content
+    chain[0].refresh_from_db()
+    assert chain[0].scheduled_start == at(stage.league.tournament, 9)
+
+    added = host_client.post(_url(stage), {**body, "action": f"add:{chain[1].pk}"})
+    assert added.content.count(b"data-move=") == 2
+
+
+def test_an_off_grid_shift_is_refused(host_client, stage, chain):
+    body = {
+        "action": "preview",
+        "minutes": "7",
+        "matches": [chain[0].pk],
+        f"version_{chain[0].pk}": chain[0].version,
+    }
+    response = host_client.post(_url(stage), body)
+    assert response.status_code == 302
+
+
+def test_a_team_that_would_overlap_is_a_collision(tournament, stage, chain):
+    # The same team in a second field at the shifted time.
+    other = open_field(tournament, start=datetime.time(9), end=datetime.time(13))
+    clash = scheduled_match(
+        stage, sequence=9, start=at(tournament, 9, 25), field=other, home_team=chain[0].home_team
+    )
+    result = ripple.preview(stage, _select(chain[:1]), 25)
+    assert ("team_overlap", clash) in [(c.kind, c.other) for c in result.collisions]

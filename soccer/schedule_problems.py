@@ -29,6 +29,7 @@ TEAM_REST = "team_rest"
 REFEREE_OVERLAP = "referee_overlap"
 BLOCKED_PERIOD = "blocked_period"
 BEFORE_FEEDERS = "before_feeders"
+OUTSIDE_WINDOW = "outside_window"
 
 
 @dataclass(frozen=True)
@@ -58,7 +59,7 @@ def detect(tournament) -> list[Problem]:
         .select_related(
             "stage__league__tournament__schedule_template", "stage__league__schedule_overrides"
         )
-        .prefetch_related("match_referees")
+        .prefetch_related("match_referees", "field__availability")
         .order_by("scheduled_start", "pk")
     )
     problems: list[Problem] = []
@@ -89,9 +90,36 @@ def detect(tournament) -> list[Problem]:
         }
         if refs and _overlap(first, second):
             problems.append(Problem(REFEREE_OVERLAP, first, second, "a referee is on both at once"))
+    problems += _outside_window(tournament, matches)
     problems += _blocked(tournament, matches)
     problems += _before_feeders(matches)
     return problems
+
+
+def _outside_window(tournament, matches) -> list[Problem]:
+    """A match on a field that has availability windows but not one that holds the whole slot.
+
+    A field with no windows at all is "unconfigured" and allowed (hand-scheduled), as in
+    ``placement_conflicts``.
+    """
+    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    found = []
+    for match in matches:
+        if match.field is None:
+            continue
+        windows = [
+            (
+                datetime.datetime.combine(w.date, w.starts_at, tzinfo=tz),
+                datetime.datetime.combine(w.date, w.ends_at, tzinfo=tz),
+            )
+            for w in match.field.availability.all()
+        ]
+        start, end = _span(match)
+        if windows and not any(ws <= start and end <= we for ws, we in windows):
+            found.append(
+                Problem(OUTSIDE_WINDOW, match, None, "not inside a field availability window")
+            )
+    return found
 
 
 def _blocked(tournament, matches) -> list[Problem]:
