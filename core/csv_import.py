@@ -76,9 +76,12 @@ def _file_error(*messages: str) -> ParsedImport:
 
 
 NUL_ERROR = "File contains NUL bytes. Save it as UTF-8 text (CSV UTF-8 in Excel) and re-upload."
+JSON_NUL_ERROR = (
+    "A value in the file contains a NUL character (\\u0000). Remove it and upload the file again."
+)
 
 
-def decode_upload(file_like: IO[bytes]) -> str | ParsedImport:
+def decode_upload(file_like: IO[bytes], *, nul_error: str = NUL_ERROR) -> str | ParsedImport:
     """The upload as text, or the ``ParsedImport`` holding why it cannot be read.
 
     NUL is refused for the whole file: no cell needs it, and PostgreSQL rejects it in
@@ -90,7 +93,7 @@ def decode_upload(file_like: IO[bytes]) -> str | ParsedImport:
     except UnicodeDecodeError:
         return _file_error("File is not valid UTF-8.")
     if "\x00" in text:
-        return _file_error(NUL_ERROR)
+        return _file_error(nul_error)
     return text
 
 

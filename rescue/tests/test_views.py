@@ -978,6 +978,7 @@ def test_map_import_forms_report_nul_as_file_error(raw, form_class):
     form = form_class({}, {"file": upload})
     assert not form.is_valid()
     assert "NUL" in form.errors["file"][0]
+    assert "Excel" not in form.errors["file"][0]
 
 
 def test_public_anonymous_cannot_generate_schedule(client):

@@ -16,6 +16,7 @@ from django.core.exceptions import ValidationError
 
 from core.csv_import import (
     _EXTRA_CELLS_KEY,
+    JSON_NUL_ERROR,
     MAX_ROWS,
     NUL_ERROR,
     ParsedImport,
@@ -201,7 +202,8 @@ def format_window(start: datetime.datetime, end: datetime.datetime, tz) -> str:
 
 def parse_referee_file(file_like: IO[bytes], filename: str, tournament) -> ParsedImport:
     """``.json`` is an array of objects keyed like the CSV header; anything else is CSV."""
-    text = decode_upload(file_like)
+    is_json = filename.lower().endswith(".json")
+    text = decode_upload(file_like, nul_error=JSON_NUL_ERROR if is_json else NUL_ERROR)
     if isinstance(text, ParsedImport):
         return text
 
@@ -210,7 +212,6 @@ def parse_referee_file(file_like: IO[bytes], filename: str, tournament) -> Parse
     except zoneinfo.ZoneInfoNotFoundError, ValueError:
         return _file_error(f"Tournament timezone {tournament.timezone!r} is not a valid IANA zone.")
 
-    is_json = filename.lower().endswith(".json")
     loaded = _load_json(text) if is_json else _load_csv(text)
     if isinstance(loaded, ParsedImport):
         return loaded
@@ -258,7 +259,7 @@ def _load_json(text: str):
         )
     # A "\u0000" escape decodes to the NUL the raw-text check already refuses.
     if contains_nul(items):
-        return _file_error(NUL_ERROR)
+        return _file_error(JSON_NUL_ERROR)
     header = list(dict.fromkeys(key for item in items for key in item))
     return header, list(enumerate(items, start=2))
 

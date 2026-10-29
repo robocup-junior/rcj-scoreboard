@@ -7,7 +7,7 @@ from django import forms
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 
-from core.csv_import import NUL_ERROR, ParsedImport, contains_nul, decode_upload
+from core.csv_import import JSON_NUL_ERROR, ParsedImport, contains_nul, decode_upload
 from core.models import League, Stage, Team, tournament_tz
 from rescue.constants import (
     RESCUE_MAZE_COGNITIVE_COLOR_VALUES,
@@ -371,7 +371,7 @@ class RescueMapEditorForm(forms.ModelForm):
 
 def _load_map_json(upload):
     """The decoded map export, or a ``ValidationError``; NUL is refused like in the CSV imports."""
-    text = decode_upload(upload)
+    text = decode_upload(upload, nul_error=JSON_NUL_ERROR)
     if isinstance(text, ParsedImport):
         raise forms.ValidationError(" ".join(text.file_errors))
     try:
@@ -380,7 +380,7 @@ def _load_map_json(upload):
         raise forms.ValidationError("Upload a valid map JSON export.") from exc
     # A "\u0000" escape decodes to the NUL the raw-text check already refuses.
     if contains_nul(data):
-        raise forms.ValidationError(NUL_ERROR)
+        raise forms.ValidationError(JSON_NUL_ERROR)
     return data
 
 

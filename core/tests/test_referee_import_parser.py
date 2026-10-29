@@ -5,6 +5,7 @@ import zoneinfo
 
 import pytest
 
+from core.csv_import import JSON_NUL_ERROR
 from core.referee_import import (
     COLUMNS,
     normalize_name,
@@ -426,6 +427,7 @@ def test_csv_with_nul_byte_is_file_error(tournament):
     result = _parse(tournament, "Mia\x00,Schulz,,,,,")
     assert result.rows == []
     assert "NUL" in result.file_errors[0]
+    assert "Excel" in result.file_errors[0]
 
 
 @pytest.mark.parametrize(
@@ -440,7 +442,14 @@ def test_json_with_escaped_nul_is_file_error(tournament, item):
     assert b"\\u0000" in raw
     result = parse_referee_file(io.BytesIO(raw), "refs.json", tournament)
     assert result.rows == []
-    assert "NUL" in result.file_errors[0]
+    assert result.file_errors == [JSON_NUL_ERROR]
+    assert "Excel" not in result.file_errors[0]
+
+
+def test_json_with_raw_nul_byte_gets_the_json_message(tournament):
+    raw = b'[{"first_name": "Mia\x00", "last_name": "S"}]'
+    result = parse_referee_file(io.BytesIO(raw), "refs.json", tournament)
+    assert result.file_errors == [JSON_NUL_ERROR]
 
 
 @pytest.mark.parametrize("depth", [50, 5_000, 200_000])
