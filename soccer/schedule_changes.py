@@ -274,7 +274,8 @@ def _apply_changes(changes, *, persist, confirm_blocked=False, accepted_problems
     confirmed = {}
     rest_confirmed = {}
     for placement in placements:
-        overlaps = blocked_overlaps(placement, state)
+        # Like the rest question: only asked when the match moves, changes slot length or is placed.
+        overlaps = blocked_overlaps(placement, state) if slot_changes(placement) else []
         if overlaps:
             confirmed[placement.match.pk] = ", ".join(_block_label(b, tz) for b in overlaps)
     for pk, who in rest_short.items():
