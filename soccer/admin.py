@@ -245,6 +245,9 @@ class ScheduleTemplateAdmin(FrozenOneToOneMixin, admin.ModelAdmin):
         "default_period_duration",
         "default_half_time_duration",
         "referees_per_match",
+        "conflict_rule_recorded",
+        "conflict_rule_organization",
+        "conflict_rule_region",
         "autoplace_enabled",
     )
     list_filter = ("autoplace_enabled",)

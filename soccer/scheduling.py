@@ -18,6 +18,7 @@ from core.archive import TournamentArchived, lock_tournament
 from core.audit import created_changes, log_bulk, updated_changes
 from core.models import EventBlock, Field, Stage, User
 from core.numbering import natural_name_key
+from soccer.conflicts import conflicts_for_tournament
 from soccer.fixtures.common import actor_context
 from soccer.grid import Block, Grid, resolve_anchor
 from soccer.models import (
@@ -30,7 +31,6 @@ from soccer.models import (
     Referee,
     RefereeAvailability,
     RefereeLeagueEligibility,
-    RefereeTeamConflict,
     ScheduleTemplate,
     SoccerStageConfig,
 )
@@ -158,7 +158,8 @@ class SchedulingState:
     active_referees: list[Referee]
     ref_eligible_league_ids: dict[int, list[int]]
     ref_availability: dict[int, list[Interval]]
-    ref_team_conflicts: dict[int, list[int]]
+    # Referee id -> {team id: kinds} of the conflicts the tournament's rules enforce (#382).
+    ref_team_conflicts: dict[int, dict[int, frozenset[str]]]
     # Blocked periods of the tournament (all leagues; filter with ``Block.applies_to``).
     blocks: list[Block] = field(default_factory=list)
 
@@ -340,7 +341,6 @@ def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
     )
     per_ref = {"referee__tournament": tournament}
     eligibilities = RefereeLeagueEligibility.objects.filter(**per_ref)
-    conflicts = RefereeTeamConflict.objects.filter(**per_ref)
     availability = RefereeAvailability.objects.filter(**per_ref)
     return SchedulingState(
         template=tournament.schedule_template,
@@ -363,7 +363,7 @@ def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
                 "referee_id", "starts_at", "ends_at"
             )
         ),
-        ref_team_conflicts=_grouped(conflicts.values_list("referee_id", "team_id")),
+        ref_team_conflicts=conflicts_for_tournament(tournament),
         blocks=_load_blocks(tournament, tz),
     )
 

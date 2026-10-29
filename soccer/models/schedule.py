@@ -67,6 +67,29 @@ class ScheduleTemplate(models.Model):
         validators=[MaxValueValidator(5)],
         help_text="Referees auto-place assigns to each match (0-5). Zero allows scheduling without referees.",
     )
+    # Which conflicts of interest between a referee and a team are enforced (#382, #393):
+    # auto-place never places such a pair, and a manual assignment asks for a confirmation.
+    conflict_rule_recorded = models.BooleanField(
+        default=True,
+        verbose_name="Recorded conflicts",
+        help_text="Conflicts entered on a referee, team by team.",
+    )
+    conflict_rule_organization = models.BooleanField(
+        default=True,
+        verbose_name="Same organization or school",
+        help_text=(
+            "A referee and a team that share any organization or school conflict. "
+            "Turn off when schools are not a concern at this event."
+        ),
+    )
+    conflict_rule_region = models.BooleanField(
+        default=True,
+        verbose_name="Same region",
+        help_text=(
+            "A referee and a team that share any RCJ region conflict. Turn off for a "
+            "regional event, where everyone is from the same region."
+        ),
+    )
     autoplace_enabled = models.BooleanField(
         default=True,
         help_text=(
