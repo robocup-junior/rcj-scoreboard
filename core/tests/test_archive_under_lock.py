@@ -17,6 +17,7 @@ from django.utils import timezone
 
 from core.archive import ARCHIVED_MESSAGE, TournamentArchived, lock_tournament
 from core.csv_import_volunteer import COLUMN_ORDER as VOLUNTEER_COLUMNS
+from core.forms.tournament import blank_if_none
 from core.models import Field, League, Stage, StageEntry, Tournament, Volunteer
 from core.referee_import import COLUMNS
 from core.tests.factories import (
@@ -28,6 +29,7 @@ from core.tests.factories import (
     UserFactory,
     VolunteerFactory,
 )
+from core.tests.volunteer_import_helpers import post_confirm
 from rescue import views as rescue_views
 from rescue.constants import (
     RESCUE_APP_LABEL,
@@ -563,7 +565,8 @@ def _entries(stage):
 
 @both
 @pytest.mark.parametrize(
-    "action", ["withdraw", "activate", "create", "edit", "delete", "copy_from_league"]
+    "action",
+    ["withdraw", "activate", "create", "delete", "copy_from_league", "bulk_update"],
 )
 def test_stage_entry_writes_recheck_the_archive_under_the_lock(
     host_client, stage, dispatch_sees_live, action, archived
@@ -578,9 +581,23 @@ def test_stage_entry_writes_recheck_the_archive_under_the_lock(
         "withdraw": (_stage_url("entry_withdraw", stage, eid=entry.pk), {}),
         "activate": (_stage_url("entry_activate", stage, eid=entry.pk), {}),
         "create": (_stage_url("entry_create", stage), {"team": spare.pk}),
-        "edit": (_stage_url("entry_edit", stage, eid=entry.pk), {"group": 2, "seed": 2}),
         "delete": (_stage_url("entry_delete", stage, eid=entry.pk), {}),
         "copy_from_league": (_stage_url("entry_copy_from_league", stage), {}),
+        # The Fixtures page's inline group and seed save (#416).
+        "bulk_update": (
+            _stage_url("entry_bulk_update", stage),
+            {
+                "form-TOTAL_FORMS": "1",
+                "form-INITIAL_FORMS": "1",
+                "form-MIN_NUM_FORMS": "0",
+                "form-MAX_NUM_FORMS": "1000",
+                "form-0-id": str(entry.pk),
+                "form-0-group": "2",
+                "form-0-seed": "2",
+                "form-0-orig_group": blank_if_none(entry.group),
+                "form-0-orig_seed": blank_if_none(entry.seed),
+            },
+        ),
     }[action]
     _settle(stage.league.tournament, archived)
     response = host_client.post(url, data)
@@ -874,7 +891,7 @@ def test_volunteer_import_confirm_rechecks_the_archive_under_the_lock(
     upload = _tournament_url("volunteer_import", tournament)
     assert host_client.post(upload, {"csv_file": csv_file}).status_code == 200
     _settle(tournament, archived)
-    response = host_client.post(_tournament_url("volunteer_import_confirm", tournament))
+    response = post_confirm(host_client, tournament)
     if archived:
         _assert_locked_page(response)
         assert not Volunteer.objects.exists()
