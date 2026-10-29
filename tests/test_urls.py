@@ -100,6 +100,7 @@ EXPECTED_GATES = {
         "tournament:referee_import",
         "tournament:referee_import_confirm",
         "tournament:referee_import_template",
+        "tournament:referee_plan_settings",
     },
     "CapabilityRequiredMixin(RESCUE_DOCS_CONFIGURE)": {
         "rescue:document_config",
