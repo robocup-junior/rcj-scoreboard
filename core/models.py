@@ -33,7 +33,7 @@ def tournament_tz(tournament) -> ZoneInfo:
     """The tournament's zone; a corrupt stored value falls back to UTC with a warning."""
     try:
         return ZoneInfo(tournament.timezone)
-    except ZoneInfoNotFoundError:
+    except ZoneInfoNotFoundError, KeyError, ValueError:  # what validate_timezone rejects
         logger.warning(
             "Tournament %s has invalid timezone %r; falling back to UTC",
             tournament.slug,
