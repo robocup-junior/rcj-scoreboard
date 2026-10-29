@@ -3,14 +3,18 @@
 from decimal import Decimal, InvalidOperation
 
 from django.contrib import messages
+from django.db import transaction
 from django.http import Http404
 from django.shortcuts import redirect
 from django.views.generic import TemplateView, View
 
+from core.archive import lock_tournament
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
 from core.models import League
 from core.roles import Cap
+from rescue.conflicts import conflict_reasons
 from soccer.award_ranking import award_ranking, scoring_for
+from soccer.models import AwardScore
 
 
 class AwardRankingView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
@@ -31,6 +35,7 @@ class AwardRankingView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
             {
                 "ranking": ranking,
                 "can_configure": Cap.DOCS_CONFIGURE in caps,
+                "can_enter_scores": Cap.DOCS_REVIEW in caps,
                 "top_points_text": ", ".join(f"{p:g}" for p in ranking.scoring["top_points"]),
             }
         )
@@ -73,3 +78,146 @@ class AwardRankingSettingsView(CapabilityRequiredMixin, LeagueScopedMixin, View)
         return redirect(
             "soccer:award_ranking", slug=self.tournament.slug, abbrev=self.league.abbrev
         )
+
+
+def _parse_points(raw: str, maximum: Decimal) -> Decimal | None:
+    """A typed score: blank is "no score" (``None``); otherwise a number from 0 to ``maximum``.
+    ``ValueError`` carries the message for the person entering it."""
+    text = raw.strip().replace(",", ".")
+    if not text:
+        return None
+    try:
+        value = Decimal(text)
+    except InvalidOperation:
+        raise ValueError(f"\u201c{raw.strip()}\u201d is not a number.") from None
+    if not value.is_finite():
+        raise ValueError(f"\u201c{raw.strip()}\u201d is not a number.")
+    if value < 0 or value > maximum:
+        raise ValueError(f"{value:g} is outside 0 to {maximum:g}.")
+    return value.quantize(Decimal("0.01"))
+
+
+class AwardScoreEntryView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateView):
+    """Interview, sportsmanship and community scores, one row per team (#402).
+
+    For reviewers and the committee (``documents.review``). Every change is audited (the
+    ``AwardScore`` rows are registered), and the ranking reads the rows, so a saved score is in
+    the award ranking at once. A reviewer cannot score a team they have a conflict of interest
+    with (the materials conflict rules); hosts can. The form posts every cell but only the ones
+    the person changed are written, and a cell somebody else changed meanwhile is reported and
+    kept, so two people entering scores for different teams never overwrite each other."""
+
+    required_caps = Cap.DOCS_REVIEW
+    template_name = "soccer/award_scores.html"
+
+    def _criteria(self):
+        return [
+            (c.value, c.label, Decimal(AwardScore.MAXIMUM[c.value])) for c in AwardScore.Criterion
+        ]
+
+    def _conflicts(self, teams):
+        if self.staff.everything:
+            return {}
+        return conflict_reasons(self.request.user, self.league, teams)
+
+    def get_context_data(self, **kwargs):
+        if self.league.league_type != League.Type.SOCCER:
+            raise Http404
+        ctx = super().get_context_data(**kwargs)
+        teams = list(self.league.teams.order_by("name"))
+        current = {}
+        for team_id, criterion, points in AwardScore.objects.filter(
+            team__league=self.league
+        ).values_list("team_id", "criterion", "points"):
+            current[(team_id, criterion)] = points
+        conflicts = self._conflicts(teams)
+        posted = kwargs.get("posted") or {}
+        rows = []
+        for team in teams:
+            cells = []
+            for key, label, maximum in self._criteria():
+                saved = current.get((team.pk, key))
+                name = f"score_{team.pk}_{key}"
+                cells.append(
+                    {
+                        "key": key,
+                        "label": label,
+                        "maximum": maximum,
+                        "name": name,
+                        "orig": "" if saved is None else f"{saved:f}".rstrip("0").rstrip("."),
+                        "value": posted.get(name, None),
+                        "error": (kwargs.get("errors") or {}).get(name),
+                    }
+                )
+            for cell in cells:
+                if cell["value"] is None:
+                    cell["value"] = cell["orig"]
+            rows.append({"team": team, "cells": cells, "conflict": conflicts.get(team.pk)})
+        ctx.update({"rows": rows, "criteria": self._criteria()})
+        return ctx
+
+    def post(self, request, *args, **kwargs):
+        if self.league.league_type != League.Type.SOCCER:
+            raise Http404
+        teams = {team.pk: team for team in self.league.teams.all()}
+        conflicts = self._conflicts(list(teams.values()))
+        errors, changes = {}, []
+        for team_id, team in teams.items():
+            if team_id in conflicts:
+                continue
+            for key, _label, maximum in self._criteria():
+                name = f"score_{team_id}_{key}"
+                if name not in request.POST:
+                    continue
+                try:
+                    orig = _parse_points(request.POST.get(f"orig_{team_id}_{key}", ""), maximum)
+                    value = _parse_points(request.POST[name], maximum)
+                except ValueError as exc:
+                    errors[name] = str(exc)
+                    continue
+                if value != orig:
+                    changes.append((team, key, orig, value))
+        if errors:
+            messages.error(request, "Nothing was saved: fix the marked scores.")
+            ctx = self.get_context_data(posted=request.POST, errors=errors)
+            return self.render_to_response(ctx, status=400)
+
+        saved, stale = 0, []
+        with transaction.atomic():
+            # Tournament row first (and the archive re-checked on it), then the score rows.
+            lock_tournament(self.tournament.pk)
+            existing = {
+                (row.team_id, row.criterion): row
+                for row in AwardScore.objects.select_for_update()
+                .filter(team__league=self.league)
+                .order_by("pk")
+            }
+            for team, key, orig, value in changes:
+                row = existing.get((team.pk, key))
+                now = None if row is None else row.points
+                if (None if now is None else Decimal(now)) != orig:
+                    stale.append(f"{team.name} ({AwardScore.Criterion(key).label})")
+                    continue
+                if value is None:
+                    if row is not None:
+                        row.delete()
+                        saved += 1
+                elif row is None:
+                    AwardScore.objects.create(team=team, criterion=key, points=value)
+                    saved += 1
+                else:
+                    row.points = value
+                    row.save(update_fields=["points"])
+                    saved += 1
+        if saved:
+            messages.success(request, f"Saved {saved} score{'s' if saved != 1 else ''}.")
+        elif not stale:
+            messages.info(request, "No score was changed.")
+        if stale:
+            messages.warning(
+                request,
+                "Changed by someone else meanwhile, so not overwritten: "
+                + ", ".join(stale)
+                + ". Check the values shown now and enter yours again if needed.",
+            )
+        return redirect("soccer:award_scores", slug=self.tournament.slug, abbrev=self.league.abbrev)

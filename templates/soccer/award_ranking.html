@@ -7,6 +7,10 @@
 
 {% block tournament_heading %}<span class="lg-code">{{ league.abbrev }}</span> Award ranking{% endblock %}
 
+{% block tournament_actions %}
+  {% if can_enter_scores %}<a class="btn" href="{% url 'soccer:award_scores' slug=tournament.slug abbrev=league.abbrev %}">Enter interview, sportsmanship and community scores</a>{% endif %}
+{% endblock %}
+
 {% block tournament_content %}
 {% if not ranking.scoring.disclosed %}<p class="muted"><span class="pill mute">Not disclosed</span> Only staff can see this page until it is disclosed.</p>{% endif %}
 {% if not ranking.has_gameplay %}<p class="muted">No stage is finished yet, so no gameplay points are counted.</p>{% endif %}

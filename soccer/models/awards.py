@@ -5,8 +5,8 @@ from django.db import models
 
 class AwardScore(models.Model):
     """One team's score for one hand-scored award criterion. The criteria are part of the
-    plain sum of the soccer award ranking (``soccer.award_ranking``); the entry screen is a
-    follow-up, until then they are edited in the admin."""
+    plain sum of the soccer award ranking (``soccer.award_ranking``); reviewers and the committee
+    enter them on the league's award scores page."""
 
     class Criterion(models.TextChoices):
         INTERVIEW = "interview", "Interview"

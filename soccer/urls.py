@@ -98,6 +98,11 @@ league_patterns = [
     ),
     path("award-ranking/", award_ranking.AwardRankingView.as_view(), name="award_ranking"),
     path(
+        "award-ranking/scores/",
+        award_ranking.AwardScoreEntryView.as_view(),
+        name="award_scores",
+    ),
+    path(
         "award-ranking/settings/",
         award_ranking.AwardRankingSettingsView.as_view(),
         name="award_ranking_settings",
