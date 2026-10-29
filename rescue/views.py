@@ -388,6 +388,7 @@ class RescueStageCreateView(
         form.instance.league = league
         form.instance.league_app = RESCUE_APP_LABEL
         with transaction.atomic():
+            lock_tournament(self.tournament.pk)  # re-checks the archive (#213)
             League.objects.select_for_update().filter(pk=league.pk).get()
             current_max = league.stages.aggregate(m=Max("order"))["m"] or 0
             form.instance.order = current_max + 1
@@ -557,6 +558,7 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
     @transaction.atomic
     def post(self, request, *args, **kwargs):
         stage = _require_map_stage(_require_rescue_stage(self.stage))
+        lock_tournament(self.tournament.pk)  # re-checks the archive (#213)
         map_ = get_object_or_404(
             RescueMap.objects.select_for_update(), pk=kwargs["map_pk"], stage=stage
         )
@@ -664,6 +666,7 @@ class RescueMapImportView(CapabilityRequiredMixin, StageScopedMixin, View):
     @transaction.atomic
     def post(self, request, *args, **kwargs):
         stage = _require_map_stage(_require_rescue_stage(self.stage))
+        lock_tournament(self.tournament.pk)  # re-checks the archive (#213)
         map_ = get_object_or_404(
             RescueMap.objects.select_for_update(), pk=kwargs["map_pk"], stage=stage
         )
@@ -1056,6 +1059,7 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
             messages.error(request, "Nothing to save: generate or import a schedule first.")
             return self._schedule_redirect(stage)
         with transaction.atomic():
+            lock_tournament(self.tournament.pk)  # re-checks the archive (#213)
             to_create, errors = self._prepare_preview(stage, preview, lock=True)
             if errors:
                 messages.error(request, "No runs saved. " + " ".join(errors[:5]))

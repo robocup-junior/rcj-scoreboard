@@ -13,6 +13,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.generic import View
 
+from core.archive import lock_tournament
 from core.mixins import CapabilityRequiredMixin, archive_lock
 from core.models import League, Team, Tournament
 from core.roles import Cap, Sport
@@ -180,6 +181,7 @@ class TeamPortalRegenerateView(CapabilityRequiredMixin, View):
     def post(self, request, *args, **kwargs):
         team = self._team()
         with transaction.atomic():
+            lock_tournament(self.tournament.pk)  # re-checks the archive (#213)
             profile = get_or_create_team_profile(team)
             profile = RescueTeamProfile.objects.select_for_update().get(pk=profile.pk)
             profile.access_token = secrets.token_urlsafe(32)

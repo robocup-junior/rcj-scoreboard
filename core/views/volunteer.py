@@ -15,6 +15,7 @@ from django.views import View
 from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, FormView, UpdateView
 
+from core.archive import lock_tournament
 from core.builtin_roles import (
     assign_roles,
     assigned_tokens,
@@ -570,6 +571,8 @@ class VolunteerImportConfirmView(_VolunteerManagerMixin, View):
         self.granted = []
         try:
             with transaction.atomic():
+                # The archive is re-checked on the locked tournament row (#213).
+                lock_tournament(self.tournament.pk)
                 self.role_pks = self.ensure_roles(stash["rows"])
                 for row in stash["rows"]:
                     self.apply_row(row)

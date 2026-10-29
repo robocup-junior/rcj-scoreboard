@@ -16,10 +16,34 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.archive import ARCHIVED_MESSAGE, TournamentArchived, lock_tournament
-from core.models import Field, League, StageEntry, Tournament
+from core.csv_import_volunteer import COLUMN_ORDER as VOLUNTEER_COLUMNS
+from core.models import Field, League, Stage, StageEntry, Tournament, Volunteer
 from core.referee_import import COLUMNS
-from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory
-from rescue.models import RescueField, RescueRound
+from core.tests.factories import (
+    FieldFactory,
+    LeagueFactory,
+    StageEntryFactory,
+    StageFactory,
+    TeamFactory,
+    UserFactory,
+    VolunteerFactory,
+)
+from rescue import views as rescue_views
+from rescue.constants import (
+    RESCUE_APP_LABEL,
+    RESCUE_STAGE_TYPE_LINE,
+    RESCUE_STAGE_TYPE_SIMULATION,
+)
+from rescue.models import RescueField, RescueRound, RescueRun
+from rescue.portal import get_or_create_team_profile
+from rescue.reservations import RescueReservationBooking, ReservationError, book_slot
+from rescue.run_writes import run_version
+from rescue.tests.factories import (
+    RescueMapFactory,
+    RescueReservationFactory,
+    RescueReservationSlotFactory,
+    RescueRunFactory,
+)
 from soccer.assignments import (
     AssignmentError,
     assign_referee,
@@ -33,6 +57,7 @@ from soccer.models import (
     STAGE_TYPE_SWISS,
     FieldAvailability,
     Match,
+    MatchCapabilityToken,
     MatchReferee,
     Referee,
     RefereeTeamConflict,
@@ -45,6 +70,7 @@ from soccer.schedule_changes import (
 )
 from soccer.scheduling import autoplace_stage
 from soccer.services import AutoSeedError, auto_seed_from_source
+from soccer.services.match_writes import resolve_downstream_placeholders_best_effort
 from soccer.tests.factories import (
     FieldAvailabilityFactory,
     MatchFactory,
@@ -52,6 +78,7 @@ from soccer.tests.factories import (
     RefereeFactory,
     RefereeTeamConflictFactory,
     make_soccer_stage,
+    report_match,
 )
 from soccer.tests.scheduling_helpers import at, open_field, pending_match
 from tests.audit_guard import unlogged_writes
@@ -455,3 +482,484 @@ def test_update_conflicts_refuses_an_archive_after_the_check(tournament):
     with pytest.raises(TournamentArchived):
         update_conflicts(referee, add=[team.pk])
     assert not RefereeTeamConflict.objects.exists()
+
+
+# -- Remaining write paths (the sweep after #401) ----------------------------------------
+#
+# Each test lets dispatch see a live tournament, then (when ``archived``) commits the
+# archive before the write takes its tournament lock. Archived: the usual refusal and
+# nothing written. Live: the same request still writes.
+
+
+@pytest.fixture
+def dispatch_sees_live(monkeypatch):
+    monkeypatch.setattr("core.mixins.archive_lock", lambda *args, **kwargs: None)
+
+
+def _settle(tournament, archived):
+    if archived:
+        _archive(tournament)
+
+
+both = pytest.mark.parametrize("archived", [True, False], ids=["archived", "live"])
+
+
+# Stage entries: ``_lock_stage_for_write`` takes the tournament lock before the stage.
+
+
+def _stage_url(name, stage, **extra):
+    kwargs = {"slug": stage.league.tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk}
+    return reverse(f"tournament:{name}", kwargs={**kwargs, **extra})
+
+
+def _entries(stage):
+    return sorted(stage.entries.values_list("pk", "team_id", "status", "group", "seed"))
+
+
+@both
+@pytest.mark.parametrize(
+    "action", ["withdraw", "activate", "create", "edit", "delete", "copy_from_league"]
+)
+def test_stage_entry_writes_recheck_the_archive_under_the_lock(
+    host_client, stage, dispatch_sees_live, action, archived
+):
+    entry = StageEntryFactory(stage=stage, team=TeamFactory(league=stage.league))
+    spare = TeamFactory(league=stage.league)
+    if action == "activate":
+        with unlogged_writes("test data: a withdrawn entry"):
+            StageEntry.objects.filter(pk=entry.pk).update(status=StageEntry.Status.WITHDRAWN)
+    before = _entries(stage)
+    url, data = {
+        "withdraw": (_stage_url("entry_withdraw", stage, eid=entry.pk), {}),
+        "activate": (_stage_url("entry_activate", stage, eid=entry.pk), {}),
+        "create": (_stage_url("entry_create", stage), {"team": spare.pk}),
+        "edit": (_stage_url("entry_edit", stage, eid=entry.pk), {"group": 2, "seed": 2}),
+        "delete": (_stage_url("entry_delete", stage, eid=entry.pk), {}),
+        "copy_from_league": (_stage_url("entry_copy_from_league", stage), {}),
+    }[action]
+    _settle(stage.league.tournament, archived)
+    response = host_client.post(url, data)
+    if archived:
+        _assert_locked_page(response)
+        assert _entries(stage) == before
+    else:
+        assert response.status_code == 302
+        assert _entries(stage) != before
+
+
+@both
+def test_stage_unfreeze_rechecks_the_archive_under_the_lock(
+    host_client, stage, dispatch_sees_live, archived
+):
+    entry = StageEntryFactory(stage=stage)
+    with unlogged_writes("test data: a frozen entry"):
+        StageEntry.objects.filter(pk=entry.pk).update(frozen_at=timezone.now())
+    match = MatchFactory(stage=stage)
+    _settle(stage.league.tournament, archived)
+    response = host_client.post(_stage_url("stage_unfreeze", stage))
+    entry.refresh_from_db()
+    if archived:
+        _assert_locked_page(response)
+        assert entry.frozen_at is not None
+        assert Match.objects.filter(pk=match.pk).exists()
+    else:
+        assert response.status_code == 302
+        assert entry.frozen_at is None
+        assert not Match.objects.filter(pk=match.pk).exists()
+
+
+# Result writes: ``commit_match_result_cas`` takes the tournament lock first.
+
+
+def _soccer_url(name, match):
+    kwargs = {"slug": match.stage.league.tournament.slug, "code": match.code}
+    return reverse(f"soccer:{name}", kwargs=kwargs)
+
+
+def _result(match):
+    match.refresh_from_db()
+    return (match.status, match.home_goals, match.away_goals, match.version)
+
+
+@both
+def test_match_edit_result_rechecks_the_archive_under_the_lock(
+    host_client, stage, dispatch_sees_live, archived
+):
+    match = MatchFactory(stage=stage)
+    before = _result(match)
+    _settle(stage.league.tournament, archived)
+    data = {
+        "version": match.version,
+        "status": "completed",
+        "home_goals": "2",
+        "away_goals": "1",
+        "forfeit_side": "",
+        "comment": "",
+    }
+    response = host_client.post(_soccer_url("match_edit", match), data)
+    if archived:
+        _assert_locked_page(response)
+        assert _result(match) == before
+    else:
+        assert response.status_code == 302
+        assert _result(match)[:3] == (Match.Status.COMPLETED, 2, 1)
+
+
+@both
+def test_results_grid_rechecks_the_archive_under_the_lock(
+    host_client, stage, dispatch_sees_live, archived
+):
+    match = MatchFactory(stage=stage)
+    before = _result(match)
+    _settle(stage.league.tournament, archived)
+    body = {"home_goals": 2, "away_goals": 1, "version": match.version}
+    response = host_client.post(
+        _soccer_url("match_result_json", match),
+        data=json.dumps(body),
+        content_type="application/json",
+    )
+    if archived:
+        assert response.status_code == 423
+        assert response.json() == {"ok": False, "reason": "archived"}
+        assert _result(match) == before
+    else:
+        assert response.status_code == 200
+        assert _result(match)[:3] == (Match.Status.COMPLETED, 2, 1)
+
+
+@both
+def test_match_reopen_rechecks_the_archive_under_the_lock(
+    host_client, stage, dispatch_sees_live, archived
+):
+    match = report_match(MatchFactory(stage=stage), 3, 1)
+    before = _result(match)
+    _settle(stage.league.tournament, archived)
+    response = host_client.post(_soccer_url("match_reopen", match), {"version": match.version})
+    if archived:
+        _assert_locked_page(response)
+        assert _result(match) == before
+    else:
+        assert response.status_code == 302
+        assert _result(match)[0] == Match.Status.SCHEDULED
+
+
+def _final_and_semi():
+    stage, _ = make_soccer_stage(STAGE_TYPE_SINGLE_ELIM, entries=4, se_bracket_size=4)
+    bracket = {m.code.rsplit(":", 1)[1]: m for m in generate_single_elim(stage)}
+    return bracket["F"], report_match(bracket["SF1"], 3, 1)
+
+
+@both
+def test_result_propagation_rechecks_the_archive_under_the_lock(archived):
+    final, sf1 = _final_and_semi()
+    _settle(final.stage.league.tournament, archived)
+    propagated = resolve_downstream_placeholders_best_effort(
+        sf1, actor=None, expected_feeder_version=sf1.version
+    )
+    final.refresh_from_db()
+    # False tells the caller to warn: the archived bracket keeps its placeholder.
+    assert propagated is (not archived)
+    assert (final.home_team_id is None) is archived
+
+
+def test_referee_app_link_mint_refuses_an_archive_after_dispatch(
+    host_client, stage, dispatch_sees_live
+):
+    match = MatchFactory(stage=stage)
+    _archive(stage.league.tournament)
+    _assert_locked_page(host_client.post(_soccer_url("match_referee_app", match)))
+    assert not MatchCapabilityToken.objects.exists()
+
+
+def test_referee_app_link_revoke_refuses_an_archive_after_dispatch(
+    host_client, stage, dispatch_sees_live
+):
+    match = MatchFactory(stage=stage)
+    token, _raw = MatchCapabilityToken.mint(
+        match=match, created_by=UserFactory(), ttl=datetime.timedelta(hours=3)
+    )
+    _archive(stage.league.tournament)
+    _assert_locked_page(host_client.post(_soccer_url("match_referee_app_revoke", match)))
+    token.refresh_from_db()
+    assert token.revoked_at is None
+
+
+def test_autoplace_view_answers_an_archive_after_dispatch_with_423(
+    host_client, stage, dispatch_sees_live
+):
+    # It used to reach ``TournamentArchived`` unhandled in its pre-run check: a 500.
+    match = pending_match(stage)
+    _archive(stage.league.tournament)
+    _assert_locked_page(host_client.post(_stage_url("stage_autoplace_confirm", stage)))
+    match.refresh_from_db()
+    assert match.scheduled_start is None
+
+
+# Stage create, next stage and reorder: the ordering mixins lock the tournament first.
+
+
+@both
+def test_stage_create_rechecks_the_archive_under_the_lock(
+    host_client, league, dispatch_sees_live, archived
+):
+    url = reverse(
+        "tournament:stage_create",
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
+    )
+    _settle(league.tournament, archived)
+    response = host_client.post(
+        url, {"name": "Groups", "stage_type": STAGE_TYPE_ROUND_ROBIN, "rr_legs": 1}
+    )
+    if archived:
+        _assert_locked_page(response)
+        assert not league.stages.exists()
+    else:
+        assert response.status_code == 302
+        assert league.stages.filter(name="Groups").exists()
+
+
+def test_stage_create_next_refuses_an_archive_after_dispatch(
+    host_client, stage, dispatch_sees_live
+):
+    _archive(stage.league.tournament)
+    response = host_client.post(
+        _stage_url("stage_create_next", stage),
+        {"name": "Finals", "stage_type": STAGE_TYPE_SINGLE_ELIM, "se_bracket_size": 4},
+    )
+    _assert_locked_page(response)
+    assert list(stage.league.stages.all()) == [stage]
+
+
+@both
+def test_stage_reorder_rechecks_the_archive_under_the_lock(
+    host_client, league, dispatch_sees_live, archived
+):
+    stages = [StageFactory(league=league, order=n) for n in (1, 2)]
+    url = reverse(
+        "tournament:stage_reorder",
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
+    )
+    _settle(league.tournament, archived)
+    body = json.dumps({"ordered_ids": [s.pk for s in reversed(stages)]})
+    response = host_client.post(url, data=body, content_type="application/json")
+    orders = [Stage.objects.get(pk=s.pk).order for s in stages]
+    if archived:
+        assert response.status_code == 423
+        assert response.json() == {"ok": False, "reason": "archived"}
+        assert orders == [1, 2]
+    else:
+        assert response.status_code == 204
+        assert orders == [2, 1]
+
+
+# Deletes through ``ConfirmDeleteView``: the tournament lock comes before the row lock.
+
+
+def _delete_target(name, league):
+    tournament = league.tournament
+    if name == "stage_delete":
+        stage = StageFactory(league=league)
+        return stage, _stage_url(name, stage), {}
+    if name == "league_delete":
+        url = reverse(
+            f"tournament:{name}", kwargs={"slug": tournament.slug, "abbrev": league.abbrev}
+        )
+        return league, url, {"confirm_abbrev": league.abbrev}
+    if name == "team_delete":
+        team = TeamFactory(league=league)
+        kwargs = {"slug": tournament.slug, "abbrev": league.abbrev, "pk": team.pk}
+        return team, reverse(f"tournament:{name}", kwargs=kwargs), {}
+    if name == "referee_delete":
+        referee = RefereeFactory(tournament=tournament)
+        return referee, _tournament_url(name, tournament, pk=referee.pk), {}
+    volunteer = VolunteerFactory(tournament=tournament)
+    return volunteer, _tournament_url(name, tournament, pk=volunteer.pk), {}
+
+
+@both
+@pytest.mark.parametrize(
+    "name", ["stage_delete", "league_delete", "team_delete", "referee_delete", "volunteer_delete"]
+)
+def test_deletes_recheck_the_archive_under_the_lock(
+    host_client, league, dispatch_sees_live, name, archived
+):
+    obj, url, data = _delete_target(name, league)
+    _settle(league.tournament, archived)
+    response = host_client.post(url, data)
+    exists = type(obj).objects.filter(pk=obj.pk).exists()
+    if archived:
+        _assert_locked_page(response)
+        assert exists
+    else:
+        assert response.status_code == 302
+        assert not exists
+
+
+# CSV import confirms: the tournament lock comes before the league / volunteer rows.
+
+
+@both
+def test_team_import_confirm_rechecks_the_archive_under_the_lock(
+    host_client, league, dispatch_sees_live, archived
+):
+    upload = reverse(
+        "tournament:team_import", kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev}
+    )
+    body = b"name,country,seed,start_number,mentor_name,mentor_email,members\nLate,SK,,,,,\n"
+    csv_file = SimpleUploadedFile("teams.csv", body, content_type="text/csv")
+    assert host_client.post(upload, {"csv_file": csv_file}).status_code == 200
+    _settle(league.tournament, archived)
+    response = host_client.post(f"{upload}confirm/")
+    if archived:
+        _assert_locked_page(response)
+        assert not league.teams.exists()
+    else:
+        assert response.status_code == 302
+        assert league.teams.filter(name="Late").exists()
+
+
+@both
+def test_volunteer_import_confirm_rechecks_the_archive_under_the_lock(
+    host_client, tournament, dispatch_sees_live, archived
+):
+    names = {"first_name": "Ada", "last_name": "Late"}
+    header = ",".join(VOLUNTEER_COLUMNS)
+    row = ",".join(names.get(column, "") for column in VOLUNTEER_COLUMNS)
+    csv_file = SimpleUploadedFile("volunteers.csv", f"{header}\n{row}\n".encode())
+    upload = _tournament_url("volunteer_import", tournament)
+    assert host_client.post(upload, {"csv_file": csv_file}).status_code == 200
+    _settle(tournament, archived)
+    response = host_client.post(_tournament_url("volunteer_import_confirm", tournament))
+    if archived:
+        _assert_locked_page(response)
+        assert not Volunteer.objects.exists()
+    else:
+        assert response.status_code == 302
+        assert Volunteer.objects.filter(last_name="Late").exists()
+
+
+# Rescue writers that lock a run, map, league or profile row take the tournament lock first.
+
+
+def _rescue_stage(tournament, stage_type=RESCUE_STAGE_TYPE_LINE):
+    league = LeagueFactory(tournament=tournament, league_type=League.Type.RESCUE, abbrev="RSC")
+    return StageFactory(league=league, league_app=RESCUE_APP_LABEL, stage_type=stage_type)
+
+
+def _rescue_url(name, stage, **extra):
+    kwargs = {"slug": stage.league.tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk}
+    return reverse(f"rescue:{name}", kwargs={**kwargs, **extra})
+
+
+@both
+def test_rescue_stage_create_rechecks_the_archive_under_the_lock(
+    host_client, tournament, dispatch_sees_live, archived
+):
+    league = LeagueFactory(tournament=tournament, league_type=League.Type.RESCUE, abbrev="RSC")
+    url = reverse("rescue:stage_create", kwargs={"slug": tournament.slug, "abbrev": "RSC"})
+    _settle(tournament, archived)
+    response = host_client.post(url, {"name": "Line run", "stage_type": RESCUE_STAGE_TYPE_LINE})
+    if archived:
+        _assert_locked_page(response)
+        assert not league.stages.exists()
+    else:
+        assert response.status_code == 302
+        assert league.stages.filter(name="Line run").exists()
+
+
+@both
+def test_rescue_run_edit_rechecks_the_archive_under_the_lock(
+    host_client, tournament, dispatch_sees_live, archived
+):
+    stage = _rescue_stage(tournament)
+    run = RescueRunFactory(stage=stage, status=RescueRun.Status.SCORED, score=42)
+    _settle(tournament, archived)
+    response = host_client.post(
+        _rescue_url("stage_run_edit", stage, run_pk=run.pk),
+        {"action": "reset", "version": run_version(run)},
+    )
+    run.refresh_from_db()
+    if archived:
+        _assert_locked_page(response)
+        assert (run.status, run.score) == (RescueRun.Status.SCORED, 42)
+    else:
+        assert response.status_code == 302
+        assert (run.status, run.score) == (RescueRun.Status.PENDING, 0)
+
+
+def test_rescue_judge_refuses_an_archive_after_dispatch(
+    host_client, tournament, dispatch_sees_live
+):
+    stage = _rescue_stage(tournament, RESCUE_STAGE_TYPE_SIMULATION)
+    run = RescueRunFactory(stage=stage, map=None, status=RescueRun.Status.READY)
+    _archive(tournament)
+    response = host_client.post(
+        _rescue_url("stage_run_judge_simulation", stage, run_pk=run.pk), {"score": 10}
+    )
+    _assert_locked_page(response)
+    run.refresh_from_db()
+    assert (run.status, run.score) == (RescueRun.Status.READY, 0)
+
+
+@pytest.mark.parametrize("name", ["stage_map_editor", "stage_map_import"])
+def test_rescue_map_writes_refuse_an_archive_after_dispatch(
+    host_client, tournament, dispatch_sees_live, name
+):
+    stage = _rescue_stage(tournament)
+    map_ = RescueMapFactory(stage=stage, name="Original")
+    _archive(tournament)
+    response = host_client.post(_rescue_url(name, stage, map_pk=map_.pk), {"name": "Renamed"})
+    _assert_locked_page(response)
+    map_.refresh_from_db()
+    assert map_.name == "Original"
+
+
+def test_rescue_schedule_save_refuses_an_archive_after_dispatch(
+    host_client, tournament, dispatch_sees_live
+):
+    stage = _rescue_stage(tournament)
+    session = host_client.session
+    session[f"{rescue_views._SESSION_PREVIEW_KEY}:{stage.pk}"] = [{"team": "Late"}]
+    session.save()
+    _archive(tournament)
+    response = host_client.post(_rescue_url("stage_schedule", stage), {"action": "execute"})
+    _assert_locked_page(response)
+    assert not RescueRun.objects.filter(stage=stage).exists()
+
+
+@both
+def test_rescue_portal_link_regenerate_rechecks_the_archive_under_the_lock(
+    host_client, tournament, dispatch_sees_live, archived
+):
+    team = TeamFactory(league=_rescue_stage(tournament).league)
+    profile = get_or_create_team_profile(team)
+    before = profile.access_token
+    url = reverse(
+        "rescue:team_portal_regenerate", kwargs={"slug": tournament.slug, "team_pk": team.pk}
+    )
+    _settle(tournament, archived)
+    response = host_client.post(url)
+    profile.refresh_from_db()
+    if archived:
+        _assert_locked_page(response)
+        assert profile.access_token == before
+    else:
+        assert response.status_code == 302
+        assert profile.access_token != before
+
+
+@both
+def test_rescue_slot_booking_rechecks_the_archive_under_the_lock(archived):
+    reservation = RescueReservationFactory()
+    slot = RescueReservationSlotFactory(reservation=reservation, capacity=2)
+    team = TeamFactory(
+        league=LeagueFactory(tournament=reservation.tournament, league_type=League.Type.RESCUE)
+    )
+    _settle(reservation.tournament, archived)
+    if archived:
+        # ReservationError is the refusal the portal's booking page already shows.
+        with pytest.raises(ReservationError, match="archived"):
+            book_slot(slot, team)
+        assert not RescueReservationBooking.objects.exists()
+    else:
+        assert book_slot(slot, team).slot_id == slot.pk

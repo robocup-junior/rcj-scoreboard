@@ -15,6 +15,7 @@ from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
 from django.utils.functional import SimpleLazyObject
 
+from core.archive import TournamentArchived
 from core.models import League, RegionAdmin, Stage, Tournament
 from core.roles import ROLES, Cap
 from core.scopes import (
@@ -183,6 +184,20 @@ def archive_lock(view, request, tournament, back_url=None):
     return None
 
 
+def refusing_late_archive(request, dispatch, *args, **kwargs):
+    """``dispatch(request, ...)``, with a late archive answered like ``archive_lock``.
+
+    A write re-checks the archive on the tournament row it locks
+    (``core.archive.lock_tournament``). An archive that committed after dispatch's check
+    raises ``TournamentArchived`` there; by the time it reaches this point its
+    transaction has rolled back, so the caller gets the same 423 instead of a 500.
+    """
+    try:
+        return dispatch(request, *args, **kwargs)
+    except TournamentArchived as exc:
+        return archived_response(request, exc.tournament)
+
+
 class PublicOrMemberMixin(TournamentScopedMixin):
     """Anyone who can see the tournament.
 
@@ -194,7 +209,7 @@ class PublicOrMemberMixin(TournamentScopedMixin):
         self.ensure_visible(request)
         if locked := archive_lock(self, request, self.tournament):
             return locked
-        return super().dispatch(request, *args, **kwargs)
+        return refusing_late_archive(request, super().dispatch, *args, **kwargs)
 
 
 class RoleRequiredMixin(TournamentScopedMixin):
@@ -203,9 +218,10 @@ class RoleRequiredMixin(TournamentScopedMixin):
     Also the archive write lock (``archive_lock``): a tournament-scoped write passes
     through here (or ``PublicOrMemberMixin`` / the rescue ``TeamPortalMixin``), so an
     archived tournament refuses it after the role check (outsiders still get
-    404/403). Only two kinds of view may set ``allow_when_archived``: one whose POST
-    writes nothing, and ``TournamentArchiveView``, whose POST is the archive toggle
-    itself (it must be able to unarchive).
+    404/403). A write that finds the archive only on its locked tournament row
+    answers the same 423 (``refusing_late_archive``). Only two kinds of view may set
+    ``allow_when_archived``: one whose POST writes nothing, and ``TournamentArchiveView``,
+    whose POST is the archive toggle itself (it must be able to unarchive).
     """
 
     required_role = ""
@@ -227,7 +243,7 @@ class RoleRequiredMixin(TournamentScopedMixin):
             raise PermissionDenied(self.permission_denied_message())
         if locked := archive_lock(self, request, self.tournament):
             return locked
-        return super().dispatch(request, *args, **kwargs)
+        return refusing_late_archive(request, super().dispatch, *args, **kwargs)
 
 
 class LoginRequiredVisibleMixin(RoleRequiredMixin):

@@ -1,8 +1,10 @@
 """StageEntry list / CRUD / withdraw / bulk-copy / unfreeze views.
 
 Every mutation takes the per-stage write lock (``_lock_stage_for_write``) and
-re-checks the freeze under it; the pre-lock freeze redirects are UX only.
-Lock order is always Stage -> StageEntry.
+re-checks the freeze under it; the pre-lock freeze redirects are UX only. That lock
+takes the tournament row first and re-checks the archive on it (#213), so an archive
+that commits after dispatch's check still answers 423 (``refusing_late_archive``).
+Lock order is always Tournament -> Stage -> StageEntry.
 """
 
 from auditlog.models import LogEntry
@@ -15,6 +17,7 @@ from django.views import View
 from django.views.generic import ListView
 from django.views.generic.edit import CreateView, UpdateView
 
+from core.archive import lock_tournament
 from core.audit import created_changes, log_bulk, not_yet_logged
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.tournament import StageEntryForm
@@ -33,7 +36,11 @@ def _stage_has_frozen_entries(stage) -> bool:
 
 
 def _lock_stage_for_write(stage):
-    """Row-lock the stage; every StageEntry writer (and fixture generation) takes it."""
+    """Row-lock the tournament, then the stage; every StageEntry writer takes them.
+
+    Raises ``core.archive.TournamentArchived`` when the locked tournament is archived.
+    Fixture generation takes the same two locks in the same order (``lock_stage``).
+    """
     # select_for_update is silently a no-op outside a transaction on SQLite,
     # so guard explicitly to catch a broken call site in tests too.
     if not connection.in_atomic_block:
@@ -41,6 +48,7 @@ def _lock_stage_for_write(stage):
             "_lock_stage_for_write() must be called inside transaction.atomic(); "
             "callers depend on the lock serialising with the subsequent write."
         )
+    lock_tournament(stage.league.tournament_id)
     Stage.objects.select_for_update().filter(pk=stage.pk).get()
 
 

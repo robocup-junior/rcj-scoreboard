@@ -797,7 +797,11 @@ class TestRevocationLocks:
             return real_cas(**kwargs)
 
         monkeypatch.setattr(api_views, "commit_match_result_cas", slow_commit)
-        league_locked = self._signal(monkeypatch, match_edit, "_lock_league_for_tokens")
+        # Entered, not returned: the revoke view takes the tournament row first (#213),
+        # which the in-flight commit holds, so it waits there rather than on the tokens.
+        league_locked = self._signal(
+            monkeypatch, match_edit, "_lock_league_for_tokens", before=True
+        )
         host = Client()
         host.force_login(UserFactory(is_superuser=True))
         url = reverse(
