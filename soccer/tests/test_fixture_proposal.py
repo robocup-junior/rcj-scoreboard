@@ -157,4 +157,3 @@ def test_the_preview_planner_refuses_teams_that_do_not_fit_the_format(
     )[0]
     with pytest.raises(FixtureGenerationError, match=message):
         plan_fixtures(stage)
-
