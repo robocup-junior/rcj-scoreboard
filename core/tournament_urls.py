@@ -161,6 +161,11 @@ referee_patterns = [
     path("<int:pk>/", referee.RefereeDetailView.as_view(), name="referee_detail"),
     path("<int:pk>/matches/", referee.RefereeMatchesView.as_view(), name="referee_matches"),
     path("<int:pk>/edit/", referee.RefereeUpdateView.as_view(), name="referee_edit"),
+    path(
+        "<int:pk>/past-events/",
+        referee.RefereePastEventsView.as_view(),
+        name="referee_past_events",
+    ),
     path("<int:pk>/delete/", referee.RefereeDeleteView.as_view(), name="referee_delete"),
     path(
         "<int:pk>/conflicts/new/",
