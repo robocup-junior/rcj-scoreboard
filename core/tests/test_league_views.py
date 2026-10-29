@@ -251,7 +251,8 @@ def test_detail_lists_stages_in_order_with_links(client, public_tournament, leag
     StageFactory(league=league, name="Finals", order=2)
     body = client.get(_league_url("league_detail", league)).content.decode()
     assert body.index("Groups") < body.index("Finals")
-    assert "Teams &amp; fixtures" in body
+    assert ">Fixtures</a>" in body
+    assert "Teams &amp; fixtures" not in body
     entries_url = reverse(
         "tournament:entry_list",
         kwargs={"slug": public_tournament.slug, "abbrev": "IR", "pk": groups.pk},

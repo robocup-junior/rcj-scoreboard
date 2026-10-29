@@ -124,7 +124,8 @@ def test_stage_actions_are_offered_only_on_soccer_stages(client, tournament, app
 
 def test_list_empty_state_uses_team_wording(client, public_tournament, stage):
     body = client.get(_url("entry_list", stage)).content
-    assert b"Teams &amp; fixtures" in body
+    assert b"Fixtures \xe2\x80\x94 " in body
+    assert b"Teams &amp; fixtures" not in body
     assert b"No teams yet." in body
 
 
@@ -216,8 +217,50 @@ def test_delete_refused_on_a_frozen_stage(host_client, frozen_entry):
     response = host_client.post(_url("entry_delete", frozen_entry.stage, frozen_entry))
     assert response.status_code == 200
     # The static warning always says "Withdraw"; pin the tailored refusal instead.
-    assert "Hard delete is unavailable" in response.context["delete_error"]
+    assert "Remove is unavailable" in response.context["delete_error"]
     assert StageEntry.objects.filter(pk=frozen_entry.pk).exists()
+
+
+def test_delete_confirm_on_a_frozen_stage_shows_the_refusal_not_the_warning(
+    host_client, frozen_entry
+):
+    response = host_client.get(_url("entry_delete", frozen_entry.stage, frozen_entry))
+    body = response.content.decode()
+    assert response.status_code == 200
+    assert "Remove is unavailable" in body
+    assert "has no fixtures yet" not in body
+    assert "btn-danger" not in body
+
+
+def test_delete_confirm_says_what_goes(host_client, stage):
+    entry = StageEntryFactory(stage=stage, group=2, seed=3)
+    body = host_client.get(_url("entry_delete", stage, entry)).content.decode()
+    assert "Nothing else is deleted" in body
+    assert "stays in" in body
+    assert "group 2 and seed 3" in body
+
+
+def test_delete_refused_when_the_team_has_a_reported_match(host_client, stage):
+    entry = StageEntryFactory(stage=stage)
+    other = StageEntryFactory(stage=stage)
+    MatchFactory(
+        stage=stage,
+        home_team=entry.team,
+        away_team=other.team,
+    )
+    Match.objects.filter(stage=stage).update(status=Match.Status.COMPLETED)
+    response = host_client.post(_url("entry_delete", stage, entry))
+    assert response.status_code == 200
+    assert "reported match" in response.context["delete_error"]
+    assert StageEntry.objects.filter(pk=entry.pk).exists()
+
+
+def test_remove_button_is_offered_only_before_the_stage_is_frozen(host_client, entry, swiss_stage):
+    remove = _url("entry_delete", entry.stage, entry)
+    assert remove in host_client.get(_url("entry_list", entry.stage)).content.decode()
+    body = host_client.get(_url("entry_list", swiss_stage)).content.decode()
+    assert ">Remove</a>" not in body
+    assert "Withdraw" in body
 
 
 def test_delete_rejects_http_delete(host_client, entry):
@@ -484,7 +527,11 @@ def swiss_stage(public_tournament, league):
 
 def test_list_shows_fixtures_per_round_with_unplaced_reason(client_for, swiss_stage):
     body = client_for("host").get(_url("entry_list", swiss_stage)).content.decode()
-    assert 'href="#fixtures">View fixtures (2 matches)</a>' in body
+    assert "View fixtures" not in body
+    assert "Fixtures \u2014 " in body
+    # Frozen: the fixtures panel comes first, the team list is collapsed.
+    assert body.index('id="fixtures"') < body.index("Teams \u00b7 4 (frozen)")
+    assert "<details" in body
     assert "Fixtures · 2 matches" in body
     assert "<span>Round 1</span>" in body
     for match in Match.objects.filter(stage=swiss_stage).select_related("home_team"):

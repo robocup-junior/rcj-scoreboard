@@ -98,7 +98,7 @@
             <td data-label="Status" style="white-space:nowrap">
               {# Derived from fixture_summary: stage.status is never advanced by any view. #}
               {% if not stage.fixture_summary %}
-                <span class="pill mute" title="Generate fixtures from Teams &amp; fixtures">○ Pending fixtures</span>
+                <span class="pill mute" title="Generate fixtures from Fixtures">○ Pending fixtures</span>
               {% elif stage.fixture_summary.outstanding_count %}
                 <span class="pill accent" title="{{ stage.fixture_summary.outstanding_count }} match(es) still scheduled">● {{ stage.fixture_summary.reported_count }}/{{ stage.fixture_summary.progress_total }} done</span>
               {% elif stage.fixture_summary.rounds_left %}
@@ -129,9 +129,9 @@
             </td>
             <td class="stack-actions" data-label="" style="text-align:right">
               <span class="row-actions">
-                {% if not stage.fixture_summary %}
+                {% if not stage.fixture_summary and stage.league_app != "rescue" %}
                   <a class="btn btn-sm"
-                     href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Teams &amp; fixtures</a>
+                     href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Fixtures</a>
                 {% endif %}
                 {% if stage.league_app == "rescue" %}
                   <a class="btn btn-sm"
@@ -153,9 +153,9 @@
               <details class="row-disclosure">
                 <summary>More</summary>
                 <div class="row-disclosure-body">
-                  {% if stage.fixture_summary %}
+                  {% if stage.fixture_summary and stage.league_app != "rescue" %}
                     <a class="btn btn-sm"
-                       href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Teams &amp; fixtures</a>
+                       href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Fixtures</a>
                   {% endif %}
                   {% if stage.can_end_early and "league.configure" in caps %}
                     <a class="btn btn-sm"

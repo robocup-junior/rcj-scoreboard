@@ -2405,3 +2405,9 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .referee-conflict-teams .form-check-input + .form-check-label { overflow-wrap: anywhere; }
 .referee-conflict-teams [id$="teams"] { max-height: 20rem; overflow-y: auto; columns: 16rem; column-gap: 24px; }
 .referee-conflict-teams [id$="teams"] > .mb-2 { break-inside: avoid; }
+
+/* In-page jump links (error summary): marked with a down arrow, smooth scroll */
+.jump-link::after { content: " ↓"; }
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
+}

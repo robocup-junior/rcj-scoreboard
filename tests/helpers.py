@@ -35,7 +35,7 @@ def assert_not_saved(response, field_id=None):
     assert "data-error-summary" in html
     assert "Not saved" in html
     if field_id:
-        assert f'<a href="#{field_id}" class="alert-link">' in html
+        assert f'<a href="#{field_id}" class="alert-link jump-link">' in html
 
 
 def make_caller(kind, tournament, *, match=None):

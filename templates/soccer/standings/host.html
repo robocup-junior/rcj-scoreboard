@@ -41,7 +41,7 @@
         <div class="panel-empty">
           No fixtures yet for this stage, so there is nothing to rank.
           {% if "league.configure" in caps %}
-            <a href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Teams &amp; fixtures</a>
+            <a href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Fixtures</a>
           {% endif %}
         </div>
       {% else %}

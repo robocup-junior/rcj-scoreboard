@@ -8,6 +8,7 @@ Lock order is always Stage -> StageEntry.
 from auditlog.models import LogEntry
 from django.contrib import messages
 from django.db import connection, transaction
+from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.defaultfilters import pluralize
 from django.urls import reverse
@@ -204,20 +205,49 @@ class StageEntryDeleteView(_EntryPageMixin, ConfirmDeleteView):
     def check_deletable(self):
         if _stage_has_frozen_entries(self.stage):
             return (
-                "This stage is frozen. Hard delete is unavailable once fixtures have been "
-                "generated — withdraw the team instead (their already-played matches stay "
-                "intact)."
+                "This stage has fixtures, so Remove is unavailable. Withdraw the team "
+                "instead (their already-played matches stay intact)."
+            )
+        team_id = self.object.team_id
+        if (
+            Match.objects.filter(stage=self.stage, status__in=Match.REPORTED_STATUSES)
+            .filter(Q(home_team_id=team_id) | Q(away_team_id=team_id))
+            .exists()
+        ):
+            return (
+                f"{self.object.team.name} has a reported match in this stage, so it can't "
+                "be removed. Withdraw the team instead."
             )
         return None
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        # A direct GET of the URL must not promise a removal the POST would refuse:
+        # show the refusal instead of the confirm box and button.
+        refusal = self.check_deletable()
+        if refusal:
+            ctx["delete_error"] = refusal
+            ctx["confirm_refused"] = True
+        return ctx
 
     def get_confirm_heading(self):
         return f"Remove {self.object.team.name} from {self.stage.name}?"
 
     def get_confirm_warning(self):
-        return (
-            "This hard-deletes the entry. If fixtures have already been generated, use "
-            "Withdraw instead so already-played matches keep their results."
+        entry = self.object
+        warning = (
+            f"Removes {entry.team.name} from {self.stage.name}. Nothing else is deleted: "
+            f"the stage has no fixtures yet, and {entry.team.name} stays in "
+            f"{self.stage.league.abbrev}."
         )
+        extras = []
+        if entry.group:
+            extras.append(f"group {entry.group}")
+        if entry.seed is not None:
+            extras.append(f"seed {entry.seed}")
+        if extras:
+            warning += f" Its {' and '.join(extras)} in this stage is dropped too."
+        return warning
 
     def get_breadcrumbs(self):
         return self.entry_breadcrumbs("Remove entry")
@@ -340,12 +370,12 @@ class StageUnfreezeView(_EntryPageMixin, View):
             messages.info(request, "Nothing to unfreeze on this stage.")
         elif match_count == 0:
             messages.success(
-                request, f"Unfroze {count} entry/entries. Regenerate fixtures from Entries."
+                request, f"Unfroze {count} entry/entries. Regenerate fixtures from Fixtures."
             )
         else:
             messages.success(
                 request,
                 f"Unfroze {count} entry/entries and removed {match_count} "
-                f"match{pluralize(match_count, 'es')}. Regenerate fixtures from Entries.",
+                f"match{pluralize(match_count, 'es')}. Regenerate fixtures from Fixtures.",
             )
         return redirect(self.list_url())

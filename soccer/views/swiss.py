@@ -145,7 +145,7 @@ def build_next_round_plan(stage) -> NextRoundPlan:
     checks.check(
         current >= 1,
         "Round 1 has been generated",
-        fail_detail="Generate round 1 from Entries first.",
+        fail_detail="Generate round 1 from Fixtures first.",
         **fix_link(stage, "tournament:stage_generate_fixtures_confirm", "Generate round 1"),
     )
     _previous_round_check(stage, target, checks)

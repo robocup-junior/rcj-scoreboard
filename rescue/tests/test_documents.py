@@ -359,7 +359,7 @@ def test_host_gets_clear_error_for_malformed_json(client):
     )
     assert resp.status_code == 400
     assert b"Invalid JSON" in resp.content
-    assert b'<a href="#id_blocks_json" class="alert-link">' in resp.content
+    assert b'<a href="#id_blocks_json" class="alert-link jump-link">' in resp.content
     assert b'id="id_blocks_json"' in resp.content
     config = RescueDocumentConfig.objects.get(league=league)
     assert config.enabled is False
