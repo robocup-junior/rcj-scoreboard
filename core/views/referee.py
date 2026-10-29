@@ -94,10 +94,15 @@ class RefereeListView(NextUrlMixin, PublicOrMemberMixin, ListView):
             self.tournament.referees.annotate(
                 availability_count=Count("availability", distinct=True),
                 conflict_count=Count("conflicts", distinct=True),
-            )
-            .prefetch_related("league_eligibilities__league")
-            .order_by(F("experience_level").desc(nulls_last=True), "last_name", "first_name", "id")
+            ).prefetch_related("league_eligibilities__league")
         )
+        if Cap.REFEREES_MANAGE in self.staff.caps(None, Sport.SOCCER):
+            referees = referees.order_by(
+                F("experience_level").desc(nulls_last=True), "last_name", "first_name", "id"
+            )
+        else:
+            # Staff only: the order must not reveal the experience ranking.
+            referees = referees.order_by("last_name", "first_name", "id")
         values = self.filter_state.values
         if "league" in values:
             referees = referees.filter(league_eligibilities__league=values["league"])

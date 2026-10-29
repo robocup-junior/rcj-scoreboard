@@ -26,7 +26,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='referee',
             name='experience_level',
-            field=models.DecimalField(blank=True, decimal_places=1, help_text='0 to 5, in steps of 0.1. 1 new, 2 has refereed before, 3 experienced, 4 lead; in-between values such as 2.5 are fine. 3.0 or more counts as experienced. Blank means not assessed yet.', max_digits=3, null=True, validators=[django.core.validators.MinValueValidator(Decimal('0')), django.core.validators.MaxValueValidator(Decimal('5'))]),
+            field=models.DecimalField(blank=True, decimal_places=1, help_text='0–5, decimals allowed; 3.0 or more counts as experienced', max_digits=3, null=True, validators=[django.core.validators.MinValueValidator(Decimal('0')), django.core.validators.MaxValueValidator(Decimal('5'))]),
         ),
         migrations.AddField(
             model_name='referee',

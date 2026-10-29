@@ -22,7 +22,7 @@
       <tr>
         <th scope="col">Name</th>
         <th scope="col">Active</th>
-        <th scope="col">Experience</th>
+        {% if "referees.manage" in caps %}<th scope="col">Experience</th>{% endif %}
         <th scope="col">Eligible leagues</th>
         {% if "referees.manage" in caps %}<th scope="col" class="text-end">Windows</th>{% endif %}
         {% if "referees.manage" in caps %}<th scope="col" class="text-end">Conflicts</th>{% endif %}
@@ -36,7 +36,7 @@
             <a href="{% url_with_next 'tournament:referee_detail' slug=tournament.slug pk=referee.pk%}">{{ referee.first_name }} {{ referee.last_name }}</a>
           </td>
           <td data-label="Active">{% if referee.active %}<span class="pill ok">Active</span>{% else %}<span class="pill mute">Inactive</span>{% endif %}</td>
-          <td data-label="Experience">{% if referee.experience_level is not None %}{{ referee.experience_level }}{% else %}<span class="text-muted">&mdash;</span>{% endif %}</td>
+          {% if "referees.manage" in caps %}<td data-label="Experience">{% if referee.experience_level is not None %}{{ referee.experience_level }}{% else %}<span class="text-muted">&mdash;</span>{% endif %}</td>{% endif %}
           <td data-label="Eligible leagues">
             {% for elig in referee.league_eligibilities.all %}<code>{{ elig.league.abbrev }}</code>{% if not forloop.last %} {% endif %}{% empty %}<span class="text-muted">—</span>{% endfor %}
           </td>
