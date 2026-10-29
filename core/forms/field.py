@@ -89,6 +89,10 @@ class FieldForm(PinnedParentUniqueMixin, forms.ModelForm):
         leagues = list(League.objects.filter(tournament_id=tournament.pk).order_by("order", "name"))
         if self.instance.pk is None:
             self.instance.tournament = tournament
+            # A new table starts as its opening league's type, when that league names one.
+            if league is not None and league.table_type and "table_type" not in self.initial:
+                self.instance.table_type = league.table_type
+                self.initial["table_type"] = league.table_type
             current = self.initial_league_pks(leagues, league)
         else:
             current = list(self.instance.leagues.values_list("pk", flat=True))

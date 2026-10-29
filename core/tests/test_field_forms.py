@@ -175,3 +175,16 @@ def test_checkboxes_carry_the_leagues_table_type():
     LeagueFactory(tournament=tournament, abbrev="SESK", table_type="1v1")
     html = str(FieldForm(tournament=tournament)["leagues"])
     assert 'data-table-type="1v1"' in html
+
+
+def test_new_field_from_a_leagues_page_starts_as_that_leagues_type():
+    league = LeagueFactory(table_type="2v2")
+    other = LeagueFactory(tournament=league.tournament, abbrev="VIS", table_type="2v2")
+    form = FieldForm(tournament=league.tournament, league=league)
+    assert form["table_type"].value() == "2v2"
+    assert set(form["leagues"].initial) == {league.pk, other.pk}
+
+
+def test_new_field_from_an_untyped_league_starts_as_other():
+    league = LeagueFactory()
+    assert FieldForm(tournament=league.tournament, league=league)["table_type"].value() == "other"
