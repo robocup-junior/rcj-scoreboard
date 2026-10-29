@@ -366,7 +366,7 @@ from rescue.cabinet import CabinetFile  # noqa: E402, F401
 # rescue/documents.py (alongside their views, per the migration plan's
 # file layout). Same bare-import-for-migration-autodetection reason as
 # the CabinetFile import above.
-from rescue.documents import (  # noqa: E402, F401
+from rescue.documents import (  # noqa: E402
     RescueDocumentConfig,
     RescueDocumentFile,
     RescueDocumentReview,
@@ -389,7 +389,7 @@ from rescue.reservations import (  # noqa: E402, F401
 # migration plan's file layout). Same bare-import-for-migration-
 # autodetection reason as the CabinetFile/RescueDocumentConfig imports
 # above.
-from rescue.review import (  # noqa: E402, F401
+from rescue.review import (  # noqa: E402
     RescueReviewAssignment,
     RescueReviewBlock,
     RescueReviewQuestion,
@@ -418,6 +418,16 @@ audit_register(
 )
 
 for _model, _path in (
+    # Team documents and their review (#402): the answers are logged in full (the old text
+    # must stay available); the Activity page shows long values collapsed.
+    (RescueDocumentConfig, "tournament"),
+    (RescueTeamDocument, "profile__team__league__tournament"),
+    (RescueDocumentFile, "document__profile__team__league__tournament"),
+    (RescueDocumentReviewer, "league__tournament"),
+    (RescueDocumentReview, "document__profile__team__league__tournament"),
+    (RescueReviewBlock, "league__tournament"),
+    (RescueReviewQuestion, "review_block__league__tournament"),
+    (RescueReviewAssignment, "review_block__league__tournament"),
     (RescueRound, "tournament"),
     (RescueField, "tournament"),
     (RescueMap, "stage__league__tournament"),

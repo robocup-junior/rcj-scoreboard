@@ -44,6 +44,7 @@ import json
 import secrets
 from uuid import uuid4
 
+from auditlog.models import LogEntry
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator
@@ -57,6 +58,7 @@ from django.utils import timezone
 from django.utils.html import strip_tags
 from django.views.generic import TemplateView, View
 
+from core.audit import created_changes, log_bulk, not_yet_logged
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, TournamentScopedMixin
 from core.models import League, StaffGrant, Team
 from core.richtext import sanitize_answer_html
@@ -565,6 +567,16 @@ def sync_reviewer_rows(tournament, *, revoked=None) -> None:
                 for league_id in league_ids
             ],
             ignore_conflicts=True,
+        )
+        # ignore_conflicts leaves the pks unset: re-read, skipping rows a racing writer logged.
+        log_bulk(
+            not_yet_logged(
+                RescueDocumentReviewer.objects.filter(
+                    user_id__in=granted_users, league_id__in=league_ids, via_grant=True
+                )
+            ),
+            action=LogEntry.Action.CREATE,
+            changes_for=created_changes,
         )
         if (
             revoked is not None
