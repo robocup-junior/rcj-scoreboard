@@ -11,6 +11,10 @@
       <button type="button" class="team-text-button" data-remove-contact hidden>Remove<span class="visually-hidden"> contact</span></button>
     </div>
   </div>
+  <div class="team-contact-notify">
+    <label>{{ contact.notify }} Schedule emails</label>
+    <label class="team-contact-consent">{{ contact.notify_consent }} The contact (or their guardian, for a minor) agreed to receive schedule emails</label>
+  </div>
   <div class="team-contact-removed" data-contact-removed hidden>
     <div><strong data-removed-contact-name></strong><span>Will be removed when you save</span></div>
     <button type="button" class="team-text-button" data-undo-contact>Undo<span class="visually-hidden"> contact removal</span></button>

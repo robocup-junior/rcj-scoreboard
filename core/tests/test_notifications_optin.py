@@ -1,0 +1,326 @@
+"""Opt-in, consent, audience, manage link, welcome mail, archive (#184, PR 2)."""
+
+import pytest
+from auditlog.models import LogEntry
+from django.core.cache import cache
+from django.test import Client, override_settings
+from django.urls import reverse
+
+from core.models import NotificationDelivery, NotificationOptIn, NotificationSettings
+from core.notifications import optin as optins
+from core.notifications.audience import audience, enable_counts
+from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
+from soccer.tests.factories import RefereeFactory
+from tests.helpers import make_caller
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture(autouse=True)
+def _base_url():
+    cache.clear()
+    with override_settings(PUBLIC_BASE_URL="https://x.example.test"):
+        yield
+
+
+@pytest.fixture
+def world():
+    tournament = TournamentFactory()
+    league = LeagueFactory(tournament=tournament)
+    team = TeamFactory(league=league)
+    return tournament, league, team
+
+
+def settings_on(tournament):
+    return NotificationSettings.objects.update_or_create(
+        tournament=tournament, defaults={"enabled": True}
+    )[0]
+
+
+def my_url(tournament):
+    return reverse("tournament:my_notifications", kwargs={"slug": tournament.slug})
+
+
+def test_a_contact_without_an_optin_is_not_in_the_audience(world):
+    tournament, _, team = world
+    team.contacts.create(email="m@example.test", kind="member")
+    assert audience(tournament) == {}
+
+
+def test_optin_matches_contacts_and_referees_and_ignores_strangers(world):
+    tournament, _, team = world
+    team.contacts.create(email="m@example.test", kind="mentor")
+    ref_user = UserFactory(email="ref@example.test")
+    referee = RefereeFactory(tournament=tournament, user=ref_user)
+    for email in ("m@example.test", "ref@example.test", "nobody@example.test"):
+        optins.record_optin(tournament, email, source="host")
+    reach = audience(tournament)
+    assert set(reach) == {"m@example.test", "ref@example.test"}
+    assert reach["m@example.test"].team_ids == {team.pk}
+    assert reach["ref@example.test"].referee_ids == {referee.pk}
+    referee.active = False
+    referee.save()
+    assert set(audience(tournament)) == {"m@example.test"}
+
+
+def test_optin_survives_deleting_and_recreating_the_contact(world):
+    tournament, _, team = world
+    team.contacts.create(email="m@example.test", kind="mentor")
+    optins.record_optin(tournament, "m@example.test", source="host")
+    team.contacts.all().delete()
+    assert audience(tournament) == {}
+    team.contacts.create(email="M@example.test", kind="mentor")
+    assert set(audience(tournament)) == {"m@example.test"}
+
+
+def test_self_optin_for_a_contact_and_toggle_off(world, client):
+    tournament, _, team = world
+    user = UserFactory()
+    team.contacts.create(email=user.email, kind="mentor")
+    client.force_login(user)
+    assert client.post(my_url(tournament), {"action": "on"}).status_code == 302
+    row = NotificationOptIn.objects.get()
+    assert row.source == "self" and row.active
+    client.post(my_url(tournament), {"action": "off"})
+    row.refresh_from_db()
+    assert not row.active
+
+
+def test_self_optin_for_a_linked_referee(world, client):
+    tournament, _, _ = world
+    user = UserFactory()
+    RefereeFactory(tournament=tournament, user=user)
+    client.force_login(user)
+    assert client.post(my_url(tournament), {"action": "on"}).status_code == 302
+    assert NotificationOptIn.objects.filter(email=user.email).exists()
+
+
+def test_a_crafted_post_for_another_address_is_refused(world, client):
+    tournament, _, team = world
+    user = UserFactory()
+    team.contacts.create(email=user.email, kind="mentor")
+    client.force_login(user)
+    response = client.post(my_url(tournament), {"action": "on", "email": "victim@example.test"})
+    assert response.status_code == 403
+    assert not NotificationOptIn.objects.exists()
+
+
+def test_someone_with_no_role_here_is_refused(world, client):
+    tournament, _, _ = world
+    client.force_login(UserFactory())
+    assert client.post(my_url(tournament), {"action": "on"}).status_code == 403
+
+
+def test_my_teams_shows_the_toggle_only_when_notifications_are_on(world, client):
+    tournament, _, team = world
+    user = UserFactory()
+    team.contacts.create(email=user.email, kind="mentor")
+    client.force_login(user)
+    assert b"notify-toggle" not in client.get(reverse("core:my_teams")).content
+    settings_on(tournament)
+    assert b"notify-toggle" in client.get(reverse("core:my_teams")).content
+
+
+# --- host-recorded consent ------------------------------------------------------------
+
+
+def team_post(host_client, team, notify=None, consent=None, existing=None):
+    url = reverse(
+        "tournament:team_edit",
+        kwargs={
+            "slug": team.league.tournament.slug,
+            "abbrev": team.league.abbrev,
+            "pk": team.pk,
+        },
+    )
+    data = {
+        "name": team.name,
+        "country": "SK",
+        "contacts-TOTAL_FORMS": "1",
+        "contacts-INITIAL_FORMS": "0",
+        "contacts-0-kind": "member",
+        "contacts-0-name": "Kid",
+        "contacts-0-email": "kid@example.test",
+    }
+    if notify:
+        data["contacts-0-notify"] = "on"
+    if consent:
+        data["contacts-0-notify_consent"] = "on"
+    return host_client.post(url, data)
+
+
+@pytest.fixture
+def host_client(client, world):
+    client.force_login(make_caller("host", world[0]))
+    return client
+
+
+def test_host_ticking_notify_without_consent_is_refused(host_client, world):
+    response = team_post(host_client, world[2], notify=True)
+    assert response.status_code == 400
+    assert not NotificationOptIn.objects.exists()
+    assert not world[2].contacts.exists()
+
+
+def test_host_recorded_consent_stores_who_and_when_and_queues_no_welcome_while_off(
+    host_client, world
+):
+    team = world[2]
+    assert team_post(host_client, team, notify=True, consent=True).status_code == 302
+    row = NotificationOptIn.objects.get()
+    assert row.source == "host" and row.recorded_by is not None and row.consent_note
+    assert not NotificationDelivery.objects.exists()
+
+
+def test_host_recorded_consent_queues_exactly_one_welcome_when_on(host_client, world):
+    tournament, _, team = world
+    settings_on(tournament)
+    team_post(host_client, team, notify=True, consent=True)
+    welcome = NotificationDelivery.objects.get()
+    assert welcome.kind == "welcome" and welcome.email == "kid@example.test"
+    assert welcome.payload["manage_path"].startswith("/notify/")
+    optin = NotificationOptIn.objects.get()
+    assert optins.queue_welcome(optin) is None  # idempotent
+    assert NotificationDelivery.objects.count() == 1
+
+
+def test_no_tick_means_no_optin(host_client, world):
+    team_post(host_client, world[2])
+    assert not NotificationOptIn.objects.exists()
+
+
+# --- enabling shows who is reached ------------------------------------------------------
+
+
+def test_enabling_shows_counts_first_and_then_welcomes_host_signups(host_client, world):
+    tournament, _, team = world
+    team_post(host_client, team, notify=True, consent=True)
+    url = reverse("tournament:notification_settings", kwargs={"slug": tournament.slug})
+    form = {
+        "enabled": "on",
+        "reminders_enabled": "on",
+        "reminder_lead_minutes": "30",
+        "batch_minutes": "10",
+    }
+    first = host_client.post(url, form)
+    assert first.status_code == 200 and b"1 person has opted in" in first.content
+    assert not NotificationSettings.objects.filter(enabled=True).exists()
+    assert enable_counts(tournament)["welcomes"] == 1
+    second = host_client.post(url, {**form, "confirm_enable": "1"})
+    assert second.status_code == 302
+    assert NotificationSettings.objects.get().enabled
+    assert NotificationDelivery.objects.filter(kind="welcome").count() == 1
+
+
+def test_a_stale_confirm_count_is_shown_again(host_client, world):
+    tournament = world[0]
+    url = reverse("tournament:notification_settings", kwargs={"slug": tournament.slug})
+    form = {
+        "enabled": "on",
+        "reminder_lead_minutes": "30",
+        "batch_minutes": "10",
+        "confirm_enable": "5",
+    }
+    assert host_client.post(url, form).status_code == 200
+
+
+# --- manage link ------------------------------------------------------------------------
+
+
+@pytest.fixture
+def optin(world):
+    tournament, _, team = world
+    team.contacts.create(email="a@example.test", kind="mentor")
+    team.contacts.create(email="other@example.test", kind="mentor")
+    return optins.record_optin(tournament, "a@example.test", source="host")[0]
+
+
+def manage_url(optin):
+    return reverse("core:notify_manage", args=[optin.manage_token])
+
+
+def test_manage_page_shows_only_its_own_address(optin, client):
+    html = client.get(manage_url(optin)).content.decode()
+    assert "a@example.test" in html and "other@example.test" not in html
+
+
+def test_one_click_unsubscribe_needs_no_session_or_csrf(optin):
+    strict = Client(enforce_csrf_checks=True)
+    response = strict.post(manage_url(optin), {"List-Unsubscribe": "One-Click"})
+    assert response.status_code == 200
+    optin.refresh_from_db()
+    assert not optin.active
+
+
+def test_one_click_is_audited_without_an_actor_and_marked(optin, client):
+    client.post(manage_url(optin), {"List-Unsubscribe": "One-Click"})
+    entry = LogEntry.objects.filter(
+        content_type__model="notificationoptin", object_pk=str(optin.pk)
+    ).latest("timestamp")
+    assert entry.actor is None and entry.additional_data["via"] == "manage_link"
+    assert "manage_token" not in str(entry.changes)
+
+
+def test_an_unknown_token_gets_a_neutral_page(client):
+    for method in (client.get, client.post):
+        response = method(reverse("core:notify_manage", args=["nope"]))
+        assert response.status_code == 404 and b"not valid any more" in response.content
+
+
+def test_choosing_parts_and_switching_back_on(optin, client):
+    client.post(manage_url(optin), {"reminders": "on"})
+    optin.refresh_from_db()
+    assert optin.reminders and not optin.changes and optin.active
+    client.post(manage_url(optin), {"action": "optout"})
+    optin.refresh_from_db()
+    assert not optin.active
+    client.post(manage_url(optin), {"reminders": "on", "changes": "on"})
+    optin.refresh_from_db()
+    assert optin.active and optin.source == "self"
+
+
+def test_opting_out_works_on_an_archived_tournament_but_switching_on_is_refused(optin, client):
+    t = optin.tournament
+    t.is_archived = True
+    t.save()
+    assert client.post(manage_url(optin), {"action": "optout"}).status_code == 200
+    optin.refresh_from_db()
+    assert not optin.active
+    response = client.post(manage_url(optin), {"reminders": "on", "changes": "on"})
+    assert response.status_code == 423
+    optin.refresh_from_db()
+    assert not optin.active
+
+
+def test_manage_post_is_rate_limited_per_ip(optin, client):
+    statuses = [client.post(manage_url(optin), {"reminders": "on"}).status_code for _ in range(31)]
+    assert statuses[:30] == [200] * 30 and statuses[30] == 429
+
+
+# --- archive ------------------------------------------------------------------------------
+
+
+def test_archiving_drops_queued_deliveries_and_keeps_the_optins(world, optin):
+    tournament = optin.tournament
+    settings_on(tournament)
+    queued = NotificationDelivery.objects.create(
+        tournament=tournament, email="a@example.test", kind="reminder", subject="s"
+    )
+    from core.notifications.archive import purge_for_archive
+
+    purge_for_archive(tournament)
+    queued.refresh_from_db()
+    assert queued.status == "dropped" and "archived" in queued.reason
+    assert NotificationOptIn.objects.filter(pk=optin.pk).exists()
+
+
+def test_the_archive_view_calls_the_purge(world, optin, client):
+    tournament = optin.tournament
+    settings_on(tournament)
+    queued = NotificationDelivery.objects.create(
+        tournament=tournament, email="a@example.test", kind="reminder", subject="s"
+    )
+    client.force_login(make_caller("host", tournament))
+    client.post(reverse("tournament:archive", kwargs={"slug": tournament.slug}), {"archive": "1"})
+    queued.refresh_from_db()
+    assert queued.status == "dropped"

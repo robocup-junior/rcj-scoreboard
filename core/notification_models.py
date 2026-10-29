@@ -11,9 +11,11 @@ task queue); the models and the command do not depend on it.
 """
 
 import datetime
+import secrets
 
 from django.conf import settings
 from django.db import models
+from django.db.models.functions import Lower
 from django.utils import timezone
 
 CHANNEL_EMAIL = "email"
@@ -188,3 +190,62 @@ class NotifierStatus(models.Model):
     def is_stale(self, now=None) -> bool:
         age = self.age_seconds(now)
         return age is None or age > settings.NOTIFIER_STALE_SECONDS
+
+
+def _new_manage_token() -> str:
+    return secrets.token_urlsafe(32)
+
+
+class NotificationOptIn(models.Model):
+    """One person's consent for one channel in one tournament.
+
+    Keyed by address, not by contact row, so it survives a contact import that deletes and
+    recreates the contacts. ``opted_out_at`` empty means active. A member contact without an
+    active opt-in receives nothing, ever.
+    """
+
+    class Source(models.TextChoices):
+        SELF = "self", "The person themself"
+        HOST = "host", "Recorded by a host"
+        CSV_IMPORT = "csv_import", "CSV import"
+
+    tournament = models.ForeignKey(
+        "core.Tournament", on_delete=models.CASCADE, related_name="notification_optins"
+    )
+    email = models.EmailField()
+    channel = models.CharField(max_length=10, choices=CHANNEL_CHOICES, default=CHANNEL_EMAIL)
+    reminders = models.BooleanField(default=True)
+    changes = models.BooleanField(default=True)
+    source = models.CharField(max_length=12, choices=Source.choices)
+    recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    consent_note = models.CharField(
+        max_length=200, blank=True, help_text='For example "agreed at registration".'
+    )
+    opted_in_at = models.DateTimeField(default=timezone.now)
+    opted_out_at = models.DateTimeField(null=True, blank=True)
+    manage_token = models.CharField(
+        max_length=43, unique=True, default=_new_manage_token, editable=False
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                "tournament",
+                Lower("email"),
+                "channel",
+                name="core_notificationoptin_one_per_address_channel",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(source__in=["self", "host", "csv_import"]),
+                name="core_notificationoptin_source_valid",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.email} ({self.channel}, {'active' if self.active else 'opted out'})"
+
+    @property
+    def active(self) -> bool:
+        return self.opted_out_at is None

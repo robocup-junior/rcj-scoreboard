@@ -30,6 +30,7 @@ from core.mixins import (
     TournamentScopedMixin,
 )
 from core.nav import NextUrlMixin, safe_next_url
+from core.notifications.optin import own_toggle
 from core.roles import Cap, Sport
 from core.saved_filters import (
     FilterSpec,
@@ -211,6 +212,11 @@ class MyMatchesView(_ScheduleMixin, LoginRequiredVisibleMixin, TemplateView):
         if referee is None:
             raise Http404("You are not a referee in this tournament.")
         return referee
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["notify"] = own_toggle(self.request.user, self.tournament)
+        return ctx
 
 
 # Referee and conflict writes re-check the archive on the locked tournament row (#213).
