@@ -91,7 +91,8 @@ class SoccerStageConfigAdmin(FrozenOneToOneMixin, admin.ModelAdmin):
         "se_bracket_size",
         "knockout_format",
         "third_place_match",
-        "num_qualifiers",
+        "takes_from_place",
+        "takes_to_place",
         "referees_per_match",
         "seed_source_stage",
     )

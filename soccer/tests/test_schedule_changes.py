@@ -169,10 +169,16 @@ def test_a_league_match_that_can_decide_who_qualifies_gets_the_experienced(stage
     """A 4-team round robin, 2 qualify: A 6, B 3, C 3, D 0 with A-D and B-C left."""
     from core.tests.factories import StageEntryFactory, TeamFactory
     from soccer.models import SoccerStageConfig
-    from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
+    from soccer.tests.factories import (
+        MatchFactory,
+        SoccerStageConfigFactory,
+        feed_cut,
+        report_match,
+    )
 
-    SoccerStageConfigFactory(stage=stage, num_qualifiers=2)
-    assert SoccerStageConfig.objects.get(stage=stage).num_qualifiers == 2
+    SoccerStageConfigFactory(stage=stage)
+    feed_cut(stage, 2)
+    assert SoccerStageConfig.objects.get(stage=stage).stage.order < stage.order + 1
     open_field(stage.league.tournament)
     teams = [TeamFactory(league=stage.league) for _ in range(4)]
     for team in teams:

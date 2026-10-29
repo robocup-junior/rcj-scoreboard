@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 
 from core.models import League, Stage, StageEntry
 from soccer import ranking, standings
+from soccer.intake import places
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, Match, SoccerStageConfig
 from soccer.services.auto_seed import _detect_cut_tie, seed_candidates, target_capacity
 
@@ -25,7 +26,6 @@ class IneligibilityReason(enum.StrEnum):
     TARGET_HAS_PIPELINE_ENTRIES = "target_has_pipeline_entries"
     TARGET_FROZEN = "target_frozen"
     SOURCE_INCOMPLETE = "source_incomplete"
-    UNDER_SUPPLY = "under_supply"
     SOURCE_STANDINGS_UNORDERED = "source_standings_unordered"
 
 
@@ -53,6 +53,8 @@ class StageRunState:
     next_stage: Stage | None = None
     next_stage_eligible: bool = False
     ineligibility_reason: IneligibilityReason | None = None
+    #: "Fewer qualify than planned: 3 of 4." (informational; never blocks Advance).
+    fewer_qualify: str = ""
     cut: CutInfo | None = None
     #: Knockout stages only: places, in place of a points table.
     final_ranking: ranking.FinalRanking | None = None
@@ -77,6 +79,7 @@ def get_stage_run_state(stage: Stage) -> StageRunState:
         next_stage=next_stage,
         next_stage_eligible=next_stage is not None and reason is None,
         ineligibility_reason=reason,
+        fewer_qualify=fewer_qualify_hint(stage, next_stage, seed_source_rows),
         cut=_compute_cut(stage, next_stage, seed_source_rows),
         final_ranking=(
             ranking.final_ranking(stage) if stage.stage_type == STAGE_TYPE_SINGLE_ELIM else None
@@ -111,10 +114,25 @@ def _eligibility_reason(source, target, source_is_complete, rows) -> Ineligibili
         return IneligibilityReason.SOURCE_INCOMPLETE
     if not _is_rank_ascending(rows):
         return IneligibilityReason.SOURCE_STANDINGS_UNORDERED
-    candidates = seed_candidates(target, config.seed_source_stage, rows)
-    if len(candidates) < target_capacity(target, config.seed_source_stage, candidates):
-        return IneligibilityReason.UNDER_SUPPLY
+    # Fewer qualifiers than places never blocks: the host picks replacements or continues
+    # (``fewer_qualify_hint``).
     return None
+
+
+def fewer_qualify_hint(source, target, rows) -> str:
+    """ "Fewer qualify than planned: 3 of 4." when the stage ``target`` takes fewer ticked
+    qualifiers than places (a withdrawal, a short source), else ``""``."""
+    config = getattr(target, "soccer_config", None) if target is not None else None
+    if config is None or config.seed_source_stage_id != source.id:
+        return ""
+    if target.stage_type == STAGE_TYPE_SINGLE_ELIM and config.se_bracket_size is None:
+        return ""
+    from soccer.services.auto_seed import selection_plan
+
+    plan = selection_plan(target, source)
+    if not plan.capacity or len(plan.suggested) >= plan.capacity:
+        return ""
+    return f"Fewer qualify than planned: {len(plan.suggested)} of {plan.capacity}."
 
 
 def _is_rank_ascending(rows: list[standings.Row]) -> bool:
@@ -133,16 +151,19 @@ def _compute_cut(source, target, source_standings) -> CutInfo | None:
     if config.seed_source_stage_id != source.id or not _is_rank_ascending(source_standings):
         return None
     candidates = seed_candidates(target, source, source_standings)
-    return cut_at(candidates, target_capacity(target, source, candidates))
+    return cut_at(
+        candidates, target_capacity(target, source, candidates), offset=places(config)[0] - 1
+    )
 
 
-def cut_at(rows: list[standings.Row], capacity: int) -> CutInfo:
-    """The cut of ranked ``rows`` at ``capacity``; no tie is reported when under-supplied."""
-    tied_teams = _detect_cut_tie(rows, n=capacity)
+def cut_at(rows: list[standings.Row], capacity: int, offset: int = 0) -> CutInfo:
+    """The cut of ranked ``rows`` at ``capacity`` places after the first ``offset`` ones (a
+    stage that takes places 5-8 has offset 4); no tie is reported when under-supplied."""
+    tied_teams = _detect_cut_tie(rows, n=offset + capacity)
     return CutInfo(
         capacity=capacity,
-        qualifying_team_ids=tuple(r.team.id for r in rows[:capacity]),
-        nonqualifying_team_ids=tuple(r.team.id for r in rows[capacity:]),
+        qualifying_team_ids=tuple(r.team.id for r in rows[offset : offset + capacity]),
+        nonqualifying_team_ids=tuple(r.team.id for r in rows[:offset] + rows[offset + capacity :]),
         tied_team_ids=tuple(t.id for t in tied_teams),
         tie_at_cut=bool(tied_teams),
     )

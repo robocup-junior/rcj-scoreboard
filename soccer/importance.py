@@ -11,7 +11,7 @@ A match is *important* when its value is at least ``IMPORTANT_AT``. The default 
 - any other Swiss, round-robin or group match: 0.2 to 0.4 (later Swiss rounds count more).
 
 "Can still decide who qualifies" is read from the standings and the stage's number of
-qualifiers (``SoccerStageConfig.num_qualifiers``). From the points on the table and each
+qualifiers (the places the next stage takes, ``soccer.intake.cut_for``). From the points on the table and each
 team's remaining matches, a team's final points lie between a floor (it loses everything) and
 a ceiling (it wins everything). A team is *clinched* when fewer than N other teams could still
 reach its floor, and *eliminated* when at least N other teams are already above its ceiling;
@@ -149,12 +149,14 @@ class ImportanceContext:
     def stage_facts(self, stage) -> tuple[str, int | None, int | None]:
         """``(stage_type, total Swiss rounds or None, qualifiers or None)``."""
         if stage.pk not in self._stage_facts:
-            config = (
+            from soccer.intake import cut_for
+
+            rounds = (
                 SoccerStageConfig.objects.filter(stage=stage)
-                .values_list("swiss_rounds", "num_qualifiers")
+                .values_list("swiss_rounds", flat=True)
                 .first()
             )
-            rounds, qualifiers = config or (None, None)
+            qualifiers = cut_for(stage)
             self._stage_facts[stage.pk] = (stage.stage_type, rounds, qualifiers)
         return self._stage_facts[stage.pk]
 

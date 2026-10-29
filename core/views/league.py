@@ -206,6 +206,8 @@ class NextStep:
     kind: str
     label: str
     url: str
+    #: "Fewer qualify than planned" and the like; the step stays available.
+    hint: str = ""
 
 
 def stage_next_step(stage, *, is_last: bool) -> NextStep | None:
@@ -239,6 +241,7 @@ def stage_next_step(stage, *, is_last: bool) -> NextStep | None:
             kind="advance",
             label=f"Advance to {stage.advance_target_name}",
             url=reverse("soccer:advance_preview", kwargs={**kwargs, "pk": stage.advance_target_pk}),
+            hint=state.plan.note if state.plan is not None else "",
         )
     if is_last and summary is not None and summary.is_complete:
         # Whatever the type, the finished last stage's standings or ranking are the result.
