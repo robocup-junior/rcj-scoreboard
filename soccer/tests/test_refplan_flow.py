@@ -349,3 +349,26 @@ def test_the_page_says_so_when_the_solver_is_switched_off(host_client, world, se
     )
     assert response.status_code == 503
     assert Match.objects.filter(pk=world.match(0).pk).exists()
+
+
+def test_the_solver_reads_the_one_importance_value(world):
+    """Standings and the hand-set value reach the model; it is soccer.importance's value."""
+    from core.tests.factories import StageEntryFactory, TeamFactory
+    from soccer.importance import DECISIVE_SCORE
+    from soccer.models import SoccerStageConfig
+    from soccer.tests.factories import report_match
+
+    config = SoccerStageConfig.objects.get(stage=world.stage)
+    config.num_qualifiers = 2
+    config.save()
+    teams = [TeamFactory(league=world.league) for _ in range(4)]
+    for team in teams:
+        StageEntryFactory(stage=world.stage, team=team)
+    for i, (a, b) in enumerate([(0, 1), (0, 2), (1, 3), (2, 3)]):  # A 6, B 3, C 3, D 0
+        report_match(MatchFactory(stage=world.stage, home_team=teams[a], away_team=teams[b]), 1, 0)
+    cut = world.match(0, home_team=teams[0], away_team=teams[3])
+    set_by_hand = world.match(1, home_team=teams[1], away_team=teams[2], importance_override=0.1)
+    infos = build_snapshot(world.tournament, world.scope, FILL).infos
+    assert infos[cut.pk].importance == DECISIVE_SCORE
+    assert infos[set_by_hand.pk].importance == 0.1
+    assert infos[set_by_hand.pk].why == "set by hand"

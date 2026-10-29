@@ -16,6 +16,7 @@ from django.utils import timezone
 
 from core.models import EventBlock
 from soccer.conflicts import conflict_map
+from soccer.importance import ImportanceContext, match_importance
 from soccer.models import (
     Match,
     MatchReferee,
@@ -25,7 +26,6 @@ from soccer.models import (
     RefereePlanDraft,
     RefereePlanSettings,
 )
-from soccer.refplan.importance import ImportanceContext, match_importance
 from soccer.refplan.model import LunchWindow, PlanInput, PMatch, PRef, Weights
 from soccer.scheduling import effective_match_duration, referee_staffing_for
 
