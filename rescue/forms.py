@@ -951,7 +951,9 @@ class RescueReviewAssignmentForm(forms.Form):
 
     def __init__(self, *args, league, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["review_block"].queryset = RescueReviewBlock.objects.filter(league=league)
+        self.fields["review_block"].queryset = RescueReviewBlock.objects.filter(
+            league=league, config__kind="document"
+        )
         self.fields["reviewer"].queryset = RescueDocumentReviewer.objects.filter(
             league=league
         ).select_related("user")

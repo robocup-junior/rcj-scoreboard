@@ -329,6 +329,7 @@ def test_contact_has_no_staff_rights_or_deadline_bypass(client, user, contact_te
     )
     document = RescueTeamDocument.objects.create(
         profile=get_or_create_team_profile(contact_team),
+        config=config,
         enabled=True,
         deadline=timezone.now() - timedelta(days=1),
     )
@@ -355,7 +356,7 @@ def test_account_services_keep_account_links_and_recheck_contacts(
         enabled=True,
     )
     RescueTeamDocument.objects.create(
-        profile=profile, enabled=True, deadline=timezone.now() + timedelta(days=1)
+        profile=profile, config=config, enabled=True, deadline=timezone.now() + timedelta(days=1)
     )
     file = CabinetFileFactory(tournament=team.league.tournament, team=team)
     survey = SurveyFactory(tournament=team.league.tournament)
@@ -621,14 +622,14 @@ def test_account_upload_and_survey_reservation_redirects_never_reveal_token(
     settings.MEDIA_ROOT = tmp_path
     team = contact_team
     profile = get_or_create_team_profile(team)
-    RescueDocumentConfig.objects.create(
+    config = RescueDocumentConfig.objects.create(
         tournament=team.league.tournament,
         league=team.league,
         enabled=True,
         blocks=[{"block_id": "b", "title": "Robot", "questions": [REQUIRED_TEXT_QUESTION]}],
     )
     RescueTeamDocument.objects.create(
-        profile=profile, enabled=True, deadline=timezone.now() + timedelta(days=1)
+        profile=profile, config=config, enabled=True, deadline=timezone.now() + timedelta(days=1)
     )
     survey = SurveyFactory(tournament=team.league.tournament)
     reservation = RescueReservationFactory(tournament=team.league.tournament, leagues=[team.league])
@@ -654,7 +655,12 @@ def test_account_upload_and_survey_reservation_redirects_never_reveal_token(
 def test_rotation_keeps_documents_and_revokes_every_service(host_client, contact_team):
     team = contact_team
     profile = get_or_create_team_profile(team)
-    document = RescueTeamDocument.objects.create(profile=profile, answers={"q_text": "keep me"})
+    config = RescueDocumentConfig.objects.create(
+        tournament=team.league.tournament, league=team.league
+    )
+    document = RescueTeamDocument.objects.create(
+        profile=profile, config=config, answers={"q_text": "keep me"}
+    )
     old_token = profile.access_token
     rotate = reverse(
         "rescue:team_portal_regenerate",

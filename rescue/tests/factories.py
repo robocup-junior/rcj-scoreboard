@@ -87,8 +87,10 @@ class RescueTeamProfileFactory(factory.django.DjangoModelFactory):
 class RescueDocumentConfigFactory(factory.django.DjangoModelFactory):
     class Meta:
         model = "rescue.RescueDocumentConfig"
+        django_get_or_create = ("league", "kind")
 
     league = factory.SubFactory("core.tests.factories.LeagueFactory")
+    kind = "document"
     tournament = factory.LazyAttribute(lambda o: o.league.tournament)
     enabled = True
     blocks = factory.LazyFunction(list)
@@ -99,6 +101,9 @@ class RescueTeamDocumentFactory(factory.django.DjangoModelFactory):
         model = "rescue.RescueTeamDocument"
 
     profile = factory.SubFactory(RescueTeamProfileFactory)
+    config = factory.LazyAttribute(
+        lambda o: RescueDocumentConfigFactory(league=o.profile.team.league, enabled=False)
+    )
 
 
 class RescueDocumentFileFactory(factory.django.DjangoModelFactory):
@@ -133,6 +138,7 @@ class RescueReviewBlockFactory(factory.django.DjangoModelFactory):
         model = "rescue.RescueReviewBlock"
 
     league = factory.SubFactory("core.tests.factories.LeagueFactory")
+    config = factory.LazyAttribute(lambda o: RescueDocumentConfigFactory(league=o.league))
     client_key = factory.Sequence(lambda n: f"block-{n}")
     title = factory.Sequence(lambda n: f"Block {n}")
 
