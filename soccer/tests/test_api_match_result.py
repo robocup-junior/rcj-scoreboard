@@ -174,6 +174,7 @@ def _assert_from_the_referee_app(entry, token, match, scorer):
     assert entry.remote_addr == "127.0.0.1"
     markers = entry_markers(entry)
     markers.pop("event", None)  # a named event (#399) depends on the write, not the link
+    assert markers.pop("context") == "gameplay"  # the app runs during a game
     assert markers == {
         "via_token": {"id": token.pk, "match": match.code},
         "tournament_id": match.stage.league.tournament_id,

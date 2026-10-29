@@ -7,9 +7,8 @@ event in CatiGoal's time order. For each step it does what a host would do here:
 - Swiss round: *generate* the next round, compare the pairing with CatiGoal's, then put
   CatiGoal's real pairing in place (so the real results can be entered), *auto-place* the
   round, *enter the results*, and compare the standings with CatiGoal's published table.
-- Final and third-place match (no semi-finals): a 2-team knockout "Final" auto-seeded
-  from the Swiss stage, and a 2-team knockout "Third place" seeded by hand with Swiss
-  places 3 and 4 (the scoreboard has no placement-match format yet).
+- Final and third-place match (no semi-finals): one knockout stage in the "Final and third
+  place" format (#373), auto-seeded with the Swiss stage's top four.
 - Round robin: generate, auto-place, enter results, compare the table.
 
 Then it compares each league's final ranking. Every difference is recorded with a cause:
@@ -40,11 +39,13 @@ from core.models import (
     Tournament,
     TournamentMembership,
 )
-from soccer import standings
+from soccer import ranking, standings
 from soccer.catigoal.replay_input import FORMAT
 from soccer.fixtures import FixtureGenerationError, generate_fixtures
 from soccer.fixtures.swiss import _dfs_pair, select_bye
 from soccer.models import (
+    FINAL_THIRD_SIZE,
+    KNOCKOUT_FINAL_THIRD,
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
@@ -172,7 +173,6 @@ class _League:
         self.teams: dict[str, Team] = {}
         self.swiss: Stage | None = None
         self.final: Stage | None = None
-        self.third: Stage | None = None
         self.rr: dict[int, Stage] = {}
         self.stopped = False
         self.cg_ranking_before: list[str] = []
@@ -361,37 +361,16 @@ class Replay:
                 lg.final = self._stage(
                     lg,
                     order=order,
-                    name="Final",
+                    name=spec["name"],
                     stage_type=STAGE_TYPE_SINGLE_ELIM,
                     entries=None,
-                    se_bracket_size=2,
-                    third_place_match=False,
+                    knockout_format=KNOCKOUT_FINAL_THIRD,
+                    se_bracket_size=FINAL_THIRD_SIZE,
+                    third_place_match=True,
                     seed_source_stage=lg.swiss,
                     referees_per_match=refs,
                 )
-                lg.third = self._stage(
-                    lg,
-                    order=order + 1,
-                    name="Third place",
-                    stage_type=STAGE_TYPE_SINGLE_ELIM,
-                    entries=None,
-                    se_bracket_size=2,
-                    third_place_match=False,
-                    # Seeded by hand from Swiss places 3-4, but still after the Swiss stage.
-                    seed_source_stage=lg.swiss,
-                    referees_per_match=refs,
-                )
-                order += 2
-                self.report.diff(
-                    lg.abbrev,
-                    spec["name"],
-                    "format",
-                    "Final (1st v 2nd) + third-place match (3rd v 4th), no semi-finals",
-                    "two 2-team knockout stages; 'Third place' seeded by hand",
-                    "unsupported",
-                    "No placement-match format; auto-seed only takes the top N. "
-                    "Page playoff (#373) is a different format and is not built yet either.",
-                )
+                order += 1
             else:
                 teams = sorted(
                     {lg.teams[t] for m in spec["matches"] for t in (m["home"], m["away"])},
@@ -591,31 +570,33 @@ class Replay:
             lg.stopped = True
             self.report.stopped[lg.abbrev] = f"{step}: auto-seed refused"
             return
-        self._set_entries(lg.third, [r.team for r in rows[2:4]])
 
         by_label = {m["label"]: m for m in spec["matches"]}
-        for stage, label in ((lg.final, "F"), (lg.third, "3RD")):
-            cg = by_label[label]
-            want = [lg.teams[cg["home"]], lg.teams[cg["away"]]]
-            have = [e.team for e in stage.entries.order_by("seed")]
-            if {t.pk for t in have} != {t.pk for t in want}:
-                pos = {r.team.pk: i for i, r in enumerate(rows, start=1)}
-                self.report.diff(
-                    lg.abbrev,
-                    f"{step} {label}",
-                    "seeding",
-                    "Swiss places " + " v ".join(str(pos[t.pk]) for t in want),
-                    "the scoreboard's Swiss places 1-2 / 3-4 are other teams",
-                    "rule",
-                    "Follows from the Swiss ranking difference.",
-                )
-                self._set_entries(stage, want)
-            generate_fixtures(stage, actor=self.actor)
-        mapping = []
-        for stage, label in ((lg.final, "F"), (lg.third, "3RD")):
-            mapping += self._map_matches(list(stage.matches.all()), [by_label[label]], lg)
-        for stage in (lg.final, lg.third):
-            self._autoplace(lg, stage, step, [p for p in mapping if p[0].stage_id == stage.pk])
+        want = [
+            lg.teams[by_label[label][side]] for label in ("F", "3RD") for side in ("home", "away")
+        ]
+        have = [e.team for e in lg.final.entries.order_by("seed")]
+        if {t.pk for t in have[:2]} != {t.pk for t in want[:2]} or {t.pk for t in have[2:]} != {
+            t.pk for t in want[2:]
+        }:
+            pos = {r.team.pk: i for i, r in enumerate(rows, start=1)}
+            self.report.diff(
+                lg.abbrev,
+                f"{step} seeding",
+                "seeding",
+                "Swiss places " + ", ".join(str(pos[t.pk]) for t in want),
+                "the scoreboard's Swiss places "
+                + ", ".join(str(pos[t.pk]) for t in have)
+                + " are the seeds",
+                "rule",
+                "Follows from the Swiss ranking difference.",
+            )
+            self._set_entries(lg.final, want)
+        generate_fixtures(lg.final, actor=self.actor)
+        mapping = self._map_matches(
+            list(lg.final.matches.all()), [by_label["F"], by_label["3RD"]], lg
+        )
+        self._autoplace(lg, lg.final, step, mapping)
         self._enter_results(lg, step, mapping)
 
     # -- round robin ---------------------------------------------------------------------
@@ -794,16 +775,9 @@ class Replay:
             return
         ranked: list[Team] = []
         if lg.final is not None:
-            for stage in (lg.final, lg.third):
-                match = stage.matches.filter(status=Match.Status.COMPLETED).first()
-                if match is None:
-                    return
-                home_won = match.home_goals > match.away_goals
-                ranked += (
-                    [match.home_team, match.away_team]
-                    if home_won
-                    else [match.away_team, match.home_team]
-                )
+            if lg.final.matches.exclude(status=Match.Status.COMPLETED).exists():
+                return
+            ranked = [row.team for row in ranking.final_ranking(lg.final).rows]
         last = lg.swiss or (list(lg.rr.values())[-1] if lg.rr else None)
         if last is not None:
             ranked += [r.team for r in standings.compute(last) if r.team not in ranked]

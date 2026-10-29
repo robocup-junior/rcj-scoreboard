@@ -42,13 +42,18 @@ from django.db.models.signals import m2m_changed, post_delete, pre_delete, pre_s
 from django.dispatch import receiver
 
 from core.activity_tags import (
+    RESULT_EVENTS,
     TAG_VERSION,
+    check_context_markers,
     check_markers,
     classify,
     involves_of,
     link_involves,
+    merge_involves,
     prefetched_tags,
+    replaced_involves,
     source_of,
+    write_context_of,
 )
 
 _SCOPES: dict[type[Model], str] = {}
@@ -123,6 +128,7 @@ def _get_additional_data(self) -> dict:
     # signal) does, just before. ``None``: a many-to-many entry, or a caller of its own.
     action = self.__dict__.pop("_audit_action", None)
     return {
+        **write_context_of(self),
         **(_MARKERS.get() or {}),
         "tournament_id": tournament_id if tournament_id is not None else tournament_id_for(self),
         # Signal-written: ``self`` holds the saved values. Trimmed to what the entry did not
@@ -405,6 +411,7 @@ def audit_context(*, additional_data: dict | None = None, **context):
     if reserved := set(_RESERVED) & set(additional_data or {}):
         raise AuditScopeError(f"{sorted(reserved)} is derived from the object, not passed in")
     check_markers(additional_data or {})
+    check_context_markers(additional_data or {})
     if "additional_data" in context:
         raise TypeError("pass additional_data as a keyword, not inside the auditlog context")
     outer = auditlog_value.get(None)
@@ -431,6 +438,7 @@ def log_change(obj, *, action: int, actor=None, changes: dict, extra: dict | Non
     if reserved := set(_RESERVED) & set(extra):
         raise AuditScopeError(f"{sorted(reserved)} is derived from the object, not passed in")
     check_markers(extra)
+    check_context_markers(extra)
     scope = scope_data(obj)
     return LogEntry.objects.log_create(
         obj,
@@ -441,6 +449,7 @@ def log_change(obj, *, action: int, actor=None, changes: dict, extra: dict | Non
         actor_email=getattr(actor, "email", None),
         changes=changes,
         additional_data={
+            **write_context_of(obj),
             **(_MARKERS.get() or {}),
             **extra,
             **scope,
@@ -639,6 +648,7 @@ def _tag_entry(sender, instance, **kwargs):
     if instance.pk or not isinstance(data, dict):
         return
     check_markers(data)
+    check_context_markers(data)
     if "involves" not in data or "tournament_id" not in data:
         return
     model = instance.content_type.model_class()
@@ -649,9 +659,30 @@ def _tag_entry(sender, instance, **kwargs):
         {field_name(model, key): value for key, value in changes.items()},
         record=data.get("unchanged"),
         event=data.get("event"),
+        context=data.get("context"),
     )
     context = auditlog_value.get(None)
     web = _is_live(context) and bool(context.get("remote_addr"))
     data.update(category=category, source=source_of(data, web=web), tag_v=TAG_VERSION)
     if event is not None:
         data["event"] = event
+    _add_context_involvement(instance, data, model, changes, event)
+
+
+def _add_context_involvement(instance, data: dict, model, changes: dict, event) -> None:
+    """Fold the entry's context into ``involves``: the match it happened during, the old
+    target of a changed key (a module taken off a robot) and, on a result line, who submitted
+    it (the account, or the referee-app link by id: never its secret)."""
+    extra: dict = {}
+    if match := data.pop("context_match", None):
+        extra.update(match_id=match["id"], match_code=match["code"])
+    label = model._meta.label if model else ""
+    extra.update(replaced_involves(label, {field_name(model, k): v for k, v in changes.items()}))
+    if event in RESULT_EVENTS:
+        via = data.get("via_token")
+        if via:
+            extra["link_ids"] = [via["id"]]
+        elif instance.actor_id:
+            extra["user_ids"] = [instance.actor_id]
+    if extra:
+        data["involves"] = merge_involves(data["involves"], extra)
