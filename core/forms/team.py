@@ -1,5 +1,6 @@
 from django import forms
 
+from core.affiliation import ORGANIZATIONS_HELP, OrganizationsField
 from core.models import Team, TeamContact
 
 
@@ -26,6 +27,9 @@ class PinnedParentUniqueMixin:
 
 class TeamForm(PinnedParentUniqueMixin, forms.ModelForm):
     pinned_field = "league"
+    organizations = OrganizationsField(
+        help_text=ORGANIZATIONS_HELP + " Staff only: hosts, committees and scorekeepers see it."
+    )
 
     class Meta:
         model = Team
@@ -34,6 +38,8 @@ class TeamForm(PinnedParentUniqueMixin, forms.ModelForm):
             "country",
             "start_number",
             "seed",
+            "organizations",
+            "region",
         ]
 
     def __init__(self, *args, league=None, **kwargs):

@@ -14,3 +14,11 @@ def render_with_error_aria(field):
         attrs["aria-invalid"] = "true"
         attrs["aria-describedby"] = f"{field.id_for_label}_errors"
     return field.as_widget(attrs=attrs)
+
+
+@register.filter
+def region_name(slug):
+    """The RCJ region's name for a stored slug (blank for none)."""
+    from core.affiliation import region_name as lookup
+
+    return lookup(slug or "")

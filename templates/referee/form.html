@@ -31,6 +31,12 @@
     {% if not form.leagues.field.queryset %}<p class="setup-note">This tournament has no leagues yet. Eligibility can be added later.</p>{% endif %}
     {% if form.leagues.errors %}<div id="referee-leagues-errors" class="invalid-feedback d-block">{{ form.leagues.errors }}</div>{% endif %}
   </fieldset>
+  <fieldset class="setup-section">
+    <legend>Organization and region</legend>
+    <p class="setup-intro">Kept for staff only. Used to find conflicts of interest with teams.</p>
+    {% include "soccer/_setup_field.html" with field=form.organizations %}
+    {% include "soccer/_setup_field.html" with field=form.region %}
+  </fieldset>
   <fieldset class="setup-section" aria-describedby="referee-conflicts-help{% if form.conflict_teams.errors %} referee-conflicts-errors{% endif %}">
     <legend>Conflicts of interest</legend>
     <p id="referee-conflicts-help" class="setup-intro">{{ form.conflict_teams.help_text }}{% if form.instance.pk %} Hosts and admins can record why on the referee's page.{% endif %}</p>

@@ -26,6 +26,13 @@
   Experience: {% if referee.experience_level is not None %}<strong>{{ referee.experience_level }}</strong> / 5{% if referee.is_experienced %} (experienced){% endif %}{% else %}not assessed{% endif %}
   {% if referee.past_events is not None %}&middot; {{ referee.past_events }} past event{{ referee.past_events|pluralize }}{% endif %}
 </p>
+{% if "referees.manage" in caps and referee.organizations or "referees.manage" in caps and referee.region %}
+<p class="text-muted">
+  {% if referee.organizations %}Organization: {{ referee.organizations|join:", " }}{% endif %}
+  {% if referee.organizations and referee.region %}&middot;{% endif %}
+  {% if referee.region %}Region: {{ referee.get_region_display }}{% endif %}
+</p>
+{% endif %}
 {% if "referees.manage" in caps and referee.user %}<p class="text-muted">Login account: <code>{{ referee.user.email }}</code></p>{% endif %}
 {% if "referees.manage" in caps and referee.notes %}<p>{{ referee.notes|linebreaksbr }}</p>{% endif %}
 

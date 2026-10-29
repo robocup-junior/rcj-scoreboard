@@ -16,6 +16,8 @@ from django.db.models.signals import m2m_changed
 from django.dispatch import receiver
 from django.utils import timezone as dj_timezone
 
+from core.affiliation import validate_organizations
+from core.regions import region_choices
 from soccer.models.match import Match
 
 #: 3.0 and up counts as experienced; the auto-placer and the labels read this one value.
@@ -60,6 +62,23 @@ class Referee(models.Model):
         blank=True,
         verbose_name="Past events refereed",
         help_text="How many events this person has refereed before. For information only.",
+    )
+    organizations = models.JSONField(
+        default=list,
+        blank=True,
+        validators=[validate_organizations],
+        verbose_name="Organizations / schools",
+        help_text=(
+            "Schools or clubs this person belongs to (several allowed). Staff only, "
+            "never shown publicly."
+        ),
+    )
+    region = models.CharField(
+        max_length=50,
+        choices=region_choices,
+        blank=True,
+        default="",
+        help_text="This person's RCJ region. Staff only, never shown publicly.",
     )
     notes = models.TextField(
         blank=True,

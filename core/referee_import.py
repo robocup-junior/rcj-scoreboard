@@ -15,6 +15,13 @@ from typing import IO
 
 from django.core.exceptions import ValidationError
 
+from core.affiliation import (
+    name_key,
+    parse_region,
+    region_name,
+    split_organizations,
+    validate_organizations,
+)
 from core.csv_import import _EXTRA_CELLS_KEY, MAX_ROWS, ParsedImport, ParsedRow, _file_error
 from core.models import League, Team
 from soccer.assignments import scheduled_assignments_against
@@ -35,6 +42,8 @@ COLUMNS = (
     "active",
     "experience",
     "past_events",
+    "organizations",
+    "region",
     "eligible_leagues",
     "available_windows",
     "cannot_host",
@@ -64,6 +73,8 @@ _DEFAULTS = {
     "active": True,
     "experience": None,
     "past_events": None,
+    "organizations": [],
+    "region": "",
     "league_ids": [],
     "windows": [],
     "conflict_team_ids": [],
@@ -71,9 +82,8 @@ _DEFAULTS = {
 
 
 def normalize_name(s: str) -> str:
-    """Case-, whitespace- and Unicode-form-insensitive key; accents are kept (Wéber is not
-    Weber), but a decomposed "ü" (u + U+0308, as some macOS exports write it) is "ü"."""
-    return " ".join(unicodedata.normalize("NFC", s).split()).casefold()
+    """Case-, whitespace- and Unicode-form-insensitive key (see ``core.affiliation.name_key``)."""
+    return name_key(s)
 
 
 class _NonexistentTime(ValueError):
@@ -444,6 +454,24 @@ def _parse_row(raw: dict, row_number: int, present: set, lookups: _Lookups, tour
             else:
                 data["past_events"] = value
 
+    if "organizations" in present:
+        organizations = split_organizations(cell("organizations"))
+        try:
+            validate_organizations(organizations)
+        except ValidationError as exc:
+            errors["organizations"] = exc.messages[0]
+        else:
+            data["organizations"] = organizations
+
+    if "region" in present:
+        try:
+            data["region"] = parse_region(cell("region"))
+        except ValueError:
+            errors["region"] = (
+                f"Not an RCJ region: {cell('region')!r}. Use a region's name or code, "
+                "e.g. Germany or new-zealand."
+            )
+
     if "eligible_leagues" in present:
         _parse_leagues(cell("eligible_leagues"), lookups, errors, data)
     warnings: dict[str, str] = {}
@@ -600,6 +628,8 @@ def _fill_from_existing(row: ParsedRow, referee: Referee, state, lookups: _Looku
     data.setdefault("active", referee.active)
     data.setdefault("experience", _level_text(referee.experience_level))
     data.setdefault("past_events", referee.past_events)
+    data.setdefault("organizations", list(referee.organizations))
+    data.setdefault("region", referee.region)
 
     old_name = f"{referee.first_name} {referee.last_name}"
     if (data["first_name"], data["last_name"]) != (referee.first_name, referee.last_name):
@@ -617,6 +647,15 @@ def _fill_from_existing(row: ParsedRow, referee: Referee, state, lookups: _Looku
     if data["past_events"] != referee.past_events:
         row.diff["past_events"] = (
             f"{_or_none(referee.past_events)} → {_or_none(data['past_events'])}"
+        )
+
+    if data["organizations"] != list(referee.organizations):
+        row.diff["organizations"] = (
+            f"{_list_text(referee.organizations)} → {_list_text(data['organizations'])}"
+        )
+    if data["region"] != referee.region:
+        row.diff["region"] = (
+            f"{region_name(referee.region) or '(none)'} → {region_name(data['region']) or '(none)'}"
         )
 
     old_league_ids = state.league_ids[pk]
@@ -653,6 +692,10 @@ def _fill_from_existing(row: ParsedRow, referee: Referee, state, lookups: _Looku
 def _level_text(level) -> str | None:
     """A stored level as the JSON-safe text ``_parse_experience`` produces."""
     return None if level is None else str(level.quantize(Decimal("0.1")))
+
+
+def _list_text(items) -> str:
+    return "; ".join(items) or "(none)"
 
 
 def _yes_no(value: bool) -> str:
@@ -692,6 +735,8 @@ def current_data(referee: Referee) -> dict:
         "active": referee.active,
         "experience": _level_text(referee.experience_level),
         "past_events": referee.past_events,
+        "organizations": list(referee.organizations),
+        "region": referee.region,
         "league_ids": list(referee.league_eligibilities.values_list("league_id", flat=True)),
         "windows": [
             [start.isoformat(), end.isoformat()]

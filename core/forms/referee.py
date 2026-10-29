@@ -5,6 +5,7 @@ from django import forms
 from django.contrib.auth import get_user_model
 from django.utils import timezone as dj_timezone
 
+from core.affiliation import OrganizationsField
 from core.forms.datetime import TournamentDateTimeField
 from core.models import League, Team
 from soccer.assignments import update_conflicts
@@ -115,6 +116,8 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
         ),
     )
 
+    organizations = OrganizationsField()
+
     conflict_teams = conflict_teams_field(
         required=False, label="Conflicts of interest", help_text=CONFLICT_EDIT_HELP
     )
@@ -129,7 +132,16 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
 
     class Meta:
         model = Referee
-        fields = ["first_name", "last_name", "active", "experience_level", "past_events", "notes"]
+        fields = [
+            "first_name",
+            "last_name",
+            "active",
+            "experience_level",
+            "past_events",
+            "organizations",
+            "region",
+            "notes",
+        ]
         widgets = {"notes": forms.Textarea(attrs={"rows": 3})}
 
     def __init__(self, *args, tournament, **kwargs):

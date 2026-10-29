@@ -180,6 +180,7 @@ class TeamModelAdmin(admin.ModelAdmin):
     fieldsets = (
         (None, {"fields": ("league", "name", "country", "created_at")}),
         ("Seeding", {"fields": ("seed", "start_number")}),
+        ("Affiliation (staff only)", {"fields": ("organizations", "region")}),
         ("Mentor / members (member-only)", {"fields": ("mentor_name", "mentor_email", "members")}),
         ("Advanced", {"fields": ("external_ref",), "classes": ("collapse",)}),
     )

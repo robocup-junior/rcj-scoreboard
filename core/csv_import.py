@@ -12,11 +12,13 @@ from django.core.exceptions import ValidationError
 from django.core.validators import EmailValidator
 from django_countries import Countries
 
+from core.affiliation import parse_region, split_organizations, validate_organizations
 from core.models import League
 from core.team_contacts import MAX_CONTACTS, clean_contact, parse_contact_lines
 
 CONTACT_COLUMNS = ("contact_kind", "contact_name", "contact_email")
-# Header order of the example file. Only the contact columns are optional.
+AFFILIATION_COLUMNS = ("organizations", "region")
+# Header order of the example file. Only the contact and affiliation columns are optional.
 COLUMNS = (
     "name",
     "country",
@@ -25,9 +27,10 @@ COLUMNS = (
     "mentor_name",
     "mentor_email",
     "members",
+    *AFFILIATION_COLUMNS,
     *CONTACT_COLUMNS,
 )
-EXPECTED_COLUMNS = frozenset(COLUMNS) - set(CONTACT_COLUMNS)
+EXPECTED_COLUMNS = frozenset(COLUMNS) - set(CONTACT_COLUMNS) - set(AFFILIATION_COLUMNS)
 # Older files may put all of a team's contacts in one quoted ``contacts`` cell instead.
 _ALLOWED_COLUMNS = frozenset(COLUMNS) | {"contacts"}
 
@@ -173,6 +176,24 @@ def _parse_row(raw: dict, row_number: int) -> ParsedRow:
         errors["country"] = f"Not a valid ISO-2 country code: {country!r}"
     elif country:
         data["country"] = country.upper()
+
+    # Like the other optional cells, blank leaves an existing team's value alone.
+    if cell("organizations"):
+        organizations = split_organizations(cell("organizations"))
+        try:
+            validate_organizations(organizations)
+        except ValidationError as exc:
+            errors["organizations"] = exc.messages[0]
+        else:
+            data["organizations"] = organizations
+    if cell("region"):
+        try:
+            data["region"] = parse_region(cell("region"))
+        except ValueError:
+            errors["region"] = (
+                f"Not an RCJ region: {cell('region')!r}. Use a region's name or code, "
+                "e.g. Germany or new-zealand."
+            )
 
     _optional_non_negative_int(cell("seed"), "seed", errors, data)
     _optional_non_negative_int(cell("start_number"), "start_number", errors, data)

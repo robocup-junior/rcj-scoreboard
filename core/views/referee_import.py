@@ -19,6 +19,7 @@ from django.shortcuts import redirect, render
 from django.views import View
 from django.views.generic.edit import FormView
 
+from core.affiliation import region_name
 from core.crud import FormPageMixin
 from core.forms.referee import RefereeImportUploadForm
 from core.mixins import CapabilityRequiredMixin
@@ -48,6 +49,8 @@ _DIFF_LABELS = {
     "active": "active",
     "experience": "experience",
     "past_events": "past events",
+    "organizations": "organizations",
+    "region": "region",
     "eligible_leagues": "leagues",
     "available_windows": "available",
     "cannot_host": "can't referee",
@@ -59,6 +62,8 @@ _ERROR_LABELS = {
     "active": "Active",
     "experience": "Experience",
     "past_events": "Past events",
+    "organizations": "Organizations",
+    "region": "Region",
     "eligible_leagues": "Leagues",
     "available_windows": "Available",
     "cannot_host": "Can't referee",
@@ -72,6 +77,8 @@ _COLUMN_OF = {
     "active": "active",
     "experience": "experience",
     "past_events": "past_events",
+    "organizations": "organizations",
+    "region": "region",
     "league_ids": "eligible_leagues",
     "windows": "available_windows",
     "conflict_team_ids": "cannot_host",
@@ -118,6 +125,10 @@ def _display_rows(rows, tournament) -> list[dict]:
                 "experience_change": row.diff.get("experience", ""),
                 "past_events": data.get("past_events"),
                 "past_events_change": row.diff.get("past_events", ""),
+                "organizations": data.get("organizations") or [],
+                "organizations_change": row.diff.get("organizations", ""),
+                "region": region_name(data.get("region", "")),
+                "region_change": row.diff.get("region", ""),
                 "errors": [(_ERROR_LABELS.get(key, key), text) for key, text in row.errors.items()],
                 "warnings": [
                     (_ERROR_LABELS.get(key, key), text) for key, text in row.warnings.items()
@@ -161,8 +172,19 @@ def template_rows(tournament) -> list[list[str]]:
     if tournament.end_date > day_one:
         windows.append(f"{day_one + datetime.timedelta(days=1):%Y-%m-%d} 09:00-12:00")
     return [
-        ["Mia", "Schulz", "yes", "3.5", "4", ", ".join(codes[:2]), "; ".join(windows), ""],
-        ["Tim", "Roth", "yes", "", "", ", ".join(codes[:1]), "", ""],
+        [
+            "Mia",
+            "Schulz",
+            "yes",
+            "3.5",
+            "4",
+            "Gymnasium Nord; Robo Club Zilina",
+            "Slovakia",
+            ", ".join(codes[:2]),
+            "; ".join(windows),
+            "",
+        ],
+        ["Tim", "Roth", "yes", "", "", "", "", ", ".join(codes[:1]), "", ""],
     ]
 
 
@@ -379,7 +401,7 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
             is_new = referee.pk is None
             fields = {"first_name": data["first_name"], "last_name": data["last_name"]}
             # A column the file lacks leaves that field as it is now, not as it was at preview.
-            for field in ("active", "experience", "past_events"):
+            for field in ("active", "experience", "past_events", "organizations", "region"):
                 if is_new or field in columns:
                     fields[field] = data[field]
             if fields.get("experience") is not None:
