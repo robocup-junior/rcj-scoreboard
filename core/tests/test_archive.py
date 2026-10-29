@@ -476,6 +476,10 @@ COMMANDS = {
         "refused: only creates a new tournament; --reset of an archived replay raises "
         "CommandError (soccer/tests/test_replay_catigoal.py)"
     ),
+    "sync_calendar_feeds": (
+        "allowed: skips archived tournaments itself and records nothing for them "
+        "(core/tests/test_ical_runner.py)"
+    ),
     "audit_schedule_templates": (
         "refused: --repair skips archived tournaments (reported) unless --force "
         "(soccer/tests/test_audit_schedule_templates_command.py)"
