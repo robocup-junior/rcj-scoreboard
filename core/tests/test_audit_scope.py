@@ -348,8 +348,10 @@ def test_update_entries_store_the_rest_of_the_record(tournament):
 
 
 def test_deferred_fields_stay_out_of_the_stored_record(tournament):
-    referee = soccer_factories.RefereeFactory(tournament=tournament, notes="private", position=3)
-    deferred = Referee.objects.defer("notes", "position").get(pk=referee.pk)
+    referee = soccer_factories.RefereeFactory(
+        tournament=tournament, notes="private", experience_level=3
+    )
+    deferred = Referee.objects.defer("notes", "experience_level").get(pk=referee.pk)
     deferred.active = False
     deferred.save(update_fields=["active"])
 
@@ -358,7 +360,7 @@ def test_deferred_fields_stay_out_of_the_stored_record(tournament):
         .get(action=LogEntry.Action.UPDATE)
         .additional_data["unchanged"]
     )
-    assert "notes" not in unchanged and "position" not in unchanged  # unknown, not guessed
+    assert "notes" not in unchanged and "experience_level" not in unchanged  # unknown, not guessed
     assert unchanged["first_name"] == referee.first_name
 
 

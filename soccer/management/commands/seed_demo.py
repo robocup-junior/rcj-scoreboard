@@ -8,6 +8,7 @@ looked up by natural key first, which makes a second run a no-op.
 import datetime
 import zoneinfo
 from dataclasses import dataclass
+from decimal import Decimal
 
 from auditlog.models import LogEntry
 from django.conf import settings
@@ -319,12 +320,14 @@ class Command(BaseCommand):
 
     def _referees(self, leagues):
         tz = zoneinfo.ZoneInfo(self.tournament.timezone)
-        for position, (first, last, abbrevs, days, active) in enumerate(REFEREES, start=1):
+        for index, (first, last, abbrevs, days, active) in enumerate(REFEREES):
+            # The first few referees count as experienced (3.0 and up), the rest step down.
+            level = max(Decimal("1.0"), Decimal("4.5") - Decimal("0.5") * index)
             ref, _ = Referee.objects.get_or_create(
                 tournament=self.tournament,
                 first_name=first,
                 last_name=last,
-                defaults={"active": active, "position": position},
+                defaults={"active": active, "experience_level": level},
             )
             for abbrev in abbrevs:
                 RefereeLeagueEligibility.objects.get_or_create(referee=ref, league=leagues[abbrev])
