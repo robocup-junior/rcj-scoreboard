@@ -30,6 +30,7 @@ from soccer.inspection_photos import (
 )
 from soccer.models import RobotPhoto
 from soccer.tests.factories import LeagueInspectionProfileFactory, RobotPhotoFactory
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -299,7 +300,8 @@ class TestUploadAndServe:
         _post(inspector_client, team, "front")
         photo = RobotPhoto.objects.get()
         yesterday = photo.photo_date - datetime.timedelta(days=1)
-        RobotPhoto.objects.filter(pk=photo.pk).update(photo_date=yesterday)
+        with unlogged_writes("test data: the photo is moved to yesterday"):
+            RobotPhoto.objects.filter(pk=photo.pk).update(photo_date=yesterday)
         page = inspector_client.get(
             _url(team, "robot_inspection"), {"date": yesterday.isoformat()}
         ).content.decode()
