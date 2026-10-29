@@ -6,7 +6,7 @@ from pathlib import Path
 import environ
 from django.core.exceptions import ImproperlyConfigured
 
-from rcj_scoreboard.caches import is_per_process_cache
+from rcj_scoreboard.caches import is_per_process_cache, keep_counters_for_their_window
 from rcj_scoreboard.hosts import is_loopback_host
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -89,7 +89,11 @@ DATABASES = {"default": env.db("DATABASE_URL", default=f"sqlite:///{BASE_DIR / '
 # needs only the stack's Postgres (`manage.py createcachetable`, run by start-web.sh). Its
 # increments are not atomic, so limits are approximate under concurrency. rediscache://
 # also parses, but the `redis` client is not a dependency.
-CACHES = {"default": env.cache("CACHE_URL", default="locmemcache://")}
+# The database cache also needs a longer TIMEOUT and MAX_ENTRIES to keep a count for its
+# whole hour (see keep_counters_for_their_window).
+CACHES = {
+    "default": keep_counters_for_their_window(env.cache("CACHE_URL", default="locmemcache://"))
+}
 
 # Reverse proxies in front of the app. 0 ignores the caller-supplied X-Forwarded-For; set the
 # real hop count so rate limits bucket per client, not per proxy (see core/ratelimit.py).

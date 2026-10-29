@@ -1,11 +1,21 @@
+import datetime
 import os
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+from django.core.cache.backends.db import DatabaseCache
+from django.core.management import call_command
+from django.db import connection
+from django.utils import timezone
 
-from rcj_scoreboard.caches import is_per_process_cache
+from rcj_scoreboard.caches import (
+    COUNTER_MAX_ENTRIES,
+    COUNTER_TIMEOUT,
+    is_per_process_cache,
+    keep_counters_for_their_window,
+)
 from rcj_scoreboard.hosts import is_loopback_host
 
 LOOPBACK = ["localhost", "LOCALHOST", "localhost.", ".localhost", "*.localhost", "::1", "[::1]"]
@@ -103,3 +113,60 @@ def test_request_size_limits_are_set_explicitly():
     import rcj_scoreboard.settings as module
 
     assert module.DATA_UPLOAD_MAX_MEMORY_SIZE == module.FILE_UPLOAD_MAX_MEMORY_SIZE == 2_621_440
+
+
+DBCACHE = {"BACKEND": "django.core.cache.backends.db.DatabaseCache", "LOCATION": "rcj_cache_table"}
+
+
+def test_database_cache_keeps_counters_for_their_window():
+    config = keep_counters_for_their_window(DBCACHE)
+    assert config["TIMEOUT"] == COUNTER_TIMEOUT >= 3600
+    assert config["OPTIONS"]["MAX_ENTRIES"] == COUNTER_MAX_ENTRIES
+
+
+def test_cache_url_options_still_win():
+    explicit = {**DBCACHE, "TIMEOUT": 60, "OPTIONS": {"MAX_ENTRIES": 10, "CULL_FREQUENCY": 2}}
+    assert keep_counters_for_their_window(explicit) == explicit
+
+
+def test_other_cache_backends_are_unchanged():
+    locmem = {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}
+    assert keep_counters_for_their_window(locmem) == locmem
+
+
+def _counter_cache(config):
+    """A real DatabaseCache in a fresh table of the test database."""
+    table = "test_counter_cache"
+    call_command("createcachetable", table, verbosity=0)
+    params = {k: v for k, v in config.items() if k in ("TIMEOUT", "OPTIONS")}
+    return DatabaseCache(table, params), table
+
+
+def _expires(table):
+    with connection.cursor() as cursor:
+        cursor.execute(f"SELECT expires FROM {table}")
+        (value,) = cursor.fetchone()
+    return value if timezone.is_aware(value) else timezone.make_aware(value, datetime.UTC)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(("config", "keeps_the_hour"), [(DBCACHE, False), (None, True)])
+def test_an_increment_keeps_the_counter_for_the_hour(config, keeps_the_hour):
+    """django-ratelimit adds a counter for its window, then ``incr``s it, and
+    DatabaseCache.incr re-sets it with the default TIMEOUT. The plain default (300 s)
+    shows the loss; the settings' options keep the hour."""
+    cache, table = _counter_cache(config or keep_counters_for_their_window(DBCACHE))
+    cache.add("site", 1, 3600 + 5)
+    cache.incr("site")
+    left = (_expires(table) - timezone.now()).total_seconds()
+    assert (left > 3500) is keeps_the_hour
+
+
+@pytest.mark.django_db
+def test_a_burst_of_counters_does_not_cull_a_live_one():
+    """With the default MAX_ENTRIES (300) a burst of distinct clients culls live counters."""
+    cache, _ = _counter_cache(keep_counters_for_their_window(DBCACHE))
+    cache.add("a-site", 7, 3600)  # sorts first, so a cull would take it
+    for i in range(400):
+        cache.add(f"client-{i}", 1, 3600)
+    assert cache.get("a-site") == 7

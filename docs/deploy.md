@@ -31,7 +31,11 @@ House style matches `rcj-slot-manager`.
    settings also refuse a process-local cache when `DEBUG=False`.
    Database-cache increments are not atomic, so the limits are
    approximate when requests overlap, which is acceptable for hourly
-   abuse limits.
+   abuse limits. Settings give the database cache a default `TIMEOUT` of
+   one hour and `MAX_ENTRIES` of 100000, so a counter lasts its whole
+   hour instead of expiring after 5 idle minutes or being culled by a
+   burst of clients; a `?timeout=` or `?max_entries=` in `CACHE_URL`
+   overrides them.
 3. **Enable the stack webhook.** Stack → *Webhooks* → enable, copy the
    URL into this repo's GitHub Actions secret `PORTAINER_WEBHOOK_URL`.
    The `deploy` job in `.github/workflows/ci.yml` POSTs to it after
