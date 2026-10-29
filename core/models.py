@@ -1376,6 +1376,7 @@ from core.notification_models import (  # noqa: E402, F401
     NotificationSettings,
     NotifiedItemState,
     NotifierStatus,
+    TeamFollow,
 )
 from core.shorturl import ShortLink  # noqa: E402, F401
 

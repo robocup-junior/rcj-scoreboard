@@ -7,7 +7,18 @@ nothing (a removed contact or a deactivated referee stops getting mail on the ne
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from core.models import NotificationOptIn, TeamContact
+from core.models import NotificationOptIn, TeamContact, TeamFollow
+
+
+@dataclass
+class FollowerPrefs:
+    """Stands in for an opt-in: a follower gets reminders and changes, nothing else."""
+
+    manage_token: str
+    reminders: bool = True
+    changes: bool = True
+    source: str = "follow"
+
 
 #: Other kinds of people who can be notified (#435: the accounts running an event). Each
 #: source is ``fn(tournament) -> iterable of (email, (scope_kind, id))``; the scope is where
@@ -35,15 +46,26 @@ def has_extra_role(user, tournament) -> bool:
 @dataclass
 class Audience:
     email: str
-    optin: NotificationOptIn
+    optin: NotificationOptIn | FollowerPrefs
     team_ids: set[int] = field(default_factory=set)
     referee_ids: set[int] = field(default_factory=set)
+    follow_team_ids: set[int] = field(default_factory=set)
     #: ``(kind, id)`` seats from ``AUDIENCE_SOURCES``, e.g. ``("user", 7)``.
     extra_scopes: set[tuple[str, int]] = field(default_factory=set)
 
     @property
     def reachable(self) -> bool:
-        return bool(self.team_ids or self.referee_ids or self.extra_scopes)
+        return bool(self.team_ids or self.referee_ids or self.follow_team_ids or self.extra_scopes)
+
+    @property
+    def manage_path(self) -> str:
+        if isinstance(self.optin, FollowerPrefs):
+            return f"/notify/follow/{self.optin.manage_token}/"
+        return f"/notify/{self.optin.manage_token}/"
+
+    @property
+    def all_team_ids(self) -> set[int]:
+        return self.team_ids | self.follow_team_ids
 
 
 def audience(tournament) -> dict[str, Audience]:
@@ -57,7 +79,7 @@ def audience(tournament) -> dict[str, Audience]:
         )
     }
     result = {email: Audience(email, optin) for email, optin in optins.items()}
-    if not optins:
+    if not optins and not follows_on(tournament):
         return {}
     for team_id, email in TeamContact.objects.filter(
         team__league__tournament=tournament
@@ -75,7 +97,24 @@ def audience(tournament) -> dict[str, Audience]:
         for email, scope in source(tournament):
             if (aud := result.get((email or "").lower())) is not None:
                 aud.extra_scopes.add(scope)
+    if follows_on(tournament):
+        for follow in TeamFollow.objects.filter(
+            tournament=tournament, confirmed_at__isnull=False, unsubscribed_at__isnull=True
+        ).order_by("pk"):
+            email = follow.email.lower()
+            aud = result.get(email)
+            if aud is None:
+                aud = result[email] = Audience(email, FollowerPrefs(follow.token))
+            aud.follow_team_ids.add(follow.team_id)
     return {email: aud for email, aud in result.items() if aud.reachable}
+
+
+def follows_on(tournament) -> bool:
+    from core.models import NotificationSettings
+
+    return NotificationSettings.objects.filter(
+        tournament=tournament, enabled=True, public_follow_enabled=True
+    ).exists()
 
 
 def enable_counts(tournament) -> dict:
@@ -87,5 +126,8 @@ def enable_counts(tournament) -> dict:
         "contacts": sum(1 for a in reach.values() if a.team_ids),
         "teams": len(teams),
         "referees": sum(1 for a in reach.values() if a.referee_ids),
+        "followers": TeamFollow.objects.filter(
+            tournament=tournament, confirmed_at__isnull=False, unsubscribed_at__isnull=True
+        ).count(),
         "welcomes": sum(1 for a in reach.values() if a.optin.source != "self"),
     }

@@ -438,6 +438,7 @@ PUBLIC = frozenset(
         "tournament:team_list",
         "tournament:team_list_all",
         "tournament:team_schedule",
+        "tournament:team_follow",
         "tournament:field_list",
         "tournament:field_detail",
         "tournament:field_list_all",
@@ -634,6 +635,8 @@ GLOBAL = {
     "core:mail_click": G_PUBLIC,  # tracking link, token in the URL
     "core:mail_open": G_PUBLIC,  # tracking pixel, token in the URL
     "core:notify_manage": G_PUBLIC,  # notification manage link, token in the URL
+    "core:notify_confirm": G_PUBLIC,  # follow confirmation page, token in the URL
+    "core:notify_follow": G_PUBLIC,  # stop-following page, token in the URL
     "core:shortlink_redirect": G_PUBLIC,
     "referee_app_link": G_PUBLIC,  # app-store fallback page
     "android_assetlinks": G_PUBLIC,

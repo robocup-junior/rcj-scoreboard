@@ -308,3 +308,38 @@ class NotifiedItemState(models.Model):
 
     def __str__(self):
         return f"{self.email} {self.item_key}"
+
+
+class TeamFollow(models.Model):
+    """A visitor following a team by email, after confirming the address.
+
+    Not audit-registered on purpose: it is a stranger's address (like ``Volunteer``), and
+    its own append-only ``events`` trail says what happened. Deleted when the tournament is
+    archived. Followers get public schedule data only.
+    """
+
+    tournament = models.ForeignKey(
+        "core.Tournament", on_delete=models.CASCADE, related_name="team_follows"
+    )
+    team = models.ForeignKey("core.Team", on_delete=models.CASCADE, related_name="follows")
+    email = models.EmailField()
+    token = models.CharField(max_length=43, unique=True, default=_new_manage_token, editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    confirmed_at = models.DateTimeField(null=True, blank=True)
+    unsubscribed_at = models.DateTimeField(null=True, blank=True)
+    events = models.JSONField(default=list, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(Lower("email"), "team", name="core_teamfollow_one_per_address")
+        ]
+
+    def __str__(self):
+        return f"{self.email} follows team {self.team_id}"
+
+    @property
+    def active(self) -> bool:
+        return self.confirmed_at is not None and self.unsubscribed_at is None
+
+    def record(self, event: str) -> None:
+        self.events = [*self.events, {"time": timezone.now().isoformat(), "event": event}]

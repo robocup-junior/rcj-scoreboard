@@ -1,8 +1,14 @@
 """Notification pages: settings, a person's own switch, and the token-gated manage page."""
 
-from django.core.exceptions import PermissionDenied
+from datetime import timedelta
+
+from django.conf import settings
+from django.contrib import messages
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.validators import validate_email
+from django.db import transaction
 from django.http import HttpResponse
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.utils.http import url_has_allowed_host_and_scheme
@@ -10,14 +16,28 @@ from django.views import View
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django.views.generic import TemplateView, UpdateView
+from django_ratelimit.core import is_ratelimited
 from django_ratelimit.decorators import ratelimit
 
+from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
 from core.audit import audit_context
 from core.crud import FormPageMixin
 from core.mail_views import _MailScopeMixin
-from core.mixins import CapabilityRequiredMixin, LoginRequiredVisibleMixin
-from core.models import NotificationOptIn, NotificationSettings, NotifierStatus
+from core.mixins import (
+    CapabilityRequiredMixin,
+    LeagueScopedMixin,
+    LoginRequiredVisibleMixin,
+    PublicOrMemberMixin,
+)
+from core.models import (
+    NotificationDelivery,
+    NotificationOptIn,
+    NotificationSettings,
+    NotifierStatus,
+    Team,
+    TeamFollow,
+)
 from core.notifications import optin as optins
 from core.notifications.audience import enable_counts, has_extra_role
 from core.notifications.forms import NotificationSettingsForm
@@ -328,3 +348,167 @@ class NotificationLookupView(_NotificationScopeMixin, TemplateView):
             deliveries=self.visible_deliveries().filter(email__iexact=email)[:20],
         )
         return ctx
+
+
+# --- public follow ----------------------------------------------------------------------------
+
+FOLLOW_NEUTRAL = (
+    "If this address can receive mail, we have sent it a confirmation link. "
+    "Following starts once you open it."
+)
+
+
+def _address_key(_group, request):
+    from core.views.auth import _rate_limit_email_key
+
+    return _rate_limit_email_key(_group, request)
+
+
+def _follow_conf(tournament):
+    conf = NotificationSettings.objects.filter(
+        tournament=tournament, enabled=True, public_follow_enabled=True
+    ).first()
+    return conf
+
+
+class TeamFollowView(PublicOrMemberMixin, LeagueScopedMixin, View):
+    """POST on the public team schedule: follow a team by email (double opt-in).
+
+    The answer never says whether the address is already subscribed, whether a limit was hit
+    or whether mail was sent. Limits: 10 per hour per client, 3 per day per address,
+    ``FOLLOW_EMAILS_PER_HOUR`` confirmations site-wide. The write runs under the tournament
+    lock, so an archive that lands first refuses it.
+    """
+
+    http_method_names = ["post"]
+
+    def post(self, request, *args, **kwargs):
+        team = get_object_or_404(Team, pk=self.kwargs["team_pk"], league=self.league)
+        back = self.url("tournament:team_schedule", team_pk=team.pk)
+        if _follow_conf(self.tournament) is None:  # off: same answer, nothing happens
+            messages.info(request, FOLLOW_NEUTRAL)
+            return redirect(back)
+        email = (request.POST.get("email") or "").strip().lower()
+        try:
+            validate_email(email)
+        except ValidationError:
+            messages.error(request, "Enter a valid email address.")
+            return redirect(back)
+        by_ip = is_ratelimited(
+            request, group="follow-ip", key=client_ip, rate="10/h", increment=True
+        )
+        by_address = is_ratelimited(
+            request, group="follow-address", key=_address_key, rate="3/d", increment=True
+        )
+        site_spent = (
+            NotificationDelivery.objects.filter(
+                kind=NotificationDelivery.Kind.FOLLOW_CONFIRM,
+                created_at__gt=timezone.now() - timedelta(hours=1),
+            ).count()
+            >= settings.FOLLOW_EMAILS_PER_HOUR
+        )
+        if not (by_ip or by_address or site_spent):
+            self._queue_confirmation(team, email)
+        messages.info(request, FOLLOW_NEUTRAL)
+        return redirect(back)
+
+    def _queue_confirmation(self, team, email):
+        import secrets
+
+        with transaction.atomic():
+            try:
+                lock_tournament(self.tournament.pk)
+            except TournamentArchived:
+                return
+            follow = TeamFollow.objects.filter(team=team, email__iexact=email).first()
+            if follow is not None and follow.active:
+                return  # already following: say nothing, send nothing
+            if follow is None:
+                follow = TeamFollow.objects.create(
+                    tournament=self.tournament, team=team, email=email
+                )
+                follow.record("requested")
+            else:
+                follow.unsubscribed_at = None
+                follow.record("requested again")
+            follow.save()
+            delivery = NotificationDelivery.objects.create(
+                tournament=self.tournament,
+                email=email,
+                kind=NotificationDelivery.Kind.FOLLOW_CONFIRM,
+                subject=f"Confirm: follow {team.name}",
+                payload={
+                    "heading": f"Follow {team.name}?",
+                    "lines": [
+                        f"Someone asked to follow {team.name} at {self.tournament.name} by email.",
+                        "If that was you, confirm below and you will get reminders and "
+                        "change notices about the team's schedule. If not, ignore this mail.",
+                    ],
+                    "link_path": f"/notify/confirm/{follow.token}/",
+                    "link_label": "Confirm following",
+                    "why": "this address was entered on the team's public schedule page",
+                },
+                dedupe_key=f"fc:{follow.pk}:{secrets.token_hex(4)}",
+            )
+            delivery.teams.add(team)
+
+
+@method_decorator(never_cache, name="dispatch")
+class NotifyConfirmView(View):
+    """``/notify/confirm/<token>/``: GET shows a button, POST confirms, so mail scanners that
+    prefetch links cannot confirm for the person."""
+
+    template_name = "notifications/confirm.html"
+
+    def _follow(self, token):
+        return TeamFollow.objects.select_related("team", "tournament").filter(token=token).first()
+
+    def get(self, request, token):
+        follow = self._follow(token)
+        return render(request, self.template_name, {"follow": follow})
+
+    @method_decorator(ratelimit(key=client_ip, rate="30/h", method="POST", block=False))
+    def post(self, request, token):
+        follow = self._follow(token)
+        if getattr(request, "limited", False):
+            return render(request, self.template_name, {"limited": True}, status=429)
+        if follow is None:
+            return render(request, self.template_name, {"follow": None})
+        if follow.tournament.is_archived or _follow_conf(follow.tournament) is None:
+            return render(
+                request, self.template_name, {"follow": follow, "refused": True}, status=423
+            )
+        if follow.confirmed_at is None or follow.unsubscribed_at is not None:
+            follow.confirmed_at, follow.unsubscribed_at = timezone.now(), None
+            follow.record("confirmed")
+            follow.save()
+        return render(request, self.template_name, {"follow": follow, "done": True})
+
+
+@method_decorator(csrf_exempt, name="dispatch")
+@method_decorator(never_cache, name="dispatch")
+class NotifyFollowManageView(View):
+    """``/notify/follow/<token>/``: stop following. Works without login; a POST body
+    ``List-Unsubscribe=One-Click`` is the RFC 8058 one-click. Allowed on archived
+    tournaments (withdrawing consent always is)."""
+
+    template_name = "notifications/follow_manage.html"
+
+    def _follow(self, token):
+        return TeamFollow.objects.select_related("team", "tournament").filter(token=token).first()
+
+    def get(self, request, token):
+        return render(request, self.template_name, {"follow": self._follow(token)})
+
+    @method_decorator(ratelimit(key=client_ip, rate="30/h", method="POST", block=False))
+    def post(self, request, token):
+        if getattr(request, "limited", False):
+            return render(request, self.template_name, {"limited": True}, status=429)
+        follow = self._follow(token)
+        if follow is not None and follow.unsubscribed_at is None:
+            follow.unsubscribed_at = timezone.now()
+            follow.record("unsubscribed")
+            follow.save()
+        if request.POST.get("List-Unsubscribe") == "One-Click":
+            return HttpResponse("Unsubscribed.", content_type="text/plain")
+        return render(request, self.template_name, {"follow": follow, "done": True})

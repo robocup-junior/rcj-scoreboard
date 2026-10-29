@@ -63,6 +63,16 @@ urlpatterns = [
     path(
         "notify/<str:token>/", notification_views.NotifyManageView.as_view(), name="notify_manage"
     ),
+    path(
+        "notify/confirm/<str:token>/",
+        notification_views.NotifyConfirmView.as_view(),
+        name="notify_confirm",
+    ),
+    path(
+        "notify/follow/<str:token>/",
+        notification_views.NotifyFollowManageView.as_view(),
+        name="notify_follow",
+    ),
     # --- Short URL redirect service (superuser-only admin, public redirect) ---
     path("shortlinks/", shorturl.ShortLinkListView.as_view(), name="shortlink_list"),
     path("shortlinks/new/", shorturl.ShortLinkCreateView.as_view(), name="shortlink_create"),

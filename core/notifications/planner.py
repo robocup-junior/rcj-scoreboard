@@ -45,7 +45,7 @@ from core.models import (
     Tournament,
     tournament_tz,
 )
-from core.notifications.audience import Audience, audience
+from core.notifications.audience import Audience, FollowerPrefs, audience
 from core.notifications.items import Item, all_items
 from core.notifications.passes import register_planner
 
@@ -109,7 +109,7 @@ class TournamentContext:
 
 def _recipient_items(ctx: TournamentContext, aud: Audience) -> dict[str, Item]:
     found: dict[str, Item] = {}
-    for team_id in aud.team_ids:
+    for team_id in aud.all_team_ids:
         for item in ctx.items.get(("team", team_id), []):
             found[item.key] = item
     for referee_id in aud.referee_ids:
@@ -154,8 +154,8 @@ def _describe_change(state: NotifiedItemState, tz: ZoneInfo) -> str:
 
 def _link_path(ctx: TournamentContext, aud: Audience, teams_by_id: dict[int, Team]) -> str:
     slug = ctx.tournament.slug
-    if aud.team_ids:
-        team = teams_by_id.get(min(aud.team_ids))
+    if aud.all_team_ids:
+        team = teams_by_id.get(min(aud.all_team_ids))
         if team is not None:
             return reverse(
                 "tournament:team_schedule",
@@ -224,7 +224,7 @@ def plan_recipient(
     want_reminders = conf.reminders_enabled and aud.optin.reminders
     want_changes = conf.changes_enabled and aud.optin.changes
     link = _link_path(ctx, aud, teams_by_id)
-    team_ids = set(aud.team_ids)
+    team_ids = set(aud.all_team_ids)
 
     def make(kind, key, subject, lines, heading, expires=None):
         payload = {
@@ -232,7 +232,10 @@ def plan_recipient(
             "lines": lines,
             "link_path": link,
             "link_label": "Open your schedule",
-            "manage_path": f"/notify/{aud.optin.manage_token}/",
+            "manage_path": aud.manage_path,
+            "why": "you follow a team"
+            if isinstance(aud.optin, FollowerPrefs)
+            else "your address was signed up for schedule emails",
         }
         if expires:
             payload["expires_at"] = expires.isoformat()
@@ -399,7 +402,7 @@ def _run(tournament, now, only_email, *, write, conf=None) -> list[RecipientPlan
             tournament=tournament, channel="email"
         ).values_list("email", flat=True)
     )
-    team_ids = {tid for a in reach.values() for tid in a.team_ids}
+    team_ids = {tid for a in reach.values() for tid in a.all_team_ids}
     teams_by_id = {t.pk: t for t in Team.objects.filter(pk__in=team_ids).select_related("league")}
     plans = [
         plan_recipient(

@@ -145,6 +145,7 @@ LOCKED = frozenset(
         "tournament:referee_plan_settings",
         "tournament:notification_settings",
         "tournament:my_notifications",
+        "tournament:team_follow",
         "tournament:delete",
         "tournament:catigoal_refresh",
         "tournament:setup_checklist_toggle",
@@ -369,6 +370,8 @@ ROOT = {
     "core:join": R_NONE,  # the code entry form; writes nothing
     "core:join_code": R_JOIN,
     "core:notify_manage": R_PRIVACY,
+    "core:notify_confirm": R_PRIVACY,
+    "core:notify_follow": R_PRIVACY,
     "core:my_teams": R_NONE,  # lists the caller's teams; writes nothing
     "core:organizer_request_create": R_NONE,  # a request, not a tournament row
     "core:organizer_request_list": R_NONE,
@@ -691,6 +694,16 @@ def _host_is_a_contact(world):
     return {"action": "on"}
 
 
+def _follow_a_team(world):
+    from core.models import NotificationSettings
+
+    NotificationSettings.objects.update_or_create(
+        tournament=world.tournament,
+        defaults={"enabled": True, "public_follow_enabled": True},
+    )
+    return {"email": "visitor@example.test"}
+
+
 def _team_with_a_contact(world):
     # The team form saves its contact formset (#359) in the same request.
     return {
@@ -786,6 +799,7 @@ VALID_WRITES = {
     "tournament:field_edit": (_field_for_soccer_only, {}),
     "tournament:field_edit_all": (_field_for_soccer_only, {}),
     "tournament:mail_compose": (lambda w: _mail_to_a_mentor(w), {}),
+    "tournament:team_follow": (_follow_a_team, {}),
     "tournament:my_notifications": (lambda w: _host_is_a_contact(w), {}),
     "tournament:notification_settings": (
         lambda w: {"reminders_enabled": "on", "reminder_lead_minutes": "30", "batch_minutes": "10"},
@@ -968,10 +982,16 @@ def test_a_portal_write_is_locked_for_every_credential(name, credential, setting
 # Public pages with a write: the view's own permission check comes before the lock
 # ---------------------------------------------------------------------------
 
+# Writes open to every visitor on purpose: following a team is the feature. Their archived
+# answer (423, nothing written) is tested in test_notifications_follow.py.
+_OPEN_TO_VISITORS = {"tournament:team_follow"}
+
 _PUBLIC_WRITES = sorted(
     r.name
     for r in TOURNAMENT_ROUTES
-    if issubclass(r.view, PublicOrMemberMixin) and unsafe_methods(r.view)
+    if issubclass(r.view, PublicOrMemberMixin)
+    and unsafe_methods(r.view)
+    and r.name not in _OPEN_TO_VISITORS
 )
 
 

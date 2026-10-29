@@ -343,6 +343,7 @@ EXPECTED_GATES = {
     },
     "PublicOrMemberMixin": {
         "tournament:team_schedule",
+        "tournament:team_follow",
         "rescue:landing",
         "soccer:landing",
         "rescue:league",
@@ -414,6 +415,8 @@ EXPECTED_GATES = {
         "core:mail_click",
         "core:mail_open",
         "core:notify_manage",
+        "core:notify_confirm",
+        "core:notify_follow",
         "core:shortlink_redirect",
         "healthz",
         "referee_app_link",
