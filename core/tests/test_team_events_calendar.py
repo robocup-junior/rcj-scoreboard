@@ -147,6 +147,6 @@ def test_a_mixed_league_and_sport_event_shows_in_each_leagues_view_and_counts_al
             url(tournament, view="day", date=tournament.start_date, league=shown.pk)
         ).content.decode()
         assert "Joint recap" in filtered, shown.abbrev
-    # A soccer committee sees it (a soccer league is in it) but cannot edit the Rescue part.
+    # Any committee involved edits it: a soccer committee has a soccer league in it.
     committee = client_for("soccer.committee").get(day(tournament)).content.decode()
-    assert "Joint recap" in committee and edit not in committee
+    assert "Joint recap" in committee and edit in committee

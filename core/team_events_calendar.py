@@ -6,7 +6,7 @@ a week view shows one band per day. Draft events show dashed, cancelled ones str
 
 Who sees what: an event shows to a caller who holds ``Cap.SCHEDULE_VIEW`` in one of the
 event's leagues (its own and those of its single teams); an event for nobody shows to anyone
-who may see a schedule at all. The editor link appears only for a caller who can edit all
+who may see a schedule at all. The editor link appears only for a caller who can edit any
 of the event's leagues. Staff text is never in a row.
 """
 
@@ -65,7 +65,7 @@ class TeamEventCalendar:
                     continue
             elif ctx.league_filter is not None or not shown_ids:
                 continue
-            event.editable = bool(league_ids) and all(
+            event.editable = any(
                 Cap.SCHEDULE_EDIT in ctx.staff.caps(league)
                 for league in all_leagues
                 if league.pk in league_ids
