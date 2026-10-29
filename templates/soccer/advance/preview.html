@@ -18,9 +18,7 @@
       </div>
     </div>
 
-    {% if state.under_supply %}
-      <div class="alert alert-error" role="alert">{{ state.reason_copy }}</div>
-    {% elif state.reason == "source_incomplete" %}
+    {% if state.reason == "source_incomplete" %}
       <div class="alert alert-info" role="alert">
         {{ state.reason_copy }}
         <a href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=state.source.pk %}">Open progress</a>
@@ -45,12 +43,52 @@
     {% endif %}
 
     {% if state.is_eligible %}
-      <form method="post"
+      <form method="post" id="advance-form"
             action="{% url 'soccer:advance_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
         {% csrf_token %}
         {% if confirmed_cut_token %}
           <input type="hidden" name="confirmed_cut_token" value="{{ confirmed_cut_token }}">
         {% endif %}
+        <input type="hidden" name="selection" value="1">
+        <div class="panel-subhead">Who advances</div>
+        <p class="form-actions-help" style="padding:0 18px">
+          You choose who advances. The teams that qualified are ticked; untick any of them
+          (a withdrawal or disqualification, say) and tick any other team instead. Seeds follow the
+          standings.
+        </p>
+        {% if state.plan.note %}
+          <div class="alert alert-warning" role="status" id="advance-note">{{ state.plan.note }}</div>
+        {% endif %}
+        <div class="table-wrap">
+          <table class="table table-sm align-middle" id="advance-picks">
+            <thead>
+              <tr>
+                <th scope="col">Advance</th>
+                <th scope="col">Rank</th>
+                <th scope="col">Team</th>
+                <th scope="col">Note</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for choice in state.plan.choices %}
+                <tr>
+                  <td>
+                    <input type="checkbox" name="advance" value="{{ choice.team.pk }}"
+                           id="advance-{{ choice.team.pk }}"
+                           aria-label="Advance {{ choice.team.name }}"
+                           {% if choice.ticked %}checked{% endif %}>
+                  </td>
+                  <td>{{ choice.rank|default:"–" }}</td>
+                  <td><label for="advance-{{ choice.team.pk }}">{{ choice.team.name }}</label></td>
+                  <td class="muted">
+                    {% if choice.withdrawn %}withdrawn from {{ state.source.name }}
+                    {% elif not choice.from_source %}not in {{ state.source.name }}{% endif %}
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
         <button type="submit" name="confirm" class="btn btn-primary">Advance stage</button>
       </form>
     {% endif %}

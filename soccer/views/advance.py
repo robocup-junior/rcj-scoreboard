@@ -21,8 +21,10 @@ from soccer.services.auto_seed import (
     AutoSeedError,
     AutoSeedTieAtCut,
     ConfirmedCutSnapshot,
+    SelectionPlan,
     auto_seed_from_source,
     seed_candidates,
+    selection_plan,
     target_capacity,
 )
 from soccer.views.seeding import _deserialize_cut_snapshot, _serialize_cut_snapshot
@@ -47,6 +49,8 @@ class _AdvanceState:
     reason_copy: str = ""
     blocking_count: int = 0
     cut_snapshot: ConfirmedCutSnapshot | None = None
+    # The host's pick list: qualifiers pre-ticked, everyone else tickable (never blocks).
+    plan: SelectionPlan | None = None
 
     @property
     def tie_at_cut(self) -> bool:
@@ -103,14 +107,10 @@ def _advance_state(target: Stage) -> _AdvanceState:
     state.rows = standings.compute(source)
     candidates = seed_candidates(target, source, state.rows)
     size = target_capacity(target, source, candidates)
-    state.under_supply = len(candidates) < size
+    state.plan = selection_plan(target, source)
+    # Fewer qualifiers than places never blocks: the host picks replacements or continues.
+    state.under_supply = bool(state.plan.note)
     state.cut = cut_at(candidates, size)
-    if state.under_supply:
-        return state.block(
-            Reason.UNDER_SUPPLY,
-            f"Under-supply: {len(candidates)} teams available, "
-            f"{'bracket' if target.stage_type == STAGE_TYPE_SINGLE_ELIM else 'stage'} wants {size}.",
-        )
     if state.cut.tie_at_cut:
         state.cut_snapshot = ConfirmedCutSnapshot(
             cut_position=size,
@@ -163,8 +163,18 @@ class AdvanceConfirmView(
             return self._fail(report, "seed", preflight.reason_copy)
 
         confirm_cut = _deserialize_cut_snapshot(request.POST.get("confirmed_cut_token"))
+        # The host's ticks decide who advances; a POST without the pick list (an old form)
+        # seeds the plain top N as before.
+        selected = None
+        if request.POST.get("selection"):
+            try:
+                selected = [int(v) for v in request.POST.getlist("advance")]
+            except ValueError:
+                return self._fail(report, "seed", "A ticked team is not a valid team id.")
         try:
-            seeded = auto_seed_from_source(target, confirm_cut=confirm_cut, actor=request.user)
+            seeded = auto_seed_from_source(
+                target, confirm_cut=confirm_cut, actor=request.user, selected_team_ids=selected
+            )
         except AutoSeedTieAtCut:
             messages.warning(
                 request,
