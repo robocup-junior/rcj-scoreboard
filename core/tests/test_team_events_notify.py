@@ -260,8 +260,9 @@ def test_an_account_running_an_event_counts_through_its_referee_seat(world):
     row.staff_users.add(referee.user)
     assert ("referee", referee.pk) in {i.scope for i in team_event_items(world.tournament)}
     stranger = UserFactory()
-    row.staff_users.add(stranger)  # an account with no referee seat has nothing to notify
-    assert len(team_event_items(world.tournament)) == 2
+    row.staff_users.add(stranger)  # an account with no referee seat is a user seat instead
+    scopes = {i.scope for i in team_event_items(world.tournament)}
+    assert ("user", stranger.pk) in scopes and ("referee", referee.pk) in scopes
 
 
 def test_staff_get_the_reminder_and_the_change_notice_like_teams_do(world):
@@ -332,3 +333,66 @@ def test_publish_counts_include_the_staff_addresses_once(world):
     row.staff_referees.add(referee)
     counts = affected_recipients(world.tournament, [row], "teams")
     assert counts["addresses"] == 2 and counts["staff"] == 1
+
+
+# --- volunteer and staff accounts (#435 / #184, decision 2026-10-29 late) ---------------------
+
+
+def staff_account(w, email="vol@example.test", *, optin=True):
+    from core.models import Volunteer
+
+    user = UserFactory(email=email)
+    Volunteer.objects.create(tournament=w.tournament, user=user, first_name="V", last_name="O")
+    if optin:
+        optins.record_optin(w.tournament, email, source="host")
+    return user
+
+
+def test_an_account_running_an_event_gets_reminders_and_changes_with_its_own_opt_in(world):
+    user = staff_account(world)
+    row = make(world)
+    row.staff_users.add(user)
+    assert ("user", user.pk) in {i.scope for i in team_event_items(world.tournament)}
+    plan(world, at(8))
+    row.place = "Room C"
+    row.save()
+    plan(world, at(9))
+    plan(world, at(9, 11))
+    plan(world, at(13, 30))
+    assert "vol@example.test" in {d.email for d in deliveries("change")}
+    assert "vol@example.test" in {d.email for d in deliveries("reminder")}
+
+
+def test_an_account_without_an_opt_in_is_not_told(world):
+    user = staff_account(world, optin=False)
+    make(world).staff_users.add(user)
+    plan(world, at(8))
+    plan(world, at(13, 30))
+    assert {d.email for d in deliveries("reminder")} == {"a@example.test"}
+
+
+def test_the_account_may_toggle_its_own_emails_and_a_stranger_may_not(world, client):
+    user = staff_account(world, optin=False)
+    stranger = UserFactory()
+    url = reverse("tournament:my_notifications", kwargs={"slug": world.tournament.slug})
+    client.force_login(user)
+    assert client.post(url, {"action": "on"}).status_code == 302
+    assert optins.has_active_optin(world.tournament, user.email)
+    client.force_login(stranger)
+    assert client.post(url, {"action": "on"}).status_code == 403
+
+
+def test_a_host_records_an_accounts_consent_and_it_welcomes_at_once(client, world):
+    from tests.helpers import make_caller
+
+    user = staff_account(world, optin=False)
+    client.force_login(make_caller("host", world.tournament))
+    url = reverse("tournament:team_event_people", kwargs={"slug": world.tournament.slug})
+    assert client.post(url, {f"notify_{user.pk}": "on"}).status_code == 400
+    assert not optins.has_active_optin(world.tournament, user.email)
+    response = client.post(url, {f"notify_{user.pk}": "on", f"consent_{user.pk}": "on"})
+    assert response.status_code == 302
+    assert optins.has_active_optin(world.tournament, user.email)
+    welcome = deliveries("welcome").get()
+    assert welcome.email == user.email and "log in" in " ".join(welcome.payload["lines"])
+    assert client.get(url).status_code == 200
