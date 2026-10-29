@@ -30,7 +30,7 @@
         {% for r in to_review %}
           <tr data-href="{% url 'core:organizer_request_review' pk=r.pk %}">
             <td><a class="row-link" href="{% url 'core:organizer_request_review' pk=r.pk %}">{{ r.name }}</a></td>
-            <td>{{ r.region.name }}</td>
+            <td>{{ r.get_region_display }}</td>
             <td class="mono">{{ r.start_date|date:"Y-m-d" }} → {{ r.end_date|date:"Y-m-d" }}</td>
             <td>{{ r.requester.email }}</td>
           </tr>
@@ -57,7 +57,7 @@
                 {{ r.name }}
               {% endif %}
             </td>
-            <td>{{ r.region.name }}</td>
+            <td>{{ r.get_region_display }}</td>
             <td class="mono">{{ r.start_date|date:"Y-m-d" }} → {{ r.end_date|date:"Y-m-d" }}</td>
             <td>
               {% if r.status == "approved" %}<span class="pill ok">approved</span>

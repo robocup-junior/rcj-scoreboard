@@ -1,0 +1,7 @@
+<section class="team-schedule" aria-label="Team schedule">
+  <div class="team-schedule-heading"><h2>Your schedule</h2><span>All times {{ tournament.timezone }}</span></div>
+  {% if not schedule.upcoming and not schedule.unscheduled and not schedule.past %}<div class="team-schedule-empty"><h3>No runs or matches scheduled yet</h3><p>Your appointments will appear here when the host publishes the schedule.</p></div>{% endif %}
+  {% if schedule.upcoming %}<div class="team-timeline">{% for row in schedule.upcoming %}{% include "team/_appointment.html" with next=forloop.first %}{% endfor %}</div>{% endif %}
+  {% if schedule.unscheduled %}<div class="team-unscheduled"><h3>Time to be confirmed</h3>{% for row in schedule.unscheduled %}<div><strong>{{ row.title }}</strong><p>{{ row.venue }} · {{ row.stage }}{% if row.round %} · {{ row.round }}{% endif %}</p></div>{% endfor %}</div>{% endif %}
+  {% if schedule.past %}<details class="team-recent"><summary>Recent activity <span>{{ schedule.past|length }}</span></summary>{% for row in schedule.past %}{% include "team/_appointment.html" with next=False %}{% endfor %}</details>{% endif %}
+</section>

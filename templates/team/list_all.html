@@ -1,17 +1,14 @@
 {% extends "tournament/_base_tournament.html" %}
-
-{% block topbar_crumbs_extra %}
-  <span class="sep">/</span>
-  <span class="cur">Teams</span>
-{% endblock %}
+{% load team_tags %}{% load form_extras %}
 
 {% block tournament_heading %}
   Teams <span class="muted">· {{ total_count }}</span>
 {% endblock %}
 
 {% block tournament_content %}
+{% include "_saved_filter_bar.html" with controls="team/_filter_controls.html" %}
 {% if teams_by_league %}
-  {% for league, teams in teams_by_league %}
+  {% for league, teams, league_caps in teams_by_league %}
     <div class="panel mb-3">
       <div class="panel-head">
         <div class="panel-title">
@@ -20,7 +17,7 @@
           </a>
           <span class="muted">· {{ teams|length }}</span>
         </div>
-        {% if can_edit %}
+        {% if "league.configure" in league_caps %}
           <div class="panel-actions">
             <a class="btn btn-outline-secondary btn-sm me-2"
                href="{% url 'tournament:team_import' slug=tournament.slug abbrev=league.abbrev %}">Import CSV</a>
@@ -37,16 +34,18 @@
             <th scope="col">Country</th>
             <th scope="col" class="text-end">Start #</th>
             <th scope="col" class="text-end">Seed</th>
-            {% if can_see_member_fields %}
-              <th scope="col">Mentor</th>
+            {% if "teams.affiliation.view" in league_caps %}<th scope="col">School / region</th>{% endif %}
+            {% if "teams.pii.view" in league_caps %}
+              <th scope="col">Contacts</th>
             {% endif %}
-            {% if can_edit %}<th scope="col" class="text-end">Actions</th>{% endif %}
+            {% if show_inspection %}<th scope="col">Inspection today</th>{% endif %}
+            {% if has_staff_role or "league.configure" in league_caps %}<th scope="col" class="text-end">Actions</th>{% endif %}
           </tr>
         </thead>
         <tbody>
           {% for team in teams %}
             <tr>
-              <td class="stack-title">{{ team.name }}</td>
+              <td class="stack-title"><a href="{% url 'tournament:team_schedule' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk %}">{{ team.name }}</a></td>
               <td data-label="Country">
                 {% if team.country %}
                   <span title="{{ team.country.name }}">{{ team.country.code }}</span>
@@ -54,18 +53,37 @@
               </td>
               <td class="text-end" data-label="Start #">{{ team.start_number|default:"—" }}</td>
               <td class="text-end" data-label="Seed">{{ team.seed|default:"—" }}</td>
-              {% if can_see_member_fields %}
-                <td data-label="Mentor">
-                  {% if team.mentor_name %}{{ team.mentor_name }}{% endif %}
+              {% if "teams.affiliation.view" in league_caps %}<td data-label="School / region">{% for org in team.organizations %}<div>{{ org }}</div>{% endfor %}{% if team.regions %}<small class="text-muted">{{ team.regions|region_names }}</small>{% endif %}{% if not team.organizations and not team.regions %}<span class="text-muted">&mdash;</span>{% endif %}</td>{% endif %}
+              {% if "teams.pii.view" in league_caps %}
+                <td data-label="Contacts">
+              {% for contact in team.contacts.all %}
+                    <div>{{ contact.get_kind_display }}: {{ contact.name }} {{ contact.email }}</div>
+                  {% empty %}
+                    {% if team.mentor_name %}{{ team.mentor_name }}{% endif %}
+                  {% endfor %}
                 </td>
               {% endif %}
-              {% if can_edit %}
-                <td class="text-end stack-actions" data-label="">
-                  <span class="row-actions">
+              {% if show_inspection %}
+                <td data-label="Inspection today">
+                  {% if team.inspection_status == "ok" %}<span class="pill ok">Passed</span>
+                  {% elif team.inspection_status == "failed" %}<span class="pill danger">Failed</span>
+                  {% else %}<span class="pill mute">Not inspected</span>{% endif %}
+                </td>
+              {% endif %}
+              {% if has_staff_role or "league.configure" in league_caps %}
+              <td class="text-end stack-actions" data-label="">
+                <span class="row-actions">
+                  {% if has_staff_role %}
+                    <a class="btn btn-sm btn-outline-secondary"
+                       href="{% url 'tournament:team_schedule' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk %}">Schedule</a>
+                  {% endif %}
+                  {% if "league.configure" in league_caps %}
+                    {% team_portal_actions team %}
                     <a class="btn btn-sm btn-outline-secondary"
                        href="{% url 'tournament:team_edit' slug=tournament.slug abbrev=league.abbrev pk=team.pk %}">Edit</a>
-                  </span>
-                </td>
+                  {% endif %}
+                </span>
+              </td>
               {% endif %}
             </tr>
           {% endfor %}
@@ -74,12 +92,22 @@
       </div>
     </div>
   {% endfor %}
+{% elif chips %}
+  <div class="panel">
+    <div class="panel-empty">No teams match these filters.</div>
+  </div>
 {% else %}
   <div class="panel">
     <div class="panel-empty">
       No teams yet.
-      {% if can_edit %}
-        Create a league first, then add teams to it from the league page.
+      {% if addable_leagues %}
+        Add one to a league:
+        {% for lg in addable_leagues %}
+          <a href="{% url 'tournament:team_create' slug=tournament.slug abbrev=lg.abbrev %}">New {{ lg.abbrev }} team</a>{% if not forloop.last %} ·{% endif %}
+        {% endfor %}
+      {% elif "tournament.leagues.manage" in caps %}
+        <a href="{% url 'tournament:league_create' slug=tournament.slug %}">Create a league</a>
+        first, then add teams to it from the league page.
       {% endif %}
     </div>
   </div>

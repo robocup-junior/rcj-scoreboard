@@ -24,3 +24,11 @@ def render_with_error_aria(field):
         attrs["aria-invalid"] = "true"
         attrs["aria-describedby"] = error_id(field)
     return field.as_widget(attrs=attrs)
+
+
+@register.filter
+def region_names(codes):
+    """A stored region list as names, comma-joined, home region first."""
+    from core.affiliation import regions_text
+
+    return regions_text(codes)

@@ -2,6 +2,8 @@ import datetime
 
 import factory
 
+from core.regions import RCJ_REGIONS
+
 
 class UserFactory(factory.django.DjangoModelFactory):
     class Meta:
@@ -10,20 +12,13 @@ class UserFactory(factory.django.DjangoModelFactory):
     email = factory.Sequence(lambda n: f"user{n}@example.test")
 
 
-class RegionFactory(factory.django.DjangoModelFactory):
-    class Meta:
-        model = "core.Region"
-
-    name = factory.Sequence(lambda n: f"Region {n}")
-    slug = factory.Sequence(lambda n: f"region-{n}")
-
-
 class RegionAdminFactory(factory.django.DjangoModelFactory):
     class Meta:
         model = "core.RegionAdmin"
 
     user = factory.SubFactory(UserFactory)
-    region = factory.SubFactory(RegionFactory)
+    # Never "global", the default tournament region, so a bare grant is a foreign one.
+    region = factory.Iterator([region.slug for region in RCJ_REGIONS[1:]])
 
 
 class TournamentFactory(factory.django.DjangoModelFactory):
@@ -32,7 +27,7 @@ class TournamentFactory(factory.django.DjangoModelFactory):
 
     name = factory.Sequence(lambda n: f"Tournament {n}")
     slug = factory.Sequence(lambda n: f"tournament-{n}")
-    region = factory.SubFactory(RegionFactory)
+    region = "global"
     start_date = factory.LazyFunction(lambda: datetime.date.today() + datetime.timedelta(days=30))
     end_date = factory.LazyAttribute(lambda o: o.start_date + datetime.timedelta(days=2))
     timezone = "Europe/London"
@@ -52,7 +47,7 @@ class OrganizerRequestFactory(factory.django.DjangoModelFactory):
         model = "core.OrganizerRequest"
 
     requester = factory.SubFactory(UserFactory)
-    region = factory.SubFactory(RegionFactory)
+    region = "global"
     name = factory.Sequence(lambda n: f"Requested Cup {n}")
     slug = factory.Sequence(lambda n: f"requested-cup-{n}")
     start_date = factory.LazyFunction(lambda: datetime.date.today() + datetime.timedelta(days=60))
@@ -127,6 +122,47 @@ class StageRoundFactory(factory.django.DjangoModelFactory):
 
     stage = factory.SubFactory(StageFactory)
     index = factory.Sequence(lambda n: n + 1)
+
+
+class VolunteerRoleFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "core.VolunteerRole"
+
+    tournament = factory.SubFactory(TournamentFactory)
+    league = None
+    name = factory.Sequence(lambda n: f"Role {n}")
+    position = factory.Sequence(lambda n: n)
+
+
+class VolunteerEventFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "core.VolunteerEvent"
+
+    tournament = factory.SubFactory(TournamentFactory)
+    name = factory.Sequence(lambda n: f"RoboCup City {n}")
+    year = 2019
+
+
+class VolunteerFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "core.Volunteer"
+
+    tournament = factory.SubFactory(TournamentFactory)
+    first_name = factory.Sequence(lambda n: f"Vol{n}")
+    last_name = factory.Sequence(lambda n: f"Unteer{n}")
+    email = factory.Sequence(lambda n: f"volunteer{n}@example.test")
+    gender = "female"
+    age = 27
+    country = "SK"
+    english_proficiency = "fluent"
+
+
+class VolunteerAssignmentFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "core.VolunteerAssignment"
+
+    volunteer = factory.SubFactory(VolunteerFactory)
+    role = factory.LazyAttribute(lambda o: VolunteerRoleFactory(tournament=o.volunteer.tournament))
 
 
 class MailTemplateFactory(factory.django.DjangoModelFactory):

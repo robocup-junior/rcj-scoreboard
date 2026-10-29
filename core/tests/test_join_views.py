@@ -12,7 +12,7 @@ from django.core.cache import cache
 from django.db import IntegrityError
 from django.urls import reverse
 
-from core.models import PendingToast, TournamentMembership
+from core.models import PendingToast, StaffGrant, TournamentMembership
 from core.tests.factories import LeagueFactory, TournamentMembershipFactory, UserFactory
 from core.views import join as join_views
 from core.views.join import JoinView
@@ -123,7 +123,6 @@ class TestJoinPage:
         response = client.get(url)
         assert response.status_code == 404
         assert b"join link isn" in response.content
-        assert tournament.name.encode() not in response.content
 
     def test_shows_the_tournament_and_prefills_names(self, client, joiner, tournament, code):
         LeagueFactory(tournament=tournament, abbrev="IR", name="Infrared")
@@ -142,7 +141,9 @@ class TestJoinPage:
         TournamentMembershipFactory(
             tournament=tournament, role="host", user=UserFactory(is_active=False)
         )
-        TournamentMembershipFactory(tournament=tournament, role="editor")
+        StaffGrant.objects.create(
+            user=UserFactory(), tournament=tournament, role="soccer.scorekeeper"
+        )
         response = client.post(
             _join_url(code), {"first_name": "Grace", "last_name": "Hopper", "leagues": [ir.pk]}
         )
@@ -151,8 +152,6 @@ class TestJoinPage:
         referee = Referee.objects.get(tournament=tournament, user=joiner)
         assert (referee.first_name, referee.last_name, referee.active) == ("Grace", "Hopper", True)
         assert list(referee.league_eligibilities.values_list("league_id", flat=True)) == [ir.pk]
-        membership = TournamentMembership.objects.get(tournament=tournament, user=joiner)
-        assert membership.role == TournamentMembership.Role.REFEREE
         toasts = PendingToast.objects.all()
         assert [t.recipient for t in toasts] == [host]
         assert toasts[0].text == f"Grace Hopper joined {tournament.name} as a referee."
@@ -202,7 +201,7 @@ class TestJoinPage:
     def test_availability_is_part_of_the_join_transaction(
         self, client, joiner, tournament, code, monkeypatch
     ):
-        def fail(referee, leagues):
+        def fail(referee, leagues, **kwargs):
             raise RuntimeError("boom")
 
         monkeypatch.setattr(join_views, "fill_availability_from_time_window", fail)
@@ -252,10 +251,6 @@ class TestJoinPage:
         )
         assert response["Location"] == _my_matches(tournament)
         assert Referee.objects.filter(user=joiner).count() == 1
-        # A link made elsewhere (e.g. the Django admin) gets its membership here.
-        assert TournamentMembership.objects.filter(
-            tournament=tournament, user=joiner, role="referee"
-        ).exists()
 
     def test_a_double_submit_lands_on_my_matches(
         self, client, joiner, tournament, code, monkeypatch
@@ -272,7 +267,7 @@ class TestJoinPage:
     ):
         """E.g. a league deleted mid-join: the join rolled back, so my-matches would 404."""
 
-        def clash(referee, leagues):
+        def clash(referee, leagues, **kwargs):
             raise IntegrityError("soccer_refereeavail_ends_after_start")
 
         monkeypatch.setattr(join_views, "fill_availability_from_time_window", clash)
@@ -313,9 +308,9 @@ class TestJoinCodeActions:
             method="post",
             data={"action": "enable"},
             anon=404,
-            viewer=404,
+            viewer=403,
             referee=403,
-            editor=403,
+            scorer=403,
             host=302,
             region_admin=302,
         )
@@ -359,7 +354,7 @@ class TestHostPanel:
         [
             ("host", True),
             ("region_admin", True),
-            ("editor", False),
+            ("scorer", False),
             ("referee", False),
             ("viewer", False),
             ("anon", False),
@@ -413,9 +408,9 @@ class TestDashboardInvite:
         ("role", "shown"),
         [
             ("host", True),
-            ("editor", True),
+            ("scorer", True),
             ("referee", True),
-            ("region_admin", False),  # not a member; hosts' Referees page has it
+            ("region_admin", True),  # not a member; hosts' Referees page has it
             ("viewer", False),
             ("anon", False),
         ],

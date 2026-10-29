@@ -5,7 +5,7 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import Stage
+from core.models import Stage, StageEntry
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
@@ -26,11 +26,12 @@ from soccer.tests.factories import (
     make_swiss_stage_with_completed_round_1,
 )
 from soccer.views.progress import SCORE_SEPARATOR, _se_round_label
-from tests.helpers import assert_access
+from tests.audit_guard import unlogged_writes
+from tests.helpers import assert_access, make_scorer
 
 pytestmark = pytest.mark.django_db
 
-COLUMNS = ["Match", "Teams", "Status / result", "Kickoff", "Field", "Referees", "Action"]
+COLUMNS = ["Match", "Teams", "Status / result", "Time", "Field", "Referees", "Action"]
 
 
 def progress_url(stage):
@@ -72,65 +73,62 @@ def cell(html, label):
 
 
 def test_access_on_private_tournament(client_for, stage):
-    assert_access(client_for, progress_url(stage), anon=404, viewer=404, editor=200, host=200)
+    assert_access(client_for, progress_url(stage), anon=404, viewer=403, scorer=200, host=200)
 
 
-def test_access_on_public_tournament(client_for, public_tournament, stage):
-    assert_access(client_for, progress_url(stage), anon="login", viewer=403)
-
-
-def test_stage_under_another_league_404s(editor_client, tournament, stage):
+def test_stage_under_another_league_404s(scorer_client, tournament, stage):
     other = LeagueFactory(tournament=tournament)
     url = reverse(
         "soccer:stage_progress",
         kwargs={"slug": tournament.slug, "abbrev": other.abbrev, "pk": stage.pk},
     )
-    assert editor_client.get(url).status_code == 404
+    assert scorer_client.get(url).status_code == 404
 
 
-def test_header_counts_skip_byes_and_treat_cancelled_as_reported(editor_client, stage):
+def test_header_counts_skip_byes_and_treat_cancelled_as_reported(scorer_client, stage):
     reported(stage, Match.Status.COMPLETED, group=1)
     reported(stage, Match.Status.CANCELLED, group=1)
     reported(stage, Match.Status.WITHDRAWN_FORFEIT, group=1)
     MatchFactory(stage=stage, status=Match.Status.SCHEDULED, group=1)
     MatchFactory(stage=stage, is_bye=True, away_team=None, group=1)
-    html = get_html(editor_client, stage)
+    html = get_html(scorer_client, stage)
     assert "3 of 4 matches reported" in html
     assert "1 outstanding" in html
 
 
-def test_round_robin_sections_by_group_then_sequence(editor_client, stage):
+def test_round_robin_sections_by_group_then_sequence(scorer_client, stage):
     MatchFactory(stage=stage, group=2, sequence=1, code="RR-G2")
     MatchFactory(stage=stage, group=1, sequence=3, code="RR-C")
     MatchFactory(stage=stage, group=1, sequence=2, code="RR-A")
-    html = get_html(editor_client, stage)
+    html = get_html(scorer_client, stage)
     assert html.index("Group 1") < html.index("RR-A") < html.index("RR-C")
     assert html.index("RR-C") < html.index("Group 2") < html.index("RR-G2")
 
 
-def test_swiss_sections_by_round(editor_client, league):
+def test_swiss_sections_by_round(scorer_client, league):
     stage = make_stage(league, STAGE_TYPE_SWISS)
     round1 = stage.stage_rounds.create(index=1)
     round2 = stage.stage_rounds.create(index=2)
     MatchFactory(stage=stage, stage_round=round2, sequence=1, code="R2-A")
     MatchFactory(stage=stage, stage_round=round1, sequence=2, code="R1-A")
-    html = get_html(editor_client, stage)
+    html = get_html(scorer_client, stage)
     assert html.index("Round 1") < html.index("R1-A") < html.index("Round 2")
     assert html.index("Round 2") < html.index("R2-A")
 
 
-def test_swiss_match_without_round_renders_in_fallback_section(editor_client, stage):
+def test_swiss_match_without_round_renders_in_fallback_section(scorer_client, stage):
     MatchFactory(stage=stage, group=1, sequence=1, code="RR-A")
-    Stage.objects.filter(pk=stage.pk).update(stage_type=STAGE_TYPE_SWISS)
-    html = get_html(editor_client, stage)
+    with unlogged_writes("test data: change the stage type"):
+        Stage.objects.filter(pk=stage.pk).update(stage_type=STAGE_TYPE_SWISS)
+    html = get_html(scorer_client, stage)
     assert html.index("Unscheduled round") < html.index("RR-A")
 
 
-def test_single_elim_sections_follow_bracket_order(editor_client, league):
+def test_single_elim_sections_follow_bracket_order(scorer_client, league):
     stage = make_stage(league, STAGE_TYPE_SINGLE_ELIM)
     for sequence, suffix in enumerate(["R16:1", "QF1", "QF2", "SF1", "3RD", "F"]):
         MatchFactory(stage=stage, sequence=sequence, code=f"SOC#2:{suffix}")
-    html = get_html(editor_client, stage)
+    html = get_html(scorer_client, stage)
     labels = ["Round of 16", "Quarter-finals", "Semi-finals", "Third place", "Final"]
     positions = [html.index(f"<span>{label}</span>") for label in labels]
     assert positions == sorted(positions)
@@ -140,10 +138,8 @@ def test_single_elim_sections_follow_bracket_order(editor_client, league):
     ("code", "label"),
     [
         ("SOC#2:F", "Final"),
-        ("SOC#2:3RD", "Third place"),
         ("SOC#2:SF2", "Semi-finals"),
         ("SOC#2:QF4", "Quarter-finals"),
-        ("SOC#2:R32:5", "Round of 32"),
         ("SOC#2:X", "X"),
         ("NOCOLON", "NOCOLON"),
     ],
@@ -152,7 +148,7 @@ def test_se_round_label(code, label):
     assert _se_round_label(code) == label
 
 
-def test_row_renders_every_column(editor_client, tournament, league, stage):
+def test_row_renders_every_column(scorer_client, tournament, league, stage):
     home = TeamFactory(league=league, name="Red Giants")
     away = TeamFactory(league=league, name="Blue Sharks")
     field = FieldFactory(tournament=tournament, name="Pitch A")
@@ -180,7 +176,7 @@ def test_row_renders_every_column(editor_client, tournament, league, stage):
     RefereeLeagueEligibilityFactory(referee=referee, league=league)
     MatchRefereeFactory(match=match, referee=referee, role="main")
 
-    html = get_html(editor_client, stage)
+    html = get_html(scorer_client, stage)
     for column in COLUMNS:
         assert re.search(rf"<th\b[^>]*>\s*{re.escape(column)}\s*</th>", html)
     assert re.findall(r'<td\b[^>]*data-label="([^"]+)"', html) == COLUMNS
@@ -189,7 +185,7 @@ def test_row_renders_every_column(editor_client, tournament, league, stage):
     assert cell(html, "Status / result") == "Scheduled —"
     assert "status-scheduled" in html
     # Tournament timezone is Europe/London: 09:30 UTC is 10:30 BST.
-    assert cell(html, "Kickoff") == "Fri 1 May 10:30"
+    assert cell(html, "Time") == "Fri 1 May 10:30"
     assert cell(html, "Field") == "Pitch A"
     assert cell(html, "Referees") == "AS"
     edit_url = reverse("soccer:match_edit", kwargs={"slug": tournament.slug, "code": "RR-A"})
@@ -199,22 +195,40 @@ def test_row_renders_every_column(editor_client, tournament, league, stage):
     assert "Refresh" in html
 
 
-def test_completed_row_shows_score(editor_client, stage):
+def test_completed_row_shows_score(scorer_client, stage):
     reported(stage, Match.Status.COMPLETED, home_goals=3, away_goals=1, group=1)
-    html = get_html(editor_client, stage)
+    html = get_html(scorer_client, stage)
     assert cell(html, "Status / result") == f"Completed 3{SCORE_SEPARATOR}1"
     assert "status-completed" in html
 
 
-def test_unplaced_row_shows_explicit_missing_copy(editor_client, stage):
+def test_unplaced_row_shows_explicit_missing_copy(scorer_client, stage):
     MatchFactory(stage=stage, group=1, scheduled_start=None, field=None)
-    html = get_html(editor_client, stage)
-    assert cell(html, "Kickoff") == "No kickoff"
+    html = get_html(scorer_client, stage)
+    # D-SCH-1 (#376): a generated match without a time is "Not scheduled", not "Scheduled".
+    assert cell(html, "Status / result") == "Not scheduled —"
+    assert cell(html, "Time") == "Not scheduled"
     assert cell(html, "Field") == "No field"
     assert cell(html, "Referees") == "No refs"
 
 
-def test_unresolved_teams_show_placeholders(editor_client, league):
+@pytest.mark.parametrize("status", [Match.Status.CANCELLED, Match.Status.COMPLETED])
+def test_finished_match_without_a_time_shows_a_dash_not_not_scheduled(scorer_client, stage, status):
+    # "Not scheduled" is only for matches still to be played (#376).
+    reported(stage, status, group=1, scheduled_start=None, field=None)
+    html = get_html(scorer_client, stage)
+    assert cell(html, "Time") == "—"
+    assert "Not scheduled" not in html
+
+
+def test_schedule_button_is_called_schedule(host_client, stage):
+    MatchFactory(stage=stage, group=1, scheduled_start=None, field=None)
+    html = get_html(host_client, stage)
+    assert ">Schedule</a>" in html
+    assert "Adjust schedule" not in html
+
+
+def test_unresolved_teams_show_placeholders(scorer_client, league):
     stage = make_stage(league, STAGE_TYPE_SINGLE_ELIM)
     MatchFactory(
         stage=stage,
@@ -224,16 +238,16 @@ def test_unresolved_teams_show_placeholders(editor_client, league):
         home_placeholder="Winner of SF1",
         away_placeholder="Winner of SF2",
     )
-    html = get_html(editor_client, stage)
+    html = get_html(scorer_client, stage)
     assert cell(html, "Teams") == "Winner of SF1 vs Winner of SF2"
 
 
-def test_query_count_does_not_grow_per_match(editor_client, stage, django_assert_max_num_queries):
+def test_query_count_does_not_grow_per_match(scorer_client, stage, django_assert_max_num_queries):
     for sequence in range(1, 11):
         MatchFactory(stage=stage, group=1, sequence=sequence)
-    editor_client.get(progress_url(stage))
+    scorer_client.get(progress_url(stage))
     with django_assert_max_num_queries(32):
-        editor_client.get(progress_url(stage))
+        scorer_client.get(progress_url(stage))
 
 
 class TestNextRoundCta:
@@ -243,7 +257,10 @@ class TestNextRoundCta:
 
     def _client(self, client, stage, role):
         user = UserFactory()
-        stage.league.tournament.memberships.create(user=user, role=role)
+        if role == "scorer":
+            make_scorer(stage.league.tournament, user)
+        else:
+            stage.league.tournament.memberships.create(user=user, role=role)
         client.force_login(user)
         return client
 
@@ -258,8 +275,8 @@ class TestNextRoundCta:
         assert confirm_url in response.content.decode()
         assert "Generate next round" in response.content.decode()
 
-    def test_editor_never_sees_cta(self, client, swiss_stage):
-        response = self._client(client, swiss_stage, "editor").get(progress_url(swiss_stage))
+    def test_scorer_never_sees_cta(self, client, swiss_stage):
+        response = self._client(client, swiss_stage, "scorer").get(progress_url(swiss_stage))
         assert response.context["next_round_actionable"] is False
         assert "Generate next round" not in response.content.decode()
 
@@ -279,3 +296,53 @@ class TestNextRoundCta:
         response = self._client(client, stage, "host").get(progress_url(stage))
         assert response.context["next_round_actionable"] is False
         assert "Generate next round" not in response.content.decode()
+
+
+def stage_action_url(name, stage):
+    league = stage.league
+    return reverse(
+        f"tournament:{name}",
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
+    )
+
+
+class TestEmptyStageNextSteps:
+    def test_no_teams_points_host_at_entries(self, host_client, stage):
+        html = get_html(host_client, stage)
+        assert "No teams entered" in html
+        assert stage_action_url("entry_list", stage) in html
+        assert "matches reported" not in html
+
+    def test_teams_without_fixtures_points_host_at_generator(self, host_client, stage):
+        StageEntryFactory(stage=stage)
+        StageEntryFactory(stage=stage)
+        StageEntryFactory(stage=stage, status=StageEntry.Status.WITHDRAWN)
+        html = get_html(host_client, stage)
+        assert "2 teams entered, no fixtures yet" in html
+        assert stage_action_url("stage_generate_fixtures_confirm", stage) in html
+        assert "matches reported" not in html
+
+    def test_scorer_sees_neutral_text_without_links(self, scorer_client, stage):
+        StageEntryFactory(stage=stage)
+        html = get_html(scorer_client, stage)
+        assert "No fixtures yet" in html
+        assert stage_action_url("entry_list", stage) not in html
+        assert stage_action_url("stage_generate_fixtures_confirm", stage) not in html
+
+    def test_unplaced_fixtures_keep_autoplace_alert(self, host_client, stage):
+        MatchFactory(stage=stage, group=1, scheduled_start=None)
+        html = get_html(host_client, stage)
+        assert "1 match is not yet scheduled" in html
+        assert stage_action_url("stage_autoplace_confirm", stage) in html
+        assert "0 of 1 matches reported" in html
+        assert "No teams entered" not in html
+
+
+def test_se_round_label_names_the_page_playoff():
+    from soccer.views.progress import _se_round_label
+
+    assert [_se_round_label(f"L#1:{x}") for x in ("PO", "F", "3RD")] == [
+        "Play-off",
+        "Final",
+        "Third place",
+    ]

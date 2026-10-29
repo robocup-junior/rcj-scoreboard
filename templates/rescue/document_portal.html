@@ -61,7 +61,7 @@
                 <textarea name="{{ question.question_id }}" class="form-control" rows="4"
                   data-rich-text="true"
                   data-question-id="{{ question.question_id }}"
-                  data-image-upload-url="{% url 'rescue:team_document_upload_image' slug=tournament.slug team_pk=team.pk token=profile.access_token %}"
+                  data-image-upload-url="{% url 'rescue:team_document_upload_image' slug=tournament.slug team_pk=team.pk token=portal_token %}"
                   {% if question.max_length %}data-placeholder="Max {{ question.max_length }} characters"{% endif %}
                 >{{ question.answer }}</textarea>
               {% elif question.type == "select" %}

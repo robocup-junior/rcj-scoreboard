@@ -7,6 +7,7 @@ a crowd of referees on the event's shared network never throttles itself, but gu
 from functools import cached_property, lru_cache
 
 import segno
+from auditlog.models import LogEntry
 from django import forms
 from django.contrib import messages
 from django.contrib.auth.views import redirect_to_login
@@ -18,9 +19,12 @@ from django.views.generic import TemplateView, View
 from django.views.generic.edit import FormView
 from django_ratelimit.core import is_ratelimited
 
-from core.mixins import HostRequiredMixin
+from core.archive import TournamentArchived, lock_tournament
+from core.audit import created_changes, log_bulk
+from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import PendingToast, Tournament, TournamentMembership, normalize_join_code
 from core.ratelimit import client_ip
+from core.roles import Cap
 from soccer.models import Referee, RefereeLeagueEligibility
 from soccer.models.referee import fill_availability_from_time_window
 
@@ -125,8 +129,6 @@ class JoinView(FormView):
                 return self._limited()
             return render(request, "join/invalid.html", status=404)
         if self.existing_referee is not None:
-            # Heals a link made outside the referee form (e.g. the Django admin).
-            TournamentMembership.ensure_referee(request.user, self.tournament)
             messages.info(request, f"You are already a referee in {self.tournament.name}.")
             return self._my_matches()
         return super().dispatch(request, *args, **kwargs)
@@ -172,6 +174,9 @@ class JoinView(FormView):
         data = form.cleaned_data
         try:
             with transaction.atomic():
+                # Re-checks the archive on the locked row: a tournament archived since the
+                # code was looked up takes no new referees.
+                lock_tournament(tournament.pk)
                 referee = enlist_referee(
                     tournament,
                     user,
@@ -185,6 +190,8 @@ class JoinView(FormView):
                     "as a referee.",
                     exclude=user,
                 )
+        except TournamentArchived:
+            return render(self.request, "join/invalid.html", status=404)
         except IntegrityError:
             # A double submit: the first POST already linked this account. Any other
             # clash rolled the join back, so my-matches would 404 on a private tournament.
@@ -195,22 +202,27 @@ class JoinView(FormView):
         return self._my_matches()
 
 
-def enlist_referee(tournament, user, *, first_name, last_name, leagues) -> Referee:
+def enlist_referee(tournament, user, *, first_name, last_name, leagues, actor=None) -> Referee:
     """Make ``user`` an active referee of ``tournament`` who may referee ``leagues``.
 
-    Also gives them the durable REFEREE membership (an existing role is kept) and
-    availability from the leagues' time windows. Call it inside the caller's
+    The linked referee row is what lets them see their matches (``is_linked_referee``);
+    they also get availability from the leagues' time windows. Call it inside the caller's
     transaction; raises ``IntegrityError`` if ``user`` already referees there.
     """
     referee = Referee.objects.create(
         tournament=tournament, user=user, first_name=first_name, last_name=last_name, active=True
     )
     leagues = list(leagues)
-    RefereeLeagueEligibility.objects.bulk_create(
+    eligibilities = RefereeLeagueEligibility.objects.bulk_create(
         RefereeLeagueEligibility(referee=referee, league=league) for league in leagues
     )
-    TournamentMembership.ensure_referee(user, tournament)
-    fill_availability_from_time_window(referee, leagues)
+    log_bulk(
+        eligibilities,
+        action=LogEntry.Action.CREATE,
+        actor=actor or user,
+        changes_for=created_changes,
+    )
+    fill_availability_from_time_window(referee, leagues, actor=actor or user)
     return referee
 
 
@@ -225,12 +237,22 @@ def notify_hosts(tournament, text, *, exclude) -> None:
     )
 
 
-class JoinCodeActionView(HostRequiredMixin, View):
+class JoinCodeActionView(CapabilityRequiredMixin, View):
     """POST ``action=enable|rotate|disable`` for the tournament's join code."""
 
+    required_caps = Cap.TOURNAMENT_SETTINGS
     http_method_names = ["post"]
 
     def post(self, request, *args, **kwargs):
+        try:
+            with transaction.atomic():
+                # Under the row lock, so an archive that committed since dispatch refuses.
+                self.tournament = lock_tournament(self.tournament.pk)
+                return self._apply(request)
+        except TournamentArchived as exc:
+            return archived_response(request, exc.tournament)
+
+    def _apply(self, request):
         tournament = self.tournament
         action = request.POST.get("action")
         if action == "rotate" or (action == "enable" and not tournament.join_code):

@@ -10,7 +10,6 @@ from core.models import OrganizerRequest, PendingToast, Tournament, TournamentMe
 from core.tests.factories import (
     OrganizerRequestFactory,
     RegionAdminFactory,
-    RegionFactory,
     TournamentFactory,
     UserFactory,
 )
@@ -28,7 +27,7 @@ def _review_url(req):
 def _request_payload(region, **overrides):
     start = datetime.date.today() + datetime.timedelta(days=90)
     return {
-        "region": region.pk,
+        "region": region,
         "name": "Hamburg Open",
         "slug": "hamburg-open",
         "start_date": start.isoformat(),
@@ -44,7 +43,7 @@ def _approve_payload(req, **overrides):
     return {
         "name": req.name,
         "slug": req.slug,
-        "region": req.region.pk,
+        "region": req.region,
         "start_date": req.start_date.isoformat(),
         "end_date": req.end_date.isoformat(),
         "timezone": req.timezone,
@@ -56,7 +55,7 @@ def _approve_payload(req, **overrides):
 
 @pytest.fixture
 def region():
-    return RegionFactory(name="Germany")
+    return "germany"
 
 
 @pytest.fixture
@@ -91,6 +90,23 @@ class TestSubmit:
         assert message.to == [reviewer.email]
         assert _review_url(req) in message.body
         assert other_admin.email not in message.to
+
+    @pytest.mark.parametrize("zone", ["UTC", "Europe/Berlin"])
+    def test_time_zone_starts_on_the_site_time_zone(self, client, settings, zone):
+        settings.TIME_ZONE = zone
+        client.force_login(UserFactory())
+        body = client.get(REQUEST_URL).content.decode()
+        assert f'<option value="{zone}" selected>' in body
+        assert '<option value="Africa/Abidjan" selected>' not in body
+
+    def test_reviewer_toast_renders_as_info_not_error(self, client, region, reviewer):
+        client.force_login(UserFactory(email="orga@example.test"))
+        client.post(REQUEST_URL, _request_payload(region))
+        client.force_login(reviewer)
+        body = client.get(LIST_URL).content.decode()
+        assert 'class="alert alert-info"' in body
+        assert "orga@example.test asked to organize Hamburg Open." in body
+        assert "alert-danger" not in body
 
     def test_region_without_admins_notifies_site_admins(self, client, region, admin_user):
         client.force_login(UserFactory())

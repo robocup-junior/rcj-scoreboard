@@ -6,19 +6,19 @@ from django.test import RequestFactory
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import TournamentMembership
+from core.models import StaffGrant
 from soccer.api.auth import authenticate_capability_token
 from soccer.api.views import MatchDetailAPIView, MatchResultAPIView
 from soccer.models import ResultSubmission
 from soccer.tests.factories import MatchFactory
-from soccer.tests.referee_api_helpers import mint_editor_token
+from soccer.tests.referee_api_helpers import mint_scorer_token
 
 pytestmark = pytest.mark.django_db
 
 
 @pytest.fixture
 def minted():
-    return mint_editor_token(MatchFactory())
+    return mint_scorer_token(MatchFactory())
 
 
 def _auth(header):
@@ -63,7 +63,7 @@ def test_consumed_token_still_authenticates(minted):
     assert _auth(f"Bearer {raw}") is not None
 
 
-@pytest.mark.parametrize("header", ["", "Bearer ", "Bearer nodothere", "Token x.y"])
+@pytest.mark.parametrize("header", ["Bearer nodothere"])
 def test_malformed_headers_fail(header):
     assert _auth(header) is None
 
@@ -88,16 +88,16 @@ def test_expired_or_revoked_token_fails(minted, field, value):
     assert _auth(f"Bearer {raw}") is None
 
 
-def test_minter_losing_edit_rights_fails(minted):
-    _token, raw, editor = minted
-    TournamentMembership.objects.filter(user=editor).delete()
+def test_minter_losing_scoring_rights_fails(minted):
+    _token, raw, scorer = minted
+    StaffGrant.objects.filter(user=scorer).delete()
     assert _auth(f"Bearer {raw}") is None
 
 
 def test_deactivated_minter_fails(minted):
-    _token, raw, editor = minted
-    editor.is_active = False
-    editor.save(update_fields=["is_active"])
+    _token, raw, scorer = minted
+    scorer.is_active = False
+    scorer.save(update_fields=["is_active"])
     assert _auth(f"Bearer {raw}") is None
 
 

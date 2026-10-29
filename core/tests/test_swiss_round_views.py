@@ -1,4 +1,5 @@
 import logging
+from urllib.parse import quote
 
 import pytest
 from django.contrib.messages import get_messages
@@ -19,6 +20,7 @@ from soccer.fixtures import FixtureGenerationError
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SWISS, Match, SoccerStageConfig
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from soccer.views.swiss import build_next_round_plan
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -107,7 +109,7 @@ class TestConfirmPage:
         plan = resp.context["plan"]
         assert (plan.current_round_index, plan.target_round_index) == (1, 2)
         assert (plan.active_entry_count, plan.predicted_match_count) == (4, 2)
-        assert plan.can_run and plan.can_generate
+        assert plan.can_run
         assert plan.bye_recipient_name is None
         body = resp.content.decode()
         assert "Current round</dt><dd>1 of 3<" in body
@@ -145,7 +147,8 @@ class TestConfirmPage:
     def test_withdrawn_team_left_out_of_standings_preview(self, host_client, swiss):
         stage, (winner, *others) = swiss(names=["A_winner", "B_active", "C_active", "D_active"])
         play_round(stage, 1, [(winner, others[0]), (others[1], others[2])])
-        stage.entries.filter(team=winner).update(status=StageEntry.Status.WITHDRAWN)
+        with unlogged_writes("test data: a withdrawn team"):
+            stage.entries.filter(team=winner).update(status=StageEntry.Status.WITHDRAWN)
         resp = host_client.get(_url(stage))
         names = [row.team_name for row in resp.context["plan"].top_standings]
         assert set(names) <= {"B_active", "C_active", "D_active"}
@@ -156,29 +159,6 @@ class TestConfirmPage:
 
 
 class TestPreconditions:
-    def test_non_swiss_stage(self, league):
-        stage = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
-        SoccerStageConfigFactory(stage=stage, rr_legs=1)
-        plan = build_next_round_plan(stage)
-        assert _row(plan, "Stage is Swiss").status == "fail"
-        assert not plan.can_run
-
-    def test_missing_config(self, swiss):
-        stage, _teams = swiss()
-        SoccerStageConfig.objects.filter(stage=stage).delete()
-        stage = Stage.objects.get(pk=stage.pk)
-        assert _row(build_next_round_plan(stage), "Number of Swiss rounds").status == "fail"
-
-    def test_fewer_than_two_active(self, swiss):
-        stage, _teams = swiss(1)
-        assert _row(build_next_round_plan(stage), "At least 2 active entries").status == "fail"
-
-    def test_round_1_not_generated(self, swiss):
-        stage, _teams = swiss()
-        plan = build_next_round_plan(stage)
-        assert _row(plan, "Round 1 has been generated").status == "fail"
-        assert "Previous round complete" not in [p.label for p in plan.preconditions]
-
     def test_previous_round_incomplete(self, swiss):
         stage, teams = swiss()
         play_round(stage, 1, [teams[:2]], completed=False)
@@ -202,6 +182,84 @@ class TestPreconditions:
         plan = build_next_round_plan(stage)
         assert _row(plan, "Bye candidate available").status == "fail"
         assert not plan.can_run
+
+
+def _drop_config(stage, teams):
+    SoccerStageConfig.objects.filter(stage=stage).delete()
+
+
+def _leave_one_team(stage, teams):
+    with unlogged_writes("test data: withdrawn teams"):
+        stage.entries.exclude(team=teams[0]).update(status=StageEntry.Status.WITHDRAWN)
+
+
+def _leave_round_1_open(stage, teams):
+    play_round(stage, 1, [teams[:2]], completed=False)
+
+
+def _play_every_round(stage, teams):
+    for index in (1, 2, 3):
+        play_round(stage, index, [teams[:2], teams[2:]])
+
+
+def _play_two_of_two_rounds(stage, teams):
+    with unlogged_writes("test data: a two-round Swiss stage"):
+        SoccerStageConfig.objects.filter(stage=stage).update(swiss_rounds=2)
+    for index in (1, 2):
+        play_round(stage, index, [teams[:2], teams[2:]])
+
+
+def _hand_create_round(stage, teams):
+    StageRoundFactory(stage=stage, index=1)
+
+
+class TestFixLinks:
+    @pytest.mark.parametrize(
+        ("tweak", "label", "url_name", "loops_back"),
+        [
+            (_drop_config, "Number of Swiss rounds", "tournament:stage_edit", True),
+            (_leave_one_team, "At least 2 active entries", "tournament:entry_list", False),
+            (None, "Round 1 has been generated", "tournament:stage_generate_fixtures_confirm",
+             False),
+            (_leave_round_1_open, "Previous round complete", "soccer:stage_progress", False),
+            # At max_rounds_for(4) == 3 the stage form rejects any higher swiss_rounds,
+            # so no link; below the cap, raising swiss_rounds is the fix.
+            (_play_every_round, "Within max rounds", None, False),
+            (_play_two_of_two_rounds, "Within max rounds", "tournament:stage_edit", True),
+        ],
+    )  # fmt: skip
+    def test_failing_row_links_to_its_fix(self, swiss, tweak, label, url_name, loops_back):
+        stage, teams = swiss()
+        if tweak:
+            tweak(stage, teams)
+        row = _row(build_next_round_plan(Stage.objects.get(pk=stage.pk)), label)
+        assert row.status == "fail"
+        if url_name is None:
+            assert row.fix_url is None
+            return
+        assert row.fix_url.startswith(_url(stage, url_name))
+        assert row.fix_label
+        back = f"next={quote(_url(stage), safe='')}"
+        assert (back in row.fix_url) is loops_back
+
+    def test_bye_exhaustion_links_to_entries(self, swiss):
+        stage, teams = swiss(3, rounds=10)
+        for index, team in enumerate(teams, start=1):
+            play_round(stage, index, [[other for other in teams if other is not team]], [team])
+        row = _row(build_next_round_plan(stage), "Bye candidate available")
+        assert row.fix_url == _url(stage, "tournament:entry_list")
+
+    def test_rows_without_a_host_fix_carry_no_link(self, league, swiss):
+        stage, teams = swiss()
+        _hand_create_round(stage, teams)
+        assert _row(build_next_round_plan(stage), "Previous round complete").fix_url is None
+        rr = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN)
+        assert _row(build_next_round_plan(rr), "Stage is Swiss").fix_url is None
+
+    def test_confirm_page_renders_the_link(self, host_client, swiss):
+        stage, _teams = swiss()
+        body = host_client.get(_url(stage)).content.decode()
+        assert f'href="{_url(stage, "tournament:stage_generate_fixtures_confirm")}"' in body
 
 
 class TestPost:
@@ -252,7 +310,9 @@ class TestPostRefusesFailingPreconditions:
         assert resp.status_code == 200
         fails = [p.label for p in resp.context["plan"].preconditions if p.status == "fail"]
         assert fails == ["Within max rounds"]
-        assert "Round 4 exceeds configured max of 3." in resp.content.decode()
+        body = resp.content.decode()
+        assert "already played the most Swiss rounds its current 4 teams allow (3)." in body
+        assert _url(stage, "tournament:stage_edit") not in body
         assert not StageRound.objects.filter(stage=stage, index=4).exists()
 
 

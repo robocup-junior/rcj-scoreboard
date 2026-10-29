@@ -83,7 +83,7 @@ class TestForms:
         return {
             "name": "Timed Cup",
             "slug": "timed-cup",
-            "region": region.pk,
+            "region": region,
             "start_date": "2026-06-01",
             "end_date": "2026-06-03",
             "timezone": "Europe/Bratislava",
@@ -110,7 +110,7 @@ class TestForms:
         client.force_login(region_admin)
         payload = self._create_payload(tournament.region, day_starts_at="09:00")
         response = client.post(reverse("core:tournament_create"), payload)
-        assert response.status_code == 200
+        assert response.status_code == 400
         assert "day_ends_at" in response.context["form"].errors
         assert not Tournament.objects.filter(slug="timed-cup").exists()
 
@@ -138,7 +138,7 @@ class TestForms:
         response = host_client.post(
             url, {**payload, "day_starts_at": "17:00", "day_ends_at": "09:00"}
         )
-        assert response.status_code == 200
+        assert response.status_code == 400
         assert host_client.post(url, payload).status_code == 302
         tournament.refresh_from_db()
         assert tournament.time_window() is None
@@ -146,7 +146,8 @@ class TestForms:
     def test_dashboard_shows_the_daily_hours(self, host_client, tournament):
         url = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
         assert b"not set" in host_client.get(url).content
-        Tournament.objects.filter(pk=tournament.pk).update(day_starts_at=NINE, day_ends_at=FIVE_PM)
+        tournament.day_starts_at, tournament.day_ends_at = NINE, FIVE_PM
+        tournament.save()
         assert "09:00-17:00" in host_client.get(url).content.decode()
 
     def test_league_edit_sets_an_override(self, host_client, league):
@@ -161,7 +162,7 @@ class TestForms:
         assert league.time_window() == TimeWindow(datetime.time(10), datetime.time(16))
 
         response = host_client.post(url, {**data, "day_ends_at": "16:00"})
-        assert response.status_code == 200
+        assert response.status_code == 400
         assert "day_starts_at" in response.context["form"].errors
 
     @pytest.mark.parametrize("page", ["league_create", "league_edit"])
@@ -178,5 +179,6 @@ class TestForms:
         assert "Set both times" in help_text
         assert help_text.endswith("leave both blank to use the tournament's (not set).")
 
-        Tournament.objects.filter(pk=tournament.pk).update(day_starts_at=NINE, day_ends_at=FIVE_PM)
+        tournament.day_starts_at, tournament.day_ends_at = NINE, FIVE_PM
+        tournament.save()
         assert "(09:00-17:00)." in host_client.get(url).content.decode()

@@ -1,7 +1,7 @@
 """Per-stage soccer configuration and the stage-type vocabulary."""
 
 from django.core.exceptions import ValidationError
-from django.core.validators import MinValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 from core.models import Stage, StageEntry
@@ -20,8 +20,72 @@ _SOCCER_TYPE_FIELD = {
 
 # Bounded so the DB can enforce power-of-two without bitwise expressions.
 SUPPORTED_SE_BRACKET_SIZES = (2, 4, 8, 16, 32, 64, 128, 256)
+
+KNOCKOUT_BRACKET = "bracket"
+KNOCKOUT_PAGE_PLAYOFF = "page_playoff"
+KNOCKOUT_FINAL_THIRD = "final_third"
+# The page playoff stores 3 teams, or 4 with a third-place match, in ``se_bracket_size``, so
+# capacity (auto-seed, the cut, advance) reads it like any bracket size.
+PAGE_PLAYOFF_SIZES = (3, 4)
+# Final and third place, no semi-finals: 1v2 for the title, 3v4 for third place.
+FINAL_THIRD_SIZE = 4
+KNOCKOUT_FORMAT_CHOICES = [
+    (KNOCKOUT_BRACKET, "Bracket"),
+    (KNOCKOUT_PAGE_PLAYOFF, "Page playoff"),
+    (KNOCKOUT_FINAL_THIRD, "Final and third place"),
+]
 # The Berger generator only knows single and mirrored double round-robin.
 SUPPORTED_RR_LEGS = (1, 2)
+
+_ROUND_NAMES = {2: "Final", 4: "Semi-finals", 8: "Quarter-finals"}
+
+
+def bracket_size_label(n):
+    """Name a bracket by its first round: ``4`` is "Semi-finals (4 teams)"."""
+    name = _ROUND_NAMES.get(n, f"Round of {n}")
+    return f"{name} ({n} teams)"
+
+
+def knockout_label(knockout_format, size):
+    """Name what a knockout starts with: a bracket by its first round, else the format."""
+    if knockout_format == KNOCKOUT_PAGE_PLAYOFF:
+        return f"Page playoff ({size} teams)"
+    if knockout_format == KNOCKOUT_FINAL_THIRD:
+        return f"Final and third place ({size} teams)"
+    return bracket_size_label(size)
+
+
+def knockout_choices():
+    """``(value, label)`` for the stage form, from the shortest knockout to the longest.
+
+    A bracket's value is its size ("4"); the two fixed formats use their format name.
+    """
+    sizes = sorted(SUPPORTED_SE_BRACKET_SIZES)
+    choices = [(str(n), bracket_size_label(n)) for n in sizes]
+    final, *rest = choices
+    # Both fixed formats sit between the final and the semi-finals they replace.
+    return [
+        final,
+        (KNOCKOUT_PAGE_PLAYOFF, "Page playoff (1st waits in the final; 2nd plays 3rd)"),
+        (KNOCKOUT_FINAL_THIRD, "Final and third place (top 4, no semi-finals)"),
+        *rest,
+    ]
+
+
+def parse_knockout_choice(value, *, third_place_match):
+    """``(knockout_format, se_bracket_size)`` for a form value from ``knockout_choices``."""
+    if value == KNOCKOUT_PAGE_PLAYOFF:
+        return KNOCKOUT_PAGE_PLAYOFF, 3 + bool(third_place_match)
+    if value == KNOCKOUT_FINAL_THIRD:
+        return KNOCKOUT_FINAL_THIRD, FINAL_THIRD_SIZE
+    return KNOCKOUT_BRACKET, int(value)
+
+
+def knockout_choice_for(config):
+    """The ``knockout_choices`` value that describes ``config``."""
+    if config.knockout_format == KNOCKOUT_BRACKET:
+        return str(config.se_bracket_size)
+    return config.knockout_format
 
 
 def max_rounds_for(n):
@@ -62,6 +126,17 @@ class SoccerStageConfig(models.Model):
         validators=[MinValueValidator(2)],
         help_text="Single-elim only: bracket size, must be a power of 2.",
     )
+    third_place_match = models.BooleanField(
+        default=True,
+        verbose_name="Play a third-place match",
+        help_text="Single-elim only: the losing semi-finalists play for third place.",
+    )
+    knockout_format = models.CharField(
+        max_length=16,
+        choices=KNOCKOUT_FORMAT_CHOICES,
+        default=KNOCKOUT_BRACKET,
+        help_text="Single-elim only: a seeded bracket, a page playoff, or a final and third place.",
+    )
     seed_source_stage = models.ForeignKey(
         Stage,
         # RESTRICT (not PROTECT) so a tournament-wide cascade can sweep both stages together.
@@ -79,6 +154,15 @@ class SoccerStageConfig(models.Model):
         help_text="Top N entries advance to the next stage.",
     )
     auto_seeded_at = models.DateTimeField(null=True, blank=True)
+    referees_per_match = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        validators=[MaxValueValidator(5)],
+        help_text=(
+            "Auto-place gives each match of this stage this many referees. "
+            "Blank uses the tournament's schedule setting."
+        ),
+    )
 
     class Meta:
         ordering = ["stage__league", "stage__order"]
@@ -114,13 +198,41 @@ class SoccerStageConfig(models.Model):
             models.CheckConstraint(
                 condition=(
                     models.Q(se_bracket_size__isnull=True)
-                    | models.Q(se_bracket_size__in=SUPPORTED_SE_BRACKET_SIZES)
+                    | (
+                        models.Q(knockout_format=KNOCKOUT_BRACKET)
+                        & models.Q(se_bracket_size__in=SUPPORTED_SE_BRACKET_SIZES)
+                    )
+                    | (
+                        models.Q(knockout_format=KNOCKOUT_PAGE_PLAYOFF)
+                        & models.Q(se_bracket_size__in=PAGE_PLAYOFF_SIZES)
+                    )
+                    | (
+                        models.Q(knockout_format=KNOCKOUT_FINAL_THIRD)
+                        & models.Q(se_bracket_size=FINAL_THIRD_SIZE)
+                    )
                 ),
-                name="soccer_stageconfig_se_bracket_size_power_of_two",
+                name="soccer_stageconfig_se_bracket_size_valid",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(knockout_format__in=[f for f, _ in KNOCKOUT_FORMAT_CHOICES])
+                    # Only a knockout stage has a format other than the default.
+                    & (
+                        models.Q(knockout_format=KNOCKOUT_BRACKET)
+                        | models.Q(se_bracket_size__isnull=False)
+                    )
+                ),
+                name="soccer_stageconfig_knockout_format_valid",
             ),
             models.CheckConstraint(
                 condition=(models.Q(num_qualifiers__isnull=True) | models.Q(num_qualifiers__gte=1)),
                 name="soccer_stageconfig_num_qualifiers_positive",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(referees_per_match__isnull=True) | models.Q(referees_per_match__lte=5)
+                ),
+                name="soccer_stageconfig_referees_max5",
             ),
         ]
 
@@ -143,6 +255,28 @@ class SoccerStageConfig(models.Model):
                     f"to stage_id={self.stage_id}."
                 )
         super().save(*args, **kwargs)
+
+    def _clean_knockout(self, errors):
+        n = self.se_bracket_size
+        if n is None:
+            if self.knockout_format != KNOCKOUT_BRACKET:
+                errors["knockout_format"] = "Only a single-elimination stage has a knockout format."
+        elif self.knockout_format == KNOCKOUT_PAGE_PLAYOFF:
+            if n not in PAGE_PLAYOFF_SIZES:
+                errors["se_bracket_size"] = "A page playoff takes 3 teams, or 4 with a third place."
+            elif n != 3 + self.third_place_match:
+                errors["se_bracket_size"] = (
+                    "A page playoff takes 4 teams with a third-place match and 3 without."
+                )
+        elif self.knockout_format == KNOCKOUT_FINAL_THIRD:
+            if n != FINAL_THIRD_SIZE:
+                errors["se_bracket_size"] = "Final and third place takes exactly 4 teams."
+            elif not self.third_place_match:
+                errors["third_place_match"] = "Final and third place always plays for third."
+        elif n < 2 or n & (n - 1):
+            errors["se_bracket_size"] = (
+                "se_bracket_size must be a power of 2 greater than or equal to 2."
+            )
 
     def clean(self):
         super().clean()
@@ -173,11 +307,7 @@ class SoccerStageConfig(models.Model):
                         f"{expected} is required for stage_type={stage.stage_type!r}."
                     )
 
-        n = self.se_bracket_size
-        if n is not None and (n < 2 or n & (n - 1)):
-            errors["se_bracket_size"] = (
-                "se_bracket_size must be a power of 2 greater than or equal to 2."
-            )
+        self._clean_knockout(errors)
 
         if self.swiss_rounds is not None and stage is not None:
             n = stage.entries.filter(status=StageEntry.Status.ACTIVE).count()

@@ -2,17 +2,14 @@
 
 import datetime as dt
 
-from core.tests.factories import TournamentMembershipFactory, UserFactory
 from soccer.models import MatchCapabilityToken
+from tests.helpers import make_scorer
 
 
-def mint_editor_token(match):
-    """``(token, raw, editor)`` minted by a fresh editor of ``match``'s tournament."""
-    editor = UserFactory()
-    TournamentMembershipFactory(
-        user=editor, tournament=match.stage.league.tournament, role="editor"
-    )
+def mint_scorer_token(match):
+    """``(token, raw, scorer)`` minted by a fresh scorer of ``match``'s tournament."""
+    scorer = make_scorer(match.stage.league.tournament)
     token, raw = MatchCapabilityToken.mint(
-        match=match, created_by=editor, ttl=dt.timedelta(hours=3)
+        match=match, created_by=scorer, ttl=dt.timedelta(hours=3)
     )
-    return token, raw, editor
+    return token, raw, scorer

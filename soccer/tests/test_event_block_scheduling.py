@@ -1,0 +1,275 @@
+"""Event blocks in auto-place, the slot grid and the manual editor (#388 B3)."""
+
+import datetime
+
+import pytest
+from auditlog.models import LogEntry
+from django.urls import reverse
+
+from core.models import EventBlock
+from core.tests.factories import LeagueFactory, StageFactory
+from soccer.grid import Block, Grid
+from soccer.models import Match
+from soccer.schedule_changes import ScheduleChange, ScheduleChangeError, change_schedule
+from soccer.scheduling import autoplace_stage
+from soccer.tests.scheduling_helpers import at, open_field, pending_match, scheduled_match
+
+pytestmark = pytest.mark.django_db
+
+T = datetime.time
+MIN = datetime.timedelta(minutes=1)
+UTC = datetime.UTC
+
+
+def _dt(hour, minute=0):
+    return datetime.datetime(2026, 11, 28, hour, minute, tzinfo=UTC)
+
+
+def block(tournament, start, end, **kwargs):
+    defaults = {"name": "Ceremony", "kind": "blocked", "grid_after": "restart"}
+    if kwargs.get("kind", "blocked") != "blocked":
+        defaults["grid_after"] = ""
+    defaults.update(date=tournament.start_date, starts_at=start, ends_at=end)
+    return EventBlock.objects.create(tournament=tournament, **{**defaults, **kwargs})
+
+
+def starts(*matches):
+    return [Match.objects.get(pk=m.pk).scheduled_start for m in matches]
+
+
+def place(stage, n):
+    matches = [pending_match(stage, duration=None) for _ in range(n)]
+    autoplace_stage(stage, n_referees_per_match=0)
+    return matches
+
+
+# --- the grid around a block ---------------------------------------------------------
+
+
+def _grid(grid_after, custom=None):
+    ceremony = Block("Ceremony", None, _dt(10), _dt(10, 30), grid_after, custom and _dt(*custom))
+    return Grid(_dt(9), 40 * MIN, (ceremony,))
+
+
+@pytest.mark.parametrize(
+    ("grid_after", "custom", "first_after_block", "then"),
+    [
+        ("restart", None, _dt(10, 30), _dt(11, 10)),
+        ("keep", None, _dt(11, 0), _dt(11, 40)),
+        ("custom", (10, 45), _dt(10, 45), _dt(11, 25)),
+    ],
+)
+def test_grid_after_a_block(grid_after, custom, first_after_block, then):
+    grid = _grid(grid_after, custom)
+    assert grid.snap_up(_dt(9, 1)) == _dt(9, 40)  # before the block nothing changes
+    assert grid.snap_up(_dt(10, 30)) == first_after_block
+    assert grid.snap_up(first_after_block + MIN) == then
+
+
+def test_a_custom_start_between_the_end_and_the_first_point():
+    assert _grid("custom", (10, 45)).snap_up(_dt(10, 31)) == _dt(10, 45)
+
+
+# --- auto-place ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("grid_after", "custom", "expected"),
+    [
+        ("restart", None, [(9, 0), (9, 40), (10, 50), (11, 30), (12, 10)]),
+        ("keep", None, [(9, 0), (9, 40), (11, 0), (11, 40), (12, 20)]),
+        ("custom", (11, 15), [(9, 0), (9, 40), (11, 15), (11, 55), (12, 35)]),
+    ],
+)
+def test_restart_keep_and_custom_give_the_expected_grid(
+    tournament, league, stage, grid_after, custom, expected
+):
+    open_field(tournament, end=T(13, 30))
+    block(
+        tournament,
+        T(10, 20),
+        T(10, 50),
+        grid_after=grid_after,
+        custom_start=T(*custom) if custom else None,
+    )
+    matches = place(stage, 5)
+    assert starts(*matches) == [at(tournament, *hm) for hm in expected]
+
+
+def test_auto_place_never_overlaps_a_blocked_period(tournament, league, stage):
+    open_field(tournament, end=T(16))
+    open_field(tournament, end=T(16))
+    block(tournament, T(9, 30), T(10, 15))
+    block(tournament, T(11, 0), T(11, 20), name="Photo", grid_after="keep")
+    matches = place(stage, 10)
+    blocked = [
+        (at(tournament, 9, 30), at(tournament, 10, 15)),
+        (at(tournament, 11), at(tournament, 11, 20)),
+    ]
+    for start in starts(*matches):
+        assert start is not None
+        end = start + datetime.timedelta(minutes=40)
+        assert all(end <= b_start or start >= b_end for b_start, b_end in blocked), start
+
+
+def test_global_blocks_apply_to_every_league_and_league_blocks_only_to_theirs(
+    tournament, league, stage
+):
+    other_stage = StageFactory(league=LeagueFactory(tournament=tournament))
+    open_field(tournament)
+    block(tournament, T(9), T(9, 45), name="Mine only", league=league)
+
+    (mine,) = place(stage, 1)
+    (theirs,) = place(other_stage, 1)
+
+    assert starts(mine) == [at(tournament, 9, 45)]
+    assert starts(theirs) == [at(tournament, 9)]  # the block is not theirs
+
+
+def test_a_global_block_applies_to_every_league(tournament, league, stage):
+    other_stage = StageFactory(league=LeagueFactory(tournament=tournament))
+    open_field(tournament)
+    open_field(tournament)
+    block(tournament, T(9), T(9, 45))
+    (first,) = place(stage, 1)
+    (second,) = place(other_stage, 1)
+    assert starts(first) == [at(tournament, 9, 45)]
+    assert starts(second) == [at(tournament, 9, 45)]  # second table, same restart
+
+
+@pytest.mark.parametrize("kind", ["lunch", "info"])
+def test_lunch_and_info_blocks_do_not_stop_placement(tournament, league, stage, kind):
+    open_field(tournament)
+    block(tournament, T(9), T(10), kind=kind)
+    (match,) = place(stage, 1)
+    assert starts(match) == [at(tournament, 9)]
+
+
+def test_a_block_on_another_day_does_not_move_this_day(tournament, league, stage):
+    open_field(tournament)
+    block(tournament, T(9), T(9, 45), date=tournament.start_date + datetime.timedelta(days=1))
+    (match,) = place(stage, 1)
+    assert starts(match) == [at(tournament, 9)]
+
+
+def test_changing_grid_after_later_moves_nothing(tournament, league, stage):
+    open_field(tournament, end=T(13, 30))
+    ceremony = block(tournament, T(10, 20), T(10, 50))
+    matches = place(stage, 4)
+    before = starts(*matches)
+    versions = [Match.objects.get(pk=m.pk).version for m in matches]
+    ceremony.grid_after = "keep"
+    ceremony.save()
+    assert starts(*matches) == before
+    assert [Match.objects.get(pk=m.pk).version for m in matches] == versions
+
+
+def test_a_block_with_no_room_left_leaves_the_match_unplaced(tournament, league, stage):
+    open_field(tournament, end=T(10))
+    block(tournament, T(9), T(9, 30))
+    (match,) = place(stage, 1)
+    assert starts(match) == [None]
+
+
+# --- the manual editor warns and lets the host confirm -------------------------------
+
+
+def _move(match, field, hour, minute=0):
+    return ScheduleChange(
+        match, match.version, at(match.stage.league.tournament, hour, minute), field
+    )
+
+
+def test_manual_move_into_a_blocked_period_needs_confirmation(stage):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = scheduled_match(stage, field=field, start=at(tournament, 12))
+    block(tournament, T(9), T(9, 45))
+
+    with pytest.raises(ScheduleChangeError) as error:
+        change_schedule([_move(match, field, 9, 30)], persist=False)
+    assert error.value.needs_confirm
+    assert "Ceremony (09:00-09:45)" in error.value.errors[0]
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 12)
+
+
+def test_confirmed_move_is_saved_and_logged(stage, host):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = scheduled_match(stage, field=field, start=at(tournament, 12))
+    block(tournament, T(9), T(9, 45))
+
+    change_schedule([_move(match, field, 9, 30)], actor=host, confirm_blocked=True)
+
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 9, 30)
+    entry = LogEntry.objects.filter(object_pk=str(match.pk), actor=host).latest("pk")
+    assert entry.changes_dict["confirmed_blocked_period"][1] == "Ceremony (09:00-09:45)"
+
+
+def test_other_conflicts_are_not_waved_through_by_the_confirmation(stage):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = scheduled_match(stage, field=field, start=at(tournament, 12))
+    scheduled_match(StageFactory(league=stage.league), field=field, start=at(tournament, 9, 30))
+    block(tournament, T(9), T(9, 45))
+    with pytest.raises(ScheduleChangeError) as error:
+        change_schedule([_move(match, field, 9, 30)], confirm_blocked=True)
+    assert not error.value.needs_confirm  # a real field clash stays refused
+
+
+@pytest.mark.parametrize("scope", ["info", "other-league"])
+def test_blocks_that_do_not_apply_do_not_ask(stage, scope):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = scheduled_match(stage, field=field, start=at(tournament, 12))
+    if scope == "info":
+        block(tournament, T(9), T(9, 45), kind="info")
+    else:
+        block(tournament, T(9), T(9, 45), league=LeagueFactory(tournament=tournament))
+    change_schedule([_move(match, field, 9, 30)])
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 9, 30)
+
+
+def test_match_editor_asks_then_confirms(host_client, stage):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = scheduled_match(stage, field=field, start=at(tournament, 12))
+    block(tournament, T(9), T(9, 45))
+    url = reverse("soccer:match_schedule", kwargs={"slug": tournament.slug, "code": match.code})
+    data = {
+        "version": match.version,
+        "scheduled_start": at(tournament, 9, 30).strftime("%Y-%m-%dT%H:%M"),
+        "field": field.pk,
+    }
+    response = host_client.post(url, data)
+    assert response.status_code == 400
+    assert b"during a blocked period" in response.content
+    assert b"Confirm: place it in the blocked period anyway" in response.content
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 12)
+
+    response = host_client.post(url, {**data, "confirm_blocked": "1"})
+    assert response.status_code == 302
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 9, 30)
+
+
+def test_batch_shift_asks_then_confirms(host_client, stage):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = scheduled_match(stage, field=field, start=at(tournament, 10))
+    block(tournament, T(9), T(9, 45))
+    url = reverse(
+        "soccer:stage_schedule",
+        kwargs={"slug": tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk},
+    )
+    data = {"matches": [match.pk], f"version_{match.pk}": match.version, "minutes": "-30"}
+    response = host_client.post(url, data)
+    assert response.status_code == 400
+    assert b"Confirm: shift into the blocked period anyway" in response.content
+    assert host_client.post(url, {**data, "confirm_blocked": "1"}).status_code == 302
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 9, 30)

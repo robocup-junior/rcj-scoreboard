@@ -1,28 +1,47 @@
-"""Referee + RefereeAvailability views (tournament-scoped). Mutations are host-only."""
+"""Referee, availability and conflict views (tournament-scoped).
+
+Mutations need ``referees.manage``; a conflict's ``reason`` is host-only
+(``tournament.referees.conflict_reasons``).
+"""
 
 import zoneinfo
 from functools import cached_property
 
 from django.db import transaction
-from django.db.models import Count, Exists, F, OuterRef
+from django.db.models import Count, Exists, F, OuterRef, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
-from django.views.generic import ListView, TemplateView
+from django.views.generic import FormView, ListView, TemplateView
 from django.views.generic.edit import CreateView, UpdateView
 
+from core.archive_views import TournamentLockedPostMixin
 from core.crud import ConfirmDeleteView, FormPageMixin
-from core.forms.referee import RefereeAvailabilityForm, RefereeForm
+from core.default_roles import grant_default_roles
+from core.forms.referee import (
+    RefereeAvailabilityForm,
+    RefereeConflictAddForm,
+    RefereeConflictReasonForm,
+    RefereeForm,
+)
 from core.mixins import (
-    HostRequiredMixin,
+    CapabilityRequiredMixin,
     LoginRequiredVisibleMixin,
     PublicOrMemberMixin,
     TournamentScopedMixin,
 )
-from core.models import TournamentMembership, VolunteerRequest
+from core.models import VolunteerRequest
 from core.nav import NextUrlMixin, safe_next_url
+from core.roles import Cap, Sport
+from core.saved_filters import (
+    FilterSpec,
+    clean_text,
+    filter_bar_context,
+    league_cleaner,
+    resolve_filters,
+)
 from core.schedule import partition_assignments, referee_assignments_qs
-from core.scopes import can_edit_tournament, can_enter_results
 from core.views.join import join_link
+from soccer.assignments import UnassignNeedsConfirmation
 from soccer.models import Referee
 
 
@@ -31,6 +50,8 @@ def _full_name(referee) -> str:
 
 
 class _RefereeScopedMixin(TournamentScopedMixin):
+    capability_sport = Sport.SOCCER
+
     @cached_property
     def referee(self) -> Referee:
         # Scoped to the URL tournament so a foreign referee pk 404s.
@@ -39,23 +60,81 @@ class _RefereeScopedMixin(TournamentScopedMixin):
     def referee_detail_url(self) -> str:
         return self.url("tournament:referee_detail", pk=self.referee.pk)
 
+    def staff_sees_reasons(self) -> bool:
+        """Hosts and admins: a conflict's reason may describe a family or school relationship."""
+        return Cap.TOURNAMENT_REFEREE_CONFLICT_REASONS in self.staff.caps(None, Sport.SOCCER)
+
+
+STATUS_LABELS = {"active": "Active", "inactive": "Inactive"}
+
 
 class RefereeListView(NextUrlMixin, PublicOrMemberMixin, ListView):
+    capability_sport = Sport.SOCCER
     template_name = "referee/list.html"
     context_object_name = "referees"
+
+    @cached_property
+    def filter_spec(self) -> FilterSpec:
+        return FilterSpec(
+            key="referees",
+            fields={
+                "league": league_cleaner(self.tournament),
+                "q": clean_text,
+                "status": lambda raw: raw if raw in STATUS_LABELS else None,
+            },
+        )
+
+    @cached_property
+    def filter_state(self):
+        return resolve_filters(self.request, self.tournament, self.filter_spec)
 
     def get_queryset(self):
         # annotate() drops Meta.ordering, so re-apply it (nulls_last keeps SQLite
         # and Postgres ordering NULL positions the same way).
-        return (
-            self.tournament.referees.annotate(availability_count=Count("availability"))
-            .prefetch_related("league_eligibilities__league")
-            .order_by(F("position").asc(nulls_last=True), "last_name", "first_name", "id")
+        referees = (
+            # distinct: two to-many joins in one query multiply each other's rows.
+            self.tournament.referees.annotate(
+                availability_count=Count("availability", distinct=True),
+                conflict_count=Count("conflicts", distinct=True),
+            ).prefetch_related("league_eligibilities__league")
         )
+        if Cap.REFEREES_MANAGE in self.staff.caps(None, Sport.SOCCER):
+            referees = referees.order_by(
+                F("experience_level").desc(nulls_last=True), "last_name", "first_name", "id"
+            )
+        else:
+            # Staff only: the order must not reveal the experience ranking.
+            referees = referees.order_by("last_name", "first_name", "id")
+        values = self.filter_state.values
+        if "league" in values:
+            referees = referees.filter(league_eligibilities__league=values["league"])
+        if "q" in values:
+            # Every word must appear in the first or last name, so "Mia Schulz" and
+            # "Schulz, Mia" both find her.
+            for term in values["q"].replace(",", " ").split():
+                referees = referees.filter(
+                    Q(first_name__icontains=term) | Q(last_name__icontains=term)
+                )
+        if "status" in values:
+            referees = referees.filter(active=values["status"] == "active")
+        return referees
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        if can_edit_tournament(self.request.user, self.tournament):
+        ctx.update(
+            filter_bar_context(
+                self.filter_spec,
+                self.filter_state,
+                shown=len(ctx["referees"]),
+                total=self.tournament.referees.count(),
+                noun="referee",
+                choices=(("status", "Status", STATUS_LABELS),),
+                next_url=ctx.get("next_url"),
+            ),
+            leagues=self.tournament.leagues.order_by("order", "abbrev"),
+            status_choices=list(STATUS_LABELS.items()),
+        )
+        if Cap.TOURNAMENT_SETTINGS in self.staff.caps():
             ctx["host_join_panel"] = True
             ctx["join_link"] = join_link(self.request, self.tournament)
             # A requester may have joined meanwhile (join link, a host linking them).
@@ -80,16 +159,23 @@ class RefereeDetailView(NextUrlMixin, PublicOrMemberMixin, _RefereeScopedMixin, 
         ctx["eligible_leagues"] = [
             elig.league for elig in referee.league_eligibilities.select_related("league")
         ]
-        # Availability is private: members and the referee themself only (#198).
-        user = self.request.user
-        ctx["can_see_availability"] = user.is_authenticated and (
-            referee.user_id == user.pk or can_enter_results(user, self.tournament)
+        # Availability is private: roster managers and the referee themself only (#198).
+        manages = Cap.REFEREES_MANAGE in self.staff.caps(None, Sport.SOCCER)
+        ctx["can_see_availability"] = manages or (
+            self.request.user.is_authenticated and referee.user_id == self.request.user.pk
         )
         if ctx["can_see_availability"]:
             ctx["availability"] = referee.availability.order_by("starts_at")
-        if ctx["can_edit"]:
+        if manages:
             # Inline "add window" form; errors re-render the dedicated create page.
             ctx["availability_form"] = RefereeAvailabilityForm(referee=referee)
+            ctx["can_see_reasons"] = can_see_reasons = self.staff_sees_reasons()
+            ctx["conflicts"] = referee.conflicts.select_related("team__league").order_by(
+                "team__league__order", "team__league__abbrev", "team__name", "id"
+            )
+            ctx["conflict_form"] = RefereeConflictAddForm(
+                referee=referee, can_see_reasons=can_see_reasons
+            )
         return ctx
 
 
@@ -131,19 +217,45 @@ class MyMatchesView(_ScheduleMixin, LoginRequiredVisibleMixin, TemplateView):
         return referee
 
 
-class _RefereeFormMixin(FormPageMixin, NextUrlMixin, HostRequiredMixin):
+# Referee and conflict writes re-check the archive on the locked tournament row (#213).
+class _RefereeFormMixin(
+    TournamentLockedPostMixin, FormPageMixin, NextUrlMixin, CapabilityRequiredMixin
+):
+    template_name = "referee/form.html"
     form_class = RefereeForm
+    required_caps = Cap.REFEREES_MANAGE
+    capability_sport = Sport.SOCCER
 
     def get_form_kwargs(self):
         return {**super().get_form_kwargs(), "tournament": self.tournament}
 
     def form_valid(self, form):
-        with transaction.atomic():
-            self.object = form.save()
-            form.sync_eligibility(self.object)
-            if self.object.user_id is not None:
-                # Kept if the referee is later unlinked or deleted: it records participation.
-                TournamentMembership.ensure_referee(self.object.user, self.tournament)
+        before = form.instance.user_id
+        try:
+            # The mixin locked the tournament before anything else, the order the CSV
+            # import locks in: saving first would let an edit and an import deadlock on
+            # Postgres. The savepoint undoes a save that then asks to confirm unassigning.
+            with transaction.atomic():
+                self.object = form.save()
+                form.sync_eligibility(self.object)
+                form.sync_conflicts(self.object)
+                form.save_initial_availability(self.object)
+                if self.object.user_id not in (None, before):
+                    # An existing account was linked just now: it gets the default roles the
+                    # person saving may grant, as on the other add forms. After the conflict
+                    # sync, so a confirm-only post (which raises there) grants nothing, and
+                    # inside the block, so a failed save leaves neither the link nor the grants.
+                    grant_default_roles(
+                        self.request,
+                        self.tournament,
+                        self.object.user,
+                        actor=self.request.user,
+                        granted_by=self.request.user,
+                    )
+        except UnassignNeedsConfirmation as exc:
+            # Nothing was saved: show the matches and ask before unassigning.
+            form.ask_unassign(exc)
+            return self.render_to_response(self.get_context_data(form=form))
         return redirect(self.get_success_url())
 
     def get_success_url(self):
@@ -169,7 +281,9 @@ class RefereeUpdateView(_RefereeFormMixin, _RefereeScopedMixin, UpdateView):
         return f"Edit referee: {_full_name(self.object)}"
 
 
-class RefereeDeleteView(HostRequiredMixin, _RefereeScopedMixin, ConfirmDeleteView):
+class RefereeDeleteView(CapabilityRequiredMixin, _RefereeScopedMixin, ConfirmDeleteView):
+    required_caps = Cap.REFEREES_MANAGE
+    capability_sport = Sport.SOCCER
     protected_message = (
         "This referee cannot be deleted because they are assigned to one or more "
         "matches. Remove those assignments first."
@@ -190,7 +304,10 @@ class RefereeDeleteView(HostRequiredMixin, _RefereeScopedMixin, ConfirmDeleteVie
                 "assignments first or the delete will be refused."
             )
         else:
-            warning = "Their league eligibility and availability windows will be removed too."
+            warning = (
+                "Their league eligibility, availability windows and conflicts of interest "
+                "will be removed too."
+            )
         ctx.update(
             confirm_heading=f"Delete referee: {_full_name(self.object)}",
             confirm_warning=warning,
@@ -199,7 +316,9 @@ class RefereeDeleteView(HostRequiredMixin, _RefereeScopedMixin, ConfirmDeleteVie
         return ctx
 
 
-class _RefereeAvailabilityMixin(HostRequiredMixin, _RefereeScopedMixin):
+class _RefereeAvailabilityMixin(CapabilityRequiredMixin, _RefereeScopedMixin):
+    required_caps = Cap.REFEREES_MANAGE
+    capability_sport = Sport.SOCCER
     pk_url_kwarg = "aid"
     context_object_name = "window"
 
@@ -257,3 +376,88 @@ class RefereeAvailabilityDeleteView(_RefereeAvailabilityMixin, ConfirmDeleteView
             submit_label="Delete window",
         )
         return ctx
+
+
+class RefereeConflictCreateView(
+    TournamentLockedPostMixin, FormPageMixin, CapabilityRequiredMixin, _RefereeScopedMixin, FormView
+):
+    """Add conflicts with several teams; the detail page posts here, errors render here."""
+
+    form_class = RefereeConflictAddForm
+    template_name = "referee/conflict_form.html"
+    required_caps = Cap.REFEREES_MANAGE
+    capability_sport = Sport.SOCCER
+    submit_label = "Add conflicts"
+
+    def get_form_kwargs(self):
+        return {
+            **super().get_form_kwargs(),
+            "referee": self.referee,
+            "can_see_reasons": self.staff_sees_reasons(),
+        }
+
+    def get_form_title(self):
+        return f"Conflicts of interest for {_full_name(self.referee)}"
+
+    def get_success_url(self):
+        return self.referee_detail_url()
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(referee=self.referee, **kwargs)
+
+    def form_valid(self, form):
+        try:
+            form.save()
+        except UnassignNeedsConfirmation as exc:
+            form.ask_unassign(exc)
+            return self.render_to_response(self.get_context_data(form=form))
+        return redirect(self.get_success_url())
+
+
+class _RefereeConflictMixin(
+    TournamentLockedPostMixin, CapabilityRequiredMixin, _RefereeScopedMixin
+):
+    required_caps = Cap.REFEREES_MANAGE
+    capability_sport = Sport.SOCCER
+    pk_url_kwarg = "cid"
+    context_object_name = "conflict"
+
+    def get_queryset(self):
+        return self.referee.conflicts.select_related("team")
+
+    def get_success_url(self):
+        return self.referee_detail_url()
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(referee=self.referee, **kwargs)
+
+
+class RefereeConflictReasonView(FormPageMixin, _RefereeConflictMixin, UpdateView):
+    """Host-only: the reason is the one private part of a conflict."""
+
+    required_caps = Cap.TOURNAMENT_REFEREE_CONFLICT_REASONS
+    form_class = RefereeConflictReasonForm
+
+    def get_form_title(self):
+        return f"Conflict reason: {_full_name(self.referee)} and {self.object.team.name}"
+
+
+class RefereeConflictDeleteView(_RefereeConflictMixin, ConfirmDeleteView):
+    submit_label = "Remove conflict"
+
+    def get_confirm_heading(self):
+        return f"Remove conflict: {_full_name(self.referee)} and {self.object.team.name}"
+
+    def get_confirm_warning(self):
+        warning = (
+            f"Auto-place may then pick {_full_name(self.referee)} for "
+            f"{self.object.team.name}'s matches, and assigning them by hand no longer asks "
+            "for a confirmation."
+        )
+        if self.object.reason:
+            # Named but never shown: a manager without the reason capability removes it too.
+            warning += (
+                " A reason was recorded for this conflict (only hosts and admins see it). "
+                "It is deleted too."
+            )
+        return warning

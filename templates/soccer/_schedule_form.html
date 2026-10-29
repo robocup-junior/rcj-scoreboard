@@ -1,0 +1,27 @@
+{% csrf_token %}
+{{ form.version }}
+<div class="soccer-slot-fields">
+  {% include "soccer/_setup_field.html" with field=form.scheduled_start %}
+  {% include "soccer/_setup_field.html" with field=form.field %}
+  {% include "soccer/_setup_field.html" with field=form.slot_minutes %}
+</div>
+<fieldset class="soccer-referees" aria-describedby="{{ form.referees.auto_id }}_helptext{% if form.referees.errors %} {{ form.referees.auto_id }}_errors{% endif %}"{% if form.referees.errors %} aria-invalid="true"{% endif %}>
+  <legend>Referees <span class="soccer-optional">Optional</span></legend>
+  {% if form.referees.field.queryset %}
+  <div class="soccer-referee-choices">{{ form.referees }}</div>
+  <p id="{{ form.referees.auto_id }}_helptext" class="soccer-help">Selected referees must be available and eligible for this match.</p>
+  {% if form.referees.errors %}<div id="{{ form.referees.auto_id }}_errors" class="soccer-field-error">{{ form.referees.errors }}</div>{% endif %}
+  {% else %}
+  <p id="{{ form.referees.auto_id }}_helptext" class="soccer-help">No referees yet. You can save a time and field without assigning one.</p>
+  {% endif %}
+</fieldset>
+<div class="soccer-preview" data-schedule-preview data-state="{% if schedule_checked %}valid{% else %}idle{% endif %}" role="status" aria-live="polite" aria-atomic="true">
+  <span class="soccer-preview-mark" aria-hidden="true">{% if schedule_checked %}✓{% else %}○{% endif %}</span>
+  <div><strong>{% if schedule_checked %}No scheduling conflicts found{% else %}Check before you save{% endif %}</strong><p>{% if schedule_checked %}These changes fit the current schedule.{% else %}Time, field and referees are checked as you edit.{% endif %}</p></div>
+</div>
+<div class="soccer-editor-actions">
+  <button class="btn btn-primary" type="submit"{% if schedule_stale %} disabled{% endif %}>Save schedule</button>
+  {% if schedule_needs_confirm %}<button class="btn" type="submit" name="confirm_blocked" value="1">Confirm: place it in the blocked period anyway</button>{% endif %}
+  <button class="btn" type="submit" name="action" value="preview" data-preview-button>Check conflicts</button>
+  {% if quick_edit %}<button class="soccer-text-button" type="button" data-close-editor>Cancel</button>{% else %}<a class="soccer-text-button" href="{{ return_url }}">Cancel</a>{% endif %}
+</div>

@@ -3,12 +3,6 @@
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
-  <a href="{% url 'tournament:league_list' slug=tournament.slug %}">Leagues</a>
-  <span class="sep">/</span>
-  <a href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">{{ league.abbrev }}</a>
-  <span class="sep">/</span>
-  <a href="{{ cancel_url }}">{{ stage.name }}</a>
-  <span class="sep">/</span>
   <span class="cur">{{ title }}</span>
 {% endblock %}
 
@@ -45,7 +39,13 @@
               <td>
                 <strong>{{ p.label }}</strong>
                 {% if p.detail %}<div class="muted">{{ p.detail }}</div>{% endif %}
-                {% if p.fix_url and p.fix_label %}<div><a href="{{ p.fix_url }}">{{ p.fix_label }} →</a></div>{% endif %}
+                {% if p.fix_url and p.fix_label %}
+                  {% if p.fix_cap and p.fix_cap not in caps %}
+                    <div class="muted">Ask a host to {{ p.fix_label|lower }}.</div>
+                  {% else %}
+                    <div><a href="{{ p.fix_url }}">{{ p.fix_label }} →</a></div>
+                  {% endif %}
+                {% endif %}
               </td>
             </tr>
           {% endfor %}
@@ -62,7 +62,8 @@
             {% if not plan.can_run %}disabled aria-disabled="true" aria-describedby="form-actions-help"{% endif %}>{{ submit_label }}</button>
     <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a>
     {% if not plan.can_run %}
-      <span id="form-actions-help" class="form-actions-help">Resolve the failing preconditions above to enable this action.</span>
+      <span id="form-actions-help" class="form-actions-help">{{ plan.blocked_reason }}</span>
     {% endif %}
   </form>
+  {% block after_actions %}{% endblock %}
 {% endblock %}

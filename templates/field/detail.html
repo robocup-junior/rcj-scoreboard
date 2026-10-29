@@ -1,23 +1,25 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load nav_extras %}
+{% load field_extras nav_extras %}
 {% block tournament_actions %}
-  {% if can_edit %}
+  {% if can_write_field %}
     <a class="btn btn-outline-primary btn-sm me-2"
-       href="{% url_with_next 'tournament:field_edit' slug=tournament.slug abbrev=league.abbrev pk=field.pk%}">Edit</a>
+       href="{% field_url 'edit' True pk=field.pk %}">Edit</a>
     <a class="btn btn-outline-danger btn-sm"
-       href="{% url 'tournament:field_delete' slug=tournament.slug abbrev=league.abbrev pk=field.pk %}">Delete</a>
+       href="{% field_url 'delete' pk=field.pk %}">Delete</a>
   {% endif %}
 {% endblock %}
 
 {% block tournament_content %}
 {% include "_back_link.html" %}
 <h2 class="h4 mb-3">{{ field.name }} <small class="text-muted">({{ field.short_name }})</small></h2>
+<p class="mb-1"><span class="text-muted">Table type:</span> {% include "field/_type_badge.html" %}</p>
+<p class="mb-0"><span class="text-muted">Leagues that play here:</span> {% include "field/_leagues.html" %}</p>
 
 <div class="d-flex justify-content-between align-items-center mt-4 mb-2">
   <h3 class="h5 mb-0">Availability</h3>
-  {% if can_edit %}
+  {% if can_write_field %}
     <a class="btn btn-primary btn-sm"
-       href="{% url_with_next 'tournament:availability_create' slug=tournament.slug abbrev=league.abbrev pk=field.pk%}">+ Add window</a>
+       href="{% field_url 'window_create' True pk=field.pk %}">+ Add window</a>
   {% endif %}
 </div>
 
@@ -28,7 +30,7 @@
         <th scope="col">Date</th>
         <th scope="col">Starts</th>
         <th scope="col">Ends</th>
-        {% if can_edit %}<th scope="col" class="text-end">Actions</th>{% endif %}
+        {% if can_write_field %}<th scope="col" class="text-end">Actions</th>{% endif %}
       </tr>
     </thead>
     <tbody>
@@ -37,13 +39,13 @@
           <td>{{ window.date|date:"Y-m-d" }}</td>
           <td>{{ window.starts_at|time:"H:i" }}</td>
           <td>{{ window.ends_at|time:"H:i" }}</td>
-          {% if can_edit %}
+          {% if can_write_field %}
             <td class="text-end">
               <span class="btn-group btn-group-sm">
                 <a class="btn btn-outline-secondary"
-                   href="{% url 'tournament:availability_edit' slug=tournament.slug abbrev=league.abbrev pk=field.pk aid=window.pk %}">Edit</a>
+                   href="{% field_url 'window_edit' pk=field.pk aid=window.pk %}">Edit</a>
                 <a class="btn btn-outline-danger"
-                   href="{% url 'tournament:availability_delete' slug=tournament.slug abbrev=league.abbrev pk=field.pk aid=window.pk %}">Delete</a>
+                   href="{% field_url 'window_delete' pk=field.pk aid=window.pk %}">Delete</a>
               </span>
             </td>
           {% endif %}
@@ -54,7 +56,10 @@
 {% else %}
   <p class="text-muted">
     No availability yet.
-    {% if can_edit %}Add at least one window before the schedule runs.{% endif %}
+    {% if can_write_field %}
+      <a href="{% field_url 'window_create' True pk=field.pk %}">Add at least one window</a>
+      before the schedule runs.
+    {% endif %}
   </p>
 {% endif %}
 {% endblock %}

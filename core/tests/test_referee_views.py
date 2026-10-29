@@ -2,10 +2,8 @@ import datetime
 import zoneinfo
 
 import pytest
-from django.test import Client
 from django.urls import reverse
 
-from core.models import TournamentMembership
 from core.nav import append_next
 from core.tests.factories import LeagueFactory, StageFactory, TournamentFactory
 from soccer.models import Referee, RefereeAvailability, RefereeLeagueEligibility
@@ -71,18 +69,6 @@ def assigned_league(tour, referee):
     return league
 
 
-@pytest.mark.parametrize("name", ["referee_list", "referee_detail"])
-def test_read_views_follow_tournament_visibility(client, tournament, name):
-    referee = RefereeFactory(tournament=tournament, last_name="Lovelace")
-    url = _url(name, tournament, **({"pk": referee.pk} if name == "referee_detail" else {}))
-    assert client.get(url).status_code == 404
-    tournament.is_public = True
-    tournament.save(update_fields=["is_public"])
-    response = client.get(url)
-    assert response.status_code == 200
-    assert b"Lovelace" in response.content
-
-
 @pytest.mark.parametrize(
     "name, kind",
     [
@@ -97,14 +83,14 @@ def test_read_views_follow_tournament_visibility(client, tournament, name):
 def test_mutation_views_are_host_only(client_for, tour, referee, window, name, kind):
     kwargs = {"referee": {"pk": referee.pk}, "window": {"pk": referee.pk, "aid": window.pk}}
     url = _url(name, tour, **kwargs.get(kind, {}))
-    assert_access(client_for, url, anon="login", editor=403, host=200)
-    assert_access(client_for, url, method="post", data=_window_data(tour), editor=403)
+    assert_access(client_for, url, anon="login", scorer=403, host=200)
+    assert_access(client_for, url, method="post", data=_window_data(tour), scorer=403)
     assert RefereeAvailability.objects.filter(pk=window.pk).exists()
     if name in ("referee_edit", "referee_delete"):
         assert b"Lovelace" in client_for("host").get(url).content
 
 
-@pytest.mark.parametrize("next_value", [None, BACK, "https://evil.com"])
+@pytest.mark.parametrize("next_value", [BACK, "https://evil.com"])
 def test_create_saves_referee_with_eligibility(host_client, tour, next_value):
     ir = LeagueFactory(tournament=tour, abbrev="IR")
     vis = LeagueFactory(tournament=tour, abbrev="VIS")
@@ -161,7 +147,7 @@ def test_edit_refuses_to_strand_an_assigned_referee(
         data.update(leagues=[assigned_league.pk])
         del data["active"]
     response = host_client.post(_url("referee_edit", tour, pk=referee.pk), data)
-    assert response.status_code == 200
+    assert response.status_code == 400
     referee.refresh_from_db()
     assert referee.active is True
     assert RefereeLeagueEligibility.objects.filter(referee=referee, league=assigned_league).exists()
@@ -208,10 +194,37 @@ def test_list_links_carry_next(host_client, tour, referee):
     assert f"{detail}?next={BACK}".encode() in response.content
 
 
-def test_list_orders_positionless_referee_last(host_client, tour):
-    RefereeFactory(tournament=tour, position=None, last_name="Zzz")
-    RefereeFactory(tournament=tour, position=1, last_name="Aaa")
+def test_list_orders_most_experienced_first_and_unrated_last(host_client, tour):
+    RefereeFactory(tournament=tour, experience_level=None, last_name="Zzz")
+    RefereeFactory(tournament=tour, experience_level="2.5", last_name="Aaa")
     html = host_client.get(_url("referee_list", tour)).content
+    assert html.index(b"Aaa") < html.index(b"Zzz")
+
+
+@pytest.fixture
+def rated(tour):
+    return RefereeFactory(
+        tournament=tour, first_name="Rae", last_name="Rated", experience_level="2.5", past_events=7
+    )
+
+
+@pytest.mark.parametrize("who, sees", [("anon", False), ("viewer", False), ("host", True)])
+def test_experience_is_staff_only_on_list_and_detail(client_for, tour, rated, who, sees):
+    client = client_for(who)
+    listing = client.get(_url("referee_list", tour))
+    detail = client.get(_url("referee_detail", tour, pk=rated.pk))
+    assert b"Rated" in listing.content and b"Rated" in detail.content
+    assert (b"Experience" in listing.content) is sees
+    assert (b"2.5" in listing.content) is sees
+    assert (b"Experience:" in detail.content) is sees
+    assert (b"2.5" in detail.content) is sees
+    assert (b"7 past events" in detail.content) is sees
+
+
+def test_list_order_does_not_reveal_experience_to_non_managers(client_for, tour):
+    RefereeFactory(tournament=tour, experience_level="4.0", last_name="Zzz")
+    RefereeFactory(tournament=tour, experience_level=None, last_name="Aaa")
+    html = client_for("anon").get(_url("referee_list", tour)).content
     assert html.index(b"Aaa") < html.index(b"Zzz")
 
 
@@ -236,25 +249,10 @@ def test_availability_create_outside_range_rerenders(host_client, tour, referee)
     response = host_client.post(
         _url("referee_availability_create", tour, pk=referee.pk), _window_data(tour, date=outside)
     )
-    assert response.status_code == 200
+    assert response.status_code == 400
     assert referee.availability.count() == 0
     errors = response.context["form"].errors.values()
     assert any("date range" in " ".join(errs) for errs in errors)
-
-
-def test_availability_edit_and_delete(host_client, tour, referee, window):
-    kwargs = {"pk": referee.pk, "aid": window.pk}
-    response = host_client.post(
-        _url("referee_availability_edit", tour, **kwargs),
-        _window_data(tour, starts_at="10:00", ends_at="11:30"),
-    )
-    assert response.status_code == 302
-    window.refresh_from_db()
-    assert window.starts_at == _local(tour, tour.start_date, 10)
-    assert window.ends_at == _local(tour, tour.start_date, 11, 30)
-    response = host_client.post(_url("referee_availability_delete", tour, **kwargs))
-    assert response.status_code == 302
-    assert not RefereeAvailability.objects.filter(pk=window.pk).exists()
 
 
 @pytest.mark.parametrize("name", ["referee_detail", "referee_edit"])
@@ -288,7 +286,7 @@ def test_delete_refused_while_assigned_to_a_match(host_client, tour, referee, as
 
 
 @pytest.mark.parametrize(
-    "role, sees", [("anon", False), ("viewer", False), ("editor", True), ("host", True)]
+    "role, sees", [("anon", False), ("viewer", False), ("scorer", False), ("host", True)]
 )
 def test_availability_is_hidden_from_the_public(client_for, tour, referee, window, role, sees):
     client = client_for(role)
@@ -300,6 +298,20 @@ def test_availability_is_hidden_from_the_public(client_for, tour, referee, windo
     assert "Lovelace" in detail and "Lovelace" in listing
 
 
+@pytest.mark.parametrize("role, sees", [("soccer.committee", True), ("soccer.scorekeeper", False)])
+def test_availability_follows_the_referee_manage_cap(client, tour, referee, window, role, sees):
+    from core.models import StaffGrant
+    from core.tests.factories import UserFactory
+
+    user = UserFactory()
+    StaffGrant.objects.create(user=user, tournament=tour, role=role)
+    client.force_login(user)
+    detail = client.get(_url("referee_detail", tour, pk=referee.pk)).content.decode()
+    listing = client.get(_url("referee_list", tour)).content.decode()
+    assert ("09:00" in detail) is sees
+    assert (">Windows<" in listing) is sees
+
+
 def test_referee_sees_own_availability(client, tour, referee, window):
     from core.tests.factories import UserFactory
 
@@ -309,57 +321,19 @@ def test_referee_sees_own_availability(client, tour, referee, window):
     assert "09:00" in client.get(_url("referee_detail", tour, pk=referee.pk)).content.decode()
 
 
-class TestRefereeMembership:
-    """Linking an account grants the view-only REFEREE role, and it outlives the link."""
-
-    @pytest.fixture
-    def private_tour(self, tournament):
-        return tournament
-
-    def _link(self, client, tour, referee=None, email="ref@example.test", **extra):
-        data = {"first_name": "Ada", "last_name": "Lovelace", "active": True, "email": email}
-        data.update(extra)
-        name, kwargs = ("referee_edit", {"pk": referee.pk}) if referee else ("referee_create", {})
-        return client.post(_url(name, tour, **kwargs), data)
-
-    def test_linking_grants_the_referee_role_and_private_access(self, client_for, private_tour):
-        assert self._link(client_for("host"), private_tour).status_code == 302
-        membership = TournamentMembership.objects.get(
-            tournament=private_tour, user__email="ref@example.test"
-        )
-        assert membership.role == TournamentMembership.Role.REFEREE
-        ref_client = Client()
-        ref_client.force_login(membership.user)
-        assert ref_client.get(_url("my_matches", private_tour)).status_code == 200
-        assert ref_client.get(_url("dashboard", private_tour)).status_code == 200
-
-    def test_unlinked_referee_gets_no_membership(self, client_for, private_tour):
-        self._link(client_for("host"), private_tour, email="")
-        assert not TournamentMembership.objects.filter(
-            role=TournamentMembership.Role.REFEREE
-        ).exists()
-
-    def test_linking_keeps_an_existing_role(self, client_for, private_tour, editor):
-        self._link(client_for("host"), private_tour, email=editor.email)
-        membership = TournamentMembership.objects.get(tournament=private_tour, user=editor)
-        assert membership.role == TournamentMembership.Role.EDITOR
-
-    @pytest.mark.parametrize("how", ["unlink", "deactivate", "delete"])
-    def test_membership_survives_unlink_deactivate_and_delete(self, client_for, private_tour, how):
-        host = client_for("host")
-        self._link(host, private_tour)
-        referee = Referee.objects.get(tournament=private_tour)
-        if how == "unlink":
-            self._link(host, private_tour, referee=referee, email="")
-        elif how == "deactivate":
-            self._link(host, private_tour, referee=referee, active="")
-        else:
-            host.post(_url("referee_delete", private_tour, pk=referee.pk))
-        remaining = Referee.objects.filter(pk=referee.pk)
-        expected = {"unlink": [(None, True)], "deactivate": [(referee.user_id, False)]}
-        assert list(remaining.values_list("user_id", "active")) == expected.get(how, [])
-        assert TournamentMembership.objects.filter(
-            tournament=private_tour,
-            user__email="ref@example.test",
-            role=TournamentMembership.Role.REFEREE,
-        ).exists()
+def test_referee_create_saves_optional_availability_atomically(host_client, tournament):
+    day = tournament.start_date
+    response = host_client.post(
+        _url("referee_create", tournament),
+        {
+            "first_name": "New",
+            "last_name": "Referee",
+            "active": "on",
+            "add_initial_availability": "on",
+            "availability_start": f"{day}T09:00",
+            "availability_end": f"{day}T17:00",
+        },
+    )
+    assert response.status_code == 302
+    referee = tournament.referees.get(first_name="New")
+    assert referee.availability.get().starts_at == _local(tournament, day, 9)

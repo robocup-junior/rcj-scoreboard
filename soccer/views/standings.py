@@ -4,7 +4,7 @@ from django.db.models import Count, Max, Q
 from django.shortcuts import redirect
 from django.views.generic import TemplateView
 
-from core.mixins import LeagueScopedMixin, PublicOrMemberMixin, StageScopedMixin
+from core.mixins import LeagueScopedMixin, PublicOrMemberMixin, SoccerStageMixin, StageScopedMixin
 from core.models import Stage
 from soccer import run_state
 from soccer.models import Match
@@ -28,11 +28,14 @@ def _standings_context(league, stage):
     context = {
         "stage": stage,
         "run_state": None,
+        "has_results": False,
         "stages_for_selector": _selectable_stages(league, stage),
         "last_updated_at": None,
     }
     if stage is not None:
-        context["run_state"] = run_state.get_stage_run_state(stage)
+        state = run_state.get_stage_run_state(stage)
+        context["run_state"] = state
+        context["has_results"] = any(state.by_status.get(s) for s in Match.REPORTED_STATUSES)
         matches = Match.objects.filter(stage=stage)
         context["last_updated_at"] = matches.aggregate(m=Max("updated_at"))["m"]
     return context
@@ -53,7 +56,7 @@ class LeagueStandingsRedirectView(PublicOrMemberMixin, LeagueScopedMixin, Templa
         return super().get_context_data(**_standings_context(self.league, None), **kwargs)
 
 
-class StageStandingsView(PublicOrMemberMixin, StageScopedMixin, TemplateView):
+class StageStandingsView(PublicOrMemberMixin, SoccerStageMixin, StageScopedMixin, TemplateView):
     template_name = "soccer/standings/host.html"
 
     def get_context_data(self, **kwargs):

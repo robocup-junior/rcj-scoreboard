@@ -23,6 +23,8 @@ def test_new_tournament_has_nothing_done_and_blocked_league_steps(tournament):
     assert not any(step.done for step in steps.values())
     assert steps["fields"].url is None
     assert steps["stages"].url is None
+    assert steps["fields"].blocked_by == steps["stages"].blocked_by == "Add a league first."
+    assert steps["leagues"].blocked_by == ""
     assert not steps["referees"].required
     assert not steps["time_window"].required
     assert not is_complete(list(steps.values()))
@@ -87,7 +89,7 @@ class TestDashboard:
     def _url(self, tournament):
         return reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
 
-    @pytest.mark.parametrize(("role", "shown"), [("host", True), ("editor", False)])
+    @pytest.mark.parametrize(("role", "shown"), [("host", True), ("scorer", False)])
     def test_only_hosts_see_it(self, client_for, tournament, role, shown):
         body = client_for(role).get(self._url(tournament)).content
         assert (b"Get set up" in body) is shown
@@ -97,6 +99,14 @@ class TestDashboard:
         tournament.save()
         body = host_client.get(self._url(tournament)).content.decode()
         assert '<span class="setup-step-count mono">09:00-17:00</span>' in body
+
+    def test_blocked_steps_say_what_unlocks_them(self, client_for, tournament):
+        body = client_for("host").get(self._url(tournament)).content.decode()
+        assert body.count("Add a league first.") == 2
+
+    def test_unblocked_steps_drop_the_hint(self, client_for, tournament, league):
+        body = client_for("host").get(self._url(tournament)).content.decode()
+        assert "Add a league first." not in body
 
     def test_hidden_once_complete(self, client_for, tournament, league):
         FieldFactory(tournament=tournament)
@@ -121,5 +131,5 @@ class TestDashboard:
 
     def test_toggle_is_host_only_and_post_only(self, client_for, tournament):
         toggle = reverse("tournament:setup_checklist_toggle", kwargs={"slug": tournament.slug})
-        assert_access(client_for, toggle, method="post", anon=404, viewer=404, editor=403, host=302)
+        assert_access(client_for, toggle, method="post", anon=404, viewer=403, scorer=403, host=302)
         assert client_for("host").get(toggle).status_code == 405

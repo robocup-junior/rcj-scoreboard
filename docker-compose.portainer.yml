@@ -2,8 +2,8 @@
 #
 # The reverse proxy MUST cap request bodies: Django only enforces the per-file
 # form limits after spooling the upload. Default `client_max_body_size 12m`
-# (10 MB robot photos), raised per route for Rescue uploads: survey portal 25m
-# (20 MB file), host Cabinet folders 105m (100 MB), team document portal 520m
+# (answer images), raised per route: robot photos 25m (20 MB originals),
+# Rescue survey portal 25m (20 MB file), host Cabinet folders 105m (100 MB), team document portal 520m
 # (500 MB movie). nginx `location` example and route patterns: docs/deploy.md.
 
 services:
@@ -51,6 +51,8 @@ services:
       CACHE_URL: "${CACHE_URL:-dbcache://rcj_cache_table}"
       # The TLS proxy adds exactly one X-Forwarded-For hop; raise this only if you chain more.
       TRUSTED_PROXY_HOPS: "${TRUSTED_PROXY_HOPS:-1}"
+      # Site-wide hourly ceiling on login-link emails (see docs/deploy.md).
+      LOGIN_EMAILS_PER_HOUR: "${LOGIN_EMAILS_PER_HOUR:-500}"
       MEDIA_ROOT: /data/media
       # Optional "deployed commit" badge (see start-web.sh); all three or none.
       PORTAINER_URL: "${PORTAINER_URL:-}"

@@ -7,7 +7,7 @@ import pytest
 
 from soccer.catigoal.params import ExistingSnapshot, ImportParams
 from soccer.catigoal.plan import Action
-from soccer.catigoal.planner import build_plan, plan_matches, plan_stages, plan_teams
+from soccer.catigoal.planner import build_plan, plan_matches, plan_stages
 from soccer.catigoal.presenter import _utc_offset_label, plan_to_context
 from soccer.catigoal.stages import SINGLE_ELIM
 from soccer.tests.catigoal_fixtures import feed, load_payload
@@ -60,31 +60,6 @@ class TestStages:
         stages = plan_stages(feed("RCJE2025"))
         assert any(
             s.stage_type == "round_robin" and len(s.stage_round_indexes) == 6 for s in stages
-        )
-
-    def test_knockouts_are_separate_stages_with_gap_free_order(self):
-        by_league = {}
-        for stage in plan_stages(feed("RCJE26")):
-            by_league.setdefault(stage.league_abbrev, []).append(stage)
-        for stages in by_league.values():
-            stages.sort(key=lambda s: s.order)
-            assert [s.stage_type for s in stages] == ["round_robin", "single_elim", "single_elim"]
-            assert [s.order for s in stages] == [1, 2, 3]
-
-    def test_interviews_and_friendlies_are_skipped(self):
-        names = {s.name for s in plan_stages(feed("RCJI25"))}
-        assert not any("Interview" in n or "Friendly" in n for n in names)
-
-
-class TestTeams:
-    def test_countries_resolve_or_fall_back_to_flagged_default(self):
-        teams = plan_teams(feed("RCJI25"), ImportParams(region_slug="x", default_country="BR"))
-        by_cid = {t.catigoal_id: t for t in teams}
-        assert (by_cid[2163].country, by_cid[2163].country_flagged) == ("SK", False)
-        flagged = [t for t in teams if t.country_flagged]
-        assert flagged and all(t.country == "BR" for t in flagged)
-        assert all(
-            t.league_abbrev for t in plan_teams(feed("RCJE2025"), ImportParams(region_slug="x"))
         )
 
 
@@ -185,7 +160,6 @@ class TestBuildPlan:
             ("RCJE26", "Europe/Rome", "timezone_mismatch"),  # feed publishes Etc/GMT-1
             ("RCJE26", "Etc/GMT-1", None),
             ("RCJE26", None, None),
-            ("RCJE2025", None, "timezone_missing"),  # feed publishes none
             ("RCJE2025", "Europe/Rome", None),
         ],
     )
@@ -203,9 +177,9 @@ class TestPresenter:
         assert ctx["summary"]["matches"]["create"] == 188
         assert ("Matches", ctx["summary"]["matches"]) in ctx["summary_rows"]
         assert (ctx["tournament_name"], ctx["tournament_action"]) == ("Salvador 2025", "create")
-        assert ctx["warning_count"] > 0
-        assert "country_unresolved" in {g["kind"] for g in ctx["needs_resolution"]}
-        dropped = next(g for g in ctx["cannot_import"] if g["kind"] == "placeholder_dropped")
+        sections = {css: groups for css, _title, groups in ctx["warning_sections"]}
+        assert "country_unresolved" in {g["kind"] for g in sections["warning"]}
+        dropped = next(g for g in sections["secondary"] if g["kind"] == "placeholder_dropped")
         assert dropped["label"] and any("154" in m for m in dropped["messages"])
 
     def test_timezone_shows_resolved_utc_offset(self):

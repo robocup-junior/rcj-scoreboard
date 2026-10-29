@@ -15,7 +15,7 @@ from core.models import (
     Field,
     League,
     OrganizerRequest,
-    Region,
+    StaffGrant,
     Team,
     Tournament,
     TournamentMembership,
@@ -96,7 +96,7 @@ class Command(BaseCommand):
             for email, first, last, _ in USERS
         }
         host = users["test@example.com"]
-        region, _ = Region.objects.get_or_create(slug="portugal", defaults={"name": "Portugal"})
+        region = "portugal"
 
         Tournament.objects.filter(slug__in=[SLUG_A, SLUG_B]).delete()
         OrganizerRequest.objects.filter(requester=users["org@example.com"]).delete()
@@ -119,8 +119,9 @@ class Command(BaseCommand):
         )
         Role = TournamentMembership.Role
         TournamentMembership.objects.create(user=host, tournament=a, role=Role.HOST)
-        TournamentMembership.objects.create(
-            user=users["editor@example.com"], tournament=a, role=Role.EDITOR
+        # What a former editor became: a soccer scorekeeper.
+        StaffGrant.objects.create(
+            user=users["editor@example.com"], tournament=a, role="soccer.scorekeeper"
         )
 
         # Catalog leagues, created the way the league picker does it.
@@ -142,29 +143,26 @@ class Command(BaseCommand):
                 field.leagues.add(league)
 
         for abbrev, rows in TEAMS.items():
-            Team.objects.bulk_create(
-                Team(league=leagues[abbrev], name=name, country=country, start_number=i)
-                for i, (name, country) in enumerate(rows, start=1)
-            )
+            # One save() each, so every row reaches the change log.
+            for i, (name, country) in enumerate(rows, start=1):
+                Team.objects.create(
+                    league=leagues[abbrev], name=name, country=country, start_number=i
+                )
 
-        def referee(first, last, chosen, *, account=None, position=None):
+        def referee(first, last, chosen, *, account=None):
             r = Referee.objects.create(
                 tournament=a,
                 first_name=first,
                 last_name=last,
                 user=account,
-                position=position,
                 active=True,
             )
-            RefereeLeagueEligibility.objects.bulk_create(
-                RefereeLeagueEligibility(referee=r, league=lg) for lg in chosen
-            )
-            if account is not None:
-                TournamentMembership.ensure_referee(account, a)
+            for lg in chosen:
+                RefereeLeagueEligibility.objects.create(referee=r, league=lg)
             fill_availability_from_time_window(r, chosen)
 
-        referee("Rita", "Ferreira", [open_, lw], account=users["ref@example.com"], position=1)
-        referee("Jonas", "Weber", [open_], position=2)
+        referee("Rita", "Ferreira", [open_, lw], account=users["ref@example.com"])
+        referee("Jonas", "Weber", [open_])
         referee("Ana", "Silva", [lw])
         referee("Pieter", "de Vries", [open_, lw])
 

@@ -1,654 +1,819 @@
-"""Volunteer requests: the request page and its status, and the hosts' decisions."""
-
-import datetime
-import logging
-import re
-import time
-import types
-import zoneinfo
+import io
 from urllib.parse import quote
 
-import django_ratelimit.core
 import pytest
-from django.core import mail
-from django.core.cache import cache
 from django.db import IntegrityError
-from django.test import Client
 from django.urls import reverse
 
-from core.models import PendingToast, TournamentMembership, VolunteerRequest
+from core.csv_import_volunteer import COLUMN_ORDER
+from core.models import StaffGrant, Volunteer, VolunteerRole
+from core.roles import ROLES
 from core.tests.factories import (
     LeagueFactory,
-    TournamentMembershipFactory,
     UserFactory,
-    VolunteerRequestFactory,
+    VolunteerAssignmentFactory,
+    VolunteerEventFactory,
+    VolunteerFactory,
+    VolunteerRoleFactory,
 )
-from core.views import join as join_views
-from core.views import volunteer as volunteer_views
-from core.views.volunteer import VolunteerRequestView
-from soccer.models import Referee
-from soccer.tests.factories import RefereeFactory
+from core.tests.volunteer_import_helpers import post_confirm
 from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
+HEADER = ",".join(COLUMN_ORDER)
 
-@pytest.fixture(autouse=True)
-def _clear_ratelimit_cache():
-    cache.clear()
-    yield
-    cache.clear()
+
+def _url(name, tour, **kwargs):
+    return reverse(f"tournament:{name}", kwargs={"slug": tour.slug, **kwargs})
+
+
+def _csv_upload(*rows: dict):
+    columns = HEADER.split(",")
+    lines = [HEADER]
+    for row in rows:
+        lines.append(",".join(f'"{row.get(column, "")}"' for column in columns))
+    upload = io.BytesIO(("\n".join(lines) + "\n").encode("utf-8"))
+    upload.name = "volunteers.csv"
+    return upload
 
 
 @pytest.fixture
-def _freeze_ratelimit_window(monkeypatch):
-    """Keep every request in one epoch-aligned rate-limit window (see test_auth_views)."""
-    frozen = time.time()
-    monkeypatch.setattr(django_ratelimit.core, "time", types.SimpleNamespace(time=lambda: frozen))
+def tour(public_tournament):
+    """Public on purpose: volunteer data must stay host-only even then.
+
+    No default roles (#413): these tests are about the file's own roles, and a default
+    would add staff grants and the staff confirmation to every import.
+    """
+    public_tournament.default_roles_excluded = list(ROLES)
+    public_tournament.save()
+    return public_tournament
 
 
 @pytest.fixture
-def volunteer(client):
-    user = UserFactory(first_name="Grace", last_name="Hopper")
-    client.force_login(user)
-    return user
+def vocabulary(tour):
+    rescue = LeagueFactory(
+        tournament=tour, name="Rescue", abbrev="RES", order=1, league_type="rescue"
+    )
+    soccer = LeagueFactory(tournament=tour, name="Soccer", abbrev="SOC", order=2)
+    return {
+        "rescue": rescue,
+        "soccer": soccer,
+        "maze": VolunteerRoleFactory(tournament=tour, league=rescue, name="Maze Judge"),
+        "timekeeper": VolunteerRoleFactory(tournament=tour, league=soccer, name="Timekeeper"),
+        "event": VolunteerEventFactory(tournament=tour, name="RoboCup Bordeaux", year=2023),
+    }
 
 
-def _url(tournament):
-    return reverse("tournament:volunteer_request", kwargs={"slug": tournament.slug})
+@pytest.fixture
+def volunteer(tour):
+    return VolunteerFactory(tournament=tour, first_name="Ada", last_name="Lovelace")
 
 
-def _my_matches(tournament):
-    return reverse("tournament:my_matches", kwargs={"slug": tournament.slug})
+def test_a_foreign_volunteer_pk_is_not_found(host_client, tour):
+    foreign = VolunteerFactory()
+    for name in ("volunteer_detail", "volunteer_edit", "volunteer_delete"):
+        assert host_client.get(_url(name, tour, pk=foreign.pk)).status_code == 404
 
 
-def _payload(**overrides):
-    return {"first_name": "Grace", "last_name": "Hopper", "note": "", **overrides}
+def _listed(host_client, tour, **params):
+    response = host_client.get(_url("volunteer_list", tour), params)
+    assert response.status_code == 200
+    return list(response.context["volunteers"])
 
 
-class TestAccess:
-    def test_public_tournament(self, client_for, public_tournament):
-        assert_access(
-            client_for,
-            _url(public_tournament),
-            anon="login",
-            viewer=200,
-            referee=200,
-            editor=200,
-            host=200,
-            region_admin=200,
-        )
+def test_list_filters_narrow_the_rows(host_client, tour, vocabulary):
+    judge = VolunteerFactory(tournament=tour, first_name="Ada", last_name="Judge")
+    VolunteerAssignmentFactory(volunteer=judge, role=vocabulary["maze"])
+    wisher = VolunteerFactory(
+        tournament=tour,
+        first_name="Grace",
+        last_name="Wisher",
+        preferences="Anything with a stopwatch",
+    )
+    bystander = VolunteerFactory(tournament=tour, first_name="Alan", last_name="Bystander")
 
-    def test_anonymous_callers_log_in_first_with_next(self, client, public_tournament):
-        url = _url(public_tournament)
-        response = client.get(url)
-        assert response["Location"] == f"{reverse('accounts:login')}?next={quote(url)}"
+    def listed(**params):
+        return set(_listed(host_client, tour, **params))
 
-    def test_private_tournament_is_hidden_and_closed(self, client_for, tournament):
-        # Outsiders cannot tell it exists; members see that requests are closed.
-        assert_access(client_for, _url(tournament), anon=404, viewer=404, referee=404, host=404)
-        response = client_for("referee").get(_url(tournament))
-        assert b"not taking volunteer requests" in response.content
-
-    @pytest.mark.parametrize("state", ["setting_off", "archived"])
-    @pytest.mark.parametrize("method", ["get", "post"])
-    def test_closed(self, client, volunteer, public_tournament, state, method):
-        if state == "setting_off":
-            public_tournament.accept_volunteer_requests = False
-        else:
-            public_tournament.is_archived = True
-        public_tournament.save()
-        response = getattr(client, method)(_url(public_tournament), _payload())
-        assert response.status_code == 404
-        assert b"not taking volunteer requests" in response.content
-        assert b'name="first_name"' not in response.content
-        assert not VolunteerRequest.objects.exists()
-
-    @pytest.mark.parametrize("state", ["setting_off", "archived"])
-    def test_closed_shows_before_signing_in(self, client, public_tournament, state):
-        """A stale printed QR code says so without a sign-in round trip through the inbox."""
-        if state == "setting_off":
-            public_tournament.accept_volunteer_requests = False
-        else:
-            public_tournament.is_archived = True
-        public_tournament.save()
-        url = _url(public_tournament)
-        response = client.get(url)
-        assert response.status_code == 404
-        html = response.content.decode()
-        assert "not taking volunteer requests" in html
-        assert 'name="first_name"' not in html
-        # Someone who already asked can still sign in to see their request.
-        assert f'href="{reverse("accounts:login")}?next={quote(url)}"' in html
-
-    def test_missing_tournament_404s(self, client, volunteer):
-        url = reverse("tournament:volunteer_request", kwargs={"slug": "nope"})
-        assert client.get(url).status_code == 404
+    assert listed() == {judge, wisher, bystander}
+    assert listed(q="ada") == {judge}
+    assert listed(q="stopwatch") == {wisher}, "the search reads the preferences text too"
+    assert listed(role=vocabulary["maze"].pk) == {judge}
+    assert listed(role=vocabulary["timekeeper"].pk) == set()
+    assert listed(unassigned="1") == {wisher, bystander}
 
 
-class TestForm:
-    def test_prefills_names_and_lists_the_leagues(self, client, volunteer, public_tournament):
-        LeagueFactory(tournament=public_tournament, abbrev="IR", name="Infrared")
-        response = client.get(_url(public_tournament))
-        html = response.content.decode()
-        assert 'value="Grace"' in html and 'value="Hopper"' in html
-        assert "Infrared" in html
-        assert response.context["form"].fields["leagues"].label == "Preferred leagues"
-        assert 'name="note"' in html
+def test_the_role_filter_and_no_role_filter_see_built_in_roles(host_client, tour, vocabulary):
+    scorer = VolunteerFactory(tournament=tour, last_name="Scorer", user=UserFactory())
+    StaffGrant.objects.create(tournament=tour, user=scorer.user, role="soccer.scorekeeper")
+    nobody = VolunteerFactory(tournament=tour, last_name="Nobody")
 
-    def test_submit_stores_the_request_and_toasts_the_hosts(
-        self, client, volunteer, public_tournament
-    ):
-        ir = LeagueFactory(tournament=public_tournament, abbrev="IR")
-        LeagueFactory(tournament=public_tournament, abbrev="VIS")
-        host = TournamentMembershipFactory(tournament=public_tournament, role="host").user
-        TournamentMembershipFactory(
-            tournament=public_tournament, role="host", user=UserFactory(is_active=False)
-        )
-        TournamentMembershipFactory(tournament=public_tournament, role="editor")
-        response = client.post(
-            _url(public_tournament),
-            _payload(first_name="Gracie", leagues=[ir.pk], note="Refereed at RoboCup 2025."),
-        )
-        assert response.status_code == 302
-        assert response["Location"] == _url(public_tournament)
-        req = VolunteerRequest.objects.get()
-        assert (req.tournament, req.user, req.status) == (public_tournament, volunteer, "pending")
-        assert (req.first_name, req.last_name) == ("Gracie", "Hopper")
-        assert req.note == "Refereed at RoboCup 2025."
-        assert list(req.leagues.all()) == [ir]
-        toasts = PendingToast.objects.all()
-        assert [t.recipient for t in toasts] == [host]
-        assert toasts[0].text == f"Gracie Hopper asked to volunteer at {public_tournament.name}."
-        # Asking makes nobody a referee or a member yet.
-        assert not public_tournament.referees.exists()
-        assert not public_tournament.memberships.filter(user=volunteer).exists()
+    def listed(**params):
+        return set(_listed(host_client, tour, **params))
 
-    def test_a_requesting_host_gets_no_toast(self, client, volunteer, public_tournament):
-        TournamentMembershipFactory(tournament=public_tournament, user=volunteer, role="host")
-        client.post(_url(public_tournament), _payload())
-        assert VolunteerRequest.objects.filter(user=volunteer).exists()
-        assert not PendingToast.objects.exists()
-
-    def test_leagues_are_required_when_the_tournament_has_any(
-        self, client, volunteer, public_tournament
-    ):
-        LeagueFactory(tournament=public_tournament)
-        response = client.post(_url(public_tournament), _payload())
-        assert response.status_code == 200
-        assert "leagues" in response.context["form"].errors
-        assert not VolunteerRequest.objects.exists()
-
-    def test_no_league_field_without_leagues(self, client, volunteer, public_tournament):
-        response = client.get(_url(public_tournament))
-        assert "leagues" not in response.context["form"].fields
-        client.post(_url(public_tournament), _payload())
-        assert VolunteerRequest.objects.get().leagues.count() == 0
-
-    def test_a_foreign_league_is_rejected(self, client, volunteer, public_tournament):
-        LeagueFactory(tournament=public_tournament)
-        response = client.post(_url(public_tournament), _payload(leagues=[LeagueFactory().pk]))
-        assert "leagues" in response.context["form"].errors
-        assert not VolunteerRequest.objects.exists()
-
-    def test_the_note_is_capped(self, client, volunteer, public_tournament):
-        response = client.post(_url(public_tournament), _payload(note="x" * 1001))
-        assert "note" in response.context["form"].errors
-        assert not VolunteerRequest.objects.exists()
+    assert listed(role="soccer.scorekeeper") == {scorer}
+    assert listed(role="rescue.judge") == set()
+    assert listed(unassigned="1") == {nobody}, "holding a built-in role counts as having a role"
 
 
-class TestStatus:
-    def test_a_pending_request_shows_its_status_instead_of_the_form(
-        self, client, volunteer, public_tournament
-    ):
-        ir = LeagueFactory(tournament=public_tournament, abbrev="IR")
-        req = VolunteerRequestFactory(
-            tournament=public_tournament, user=volunteer, note="Weekends only"
-        )
-        req.leagues.set([ir])
-        response = client.get(_url(public_tournament))
-        html = response.content.decode()
-        assert response.status_code == 200
-        assert response.context["volunteer_request"] == req
-        assert "pending" in html and "Weekends only" in html and "<code>IR</code>" in html
-        assert 'name="first_name"' not in html
+def test_the_league_type_filter_reads_the_hosts_pick(host_client, tour, vocabulary):
+    soccer = VolunteerFactory(tournament=tour, last_name="Soccerly", league_type="soccer")
+    rescue = VolunteerFactory(tournament=tour, last_name="Rescuely", league_type="rescue")
+    unset = VolunteerFactory(tournament=tour, last_name="Unset")
 
-    def test_a_second_request_while_one_is_pending_is_refused(
-        self, client, volunteer, public_tournament
-    ):
-        VolunteerRequestFactory(tournament=public_tournament, user=volunteer)
-        response = client.post(_url(public_tournament), _payload())
-        assert response.status_code == 200
-        assert "volunteer_request" in response.context
-        assert VolunteerRequest.objects.count() == 1
+    def listed(**params):
+        return set(_listed(host_client, tour, **params))
 
-    def test_a_double_submit_keeps_one_pending_request(
-        self, client, volunteer, public_tournament, monkeypatch
-    ):
-        """The second POST of a double click passes the status check before the first commits."""
-        VolunteerRequestFactory(tournament=public_tournament, user=volunteer)
-        monkeypatch.setattr(VolunteerRequestView, "latest_request", None)
-        response = client.post(_url(public_tournament), _payload())
-        assert response["Location"] == _url(public_tournament)
-        assert VolunteerRequest.objects.count() == 1
-        assert not PendingToast.objects.exists()
-
-    def test_pending_status_stays_visible_once_requests_close(
-        self, client, volunteer, public_tournament
-    ):
-        VolunteerRequestFactory(tournament=public_tournament, user=volunteer)
-        public_tournament.accept_volunteer_requests = False
-        public_tournament.save()
-        response = client.get(_url(public_tournament))
-        assert response.status_code == 200
-        assert "volunteer_request" in response.context
-
-    @pytest.mark.parametrize("method", ["get", "post"])
-    def test_a_linked_referee_goes_to_my_matches(
-        self, client, volunteer, public_tournament, method
-    ):
-        RefereeFactory(tournament=public_tournament, user=volunteer)
-        response = getattr(client, method)(_url(public_tournament), _payload())
-        assert response["Location"] == _my_matches(public_tournament)
-        assert not VolunteerRequest.objects.exists()
-
-    def test_an_approved_referee_sees_the_approval(self, client, volunteer, public_tournament):
-        RefereeFactory(tournament=public_tournament, user=volunteer)
-        req = VolunteerRequestFactory(
-            tournament=public_tournament, user=volunteer, status="approved"
-        )
-        response = client.get(_url(public_tournament))
-        assert response.status_code == 200
-        assert response.context["volunteer_request"] == req
-        assert _my_matches(public_tournament).encode() in response.content
-
-    def test_after_a_denial_the_form_is_back(self, client, volunteer, public_tournament):
-        VolunteerRequestFactory(tournament=public_tournament, user=volunteer, status="denied")
-        response = client.get(_url(public_tournament))
-        assert b"declined your request" in response.content
-        assert b"You can send a new one" in response.content
-        assert b'name="first_name"' in response.content
-        client.post(_url(public_tournament), _payload())
-        assert list(
-            VolunteerRequest.objects.filter(user=volunteer).values_list("status", flat=True)
-        ) == ["pending", "denied"]
-
-    def test_a_denial_shows_when_requests_are_closed(self, client, volunteer, public_tournament):
-        VolunteerRequestFactory(tournament=public_tournament, user=volunteer, status="denied")
-        public_tournament.accept_volunteer_requests = False
-        public_tournament.save()
-        response = client.get(_url(public_tournament))
-        assert response.status_code == 404
-        assert b"declined your request" in response.content
-        assert b"You can send a new one" not in response.content
-
-    def test_an_approved_user_who_is_no_longer_a_referee_may_ask_again(
-        self, client, volunteer, public_tournament
-    ):
-        VolunteerRequestFactory(tournament=public_tournament, user=volunteer, status="approved")
-        response = client.get(_url(public_tournament))
-        assert b'name="first_name"' in response.content
+    assert listed(league_type="soccer") == {soccer}
+    assert listed(league_type="rescue") == {rescue}
+    assert listed(league_type="none") == {unset}
+    assert listed(league_type="nonsense") == {soccer, rescue, unset}
 
 
-@pytest.mark.usefixtures("_freeze_ratelimit_window")
-class TestRateLimit:
-    def test_submissions_are_limited_per_user(self, client, volunteer, public_tournament):
-        LeagueFactory(tournament=public_tournament)  # every POST below misses it
-        for _ in range(10):
-            assert client.post(_url(public_tournament), _payload()).status_code == 200
-        response = client.post(_url(public_tournament), _payload())
-        assert response.status_code == 429
-        assert b"too many volunteer requests" in response.content
-        # Reading the page is not limited, and other users are not affected.
-        assert client.get(_url(public_tournament)).status_code == 200
-        other = Client()
-        other.force_login(UserFactory())
-        assert other.post(_url(public_tournament), _payload()).status_code == 200
-
-    def test_status_checks_do_not_count(self, client, volunteer, public_tournament):
-        VolunteerRequestFactory(tournament=public_tournament, user=volunteer)
-        for _ in range(11):
-            assert client.post(_url(public_tournament), _payload()).status_code == 200
+def _sport_url(sport, tour):
+    return reverse(f"{sport}:volunteers", kwargs={"slug": tour.slug})
 
 
-def _decide_url(req):
-    return reverse(
-        "tournament:volunteer_request_decide", kwargs={"slug": req.tournament.slug, "pk": req.pk}
+def test_a_sports_page_lists_only_that_sports_volunteers(host_client, tour, vocabulary):
+    soccer = VolunteerFactory(tournament=tour, last_name="Soccerly", league_type="soccer")
+    rescue = VolunteerFactory(tournament=tour, last_name="Rescuely", league_type="rescue")
+    VolunteerFactory(tournament=tour, last_name="Unset")
+
+    def listed(sport, **params):
+        return set(host_client.get(_sport_url(sport, tour), params).context["volunteers"])
+
+    assert listed("rescue") == {rescue}
+    assert listed("soccer") == {soccer}
+    assert listed("rescue", league_type="soccer") == {rescue}, "the sport is not a filter"
+
+
+def test_a_sports_page_counts_only_that_sport(host_client, tour, vocabulary):
+    judge = VolunteerFactory(tournament=tour, league_type="rescue")
+    VolunteerAssignmentFactory(volunteer=judge, role=vocabulary["maze"])
+    VolunteerFactory(tournament=tour, league_type="rescue")
+    keeper = VolunteerFactory(tournament=tour, league_type="soccer")
+    VolunteerAssignmentFactory(volunteer=keeper, role=vocabulary["timekeeper"])
+
+    ctx = host_client.get(_sport_url("rescue", tour)).context
+    assert ctx["stats_totals"]["volunteers"] == 2
+    assert ctx["stats_totals"]["without_role"] == 1
+    assert _role_counts(ctx["stats_groups"]) == {("RES · Rescue", "Maze Judge"): 1}
+
+
+@pytest.mark.parametrize("sport", ["rescue", "soccer"])
+def test_sport_pages_are_for_hosts_and_that_sports_committee(client_for, client, tour, sport):
+    assert_access(
+        client_for, _sport_url(sport, tour), anon="login", viewer=403, scorer=403, host=200
+    )
+    other = "soccer" if sport == "rescue" else "rescue"
+    _committee_client(client, tour, sport)
+    assert client.get(_sport_url(sport, tour)).status_code == 200
+    assert client.get(_sport_url(other, tour)).status_code == 403
+    assert client.get(_url("volunteer_list", tour)).status_code == 403
+
+
+def _committee_client(client, tour, sport):
+    committee = UserFactory()
+    StaffGrant.objects.create(tournament=tour, user=committee, role=f"{sport}.committee")
+    client.force_login(committee)
+    return client
+
+
+def test_a_committee_save_keeps_the_other_sports_roles(client, tour, vocabulary):
+    volunteer = VolunteerFactory(tournament=tour, league_type="rescue", user=UserFactory())
+    VolunteerAssignmentFactory(volunteer=volunteer, role=vocabulary["timekeeper"])
+    StaffGrant.objects.create(tournament=tour, user=volunteer.user, role="soccer.scorekeeper")
+    _committee_client(client, tour, "rescue").post(
+        f"{_url('volunteer_inline_assign', tour)}?sport=rescue",
+        {
+            "row": [volunteer.pk],
+            f"row_type_{volunteer.pk}": "rescue",
+            # A forged committee role and the soccer roles left unticked: neither counts.
+            f"row_roles_{volunteer.pk}": [vocabulary["maze"].pk, "rescue.committee"],
+        },
+    )
+    assert set(volunteer.assignments.values_list("role", flat=True)) == {
+        vocabulary["maze"].pk,
+        vocabulary["timekeeper"].pk,
+    }
+    roles = set(StaffGrant.objects.filter(user=volunteer.user).values_list("role", flat=True))
+    assert roles == {"soccer.scorekeeper"}
+
+
+def test_a_committee_cannot_save_another_sports_volunteer(client, tour, vocabulary):
+    volunteer = VolunteerFactory(tournament=tour, league_type="soccer")
+    response = _committee_client(client, tour, "rescue").post(
+        f"{_url('volunteer_inline_assign', tour)}?sport=rescue",
+        {"row": [volunteer.pk], f"row_type_{volunteer.pk}": "rescue"},
+    )
+    assert response.status_code == 302
+    volunteer.refresh_from_db()
+    assert volunteer.league_type == "soccer"
+
+
+def test_a_committee_sees_names_but_no_host_only_links(client, tour, vocabulary):
+    volunteer = VolunteerFactory(tournament=tour, league_type="rescue", last_name="Lovelace")
+    html = _committee_client(client, tour, "rescue").get(_sport_url("rescue", tour))
+    html = html.content.decode()
+    assert "Lovelace" in html
+    assert _url("volunteer_detail", tour, pk=volunteer.pk) not in html
+    assert _url("volunteer_create", tour) not in html
+
+
+def test_a_save_from_a_sports_page_returns_to_it(host_client, tour, vocabulary):
+    volunteer = VolunteerFactory(tournament=tour, league_type="rescue")
+    response = host_client.post(
+        f"{_url('volunteer_inline_assign', tour)}?sport=rescue",
+        {"row": [volunteer.pk], f"row_type_{volunteer.pk}": "rescue", "query": "q=ada"},
+    )
+    assert response["Location"] == f"{_sport_url('rescue', tour)}?q=ada"
+
+
+def test_the_list_shows_preferences_and_every_held_role(host_client, tour, vocabulary):
+    volunteer = VolunteerFactory(
+        tournament=tour, preferences="Maze judge, else referee", user=UserFactory()
+    )
+    VolunteerAssignmentFactory(volunteer=volunteer, role=vocabulary["maze"])
+    StaffGrant.objects.create(tournament=tour, user=volunteer.user, role="rescue.judge")
+
+    body = host_client.get(_url("volunteer_list", tour)).content.decode()
+    assert "Maze judge, else referee" in body
+    assert "Rescue judge, RES Maze Judge" in body, "built-in roles first, then custom ones"
+
+
+def test_the_list_is_presorted_by_league_type(host_client, tour, vocabulary):
+    unsorted = VolunteerFactory(tournament=tour, first_name="X", last_name="Zulu")
+    soccer = VolunteerFactory(
+        tournament=tour, first_name="X", last_name="Alpha", league_type="soccer"
+    )
+    rescue = VolunteerFactory(
+        tournament=tour, first_name="X", last_name="Bravo", league_type="rescue"
+    )
+    rescue_too = VolunteerFactory(
+        tournament=tour, first_name="X", last_name="Charlie", league_type="rescue"
+    )
+
+    assert _listed(host_client, tour) == [rescue, rescue_too, soccer, unsorted], (
+        "rescue before soccer, both before the volunteers with no league set"
     )
 
 
-def _referee_list(tournament):
-    return reverse("tournament:referee_list", kwargs={"slug": tournament.slug})
+def test_each_row_offers_not_set_and_the_picked_type(host_client, tour, vocabulary):
+    VolunteerFactory(tournament=tour)
+    VolunteerFactory(tournament=tour, league_type="onstage")
+
+    body = host_client.get(_url("volunteer_list", tour)).content.decode()
+    assert '<option value="">— not set —</option>' in body
+    assert '<option value="onstage" selected>OnStage</option>' in body
 
 
-class TestDecide:
-    @pytest.fixture
-    def req(self, tournament):
-        return VolunteerRequestFactory(
-            tournament=tournament,
-            user=UserFactory(email="grace@example.test"),
-            first_name="Grace",
-            last_name="Hopper",
+def test_the_statistics_count_assignments_and_volunteers(host_client, tour, vocabulary):
+    desk = VolunteerRoleFactory(tournament=tour, league=None, name="Desk")
+    busy = VolunteerFactory(tournament=tour)
+    VolunteerAssignmentFactory(volunteer=busy, role=vocabulary["maze"])
+    VolunteerAssignmentFactory(volunteer=busy, role=desk)
+    single = VolunteerFactory(tournament=tour)
+    VolunteerAssignmentFactory(volunteer=single, role=vocabulary["maze"])
+    VolunteerFactory(tournament=tour)  # no role yet
+
+    ctx = host_client.get(_url("volunteer_list", tour)).context
+    assert ctx["stats_totals"] == {
+        "volunteers": 3,
+        "assignments": 3,
+        "without_role": 1,
+        "several_roles": 1,
+    }
+    assert _role_counts(ctx["stats_groups"]) == {
+        ("RES · Rescue", "Maze Judge"): 2,
+        ("SOC · Soccer", "Timekeeper"): 0,
+        ("General roles", "Desk"): 1,
+    }
+
+
+def test_the_statistics_count_built_in_roles_too(host_client, tour, vocabulary):
+    judge = VolunteerFactory(tournament=tour, user=UserFactory())
+    StaffGrant.objects.create(tournament=tour, user=judge.user, role="rescue.judge")
+    VolunteerAssignmentFactory(volunteer=judge, role=vocabulary["maze"])
+    scorer = VolunteerFactory(tournament=tour, user=UserFactory())
+    StaffGrant.objects.create(tournament=tour, user=scorer.user, role="soccer.scorekeeper")
+    VolunteerFactory(tournament=tour)
+
+    ctx = host_client.get(_url("volunteer_list", tour)).context
+    assert ctx["stats_totals"] == {
+        "volunteers": 3,
+        "assignments": 3,
+        "without_role": 1,
+        "several_roles": 1,
+    }
+    builtin = next(g for g in ctx["stats_groups"] if g["label"] == "Built-in roles")
+    counts = {role["name"]: role["volunteer_count"] for role in builtin["roles"]}
+    assert counts["Rescue judge"] == 1
+    assert counts["Scorekeeper"] == 1
+    assert counts["Robot inspector"] == 0
+
+
+def _role_counts(groups) -> dict:
+    """Role counts for the custom roles; the built-in roles group is not what these tests pin."""
+    return {
+        (group["label"], role["name"]): role["volunteer_count"]
+        for group in groups
+        if group["label"] != "Built-in roles"
+        for role in group["roles"]
+    }
+
+
+def test_the_statistics_ignore_the_filters(host_client, tour, vocabulary):
+    """Filtering to one league must not hide how much of the rest is still unstaffed."""
+    rescue = VolunteerFactory(tournament=tour, league_type="rescue")
+    VolunteerAssignmentFactory(volunteer=rescue, role=vocabulary["maze"])
+    soccer = VolunteerFactory(tournament=tour, league_type="soccer")
+    VolunteerAssignmentFactory(volunteer=soccer, role=vocabulary["timekeeper"])
+
+    ctx = host_client.get(_url("volunteer_list", tour), {"league_type": "rescue"}).context
+    assert list(ctx["volunteers"]) == [rescue]
+    assert ctx["stats_totals"]["volunteers"] == 2
+    assert _role_counts(ctx["stats_groups"]) == {
+        ("RES · Rescue", "Maze Judge"): 1,
+        ("SOC · Soccer", "Timekeeper"): 1,
+    }
+
+
+@pytest.mark.parametrize(
+    ("stored", "posted", "expected"),
+    [
+        ([], ["maze"], 1),  # adding a role
+        (["maze"], [], 0),  # removing the last one
+    ],
+)
+def test_a_role_only_autosave_hands_back_refreshed_statistics(
+    host_client, tour, vocabulary, stored, posted, expected
+):
+    volunteer = VolunteerFactory(tournament=tour)
+    for name in stored:
+        VolunteerAssignmentFactory(volunteer=volunteer, role=vocabulary[name])
+
+    response = host_client.post(
+        _url("volunteer_inline_assign", tour),
+        {
+            "row": [volunteer.pk],
+            f"row_roles_{volunteer.pk}": [vocabulary[name].pk for name in posted],
+        },
+        headers={"x-requested-with": "fetch"},
+    )
+    stats = response.json()["stats"]
+    maze_row = stats[stats.index("Maze Judge") :].split("</tr>")[0]
+    assert f">{expected}<" in maze_row
+    assert f"No role <strong>{1 - expected}</strong>" in stats
+
+
+def test_the_grid_lays_out_filtered_rows_against_the_roles_that_matter(
+    host_client, tour, vocabulary
+):
+    general = VolunteerRoleFactory(tournament=tour, league=None, name="Registration")
+    onstage = LeagueFactory(
+        tournament=tour, name="Dance", abbrev="OSD", order=3, league_type="onstage"
+    )
+    VolunteerRoleFactory(tournament=tour, league=onstage, name="Dance Judge")
+    ada = VolunteerFactory(
+        tournament=tour, last_name="Ada", league_type="rescue", user=UserFactory()
+    )
+    VolunteerAssignmentFactory(volunteer=ada, role=general)
+    VolunteerAssignmentFactory(volunteer=ada, role=vocabulary["timekeeper"])
+    StaffGrant.objects.create(tournament=tour, user=ada.user, role="rescue.judge")
+    VolunteerFactory(tournament=tour, last_name="Fan", league_type="soccer")
+
+    response = host_client.get(
+        _url("volunteer_list", tour), {"view": "grid", "league_type": "rescue"}
+    )
+
+    assert list(response.context["volunteers"]) == [ada], "the filters narrow the grid too"
+    groups = response.context["grid_groups"]
+    assert [g.label for g in groups] == [
+        "Built-in roles",
+        "General roles",
+        "RES · Rescue",
+        # Soccer stays because Ada holds a soccer role; OnStage is nobody's business here.
+        "SOC · Soccer",
+    ]
+    assert len(groups[0].options) == len(ROLES), "every built-in role is a column"
+    cells = {c["token"]: c["checked"] for c in response.context["volunteers"][0].grid_cells}
+    assert cells["rescue.judge"] is True
+    assert cells["soccer.scorekeeper"] is False
+    assert cells[str(general.pk)] is True
+    assert cells[str(vocabulary["maze"].pk)] is False
+    assert cells[str(vocabulary["timekeeper"].pk)] is True
+    assert response.context["layout_queries"] == {
+        "table": "league_type=rescue",
+        "grid": "league_type=rescue&view=grid",
+    }, "switching layout keeps the filters"
+
+
+def test_inline_save_writes_the_league_type_and_roles(host_client, tour, vocabulary):
+    volunteer = VolunteerFactory(tournament=tour)
+    VolunteerAssignmentFactory(volunteer=volunteer, role=vocabulary["timekeeper"])
+    desk = VolunteerRoleFactory(tournament=tour, league=None, name="Desk")
+
+    host_client.post(
+        _url("volunteer_inline_assign", tour),
+        {
+            "row": [volunteer.pk],
+            f"row_type_{volunteer.pk}": "rescue",
+            # A general role goes with any league type.
+            f"row_roles_{volunteer.pk}": [vocabulary["maze"].pk, desk.pk],
+        },
+    )
+    volunteer.refresh_from_db()
+    assert volunteer.league_type == "rescue"
+    assert {a.role for a in volunteer.assignments.all()} == {vocabulary["maze"], desk}, (
+        "the posted roles are authoritative: an unticked role is removed"
+    )
+
+
+def test_inline_save_back_to_not_set_clears_the_league_type(host_client, tour, vocabulary):
+    volunteer = VolunteerFactory(tournament=tour, league_type="soccer")
+    VolunteerAssignmentFactory(volunteer=volunteer, role=vocabulary["timekeeper"])
+
+    host_client.post(
+        _url("volunteer_inline_assign", tour),
+        {"row": [volunteer.pk], f"row_type_{volunteer.pk}": ""},
+    )
+    volunteer.refresh_from_db()
+    assert volunteer.league_type == ""
+    assert volunteer.assignments.count() == 0
+
+
+def test_inline_save_refuses_an_unknown_league_type(host_client, tour, vocabulary):
+    volunteer = VolunteerFactory(
+        tournament=tour, first_name="Ada", last_name="Lovelace", league_type="soccer"
+    )
+    response = host_client.post(
+        _url("volunteer_inline_assign", tour),
+        {"row": [volunteer.pk], f"row_type_{volunteer.pk}": "curling"},
+        headers={"x-requested-with": "fetch"},
+    )
+    assert response.status_code == 400
+    assert response.json()["message"] == "Unknown league type for Ada Lovelace."
+    volunteer.refresh_from_db()
+    assert volunteer.league_type == "soccer"
+
+
+def test_autosave_reports_an_unknown_row_as_an_error(host_client, tour):
+    response = host_client.post(
+        _url("volunteer_inline_assign", tour),
+        {"row": ["999999"]},
+        headers={"x-requested-with": "fetch"},
+    )
+    assert response.status_code == 400
+    payload = response.json()
+    assert (payload["ok"], payload["message"]) == (False, "Nothing to save.")
+
+
+def test_inline_save_answers_a_database_conflict_as_json(host_client, tour, monkeypatch):
+    volunteer = VolunteerFactory(tournament=tour)
+
+    def collide(*args, **kwargs):
+        raise IntegrityError("duplicate")
+
+    monkeypatch.setattr("core.views.volunteer.assign_roles", collide)
+    response = host_client.post(
+        _url("volunteer_inline_assign", tour),
+        {"row": [volunteer.pk]},
+        headers={"x-requested-with": "fetch"},
+    )
+    assert response.status_code == 400
+    assert response.json()["ok"] is False
+
+
+def test_the_list_posts_back_the_staff_roles_each_row_shows(host_client, tour, vocabulary):
+    judge = VolunteerFactory(tournament=tour, user=UserFactory())
+    StaffGrant.objects.create(tournament=tour, user=judge.user, role="rescue.judge")
+
+    for params in ({}, {"view": "grid"}):
+        body = host_client.get(_url("volunteer_list", tour), params).content.decode()
+        assert f'name="shown_{judge.pk}" value="rescue.judge"' in body
+
+
+def test_a_new_volunteer_form_suggests_the_next_free_id(host_client, tour):
+    VolunteerFactory(tournament=tour, external_id="7")
+    VolunteerFactory(tournament=tour, external_id="not-a-number")
+    form = host_client.get(_url("volunteer_create", tour)).context["form"]
+    assert form.fields["external_id"].initial == "8"
+
+
+def test_the_edit_form_keeps_the_stored_id(host_client, tour):
+    volunteer = VolunteerFactory(tournament=tour, external_id="3")
+    form = host_client.get(_url("volunteer_edit", tour, pk=volunteer.pk)).context["form"]
+    assert not form.fields["external_id"].initial, "no suggestion overrides a stored id"
+    assert form.initial["external_id"] == "3"
+
+
+def test_inline_save_leaves_rows_that_were_not_shown(host_client, tour, vocabulary):
+    shown = VolunteerFactory(tournament=tour)
+    hidden = VolunteerFactory(tournament=tour, league_type="soccer")
+    VolunteerAssignmentFactory(volunteer=hidden, role=vocabulary["timekeeper"])
+
+    host_client.post(
+        _url("volunteer_inline_assign", tour),
+        {"row": [shown.pk], f"row_type_{shown.pk}": "rescue"},
+    )
+    hidden.refresh_from_db()
+    assert hidden.league_type == "soccer"
+    assert hidden.assignments.count() == 1
+
+
+def test_inline_save_ignores_foreign_rows_and_roles(host_client, tour, vocabulary):
+    foreign = VolunteerFactory()
+    foreign_role = VolunteerRoleFactory()
+    volunteer = VolunteerFactory(tournament=tour)
+
+    host_client.post(
+        _url("volunteer_inline_assign", tour),
+        {
+            "row": [volunteer.pk, foreign.pk],
+            f"row_roles_{volunteer.pk}": [foreign_role.pk],
+            f"row_roles_{foreign.pk}": [vocabulary["maze"].pk],
+        },
+    )
+    assert volunteer.assignments.count() == 0
+    assert foreign.assignments.count() == 0
+
+
+def test_saving_an_edit_returns_to_the_page_that_linked_it(host_client, tour, vocabulary):
+    volunteer = VolunteerFactory(tournament=tour, email="ada@example.org")
+    back = f"{_url('volunteer_list', tour)}?league_type=rescue"
+    response = host_client.post(
+        f"{_url('volunteer_edit', tour, pk=volunteer.pk)}?next={quote(back)}",
+        {
+            "first_name": "Ada",
+            "last_name": "Lovelace",
+            "email": "ada@example.org",
+            "notes": "",
+        },
+    )
+    assert response.status_code == 302
+    assert response["Location"] == back
+
+
+def test_the_list_links_edit_back_to_itself(host_client, tour, vocabulary):
+    VolunteerFactory(tournament=tour, league_type="rescue")
+    url = f"{_url('volunteer_list', tour)}?league_type=rescue"
+    body = host_client.get(url).content.decode()
+    assert f"next={quote(url, safe='/')}" in body
+
+
+def test_garbage_filter_values_do_not_break_the_page(host_client, tour):
+    response = host_client.get(_url("volunteer_list", tour), {"role": "abc", "league_type": "?"})
+    assert response.status_code == 200
+    assert response.context["filters"]["role"] == ""
+
+
+def test_create_writes_profile_preferences_and_assignments(host_client, tour, vocabulary):
+    response = host_client.post(
+        _url("volunteer_create", tour),
+        {
+            "first_name": "Ada",
+            "last_name": "Lovelace",
+            "email": "ada@example.org",
+            "gender": "female",
+            "age": "31",
+            "country": "GB",
+            "english_proficiency": "native",
+            "notes": "",
+            "preferences": "Maze judge, else referee",
+            "league_type": "rescue",
+            "experience": [vocabulary["event"].pk],
+            "assigned_roles": [vocabulary["maze"].pk],
+        },
+    )
+    assert response.status_code == 302
+    volunteer = Volunteer.objects.get(email="ada@example.org")
+    assert volunteer.gender == "female"
+    assert volunteer.age == 31
+    assert volunteer.league_type == "rescue"
+    assert volunteer.preferences == "Maze judge, else referee"
+    assert [a.role.name for a in volunteer.assignments.all()] == ["Maze Judge"]
+    assert list(volunteer.experience.all()) == [vocabulary["event"]]
+
+
+def test_creating_a_role_across_leagues_returns_to_setup(host_client, tour, vocabulary):
+    response = host_client.post(
+        _url("volunteer_role_create", tour),
+        {
+            "name": "Judge",
+            "position": 1,
+            "leagues": [vocabulary["rescue"].pk, vocabulary["soccer"].pk],
+        },
+        follow=True,
+    )
+    assert response.redirect_chain[-1][0] == _url("volunteer_setup", tour)
+    assert "Created RES Judge, SOC Judge." in str(next(iter(response.context["messages"])))
+    assert set(
+        VolunteerRole.objects.filter(tournament=tour, name="Judge").values_list(
+            "league__abbrev", flat=True
         )
-
-    def test_host_only_and_post_only(self, client_for, tournament, req):
-        url = _decide_url(req)
-        assert_access(
-            client_for,
-            url,
-            method="post",
-            data={"action": "deny"},
-            anon=404,
-            viewer=404,
-            referee=403,
-            editor=403,
-            host=302,
-            region_admin=302,
-        )
-        assert client_for("host").get(url).status_code == 405
-
-    def test_a_foreign_request_404s(self, host_client, tournament):
-        foreign = VolunteerRequestFactory()
-        url = reverse(
-            "tournament:volunteer_request_decide",
-            kwargs={"slug": tournament.slug, "pk": foreign.pk},
-        )
-        assert host_client.post(url, {"action": "approve"}).status_code == 404
-        foreign.refresh_from_db()
-        assert foreign.status == "pending"
-
-    def test_an_unknown_action_changes_nothing(self, host_client, req):
-        response = host_client.post(_decide_url(req), {"action": "maybe"})
-        assert response["Location"] == _referee_list(req.tournament)
-        req.refresh_from_db()
-        assert req.status == "pending"
-
-    def test_approve_enlists_the_requester(self, host_client, host, tournament, req):
-        tournament.day_starts_at, tournament.day_ends_at = datetime.time(9), datetime.time(17)
-        tournament.save(update_fields=["day_starts_at", "day_ends_at"])
-        ir = LeagueFactory(tournament=tournament, abbrev="IR")
-        LeagueFactory(tournament=tournament, abbrev="VIS")
-        req.leagues.set([ir])
-        response = host_client.post(_decide_url(req), {"action": "approve"})
-        assert response["Location"] == _referee_list(tournament)
-
-        req.refresh_from_db()
-        assert (req.status, req.decided_by) == ("approved", host)
-        assert req.decided_at is not None
-        referee = Referee.objects.get(tournament=tournament, user=req.user)
-        assert (referee.first_name, referee.last_name, referee.active) == ("Grace", "Hopper", True)
-        assert list(referee.league_eligibilities.values_list("league_id", flat=True)) == [ir.pk]
-        membership = TournamentMembership.objects.get(tournament=tournament, user=req.user)
-        assert membership.role == TournamentMembership.Role.REFEREE
-        tz = zoneinfo.ZoneInfo(tournament.timezone)
-        windows = referee.availability.order_by("starts_at")
-        assert [
-            (w.starts_at.astimezone(tz).hour, w.ends_at.astimezone(tz).hour) for w in windows
-        ] == [(9, 17)] * 3
-
-        toast = PendingToast.objects.get(recipient=req.user)
-        assert toast.level == "success"
-        assert toast.text == f"You are now a referee at {tournament.name}."
-        [message] = mail.outbox
-        assert message.to == ["grace@example.test"]
-        assert message.subject == f"You are a referee at {tournament.name}"
-        assert f"http://testserver{_my_matches(tournament)}" in message.body
-
-    def test_approving_never_downgrades_an_existing_role(self, host_client, tournament, req):
-        TournamentMembershipFactory(tournament=tournament, user=req.user, role="editor")
-        host_client.post(_decide_url(req), {"action": "approve"})
-        assert Referee.objects.filter(tournament=tournament, user=req.user).exists()
-        membership = TournamentMembership.objects.get(tournament=tournament, user=req.user)
-        assert membership.role == TournamentMembership.Role.EDITOR
-
-    def test_approving_an_existing_referee_just_marks_it_approved(
-        self, host_client, tournament, req
-    ):
-        """E.g. they used the join link, or a host linked them, while the request waited."""
-        LeagueFactory(tournament=tournament)
-        req.leagues.set([LeagueFactory(tournament=tournament)])
-        referee = RefereeFactory(tournament=tournament, user=req.user, first_name="Gracie")
-        host_client.post(_decide_url(req), {"action": "approve"})
-        req.refresh_from_db()
-        assert req.status == "approved"
-        assert list(Referee.objects.filter(user=req.user)) == [referee]
-        referee.refresh_from_db()
-        assert referee.first_name == "Gracie"
-        assert not referee.league_eligibilities.exists()
-        # A link made outside the referee form (e.g. the Django admin) gets its membership.
-        assert TournamentMembership.objects.filter(
-            tournament=tournament, user=req.user, role="referee"
-        ).exists()
-        assert len(mail.outbox) == 1
-
-    def test_approving_while_the_requester_joins_by_link(
-        self, host_client, tournament, req, monkeypatch
-    ):
-        """The join link's referee lands between our check and our insert."""
-
-        def joined_meanwhile(tournament, user, **kwargs):
-            RefereeFactory(tournament=tournament, user=user)
-            raise IntegrityError("referee_one_account_per_tournament")
-
-        monkeypatch.setattr(volunteer_views, "enlist_referee", joined_meanwhile)
-        response = host_client.post(_decide_url(req), {"action": "approve"})
-        assert response.status_code == 302
-        req.refresh_from_db()
-        assert req.status == "approved"
-        # The savepoint rolled the stray referee back; the membership is still made.
-        assert TournamentMembership.objects.filter(
-            tournament=tournament, user=req.user, role="referee"
-        ).exists()
-
-    def test_a_double_click_approves_once(self, host_client, tournament, req):
-        host_client.post(_decide_url(req), {"action": "approve"})
-        response = host_client.post(_decide_url(req), {"action": "approve"}, follow=True)
-        assert b"was already decided" in response.content
-        assert Referee.objects.filter(user=req.user).count() == 1
-        assert len(mail.outbox) == 1
-        assert PendingToast.objects.filter(recipient=req.user).count() == 1
-
-    def test_a_denied_request_cannot_be_approved(self, host_client, tournament, req):
-        host_client.post(_decide_url(req), {"action": "deny"})
-        host_client.post(_decide_url(req), {"action": "approve"})
-        req.refresh_from_db()
-        assert req.status == "denied"
-        assert not Referee.objects.exists()
-
-    def test_approval_is_one_transaction(self, host_client, tournament, req, monkeypatch):
-        def fail(referee, leagues):
-            raise RuntimeError("boom")
-
-        monkeypatch.setattr(join_views, "fill_availability_from_time_window", fail)
-        with pytest.raises(RuntimeError):
-            host_client.post(_decide_url(req), {"action": "approve"})
-        req.refresh_from_db()
-        assert req.status == "pending"
-        assert not Referee.objects.exists()
-        assert not TournamentMembership.objects.filter(user=req.user).exists()
-        assert not mail.outbox
-
-    def test_deny_creates_nothing_and_tells_the_requester(self, host_client, host, tournament, req):
-        response = host_client.post(_decide_url(req), {"action": "deny"})
-        assert response["Location"] == _referee_list(tournament)
-        req.refresh_from_db()
-        assert (req.status, req.decided_by) == ("denied", host)
-        assert req.decided_at is not None
-        assert not Referee.objects.exists()
-        assert not TournamentMembership.objects.filter(user=req.user).exists()
-        assert PendingToast.objects.get(recipient=req.user).level == "warning"
-        [message] = mail.outbox
-        assert message.to == ["grace@example.test"]
-        assert "declined" in message.subject
-
-    def test_denying_an_existing_referee_does_not_tell_them_they_were_declined(
-        self, host_client, tournament, req
-    ):
-        """E.g. they used the join link while the request waited; the host clears it."""
-        referee = RefereeFactory(tournament=tournament, user=req.user, active=True)
-        response = host_client.post(_decide_url(req), {"action": "deny"}, follow=True)
-        req.refresh_from_db()
-        assert req.status == "denied"
-        referee.refresh_from_db()
-        assert referee.active
-        assert not PendingToast.objects.filter(recipient=req.user).exists()
-        assert not mail.outbox
-        assert b"who is already a referee" in response.content
-
-    def test_after_a_denial_the_user_may_ask_again(self, host_client, public_tournament):
-        user = UserFactory()
-        req = VolunteerRequestFactory(tournament=public_tournament, user=user)
-        host_client.post(_decide_url(req), {"action": "deny"})
-        requester = Client()
-        requester.force_login(user)
-        requester.post(_url(public_tournament), _payload())
-        statuses = VolunteerRequest.objects.filter(user=user).values_list("status", flat=True)
-        assert sorted(statuses) == ["denied", "pending"]
-
-    @pytest.mark.parametrize("action", ["approve", "deny"])
-    def test_a_mail_outage_is_logged_not_raised(
-        self, host_client, tournament, req, monkeypatch, caplog, action
-    ):
-        def dead_send_mail(**_kwargs):
-            raise OSError("simulated outage")
-
-        monkeypatch.setattr(volunteer_views, "send_mail", dead_send_mail)
-        with caplog.at_level(logging.WARNING, logger="core.views.volunteer"):
-            response = host_client.post(_decide_url(req), {"action": action})
-        assert response.status_code == 302
-        req.refresh_from_db()
-        assert req.status == {"approve": "approved", "deny": "denied"}[action]
-        assert PendingToast.objects.filter(recipient=req.user).exists()
-        assert any("simulated outage" in r.getMessage() for r in caplog.records)
+    ) == {"RES", "SOC"}
 
 
-class TestHostSection:
-    def _html(self, client, tournament):
-        return client.get(_referee_list(tournament)).content.decode()
+def test_deleting_a_custom_role_drops_its_assignments(host_client, tour, vocabulary):
+    volunteer = VolunteerFactory(tournament=tour)
+    VolunteerAssignmentFactory(volunteer=volunteer, role=vocabulary["maze"])
 
-    def test_hosts_see_pending_requests(self, client_for, tournament):
-        ir = LeagueFactory(tournament=tournament, abbrev="IR")
-        pending = VolunteerRequestFactory(
-            tournament=tournament,
-            user=UserFactory(email="pending@example.test"),
-            last_name="Pending",
-            note="Free on Saturday",
-        )
-        pending.leagues.set([ir])
-        VolunteerRequestFactory(tournament=tournament, last_name="Decided", status="denied")
-        VolunteerRequestFactory(last_name="Elsewhere")
-        html = self._html(client_for("host"), tournament)
-        assert 'id="volunteer-requests"' in html
-        assert "Ada Pending" in html and "pending@example.test" in html
-        assert "Free on Saturday" in html and "<code>IR</code>" in html
-        assert f'action="{_decide_url(pending)}"' in html
-        assert 'value="approve"' in html and 'value="deny"' in html
-        assert "Decided" not in html and "Elsewhere" not in html
+    url = _url("volunteer_role_delete", tour, pk=vocabulary["maze"].pk)
+    assert "assignment(s)" in host_client.get(url).context["confirm_warning"]
+    assert host_client.post(url).status_code == 302
+    assert not VolunteerRole.objects.filter(pk=vocabulary["maze"].pk).exists()
+    assert volunteer.assignments.count() == 0
 
-    @pytest.mark.parametrize("role", ["editor", "referee", "viewer", "anon"])
-    def test_others_do_not(self, client_for, public_tournament, role):
-        VolunteerRequestFactory(
-            tournament=public_tournament, user=UserFactory(email="pending@example.test")
-        )
-        html = self._html(client_for(role), public_tournament)
-        assert "volunteer-requests" not in html
-        assert "pending@example.test" not in html
 
-    def test_flags_a_requester_who_is_already_a_referee(self, client_for, tournament):
-        joined = VolunteerRequestFactory(tournament=tournament, last_name="Joined")
-        RefereeFactory(tournament=tournament, user=joined.user)
-        waiting = VolunteerRequestFactory(tournament=tournament, last_name="Waiting")
-        RefereeFactory(user=waiting.user)  # a referee elsewhere is not one here
-        response = client_for("host").get(_referee_list(tournament))
-        flags = {
-            req.last_name: req.already_referee for req in response.context["volunteer_requests"]
+def _bad_header_upload():
+    upload = io.BytesIO(b"nonsense\nvalue\n")
+    upload.name = "volunteers.csv"
+    return upload
+
+
+@pytest.mark.parametrize(
+    "failing_upload",
+    [
+        lambda: _csv_upload({"first_name": "Bad", "last_name": "Row", "gender": "alien"}),
+        _bad_header_upload,
+    ],
+    ids=["row-errors", "whole-file-errors"],
+)
+def test_a_failing_upload_discards_the_stash_of_the_earlier_clean_one(
+    host_client, tour, failing_upload
+):
+    clean = _csv_upload({"first_name": "Ada", "last_name": "Lovelace"})
+    host_client.post(_url("volunteer_import", tour), {"csv_file": clean})
+    host_client.post(_url("volunteer_import", tour), {"csv_file": failing_upload()})
+
+    confirm = post_confirm(host_client, tour, follow=True)
+    assert Volunteer.objects.count() == 0
+    assert "session expired" in str(next(iter(confirm.context["messages"])))
+
+
+def test_import_creates_and_updates_in_one_pass(host_client, tour, vocabulary):
+    existing = VolunteerFactory(
+        tournament=tour,
+        first_name="Ada",
+        last_name="Lovelace",
+        email="ada@example.org",
+        age=31,
+        country="GB",
+    )
+    existing.preferences = "Keep me"
+    existing.save()
+
+    upload = _csv_upload(
+        {
+            "first_name": "Grace",
+            "last_name": "Hopper",
+            "email": "grace@example.org",
+            "gender": "female",
+            "age": "45",
+            "country": "US",
+            "english_proficiency": "native",
+            "experience": "RoboCup Bordeaux (2023)",
+            "preferences": "Anything outdoors",
+            "assigned_roles": "Rescue · Maze Judge",
+        },
+        {"first_name": "Ada", "last_name": "L", "email": "ada@example.org", "age": "32"},
+    )
+    preview = host_client.post(_url("volunteer_import", tour), {"csv_file": upload})
+    assert preview.context["summary"] == {
+        "create": 1,
+        "update": 1,
+        "error": 0,
+        "new_roles": 0,
+        "staff_grants": 0,
+        "new_accounts": 0,
+        "emails": 0,
+    }
+
+    response = post_confirm(host_client, tour, follow=True)
+    assert "1 created, 1 updated" in str(next(iter(response.context["messages"])))
+
+    grace = Volunteer.objects.get(email="grace@example.org")
+    assert grace.preferences == "Anything outdoors"
+    assert [a.role.name for a in grace.assignments.all()] == ["Maze Judge"]
+    assert list(grace.experience.all()) == [vocabulary["event"]]
+
+    existing.refresh_from_db()
+    assert existing.age == 32, "a filled cell updates"
+    assert existing.last_name == "L"
+    assert existing.country.code == "GB", "a blank cell leaves the stored value alone"
+    assert existing.preferences == "Keep me", "a blank preferences cell leaves it alone"
+
+
+def test_a_re_import_never_touches_the_assignments_made_here(host_client, tour, vocabulary):
+    """Who works where is decided in the scoreboard; the registration export must not undo it."""
+    existing = VolunteerFactory(
+        tournament=tour,
+        external_id="42",
+        email="ada@example.org",
+        league_type="soccer",
+    )
+    VolunteerAssignmentFactory(volunteer=existing, role=vocabulary["timekeeper"])
+
+    upload = _csv_upload(
+        {
+            "id": "42",
+            "first_name": "Ada",
+            "last_name": "Lovelace",
+            "email": "ada@example.org",
+            "assigned_roles": "Rescue · Maze Judge",
         }
-        assert flags == {"Joined": True, "Waiting": False}
-        html = response.content.decode()
-        assert html.count('<span class="pill ok">already a referee</span>') == 1
-        assert html.count("They stay a referee and are not notified.") == 1
-        assert html.count("They get an email and can ask again later.") == 1
+    )
+    host_client.post(_url("volunteer_import", tour), {"csv_file": upload})
+    post_confirm(host_client, tour)
 
-    def test_no_section_without_pending_requests(self, client_for, tournament):
-        assert 'id="volunteer-requests"' not in self._html(client_for("host"), tournament)
-
-
-class TestDashboardCount:
-    def _html(self, client, tournament):
-        url = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
-        return client.get(url).content.decode()
-
-    def test_hosts_see_the_pending_count(self, client_for, tournament):
-        VolunteerRequestFactory.create_batch(2, tournament=tournament)
-        VolunteerRequestFactory(tournament=tournament, status="approved")
-        html = self._html(client_for("host"), tournament)
-        assert "2 volunteer requests awaiting your review" in html
-        assert f"{_referee_list(tournament)}#volunteer-requests" in html
-
-    @pytest.mark.parametrize("role", ["editor", "referee", "anon"])
-    def test_others_do_not(self, client_for, public_tournament, role):
-        VolunteerRequestFactory(tournament=public_tournament)
-        assert "awaiting your review" not in self._html(client_for(role), public_tournament)
-
-    def test_nothing_without_pending_requests(self, client_for, tournament):
-        assert "awaiting your review" not in self._html(client_for("host"), tournament)
+    existing.refresh_from_db()
+    assert existing.last_name == "Lovelace", "profile cells still update"
+    assert existing.league_type == "soccer"
+    assert [a.role for a in existing.assignments.all()] == [vocabulary["timekeeper"]]
 
 
-class TestTournamentPage:
-    """The public "volunteer" panel with its QR code on the tournament dashboard."""
+def test_import_creates_the_roles_the_file_names(host_client, tour, vocabulary):
+    upload = _csv_upload(
+        {
+            "first_name": "Grace",
+            "last_name": "Hopper",
+            "email": "grace@example.org",
+            "assigned_roles": "Rescue · Ramp Judge;Runner",
+        }
+    )
+    preview = host_client.post(_url("volunteer_import", tour), {"csv_file": upload})
+    assert preview.context["summary"]["new_roles"] == 2
+    assert b"will be created" in preview.content
 
-    def _html(self, client, tournament):
-        url = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
-        return client.get(url).content.decode()
+    response = post_confirm(host_client, tour, follow=True)
+    assert "2 new role(s) created" in str(next(iter(response.context["messages"])))
 
-    @pytest.mark.parametrize("role", ["anon", "viewer", "referee", "editor", "host"])
-    def test_everyone_sees_it_on_a_public_tournament(self, client_for, public_tournament, role):
-        html = self._html(client_for(role), public_tournament)
-        link = f"http://testserver{_url(public_tournament)}"
-        assert "Volunteer as a referee" in html
-        assert f'value="{link}"' in html
-        assert f'href="{link}"' in html
-        assert 'class="join-qr-svg"' in html
-        assert 'data-copy-target="volunteer-url"' in html
-        assert html.count("js/join_link.js") == 1
+    ramp = VolunteerRole.objects.get(tournament=tour, name="Ramp Judge")
+    runner = VolunteerRole.objects.get(tournament=tour, name="Runner")
+    assert ramp.league == vocabulary["rescue"]
+    assert runner.league is None, "an unqualified role becomes a general role"
 
-    def test_it_comes_after_the_leagues(self, client_for, public_tournament):
-        """Signed-out spectators have no sidebar; the leagues panel is their way to standings."""
-        league = LeagueFactory(tournament=public_tournament, abbrev="IR")
-        html = self._html(client_for("anon"), public_tournament)
-        league_url = reverse(
-            "tournament:league_detail", kwargs={"slug": public_tournament.slug, "abbrev": "IR"}
+    grace = Volunteer.objects.get(email="grace@example.org")
+    assert {a.role for a in grace.assignments.all()} == {ramp, runner}
+
+
+def test_reimporting_the_same_new_role_does_not_duplicate_it(host_client, tour, vocabulary):
+    for email in ("a@example.org", "b@example.org"):
+        upload = _csv_upload(
+            {"first_name": "A", "last_name": email[0], "email": email, "assigned_roles": "Runner"}
         )
-        assert league.name in html
-        assert html.index(f'href="{league_url}"') < html.index('id="volunteer-title"')
+        host_client.post(_url("volunteer_import", tour), {"csv_file": upload})
+        post_confirm(host_client, tour)
+    assert VolunteerRole.objects.filter(tournament=tour, name="Runner").count() == 1
 
-    @pytest.mark.parametrize("state", ["private", "setting_off", "archived"])
-    def test_hidden_while_requests_are_closed(self, client_for, public_tournament, state):
-        if state == "private":
-            public_tournament.is_public = False
-        elif state == "setting_off":
-            public_tournament.accept_volunteer_requests = False
-        else:
-            public_tournament.is_archived = True
-        public_tournament.save()
-        html = self._html(client_for("host"), public_tournament)
-        assert "Volunteer as a referee" not in html
-        assert _url(public_tournament) not in html
-        assert 'class="join-qr-svg"' not in html
-        assert "js/join_link.js" not in html
 
-    def test_loads_the_copy_script_once_beside_the_join_link(self, client_for, public_tournament):
-        public_tournament.rotate_join_code()
-        html = self._html(client_for("referee"), public_tournament)
-        assert "Invite referees" in html and "Volunteer as a referee" in html
-        assert html.count('class="join-qr-svg"') == 2
-        assert html.count("js/join_link.js") == 1
+def test_the_csv_template_downloads_as_a_file(host_client, tour, vocabulary):
+    response = host_client.get(_url("volunteer_import_template", tour))
+    assert response.status_code == 200
+    assert response["Content-Type"] == "text/csv"
+    assert "volunteers-template.csv" in response["Content-Disposition"]
+    body = response.content.decode("utf-8")
+    assert body.splitlines()[0] == HEADER
+    assert "Rescue" in body, "the example row uses this tournament's own leagues"
 
-    def test_each_qr_code_says_which_link_it_is(self, client_for, public_tournament):
-        """Both codes on one page need distinct accessible names for screen readers."""
-        public_tournament.rotate_join_code()
-        html = self._html(client_for("referee"), public_tournament)
-        assert re.findall(r"<title>([^<]*)</title>", html.split("</head>", 1)[1]) == [
-            "QR code for the referee join link",
-            "QR code for the volunteer request link",
-        ]
+
+def test_confirming_twice_imports_once(host_client, tour):
+    upload = _csv_upload(
+        {"first_name": "Grace", "last_name": "Hopper", "email": "grace@example.org"}
+    )
+    host_client.post(_url("volunteer_import", tour), {"csv_file": upload})
+    post_confirm(host_client, tour)
+    second = post_confirm(host_client, tour, follow=True)
+    assert Volunteer.objects.count() == 1
+    assert "session expired" in str(list(second.context["messages"])[-1])
+
+
+def test_import_rolls_back_everything_when_a_row_dies(host_client, tour, monkeypatch):
+    """A row that fails validation at write time must not leave half an import behind."""
+    upload = _csv_upload(
+        {"first_name": "Grace", "last_name": "Hopper", "email": "grace@example.org"},
+        {"first_name": "Alan", "last_name": "Turing", "email": "alan@example.org"},
+    )
+    host_client.post(_url("volunteer_import", tour), {"csv_file": upload})
+
+    from core.views import volunteer as volunteer_views
+
+    original = volunteer_views.VolunteerImportConfirmView.apply_row
+
+    def explode(self, row):
+        if row["data"]["email"] == "alan@example.org":
+            raise Volunteer.DoesNotExist
+        return original(self, row)
+
+    monkeypatch.setattr(volunteer_views.VolunteerImportConfirmView, "apply_row", explode)
+    response = post_confirm(host_client, tour, follow=True)
+    assert Volunteer.objects.count() == 0
+    assert "deleted after preview" in str(next(iter(response.context["messages"])))
+
+
+def test_sidebar_shows_volunteers_only_to_managers(client_for, tour):
+    host_page = client_for("host").get(_url("dashboard", tour))
+    assert b"Volunteers" in host_page.content
+    scorer_page = client_for("scorer").get(_url("dashboard", tour))
+    assert b"Volunteers" not in scorer_page.content

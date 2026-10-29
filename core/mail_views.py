@@ -4,8 +4,8 @@ module's docstring for the app-boundary/synchronous-send rationale
 (migration plan Phase 4/5 §E).
 
 Permission tightening (plan Decision D-Mail-6): every mail-admin action
-below is gated by ``HostRequiredMixin``, scoped to *this* tournament via
-``can_edit_tournament`` — not the source's global CMS-admin flag.
+below is gated by a ``Cap`` (``mail.send`` / ``mail.templates.manage``), scoped to
+*this* tournament — not the source's global CMS-admin flag.
 
 Click/open tracking (``MailClickTrackingView`` / ``MailOpenTrackingView``)
 is the one pair of views here that is deliberately public/unauthenticated
@@ -40,19 +40,19 @@ import time
 
 from django.conf import settings
 from django.contrib import messages
-from django.core.exceptions import PermissionDenied
 from django.core.mail import EmailMultiAlternatives, get_connection
 from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
-from django.utils.html import strip_tags
+from django.utils.html import escape, strip_tags
 from django.views.generic import DetailView, TemplateView, View
 
 from core.forms.mail import MailComposeForm, MailTemplateForm
-from core.mixins import HostRequiredMixin, TournamentScopedMixin
-from core.models import MailTemplate, OutboundEmail, Team
+from core.mixins import CapabilityRequiredMixin, NotGrantableDenied
+from core.models import League, MailTemplate, OutboundEmail, Team
 from core.richtext import sanitize_host_html
+from core.roles import Cap
 
 logger = logging.getLogger(__name__)
 
@@ -71,12 +71,18 @@ _CLICK_FALLBACK_REDIRECT = "/"
 _VAR_RE = re.compile(r"\$\{(\w+)\}")
 
 
-def render_template(text: str, variables: dict) -> str:
+def render_template(text: str, variables: dict, *, html: bool = False) -> str:
     """``${key}`` -> ``variables.get(key, "")``. Deliberately trivial
     string substitution, no templating engine — matches the source's own
-    regex-based helper (migration plan §E)."""
+    regex-based helper (migration plan §E).
+
+    ``html=True`` escapes each value: team, league and tournament names are
+    typed by people other than the sender and must not become markup in the
+    ``html_body``. Subjects and plain-text bodies stay unescaped."""
     if not text:
         return ""
+    if html:
+        return _VAR_RE.sub(lambda m: escape(str(variables.get(m.group(1), ""))), text)
     return _VAR_RE.sub(lambda m: str(variables.get(m.group(1), "")), text)
 
 
@@ -167,35 +173,90 @@ def _append_open_pixel(html_body: str, request, tracking_token: str) -> str:
     return html_body + f'\n<img src="{pixel_url}" width="1" height="1" alt="" style="display:none">'
 
 
+def _template_pool(tournament):
+    """Every template usable by ``tournament``: its own rows plus every
+    system (``tournament=None``) row."""
+    return MailTemplate.objects.filter(Q(tournament=tournament) | Q(tournament__isnull=True))
+
+
 def _report_compose_result(request, *, sent, errors, skipped, unsent) -> None:
     if sent:
         messages.success(request, f"Sent {sent} email(s).")
     if errors:
         messages.error(request, f"{errors} email(s) failed to send — see the sent log for details.")
     if skipped:
-        messages.warning(request, f"Skipped {skipped} team(s) with no mentor email on file.")
+        messages.warning(
+            request, f"Skipped {skipped} team(s) with no matching contact email on file."
+        )
     if unsent:
         messages.error(
             request,
-            f"Stopped after {settings.MAIL_BATCH_SECONDS} s: {unsent} team(s) were not emailed. "
+            f"Stopped after {settings.MAIL_BATCH_SECONDS} s: {unsent} recipient(s) were not emailed. "
             "Check the sent log and send again to the remaining teams.",
         )
     if not (sent or errors or skipped or unsent):
         messages.warning(request, "No recipients selected.")
 
 
+class _MailScopeMixin(CapabilityRequiredMixin):
+    """Mail reaches only the teams of leagues whose sport the caller holds ``mail.send`` in
+    (hosts: every team). Compose, the sent log and the email detail all read through
+    ``mail_teams`` / ``mail_emails``, so scoping is enforced server-side."""
+
+    required_caps = Cap.MAIL_SEND
+
+    def mail_leagues(self):
+        leagues = League.objects.filter(tournament=self.tournament)
+        if self.staff.everything:
+            return leagues
+        ids = [lg.pk for lg in leagues if Cap.MAIL_SEND in self.staff.caps(lg)]
+        return leagues.filter(pk__in=ids)
+
+    def mail_teams(self):
+        return Team.objects.filter(league__in=self.mail_leagues())
+
+    def mail_emails(self):
+        emails = OutboundEmail.objects.filter(tournament=self.tournament)
+        if self.staff.everything:
+            return emails
+        return emails.filter(team__league__in=self.mail_leagues())
+
+
 # ---------------------------------------------------------------------------
-# Host: compose
+# Compose
 # ---------------------------------------------------------------------------
 
 
-class MailComposeView(HostRequiredMixin, TournamentScopedMixin, View):
+CONFIRM_FIELD = "confirm_recipients"
+
+
+def _recipients(teams, *, mentors_only) -> tuple[dict, int]:
+    """``({(team pk, lower-cased address): team}, teams without a matching contact)``.
+
+    Preserves each team's variables and private portal link. Shared contacts receive one
+    message for each selected team, never duplicate copies for one.
+    """
+    recipients = {}
+    skipped = 0
+    for team in teams:
+        contacts = [c for c in team.contacts.all() if not mentors_only or c.kind == "mentor"]
+        if not contacts:
+            skipped += 1
+        for contact in contacts:
+            recipients[(team.pk, contact.email.lower())] = team
+    return recipients, skipped
+
+
+class MailComposeView(_MailScopeMixin, View):
     """GET: team picker (plain multi-select checkboxes — Teams' filter-chip
     UI has not landed in ``templates/team/list_all.html`` yet, so there is
     no chip markup to reuse; this is the documented fallback) + template
     picker (``?template=<pk>`` prefills subject/body) + subject/body
-    fields. POST: sends synchronously to every selected team's
-    ``mentor_email``, skipping and counting teams with none on file.
+    fields. POST sends one email per unique selected contact address. Each
+    selected team keeps its own variables and private portal link. A send to
+    more than one team first shows a confirm page with the recipient count; the
+    server re-checks that count (``CONFIRM_FIELD``) before sending. A send to
+    one team's contacts needs no confirm.
 
     Each SMTP operation is bounded by ``EMAIL_TIMEOUT``; the whole batch by
     ``MAIL_BATCH_SECONDS`` (kept below the gunicorn worker timeout). Teams
@@ -204,47 +265,72 @@ class MailComposeView(HostRequiredMixin, TournamentScopedMixin, View):
     """
 
     template_name = "mail/compose.html"
+    confirm_template_name = "mail/compose_confirm.html"
 
-    def _templates(self):
-        return MailTemplate.objects.filter(
-            Q(tournament=self.tournament) | Q(tournament__isnull=True)
-        ).order_by("-is_system", "name")
+    def _confirm_context(self, form, teams, recipients, skipped):
+        resent = [
+            (key, values)
+            for key, values in self.request.POST.lists()
+            if key not in ("csrfmiddlewaretoken", CONFIRM_FIELD)
+        ]
+        return {
+            "tournament": self.tournament,
+            "form": form,
+            "teams": teams,
+            "recipient_count": len(recipients),
+            "address_count": len({email for _team, email in recipients}),
+            "skipped": skipped,
+            "confirm_field": CONFIRM_FIELD,
+            "hidden_fields": [(key, value) for key, values in resent for value in values],
+        }
 
     def _initial(self, request):
         template_id = request.GET.get("template")
         if not template_id:
             return {}
-        template = self._templates().filter(pk=template_id).first()
+        template = _template_pool(self.tournament).filter(pk=template_id).first()
         if template is None:
             return {}
         return {"subject": template.subject, "html_body": template.html_body}
 
     def _context(self, form):
-        return {"tournament": self.tournament, "form": form, "templates": self._templates()}
+        return {
+            "tournament": self.tournament,
+            "form": form,
+            "templates": _template_pool(self.tournament),
+        }
 
     def get(self, request, *args, **kwargs):
-        form = MailComposeForm(tournament=self.tournament, initial=self._initial(request))
+        form = MailComposeForm(teams=self.mail_teams(), initial=self._initial(request))
         return render(request, self.template_name, self._context(form))
 
     def post(self, request, *args, **kwargs):
-        form = MailComposeForm(request.POST, tournament=self.tournament)
+        form = MailComposeForm(request.POST, teams=self.mail_teams())
         if not form.is_valid():
-            return render(request, self.template_name, self._context(form))
+            return render(request, self.template_name, self._context(form), status=400)
 
         teams = form.cleaned_data["teams"]
         subject_raw = form.cleaned_data["subject"]
         html_raw = sanitize_host_html(form.cleaned_data["html_body"])
         plain_raw = form.cleaned_data["plain_body"] or strip_tags(html_raw)
-        sent = errors = skipped = unsent = 0
-        deadline = time.monotonic() + settings.MAIL_BATCH_SECONDS
+        sent = errors = unsent = 0
 
+        recipients, skipped = _recipients(teams, mentors_only=form.cleaned_data["mentors_only"])
+        # Mass mail: more than one team's worth of recipients needs an explicit confirm.
+        # The count is recomputed here and must match what the confirm page showed, so a
+        # forged or stale confirmation (contacts changed meanwhile) is shown again.
+        if len(teams) > 1 and request.POST.get(CONFIRM_FIELD) != str(len(recipients)):
+            return render(
+                request,
+                self.confirm_template_name,
+                self._confirm_context(form, teams, recipients, skipped),
+            )
+
+        deadline = time.monotonic() + settings.MAIL_BATCH_SECONDS
         connection = get_connection()
         _open_connection(connection)
         try:
-            for team in teams:
-                if not team.mentor_email:
-                    skipped += 1
-                    continue
+            for (_team_pk, email), team in recipients.items():
                 if time.monotonic() >= deadline:
                     unsent += 1
                     continue
@@ -257,7 +343,7 @@ class MailComposeView(HostRequiredMixin, TournamentScopedMixin, View):
                 variables["portal_url"] = portal_value
 
                 subject = render_template(subject_raw, variables)
-                html_body = render_template(html_raw, variables)
+                html_body = render_template(html_raw, variables, html=True)
                 plain_body = render_template(plain_raw, variables)
                 html_body = _append_open_pixel(html_body, request, tracking_token)
 
@@ -265,7 +351,7 @@ class MailComposeView(HostRequiredMixin, TournamentScopedMixin, View):
                     tournament=self.tournament,
                     team=team,
                     tracking_token=tracking_token,
-                    to_email=team.mentor_email,
+                    to_email=email,
                     subject=subject,
                     html_body=html_body,
                     plain_body=plain_body,
@@ -291,7 +377,7 @@ class MailComposeView(HostRequiredMixin, TournamentScopedMixin, View):
 # ---------------------------------------------------------------------------
 
 
-class MailSentLogView(HostRequiredMixin, TournamentScopedMixin, TemplateView):
+class MailSentLogView(_MailScopeMixin, TemplateView):
     """Status-colored table of every ``OutboundEmail`` sent for this
     tournament, filterable by team (``?team=<pk>``) and subject
     (``?q=...``)."""
@@ -300,7 +386,7 @@ class MailSentLogView(HostRequiredMixin, TournamentScopedMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        qs = OutboundEmail.objects.filter(tournament=self.tournament).select_related("team")
+        qs = self.mail_emails().select_related("team")
         team_id = self.request.GET.get("team") or ""
         q = (self.request.GET.get("q") or "").strip()
         if team_id:
@@ -309,9 +395,8 @@ class MailSentLogView(HostRequiredMixin, TournamentScopedMixin, TemplateView):
             qs = qs.filter(subject__icontains=q)
         ctx.update(
             {
-                "tournament": self.tournament,
                 "emails": qs[:500],
-                "teams": Team.objects.filter(league__tournament=self.tournament).order_by("name"),
+                "teams": self.mail_teams().order_by("name"),
                 "selected_team": team_id,
                 "q": q,
             }
@@ -319,7 +404,7 @@ class MailSentLogView(HostRequiredMixin, TournamentScopedMixin, TemplateView):
         return ctx
 
 
-class MailDetailView(HostRequiredMixin, TournamentScopedMixin, DetailView):
+class MailDetailView(_MailScopeMixin, DetailView):
     """One email's rendered ``html_body``/``plain_body`` + its event log."""
 
     model = OutboundEmail
@@ -327,12 +412,7 @@ class MailDetailView(HostRequiredMixin, TournamentScopedMixin, DetailView):
     context_object_name = "email"
 
     def get_queryset(self):
-        return OutboundEmail.objects.filter(tournament=self.tournament).select_related("team")
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx["tournament"] = self.tournament
-        return ctx
+        return self.mail_emails().select_related("team")
 
 
 # ---------------------------------------------------------------------------
@@ -340,27 +420,22 @@ class MailDetailView(HostRequiredMixin, TournamentScopedMixin, DetailView):
 # ---------------------------------------------------------------------------
 
 
-def _template_pool(tournament):
-    """Every template usable by ``tournament``: its own rows plus every
-    system (``tournament=None``) row."""
-    return MailTemplate.objects.filter(Q(tournament=tournament) | Q(tournament__isnull=True))
+class _MailTemplatesMixin(CapabilityRequiredMixin):
+    """Templates carry no sport: any committee may use and manage every one of them."""
+
+    required_caps = Cap.MAIL_TEMPLATES_MANAGE
 
 
-class MailTemplateListView(HostRequiredMixin, TournamentScopedMixin, TemplateView):
+class MailTemplateListView(_MailTemplatesMixin, TemplateView):
     template_name = "mail/template_list.html"
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx.update(
-            {
-                "tournament": self.tournament,
-                "templates": _template_pool(self.tournament).order_by("-is_system", "name"),
-            }
-        )
+        ctx["templates"] = _template_pool(self.tournament)
         return ctx
 
 
-class MailTemplateCreateView(HostRequiredMixin, TournamentScopedMixin, View):
+class MailTemplateCreateView(_MailTemplatesMixin, View):
     template_name = "mail/template_form.html"
 
     def _context(self, form):
@@ -378,10 +453,10 @@ class MailTemplateCreateView(HostRequiredMixin, TournamentScopedMixin, View):
             template.save()
             messages.success(request, "Template created.")
             return redirect("tournament:mail_template_list", slug=self.tournament.slug)
-        return render(request, self.template_name, self._context(form))
+        return render(request, self.template_name, self._context(form), status=400)
 
 
-class MailTemplateEditView(HostRequiredMixin, TournamentScopedMixin, View):
+class MailTemplateEditView(_MailTemplatesMixin, View):
     """Edit a tournament-scoped template. System templates
     (``is_system=True``) are read-only by deliberate choice (see module
     docstring / ``core.mail_models.MailTemplate``) — no in-place edit, no
@@ -396,7 +471,7 @@ class MailTemplateEditView(HostRequiredMixin, TournamentScopedMixin, View):
     def _template(self):
         template = get_object_or_404(_template_pool(self.tournament), pk=self.kwargs["pk"])
         if template.is_system:
-            raise PermissionDenied("System templates are read-only.")
+            raise NotGrantableDenied("System templates are read-only.")
         return template
 
     def _context(self, template, form):
@@ -414,10 +489,10 @@ class MailTemplateEditView(HostRequiredMixin, TournamentScopedMixin, View):
             form.save()
             messages.success(request, "Template saved.")
             return redirect("tournament:mail_template_list", slug=self.tournament.slug)
-        return render(request, self.template_name, self._context(template, form))
+        return render(request, self.template_name, self._context(template, form), status=400)
 
 
-class MailTemplateDeleteView(HostRequiredMixin, TournamentScopedMixin, View):
+class MailTemplateDeleteView(_MailTemplatesMixin, View):
     """POST-only one-click delete (mirrors ``StageEntryWithdrawView``'s
     action-button shape). System templates can never be deleted."""
 
@@ -426,7 +501,7 @@ class MailTemplateDeleteView(HostRequiredMixin, TournamentScopedMixin, View):
     def post(self, request, *args, **kwargs):
         template = get_object_or_404(_template_pool(self.tournament), pk=self.kwargs["pk"])
         if template.is_system:
-            raise PermissionDenied("System templates cannot be deleted.")
+            raise NotGrantableDenied("System templates cannot be deleted.")
         template.delete()
         messages.success(request, "Template deleted.")
         return redirect("tournament:mail_template_list", slug=self.tournament.slug)

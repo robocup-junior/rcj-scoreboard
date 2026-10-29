@@ -1,25 +1,19 @@
 {% extends "base.html" %}
-
+{% load static survey_tags reservation_tags %}
 {% block title %}{{ team.name }} · Team Portal{% endblock %}
-
 {% block content %}
-<div class="panel">
-  <div class="panel-head">
-    <div class="panel-title">{{ team.name }}</div>
-    <span class="muted">{{ team.league.name }} &middot; {{ tournament.name }}</span>
+<link rel="stylesheet" href="{% static 'css/team-workspace.css' %}">
+<div class="team-ui team-workspace team-portal">
+  <header class="team-portal-heading"><div><p class="team-event-name">{{ tournament.name }}</p><h1>{{ team.name }}</h1><p>{{ team.league.name }}</p></div>{% if portal_token == 'account' %}<a class="btn btn-outline-secondary" href="{% url 'core:my_teams' %}">Switch team</a>{% endif %}</header>
+  <p class="team-account-note">{% if portal_token == 'account' %}You are using your signed-in account.{% else %}Private team portal. Keep this link within your team.{% endif %}</p>
+  <div class="team-portal-columns">
+    <div>{% include "team/_schedule.html" %}</div>
+    <section class="team-task-section" aria-labelledby="team-tasks-title"><div class="team-schedule-heading"><h2 id="team-tasks-title">Team tasks</h2><span>For {{ team.name }}</span></div>
+      {% with surveys=team|targeted_surveys:portal_token reservations=team|targeted_reservations:portal_token %}
+        {% if team.league.rescue_document_config.enabled or surveys or reservations %}<div class="team-task-list">{% include "rescue/_portal_document_card.html" %}{% include "rescue/_portal_survey_card.html" %}{% include "rescue/_portal_reservation_card.html" %}</div>{% else %}<div class="team-schedule-empty"><h3>No forms available right now</h3><p>The host will make documents, surveys and reservations available here when they are ready.</p></div>{% endif %}
+      {% endwith %}
+      {% include "rescue/_portal_cabinet_card.html" %}
+    </section>
   </div>
-  <div class="panel-body">
-    <p class="muted">
-      This link is your team's private access to self-service tools for
-      {{ tournament.name }}. Do not share it publicly.
-    </p>
-  </div>
-</div>
-
-<div class="rescue-card-grid">
-  {% include "rescue/_portal_document_card.html" %}
-  {% include "rescue/_portal_survey_card.html" %}
-  {% include "rescue/_portal_cabinet_card.html" %}
-  {% include "rescue/_portal_reservation_card.html" %}
 </div>
 {% endblock %}

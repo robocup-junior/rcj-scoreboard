@@ -83,16 +83,20 @@
     intervalId = window.setTimeout(tick, 1000);
   }
 
+  function stopClock() {
+    running = false;
+    window.clearTimeout(intervalId);
+    clockToggle.textContent = "Start";
+    clockToggle.classList.remove("btn-danger");
+    clockToggle.classList.add("btn-success");
+  }
+
   clockToggle.addEventListener("click", function () {
     if (running) {
       // Stop: fold elapsed time into the accumulator, matching
       // simulation_2026.js:159-165 (`prevTime = time` on stop).
       elapsedMsAtStart = currentElapsedMs();
-      running = false;
-      window.clearTimeout(intervalId);
-      clockToggle.textContent = "Start";
-      clockToggle.classList.remove("btn-danger");
-      clockToggle.classList.add("btn-success");
+      stopClock();
     } else {
       startWallClock = Date.now();
       running = true;
@@ -104,12 +108,8 @@
   });
 
   clockReset.addEventListener("click", function () {
-    running = false;
-    window.clearTimeout(intervalId);
+    stopClock();
     elapsedMsAtStart = 0;
-    clockToggle.textContent = "Start";
-    clockToggle.classList.remove("btn-danger");
-    clockToggle.classList.add("btn-success");
     syncInputsFromElapsed();
   });
 
@@ -123,14 +123,14 @@
     const clampedScore = Math.max(Math.trunc(score) || 0, -1000);
     let totalSeconds = Math.max((Math.trunc(minutes) || 0) * 60 + (Math.trunc(seconds) || 0), 0);
     totalSeconds = Math.min(totalSeconds, Math.max(maxSeconds, 0));
-    return { rawScore: clampedScore, score: clampedScore, timeSeconds: totalSeconds };
+    return { score: clampedScore, timeSeconds: totalSeconds };
   }
 
   function updateLivePreview() {
     const result = calculateSimulationScorePreview(
-      scoreInput.value === "" ? 0 : Number(scoreInput.value),
-      minutesInput.value === "" ? 0 : Number(minutesInput.value),
-      secondsInput.value === "" ? 0 : Number(secondsInput.value),
+      Number(scoreInput.value),
+      Number(minutesInput.value),
+      Number(secondsInput.value),
       maxTimeSeconds
     );
     const minutesOut = Math.floor(result.timeSeconds / 60);

@@ -1,0 +1,50 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block tournament_heading %}Event blocks{% endblock %}
+
+{% block tournament_actions %}
+  {% if can_add %}<a class="btn btn-primary" href="{% url 'tournament:event_block_create' slug=tournament.slug %}">Add block</a>{% endif %}
+{% endblock %}
+
+{% block tournament_content %}
+<p class="text-muted">
+  Ceremonies, photos, lunch and notes for the whole event. Blocked periods keep auto-place away
+  (a hand edit asks you to confirm); lunch is a soft window; info blocks change nothing.
+  A block with no league applies to every league.
+</p>
+{% for day, rows in days %}
+  <div class="panel mb-3">
+    <div class="panel-head"><div class="panel-title">{{ day|date:"l j F Y" }}</div></div>
+    <div class="table-wrap">
+      <table class="table table-sm table-borderless stack" aria-label="Blocks on {{ day|date:'j F' }}">
+        <thead>
+          <tr><th>Time</th><th>Name</th><th>Kind</th><th>Applies to</th><th>Grid after</th>{% if can_add %}<th style="text-align:right">Actions</th>{% endif %}</tr>
+        </thead>
+        <tbody>
+          {% for block in rows %}
+            <tr>
+              <td>{{ block.starts_at|time:"H:i" }}&ndash;{{ block.ends_at|time:"H:i" }}</td>
+              <td class="stack-title">{{ block.name }}</td>
+              <td><span class="pill {% if block.kind == 'blocked' %}accent{% else %}mute{% endif %}">{{ block.kind|capfirst }}</span></td>
+              <td>{% if block.league %}{{ block.league.abbrev }}{% else %}Every league{% endif %}</td>
+              <td>{% if block.grid_after == 'custom' %}Restarts at {{ block.custom_start|time:"H:i" }}{% elif block.grid_after %}{{ block.get_grid_after_display }}{% else %}&ndash;{% endif %}</td>
+              {% if can_add %}
+              <td class="stack-actions" style="text-align:right">
+                {% if block.editable %}
+                  <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:event_block_edit' slug=tournament.slug pk=block.pk %}">Edit</a>
+                  <a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:event_block_delete' slug=tournament.slug pk=block.pk %}">Delete</a>
+                {% else %}
+                  <span class="text-muted small">Hosts only</span>
+                {% endif %}
+              </td>
+              {% endif %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+{% empty %}
+  <p class="text-muted">No blocks yet.{% if can_add %} <a href="{% url 'tournament:event_block_create' slug=tournament.slug %}">Add the first one</a>.{% endif %}</p>
+{% endfor %}
+{% endblock %}

@@ -29,7 +29,7 @@
           {% for file in files %}
             <tr>
               <td class="stack-title">
-                <a href="{% url 'rescue:team_cabinet_file' slug=tournament.slug team_pk=team.pk token=profile.access_token file_pk=file.pk %}">{{ file.original_name }}</a>
+                <a href="{% url 'rescue:team_cabinet_file' slug=tournament.slug team_pk=team.pk token=portal_token file_pk=file.pk %}">{{ file.original_name }}</a>
               </td>
               <td>{% if file.team_id %}Team{% else %}League{% endif %}</td>
               <td>{{ file.size|filesizeformat }}</td>

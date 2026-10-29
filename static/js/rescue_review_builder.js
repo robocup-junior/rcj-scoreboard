@@ -68,6 +68,14 @@
     /* malformed existing JSON -- start from an empty builder rather than crash */
   }
 
+  // Swap arr[i] with its neighbour at i + delta (no-op at either end).
+  function moveItem(arr, i, delta) {
+    const j = i + delta;
+    if (j < 0 || j >= arr.length) return;
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+    render();
+  }
+
   function renderQuestion(block, question, qi, questionsListEl) {
     const node = questionTemplate.content.firstElementChild.cloneNode(true);
 
@@ -96,18 +104,8 @@
     requiredInput.checked = !!question.required;
     requiredInput.addEventListener("change", () => { question.required = requiredInput.checked; });
 
-    node.querySelector('[data-move-question="-1"]').addEventListener("click", () => {
-      if (qi === 0) return;
-      const arr = block.questions;
-      [arr[qi - 1], arr[qi]] = [arr[qi], arr[qi - 1]];
-      render();
-    });
-    node.querySelector('[data-move-question="1"]').addEventListener("click", () => {
-      const arr = block.questions;
-      if (qi === arr.length - 1) return;
-      [arr[qi], arr[qi + 1]] = [arr[qi + 1], arr[qi]];
-      render();
-    });
+    node.querySelector('[data-move-question="-1"]').addEventListener("click", () => moveItem(block.questions, qi, -1));
+    node.querySelector('[data-move-question="1"]').addEventListener("click", () => moveItem(block.questions, qi, 1));
     node.querySelector("[data-remove-question]").addEventListener("click", () => {
       block.questions.splice(qi, 1);
       render();
@@ -130,16 +128,8 @@
       block.weight = Number.isFinite(v) ? v : 1;
     });
 
-    node.querySelector('[data-move-block="-1"]').addEventListener("click", () => {
-      if (bi === 0) return;
-      [blocks[bi - 1], blocks[bi]] = [blocks[bi], blocks[bi - 1]];
-      render();
-    });
-    node.querySelector('[data-move-block="1"]').addEventListener("click", () => {
-      if (bi === blocks.length - 1) return;
-      [blocks[bi], blocks[bi + 1]] = [blocks[bi + 1], blocks[bi]];
-      render();
-    });
+    node.querySelector('[data-move-block="-1"]').addEventListener("click", () => moveItem(blocks, bi, -1));
+    node.querySelector('[data-move-block="1"]').addEventListener("click", () => moveItem(blocks, bi, 1));
     node.querySelector("[data-remove-block]").addEventListener("click", () => {
       if (!confirm("Remove this block and all its rubric questions?")) return;
       blocks.splice(bi, 1);
@@ -191,14 +181,18 @@
 
   let jsonModeActive = false;
 
+  function showJsonMode() {
+    blocksListEl.style.display = "none";
+    root.querySelector("[data-add-block]").style.display = "none";
+    jsonFallbackEl.style.display = "";
+    toggleBtn.textContent = "Edit visually";
+    jsonModeActive = true;
+  }
+
   toggleBtn.addEventListener("click", () => {
     if (!jsonModeActive) {
       jsonTextarea.value = JSON.stringify(serialize(), null, 2);
-      blocksListEl.style.display = "none";
-      root.querySelector("[data-add-block]").style.display = "none";
-      jsonFallbackEl.style.display = "";
-      toggleBtn.textContent = "Edit visually";
-      jsonModeActive = true;
+      showJsonMode();
     } else {
       let parsed;
       try {
@@ -211,9 +205,23 @@
         alert("Top level must be a JSON array of blocks.");
         return;
       }
+      // normalizeBlocks would crash on a null block or question and turn a
+      // missing or non-list `questions` into [], so the next save would drop
+      // those questions; keep such JSON in the raw editor instead. Same rule
+      // as `_builder_can_load` in rescue/documents.py.
+      const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+      const loadable = parsed.every(
+        (b) => isObject(b) && Array.isArray(b.questions) && b.questions.every(isObject)
+      );
+      if (!loadable) {
+        alert(
+          "Every block and question must be a JSON object, and every block needs a questions list. Fix it in the JSON editor."
+        );
+        return;
+      }
       blocks = normalizeBlocks(parsed);
       blocksListEl.style.display = "";
-      root.querySelector("[data-add-block]").style.display = "";
+      addBlockBtn.style.display = "";
       jsonFallbackEl.style.display = "none";
       toggleBtn.textContent = "Edit as JSON";
       jsonModeActive = false;
@@ -221,11 +229,19 @@
     }
   });
 
+  const editorModeInput = document.querySelector("[data-editor-mode]");
+
   document.getElementById("review-config-form").addEventListener("submit", () => {
     if (!jsonModeActive) {
       jsonTextarea.value = JSON.stringify(serialize());
     }
+    // Tells the server which editor wrote blocks_json, so a failed raw-JSON
+    // save reopens in the raw editor instead of the lossy visual builder.
+    editorModeInput.value = jsonModeActive ? "json" : "visual";
   });
 
   render();
+  // A failed save the builder cannot load (or one made in the raw editor):
+  // the server put the submitted text in the textarea, so open it there.
+  if (root.hasAttribute("data-start-json")) showJsonMode();
 })();

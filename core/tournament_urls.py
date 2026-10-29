@@ -4,17 +4,22 @@ from django.urls import include, path
 
 from core import mail_views
 from core.views import (
+    activity,
     catigoal_import,
+    event_block,
     field,
     join,
     league,
     referee,
+    referee_import,
+    staff,
     stage,
     stage_entry,
     team,
     team_import,
     tournament,
     volunteer,
+    volunteer_request,
 )
 from soccer.views import autoplace, fixtures, seeding, swiss
 
@@ -33,7 +38,7 @@ entry_patterns = [
         seeding.StageEntryPopulateFromSourceView.as_view(),
         name="entry_populate_from_source",
     ),
-    path("<int:eid>/edit/", stage_entry.StageEntryUpdateView.as_view(), name="entry_edit"),
+    path("save/", stage_entry.StageEntryBulkUpdateView.as_view(), name="entry_bulk_update"),
     path("<int:eid>/delete/", stage_entry.StageEntryDeleteView.as_view(), name="entry_delete"),
     path(
         "<int:eid>/withdraw/", stage_entry.StageEntryWithdrawView.as_view(), name="entry_withdraw"
@@ -96,6 +101,30 @@ field_patterns = [
     ),
 ]
 
+# Every field of the tournament, not one league's (the league's own pages are above).
+tournament_field_patterns = [
+    path("", field.TournamentFieldListView.as_view(), name="field_list_all"),
+    path("new/", field.TournamentFieldCreateView.as_view(), name="field_create_all"),
+    path("<int:pk>/", field.TournamentFieldDetailView.as_view(), name="field_detail_all"),
+    path("<int:pk>/edit/", field.TournamentFieldUpdateView.as_view(), name="field_edit_all"),
+    path("<int:pk>/delete/", field.TournamentFieldDeleteView.as_view(), name="field_delete_all"),
+    path(
+        "<int:pk>/availability/new/",
+        field.TournamentAvailabilityCreateView.as_view(),
+        name="field_availability_create_all",
+    ),
+    path(
+        "<int:pk>/availability/<int:aid>/edit/",
+        field.TournamentAvailabilityUpdateView.as_view(),
+        name="field_availability_edit_all",
+    ),
+    path(
+        "<int:pk>/availability/<int:aid>/delete/",
+        field.TournamentAvailabilityDeleteView.as_view(),
+        name="field_availability_delete_all",
+    ),
+]
+
 league_patterns = [
     path("", league.LeagueDetailView.as_view(), name="league_detail"),
     path("edit/", league.LeagueUpdateView.as_view(), name="league_edit"),
@@ -109,10 +138,16 @@ league_patterns = [
     ),
     path("stages/<int:pk>/", include(stage_patterns)),
     path("teams/", team.TeamListView.as_view(), name="team_list"),
+    path("teams/<int:team_pk>/schedule/", team.TeamScheduleView.as_view(), name="team_schedule"),
     path("teams/new/", team.TeamCreateView.as_view(), name="team_create"),
     path("teams/<int:pk>/edit/", team.TeamUpdateView.as_view(), name="team_edit"),
     path("teams/<int:pk>/delete/", team.TeamDeleteView.as_view(), name="team_delete"),
     path("teams/import/", team_import.TeamImportUploadView.as_view(), name="team_import"),
+    path(
+        "teams/import/template.csv",
+        team_import.TeamImportTemplateView.as_view(),
+        name="team_import_template",
+    ),
     path(
         "teams/import/confirm/",
         team_import.TeamImportConfirmView.as_view(),
@@ -127,13 +162,39 @@ referee_patterns = [
     path("join-code/", join.JoinCodeActionView.as_view(), name="referee_join_code"),
     path(
         "requests/<int:pk>/",
-        volunteer.VolunteerRequestDecideView.as_view(),
+        volunteer_request.VolunteerRequestDecideView.as_view(),
         name="volunteer_request_decide",
+    ),
+    path("import/", referee_import.RefereeImportUploadView.as_view(), name="referee_import"),
+    path(
+        "import/template.csv",
+        referee_import.RefereeImportTemplateView.as_view(),
+        name="referee_import_template",
+    ),
+    path(
+        "import/confirm/",
+        referee_import.RefereeImportConfirmView.as_view(),
+        name="referee_import_confirm",
     ),
     path("<int:pk>/", referee.RefereeDetailView.as_view(), name="referee_detail"),
     path("<int:pk>/matches/", referee.RefereeMatchesView.as_view(), name="referee_matches"),
     path("<int:pk>/edit/", referee.RefereeUpdateView.as_view(), name="referee_edit"),
     path("<int:pk>/delete/", referee.RefereeDeleteView.as_view(), name="referee_delete"),
+    path(
+        "<int:pk>/conflicts/new/",
+        referee.RefereeConflictCreateView.as_view(),
+        name="referee_conflict_create",
+    ),
+    path(
+        "<int:pk>/conflicts/<int:cid>/reason/",
+        referee.RefereeConflictReasonView.as_view(),
+        name="referee_conflict_reason",
+    ),
+    path(
+        "<int:pk>/conflicts/<int:cid>/delete/",
+        referee.RefereeConflictDeleteView.as_view(),
+        name="referee_conflict_delete",
+    ),
     path(
         "<int:pk>/availability/new/",
         referee.RefereeAvailabilityCreateView.as_view(),
@@ -151,6 +212,61 @@ referee_patterns = [
     ),
 ]
 
+volunteer_patterns = [
+    path("", volunteer.VolunteerListView.as_view(), name="volunteer_list"),
+    path("new/", volunteer.VolunteerCreateView.as_view(), name="volunteer_create"),
+    path("<int:pk>/", volunteer.VolunteerDetailView.as_view(), name="volunteer_detail"),
+    path("<int:pk>/edit/", volunteer.VolunteerUpdateView.as_view(), name="volunteer_edit"),
+    path("<int:pk>/delete/", volunteer.VolunteerDeleteView.as_view(), name="volunteer_delete"),
+    path("import/", volunteer.VolunteerImportUploadView.as_view(), name="volunteer_import"),
+    path(
+        "import/confirm/",
+        volunteer.VolunteerImportConfirmView.as_view(),
+        name="volunteer_import_confirm",
+    ),
+    path("setup/", volunteer.VolunteerSetupView.as_view(), name="volunteer_setup"),
+    path(
+        "assign/inline/",
+        volunteer.VolunteerInlineAssignView.as_view(),
+        name="volunteer_inline_assign",
+    ),
+    path(
+        "import/template.csv",
+        volunteer.VolunteerImportTemplateView.as_view(),
+        name="volunteer_import_template",
+    ),
+    path(
+        "setup/roles/new/",
+        volunteer.VolunteerRoleCreateView.as_view(),
+        name="volunteer_role_create",
+    ),
+    path(
+        "setup/roles/<int:pk>/edit/",
+        volunteer.VolunteerRoleUpdateView.as_view(),
+        name="volunteer_role_edit",
+    ),
+    path(
+        "setup/roles/<int:pk>/delete/",
+        volunteer.VolunteerRoleDeleteView.as_view(),
+        name="volunteer_role_delete",
+    ),
+    path(
+        "setup/events/new/",
+        volunteer.VolunteerEventCreateView.as_view(),
+        name="volunteer_event_create",
+    ),
+    path(
+        "setup/events/<int:pk>/edit/",
+        volunteer.VolunteerEventUpdateView.as_view(),
+        name="volunteer_event_edit",
+    ),
+    path(
+        "setup/events/<int:pk>/delete/",
+        volunteer.VolunteerEventDeleteView.as_view(),
+        name="volunteer_event_delete",
+    ),
+]
+
 urlpatterns = [
     path("", tournament.TournamentDashboardView.as_view(), name="dashboard"),
     path("edit/", tournament.TournamentUpdateView.as_view(), name="edit"),
@@ -161,6 +277,7 @@ urlpatterns = [
         name="setup_checklist_toggle",
     ),
     path("delete/", tournament.TournamentDeleteView.as_view(), name="delete"),
+    path("archive/", tournament.TournamentArchiveView.as_view(), name="archive"),
     path(
         "refresh-catigoal/",
         catigoal_import.CatigoalRefreshView.as_view(),
@@ -171,9 +288,24 @@ urlpatterns = [
     path("leagues/select/", league.LeagueSelectView.as_view(), name="league_select"),
     path("leagues/reorder/", league.LeagueReorderView.as_view(), name="league_reorder"),
     path("leagues/<str:abbrev>/", include(league_patterns)),
+    path("blocks/", event_block.EventBlockListView.as_view(), name="event_block_list"),
+    path("blocks/new/", event_block.EventBlockCreateView.as_view(), name="event_block_create"),
+    path(
+        "blocks/<int:pk>/edit/", event_block.EventBlockUpdateView.as_view(), name="event_block_edit"
+    ),
+    path(
+        "blocks/<int:pk>/delete/",
+        event_block.EventBlockDeleteView.as_view(),
+        name="event_block_delete",
+    ),
     path("teams/", team.TournamentTeamListView.as_view(), name="team_list_all"),
+    path("fields/", include(tournament_field_patterns)),
     path("referees/", include(referee_patterns)),
+    path("staff/", staff.StaffRolesView.as_view(), name="staff_roles"),
+    path("volunteers/", include(volunteer_patterns)),
     path("my-matches/", referee.MyMatchesView.as_view(), name="my_matches"),
+    path("activity/", activity.ActivityListView.as_view(), name="activity"),
+    path("activity.csv", activity.ActivityCsvView.as_view(), name="activity_csv"),
     path(
         "mail/",
         mail_views.MailComposeView.as_view(),
@@ -209,5 +341,5 @@ urlpatterns = [
         mail_views.MailTemplateDeleteView.as_view(),
         name="mail_template_delete",
     ),
-    path("volunteer/", volunteer.VolunteerRequestView.as_view(), name="volunteer_request"),
+    path("volunteer/", volunteer_request.VolunteerRequestView.as_view(), name="volunteer_request"),
 ]

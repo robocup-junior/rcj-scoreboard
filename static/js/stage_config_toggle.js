@@ -12,10 +12,46 @@
     wrappers.forEach((wrapper) => {
       const matches = wrapper.dataset.stageConfigFor === selected;
       wrapper.hidden = !matches;
-      wrapper.querySelectorAll("input, select").forEach((el) => { el.disabled = !matches; });
+      wrapper.querySelectorAll("input, select").forEach((el) => {
+        if (el.hasAttribute("data-locked")) return; // server-locked (e.g. fixtures exist)
+        el.disabled = !matches;
+      });
     });
+    // A lone final has no semi-finals to lose, and final and third place always plays for third.
+    const size = document.querySelector("[name=se_bracket_size]");
+    const row = document.querySelector("[data-third-place-row]");
+    if (size && row) {
+      row.hidden = size.disabled || size.value === "2" || size.value === "final_third";
+      // The checkbox means something else in a page playoff: the play-off loser's match.
+      const help = row.querySelector(".form-text");
+      if (help) {
+        if (!("defaultHelp" in row.dataset)) row.dataset.defaultHelp = help.textContent;
+        help.textContent =
+          size.value === "page_playoff" ? row.dataset.pagePlayoffHelp : row.dataset.defaultHelp;
+      }
+    }
+  }
+
+  // Swap the suggested name ([data-stage-name-defaults]) with the type, but
+  // only until the host types in the name field, and only while it is blank or
+  // still one of the suggestions (a re-rendered form keeps the submitted name).
+  const nameInput = document.querySelector("[data-stage-name-defaults]");
+  const defaults = nameInput ? JSON.parse(nameInput.dataset.stageNameDefaults) : {};
+  const suggestions = Object.values(defaults);
+  let nameTyped = false;
+
+  function syncName() {
+    const value = nameInput.value.trim();
+    if (nameTyped || !defaults[select.value]) return;
+    if (value === "" || suggestions.includes(value)) nameInput.value = defaults[select.value];
   }
 
   select.addEventListener("change", sync);
+  const sizeSelect = document.querySelector("[name=se_bracket_size]");
+  if (sizeSelect) sizeSelect.addEventListener("change", sync);
+  if (nameInput) {
+    nameInput.addEventListener("input", () => { nameTyped = true; });
+    select.addEventListener("change", syncName);
+  }
   sync();
 })();

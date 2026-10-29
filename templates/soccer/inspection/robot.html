@@ -1,18 +1,16 @@
 {% extends "soccer/inspection/_robot_base.html" %}
-{% load static %}
+{% load nav_extras static %}
 
 {% block robot_actions %}<span class="muted">{{ today }}</span>{% endblock %}
 
 {% block robot_body %}
-  <div class="panel">
+  <div class="panel{% if saved == 'checklist' %} just-saved{% endif %}" id="checklist">
     <div class="panel-head">
-      <div class="panel-title">Inspection</div>
+      <div class="panel-title">Checklist</div>
     </div>
     <form method="post" novalidate class="panel-body">
       {% csrf_token %}
-      {% if form.non_field_errors %}
-        <div class="alert alert-danger" role="alert">{{ form.non_field_errors }}</div>
-      {% endif %}
+      {% include "_error_summary.html" %}
       {# Measurement criteria in a two-column grid; result + notes full width. #}
       <div class="form-grid">
         {% for field in form.visible_fields %}
@@ -23,7 +21,7 @@
       </div>
       {% include "tournament/_form_field.html" with field=form.result %}
       {% include "tournament/_form_field.html" with field=form.notes %}
-      <button type="submit" class="btn btn-primary">Save inspection</button>
+      <button type="submit" class="btn btn-primary">Save checklist</button>
     </form>
   </div>
 
@@ -46,8 +44,10 @@
               <td>{% if module.label %}{{ module.label }}{% else %}<span class="muted">—</span>{% endif %}</td>
               <td class="text-end">
                 <span class="row-actions">
+                  {% if can_manage_modules %}
                   <a class="btn btn-sm btn-outline-secondary"
-                     href="{% url 'soccer:inspection_module_edit' slug=tournament.slug pk=module.pk %}?next={{ request.path|urlencode }}">Edit</a>
+                     href="{% url_back_here 'soccer:inspection_module_edit' slug=tournament.slug pk=module.pk %}">Edit</a>
+                  {% endif %}
                   <form method="post"
                         action="{% url 'soccer:robot_module_detach' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number module_pk=module.pk %}">
                     {% csrf_token %}
@@ -78,6 +78,7 @@
           <button type="submit" class="btn btn-outline-primary">Assign</button>
         </form>
       {% endif %}
+      {% if can_manage_modules %}
       <form method="post" class="photo-upload-row"
             action="{% url 'soccer:robot_module_register' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number %}">
         {% csrf_token %}
@@ -87,23 +88,11 @@
         <input type="text" name="module_type" value="comm" class="form-control" aria-label="Module type">
         <button type="submit" class="btn btn-outline-primary">Register for this robot</button>
       </form>
+      {% elif not unassigned_modules %}
+        <p class="muted mb-0">No registered modules are free to assign. The soccer committee registers them in the module registry.</p>
+      {% endif %}
     </div>
   </div>
-{% endblock %}
-
-{% block photo_upload %}
-    <form method="post" enctype="multipart/form-data" class="panel-body photo-upload-row"
-          data-robot-photo-upload
-          action="{% url 'soccer:robot_photo_upload' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number %}">
-      {% csrf_token %}
-      <input type="file" name="image" accept="image/*" capture="environment"
-             data-robot-photo-input
-             class="form-control" aria-label="Photo">
-      <input type="text" name="caption" placeholder="Caption (optional)"
-             class="form-control" aria-label="Caption">
-      <button type="submit" class="btn btn-outline-primary">Upload photo</button>
-      <span class="muted" data-robot-photo-status aria-live="polite"></span>
-    </form>
 {% endblock %}
 
 {% block tournament_content %}

@@ -1,68 +1,70 @@
 {% extends "tournament/_base_tournament.html" %}
-
-{% block topbar_crumbs_extra %}
-  <span class="sep">/</span>
-  <a href="{% url 'rescue:landing' slug=tournament.slug %}">Rescue</a>
-  <span class="sep">/</span>
-  <a href="{% url 'rescue:league' slug=tournament.slug abbrev=league.abbrev %}">{{ league.abbrev }}</a>
-  <span class="sep">/</span>
-  <span class="cur">{{ stage.name }}</span>
-{% endblock %}
+{% load static %}
 
 {% block tournament_heading %}
-  {{ stage.name }}
+  <span class="rescue-workflow-title">{{ stage.name }}</span>
   <span class="pill mute">{{ stage_type_label }}</span>
 {% endblock %}
 
 {% block tournament_content %}
-<div class="panel">
-  <div class="panel-head">
-    <div class="panel-title">{{ stage_type_label }} stage</div>
+<link rel="stylesheet" href="{% static 'css/rescue_workflow.css' %}">
+<div class="rescue-desk">
+{% if is_run_stage %}
+  <div class="rescue-stage-layout">
+    <section class="rescue-surface" aria-labelledby="preparation-title">
+      <div class="rescue-section-head">
+        <div><h2 id="preparation-title">Preparation</h2><p>Have {% if has_maps %}courses, {% endif %}rounds and fields in place before scheduling.</p></div>
+        <span class="rescue-state">Stage: {{ stage.get_status_display }}</span>
+      </div>
+      <ul class="rescue-readiness">
+        {% if has_maps %}<li>
+          <span class="rescue-readiness-mark {% if ready_map_count %}is-available{% endif %}" aria-hidden="true">{% if ready_map_count %}✓{% else %}○{% endif %}</span>
+          <div><strong>Maps</strong><span>{% if ready_map_count %}{{ ready_map_count }} Ready map{{ ready_map_count|pluralize }} of {{ map_count }} total{% else %}Create maps and set their Status to Ready.{% endif %}</span></div>
+          {% if "league.configure" in caps %}<a href="{% url 'rescue:stage_maps' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{% if ready_map_count %}Manage maps{% else %}Prepare maps{% endif %}</a>{% endif %}
+        </li>{% endif %}
+        <li><span class="rescue-readiness-mark {% if round_count %}is-available{% endif %}" aria-hidden="true">{% if round_count %}✓{% else %}○{% endif %}</span>
+          <div><strong>Rounds</strong><span>{% if round_count %}{{ round_count }} tournament round{{ round_count|pluralize }}{% else %}Add tournament rounds.{% endif %}</span></div>
+          {% if "league.configure" in caps %}<a href="{% url 'rescue:rounds' slug=tournament.slug %}">Manage rounds</a>{% endif %}
+        </li>
+        <li><span class="rescue-readiness-mark {% if field_count %}is-available{% endif %}" aria-hidden="true">{% if field_count %}✓{% else %}○{% endif %}</span>
+          <div><strong>Fields</strong><span>{% if field_count %}{{ field_count }} tournament field{{ field_count|pluralize }}{% else %}Add tournament fields.{% endif %}</span></div>
+          {% if "league.configure" in caps %}<a href="{% url 'rescue:fields' slug=tournament.slug %}">Manage fields</a>{% endif %}
+        </li>
+      </ul>
+      <p class="rescue-section-note">Rounds and fields are shared across this tournament's Rescue stages.{% if has_maps %} Only Ready maps can be scheduled.{% endif %}</p>
+    </section>
+    <section class="rescue-surface rescue-next" aria-labelledby="next-title">
+      <h2 id="next-title">{% if run_count %}Runs{% else %}Next step{% endif %}</h2>
+      {% if "schedule.edit" in caps %}
+        {% if has_maps and not ready_map_count %}
+          <h3>Prepare a course</h3><p>Finish a map and mark it Ready. Draft maps stay out of scheduling and judging.</p>
+          {% if "league.configure" in caps %}<a class="btn btn-primary" href="{% url 'rescue:stage_maps' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Prepare maps</a>{% endif %}
+        {% elif not round_count %}
+          <h3>Add the rounds</h3><p>Give each run a round. You can add numbered rounds in one step.</p>
+          {% if "league.configure" in caps %}<a class="btn btn-primary" href="{% url 'rescue:rounds' slug=tournament.slug %}">Add rounds</a>{% endif %}
+        {% elif not field_count %}
+          <h3>Add the fields</h3><p>Create the places where these runs will take place.</p>
+          {% if "league.configure" in caps %}<a class="btn btn-primary" href="{% url 'rescue:fields' slug=tournament.slug %}">Add fields</a>{% endif %}
+        {% elif run_count %}
+          <h3>{{ run_count }} scheduled run{{ run_count|pluralize }}</h3><p>Open the run list to judge a run, check a result or make a correction.</p>
+          <a class="btn btn-primary" href="{% url 'rescue:stage_runs' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Open runs</a>
+          <a class="rescue-secondary-link" href="{% url 'rescue:stage_schedule' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Schedule more runs</a>
+        {% else %}
+          <h3>Schedule the first runs</h3><p>The preparation resources are available. Choose teams, courses and timing, then review before saving.</p>
+          <a class="btn btn-primary" href="{% url 'rescue:stage_schedule' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Schedule runs</a>
+        {% endif %}
+      {% elif "schedule.view" in caps %}
+        <h3>{{ run_count }} scheduled run{{ run_count|pluralize }}</h3><p>Browse the runs and their results.</p><a class="btn btn-primary" href="{% url 'rescue:stage_runs' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Open runs</a>
+      {% endif %}
+      {% if not round_count or not field_count or has_maps and not ready_map_count %}<div class="rescue-available-links">{% if "schedule.view" in caps %}<a href="{% url 'rescue:stage_runs' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Runs</a>{% endif %}{% if "schedule.edit" in caps %}<a href="{% url 'rescue:stage_schedule' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Schedule</a>{% endif %}</div>{% endif %}
+      {% if "schedule.view" in caps and run_count %}<p class="rescue-next-detail">Times use {{ tournament.timezone }}.</p>{% endif %}
+    </section>
   </div>
-  <div class="meta-row">
-    <span class="pill mute">app {{ stage.league_app }}</span>
-    <span class="pill mute">type {{ stage.stage_type }}</span>
-    <span class="pill mute">status {{ stage.get_status_display }}</span>
-  </div>
-  {% if not is_run_stage and not is_technical_challenge_stage %}
-    <p class="muted mt-3" style="padding: 0 16px 16px;">
-      This Rescue stage type does not have maps, fields, or runs in the scoreboard-native workflow yet.
-    </p>
-  {% endif %}
+  {% if "ranking.view_undisclosed" in caps or ranking_disclosed %}<a class="rescue-stage-ranking" href="{% url 'rescue:stage_ranking' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}"><strong>Ranking</strong><span>View team standings and ranked results.</span></a>{% endif %}
+{% elif not is_technical_challenge_stage %}<p>This stage has no run scheduling workflow yet.</p>{% endif %}
 </div>
 
-{% if is_run_stage %}
-  <div class="rescue-card-grid">
-    {% if has_maps %}
-      <a class="rescue-common-card" href="{% url 'rescue:stage_maps' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
-        <div class="rescue-common-card-icon">&#128506;</div>
-        <div class="rescue-common-card-title">Maps <span class="muted">&middot; {{ map_count }}</span></div>
-        <div class="rescue-common-card-desc">Create and edit maps in the map editor.</div>
-      </a>
-    {% endif %}
-    <a class="rescue-common-card" href="{% url 'rescue:stage_schedule' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
-      <div class="rescue-common-card-icon">&#128203;</div>
-      <div class="rescue-common-card-title">Schedule</div>
-      <div class="rescue-common-card-desc">Generate or import the round-robin schedule in bulk.</div>
-    </a>
-    <a class="rescue-common-card" href="{% url 'rescue:stage_runs' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
-      <div class="rescue-common-card-icon">&#127937;</div>
-      <div class="rescue-common-card-title">Runs <span class="muted">&middot; {{ run_count }}</span></div>
-      <div class="rescue-common-card-desc">Browse, filter, and edit scheduled/scored runs.</div>
-    </a>
-    <a class="rescue-common-card" href="{% url 'rescue:stage_ranking' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
-      <div class="rescue-common-card-icon">&#127942;</div>
-      <div class="rescue-common-card-title">Ranking</div>
-      <div class="rescue-common-card-desc">Team standings: best-N and normalized ranking modes.</div>
-    </a>
-  </div>
-  <div class="meta-row">
-    <span class="pill mute">{{ field_count }} tournament field(s)</span>
-    <span class="pill mute">{{ round_count }} tournament round(s)</span>
-  </div>
-{% endif %}
-
-{% if is_technical_challenge_stage %}
+{% if is_technical_challenge_stage and "results.enter" in caps %}
   <div class="rescue-card-grid">
     <a class="rescue-common-card" href="{% url 'rescue:stage_technical_challenge' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
       <div class="rescue-common-card-icon">&#127942;</div>

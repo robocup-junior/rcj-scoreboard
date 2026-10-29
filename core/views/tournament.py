@@ -1,29 +1,40 @@
-"""Home page plus tournament dashboard / create / edit / delete views."""
+"""Home page plus tournament dashboard / create / edit / delete / archive views."""
 
 from django.contrib import messages
 from django.db import IntegrityError, transaction
-from django.shortcuts import redirect
+from django.http import Http404, HttpResponseBadRequest
+from django.shortcuts import get_object_or_404, redirect
 from django.views.generic import TemplateView, View
 from django.views.generic.edit import FormView, UpdateView
 
 from core import setup_checklist
-from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
+from core.archive import TournamentArchived, lock_tournament
+from core.archive_views import TournamentLockedPostMixin
+from core.crud import (
+    ConfirmDeleteView,
+    FailedSaveStatusMixin,
+    FormPageMixin,
+    UniqueRaceMixin,
+)
 from core.forms.tournament import (
     ScheduleTemplateForm,
     TournamentCreateForm,
     TournamentUpdateForm,
 )
-from core.mixins import HostRequiredMixin, PublicOrMemberMixin, RegionAdminRequiredMixin
-from core.models import Tournament, TournamentMembership, VolunteerRequest
-from core.schedule import partition_assignments, referee_assignments_qs
-from core.scopes import (
-    can_create_tournaments,
-    can_edit_tournament,
-    reviewable_requests,
-    tournaments_visible_to,
+from core.mixins import (
+    CapabilityRequiredMixin,
+    PublicOrMemberMixin,
+    RegionAdminRequiredMixin,
+    archived_response,
 )
+from core.models import Team, Tournament, TournamentMembership, VolunteerRequest
+from core.nav import NextUrlMixin
+from core.roles import Cap
+from core.schedule import partition_assignments, referee_assignments_qs
+from core.scopes import can_create_tournaments, reviewable_requests, tournaments_visible_to
+from core.team_contacts import linked_teams
 from core.views.join import join_link
-from core.views.volunteer import volunteer_link
+from core.views.volunteer_request import volunteer_link
 
 
 class HomeView(TemplateView):
@@ -34,9 +45,7 @@ class HomeView(TemplateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         user = self.request.user
-        ctx["visible_tournaments"] = (
-            tournaments_visible_to(user).select_related("region").order_by("-start_date")[:20]
-        )
+        ctx["visible_tournaments"] = tournaments_visible_to(user).order_by("-start_date")[:20]
         ctx["can_create_tournament"] = can_create_tournaments(user)
         if user.is_authenticated:
             if ctx["can_create_tournament"]:
@@ -44,6 +53,7 @@ class HomeView(TemplateView):
             else:
                 ctx["has_organizer_requests"] = user.organizer_requests.exists()
         ctx["my_upcoming"] = []
+        ctx["has_my_teams"] = linked_teams(user).exists()
         if user.is_authenticated:
             referee_ids = list(user.referee_records.values_list("pk", flat=True))
             if referee_ids:
@@ -57,13 +67,37 @@ class HomeView(TemplateView):
 class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
     template_name = "tournament/dashboard.html"
 
+    def get(self, request, *args, **kwargs):
+        if request.GET.get("team"):
+            try:
+                team_pk = int(request.GET["team"])
+            except ValueError:
+                raise Http404 from None
+            team = get_object_or_404(Team, pk=team_pk, league__tournament=self.tournament)
+            return redirect(
+                "tournament:team_schedule",
+                slug=self.tournament.slug,
+                abbrev=team.league.abbrev,
+                team_pk=team.pk,
+            )
+        return super().get(request, *args, **kwargs)
+
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["leagues"] = self.tournament.leagues.order_by("order", "name")
+        # Staff reach a team's schedule from the Teams lists and the team page (#384);
+        # the finder is for teams and visitors. ``?team=`` still redirects for everyone.
+        ctx["schedule_teams"] = (
+            Team.objects.none()
+            if self.has_staff_role
+            else Team.objects.filter(league__tournament=self.tournament)
+            .select_related("league")
+            .order_by("league__order", "name")
+        )
         ctx["is_catigoal_import"] = bool(
             (self.tournament.external_ref or {}).get("catigoal", {}).get("slug")
         )
-        if can_edit_tournament(self.request.user, self.tournament):
+        if Cap.TOURNAMENT_SETTINGS in self.staff.caps():
             steps = setup_checklist.checklist(self.tournament)
             if not setup_checklist.is_complete(steps):
                 ctx["setup_incomplete"] = True
@@ -78,27 +112,34 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         return ctx
 
     def _member_join_link(self):
-        """Any member may recruit referees, if the hosts allow it; never shown publicly."""
+        """Any staff member or referee may recruit referees, if the hosts allow it; never public."""
         tournament, user = self.tournament, self.request.user
         if (
             not tournament.show_join_link_to_members
             or tournament.is_archived
             or not tournament.join_code
             or not user.is_authenticated
-            or not tournament.memberships.filter(user=user).exists()
+            or not self.has_staff_role
         ):
             return None
         return join_link(self.request, tournament)
 
 
-class SetupChecklistToggleView(HostRequiredMixin, View):
+class SetupChecklistToggleView(CapabilityRequiredMixin, View):
     """POST ``hidden=1`` dismisses the dashboard checklist; anything else shows it again."""
 
+    required_caps = Cap.TOURNAMENT_SETTINGS
     http_method_names = ["post"]
 
     def post(self, request, *args, **kwargs):
-        self.tournament.setup_checklist_hidden = request.POST.get("hidden") == "1"
-        self.tournament.save(update_fields=["setup_checklist_hidden", "updated_at"])
+        # Under the row lock, so an archive that committed since dispatch refuses (#213).
+        try:
+            with transaction.atomic():
+                tournament = lock_tournament(self.tournament.pk)
+                tournament.setup_checklist_hidden = request.POST.get("hidden") == "1"
+                tournament.save(update_fields=["setup_checklist_hidden", "updated_at"])
+        except TournamentArchived as exc:
+            return archived_response(request, exc.tournament)
         return redirect("tournament:dashboard", slug=self.tournament.slug)
 
 
@@ -121,7 +162,7 @@ def create_tournament(form: TournamentCreateForm, host) -> Tournament:
     return tournament
 
 
-class TournamentCreateView(RegionAdminRequiredMixin, FormView):
+class TournamentCreateView(RegionAdminRequiredMixin, FailedSaveStatusMixin, FormView):
     """The creating region admin becomes host; site admins get no redundant membership.
 
     Signed-in users who administer no region are sent to the organizer request form.
@@ -148,7 +189,12 @@ class TournamentCreateView(RegionAdminRequiredMixin, FormView):
         return redirect("tournament:dashboard", slug=tournament.slug)
 
 
-class TournamentUpdateView(HostRequiredMixin, FormPageMixin, UniqueRaceMixin, UpdateView):
+# The form saves the tournament loaded at dispatch, is_archived included: under the
+# lock, an archive that committed since refuses instead of being written back (#213).
+class TournamentUpdateView(
+    TournamentLockedPostMixin, CapabilityRequiredMixin, FormPageMixin, UniqueRaceMixin, UpdateView
+):
+    required_caps = Cap.TOURNAMENT_SETTINGS
     form_class = TournamentUpdateForm
     submit_label = "Save changes"
     integrity_error_field = "slug"
@@ -167,7 +213,10 @@ class TournamentUpdateView(HostRequiredMixin, FormPageMixin, UniqueRaceMixin, Up
         return self.url("tournament:dashboard")
 
 
-class ScheduleSettingsView(HostRequiredMixin, FormPageMixin, UpdateView):
+class ScheduleSettingsView(CapabilityRequiredMixin, NextUrlMixin, FormPageMixin, UpdateView):
+    """Honours ``next`` so auto-place's "Auto-placement enabled" fix link returns there."""
+
+    required_caps = Cap.TOURNAMENT_SETTINGS
     form_class = ScheduleTemplateForm
     submit_label = "Save changes"
 
@@ -178,10 +227,12 @@ class ScheduleSettingsView(HostRequiredMixin, FormPageMixin, UpdateView):
         return "Schedule settings"
 
     def get_success_url(self):
-        return self.url("tournament:dashboard")
+        return self.get_next_url() or self.url("tournament:dashboard")
 
 
-class TournamentDeleteView(HostRequiredMixin, ConfirmDeleteView):
+# The delete re-checks the archive on the locked tournament row (#213).
+class TournamentDeleteView(TournamentLockedPostMixin, CapabilityRequiredMixin, ConfirmDeleteView):
+    required_caps = Cap.TOURNAMENT_SETTINGS
     confirm_field = "confirm_slug"
     submit_label = "Confirm delete"
     success_url = "/"
@@ -212,3 +263,32 @@ class TournamentDeleteView(HostRequiredMixin, ConfirmDeleteView):
     def on_protected(self):
         messages.error(self.request, self.protected_message)
         return redirect(self.get_cancel_url())
+
+
+class TournamentArchiveView(CapabilityRequiredMixin, TemplateView):
+    """GET confirms, POST sets the posted direction; auditlog records the toggle.
+
+    The form posts the target state rather than "toggle", so a stale second tab
+    cannot flip an archive straight back.
+    """
+
+    required_caps = Cap.TOURNAMENT_SETTINGS
+    template_name = "tournament/archive_confirm.html"
+    allow_when_archived = True  # the unarchive switch must stay reachable
+
+    def post(self, request, *args, **kwargs):
+        target = {"1": True, "0": False}.get(request.POST.get("archive"))
+        if target is None:
+            return HttpResponseBadRequest("Missing archive direction.")
+        with transaction.atomic():
+            tournament = Tournament.objects.select_for_update().get(pk=self.tournament.pk)
+            if tournament.is_archived != target:
+                tournament.is_archived = target
+                tournament.save(update_fields=["is_archived", "updated_at"])
+        messages.success(
+            request,
+            "Tournament archived; it is now read-only."
+            if target
+            else "Tournament unarchived; editing is enabled again.",
+        )
+        return redirect(self.url("tournament:dashboard"))

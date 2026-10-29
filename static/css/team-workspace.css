@@ -1,0 +1,178 @@
+/* Team workflows: a compact roster for hosts and a personal event agenda. */
+.team-ui { --team-action: #c24814; color: var(--ink); font-size: 14px; line-height: 1.5; min-width: 0; }
+.team-ui [hidden] { display: none !important; }
+.team-ui :is(h1,h2,h3,p) { margin: 0; }
+.team-ui :is(a,button,input,select,summary):focus-visible { outline: 3px solid var(--team-action); outline-offset: 3px; box-shadow: none; }
+.team-ui .btn { min-height: 40px; display: inline-flex; justify-content: center; align-items: center; font-size: 13px; white-space: normal; }
+.team-ui .btn-primary { color: #fff; background: var(--team-action); border-color: var(--team-action); }
+.team-ui .btn-primary:hover { background: #a83d10; border-color: #a83d10; }
+.team-ui a:not(.btn), .team-ui .team-text-button { color: var(--team-action); }
+.team-ui h1 { font-size: 28px; font-weight: 650; line-height: 1.2; letter-spacing: -.025em; overflow-wrap: anywhere; }
+.team-ui h2 { font-size: 20px; font-weight: 650; line-height: 1.3; letter-spacing: -.015em; }
+.team-ui h3 { font-size: 14px; font-weight: 600; line-height: 1.4; }
+.team-ui p { color: var(--ink-2); }
+.team-workspace { padding: 28px; max-width: 1280px; }
+.team-page-heading { margin-bottom: 24px; }
+.team-page-heading > p { margin-top: 8px; }
+.team-page-heading .team-account-note, .team-account-note { color: var(--ink-2); font-size: 12px; overflow-wrap: anywhere; }
+.team-event-name { margin-bottom: 7px !important; font-size: 13px; color: var(--ink-2); }
+.team-portal-heading, .team-section-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; }
+.team-portal-heading > div { min-width: 0; }
+.team-portal-heading > .btn { flex: none; }
+.team-portal-heading + .team-account-note { margin-top: 12px; margin-bottom: 24px; }
+.team-portal-heading h1 + p, .team-section-heading p { margin-top: 7px; }
+.team-portal-columns { display: grid; grid-template-columns: minmax(0,1.05fr) minmax(0,1fr); gap: 24px; align-items: start; }
+.team-schedule, .team-task-section { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.team-schedule-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 18px 20px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.team-schedule-heading h2 { font-size: 16px; letter-spacing: 0; }
+.team-schedule-heading > span { color: var(--ink-2); font-size: 11.5px; overflow-wrap: anywhere; }
+.team-appointment { display: grid; grid-template-columns: 104px minmax(0,1fr); gap: 20px; padding: 20px; border-bottom: 1px solid var(--line); }
+.team-appointment:last-child { border-bottom: 0; }
+.team-appointment.is-next { border-left: 4px solid var(--accent); padding-left: 16px; background: #fffaf6; }
+.team-appointment-time time { display: flex; flex-direction: column; gap: 2px; }
+.team-appointment-time strong { color: var(--ink); font-size: 24px; font-weight: 650; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.team-appointment-time time > span { font-size: 12px; color: var(--ink-2); }
+.team-next-label { display: block; color: var(--team-action); font-size: 11px; font-weight: 600; margin-bottom: 6px; }
+.team-appointment-content { min-width: 0; align-self: center; }
+.team-appointment-content h3 { font-size: 15px; overflow-wrap: anywhere; }
+.team-appointment-venue { margin-top: 4px !important; font-size: 14px; }
+.team-appointment-context { font-size: 12px; margin-top: 7px !important; overflow-wrap: anywhere; }
+.team-result { display: inline-block; margin-top: 8px; font-size: 12px; color: var(--ink); font-weight: 600; }
+.team-appointment-time .team-time-tbc { font-size: 13px; }
+.team-schedule-empty { padding: 24px 20px; }
+.team-schedule-empty p { margin-top: 6px; max-width: 48ch; font-size: 13px; }
+.team-unscheduled { padding: 20px; border-top: 1px solid var(--line); }
+.team-unscheduled > h3 { margin-bottom: 14px; }
+.team-unscheduled > div + div { margin-top: 14px; }
+.team-unscheduled p { font-size: 12px; margin-top: 3px; }
+.team-recent { border-top: 1px solid var(--line); }
+.team-recent summary, .team-picker-schedule > summary { padding: 14px 20px; color: var(--ink-2); font-size: 13px; cursor: pointer; }
+.team-recent summary span { font-size: 11px; margin-left: 6px; }
+.team-task { padding: 20px; display: flex; justify-content: space-between; align-items: center; gap: 20px; text-decoration: none; border-bottom: 1px solid var(--line); }
+.team-task:last-child { border-bottom: 0; }
+.team-task:hover { background: #fffaf6; }
+.team-task > div { min-width: 0; }
+.team-task h3 { color: var(--ink); overflow-wrap: anywhere; }
+.team-task p { margin-top: 5px; font-size: 12px; }
+.team-task-action { font-size: 12px; font-weight: 600; min-width: 88px; text-align: right; flex: 0 0 95px; }
+.team-task-state { display: inline-block; padding: 2px 7px; margin-top: 9px; border: 1px solid var(--line); background: var(--bg); border-radius: 4px; font-size: 11px; color: var(--ink-2); }
+.team-task-state.is-open { color: var(--team-action); background: #fff4e9; border-color: #eac5ad; }
+.team-task-state.is-complete { color: #236140; background: #eff8f0; border-color: #bdd7c5; }
+.team-task.is-unavailable { background: var(--bg); }
+.team-task.is-unavailable > .team-task-state { flex: none; }
+.team-shared-files { padding: 20px; background: #faf8f5; border-top: 1px solid var(--line); }
+.team-shared-files p { margin: 5px 0 14px; font-size: 12px; }
+.team-picker-list { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 20px; align-items: start; }
+.team-picker-card { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); overflow: hidden; }
+.team-picker-heading { padding: 20px; display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.team-picker-heading > div { min-width: 0; }
+.team-picker-heading h2 { font-size: 18px; overflow-wrap: anywhere; }
+.team-picker-heading p { font-size: 13px; margin-top: 4px; }
+.team-picker-heading .team-picker-event { font-size: 11.5px; }
+.team-picker-heading .btn { flex: 0 0 auto; font-size: 12px; }
+.team-picker-card > .team-appointment { border-top: 1px solid var(--line); }
+.team-picker-card .team-appointment { grid-template-columns: 100px minmax(0,1fr); gap: 14px; }
+.team-picker-zone { padding: 9px 20px 13px; color: var(--ink-2); font-size: 11px; }
+.team-picker-empty { border-top: 1px solid var(--line); padding: 16px 20px; font-size: 13px; }
+.team-picker-schedule { border-top: 1px solid var(--line); }
+.team-picker-schedule > .team-schedule { margin: 0 12px 12px; }
+.team-picker-schedule .team-schedule-heading { padding: 12px; }
+.team-picker-schedule .team-appointment { padding: 14px 12px; }
+.team-empty-state { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 28px; max-width: 660px; }
+.team-empty-state p { margin: 10px 0 20px; max-width: 58ch; overflow-wrap: anywhere; }
+.team-editor { max-width: 1120px; }
+.team-section-heading { margin-bottom: 20px; }
+.team-section-heading p { font-size: 13px; }
+.team-edit-section { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); margin-bottom: 20px; overflow: hidden; }
+.team-edit-section-head { padding: 16px 20px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
+.team-edit-section-head h2 { font-size: 15px; }
+.team-edit-section-head p { font-size: 12px; max-width: 78ch; margin-top: 5px; }
+.team-details-grid { display: grid; grid-template-columns: minmax(0,1.4fr) minmax(0,1fr) 110px 100px; gap: 16px; padding: 20px; }
+.team-details-grid .mb-3 { margin-bottom: 0 !important; }
+.team-details-grid > div { min-width: 0; }
+.team-contact-count { font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+.team-contact-row { border: 0; padding: 14px 20px; margin: 0; border-bottom: 1px solid var(--line); min-width: 0; }
+.team-contact-fields { display: grid; grid-template-columns: minmax(160px,1.65fr) minmax(110px,1fr) 100px 66px; gap: 12px; align-items: start; }
+.team-contact-field { min-width: 0; }
+.team-contact-field label { display: block; font-size: 11.5px; color: var(--ink-2); margin-bottom: 5px; }
+.team-contact-field :is(input,select) { display: block; width: 100%; min-height: 40px; border: 1px solid var(--line-2); border-radius: 5px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; padding: 8px 10px; }
+.team-contact-field-email input { font-weight: 500; }
+.team-contact-field [aria-invalid=true] { border-color: var(--danger); }
+.team-field-error { display: block; font-size: 12px; color: var(--danger); margin-top: 6px; }
+.team-contact-remove { align-self: start; padding-top: 21px; }
+.team-contact-native-delete { font-size: 12px; display: flex; align-items: center; gap: 5px; min-height: 40px; }
+.team-text-button { appearance: none; background: none; border: 0; padding: 8px 0; min-height: 44px; min-width: 44px; font: inherit; font-size: 12px; text-decoration: underline; text-underline-offset: 3px; }
+.team-contact-new { display: inline-block; font-size: 10px; color: var(--ink-2); margin-top: 5px; }
+.team-contact-removed { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.team-contact-removed strong { display: block; font-size: 13px; overflow-wrap: anywhere; }
+.team-contact-removed span { display: block; font-size: 12px; color: var(--ink-2); margin-top: 3px; }
+.team-contact-row.is-removed { background: #faf6f1; border-left: 3px solid #9b6b50; padding-left: 17px; }
+.team-contact-toolbar { display: flex; align-items: center; gap: 16px; padding: 14px 20px; flex-wrap: wrap; }
+.team-contact-toolbar p, .team-contact-fallback { font-size: 12px; color: var(--ink-2); }
+.team-contact-fallback { padding: 0 20px 16px; }
+.team-edit-footer { display: flex; align-items: center; gap: 10px; margin: 4px 0 22px; }
+.team-access-note { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 12px; color: var(--ink-2); font-size: 12px; }
+.team-access-note summary { min-height: 32px; cursor: pointer; color: var(--ink); }
+.team-access-note p { margin: 8px 0 12px; max-width: 80ch; }
+.team-access-note .row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.team-error-summary { padding: 16px 20px; margin-bottom: 20px; background: #fff2ee; border: 1px solid #d5a395; border-radius: 6px; }
+.team-error-summary p, .team-error-summary ul { margin-top: 6px; }
+.team-error-summary a { text-decoration: underline; }
+.team-public-schedule { max-width: 920px; }
+@media (max-width: 1200px) {
+  .team-picker-list { grid-template-columns: 1fr; }
+  .team-details-grid { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+  .team-portal-columns { grid-template-columns: 1fr; }
+}
+@media (max-width: 700px) {
+  .team-workspace { padding: 22px 16px 40px; }
+  .team-ui h1 { font-size: 26px; }
+  .team-ui .btn { min-height: 44px; }
+  .team-portal-heading { gap: 12px; }
+  .team-portal-heading > .btn { padding: 7px 10px; font-size: 12px; }
+  .team-picker-list { gap: 16px; }
+  .team-picker-heading { padding: 16px; flex-wrap: wrap; }
+  .team-picker-heading > div { flex: 1 1 180px; }
+  .team-picker-heading .btn { width: 100%; }
+  .team-schedule-heading { padding: 16px; gap: 5px; }
+  .team-appointment { grid-template-columns: 92px minmax(0,1fr); gap: 12px; padding: 18px 16px; }
+  .team-appointment.is-next { padding-left: 12px; }
+  .team-appointment-time strong { font-size: 26px; }
+  .team-next-label { font-size: 10px; }
+  .team-appointment-content h3 { font-size: 14px; }
+  .team-appointment-venue { font-size: 13px; }
+  .team-appointment-context { font-size: 11.5px; }
+  .team-task { padding: 18px 16px; gap: 12px; }
+  .team-task-action { flex-basis: 85px; min-width: 0; }
+  .team-details-grid { padding: 16px; gap: 14px; }
+  .team-details-grid > :first-child { grid-column: 1 / -1; }
+  .team-edit-section-head { padding: 16px; align-items: flex-start; }
+  .team-edit-section-head > div { min-width: 0; }
+  .team-contact-count { white-space: nowrap; }
+  .team-contact-row { padding: 16px; }
+  .team-contact-row:not(.is-removed) { position: relative; }
+  .team-contact-fields { grid-template-columns: minmax(0,1fr) 104px; gap: 12px; }
+  .team-contact-field-email { grid-column: 1 / -1; }
+  .team-contact-remove { position: absolute; top: 3px; right: 16px; padding-top: 0; }
+  .team-contact-field-email label { padding-right: 70px; min-height: 28px; display: flex; align-items: center; }
+  .team-text-button { min-height: 44px; padding: 6px 2px; }
+  .team-contact-remove .team-text-button { min-height: 44px; }
+  .team-contact-new { margin-top: 0; }
+  .team-contact-toolbar { padding: 16px; gap: 10px; }
+  .team-contact-toolbar .btn { width: 100%; }
+  .team-contact-row.is-removed { padding-left: 13px; }
+  .team-edit-footer { padding: 12px 0; border-top: 1px solid var(--line); }
+  .team-edit-footer .btn-primary { flex: 1; }
+}
+@media (min-width: 701px) and (max-width: 1000px) {
+  .team-contact-row:not(.is-removed) { position: relative; }
+  .team-contact-fields { grid-template-columns: minmax(0,1fr) 110px; }
+  .team-contact-field-email { grid-column: 1 / -1; }
+  .team-contact-field-email label { padding-right: 80px; min-height: 28px; display: flex; align-items: center; }
+  .team-contact-remove { position: absolute; top: 2px; right: 20px; padding: 0; }
+}
+.team-editor-primary-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.team-editor .team-section-heading { flex-wrap: wrap; }
+.team-editor .team-section-heading > div:first-child { flex: 1 1 260px; }
+.team-editor-primary-actions .row-actions > :not(:first-child),
+.team-editor .team-access-note .row-actions > :first-child { display: none; }

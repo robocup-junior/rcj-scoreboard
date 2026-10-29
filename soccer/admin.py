@@ -1,12 +1,15 @@
+from django import forms
 from django.contrib import admin
 from django.db import models
 
 from core.models import TournamentMembership
+from soccer.assignments import scheduled_assignments_against
 from soccer.models import (
     FieldAvailability,
     Inspection,
     InspectionMeasurement,
     LeagueInspectionProfile,
+    LeagueScheduleOverrides,
     Match,
     MatchReferee,
     Module,
@@ -86,7 +89,10 @@ class SoccerStageConfigAdmin(FrozenOneToOneMixin, admin.ModelAdmin):
         "rr_legs",
         "swiss_rounds",
         "se_bracket_size",
+        "knockout_format",
+        "third_place_match",
         "num_qualifiers",
+        "referees_per_match",
         "seed_source_stage",
     )
     list_filter = ("stage__league__tournament",)
@@ -140,13 +146,18 @@ class MatchAdmin(admin.ModelAdmin):
 @admin.register(Referee)
 class RefereeAdmin(HostOnlyFieldMixin, admin.ModelAdmin):
     host_only_field = "notes"
-    list_display = ("last_name", "first_name", "tournament", "position", "active")
+    list_display = ("last_name", "first_name", "tournament", "experience_level", "active")
     list_filter = ("tournament", "active")
     list_select_related = ("tournament",)
     search_fields = ("last_name", "first_name")  # never `notes`: host-only
     autocomplete_fields = ("tournament",)
     readonly_fields = ("created_at",)
-    ordering = (models.F("position").asc(nulls_last=True), "last_name", "first_name", "id")
+    ordering = (
+        models.F("experience_level").desc(nulls_last=True),
+        "last_name",
+        "first_name",
+        "id",
+    )
 
 
 @admin.register(RefereeAvailability)
@@ -169,8 +180,41 @@ class RefereeLeagueEligibilityAdmin(admin.ModelAdmin):
     readonly_fields = ("created_at",)
 
 
+class RefereeTeamConflictAdminForm(forms.ModelForm):
+    """Refuse a new conflict with a team of an upcoming match the referee is assigned to.
+
+    The app and the CSV import unassign those matches after a confirmation; admin is a
+    superuser break-glass, so it names the matches and leaves the unassigning to the app.
+    """
+
+    class Meta:
+        model = RefereeTeamConflict
+        fields = ("referee", "team", "reason")
+
+    def clean(self):
+        cleaned = super().clean()
+        referee, team = cleaned.get("referee"), cleaned.get("team")
+        if referee is None or team is None:
+            return cleaned
+        if self.instance.pk and (self.instance.referee_id, self.instance.team_id) == (
+            referee.pk,
+            team.pk,
+        ):
+            return cleaned  # an existing conflict (reason edit): nothing new
+        matches = scheduled_assignments_against(referee, {team.pk})
+        if matches:
+            codes = ", ".join(match.code for match in matches)
+            raise forms.ValidationError(
+                f"{referee.first_name} {referee.last_name} is still assigned to {codes} with "
+                f"{team.name}. Unassign those matches first (or add the conflict on the "
+                "referee page, which offers to unassign them)."
+            )
+        return cleaned
+
+
 @admin.register(RefereeTeamConflict)
 class RefereeTeamConflictAdmin(HostOnlyFieldMixin, admin.ModelAdmin):
+    form = RefereeTeamConflictAdminForm
     host_only_field = "reason"  # may carry relationship PII: never listed/searched
     list_display = ("referee", "team")
     list_filter = ("team__league__tournament",)
@@ -201,13 +245,22 @@ class ScheduleTemplateAdmin(FrozenOneToOneMixin, admin.ModelAdmin):
         "default_match_duration",
         "default_period_duration",
         "default_half_time_duration",
-        "break_between_matches",
+        "referees_per_match",
         "autoplace_enabled",
     )
     list_filter = ("autoplace_enabled",)
     list_select_related = ("tournament",)
     search_fields = ("tournament__name",)
     autocomplete_fields = ("tournament",)
+
+
+@admin.register(LeagueScheduleOverrides)
+class LeagueScheduleOverridesAdmin(FrozenOneToOneMixin, admin.ModelAdmin):
+    frozen_field = "league"
+    list_display = ("league", "match_duration")
+    list_select_related = ("league__tournament",)
+    search_fields = ("league__name", "league__tournament__name")
+    autocomplete_fields = ("league",)
 
 
 @admin.register(LeagueInspectionProfile)

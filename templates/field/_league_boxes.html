@@ -1,0 +1,13 @@
+{% comment %}
+  League checkboxes for the field form (core.forms.field.SportSplitCheckboxes): leagues of
+  the opening league's sport, then the tournament's other leagues behind a disclosure.
+{% endcomment %}
+{% with id=widget.attrs.id %}<div{% if id %} id="{{ id }}"{% endif %}>
+  {% for option in widget.main_options %}{% include "field/_league_box.html" %}{% endfor %}
+  {% if widget.other_options %}
+  <details class="mt-1"{% if widget.other_open %} open{% endif %}>
+    <summary class="form-text">Other leagues</summary>
+    {% for option in widget.other_options %}{% include "field/_league_box.html" %}{% endfor %}
+  </details>
+  {% endif %}
+</div>{% endwith %}

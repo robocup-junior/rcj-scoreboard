@@ -75,13 +75,13 @@ class OrganizerRequestCreateView(LoginRequiredMixin, FormView):
             body=(
                 f"{self.request.user.email} would like to organize "
                 f"{organizer_request.name} ({organizer_request.start_date} to "
-                f"{organizer_request.end_date}) in {organizer_request.region}.\n\n"
+                f"{organizer_request.end_date}) in {organizer_request.get_region_display()}.\n\n"
                 f"{organizer_request.message}\n\nReview it here:\n{review_url}\n"
             ),
         )
         messages.success(
             self.request,
-            f"Request sent to the {organizer_request.region} admins. "
+            f"Request sent to the {organizer_request.get_region_display()} admins. "
             "You will be notified here once they decide.",
         )
         return redirect("core:organizer_request_list")
@@ -96,7 +96,7 @@ class OrganizerRequestListView(LoginRequiredMixin, TemplateView):
         ctx = super().get_context_data(**kwargs)
         user = self.request.user
         ctx["to_review"] = reviewable_requests(user)
-        ctx["mine"] = user.organizer_requests.select_related("region", "tournament")
+        ctx["mine"] = user.organizer_requests.select_related("tournament")
         ctx["can_request"] = not can_create_tournaments(user)
         return ctx
 
@@ -160,7 +160,7 @@ class OrganizerRequestReviewView(LoginRequiredMixin, FormView):
             text=f"Your request to organize {req.name} was declined.",
             subject=f"Tournament request declined: {req.name}",
             body=(
-                f"Your request to organize {req.name} in {req.region} was declined. "
+                f"Your request to organize {req.name} in {req.get_region_display()} was declined. "
                 "Contact the region admins for details.\n"
             ),
         )
