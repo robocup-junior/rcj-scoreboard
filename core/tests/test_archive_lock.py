@@ -383,7 +383,7 @@ def test_inventory_sees_the_whole_resolver():
     prefixes = {r.pattern.split("/", 1)[0] for r in GLOBAL_ROUTES}
     assert {"admin", "api", "accounts"} <= prefixes
     namespaces = {r.name.split(":", 1)[0] for r in TOURNAMENT_ROUTES}
-    assert namespaces == {"tournament", "soccer", "rescue"}
+    assert namespaces == {"tournament", "soccer", "rescue", "materials"}
     assert sum(r.pattern.startswith("admin/") for r in GLOBAL_ROUTES) > 20
 
 
