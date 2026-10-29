@@ -526,6 +526,34 @@ def test_a_new_blocked_block_lists_clashing_matches_and_moves_none(feed, tournam
     assert clash["teams"] and clash["when"]
 
 
+def test_restoring_a_hand_deleted_blocked_block_lists_its_clashes(feed, tournament, league, stage):
+    run_sync(feed, ics(one(tournament, summary="Ceremony")))
+    block = blocks(feed)[0]
+    marker = ical_apply.record_hand_deletion(block, actor=None)
+    block.delete()
+    match = _match_at(tournament, stage, 10, 10)
+    run = run_sync(feed, ics(one(tournament, summary="Ceremony")))  # nothing changed upstream
+    assert blocks(feed) == [] and not CalendarSyncRun.objects.get(pk=run.pk).clashes
+    marker.refresh_from_db()
+    message = ical_apply.restore_hand_deleted(marker, actor=None)
+    assert "Restored" in message and len(blocks(feed)) == 1
+    latest_ok = feed.runs.filter(status="ok").first()
+    (clash,) = latest_ok.clashes
+    assert clash["match_code"] == match.code and "blocked" in clash["problem"]
+
+
+def test_restoring_an_info_block_lists_no_clashes(feed, tournament, league, stage):
+    feed.default_kind = "info"
+    feed.save()
+    run_sync(feed, ics(one(tournament)))
+    block = blocks(feed)[0]
+    marker = ical_apply.record_hand_deletion(block, actor=None)
+    block.delete()
+    _match_at(tournament, stage, 10, 10)
+    ical_apply.restore_hand_deleted(marker, actor=None)
+    assert feed.runs.filter(status="ok").first().clashes == []
+
+
 def test_a_soft_block_lists_warnings(feed, tournament, league, stage):
     feed.default_kind = "soft"
     feed.save()
