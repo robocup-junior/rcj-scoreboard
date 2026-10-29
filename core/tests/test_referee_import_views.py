@@ -30,8 +30,9 @@ from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
 
-# The layout most tests write their rows in; ``past_events`` has its own tests below.
-HEADER = ",".join(c for c in COLUMNS if c != "past_events")
+# The layout most tests write their rows in; the newer columns have tests of their own.
+LATER_COLUMNS = ("past_events", "organizations", "regions")
+HEADER = ",".join(c for c in COLUMNS if c not in LATER_COLUMNS)
 
 
 def _url(name, tournament):

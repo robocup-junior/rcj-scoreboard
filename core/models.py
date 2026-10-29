@@ -15,6 +15,7 @@ from django.dispatch import receiver
 from django.utils.timezone import now
 from django_countries.fields import CountryField
 
+from core.affiliation import home_region, validate_organizations, validate_regions
 from core.audit import audit_register, audit_register_site
 from core.regions import region_choices
 from core.roles import ROLES
@@ -406,6 +407,25 @@ class Team(models.Model):
     mentor_email = models.EmailField(blank=True, default="")
     members = models.TextField(blank=True, default="")
     external_ref = models.JSONField(default=dict, blank=True)
+    organizations = models.JSONField(
+        default=list,
+        blank=True,
+        validators=[validate_organizations],
+        verbose_name="Organizations / schools",
+        help_text=(
+            "Schools or clubs the team belongs to (several allowed). Staff only, never shown "
+            "publicly."
+        ),
+    )
+    regions = models.JSONField(
+        default=list,
+        blank=True,
+        validators=[validate_regions],
+        help_text=(
+            "The team's RCJ regions, home region first (several allowed). Staff only, never "
+            "shown publicly."
+        ),
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -421,6 +441,11 @@ class Team(models.Model):
 
     def __str__(self):
         return self.name
+
+    @property
+    def home_region(self) -> str:
+        """The first listed region, used for grouping and counting ("" when none)."""
+        return home_region(self.regions)
 
 
 class TeamContact(models.Model):

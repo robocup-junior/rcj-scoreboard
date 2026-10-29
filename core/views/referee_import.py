@@ -20,6 +20,7 @@ from django.utils.http import content_disposition_header
 from django.views import View
 from django.views.generic.edit import FormView
 
+from core.affiliation import region_name
 from core.archive import TournamentArchived, lock_tournament
 from core.audit import import_context
 from core.crud import FormPageMixin
@@ -52,6 +53,8 @@ _DIFF_LABELS = {
     "active": "active",
     "experience": "experience",
     "past_events": "past events",
+    "organizations": "organizations",
+    "regions": "regions",
     "eligible_leagues": "leagues",
     "available_windows": "available",
     "cannot_host": "can't referee",
@@ -63,6 +66,8 @@ _ERROR_LABELS = {
     "active": "Active",
     "experience": "Experience",
     "past_events": "Past events",
+    "organizations": "Organizations",
+    "regions": "Regions",
     "eligible_leagues": "Leagues",
     "available_windows": "Available",
     "cannot_host": "Can't referee",
@@ -76,6 +81,8 @@ _COLUMN_OF = {
     "active": "active",
     "experience": "experience",
     "past_events": "past_events",
+    "organizations": "organizations",
+    "regions": "regions",
     "league_ids": "eligible_leagues",
     "windows": "available_windows",
     "conflict_team_ids": "cannot_host",
@@ -122,6 +129,10 @@ def _display_rows(rows, tournament) -> list[dict]:
                 "experience_change": row.diff.get("experience", ""),
                 "past_events": data.get("past_events"),
                 "past_events_change": row.diff.get("past_events", ""),
+                "organizations": data.get("organizations") or [],
+                "organizations_change": row.diff.get("organizations", ""),
+                "regions": [region_name(code) for code in data.get("regions") or []],
+                "regions_change": row.diff.get("regions", ""),
                 "errors": [(_ERROR_LABELS.get(key, key), text) for key, text in row.errors.items()],
                 "warnings": [
                     (_ERROR_LABELS.get(key, key), text) for key, text in row.warnings.items()
@@ -172,11 +183,13 @@ def template_rows(tournament) -> list[list[str]]:
             "yes",
             "3.5",
             "4",
+            "Gymnasium Nord; Robo Club Zilina",
+            "Slovakia",
             csv_safe(", ".join(codes[:2])),
             "; ".join(windows),
             "",
         ],
-        ["Tim", "Roth", "yes", "", "", csv_safe(", ".join(codes[:1])), "", ""],
+        ["Tim", "Roth", "yes", "", "", "", "", csv_safe(", ".join(codes[:1])), "", ""],
     ]
 
 
@@ -396,7 +409,7 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
             is_new = referee.pk is None
             fields = {"first_name": data["first_name"], "last_name": data["last_name"]}
             # A column the file lacks leaves that field as it is now, not as it was at preview.
-            for field in ("active", "experience", "past_events"):
+            for field in ("active", "experience", "past_events", "organizations", "regions"):
                 if is_new or field in columns:
                     fields[field] = data[field]
             if fields.get("experience") is not None:

@@ -1,5 +1,11 @@
 from django import forms
 
+from core.affiliation import (
+    ORGANIZATIONS_HELP,
+    OrganizationsField,
+    add_regions_fields,
+    clean_regions_fields,
+)
 from core.csv_import import MAX_ROWS
 from core.models import Team, TeamContact
 
@@ -27,6 +33,9 @@ class PinnedParentUniqueMixin:
 
 class TeamForm(PinnedParentUniqueMixin, forms.ModelForm):
     pinned_field = "league"
+    organizations = OrganizationsField(
+        help_text=ORGANIZATIONS_HELP + " Staff only: hosts, committees and scorekeepers see it."
+    )
 
     class Meta:
         model = Team
@@ -35,12 +44,19 @@ class TeamForm(PinnedParentUniqueMixin, forms.ModelForm):
             "country",
             "start_number",
             "seed",
+            "organizations",
         ]
 
     def __init__(self, *args, league=None, **kwargs):
         super().__init__(*args, **kwargs)
         if league is not None:
             self.instance.league = league
+        add_regions_fields(self, self.instance.regions or [])
+
+    def clean(self):
+        cleaned = super().clean()
+        self.instance.regions = clean_regions_fields(self)
+        return cleaned
 
 
 class TeamContactForm(forms.ModelForm):

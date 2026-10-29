@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load nav_extras %}{% load tz %}
+{% load nav_extras %}{% load tz %}{% load form_extras %}
 
 {% block tournament_actions %}
   {% if "referees.manage" in caps %}
@@ -26,6 +26,13 @@
 <p class="text-muted">
   Experience: {% if referee.experience_level is not None %}<strong>{{ referee.experience_level }}</strong> / 5{% if referee.is_experienced %} (experienced){% endif %}{% else %}not assessed{% endif %}
   {% if referee.past_events is not None %}&middot; {{ referee.past_events }} past event{{ referee.past_events|pluralize }}{% endif %}
+</p>
+{% endif %}
+{% if "referees.manage" in caps and referee.organizations or "referees.manage" in caps and referee.regions %}
+<p class="text-muted">
+  {% if referee.organizations %}Organization: {{ referee.organizations|join:", " }}{% endif %}
+  {% if referee.organizations and referee.regions %}&middot;{% endif %}
+  {% if referee.regions %}Region{{ referee.regions|pluralize }}: {{ referee.regions|region_names }}{% endif %}
 </p>
 {% endif %}
 {% if "referees.manage" in caps and referee.user %}<p class="text-muted">Login account: <code>{{ referee.user.email }}</code></p>{% endif %}

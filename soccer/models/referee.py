@@ -18,6 +18,7 @@ from django.db.models.signals import m2m_changed
 from django.dispatch import receiver
 from django.utils import timezone as dj_timezone
 
+from core.affiliation import home_region, validate_organizations, validate_regions
 from core.audit import REDACTED, created_changes, log_bulk, not_yet_logged, redact_for_audit
 from soccer.models.match import Match
 
@@ -49,6 +50,25 @@ class Referee(models.Model):
         blank=True,
         verbose_name="Past events refereed",
         help_text="How many events this person has refereed before. For information only.",
+    )
+    organizations = models.JSONField(
+        default=list,
+        blank=True,
+        validators=[validate_organizations],
+        verbose_name="Organizations / schools",
+        help_text=(
+            "Schools or clubs this person belongs to (several allowed). Staff only, "
+            "never shown publicly."
+        ),
+    )
+    regions = models.JSONField(
+        default=list,
+        blank=True,
+        validators=[validate_regions],
+        help_text=(
+            "This person's RCJ regions, home region first (several allowed). Staff only, "
+            "never shown publicly."
+        ),
     )
     notes = models.TextField(
         blank=True,
@@ -112,6 +132,11 @@ class Referee(models.Model):
 
     def __str__(self):
         return f"{self.last_name}, {self.first_name}"
+
+    @property
+    def home_region(self) -> str:
+        """The first listed region, used for grouping and counting ("" when none)."""
+        return home_region(self.regions)
 
     @property
     def is_experienced(self) -> bool:

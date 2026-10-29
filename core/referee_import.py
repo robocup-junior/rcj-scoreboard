@@ -15,6 +15,14 @@ from typing import IO
 
 from django.core.exceptions import ValidationError
 
+from core.affiliation import (
+    name_key,
+    parse_regions,
+    region_name,
+    split_organizations,
+    validate_organizations,
+    validate_regions,
+)
 from core.csv_import import (
     _EXTRA_CELLS_KEY,
     JSON_NUL_ERROR,
@@ -46,6 +54,8 @@ COLUMNS = (
     "active",
     "experience",
     "past_events",
+    "organizations",
+    "regions",
     "eligible_leagues",
     "available_windows",
     "cannot_host",
@@ -75,6 +85,8 @@ _DEFAULTS = {
     "active": True,
     "experience": None,
     "past_events": None,
+    "organizations": [],
+    "regions": [],
     "league_ids": [],
     "windows": [],
     "conflict_team_ids": [],
@@ -82,9 +94,8 @@ _DEFAULTS = {
 
 
 def normalize_name(s: str) -> str:
-    """Case-, whitespace- and Unicode-form-insensitive key; accents are kept (Wéber is not
-    Weber), but a decomposed "ü" (u + U+0308, as some macOS exports write it) is "ü"."""
-    return " ".join(unicodedata.normalize("NFC", s).split()).casefold()
+    """Case-, whitespace- and Unicode-form-insensitive key (see ``core.affiliation.name_key``)."""
+    return name_key(s)
 
 
 class _NonexistentTime(ValueError):
@@ -224,6 +235,12 @@ def parse_referee_file(file_like: IO[bytes], filename: str, tournament) -> Parse
     if isinstance(loaded, ParsedImport):
         return loaded
     header, records = loaded
+    if "region" in header and "regions" not in header:
+        # The old single-region column: read as the list column.
+        header = ["regions" if h == "region" else h for h in header]
+        for _, raw in records:
+            if "region" in raw:
+                raw["regions"] = raw.pop("region")
 
     file_errors = []
     dupes = sorted(name for name, count in Counter(header).items() if count > 1)
@@ -474,6 +491,29 @@ def _parse_row(raw: dict, row_number: int, present: set, lookups: _Lookups, tour
             else:
                 data["past_events"] = value
 
+    if "organizations" in present:
+        organizations = split_organizations(cell("organizations"))
+        try:
+            validate_organizations(organizations)
+        except ValidationError as exc:
+            errors["organizations"] = exc.messages[0]
+        else:
+            data["organizations"] = organizations
+
+    if "regions" in present:
+        try:
+            regions = parse_regions(cell("regions"))
+            validate_regions(regions)
+        except ValueError as exc:
+            errors["regions"] = (
+                f"Not an RCJ region: {exc.args[0]!r}. Use region names or codes separated by "
+                '";", e.g. Germany; new-zealand.'
+            )
+        except ValidationError as exc:
+            errors["regions"] = exc.messages[0]
+        else:
+            data["regions"] = regions
+
     if "eligible_leagues" in present:
         _parse_leagues(cell("eligible_leagues"), lookups, errors, data)
     warnings: dict[str, str] = {}
@@ -630,6 +670,8 @@ def _fill_from_existing(row: ParsedRow, referee: Referee, state, lookups: _Looku
     data.setdefault("active", referee.active)
     data.setdefault("experience", _level_text(referee.experience_level))
     data.setdefault("past_events", referee.past_events)
+    data.setdefault("organizations", list(referee.organizations))
+    data.setdefault("regions", list(referee.regions))
 
     old_name = f"{referee.first_name} {referee.last_name}"
     if (data["first_name"], data["last_name"]) != (referee.first_name, referee.last_name):
@@ -647,6 +689,16 @@ def _fill_from_existing(row: ParsedRow, referee: Referee, state, lookups: _Looku
     if data["past_events"] != referee.past_events:
         row.diff["past_events"] = (
             f"{_or_none(referee.past_events)} → {_or_none(data['past_events'])}"
+        )
+
+    if data["organizations"] != list(referee.organizations):
+        row.diff["organizations"] = (
+            f"{_list_text(referee.organizations)} → {_list_text(data['organizations'])}"
+        )
+    if data["regions"] != list(referee.regions):
+        row.diff["regions"] = (
+            f"{_list_text(map(region_name, referee.regions))} → "
+            f"{_list_text(map(region_name, data['regions']))}"
         )
 
     old_league_ids = state.league_ids[pk]
@@ -683,6 +735,10 @@ def _fill_from_existing(row: ParsedRow, referee: Referee, state, lookups: _Looku
 def _level_text(level) -> str | None:
     """A stored level as the JSON-safe text ``_parse_experience`` produces."""
     return None if level is None else str(level.quantize(Decimal("0.1")))
+
+
+def _list_text(items) -> str:
+    return "; ".join(items) or "(none)"
 
 
 def _yes_no(value: bool) -> str:
@@ -722,6 +778,8 @@ def current_data(referee: Referee) -> dict:
         "active": referee.active,
         "experience": _level_text(referee.experience_level),
         "past_events": referee.past_events,
+        "organizations": list(referee.organizations),
+        "regions": list(referee.regions),
         "league_ids": list(referee.league_eligibilities.values_list("league_id", flat=True)),
         "windows": [
             [start.isoformat(), end.isoformat()]

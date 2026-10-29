@@ -12,11 +12,18 @@ from django.core.exceptions import ValidationError
 from django.core.validators import EmailValidator
 from django_countries import Countries
 
+from core.affiliation import (
+    parse_regions,
+    split_organizations,
+    validate_organizations,
+    validate_regions,
+)
 from core.models import League
 from core.team_contacts import MAX_CONTACTS, clean_contact, parse_contact_lines
 
 CONTACT_COLUMNS = ("contact_kind", "contact_name", "contact_email")
-# Header order of the example file. Only the contact columns are optional.
+AFFILIATION_COLUMNS = ("organizations", "regions")
+# Header order of the example file. Only the contact and affiliation columns are optional.
 COLUMNS = (
     "name",
     "country",
@@ -25,9 +32,12 @@ COLUMNS = (
     "mentor_name",
     "mentor_email",
     "members",
+    *AFFILIATION_COLUMNS,
     *CONTACT_COLUMNS,
 )
-EXPECTED_COLUMNS = frozenset(COLUMNS) - set(CONTACT_COLUMNS)
+EXPECTED_COLUMNS = frozenset(COLUMNS) - set(CONTACT_COLUMNS) - set(AFFILIATION_COLUMNS)
+# Header spellings older files used, read as the current column.
+HEADER_ALIASES = {"region": "regions"}
 # Older files may put all of a team's contacts in one quoted ``contacts`` cell instead.
 _ALLOWED_COLUMNS = frozenset(COLUMNS) | {"contacts"}
 
@@ -128,7 +138,8 @@ def read_csv(
 
     try:
         reader = csv.DictReader(io.StringIO(text), restkey=_EXTRA_CELLS_KEY)
-        fieldnames = list(reader.fieldnames or [])
+        fieldnames = [HEADER_ALIASES.get(name, name) for name in reader.fieldnames or []]
+        reader.fieldnames = fieldnames
         data_rows = list(reader)
     except csv.Error as exc:
         return _file_error(f"File is not valid CSV: {exc}")
@@ -210,6 +221,29 @@ def _parse_row(raw: dict, row_number: int) -> ParsedRow:
         errors["country"] = f"Not a valid ISO-2 country code: {country!r}"
     elif country:
         data["country"] = country.upper()
+
+    # Like the other optional cells, blank leaves an existing team's value alone.
+    if cell("organizations"):
+        organizations = split_organizations(cell("organizations"))
+        try:
+            validate_organizations(organizations)
+        except ValidationError as exc:
+            errors["organizations"] = exc.messages[0]
+        else:
+            data["organizations"] = organizations
+    if cell("regions"):
+        try:
+            regions = parse_regions(cell("regions"))
+            validate_regions(regions)
+        except ValueError as exc:
+            errors["regions"] = (
+                f"Not an RCJ region: {exc.args[0]!r}. Use region names or codes separated by "
+                '";", e.g. Germany; new-zealand.'
+            )
+        except ValidationError as exc:
+            errors["regions"] = exc.messages[0]
+        else:
+            data["regions"] = regions
 
     _optional_non_negative_int(cell("seed"), "seed", errors, data)
     _optional_non_negative_int(cell("start_number"), "start_number", errors, data)

@@ -28,8 +28,9 @@ from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
-# The layout most tests write their rows in; ``past_events`` has its own tests below.
-HEADER = ",".join(c for c in COLUMNS if c != "past_events")
+# The layout most tests write their rows in; the newer columns have tests of their own.
+LATER_COLUMNS = ("past_events", "organizations", "regions")
+HEADER = ",".join(c for c in COLUMNS if c not in LATER_COLUMNS)
 EMPTY_SUMMARY = {"create": 0, "update": 0, "error": 0}
 
 
@@ -83,6 +84,8 @@ def test_valid_row_creates(tournament, league, vis):
         "active": True,
         "experience": "2.0",
         "past_events": None,
+        "organizations": [],
+        "regions": [],
         "league_ids": [league.pk, vis.pk],
         "windows": expected_windows,
         "conflict_team_ids": [team.pk],
@@ -1113,3 +1116,91 @@ def test_no_window_warning_without_the_column(tournament):
         )
     (row,) = _parse(tournament, "Mia,Schulz,3", header="first_name,last_name,experience").rows
     assert row.warnings == {}
+
+
+# --- organizations and regions (#382) ----------------------------------------------------------
+
+
+def test_organizations_cell_is_split_cleaned_and_deduplicated(tournament):
+    (row,) = _parse(
+        tournament,
+        'Mia,Schulz,"Gymnasium  Nord; robo club;gymnasium nord;"',
+        header="first_name,last_name,organizations",
+    ).rows
+    assert (row.errors, row.data["organizations"]) == ({}, ["Gymnasium Nord", "robo club"])
+    json.dumps(row.data)
+
+
+def test_too_many_or_too_long_organizations_are_row_errors(tournament):
+    many = "; ".join(f"School {i}" for i in range(11))
+    long = "x" * 121
+    result = _parse(
+        tournament,
+        f"A,One,{many}",
+        f"B,Two,{long}",
+        header="first_name,last_name,organizations",
+    )
+    assert all("organizations" in row.errors for row in result.rows)
+
+
+@pytest.mark.parametrize(
+    "cell, expected",
+    [
+        ("Germany", ["germany"]),
+        ("new-zealand", ["new-zealand"]),
+        ("USA", ["usa"]),
+        ("Austria; Germany", ["austria", "germany"]),  # the first is home
+        ("Germany; germany; Austria", ["germany", "austria"]),
+        ("", []),
+    ],
+)
+def test_regions_are_read_by_name_or_code_in_order(tournament, cell, expected):
+    header = "first_name,last_name,regions"
+    (row,) = _parse(tournament, f'Mia,Schulz,"{cell}"', header=header).rows
+    assert (row.errors, row.data["regions"]) == ({}, expected)
+
+
+def test_old_region_header_is_read_as_regions(tournament):
+    (row,) = _parse(
+        tournament, 'Mia,Schulz,"Austria; Germany"', header="first_name,last_name,region"
+    ).rows
+    assert (row.errors, row.data["regions"]) == ({}, ["austria", "germany"])
+
+
+@pytest.mark.parametrize("cell", ["Atlantis", "Germany; Atlantis"])
+def test_unknown_region_is_a_row_error(tournament, cell):
+    header = "first_name,last_name,regions"
+    (row,) = _parse(tournament, f'Mia,Schulz,"{cell}"', header=header).rows
+    assert row.action == "error"
+    assert "Not an RCJ region" in row.errors["regions"]
+
+
+def test_more_than_five_regions_is_a_row_error(tournament):
+    cell = "; ".join(["germany", "austria", "japan", "usa", "india", "france"])
+    (row,) = _parse(tournament, f'Mia,Schulz,"{cell}"', header="first_name,last_name,regions").rows
+    assert row.action == "error"
+    assert "At most 5" in row.errors["regions"]
+
+
+def test_diff_shows_organization_and_region_changes(tournament):
+    RefereeFactory(
+        tournament=tournament,
+        first_name="Mia",
+        last_name="Schulz",
+        organizations=["A"],
+        regions=["germany"],
+    )
+    (row,) = _parse(
+        tournament,
+        'Mia,Schulz,"A; B","Japan; Germany"',
+        header="first_name,last_name,organizations,regions",
+    ).rows
+    assert row.diff == {"organizations": "A → A; B", "regions": "Germany → Japan; Germany"}
+
+
+def test_an_identical_organization_list_is_unchanged(
+    tournament,
+):
+    RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz", organizations=["A"])
+    (row,) = _parse(tournament, "Mia,Schulz,A", header="first_name,last_name,organizations").rows
+    assert (row.action, row.diff) == ("unchanged", {})

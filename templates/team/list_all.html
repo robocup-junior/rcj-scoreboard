@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load team_tags %}
+{% load team_tags %}{% load form_extras %}
 
 {% block tournament_heading %}
   Teams <span class="muted">· {{ total_count }}</span>
@@ -34,6 +34,7 @@
             <th scope="col">Country</th>
             <th scope="col" class="text-end">Start #</th>
             <th scope="col" class="text-end">Seed</th>
+            {% if "teams.affiliation.view" in league_caps %}<th scope="col">School / region</th>{% endif %}
             {% if "teams.pii.view" in league_caps %}
               <th scope="col">Contacts</th>
             {% endif %}
@@ -52,6 +53,7 @@
               </td>
               <td class="text-end" data-label="Start #">{{ team.start_number|default:"—" }}</td>
               <td class="text-end" data-label="Seed">{{ team.seed|default:"—" }}</td>
+              {% if "teams.affiliation.view" in league_caps %}<td data-label="School / region">{% for org in team.organizations %}<div>{{ org }}</div>{% endfor %}{% if team.regions %}<small class="text-muted">{{ team.regions|region_names }}</small>{% endif %}{% if not team.organizations and not team.regions %}<span class="text-muted">&mdash;</span>{% endif %}</td>{% endif %}
               {% if "teams.pii.view" in league_caps %}
                 <td data-label="Contacts">
               {% for contact in team.contacts.all %}
