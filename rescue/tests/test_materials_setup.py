@@ -56,10 +56,37 @@ def _config_url(league, kind):
 def test_templates_and_catalogue_are_valid():
     for kind in KINDS:
         template = load_template(kind)
-        assert template["version"] == 1 and template["kind"] == kind
+        assert template["version"] == 2 and template["kind"] == kind
         assert validate_review_blocks_payload(rubric_payload(template)) == []
         for hand_in in ("file", "link", "form"):
             assert validate_blocks_shape(blocks_for(kind, hand_in)) == []
+
+
+def test_templates_carry_the_published_2026_rubric_items():
+    def titles(kind):
+        return [q["title"] for b in load_template(kind)["blocks"] for q in b["questions"]]
+
+    assert titles("tdp")[:4] == ["Electrical", "Mechanical", "Software", "Presentation"]
+    assert titles("poster") == [
+        "Abstract",
+        "Method, Production & Design",
+        "Data, Results & Discussion",
+        "Photos & Graphics",
+        "Layout & Design",
+        "Presentation",
+    ]
+    assert titles("video") == ["Short Form Video TDP"]
+    for kind in ("tdp", "poster", "video"):
+        template = load_template(kind)
+        assert template["source"]["url"].startswith(
+            "https://robocup-junior.github.io/soccer-rules/"
+        )
+        questions = [q for b in template["blocks"] for q in b["questions"] if not q["bonus"]]
+        assert all(level["description"] for q in questions for level in q["levels"])
+    # No engineering journal rubric is published: it stays a marked placeholder.
+    journal = load_template("journal")
+    assert journal["placeholder"] is True and journal["source"] is None
+    assert "TODO: confirm with committee" in journal["notes"][0]
 
 
 def test_defaults_follow_the_decisions(league):
