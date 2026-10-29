@@ -7,6 +7,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxLengthValidator, MinValueValidator
 from django.db import models
+from django.db.models.functions import Lower
 from django.db.models.signals import m2m_changed
 from django.dispatch import receiver
 from django.utils import timezone as dj_timezone
@@ -81,7 +82,15 @@ class Referee(models.Model):
                 fields=["tournament", "user"],
                 condition=models.Q(user__isnull=False),
                 name="referee_one_account_per_tournament",
-            )
+            ),
+            # link_referees links one referee per login and skips the rest, so two
+            # referees in a tournament must not share a login email (any case).
+            models.UniqueConstraint(
+                models.F("tournament"),
+                Lower("login_email"),
+                condition=~models.Q(login_email=""),
+                name="referee_one_login_email_per_tournament",
+            ),
         ]
 
     def __str__(self):

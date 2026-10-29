@@ -96,6 +96,18 @@ class RefereeForm(forms.ModelForm):
                 raise forms.ValidationError(
                     "That account is already linked to another referee in this tournament."
                 )
+        if email:
+            other = (
+                Referee.objects.filter(tournament=self._tournament, login_email__iexact=email)
+                .exclude(pk=self.instance.pk or 0)
+                .first()
+            )
+            if other is not None:
+                raise forms.ValidationError(
+                    "That login email is already set on another referee in this "
+                    "tournament (%(name)s). Only one referee can use it.",
+                    params={"name": f"{other.first_name} {other.last_name}"},
+                )
         return email
 
     def clean(self):

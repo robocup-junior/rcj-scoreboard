@@ -181,6 +181,34 @@ def test_email_already_linked_in_same_tournament_is_rejected(tour):
     assert "email" in form.errors
 
 
+def test_login_email_shared_in_same_tournament_is_rejected_case_insensitively(tour):
+    RefereeFactory(
+        tournament=tour, first_name="Grace", last_name="Hopper", login_email="ref@example.com"
+    )
+    form = RefereeForm(data=_data(email="REF@Example.com"), tournament=tour)
+    assert not form.is_valid()
+    assert "Grace Hopper" in form.errors["email"][0]
+
+
+def test_login_email_may_repeat_across_tournaments_and_on_the_same_referee(tour):
+    RefereeFactory(tournament=TournamentFactory(), login_email="ref@example.com")
+    assert RefereeForm(data=_data(email="ref@example.com"), tournament=tour).is_valid()
+    own = RefereeFactory(tournament=tour, login_email="own@example.com")
+    assert RefereeForm(
+        data=_data(email="own@example.com"), tournament=tour, instance=own
+    ).is_valid()
+
+
+def test_db_rejects_duplicate_login_email_in_a_tournament(tour):
+    from django.db import IntegrityError, transaction
+
+    RefereeFactory(tournament=tour, login_email="ref@example.com")
+    with pytest.raises(IntegrityError), transaction.atomic():
+        RefereeFactory(tournament=tour, login_email="REF@example.com")
+    RefereeFactory(tournament=tour, login_email="")
+    RefereeFactory(tournament=tour, login_email="")
+
+
 def test_availability_form_combines_into_aware_instants(tour, referee):
     form = RefereeAvailabilityForm(
         data={"date": tour.start_date.isoformat(), "starts_at": "09:00", "ends_at": "12:00"},
