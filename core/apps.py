@@ -10,3 +10,4 @@ class CoreConfig(AppConfig):
 
         connect_set_null_logging()
         register(BlockProvider())
+        from core import team_events_calendar  # noqa: F401  (registers the team events provider)
