@@ -5,6 +5,7 @@ from collections import Counter
 from functools import cached_property
 
 from django.contrib import messages
+from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Case, Count, IntegerField, Q, Value, When
@@ -519,6 +520,8 @@ class VolunteerImportUploadView(FormPageMixin, _VolunteerManagerMixin, FormView)
             )
 
         has_errors = any(row.action == "error" for row in parsed.rows)
+        default_keys = default_role_keys_for(self.tournament, self.request.user)
+        people = [] if has_errors else self.people_who_get_roles(parsed.rows, default_keys)
         if not has_errors:
             self.request.session[_session_key_for(self.tournament)] = {
                 "tournament_pk": self.tournament.pk,
@@ -541,11 +544,38 @@ class VolunteerImportUploadView(FormPageMixin, _VolunteerManagerMixin, FormView)
                 "rows": parsed.rows,
                 "summary": parsed.summary,
                 "has_errors": has_errors,
-                "default_roles": [
-                    ROLES[key] for key in default_role_keys_for(self.tournament, self.request.user)
-                ],
+                "default_roles": [ROLES[key] for key in default_keys],
+                "people": people,
             },
         )
+
+    def people_who_get_roles(self, rows, default_keys) -> list[dict]:
+        """New volunteers with an email who get a login account and a roles email on Confirm.
+
+        That is every new volunteer with an email when the tournament has default roles, and
+        otherwise the ones whose row names a staff role. Updated volunteers get neither.
+        """
+        wanted = [
+            row
+            for row in rows
+            if row.action == "create"
+            and row.data["email"]
+            and (default_keys or any(spec["builtin"] for spec in row.data["assigned_role_specs"]))
+        ]
+        known = {
+            email.lower()
+            for email in get_user_model()
+            .objects.filter(email__in={row.data["email"] for row in wanted})
+            .values_list("email", flat=True)
+        }
+        return [
+            {
+                "name": f"{row.data['first_name']} {row.data['last_name']}".strip(),
+                "email": row.data["email"],
+                "has_account": row.data["email"].lower() in known,
+            }
+            for row in wanted
+        ]
 
 
 def _where(row) -> str:

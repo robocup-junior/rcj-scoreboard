@@ -208,7 +208,24 @@ def test_import_preview_pre_ticks_the_defaults(host_client, tournament):
     preview = _import(host_client, tournament, ROWS)
     html = preview.content.decode()
     assert html.count('name="default_roles"') == len(ROLES)
-    assert "checked" in html
+    for key in ROLES:
+        assert f'value="{key}" checked' in html, key
+
+
+def test_import_preview_lists_who_gets_an_account_and_a_roles_email(host_client, tournament):
+    UserFactory(email="known@example.test")
+    rows = [
+        *ROWS,
+        {"first_name": "Kay", "last_name": "K", "email": "known@example.test"},
+    ]
+    html = _import(host_client, tournament, rows).content.decode()
+    assert "Judy J &lt;judy@example.test&gt;" in html
+    assert "new account" in html
+    assert "Kay K &lt;known@example.test&gt;" in html
+    assert "has an account" in html
+    assert "Nomail" in html  # in the table of rows ...
+    assert "Nomail N &lt;" not in html  # ... but not in the list of people to be emailed
+    assert "2 new volunteers with an email" in html
 
 
 def test_import_grants_defaults_to_new_volunteers_with_an_email_only(host_client, tournament):
@@ -293,6 +310,32 @@ def test_linking_a_referee_login_grants_the_full_default_set(tournament, client)
     assert len(mail.outbox) == 1
 
 
+def test_login_time_grants_carry_an_audit_reason(tournament, client):
+    RefereeFactory(tournament=tournament, login_email="ref@example.test")
+    user = UserFactory(email="ref@example.test")
+    request = client.get("/").wsgi_request
+    request.user = user
+    link_referees(user, request)
+    grants = StaffGrant.objects.filter(tournament=tournament, user=user)
+    assert grants.count() == len(ROLES)
+    entries = LogEntry.objects.get_for_objects(grants)
+    assert entries.count() == len(ROLES)
+    assert {e.additional_data["reason"] for e in entries} == {"referee login link"}
+
+
+def test_referee_form_grant_is_inside_the_save(host_client, tournament, monkeypatch):
+    UserFactory(email="ref@example.test")
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("grant failed")
+
+    monkeypatch.setattr("core.views.referee.grant_default_roles", boom)
+    with pytest.raises(RuntimeError):
+        _referee_post(host_client, tournament, email="ref@example.test")
+    # The link rolled back with the failed grant: nothing half-saved.
+    assert not tournament.referees.filter(first_name="Ada").exists()
+
+
 def test_linking_a_referee_login_honours_a_narrowed_set(tournament):
     tournament.default_roles_excluded = [k for k in ROLES if k != "soccer.inspector"]
     tournament.save()
@@ -360,12 +403,9 @@ def test_referee_form_by_a_committee_member_grants_only_what_it_may(
 
 def test_referee_form_with_an_unknown_email_grants_nothing_yet(host_client, tournament):
     _referee_post(host_client, tournament, email="new@example.test")
-    assert (
-        not StaffGrant.objects.filter(tournament=tournament)
-        .exclude(role__startswith="x")
-        .filter(user__email="new@example.test")
-        .exists()
-    )
+    assert not StaffGrant.objects.filter(
+        tournament=tournament, user__email="new@example.test"
+    ).exists()
     assert len(mail.outbox) == 0
 
 

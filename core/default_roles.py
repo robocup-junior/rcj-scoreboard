@@ -10,6 +10,9 @@ Forms pre-tick :func:`default_role_keys_for`; paths with no form call
 :func:`grant_default_roles`.
 """
 
+from contextlib import nullcontext
+
+from core.audit import audit_context
 from core.builtin_roles import add_grant, notify_grant
 from core.roles import ROLES
 from core.scopes import grantable_roles
@@ -43,19 +46,22 @@ def default_role_keys_for(tournament, actor=None, *, added_by=HOST_ADDED) -> lis
 
 
 def grant_default_roles(
-    request, tournament, person, *, actor=None, added_by=HOST_ADDED, granted_by=None
+    request, tournament, person, *, actor=None, added_by=HOST_ADDED, granted_by=None, reason=""
 ) -> list[str]:
     """Give ``person`` the default roles and mail them once; returns the keys newly granted.
 
     For grants with no role form: a referee's login being linked, at login (no ``actor``:
     the full default set) or on the referee form (``actor`` is who saved it: only what
     they may grant). ``granted_by`` is recorded on each grant. An inactive account or an
-    archived tournament gets nothing. No ``request``: no mail.
+    archived tournament gets nothing. No ``request``: no mail. ``reason`` is recorded on
+    the audit entries (``additional_data["reason"]``): grants with no signed-in actor need
+    it to explain themselves in the Activity log.
     """
     if not person.is_active or tournament.is_archived:
         return []
     keys = default_role_keys_for(tournament, actor, added_by=added_by)
-    newly = [key for key in keys if add_grant(tournament, person, key, granted_by)[1]]
+    with audit_context(additional_data={"reason": reason}) if reason else nullcontext():
+        newly = [key for key in keys if add_grant(tournament, person, key, granted_by)[1]]
     if newly and request is not None:
         notify_grant(
             request,

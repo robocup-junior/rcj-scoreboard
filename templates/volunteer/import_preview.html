@@ -82,10 +82,10 @@
   </table>
 </div>
 
-{% if not has_errors and summary.create and default_roles %}
+{% if not has_errors and default_roles and people %}
 <fieldset class="mt-3">
-  <legend class="h6 mb-1">Roles for the {{ summary.create }} new volunteer(s) with an email</legend>
-  <p class="form-text mt-0 mb-2">The tournament's default roles, on top of any roles in the file. Untick any to leave it out.</p>
+  <legend class="h6 mb-1">Default roles for the {{ people|length }} new volunteer{{ people|length|pluralize }} with an email</legend>
+  <p class="form-text mt-0 mb-2">The tournament's default roles, on top of any roles in the file. Untick any to leave it out. New volunteers without an email get none.</p>
   <input type="hidden" name="default_roles_shown" value="1" form="import-confirm">
   {% for role in default_roles %}
   <div class="form-check form-check-inline">
@@ -94,6 +94,18 @@
   </div>
   {% endfor %}
 </fieldset>
+{% endif %}
+
+{% if not has_errors and people %}
+<section class="mt-3" id="import-mail-list">
+  <h3 class="h6 mb-1">Who gets a login account and a roles email</h3>
+  <p class="form-text mt-0 mb-2">Confirming creates a login account for each person below who has none and emails them the roles they were given. Roles you untick above are left out; if none are left and the file names none, nobody is emailed.</p>
+  <ul class="list-unstyled mb-0">
+    {% for person in people %}
+    <li>{{ person.name }} &lt;{{ person.email }}&gt; <span class="text-muted">({% if person.has_account %}has an account{% else %}new account{% endif %})</span></li>
+    {% endfor %}
+  </ul>
+</section>
 {% endif %}
 
 <div class="d-flex gap-2 mt-3">

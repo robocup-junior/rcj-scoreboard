@@ -62,7 +62,9 @@ def _known_accounts(tournament) -> list:
 
 
 def _join(labels: list[str]) -> str:
-    return ", ".join(labels[:-1]) + " and " + labels[-1] if len(labels) > 1 else labels[0]
+    if len(labels) > 1:
+        return ", ".join(labels[:-1]) + " and " + labels[-1]
+    return labels[0] if labels else ""
 
 
 class StaffRolesView(CapabilityRequiredMixin, TemplateView):
@@ -245,8 +247,10 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
         if make_host:
             messages.success(request, f"{person.email} is now a host.")
         if labels:
-            if role_keys:
-                roles = [ROLES[k].label for k in role_keys if ROLES[k].label in labels]
+            # Newly granted roles only: with Host new and every other role already held, the
+            # list is empty and only "is now a host" is said.
+            roles = [ROLES[k].label for k in role_keys if ROLES[k].label in labels]
+            if roles:
                 messages.success(request, f"{person.email} is now {_join(roles)}.")
             notify_grant(request, person, tournament, labels)
         elif not make_host:

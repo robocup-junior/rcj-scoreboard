@@ -34,5 +34,11 @@ def link_referees(user, request=None) -> int:
         except IntegrityError:  # a concurrent login linked another row first
             continue
         linked += 1
-        grant_default_roles(request, referee.tournament, user, added_by=HOST_ADDED)
+        grant_default_roles(
+            request,
+            referee.tournament,
+            user,
+            added_by=HOST_ADDED,
+            reason="referee login link",
+        )
     return linked

@@ -197,16 +197,17 @@ class _RefereeFormMixin(FormPageMixin, NextUrlMixin, CapabilityRequiredMixin):
             self.object = form.save()
             form.sync_eligibility(self.object)
             form.save_initial_availability(self.object)
-        if self.object.user_id not in (None, before):
-            # An existing account was linked just now: it gets the default roles the
-            # person saving may grant, as on the other add forms.
-            grant_default_roles(
-                self.request,
-                self.tournament,
-                self.object.user,
-                actor=self.request.user,
-                granted_by=self.request.user,
-            )
+            if self.object.user_id not in (None, before):
+                # An existing account was linked just now: it gets the default roles the
+                # person saving may grant, as on the other add forms. Inside the block, so
+                # a failed save leaves neither the link nor the grants.
+                grant_default_roles(
+                    self.request,
+                    self.tournament,
+                    self.object.user,
+                    actor=self.request.user,
+                    granted_by=self.request.user,
+                )
         return redirect(self.get_success_url())
 
     def get_success_url(self):
