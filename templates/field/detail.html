@@ -17,10 +17,6 @@
 
 <div class="d-flex justify-content-between align-items-center mt-4 mb-2">
   <h3 class="h5 mb-0">Availability</h3>
-  {% if can_write_field %}
-    <a class="btn btn-primary btn-sm"
-       href="{% field_url 'window_create' True pk=field.pk %}">+ Add window</a>
-  {% endif %}
 </div>
 
 {% if availability %}
@@ -62,4 +58,14 @@
     {% endif %}
   </p>
 {% endif %}
+{% endblock %}
+
+{% block page_actions %}
+  {% field_url 'list' as list_url %}
+  {% if can_write_field %}
+    {% field_url 'window_create' True pk=field.pk as add_url %}
+    {% include "_page_actions.html" with back_url=next_url|default:list_url back_label="Back" primary_label="+ Add window" primary_url=add_url %}
+  {% else %}
+    {% include "_page_actions.html" with back_url=next_url|default:list_url back_label="Back" %}
+  {% endif %}
 {% endblock %}

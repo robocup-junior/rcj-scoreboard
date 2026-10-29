@@ -45,14 +45,22 @@
     {% endif %}
 
     {% if state.is_eligible %}
-      <form method="post"
+      <form id="advance-form" method="post"
             action="{% url 'soccer:advance_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
         {% csrf_token %}
         {% if confirmed_cut_token %}
           <input type="hidden" name="confirmed_cut_token" value="{{ confirmed_cut_token }}">
         {% endif %}
-        <button type="submit" name="confirm" class="btn btn-primary">Advance stage</button>
       </form>
     {% endif %}
   </div>
+{% endblock %}
+
+{% block page_actions %}
+  {% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev as league_url %}
+  {% if state.is_eligible %}
+    {% include "_page_actions.html" with back_url=league_url back_label="Cancel" primary_label="Advance stage" form_id="advance-form" primary_name="confirm" primary_value="1" %}
+  {% else %}
+    {% include "_page_actions.html" with back_url=league_url back_label="Back" %}
+  {% endif %}
 {% endblock %}
