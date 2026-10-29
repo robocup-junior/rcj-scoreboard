@@ -12,6 +12,7 @@ from django.views import View
 
 from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
 from core.roles import Cap
+from soccer.assignments import needs_referee, required_referees
 from soccer.schedule_changes import (
     ScheduleChange,
     ScheduleChangeError,
@@ -173,6 +174,7 @@ class StageScheduleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
             set(self.request.POST.getlist("matches")) if self.request.method == "POST" else set()
         )
         tz = zoneinfo.ZoneInfo(self.tournament.timezone)
+        required = required_referees(self.stage)
         rows = []
         for match in self.get_matches():
             can_shift = (
@@ -192,12 +194,20 @@ class StageScheduleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
                     if match.scheduled_start
                     else None,
                     "can_shift": can_shift,
+                    "needs_referee": needs_referee(
+                        match, len(match.match_referees.all()), required
+                    ),
                     "selected": can_shift and str(match.pk) in selected,
                     "submitted_version": self.request.POST.get(f"version_{match.pk}", match.version)
                     if status == 409
                     else match.version,
                 }
             )
+        # Matches still to be played without a time come first, under "Not scheduled";
+        # cancelled or finished ones without a time follow under their own heading.
+        rows.sort(
+            key=lambda row: 0 if row["match"].is_unscheduled else 1 if row["day"] is None else 2
+        )
         return render(
             self.request,
             "soccer/stage_schedule.html",
@@ -209,7 +219,8 @@ class StageScheduleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
                 can_manage_referees=manage_refs,
                 shiftable_count=sum(row["can_shift"] for row in rows),
                 selected_count=sum(row["selected"] for row in rows),
-                unscheduled_count=sum(row["match"].scheduled_start is None for row in rows),
+                unscheduled_count=sum(row["match"].is_unscheduled for row in rows),
+                needs_referee_count=sum(row["needs_referee"] for row in rows),
             ),
             status=status,
         )

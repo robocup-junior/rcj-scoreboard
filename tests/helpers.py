@@ -118,3 +118,8 @@ CALLER_KINDS = (
     "referee",  # linked to a Referee of the tournament, assigned to no match
     "assigned_referee",  # the same, assigned to the ``match`` passed to make_caller
 )
+
+
+def entry_markers(entry) -> dict:
+    """An audit entry's ``additional_data`` without the record snapshot (``unchanged``)."""
+    return {key: value for key, value in entry.additional_data.items() if key != "unchanged"}

@@ -87,6 +87,8 @@ EXPECTED_GATES = {
         "tournament:referee_availability_create",
         "tournament:referee_availability_delete",
         "tournament:referee_availability_edit",
+        "tournament:referee_conflict_create",
+        "tournament:referee_conflict_delete",
         "tournament:referee_create",
         "tournament:referee_delete",
         "tournament:referee_edit",
@@ -222,6 +224,9 @@ EXPECTED_GATES = {
         "tournament:field_create",
         "tournament:field_delete",
         "tournament:field_edit",
+    },
+    "CapabilityRequiredMixin(TOURNAMENT_REFEREE_CONFLICT_REASONS; sport=soccer)": {
+        "tournament:referee_conflict_reason",
     },
     "CapabilityRequiredMixin(TOURNAMENT_ACTIVITY_VIEW)": {
         "tournament:activity",

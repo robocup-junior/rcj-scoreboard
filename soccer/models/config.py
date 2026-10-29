@@ -1,7 +1,7 @@
 """Per-stage soccer configuration and the stage-type vocabulary."""
 
 from django.core.exceptions import ValidationError
-from django.core.validators import MinValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 from core.models import Stage, StageEntry
@@ -79,6 +79,15 @@ class SoccerStageConfig(models.Model):
         help_text="Top N entries advance to the next stage.",
     )
     auto_seeded_at = models.DateTimeField(null=True, blank=True)
+    referees_per_match = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        validators=[MaxValueValidator(3)],
+        help_text=(
+            "Auto-place gives each match of this stage this many referees. "
+            "Blank uses the tournament's schedule setting."
+        ),
+    )
 
     class Meta:
         ordering = ["stage__league", "stage__order"]
@@ -121,6 +130,12 @@ class SoccerStageConfig(models.Model):
             models.CheckConstraint(
                 condition=(models.Q(num_qualifiers__isnull=True) | models.Q(num_qualifiers__gte=1)),
                 name="soccer_stageconfig_num_qualifiers_positive",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(referees_per_match__isnull=True) | models.Q(referees_per_match__lte=3)
+                ),
+                name="soccer_stageconfig_referees_max3",
             ),
         ]
 

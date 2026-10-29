@@ -52,6 +52,7 @@ from core.tests.test_access_matrix import (
     url_for,
 )
 from rescue.portal import TeamPortalMixin
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -167,6 +168,9 @@ LOCKED = frozenset(
         "tournament:referee_availability_create",
         "tournament:referee_availability_edit",
         "tournament:referee_availability_delete",
+        "tournament:referee_conflict_create",
+        "tournament:referee_conflict_reason",
+        "tournament:referee_conflict_delete",
         "tournament:staff_roles",
         "tournament:mail_compose",
         "tournament:mail_template_create",
@@ -457,7 +461,8 @@ def set_archived(tournament, archived: bool):
 
 
 def set_public(tournament, public: bool):
-    Tournament.objects.filter(pk=tournament.pk).update(is_public=public)
+    with unlogged_writes("test data: each route is tried on a public and a private tournament"):
+        Tournament.objects.filter(pk=tournament.pk).update(is_public=public)
     tournament.is_public = public
 
 
@@ -608,9 +613,32 @@ def _team_with_a_contact(world):
     }
 
 
+def _field_for_soccer_only(world):
+    # The field form (#377) also sets the field's leagues: drop RL, keep SO.
+    field = world.field
+    return {
+        "name": field.name,
+        "short_name": field.short_name,
+        "scope": "listed",
+        "leagues": [world.league["soccer"].pk],
+    }
+
+
+def _referees_needed(world):
+    # "Place without referees" (#376) sets the stage's referees per match to 0.
+    from soccer.models import SoccerStageConfig
+
+    SoccerStageConfig.objects.filter(stage__league__tournament=world.tournament).update(
+        referees_per_match=None
+    )
+    return {"action": "without_referees"}
+
+
 # route -> (body for the world, built before the snapshot; extra client kwargs)
 VALID_WRITES = {
+    "tournament:stage_autoplace_confirm": (_referees_needed, {}),
     "tournament:team_create": (_team_with_a_contact, {}),
+    "tournament:field_edit": (_field_for_soccer_only, {}),
     "tournament:mail_compose": (lambda w: _mail_to_a_mentor(w), {}),
     "soccer:match_result_json": (
         lambda w: {"home_goals": 1, "away_goals": 0, "version": w.match.version},
@@ -619,6 +647,14 @@ VALID_WRITES = {
     "soccer:robot_photo_upload": (lambda w: {"image": _png()}, {}),
     "soccer:robot_module_register": (
         lambda w: {"mac_address": "11:22:33:44:55:66", "module_type": "comm"},
+        {},
+    ),
+    # A fresh team: the world's referee is assigned against the world's match teams.
+    "tournament:referee_conflict_create": (
+        lambda w: {
+            "teams": [TeamFactory(league=w.referee_conflict.team.league).pk],
+            "reason": "Coaches this team",
+        },
         {},
     ),
     "rescue:cabinet_league": (

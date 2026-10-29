@@ -10,10 +10,12 @@ from auditlog.models import LogEntry
 from django.db import transaction
 from django.utils import timezone
 
+from core.archive import TournamentArchived
 from core.audit import created_changes, log_bulk, log_change
 from core.models import Field
 from soccer.fixtures.common import actor_context
 from soccer.models import Match, MatchReferee, Referee
+from soccer.models.referee import conflict_of_interest_label
 from soccer.scheduling import (
     PlannedPlacement,
     Unplaced,
@@ -26,6 +28,7 @@ from soccer.scheduling import (
     effective_match_break,
     effective_match_duration,
     field_slot_blockers,
+    referees_per_match_for,
 )
 
 
@@ -89,15 +92,21 @@ def placement_conflicts(placement, state, *, allow_unconfigured_field=False):
         if team_id is not None and _overlaps(start, end, state.team_occupancy.get(team_id, [])):
             problems.append(f"{label} team already has a match at this time.")
     seen = set()
+    # A conflicted referee already on the match was confirmed on the match page: keep them.
+    assigned = {row.referee_id for row in match.match_referees.all()}
     for ref, _ in placement.assignments:
         if ref.pk in seen:
             problems.append("A referee may only appear once on a match.")
         seen.add(ref.pk)
-        if ref.tournament_id != tournament.pk or not _ref_eligible_for_slot(
-            ref, match, start, duration, state
+        confirmed = ref.pk in assigned
+        conflict = conflict_of_interest_label(match, state.ref_team_conflicts.get(ref.pk, ()))
+        if ref.tournament_id == tournament.pk and conflict and not confirmed:
+            problems.append(f"{ref}: {conflict}.")
+        elif ref.tournament_id != tournament.pk or not _ref_eligible_for_slot(
+            ref, match, start, duration, state, ignore_conflicts=confirmed
         ):
             problems.append(
-                f"{ref}: inactive, unavailable, ineligible, has a team conflict, or already assigned at this time."
+                f"{ref}: inactive, unavailable, ineligible, or already assigned at this time."
             )
     return problems
 
@@ -130,11 +139,28 @@ def _fresh_changes(changes):
         .select_related("stage__league__tournament__schedule_template")
         .prefetch_related("match_referees__referee")
     }
+    # The form chose the field before the tournament lock; read it again under the lock so a
+    # field deleted or restricted to other leagues meanwhile is refused, not saved.
+    usable = {
+        pitch.pk: pitch
+        for pitch in Field.objects.filter(
+            pk__in={change.field.pk for change in changes}, tournament=tournament
+        ).prefetch_related("leagues")
+    }
     errors = []
+    field_errors = []
     placements = []
     for change in changes:
         match = fresh.get(change.match.pk)
-        if match is None:
+        pitch = usable.get(change.field.pk)
+        allowed = {league.pk for league in pitch.leagues.all()} if pitch else set()
+        if match is not None and (
+            pitch is None or (allowed and match.stage.league_id not in allowed)
+        ):
+            field_errors.append(
+                f"{match.code}: Choose a field in this tournament that accepts this league."
+            )
+        elif match is None:
             errors.append("All matches must belong to this tournament.")
         elif match.version != change.version:
             errors.append(
@@ -144,10 +170,12 @@ def _fresh_changes(changes):
             errors.append(f"{match.code}: enter a timezone-aware kickoff.")
         else:
             placements.append(
-                PlannedPlacement(match, change.start, change.field, _assignments(change, match))
+                PlannedPlacement(match, change.start, pitch, _assignments(change, match))
             )
     if errors:
         raise ScheduleChangeError(errors, stale=True)
+    if field_errors:
+        raise ScheduleChangeError(field_errors)
     return placements
 
 
@@ -209,6 +237,14 @@ def _apply_changes(changes, *, persist):
     return placements
 
 
+def _lock_schedule(stage):
+    """``_lock_tournament_rows``, refusing an archive that landed after the view's check."""
+    try:
+        _lock_tournament_rows(stage)
+    except TournamentArchived as exc:
+        raise ScheduleChangeError([str(exc)]) from exc
+
+
 def change_schedule(changes, *, actor=None, persist=True):
     """All selected rows change together, or none do. Preview follows the same checks."""
     if not persist:
@@ -216,14 +252,14 @@ def change_schedule(changes, *, actor=None, persist=True):
     if not changes:
         raise ScheduleChangeError(["Select at least one match."])
     with transaction.atomic(), actor_context(actor):
-        _lock_tournament_rows(changes[0].match.stage)
+        _lock_schedule(changes[0].match.stage)
         return _apply_changes(changes, persist=True)
 
 
 def resolve_match(match, *, version, actor=None):
     """Auto-place exactly this match, preserving all other fixtures and assignments."""
     with transaction.atomic(), actor_context(actor):
-        _lock_tournament_rows(match.stage)
+        _lock_schedule(match.stage)
         match = Match.objects.select_related("stage__league__tournament__schedule_template").get(
             pk=match.pk
         )
@@ -236,7 +272,7 @@ def resolve_match(match, *, version, actor=None):
             raise ScheduleChangeError(
                 ["Automatic placement is disabled in tournament schedule settings."]
             )
-        count = template.referees_per_match
+        count = referees_per_match_for(match.stage)[0]
         try:
             _validate_inputs(match.stage, count)
         except ValueError as exc:

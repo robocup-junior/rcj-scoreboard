@@ -20,6 +20,7 @@ from rescue.tests.factories import (
 )
 from rescue.tests.test_views import _member, _run_stage
 from rescue.workflow import RunTimeField
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -272,7 +273,8 @@ def test_generated_runs_cannot_spill_past_tournament_end(client, workflow):
 )
 def test_bulk_names_continue_and_sort_naturally(client, workflow, plural, model, prefix):
     tournament, stage, _run = workflow
-    model.objects.filter(tournament=tournament).update(name="Practice")
+    with unlogged_writes("test data: rename the existing rows"):
+        model.objects.filter(tournament=tournament).update(name="Practice")
     model.objects.create(tournament=tournament, name=prefix + "2")
     model.objects.create(tournament=tournament, name=prefix + "10")
     target = reverse("rescue:" + plural, kwargs={"slug": tournament.slug})

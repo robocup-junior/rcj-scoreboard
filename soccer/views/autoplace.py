@@ -1,4 +1,8 @@
-"""Auto-place action (``schedule.edit``): confirm page with a dry-run preview, POST fills the schedule."""
+"""Auto-place action (``schedule.edit``): confirm page with a dry-run preview, POST fills the schedule.
+
+A run lands on the stage's Progress page, which shows the placed matches and the next step
+(#376); the old report URL redirects there.
+"""
 
 import datetime
 import zoneinfo
@@ -6,25 +10,35 @@ from dataclasses import dataclass, field
 from typing import NamedTuple
 
 from django.contrib import messages
+from django.core.exceptions import PermissionDenied
+from django.db import transaction
+from django.db.models import Q
 from django.shortcuts import redirect
 from django.template.defaultfilters import pluralize
 from django.urls import reverse
+from django.utils import dateformat
+from django.views.generic import View
 
 from core.actions import (
     ActionPlan,
     SessionReportMixin,
     StageActionView,
-    StageReportView,
     fix_link,
-    match_count,
     stage_type_label,
     stage_url,
 )
+from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
 from core.models import Field
 from core.nav import append_next
 from core.roles import Cap
-from soccer.models import Match, Referee, ScheduleTemplate
-from soccer.scheduling import UnplacedReason, autoplace_stage, predict_autoplace
+from soccer.models import Match, Referee, ScheduleTemplate, SoccerStageConfig
+from soccer.scheduling import (
+    UnplacedReason,
+    _lock_tournament_rows,
+    autoplace_stage,
+    predict_autoplace,
+    referees_per_match_for,
+)
 
 _UNPLACED_REASON_LABELS = {
     UnplacedReason.TEAMS_NOT_RESOLVED.value: "Teams not yet resolved",
@@ -33,11 +47,46 @@ _UNPLACED_REASON_LABELS = {
 }
 
 
+SESSION_KEY_PREFIX = "autoplace_report_"
+TIME_FORMAT = "D j M H:i"  # as on Progress: "Fri 1 May 10:30"
+
+# ``action`` values the confirm page can post besides a plain Auto-place.
+ACTION_RESET = "reset"
+ACTION_WITHOUT_REFEREES = "without_referees"
+ACTION_USE_DEFAULT_REFEREES = "default_referees"
+
+
 class _ProposedRow(NamedTuple):
     match_code: str
     start_iso: str
     field_name: str
     referee_names: str
+    time_label: str = ""
+    # "1 of 2 referees" when the match was placed with fewer referees than asked for.
+    staffing_label: str = ""
+    match_pk: int = 0
+
+
+def _time_label(start: datetime.datetime, tz_name: str) -> str:
+    return dateformat.format(start.astimezone(zoneinfo.ZoneInfo(tz_name)), TIME_FORMAT)
+
+
+def _proposed_row(placement, tz_name: str) -> _ProposedRow:
+    return _ProposedRow(
+        match_code=placement.match.code,
+        start_iso=placement.start.isoformat(timespec="minutes"),
+        field_name=placement.field.name,
+        referee_names=", ".join(
+            f"{ref.first_name} {ref.last_name}" for ref, _role in placement.assignments
+        ),
+        time_label=_time_label(placement.start, tz_name),
+        staffing_label=(
+            f"{len(placement.assignments)} of {placement.required} referees"
+            if placement.understaffed
+            else ""
+        ),
+        match_pk=placement.match.pk,
+    )
 
 
 class _UnplacedRow(NamedTuple):
@@ -76,12 +125,54 @@ class AutoplacePlan(ActionPlan):
     field_window_hours: float
     eligible_referee_count: int
     required_referee_count: int = 1
+    # Where ``required_referee_count`` comes from: "stage" (this stage's override) or "tournament".
+    referee_count_source: str = "tournament"
+    tournament_referee_count: int | None = None
+    # Matches with no time that auto-place will never place: cancelled ones.
+    cancelled_match_count: int = 0
+    understaffed_warning: str = ""
+    referee_list_url: str = ""
+    # Matches with a time, and matches "Clear the schedule and re-run" would clear and re-place.
+    timed_match_count: int = 0
+    clearable_match_count: int = 0
+    referee_settings_url: str = ""
     proposed_placed: list[_ProposedRow] = field(default_factory=list)
     proposed_unplaced: list[_UnplacedRow] = field(default_factory=list)
 
     @property
     def can_run(self) -> bool:
         return self.pending_match_count > 0 and super().can_run
+
+    @property
+    def nothing_to_place(self) -> bool:
+        return self.total_match_count > 0 and self.pending_match_count == 0
+
+    @property
+    def can_reset(self) -> bool:
+        return self.nothing_to_place and self.clearable_match_count > 0 and super().can_run
+
+    @property
+    def blocked_reason(self) -> str:
+        if not self.preconditions.passes:
+            return super().blocked_reason
+        if self.nothing_to_place:
+            total = self.total_match_count
+            cancelled = self.cancelled_match_count
+            if cancelled and self.timed_match_count == 0 and cancelled == total:
+                if total == 1:
+                    return "The stage's only match is cancelled."
+                return f"All {total} matches are cancelled."
+            if cancelled:
+                return f"All {total} matches already have a time or a result, or are cancelled."
+            what = "a time" if self.timed_match_count == total else "a time or a result"
+            if total == 1:
+                return f"The stage's only match already has {what}."
+            return f"All {total} matches already have {what}."
+        return "There are no matches to place."
+
+    @property
+    def understaffed_rows(self) -> list[_ProposedRow]:
+        return [row for row in self.proposed_placed if row.staffing_label]
 
     @property
     def summary(self):
@@ -93,7 +184,6 @@ class AutoplacePlan(ActionPlan):
                 "Field availability",
                 f"{windows} window{pluralize(windows)}, {self.field_window_hours:.1f} h total",
             ),
-            ("Referees per match", self.required_referee_count),
             ("Eligible referees", self.eligible_referee_count),
         ]
 
@@ -102,6 +192,70 @@ class AutoplacePlan(ActionPlan):
 class _AutoplaceReport:
     placed_count: int = 0
     unplaced: list[dict] = field(default_factory=list)
+    # ``match_code`` / ``time_label`` / ``field_name`` / ``referee_names`` per placed match.
+    placed: list[dict] = field(default_factory=list)
+    reset: bool = False
+    # Matches with no time that were cancelled: why "nothing left to place" can be true.
+    cancelled_remaining: int = 0
+
+    @property
+    def understaffed(self) -> list[dict]:
+        """Placed matches that got fewer referees than the stage asked for."""
+        return [row for row in self.placed if row.get("staffing_label")]
+
+    @property
+    def all_waiting_for_teams(self) -> bool:
+        """Every unplaced match waits for earlier results; none can be scheduled by hand yet."""
+        return bool(self.unplaced) and all(
+            row.get("reason") == UnplacedReason.TEAMS_NOT_RESOLVED.value for row in self.unplaced
+        )
+
+
+def pop_report(request, stage) -> _AutoplaceReport | None:
+    """The report the last auto-place POST stashed for ``stage``, consumed on first read."""
+    payload = request.session.pop(f"{SESSION_KEY_PREFIX}{stage.pk}", None)
+    if not payload:
+        return None
+    known = _AutoplaceReport.__dataclass_fields__
+    return _AutoplaceReport(**{k: v for k, v in payload.items() if k in known})
+
+
+def unplaced_fixes(stage, report: _AutoplaceReport) -> list[dict]:
+    """Fix links for the reasons in ``report``; each returns to auto-place via ``next``."""
+    tournament = stage.league.tournament
+    back = stage_url(stage, "tournament:stage_autoplace_confirm")
+    reasons = {row.get("reason") for row in report.unplaced}
+    fixes = []
+    if UnplacedReason.INSUFFICIENT_REFEREES.value in reasons:
+        fixes.append(
+            {
+                "url": append_next(
+                    reverse("tournament:referee_list", kwargs={"slug": tournament.slug}), back
+                ),
+                "label": "Add referees",
+                "cap": Cap.REFEREES_MANAGE,
+            }
+        )
+        fixes.append(
+            {
+                "url": append_next(
+                    reverse("tournament:schedule_settings", kwargs={"slug": tournament.slug}),
+                    back,
+                ),
+                "label": "Change referees per match",
+                "cap": Cap.TOURNAMENT_SETTINGS,
+            }
+        )
+    if UnplacedReason.NO_VALID_SLOT.value in reasons:
+        scope = {"slug": tournament.slug, "abbrev": stage.league.abbrev}
+        fixes.append(
+            {
+                "url": append_next(reverse("tournament:field_list", kwargs=scope), back),
+                "label": "Add field availability",
+                "cap": Cap.TOURNAMENT_FIELDS_MANAGE,
+            }
+        )
+    return fixes
 
 
 def _eligible_referee_count(stage) -> int:
@@ -137,15 +291,31 @@ def build_plan(stage) -> AutoplacePlan:
     total = matches.count()
     windows, hours = _field_window_summary(stage)
     referees = _eligible_referee_count(stage)
+    scheduled = matches.filter(status=Match.Status.SCHEDULED)
+    settings_url = append_next(
+        reverse("tournament:schedule_settings", kwargs={"slug": tournament.slug}),
+        stage_url(stage, "tournament:stage_autoplace_confirm"),
+    )
     plan = AutoplacePlan(
         stage_type_display=stage_type_label(stage),
-        pending_match_count=matches.filter(
-            scheduled_start__isnull=True, status=Match.Status.SCHEDULED
-        ).count(),
+        pending_match_count=scheduled.filter(scheduled_start__isnull=True).count(),
         total_match_count=total,
         field_window_count=windows,
         field_window_hours=hours,
         eligible_referee_count=referees,
+        timed_match_count=matches.filter(scheduled_start__isnull=False).count(),
+        cancelled_match_count=matches.filter(
+            status=Match.Status.CANCELLED, scheduled_start__isnull=True
+        ).count(),
+        # Exactly what ``autoplace_stage(mode="reset")`` clears.
+        clearable_match_count=scheduled.filter(
+            Q(scheduled_start__isnull=False) | Q(field__isnull=False)
+        ).count(),
+        referee_settings_url=settings_url,
+        referee_list_url=append_next(
+            reverse("tournament:referee_list", kwargs={"slug": tournament.slug}),
+            stage_url(stage, "tournament:stage_autoplace_confirm"),
+        ),
     )
     checks = plan.preconditions
     scope = {"slug": tournament.slug, "abbrev": stage.league.abbrev}
@@ -178,15 +348,13 @@ def build_plan(stage) -> AutoplacePlan:
         )
     else:
         checks.ok("Schedule template configured")
-        plan.required_referee_count = template.referees_per_match
+        plan.required_referee_count, plan.referee_count_source = referees_per_match_for(stage)
+        plan.tournament_referee_count = template.referees_per_match
         checks.check(
             template.autoplace_enabled,
             "Auto-placement enabled",
             fail_detail="Enable auto-placement on the tournament's schedule template.",
-            fix_url=append_next(
-                reverse("tournament:schedule_settings", kwargs={"slug": tournament.slug}),
-                autoplace_url,
-            ),
+            fix_url=settings_url,
             fix_label="Edit schedule settings",
             fix_cap=Cap.TOURNAMENT_SETTINGS,
         )
@@ -210,34 +378,26 @@ def build_plan(stage) -> AutoplacePlan:
         fix_label="Add field availability",
         fix_cap=Cap.TOURNAMENT_FIELDS_MANAGE,
     )
-    checks.check(
-        referees >= (template.referees_per_match if template else 1),
-        "Referee availability present",
-        f"{referees} eligible referee{pluralize(referees)}.",
-        "Not enough active league-eligible referees with availability. "
-        "Set Referees per match to 0 in schedule settings to place matches without referees.",
-        fix_url=append_next(
-            reverse("tournament:referee_list", kwargs={"slug": tournament.slug}), autoplace_url
-        ),
-        fix_label="Add referees",
-    )
+    required = plan.required_referee_count
+    if referees >= required:
+        checks.ok(
+            "Referee availability present", f"{referees} eligible referee{pluralize(referees)}."
+        )
+    else:
+        # Not a blocker: auto-place still places the matches, with the referees available.
+        plan.understaffed_warning = (
+            f"{referees} active league-eligible referee{pluralize(referees)} with availability; "
+            f"each match needs {required}. Matches are still placed, with the referees "
+            "available, and listed as understaffed."
+        )
+        checks.warn("Referee availability present", plan.understaffed_warning)
     if not checks.passes:
         return plan
 
     # No ValueError guard: every input predict_autoplace rejects is gated above, and a
     # drift should 500 loudly rather than show a green button that fails on POST.
     preview = predict_autoplace(stage)
-    plan.proposed_placed = [
-        _ProposedRow(
-            match_code=placement.match.code,
-            start_iso=placement.start.isoformat(timespec="minutes"),
-            field_name=placement.field.name,
-            referee_names=", ".join(
-                f"{ref.first_name} {ref.last_name}" for ref, _role in placement.assignments
-            ),
-        )
-        for placement in preview.placed
-    ]
+    plan.proposed_placed = [_proposed_row(p, tournament.timezone) for p in preview.placed]
     plan.proposed_unplaced = [_unplaced_row(u) for u in preview.unplaced]
     return plan
 
@@ -248,16 +408,35 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
     error_title = "Auto-place failed."
     submit_label = "Auto-place"
     post_url_name = "tournament:stage_autoplace_confirm"
-    session_key_prefix = "autoplace_report_"
+    session_key_prefix = SESSION_KEY_PREFIX
 
     def build_plan(self):
         return build_plan(self.stage)
 
+    def get_context_data(self, plan=None, **kwargs):
+        return super().get_context_data(
+            plan=plan,
+            # Schedule settings are tournament-wide: checked outside the league, as that view does.
+            can_change_settings=Cap.TOURNAMENT_SETTINGS in self.staff.caps(),
+            **kwargs,
+        )
+
     def post(self, request, *args, **kwargs):
+        action = request.POST.get("action", "")
+        if action in (ACTION_WITHOUT_REFEREES, ACTION_USE_DEFAULT_REFEREES):
+            return self._set_stage_referees(0 if action == ACTION_WITHOUT_REFEREES else None)
+        reset = action == ACTION_RESET
         try:
-            result = autoplace_stage(self.stage, mode="fill", actor=request.user)
+            with transaction.atomic():
+                # A stale confirm page must not run what the checks now refuse, plain or reset.
+                if refused := self._refuse(reset=reset):
+                    return refused
+                result = autoplace_stage(
+                    self.stage, mode=ACTION_RESET if reset else "fill", actor=request.user
+                )
         except ValueError as exc:
             return self.render_error(str(exc))
+        tz_name = self.stage.league.tournament.timezone
         self.stash_report(
             _AutoplaceReport(
                 placed_count=result.placed_count,
@@ -269,17 +448,85 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
                     }
                     for u in result.unplaced
                 ],
+                placed=[_proposed_row(p, tz_name)._asdict() for p in result.placed],
+                reset=reset,
+                cancelled_remaining=Match.objects.filter(
+                    stage=self.stage, status=Match.Status.CANCELLED, scheduled_start__isnull=True
+                ).count(),
             )
         )
-        placed = f"Auto-placed {match_count(result.placed_count)}"
-        if result.unplaced:
-            messages.warning(request, f"{placed}; {len(result.unplaced)} couldn't be placed.")
+        # Progress shows what was placed and what's next; no flash, the report panel says it.
+        return redirect(self.url("soccer:stage_progress"))
+
+    def _refuse(self, *, reset: bool):
+        """The error page when a run may not go ahead, checked under the locks the run takes.
+
+        A field window, referee or setting changed after the page loaded must not let a run
+        place with what is gone (or a reset clear a schedule it cannot rebuild). The referee
+        rows are locked with the schedule rows, so a referee deactivated meanwhile either
+        waits for the run or is seen by this check. The schedule settings are locked and read
+        again too: a save that turns auto-placement off either waits or is seen here.
+        """
+        _lock_tournament_rows(self.stage)
+        list(
+            Referee.objects.select_for_update(of=("self",))
+            .filter(tournament=self.stage.league.tournament)
+            .order_by("pk")
+        )
+        tournament = self.stage.league.tournament
+        template = (
+            ScheduleTemplate.objects.select_for_update().filter(tournament=tournament).first()
+        )
+        if template is not None:
+            tournament.schedule_template = template  # the plan and the reset both read this one
+        plan = self.build_plan()
+        if reset:
+            if plan.can_reset:
+                return None
+            return self.render_error(
+                "Nothing was cleared: the schedule can only be re-run once every match "
+                "has a time and the checks below pass.",
+                plan=plan,
+            )
+        if plan.preconditions.passes:
+            return None
+        return self.render_error("Nothing was placed: a check below no longer passes.", plan=plan)
+
+    def _set_stage_referees(self, count: int | None):
+        """Set (0) or clear (``None``) this stage's referees-per-match override.
+
+        The tournament's schedule setting is untouched. The save is audit-logged, and runs
+        under the schedule locks so it cannot interleave with a reset or a placement.
+        """
+        if Cap.TOURNAMENT_SETTINGS not in self.staff.caps():
+            raise PermissionDenied("Only a host can change referees per match.")
+        with transaction.atomic():
+            _lock_tournament_rows(self.stage)
+            config = SoccerStageConfig.objects.select_for_update().filter(stage=self.stage).first()
+            if config is None:
+                return self.render_error("This stage has no soccer configuration to change.")
+            if config.referees_per_match != count:
+                config.referees_per_match = count
+                config.save(update_fields=["referees_per_match"])
+        if count is None:
+            text = "This stage now uses the tournament's referees per match."
         else:
-            messages.success(request, f"{placed}.")
-        return redirect(self.url("tournament:stage_autoplace_report"))
+            text = (
+                "This stage is set to 0 referees per match; other stages and the tournament "
+                "setting are unchanged. Check the preview below, then auto-place. Assign "
+                "referees per match later on the stage schedule."
+            )
+        messages.success(self.request, text)
+        return redirect(self.url(self.post_url_name))
 
 
-class StageAutoplaceReportView(StageReportView):
-    template_name = "stage/autoplace_report.html"
-    session_key_prefix = "autoplace_report_"
-    report_class = _AutoplaceReport
+class StageAutoplaceReportView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, View):
+    """The old report page: its content now sits on Progress, so old links land there.
+
+    GET only, like the page it replaces (``RedirectView`` would also answer unsafe methods).
+    """
+
+    required_caps = Cap.SCHEDULE_EDIT
+
+    def get(self, request, *args, **kwargs):
+        return redirect(self.url("soccer:stage_progress"))

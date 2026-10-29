@@ -1,0 +1,36 @@
+{% load tz %}
+{% comment %}
+  Confirm step of adding conflicts for a referee still assigned to upcoming matches of
+  those teams (core.forms.referee.UnassignConfirmMixin). The checkbox value lists the
+  matches shown, so a match assigned after this page was drawn asks again.
+{% endcomment %}
+{% if form.unassign_matches %}
+  <div class="alert alert-warning" id="unassign-confirm" role="alert">
+    <p class="mb-2">
+      <strong>{{ form.unassign_referee_name }} is assigned to {{ form.unassign_matches|length }} upcoming match{{ form.unassign_matches|length|pluralize:"es" }} of the selected teams.</strong>
+      Adding the conflict unassigns them, and each match then needs a referee.
+      Played and cancelled matches keep their referees.
+    </p>
+    <ul class="mb-2">
+      {% for m in form.unassign_matches %}
+        <li>
+          <a href="{% url 'soccer:match_edit' slug=tournament.slug code=m.code %}">{{ m.code }}</a>:
+          {{ m.home_team|default:m.home_placeholder }} vs {{ m.away_team|default:m.away_placeholder }}{% if m.scheduled_start %},
+          {% timezone tournament.timezone %}<time datetime="{{ m.scheduled_start|date:'c' }}">{{ m.scheduled_start|date:"D j M H:i" }}</time>{% endtimezone %}{% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+    <input type="hidden" name="unassign_step" value="1">
+    <div class="form-check">
+      <input class="form-check-input{% if form.unassign_retry %} is-invalid{% endif %}" type="checkbox"
+             name="unassign_matches" id="id_unassign_matches" value="{{ form.unassign_ids }}"
+             {% if form.unassign_retry %}aria-invalid="true" aria-describedby="unassign-retry"{% endif %}>
+      <label class="form-check-label" for="id_unassign_matches">
+        Unassign {{ form.unassign_referee_name }} from {{ form.unassign_matches|length|pluralize:"this match,these matches" }} and add the conflict
+      </label>
+    </div>
+    {% if form.unassign_retry %}
+      <p id="unassign-retry" class="invalid-feedback d-block mb-0">Tick the box to unassign them, or untick the teams.</p>
+    {% endif %}
+  </div>
+{% endif %}

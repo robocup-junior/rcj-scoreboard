@@ -14,6 +14,7 @@ from django.shortcuts import get_object_or_404
 from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, UpdateView
 
+from core.archive_views import TournamentLockedPostMixin
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.field import FieldAvailabilityForm, FieldForm
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
@@ -22,6 +23,20 @@ from core.nav import NextUrlMixin, safe_next_url
 from core.roles import Cap
 
 SHARED_FIELD_WARNING = "This field is shared by every league in this tournament."
+
+
+def shared_field_warning(field, consequence: str) -> str:
+    """The delete-page warning for a field several leagues use, "" for a single-league one."""
+    abbrevs = [lg.abbrev for lg in field.leagues.all()]
+    if not abbrevs:
+        return f"{SHARED_FIELD_WARNING} {consequence}"
+    if len(abbrevs) > 1:
+        return f"This field is shared by {', '.join(abbrevs)}. {consequence}"
+    return ""
+
+
+def _fields_pages(abbrevs: str) -> str:
+    return f"the Fields {'pages' if ',' in abbrevs else 'page'} of {abbrevs}"
 
 
 class _FieldScopedMixin(LeagueScopedMixin):
@@ -63,6 +78,7 @@ class FieldDetailView(NextUrlMixin, PublicOrMemberMixin, _FieldScopedMixin, Temp
 class _FieldFormMixin(UniqueRaceMixin, FormPageMixin, NextUrlMixin, CapabilityRequiredMixin):
     required_caps = Cap.TOURNAMENT_FIELDS_MANAGE
     form_class = FieldForm
+    template_name = "field/form.html"
     integrity_error_message = (
         "A field with this name already exists in this tournament. Try a different name."
     )
@@ -73,21 +89,53 @@ class _FieldFormMixin(UniqueRaceMixin, FormPageMixin, NextUrlMixin, CapabilityRe
     def get_cancel_url(self):
         return self.with_next(self.url("tournament:field_list"))
 
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        # A lost name race re-renders the form with an error: nothing was saved.
+        if not form.errors and self.left_league:
+            abbrevs = ", ".join(lg.abbrev for lg in form.chosen_leagues())
+            messages.info(self.request, self.left_league_message(abbrevs))
+        return response
 
-class FieldCreateView(_FieldFormMixin, _FieldScopedMixin, CreateView):
+    @cached_property
+    def left_league(self) -> bool:
+        """Whether the saved field is no longer one of this league's (so not on this page)."""
+        return not self.league_fields().filter(pk=self.object.pk).exists()
+
+    def left_league_message(self, abbrevs: str) -> str:
+        raise NotImplementedError
+
+    def left_league_url(self) -> str:
+        # The field's pages under this league would 404 now: go back, or to the list.
+        return safe_next_url(self.request) or self.url("tournament:field_list")
+
+
+# Create, edit and delete re-check the archive on the locked tournament row (#213).
+class FieldCreateView(TournamentLockedPostMixin, _FieldFormMixin, _FieldScopedMixin, CreateView):
     submit_label = "Create"
 
     def get_form_title(self):
         return f"New field in {self.league.abbrev}"
 
+    def left_league_message(self, abbrevs):
+        return (
+            f"{self.object.name} was created for {abbrevs}, so it is not listed on "
+            f"{self.league.abbrev}'s Fields page. Find it on {_fields_pages(abbrevs)}."
+        )
+
     def get_success_url(self):
+        if self.left_league:
+            return self.left_league_url()
         # Mid round-trip, the new field still needs a window: go to its detail page.
         if self.get_next_url():
             return self.with_next(self.url("tournament:field_detail", pk=self.object.pk))
         return self.url("tournament:field_list")
 
 
-class FieldUpdateView(_FieldFormMixin, _FieldScopedMixin, UpdateView):
+# Schedule writers hold the tournament row while placing matches, so under the mixin's
+# lock the form's "no unplayed matches of a removed league" check and the save see the
+# same schedule.
+class FieldUpdateView(TournamentLockedPostMixin, _FieldFormMixin, _FieldScopedMixin, UpdateView):
     def get_object(self, queryset=None):
         return self.field
 
@@ -95,10 +143,20 @@ class FieldUpdateView(_FieldFormMixin, _FieldScopedMixin, UpdateView):
         return f"Edit field: {self.object.name}"
 
     def get_success_url(self):
+        if self.left_league:
+            return self.left_league_url()
         return self.with_next(self.field_detail_url())
 
+    def left_league_message(self, abbrevs):
+        return (
+            f"{self.object.name} no longer plays in {self.league.abbrev}, so it is not "
+            f"listed here any more. Find it on {_fields_pages(abbrevs)}."
+        )
 
-class FieldDeleteView(CapabilityRequiredMixin, _FieldScopedMixin, ConfirmDeleteView):
+
+class FieldDeleteView(
+    TournamentLockedPostMixin, CapabilityRequiredMixin, _FieldScopedMixin, ConfirmDeleteView
+):
     required_caps = Cap.TOURNAMENT_FIELDS_MANAGE
 
     def get_object(self, queryset=None):
@@ -111,8 +169,8 @@ class FieldDeleteView(CapabilityRequiredMixin, _FieldScopedMixin, ConfirmDeleteV
         ctx = super().get_context_data(**kwargs)
         field = self.object
         parts = []
-        if not field.leagues.exists():
-            parts.append(f"{SHARED_FIELD_WARNING} Deleting it removes it for all of them.")
+        if warning := shared_field_warning(field, "Deleting it removes it for all of them."):
+            parts.append(warning)
         windows = field.availability.count()
         if windows:
             parts.append(
@@ -134,7 +192,8 @@ class FieldDeleteView(CapabilityRequiredMixin, _FieldScopedMixin, ConfirmDeleteV
         return ctx
 
 
-class _AvailabilityMixin(CapabilityRequiredMixin, _FieldScopedMixin):
+# Window create, edit and delete re-check the archive on the locked tournament row (#213).
+class _AvailabilityMixin(TournamentLockedPostMixin, CapabilityRequiredMixin, _FieldScopedMixin):
     required_caps = Cap.TOURNAMENT_FIELDS_MANAGE
     pk_url_kwarg = "aid"
     context_object_name = "window"
@@ -189,8 +248,10 @@ class AvailabilityDeleteView(_AvailabilityMixin, ConfirmDeleteView):
         ctx = super().get_context_data(**kwargs)
         window = self.object
         warning = "The field will lose this window of availability."
-        if not self.field.leagues.exists():
-            warning = f"{SHARED_FIELD_WARNING} Every league loses this window of availability."
+        if shared := shared_field_warning(
+            self.field, "Every league loses this window of availability."
+        ):
+            warning = shared
         ctx.update(
             confirm_heading=(
                 f"Delete availability window on {window.date:%Y-%m-%d} "
