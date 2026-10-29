@@ -400,8 +400,11 @@ class StageForm(forms.ModelForm):
         min_value=1,
         max_value=2_147_483_647,
         required=False,
-        label="Top teams that advance",
-        help_text="Saved on the stage above as the number of teams that advance from it.",
+        label="How many teams it takes",
+        help_text=(
+            "The top of that stage's standings. Only this stage sets it; "
+            "the earlier stage shows the number read-only."
+        ),
     )
 
     class Meta:
@@ -410,6 +413,7 @@ class StageForm(forms.ModelForm):
 
     def __init__(self, *args, league=None, **kwargs):
         super().__init__(*args, **kwargs)
+        self._set_up_feeds()
         self._set_up_source(league)
         name = self.fields["name"]
         name.help_text = (
@@ -447,6 +451,22 @@ class StageForm(forms.ModelForm):
             third.widget.attrs["data-locked"] = "true"
             third.help_text = "Fixtures exist; unfreeze to change."
 
+    def _set_up_feeds(self):
+        """The stages that take their teams from this one, and the cut they take (read-only).
+
+        The cut is stored on this stage's config (one value, read by standings and Advance),
+        but edited only on the receiving stage's form.
+        """
+        self.feeds = []
+        self.cut = None
+        if self.instance.pk is None:
+            return
+        self.feeds = list(
+            Stage.objects.filter(soccer_config__seed_source_stage=self.instance).order_by("order")
+        )
+        config = getattr(self.instance, "soccer_config", None)
+        self.cut = config.num_qualifiers if config is not None else None
+
     def _set_up_source(self, league):
         """ "Teams come from [earlier stage], top N": only when the league has an earlier stage."""
         league = league or getattr(self.instance, "league", None)
@@ -474,7 +494,7 @@ class StageForm(forms.ModelForm):
 
     def clean(self):
         cleaned = super().clean()
-        if cleaned.get("source_top_n") and not cleaned.get("seed_source_stage"):
+        if cleaned.get("source_top_n") and not self._effective_source(cleaned):
             self.add_error("source_top_n", "Choose the stage the teams come from first.")
         if (
             self.instance.pk is None
@@ -538,10 +558,23 @@ class StageForm(forms.ModelForm):
         defaults[field_name] = self.cleaned_data[field_name]
         if stage.stage_type == STAGE_TYPE_SINGLE_ELIM:
             defaults["third_place_match"] = self.cleaned_data["third_place_match"]
-        if "seed_source_stage" in self.fields and not self.fields["seed_source_stage"].disabled:
+        if self._posted("seed_source_stage") and not self.fields["seed_source_stage"].disabled:
+            # An unposted field keeps the stored source; an empty one clears it.
             defaults["seed_source_stage"] = self.cleaned_data.get("seed_source_stage")
         config, _ = SoccerStageConfig.objects.update_or_create(stage=stage, defaults=defaults)
         self._save_source_cut(config)
+
+    def _effective_source(self, cleaned):
+        """The chosen source, or the stored one when the field was not posted."""
+        if "seed_source_stage" not in self.fields:
+            return None
+        if self._posted("seed_source_stage") or self.fields["seed_source_stage"].disabled:
+            return cleaned.get("seed_source_stage")
+        config = getattr(self.instance, "soccer_config", None)
+        return config.seed_source_stage if config is not None else None
+
+    def _posted(self, name) -> bool:
+        return name in self.fields and self.add_prefix(name) in self.data
 
     def _save_source_cut(self, config):
         """The top-N lives on the source stage's config; write it there through ``save``."""

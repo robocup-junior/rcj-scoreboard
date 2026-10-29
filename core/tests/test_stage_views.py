@@ -403,7 +403,7 @@ def test_a_later_stage_takes_its_teams_from_an_earlier_one_and_sets_the_cut(host
     swiss = StageFactory(league=league, order=1, name="Swiss", stage_type=STAGE_TYPE_SWISS)
     SoccerStageConfig.objects.create(stage=swiss, swiss_rounds=3)
     page = host_client.get(_url("stage_create", league)).content.decode()
-    assert "Teams come from" in page and "Top teams that advance" in page
+    assert "Teams come from" in page and "How many teams it takes" in page
 
     response = host_client.post(
         _url("stage_create", league),
@@ -450,3 +450,106 @@ def test_a_stage_cannot_take_its_teams_from_a_later_stage(host_client, league):
         },
     )
     assert not SoccerStageConfig.objects.filter(stage=first, seed_source_stage=later).exists()
+
+
+def _feeding_pair(league, cut=4):
+    swiss = StageFactory(league=league, order=1, name="Swiss", stage_type=STAGE_TYPE_SWISS)
+    SoccerStageConfig.objects.create(stage=swiss, swiss_rounds=3, num_qualifiers=cut)
+    finals = StageFactory(league=league, order=2, name="Finals", stage_type=STAGE_TYPE_SINGLE_ELIM)
+    SoccerStageConfig.objects.create(stage=finals, se_bracket_size=4, seed_source_stage=swiss)
+    return swiss, finals
+
+
+def _finals_post(finals, **extra):
+    return {
+        "name": finals.name,
+        "stage_type": STAGE_TYPE_SINGLE_ELIM,
+        "se_bracket_size": 4,
+        **extra,
+    }
+
+
+def test_the_receiving_stage_form_edits_the_cut_and_the_source_form_only_shows_it(
+    host_client, league
+):
+    swiss, finals = _feeding_pair(league, cut=4)
+
+    page = host_client.get(_url("stage_edit", league, finals)).content.decode()
+    assert "Teams come from" in page and "How many teams it takes" in page
+
+    response = host_client.post(
+        _url("stage_edit", league, finals),
+        _finals_post(finals, seed_source_stage=swiss.pk, source_top_n=2),
+    )
+    assert response.status_code == 302
+    swiss.soccer_config.refresh_from_db()
+    assert swiss.soccer_config.num_qualifiers == 2  # one stored value, set from the receiver
+
+    source_page = host_client.get(_url("stage_edit", league, swiss))
+    html_text = source_page.content.decode()
+    assert "data-stage-cut-readonly" in html_text
+    assert f'href="{_url("stage_edit", league, finals)}"' in html_text
+    assert "<strong>2</strong>" in html_text
+    assert "source_top_n" not in html_text and "seed_source_stage" not in html_text
+
+
+def test_posting_a_cut_to_the_source_stage_form_changes_nothing(host_client, league):
+    swiss, _finals = _feeding_pair(league, cut=4)
+
+    response = host_client.post(
+        _url("stage_edit", league, swiss),
+        {
+            "name": "Swiss",
+            "stage_type": STAGE_TYPE_SWISS,
+            "swiss_rounds": 3,
+            "source_top_n": 8,
+            "num_qualifiers": 8,
+        },
+    )
+
+    assert response.status_code == 302
+    swiss.soccer_config.refresh_from_db()
+    assert swiss.soccer_config.num_qualifiers == 4
+
+
+def test_the_receiving_stage_keeps_its_source_when_the_field_is_not_posted(host_client, league):
+    swiss, finals = _feeding_pair(league)
+
+    response = host_client.post(
+        _url("stage_edit", league, finals), _finals_post(finals, source_top_n=3)
+    )
+
+    assert response.status_code == 302
+    finals.soccer_config.refresh_from_db()
+    swiss.soccer_config.refresh_from_db()
+    assert finals.soccer_config.seed_source_stage == swiss
+    assert swiss.soccer_config.num_qualifiers == 3
+
+
+def test_choosing_no_source_clears_it(host_client, league):
+    _swiss, finals = _feeding_pair(league)
+
+    host_client.post(_url("stage_edit", league, finals), _finals_post(finals, seed_source_stage=""))
+
+    finals.soccer_config.refresh_from_db()
+    assert finals.soccer_config.seed_source_stage is None
+
+
+def test_source_and_cut_are_locked_once_the_receiving_stage_has_matches(host_client, league):
+    swiss, finals = _feeding_pair(league, cut=4)
+    other = StageFactory(league=league, order=0, name="Group")
+    MatchFactory(stage=finals)
+
+    page = host_client.get(_url("stage_edit", league, finals)).content.decode()
+    assert page.count("disabled") >= 2 and "Fixtures exist; unfreeze to change." in page
+
+    response = host_client.post(
+        _url("stage_edit", league, finals),
+        _finals_post(finals, seed_source_stage=other.pk, source_top_n=2),
+    )
+
+    assert response.status_code == 302
+    finals.soccer_config.refresh_from_db()
+    swiss.soccer_config.refresh_from_db()
+    assert finals.soccer_config.seed_source_stage == swiss
+    assert swiss.soccer_config.num_qualifiers == 4

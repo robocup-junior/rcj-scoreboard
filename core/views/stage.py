@@ -60,6 +60,26 @@ class _StageFormMixin(FormPageMixin):
     def get_form_kwargs(self):
         return {**super().get_form_kwargs(), "league": self.league}
 
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        form = context["form"]
+        context["feeds"] = [
+            {
+                "name": stage.name,
+                "url": reverse(
+                    "tournament:stage_edit",
+                    kwargs={
+                        "slug": self.tournament.slug,
+                        "abbrev": self.league.abbrev,
+                        "pk": stage.pk,
+                    },
+                ),
+            }
+            for stage in getattr(form, "feeds", [])
+        ]
+        context["feed_cut"] = getattr(form, "cut", None)
+        return context
+
     def get_success_url(self):
         return _league_url(self)
 
