@@ -6,7 +6,15 @@ from django import forms
 
 from core.forms.datetime import TournamentDateTimeField
 from core.models import Field
+from core.numbering import natural_name_key
 from soccer.models import Referee
+
+
+def table_label(field) -> str:
+    """ "Table 5 · 1v1" for a typed table, the bare name for "other"."""
+    if field.table_type == "other":
+        return field.name
+    return f"{field.name} \u00b7 {field.get_table_type_display()}"
 
 
 class MatchScheduleForm(forms.Form):
@@ -27,7 +35,12 @@ class MatchScheduleForm(forms.Form):
         self.fields["scheduled_start"].tournament_timezone = zoneinfo.ZoneInfo(tournament.timezone)
         self.fields["scheduled_start"].help_text = f"Local time in {tournament.timezone}."
         # The same rule as the Fields page and auto-place.
-        self.fields["field"].queryset = Field.usable_by(match.stage.league).order_by("name", "id")
+        fields = sorted(Field.usable_by(match.stage.league), key=natural_name_key)
+        self.fields["field"].queryset = Field.objects.filter(pk__in=[f.pk for f in fields])
+        self.fields["field"].choices = [
+            ("", "---------"),
+            *((f.pk, table_label(f)) for f in fields),
+        ]
         self.fields["referees"].queryset = tournament.referees.all()
         self.fields["referees"].disabled = not can_manage_referees
         self.initial.update(
