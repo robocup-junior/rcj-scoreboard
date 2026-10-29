@@ -37,7 +37,7 @@
             </tr>
           {% endif %}
           {% for entry in grp.list %}
-            <tr{% if entry.status == "withdrawn" %} class="is-withdrawn"{% endif %}>
+            <tr{% if entry.status == "withdrawn" %} class="is-withdrawn"{% elif entry.bulk_form.conflict %} class="table-warning"{% endif %}>
               <td>
                 <span class="team-name" style="font-weight:500">{{ entry.team.name }}</span>
               </td>
@@ -47,8 +47,12 @@
                 <td style="text-align:right">
                   {{ entry.bulk_form.id }}{{ entry.bulk_form.orig_group }}{{ entry.bulk_form.orig_seed }}
                   {{ entry.bulk_form.group }}
+                  {% include "stage_entry/_bulk_field_errors.html" with bf=entry.bulk_form.group %}
                 </td>
-                <td style="text-align:right">{{ entry.bulk_form.seed }}</td>
+                <td style="text-align:right">
+                  {{ entry.bulk_form.seed }}
+                  {% include "stage_entry/_bulk_field_errors.html" with bf=entry.bulk_form.seed %}
+                </td>
               {% else %}
                 <td style="text-align:right" class="mono">{{ entry.group|default:"—" }}</td>
                 <td style="text-align:right" class="mono">{{ entry.seed|default:"—" }}</td>

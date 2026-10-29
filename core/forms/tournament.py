@@ -485,6 +485,26 @@ class StageEntryBulkForm(forms.ModelForm):
         for field_name in ("orig_group", "orig_seed"):
             self.fields[field_name].widget.attrs["form"] = "bulk-form"
 
+    conflict = False
+
+    def _flag_invalid(self, names):
+        """Mark the inputs ``is-invalid`` and point them at their (visually hidden) message."""
+        for name in names:
+            widget = self.fields[name].widget
+            widget.attrs["class"] = f"{widget.attrs.get('class', '')} is-invalid".strip()
+            widget.attrs["aria-invalid"] = "true"
+            widget.attrs["aria-describedby"] = f"{self[name].auto_id}_errors"
+
+    def full_clean(self):
+        super().full_clean()
+        if self.is_bound:
+            self._flag_invalid([name for name in ("group", "seed") if name in self.errors])
+
+    def mark_conflict(self):
+        """Highlight a row someone else changed since the page was rendered."""
+        self.conflict = True
+        self._flag_invalid(("group", "seed"))
+
     def changed_fields(self) -> list[str]:
         """The fields the host edited: submitted value differs from the rendered original."""
         return [

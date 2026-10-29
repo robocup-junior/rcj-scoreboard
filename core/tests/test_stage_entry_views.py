@@ -271,11 +271,28 @@ def test_bulk_update_reports_a_concurrent_edit_and_writes_nothing(host_client, s
     body = _bulk_body([a, b], {a: (1, 5), b: (1, 3)}, orig=page_values)
     response = host_client.post(_url("entry_bulk_update", stage), body)
     assert response.status_code == 409
-    assert "changed meanwhile" in response.content.decode()
+    body = response.content.decode()
+    assert "changed meanwhile" in body
     a.refresh_from_db()
     b.refresh_from_db()
     assert a.seed == 1  # nothing saved, even the row that did not conflict
     assert b.seed == 9
+    # The host's submitted values are kept, and only the conflicting row is highlighted.
+    formset = response.context["bulk_formset"]
+    forms = {f.instance.pk: f for f in formset}
+    assert forms[a.pk]["seed"].value() == "5"
+    assert forms[b.pk]["seed"].value() == "3"
+    assert not forms[a.pk].conflict
+    assert forms[b.pk].conflict
+    assert body.count("table-warning") == 1
+    assert 'aria-describedby="id_form-1-seed_errors"' in body
+    # Its "original" is now the stored value, so saving again is an explicit overwrite.
+    assert forms[b.pk]["orig_seed"].value() == "9"
+    assert forms[a.pk]["orig_seed"].value() == "1"
+    body2 = _bulk_body([a, b], {a: (1, 5), b: (1, 3)}, orig={a: (1, 1), b: (1, 9)})
+    assert host_client.post(_url("entry_bulk_update", stage), body2).status_code == 302
+    b.refresh_from_db()
+    assert b.seed == 3
 
 
 def test_bulk_update_does_not_conflict_on_an_untouched_row_edited_meanwhile(host_client, stage):
@@ -317,9 +334,17 @@ def test_bulk_update_rejects_bad_numbers_and_foreign_ids(host_client, stage, lea
     bad = _bulk_body([a], {a: (-1, 1)})
     response = host_client.post(_url("entry_bulk_update", stage), bad)
     assert response.status_code == 200
-    assert "Not saved" in response.content.decode()
+    body = response.content.decode()
+    assert "Not saved" in body
+    # The invalid input itself is flagged and points at a message, not only the summary.
+    assert 'aria-invalid="true"' in body
+    assert 'aria-describedby="id_form-0-group_errors"' in body
+    assert 'id="id_form-0-group_errors"' in body
+    assert "is-invalid" in body
     tampered = _bulk_body([foreign], {foreign: (3, 3)})
-    assert host_client.post(_url("entry_bulk_update", stage), tampered).status_code == 409
+    response = host_client.post(_url("entry_bulk_update", stage), tampered)
+    assert response.status_code == 409
+    assert [f.instance.pk for f in response.context["bulk_formset"]] == [a.pk]
     a.refresh_from_db()
     foreign.refresh_from_db()
     assert (a.group, foreign.group) == (None, None)
@@ -693,3 +718,18 @@ def test_rescue_stage_list_has_no_fixtures_panel(client_for, entry):
     body = client_for("host").get(_url("entry_list", rescue)).content.decode()
     assert 'id="fixtures"' not in body
     assert "Open Progress" not in body
+
+
+def test_bulk_update_409_for_a_vanished_row_keeps_the_other_submitted_values(host_client, stage):
+    a = StageEntryFactory(stage=stage, group=1, seed=1)
+    gone = StageEntryFactory(stage=stage, group=1, seed=2)
+    body = _bulk_body([a, gone], {a: (1, 6)})
+    gone.status = StageEntry.Status.ADVANCED  # left the editable rows meanwhile
+    gone.save(update_fields=["status"])
+    response = host_client.post(_url("entry_bulk_update", stage), body)
+    assert response.status_code == 409
+    formset = response.context["bulk_formset"]
+    assert [f["seed"].value() for f in formset] == ["6"]
+    assert formset.management_form["TOTAL_FORMS"].value() == "1"
+    a.refresh_from_db()
+    assert a.seed == 1

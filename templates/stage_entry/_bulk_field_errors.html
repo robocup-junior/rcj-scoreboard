@@ -1,0 +1,4 @@
+{# Message an inline Group/Seed input points at via aria-describedby; expects ``bf`` (BoundField). #}
+{% if bf.errors or bf.form.conflict %}
+  <span id="{{ bf.auto_id }}_errors" class="visually-hidden">{% for err in bf.errors %}{{ err }} {% endfor %}{% if bf.form.conflict %}Changed meanwhile by someone else; your value is kept, the current one is shown in the summary.{% endif %}</span>
+{% endif %}

@@ -151,10 +151,11 @@ class StageEntryBulkUpdateView(_FixturesPageMixin, _EntryPageMixin, TemplateView
             # An id outside this stage's editable rows (tampered, or the row left meanwhile).
             return self.render_to_response(
                 self.get_context_data(
+                    bulk_formset=self.rebuild_formset(formset),
                     bulk_errors=[
                         "The team list changed meanwhile, so nothing was saved. "
-                        "The page now shows the current rows."
-                    ]
+                        "The page now shows the current rows with your values kept."
+                    ],
                 ),
                 status=409,
             )
@@ -170,13 +171,13 @@ class StageEntryBulkUpdateView(_FixturesPageMixin, _EntryPageMixin, TemplateView
                     continue
                 row = locked.get(form.instance.pk)
                 if row is None:
-                    conflicts.append(form.instance.team.name)
+                    conflicts.append((form.instance.pk, form.instance.team.name))
                     continue
                 if any(
                     blank_if_none(getattr(row, f)) != form.cleaned_data[f"orig_{f}"].strip()
                     for f in fields
                 ):
-                    conflicts.append(row.team.name)
+                    conflicts.append((row.pk, row.team.name))
                     continue
                 edits.append((row, form, fields))
             if not conflicts:
@@ -187,10 +188,12 @@ class StageEntryBulkUpdateView(_FixturesPageMixin, _EntryPageMixin, TemplateView
         if conflicts:
             return self.render_to_response(
                 self.get_context_data(
+                    bulk_formset=self.rebuild_formset(formset, {pk for pk, _ in conflicts}),
                     bulk_errors=[
-                        f"{', '.join(conflicts)} changed meanwhile, so nothing was saved. "
-                        "The page now shows the current values; apply your edits again."
-                    ]
+                        f"{', '.join(name for _, name in conflicts)} changed meanwhile, so "
+                        "nothing was saved. Your values are kept and the changed rows are "
+                        "highlighted; save again to overwrite them."
+                    ],
                 ),
                 status=409,
             )
@@ -214,6 +217,45 @@ class StageEntryBulkUpdateView(_FixturesPageMixin, _EntryPageMixin, TemplateView
             "seeds; no changes were saved.",
         )
         return redirect(self.list_url())
+
+    def rebuild_formset(self, submitted, conflict_pks=frozenset()):
+        """A bound formset over the *current* rows that keeps the host's submitted values.
+
+        Rows that left the stage are dropped (the management form stays consistent with
+        the inputs rendered). A conflicting row's "original" is reset to what is stored
+        now, so saving again is an explicit overwrite instead of another conflict.
+        """
+        sent = {f.instance.pk: f for f in submitted if f.instance.pk is not None}
+        rows = [f.instance for f in self.build_bulk_formset()]
+        data = {
+            "form-TOTAL_FORMS": str(len(rows)),
+            "form-INITIAL_FORMS": str(len(rows)),
+            "form-MIN_NUM_FORMS": "0",
+            "form-MAX_NUM_FORMS": "1000",
+        }
+        for i, row in enumerate(rows):
+            form = sent.get(row.pk)
+            group, seed = row.group, row.seed
+            o_group, o_seed = group, seed
+            if form is not None:
+                group, seed = form.cleaned_data["group"], form.cleaned_data["seed"]
+                if row.pk not in conflict_pks:
+                    o_group = form.cleaned_data["orig_group"].strip()
+                    o_seed = form.cleaned_data["orig_seed"].strip()
+            data.update(
+                {
+                    f"form-{i}-id": str(row.pk),
+                    f"form-{i}-group": blank_if_none(group),
+                    f"form-{i}-seed": blank_if_none(seed),
+                    f"form-{i}-orig_group": blank_if_none(o_group),
+                    f"form-{i}-orig_seed": blank_if_none(o_seed),
+                }
+            )
+        rebuilt = self.build_bulk_formset(data)
+        for form in rebuilt:
+            if form.instance.pk in conflict_pks:
+                form.mark_conflict()
+        return rebuilt
 
     def error_lines(self, formset):
         lines = [str(e) for e in formset.non_form_errors()]
