@@ -44,3 +44,40 @@ def test_parallel_drains_send_each_delivery_once():
         assert sent == 12
         assert len(mail.outbox) == 12
         assert NotificationDelivery.objects.filter(status="sent").count() == 12
+
+
+def test_two_planners_racing_queue_one_reminder():
+    import datetime as dt
+
+    from core.notifications import optin as optins
+    from core.notifications.planner import plan_tournament
+    from core.tests.factories import LeagueFactory, StageFactory, TeamFactory
+    from soccer.tests.factories import MatchFactory
+
+    tournament = TournamentFactory(
+        timezone="UTC", start_date=dt.date(2030, 3, 14), end_date=dt.date(2030, 3, 16)
+    )
+    NotificationSettings.objects.create(tournament=tournament, enabled=True)
+    league = LeagueFactory(tournament=tournament)
+    team = TeamFactory(league=league)
+    team.contacts.create(email="c@example.test", kind="mentor")
+    optins.record_optin(tournament, "c@example.test", source="host")
+    MatchFactory(
+        stage=StageFactory(league=league, status="open"),
+        home_team=team,
+        away_team=TeamFactory(league=league),
+        scheduled_start=dt.datetime(2030, 3, 14, 14, tzinfo=dt.UTC),
+    )
+    plan_tournament(tournament, dt.datetime(2030, 3, 14, 8, tzinfo=dt.UTC))
+    barrier = threading.Barrier(2)
+
+    def run(_):
+        try:
+            barrier.wait()
+            return plan_tournament(tournament, dt.datetime(2030, 3, 14, 13, 40, tzinfo=dt.UTC))
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(2) as pool:
+        list(pool.map(run, range(2)))
+    assert NotificationDelivery.objects.filter(kind="reminder").count() == 1
