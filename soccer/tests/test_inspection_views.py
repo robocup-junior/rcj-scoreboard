@@ -482,7 +482,7 @@ class TestRecording:
         assert resp.status_code == 400
         page = html(resp)
         assert "data-error-summary" in page
-        assert '<a href="#id_result" class="alert-link">' in page
+        assert '<a href="#id_result" class="alert-link jump-link">' in page
         assert not Inspection.objects.exists()
 
     def test_foreign_or_unfielded_robots_404(self, inspector_client, profile, team):

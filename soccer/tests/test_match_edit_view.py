@@ -246,7 +246,7 @@ def test_completed_without_goals_rerenders_with_errors(scorer_client, match):
     assert b"Required for this status." in response.content
     content = response.content.decode()
     assert "data-error-summary" in content
-    assert '<a href="#id_home_goals" class="alert-link">' in content
+    assert '<a href="#id_home_goals" class="alert-link jump-link">' in content
     match.refresh_from_db()
     assert match.status == Match.Status.SCHEDULED
     assert match.version == 0

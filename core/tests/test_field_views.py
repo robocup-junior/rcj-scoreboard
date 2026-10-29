@@ -171,7 +171,7 @@ def test_invalid_post_shows_not_saved_summary_linking_each_field(host_client, le
     assert response.status_code == 400
     assert "data-error-summary" in html
     assert "Not saved" in html
-    assert '<a href="#id_name" class="alert-link">' in html
+    assert '<a href="#id_name" class="alert-link jump-link">' in html
 
 
 def test_get_renders_no_error_summary(host_client, league):
