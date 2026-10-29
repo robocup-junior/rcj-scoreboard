@@ -5,6 +5,7 @@ from django.urls import URLResolver, get_resolver, reverse
 from core import mixins
 from core.apps import CoreConfig
 from core.shorturl import SiteAdminRequiredMixin
+from core.views.volunteer_request import _VolunteerRequestDeciderMixin
 from rescue.portal import TeamPortalMixin
 from rescue.review import _ReviewerOrHostRequiredMixin
 from soccer.apps import SoccerConfig
@@ -33,6 +34,7 @@ def test_apps_use_their_own_appconfig_classes():
 GATES = (
     MatchEditAccessMixin,
     _ReviewerOrHostRequiredMixin,
+    _VolunteerRequestDeciderMixin,
     mixins.CapabilityRequiredMixin,
     mixins.LoginRequiredVisibleMixin,
     mixins.PublicOrMemberMixin,
@@ -273,6 +275,8 @@ EXPECTED_GATES = {
         "tournament:setup_checklist_toggle",
         "tournament:setup_days",
         "tournament:setup_leagues",
+    },
+    "_VolunteerRequestDeciderMixin": {
         "tournament:volunteer_request_decide",
     },
     "LoginRequiredMixin": {

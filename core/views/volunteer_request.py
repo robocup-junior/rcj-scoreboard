@@ -22,10 +22,12 @@ from django.views.generic.edit import FormView
 from django_ratelimit.core import is_ratelimited
 
 from core.archive import TournamentArchived, lock_tournament
-from core.mixins import CapabilityRequiredMixin, LoginRequiredVisibleMixin, archived_response
+from core.default_roles import HOST_ADDED, SELF_ADDED, grant_default_roles
+from core.mixins import LoginRequiredVisibleMixin, RoleRequiredMixin, archived_response
 from core.models import PendingToast, VolunteerRequest
-from core.roles import Cap
+from core.models_volunteer import Volunteer
 from core.views.join import JoinForm, enlist_referee, notify_hosts, qr_svg
+from core.volunteer_requests import PEER, decider_kind
 
 logger = logging.getLogger(__name__)
 
@@ -59,11 +61,30 @@ class VolunteerRequestForm(JoinForm):
         help_text="Optional, e.g. your refereeing experience or when you can help.",
     )
 
+    referee = forms.BooleanField(
+        label="I can referee",
+        required=False,
+        initial=True,
+        help_text="Untick if you want to help in another way.",
+    )
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         if "leagues" in self.fields:
             self.fields["leagues"].label = "Preferred leagues"
             self.fields["leagues"].help_text = "The leagues you would like to referee."
+            self.fields["leagues"].required = False
+
+    def clean(self):
+        cleaned = super().clean()
+        if (
+            cleaned.get("referee")
+            and "leagues" in self.fields
+            and not cleaned.get("leagues")
+            and "leagues" not in self.errors
+        ):
+            self.add_error("leagues", "Choose the leagues you can referee, or untick referee.")
+        return cleaned
 
 
 class VolunteerRequestView(LoginRequiredVisibleMixin, FormView):
@@ -169,6 +190,7 @@ class VolunteerRequestView(LoginRequiredVisibleMixin, FormView):
                     first_name=data["first_name"],
                     last_name=data["last_name"],
                     note=data["note"],
+                    referee=data["referee"],
                 )
                 volunteer_request.leagues.set(data.get("leagues", []))
                 notify_hosts(
@@ -203,10 +225,36 @@ def _notify_requester(volunteer_request, *, level, text, subject, body):
         )
 
 
-class VolunteerRequestDecideView(CapabilityRequiredMixin, View):
-    """POST ``action=approve|deny`` on one of the tournament's pending volunteer requests."""
+class _VolunteerRequestDeciderMixin(RoleRequiredMixin):
+    """Who may decide a request: hosts, the committees of the requested leagues' sports and, if
+    the tournament allows it, its other volunteers (``core.volunteer_requests``)."""
 
-    required_caps = Cap.TOURNAMENT_SETTINGS
+    @cached_property
+    def target(self) -> VolunteerRequest:
+        # Scoped to the URL tournament so a foreign pk 404s.
+        return get_object_or_404(self.tournament.volunteer_requests, pk=self.kwargs["pk"])
+
+    @cached_property
+    def decider(self) -> str | None:
+        return decider_kind(self.request.user, self.tournament, self.staff, self.target)
+
+    def has_required_role(self, user, tournament) -> bool:
+        return self.decider is not None
+
+    def permission_denied_message(self) -> str:
+        return (
+            "Only the tournament's hosts, the committee of the requested league's sport and "
+            "(if the hosts allow it) its other volunteers can decide a volunteer request."
+        )
+
+
+class VolunteerRequestDecideView(_VolunteerRequestDeciderMixin, View):
+    """POST ``action=approve|deny`` on one of the tournament's pending volunteer requests.
+
+    Accepting makes a volunteer record with the tournament's default roles, and a referee if
+    they ticked refereeing.
+    """
+
     http_method_names = ["post"]
 
     def post(self, request, *args, **kwargs):
@@ -216,8 +264,7 @@ class VolunteerRequestDecideView(CapabilityRequiredMixin, View):
             return archived_response(request, exc.tournament)
 
     def _decide(self, request, **kwargs):
-        # Scoped to the URL tournament so a foreign pk 404s.
-        target = get_object_or_404(self.tournament.volunteer_requests, pk=kwargs["pk"])
+        target = self.target
         action = request.POST.get("action")
         if action not in ("approve", "deny"):
             return self._back()
@@ -231,7 +278,9 @@ class VolunteerRequestDecideView(CapabilityRequiredMixin, View):
             )
             if req is not None:
                 if action == "approve":
-                    self._enlist(req)
+                    if req.referee:
+                        self._enlist(req)
+                    self._add_volunteer(req)
                 req.status = (
                     VolunteerRequest.Status.APPROVED
                     if action == "approve"
@@ -244,7 +293,11 @@ class VolunteerRequestDecideView(CapabilityRequiredMixin, View):
             messages.info(request, f"The request from {target.full_name} was already decided.")
         elif action == "approve":
             self._notify_approved(req)
-            messages.success(request, f"Approved {req.full_name}. They are now a referee.")
+            messages.success(
+                request,
+                f"Accepted {req.full_name}: now a volunteer"
+                + (" and a referee." if req.referee else "."),
+            )
         elif self.tournament.referees.filter(user=req.user).exists():
             # They joined another way while it waited; "declined" would tell a referee otherwise.
             messages.info(
@@ -277,6 +330,42 @@ class VolunteerRequestDecideView(CapabilityRequiredMixin, View):
                 return
             except IntegrityError:
                 pass  # they joined with the join link a moment ago
+
+    def _add_volunteer(self, req):
+        """The volunteer-manager row for the requester, with the tournament's default roles.
+
+        An existing row linked to the account, or one with the same email, is reused. Roles:
+        a host or committee accepting is "added by a host" (the roles that person may grant);
+        another volunteer accepting is a peer add, so the tournament's self/peer-added
+        setting decides whether the default roles apply at all.
+        """
+        tournament, user = self.tournament, req.user
+        volunteer = tournament.volunteers.filter(user=user).first()
+        if volunteer is None and user.email:
+            volunteer = tournament.volunteers.filter(email__iexact=user.email, user=None).first()
+            if volunteer is not None:
+                volunteer.user = user
+                volunteer.save(update_fields=["user"])
+        if volunteer is None:
+            sports = {lg.league_type for lg in req.leagues.all()}
+            volunteer = Volunteer.objects.create(
+                tournament=tournament,
+                first_name=req.first_name,
+                last_name=req.last_name,
+                email=user.email.lower(),
+                user=user,
+                league_type=sports.pop() if len(sports) == 1 else "",
+                preferences=req.note,
+            )
+        peer = self.decider == PEER
+        grant_default_roles(
+            self.request,
+            tournament,
+            user,
+            actor=None if peer else self.request.user,
+            added_by=SELF_ADDED if peer else HOST_ADDED,
+            granted_by=self.request.user,
+        )
 
     def _notify_approved(self, req):
         tournament = self.tournament
