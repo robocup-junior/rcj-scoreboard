@@ -374,6 +374,8 @@ class TeamEventSeriesView(_EventAccessMixin, TemplateView):
             "slot_minutes": data["slot_minutes"],
             "gap_minutes": data["gap_minutes"],
             "field": data["field"] or None,
+            "staff_referees": list(data["staff_referees"]),
+            "staff_users": list(data["staff_users"]),
         }
         creating = request.POST.get("create") == "1" or request.POST.get("confirm_overlaps") == "1"
         if not creating:
@@ -394,8 +396,6 @@ class TeamEventSeriesView(_EventAccessMixin, TemplateView):
                 kind=data["kind"],
                 place=data["place"],
                 staff=data["staff"],
-                staff_referees=list(data["staff_referees"]),
-                staff_users=list(data["staff_users"]),
                 reminder_lead_minutes=data["reminder_lead_minutes"],
                 confirm=request.POST.get("confirm_overlaps") == "1",
                 **options,

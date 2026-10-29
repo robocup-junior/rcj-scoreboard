@@ -27,14 +27,16 @@ from django.utils import timezone
 
 from core.archive import lock_tournament
 from core.audit import log_change
-from core.models import Field, Team, Tournament
+from core.models import Field, Team, TeamContact, Tournament
 from core.team_event_models import TeamEvent
 
 Span = tuple[datetime.datetime, datetime.datetime]
 
-#: A Rescue run stores only its start. Its length is a generator setting that is not kept,
-#: so a run counts as this long when checking an event against it.
+#: A Rescue run stores only its start; it lasts its round's slot length (``RescueRound.
+#: slot_minutes``). A run with no round counts as this long.
 RESCUE_RUN_WINDOW = datetime.timedelta(minutes=12)
+#: The longest a round's slot can be (the model's cap), for the pre-filter on run starts.
+_LONGEST_RUN = datetime.timedelta(minutes=480)
 #: The longest soccer slot the pre-filter allows for; the exact end is checked afterwards.
 _LONGEST_MATCH = datetime.timedelta(hours=3)
 #: Warning lines shown at most (a whole-league event can overlap hundreds of games).
@@ -45,6 +47,9 @@ TEAM_RUN = "team_run"
 TEAM_EVENT = "team_event"
 FIELD_GAME = "field_game"
 FIELD_EVENT = "field_event"
+STAFF_GAME = "staff_game"
+STAFF_REFEREEING = "staff_refereeing"
+STAFF_EVENT = "staff_event"
 OUTSIDE_DATES = "outside_dates"
 
 
@@ -78,6 +83,9 @@ class Probe:
     team_ids: frozenset[int]
     field_id: int | None = None
     exclude_pk: int | None = None
+    #: The people running the event: linked referees (``Referee`` pks) and accounts (user pks).
+    staff_referee_ids: frozenset[int] = frozenset()
+    staff_user_ids: frozenset[int] = frozenset()
 
 
 # --- Who an event is for ---------------------------------------------------------------
@@ -204,6 +212,76 @@ def _clash(a_start, a_end, b_start, b_end) -> bool:
     return a_start < b_end and b_start < a_end
 
 
+def run_end(run) -> datetime.datetime:
+    """When a Rescue run ends: its start plus its round's slot length."""
+    window = (
+        datetime.timedelta(minutes=run.round.slot_minutes)
+        if run.round_id is not None
+        else RESCUE_RUN_WINDOW
+    )
+    return run.start_time + window
+
+
+@dataclass(frozen=True)
+class Person:
+    """Someone running an event: a referee row, an account, or both (one person)."""
+
+    key: str
+    name: str
+    referee_id: int | None
+    email: str
+    user_id: int | None = None
+
+
+def staff_people(tournament, referee_ids: Iterable[int], user_ids: Iterable[int]) -> dict:
+    """``{("r", pk) | ("u", pk): Person}`` for the given referees and accounts.
+
+    An account that is also a referee of this tournament is the same person as that referee,
+    so one ``Person`` answers to both keys.
+    """
+    from core.models import User
+    from soccer.models import Referee
+
+    referee_ids, user_ids = set(referee_ids), set(user_ids)
+    if not referee_ids and not user_ids:
+        return {}
+    referees = list(
+        Referee.objects.filter(
+            Q(pk__in=referee_ids) | Q(user_id__in=user_ids), tournament=tournament
+        ).select_related("user")
+    )
+    found = {}
+    for ref in referees:
+        email = ((ref.user.email if ref.user_id else ref.login_email) or "").strip().lower()
+        person = Person(
+            f"r{ref.pk}",
+            f"{ref.first_name} {ref.last_name}".strip(),
+            ref.pk,
+            email,
+            ref.user_id,
+        )
+        found[("r", ref.pk)] = person
+        if ref.user_id:
+            found[("u", ref.user_id)] = person
+    for user in User.objects.filter(pk__in=user_ids):
+        if ("u", user.pk) not in found:
+            label = user.get_full_name() or user.email
+            found[("u", user.pk)] = Person(
+                f"u{user.pk}", label, None, (user.email or "").lower(), user.pk
+            )
+    return found
+
+
+def _probe_people(probe: Probe, people: dict) -> list[Person]:
+    chosen = {
+        people[key]
+        for key in [("r", pk) for pk in probe.staff_referee_ids]
+        + [("u", pk) for pk in probe.staff_user_ids]
+        if key in people
+    }
+    return sorted(chosen, key=lambda person: (person.name, person.key))
+
+
 def overlap_warnings(tournament, probes: list[Probe]) -> dict[object, list[EventWarning]]:
     """Warnings per probe key: games, Rescue runs and other events in the way.
 
@@ -222,11 +300,33 @@ def overlap_warnings(tournament, probes: list[Probe]) -> dict[object, list[Event
     hi = max(p.ends_at for p in probes)
     team_ids = set().union(*(p.team_ids for p in probes))
     field_ids = {p.field_id for p in probes if p.field_id is not None}
-    names = dict(Team.objects.filter(pk__in=team_ids).values_list("pk", "name"))
+    people = staff_people(
+        tournament,
+        set().union(*(p.staff_referee_ids for p in probes)),
+        set().union(*(p.staff_user_ids for p in probes)),
+    )
+    # A person running an event who is also a team's contact has that team's games and runs
+    # of their own.
+    own_teams: dict[str, set[int]] = defaultdict(set)
+    emails = {person.email: person for person in people.values() if person.email}
+    if emails:
+        from django.db.models.functions import Lower
+
+        for team_id, email in (
+            TeamContact.objects.filter(team__league__tournament=tournament)
+            .annotate(lowered=Lower("email"))
+            .filter(lowered__in=list(emails))
+            .values_list("team_id", "lowered")
+        ):
+            own_teams[emails[email].key].add(team_id)
+    own_team_ids = set().union(*own_teams.values()) if own_teams else set()
+    watched_teams = team_ids | own_team_ids
+    staff_referee_ids = {p.referee_id for p in people.values() if p.referee_id is not None}
+    names = dict(Team.objects.filter(pk__in=watched_teams).values_list("pk", "name"))
     field_names = dict(Field.objects.filter(pk__in=field_ids).values_list("pk", "name"))
 
     games = []
-    if team_ids or field_ids:
+    if watched_teams or field_ids or staff_referee_ids:
         games = list(
             Match.objects.filter(
                 stage__league__tournament=tournament,
@@ -235,10 +335,12 @@ def overlap_warnings(tournament, probes: list[Probe]) -> dict[object, list[Event
                 is_bye=False,
             )
             .filter(
-                Q(home_team_id__in=team_ids)
-                | Q(away_team_id__in=team_ids)
+                Q(home_team_id__in=watched_teams)
+                | Q(away_team_id__in=watched_teams)
                 | Q(field_id__in=field_ids)
+                | Q(match_referees__referee_id__in=staff_referee_ids)
             )
+            .distinct()
             .exclude(status__in=[Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
             .select_related(
                 "stage__league__tournament__schedule_template",
@@ -249,21 +351,34 @@ def overlap_warnings(tournament, probes: list[Probe]) -> dict[object, list[Event
         list(
             RescueRun.objects.filter(
                 stage__league__tournament=tournament,
-                team_id__in=team_ids,
-                start_time__gte=lo - RESCUE_RUN_WINDOW,
+                team_id__in=watched_teams,
+                start_time__gte=lo - _LONGEST_RUN,
                 start_time__lt=hi,
-            ).exclude(status=RescueRun.Status.CANCELLED)
+            )
+            .exclude(status=RescueRun.Status.CANCELLED)
+            .select_related("round")
         )
-        if team_ids
+        if watched_teams
         else []
     )
+    assigned: dict[int, set[int]] = defaultdict(set)
+    if staff_referee_ids and games:
+        from soccer.models import MatchReferee
+
+        for match_id, referee_id in MatchReferee.objects.filter(
+            match_id__in=[m.pk for m in games], referee_id__in=staff_referee_ids
+        ).values_list("match_id", "referee_id"):
+            assigned[match_id].add(referee_id)
     events = list(
-        _blocking(tournament, lo, hi).prefetch_related("teams", "leagues").select_related("field")
+        _blocking(tournament, lo, hi)
+        .prefetch_related("teams", "leagues", "staff_referees", "staff_users")
+        .select_related("field")
     )
     members = audiences(events)
 
     for probe in probes:
         out = result[probe.key]
+        crew = _probe_people(probe, people)
         for match in games:
             start = match.scheduled_start
             end = start + effective_match_duration(match)
@@ -278,12 +393,28 @@ def overlap_warnings(tournament, probes: list[Probe]) -> dict[object, list[Event
                 out.append(
                     EventWarning(FIELD_GAME, f"{field_names[probe.field_id]} is used by {label}")
                 )
+            for person in crew:
+                if person.referee_id in assigned.get(match.pk, ()):
+                    out.append(EventWarning(STAFF_REFEREEING, f"{person.name} referees {label}"))
+                elif {match.home_team_id, match.away_team_id} & own_teams.get(person.key, set()):
+                    out.append(EventWarning(STAFF_GAME, f"{person.name}'s team plays {label}"))
         for run in runs:
+            for person in crew:
+                if run.team_id in own_teams.get(person.key, ()) and _clash(
+                    probe.starts_at, probe.ends_at, run.start_time, run_end(run)
+                ):
+                    out.append(
+                        EventWarning(
+                            STAFF_GAME,
+                            f"{person.name}'s team {names[run.team_id]} has a Rescue run "
+                            f"at {_hhmm(run.start_time, tz)}",
+                        )
+                    )
             if run.team_id in probe.team_ids and _clash(
                 probe.starts_at,
                 probe.ends_at,
                 run.start_time,
-                run.start_time + RESCUE_RUN_WINDOW,
+                run_end(run),
             ):
                 out.append(
                     EventWarning(
@@ -303,6 +434,13 @@ def overlap_warnings(tournament, probes: list[Probe]) -> dict[object, list[Event
                 out.append(
                     EventWarning(FIELD_EVENT, f"{field_names[probe.field_id]} is held by {label}")
                 )
+            referee_ids = {r.pk for r in event.staff_referees.all()}
+            user_ids = {u.pk for u in event.staff_users.all()}
+            for person in crew:
+                if person.referee_id in referee_ids or (
+                    person.user_id is not None and person.user_id in user_ids
+                ):
+                    out.append(EventWarning(STAFF_EVENT, f"{person.name} also runs {label}"))
     return result
 
 
@@ -317,6 +455,8 @@ def conflict_count(tournament, events: list[TeamEvent]) -> dict[int, int]:
             team_ids=frozenset(members[event.pk]),
             field_id=event.field_id,
             exclude_pk=event.pk,
+            staff_referee_ids=frozenset(r.pk for r in event.staff_referees.all()),
+            staff_user_ids=frozenset(u.pk for u in event.staff_users.all()),
         )
         for event in events
         if not event.is_cancelled
@@ -402,6 +542,8 @@ def _probe(data, *, key=None, exclude_pk=None) -> Probe:
         team_ids=frozenset(ids),
         field_id=pitch.pk if pitch else None,
         exclude_pk=exclude_pk,
+        staff_referee_ids=frozenset(r.pk for r in data.get("staff_referees", ())),
+        staff_user_ids=frozenset(u.pk for u in data.get("staff_users", ())),
     )
 
 
@@ -535,7 +677,15 @@ class SeriesPlan:
 
 
 def plan_series(
-    tournament, teams: list[Team], *, start, slot_minutes: int, gap_minutes: int = 0, field=None
+    tournament,
+    teams: list[Team],
+    *,
+    start,
+    slot_minutes: int,
+    gap_minutes: int = 0,
+    field=None,
+    staff_referees=(),
+    staff_users=(),
 ) -> SeriesPlan:
     """One slot per team, ``slot_minutes`` long and ``slot_minutes + gap_minutes`` apart.
 
@@ -558,6 +708,8 @@ def plan_series(
             ends_at=e,
             team_ids=frozenset({team.pk}),
             field_id=field.pk if field else None,
+            staff_referee_ids=frozenset(r.pk for r in staff_referees),
+            staff_user_ids=frozenset(u.pk for u in staff_users),
         )
         for index, (team, s, e) in enumerate(plan.slots)
     ]
@@ -602,6 +754,8 @@ def create_series(
             slot_minutes=slot_minutes,
             gap_minutes=gap_minutes,
             field=field,
+            staff_referees=staff_referees,
+            staff_users=staff_users,
         )
         if plan.warnings and not confirm:
             raise TeamEventNeedsConfirmation(plan.flat_warnings)

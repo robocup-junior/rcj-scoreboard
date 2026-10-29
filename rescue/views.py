@@ -959,6 +959,7 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
             form.add_error(None, " ".join(errors[:5]))
             return self.render_to_response(self.get_context_data(generator_form=form), status=400)
         request.session[self._session_key(stage)] = preview
+        request.session[self._slot_key(stage)] = data["slot_minutes"]
         request.session.pop(self._imported_key(stage), None)
         messages.info(request, f"Generated {len(preview)} runs. Review, then save the runs.")
         return self._schedule_redirect(stage)
@@ -1014,6 +1015,7 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
             return self.render_to_response(ctx, status=400)
 
         request.session[self._session_key(stage)] = preview
+        request.session.pop(self._slot_key(stage), None)
         request.session[self._imported_key(stage)] = True
         messages.info(request, f"Parsed {len(preview)} rows. Review, then save the runs.")
         return self._schedule_redirect(stage)
@@ -1069,6 +1071,22 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
             )
         return to_create, errors
 
+    def _slot_key(self, stage):
+        return f"{self._session_key(stage)}:slot"
+
+    def _record_slot_length(self, request, stage, preview):
+        """A generated schedule's slot length becomes its rounds' run length (the one team
+        events check overlaps against). An imported schedule carries none and changes nothing."""
+        minutes = request.session.get(self._slot_key(stage))
+        if not minutes:
+            return
+        names = {row["round"] for row in preview}
+        for round_ in RescueRound.objects.filter(
+            tournament=self.tournament, name__in=names
+        ).exclude(slot_minutes=minutes):
+            round_.slot_minutes = minutes
+            round_.save(update_fields=["slot_minutes"])
+
     def _execute(self, request, stage):
         key = self._session_key(stage)
         preview = request.session.get(key)
@@ -1090,7 +1108,9 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
                 actor=request.user,
                 changes_for=created_changes,
             )
+            self._record_slot_length(request, stage, preview)
             del request.session[key]
+            request.session.pop(self._slot_key(stage), None)
             request.session.pop(self._imported_key(stage), None)
         messages.success(request, f"Saved {len(to_create)} runs.")
         return redirect(

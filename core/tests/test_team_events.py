@@ -393,3 +393,306 @@ def test_series_refuses_nothing_to_do_and_foreign_teams(tournament):
         create_series(tournament, [foreign], **args)
     with pytest.raises(TeamEventError):
         plan_series(tournament, [foreign], start=at(tournament, 9), slot_minutes=0)
+
+
+# --- Rescue runs last their round's slot length (#435, decision 2026-10-29) ---------------
+
+
+@pytest.fixture
+def rescue_world(tournament):
+    from core.tests.factories import StageFactory
+    from rescue.tests.factories import RescueFieldFactory, RescueRoundFactory
+
+    league = LeagueFactory(tournament=tournament, league_type="rescue", abbrev="RES")
+    stage = StageFactory(league=league, league_app="rescue", stage_type="rescue_line")
+    team = TeamFactory(league=league, name="Rescuers")
+    return {
+        "league": league,
+        "stage": stage,
+        "team": team,
+        "field": RescueFieldFactory(tournament=tournament),
+        "round_factory": RescueRoundFactory,
+    }
+
+
+def _run(tournament, world, *, slot_minutes, start_hour=10, start_minute=0):
+    from rescue.tests.factories import RescueRunFactory
+
+    round_ = world["round_factory"](tournament=tournament, slot_minutes=slot_minutes)
+    return RescueRunFactory(
+        stage=world["stage"],
+        team=world["team"],
+        field=world["field"],
+        round=round_,
+        map=None,
+        start_time=at(tournament, start_hour, start_minute),
+    )
+
+
+def _kinds(error):
+    return [w.kind for w in error.value.warnings]
+
+
+def test_a_rescue_run_blocks_for_its_rounds_slot_length(tournament, rescue_world):
+    team = rescue_world["team"]
+    _run(tournament, rescue_world, slot_minutes=30)
+    # 10:20 is past the old fixed 12 minutes but inside this round's 30-minute slot.
+    inside = data(
+        tournament, teams=[team], starts_at=at(tournament, 10, 20), ends_at=at(tournament, 10, 35)
+    )
+    with pytest.raises(TeamEventNeedsConfirmation) as error:
+        save_team_event(tournament, inside)
+    assert "team_run" in _kinds(error)
+    after = data(
+        tournament, teams=[team], starts_at=at(tournament, 10, 30), ends_at=at(tournament, 10, 45)
+    )
+    assert save_team_event(tournament, after).pk
+
+
+def test_a_short_rescue_slot_does_not_warn_after_it_ends(tournament, rescue_world):
+    team = rescue_world["team"]
+    _run(tournament, rescue_world, slot_minutes=5)
+    after = data(
+        tournament, teams=[team], starts_at=at(tournament, 10, 6), ends_at=at(tournament, 10, 20)
+    )
+    assert save_team_event(tournament, after).pk  # the old fixed 12 minutes would have warned
+
+
+def test_a_rescue_run_without_a_round_keeps_the_default_window(tournament, rescue_world):
+    from rescue.tests.factories import RescueRunFactory
+
+    RescueRunFactory(
+        stage=rescue_world["stage"],
+        team=rescue_world["team"],
+        field=rescue_world["field"],
+        round=None,
+        map=None,
+        start_time=at(tournament, 10),
+    )
+    inside = data(
+        tournament,
+        teams=[rescue_world["team"]],
+        starts_at=at(tournament, 10, 11),
+        ends_at=at(tournament, 10, 20),
+    )
+    with pytest.raises(TeamEventNeedsConfirmation) as error:
+        save_team_event(tournament, inside)
+    assert "team_run" in _kinds(error)
+
+
+# --- any number of any kind of team from any league ---------------------------------------
+
+
+@pytest.fixture
+def mixed_audience(tournament, league, rescue_world, stage):
+    """A soccer league, a Rescue league, and a third soccer league, with teams in each."""
+    other = LeagueFactory(tournament=tournament, abbrev="EV", name="Evolution")
+    soccer_teams = [TeamFactory(league=league, name=f"Soccer {i}") for i in range(3)]
+    other_team = TeamFactory(league=other, name="Other soccer")
+    return {
+        "soccer": soccer_teams,
+        "other": other_team,
+        "rescue": rescue_world["team"],
+        "rescue_league": rescue_world["league"],
+        "league": league,
+        "other_league": other,
+    }
+
+
+def test_an_event_takes_teams_of_several_leagues_and_both_sports(tournament, mixed_audience):
+    world = mixed_audience
+    event = save_team_event(
+        tournament,
+        data(
+            tournament,
+            leagues=[world["rescue_league"]],
+            teams=[world["soccer"][0], world["other"]],
+        ),
+    )
+    assert audience_team_ids(event) == {
+        world["rescue"].pk,
+        world["soccer"][0].pk,
+        world["other"].pk,
+    }
+    assert event_league_ids(event) == {
+        world["rescue_league"].pk,
+        world["soccer"][0].league_id,
+        world["other"].league_id,
+    }
+    spans = team_event_intervals(tournament)
+    assert set(spans) == audience_team_ids(event)
+
+
+def test_a_mixed_event_takes_any_count_including_a_whole_soccer_and_rescue_league(
+    tournament, mixed_audience
+):
+    world = mixed_audience
+    event = save_team_event(
+        tournament,
+        data(tournament, leagues=[world["league"], world["rescue_league"], world["other_league"]]),
+    )
+    assert audience_team_ids(event) == {
+        *(t.pk for t in world["soccer"]),
+        world["other"].pk,
+        world["rescue"].pk,
+    }
+    single = save_team_event(
+        tournament,
+        data(
+            tournament,
+            name="Solo",
+            teams=[world["rescue"]],
+            starts_at=at(tournament, 12),
+            ends_at=at(tournament, 12, 15),
+        ),
+    )
+    assert audience_team_ids(single) == {world["rescue"].pk}
+
+
+def test_a_mixed_event_warns_about_a_game_and_a_run_of_its_teams(
+    tournament, mixed_audience, rescue_world, stage
+):
+    from soccer.models import Match
+
+    world = mixed_audience
+    MatchFactory(
+        stage=stage,
+        home_team=world["soccer"][1],
+        away_team=world["soccer"][2],
+        scheduled_start=at(tournament, 10, 5),
+        status=Match.Status.SCHEDULED,
+    )
+    _run(tournament, rescue_world, slot_minutes=15, start_minute=0)
+    with pytest.raises(TeamEventNeedsConfirmation) as error:
+        save_team_event(
+            tournament,
+            data(tournament, leagues=[world["rescue_league"]], teams=[world["soccer"][1]]),
+        )
+    assert {"team_game", "team_run"} <= set(_kinds(error))
+
+
+def test_a_mixed_series_gives_every_team_its_own_slot(tournament, mixed_audience):
+    world = mixed_audience
+    teams = [world["rescue"], world["soccer"][0], world["other"]]
+    created = create_series(
+        tournament,
+        teams,
+        name="Interview",
+        kind="interview",
+        start=at(tournament, 9),
+        slot_minutes=10,
+        place="Room A",
+    )
+    assert len(created) == 3
+    assert {tuple(event.teams.all()) for event in created} == {(t,) for t in teams}
+    assert {e.starts_at for e in created} == {at(tournament, 9, m) for m in (0, 10, 20)}
+
+
+# --- the people running an event are checked for clashes too ------------------------------
+
+
+def _assigned(match, referee):
+    from soccer.tests.factories import MatchRefereeFactory
+
+    return MatchRefereeFactory(match=match, referee=referee)
+
+
+def test_a_referee_running_an_event_is_warned_about_their_own_assignment(
+    tournament, league, stage, team
+):
+    from soccer.models import Match
+
+    referee = RefereeFactory(tournament=tournament, first_name="Rita", last_name="Ref")
+    match = MatchFactory(
+        stage=stage,
+        scheduled_start=at(tournament, 10, 5),
+        status=Match.Status.SCHEDULED,
+    )
+    _assigned(match, referee)
+    with pytest.raises(TeamEventNeedsConfirmation) as error:
+        save_team_event(tournament, data(tournament, teams=[team], staff_referees=[referee]))
+    assert "staff_refereeing" in _kinds(error)
+    assert any("Rita Ref referees" in w.text for w in error.value.warnings)
+    saved = save_team_event(
+        tournament, data(tournament, teams=[team], staff_referees=[referee]), confirm=True
+    )
+    assert LogEntry.objects.filter(
+        object_pk=str(saved.pk),
+        content_type__model="teamevent",
+        changes__has_key="confirmed_overlap",
+    ).exists()
+
+
+def test_an_account_running_an_event_counts_as_its_linked_referee(tournament, league, stage, team):
+    from core.tests.factories import UserFactory
+    from soccer.models import Match
+
+    user = UserFactory()
+    referee = RefereeFactory(tournament=tournament, user=user)
+    match = MatchFactory(
+        stage=stage, scheduled_start=at(tournament, 10, 5), status=Match.Status.SCHEDULED
+    )
+    _assigned(match, referee)
+    with pytest.raises(TeamEventNeedsConfirmation) as error:
+        save_team_event(tournament, data(tournament, teams=[team], staff_users=[user]))
+    assert "staff_refereeing" in _kinds(error)
+
+
+def test_a_staff_member_who_is_a_team_contact_is_warned_about_that_teams_game(
+    tournament, league, stage, team
+):
+    from core.tests.factories import UserFactory
+    from soccer.models import Match
+
+    user = UserFactory(email="coach@example.test")
+    own = TeamFactory(league=league, name="Coach's team")
+    own.contacts.create(email="Coach@Example.test", kind="mentor")
+    MatchFactory(
+        stage=stage,
+        home_team=own,
+        away_team=TeamFactory(league=league),
+        scheduled_start=at(tournament, 10, 5),
+        status=Match.Status.SCHEDULED,
+    )
+    with pytest.raises(TeamEventNeedsConfirmation) as error:
+        save_team_event(tournament, data(tournament, teams=[team], staff_users=[user]))
+    assert "staff_game" in _kinds(error)
+
+
+def test_a_person_running_two_overlapping_events_is_warned(tournament, league, team):
+    referee = RefereeFactory(tournament=tournament)
+    first = make(tournament, teams=[team], name="Interview A")
+    first.staff_referees.set([referee])
+    other = TeamFactory(league=league, name="Beta")
+    with pytest.raises(TeamEventNeedsConfirmation) as error:
+        save_team_event(tournament, data(tournament, teams=[other], staff_referees=[referee]))
+    assert "staff_event" in _kinds(error)
+
+
+def test_staff_clashes_are_checked_in_a_series_and_cancelled_events_are_silent(
+    tournament, league, stage, team
+):
+    from soccer.models import Match
+
+    referee = RefereeFactory(tournament=tournament)
+    match = MatchFactory(
+        stage=stage, scheduled_start=at(tournament, 9, 5), status=Match.Status.SCHEDULED
+    )
+    _assigned(match, referee)
+    plan = plan_series(
+        tournament, [team], start=at(tournament, 9), slot_minutes=15, staff_referees=[referee]
+    )
+    assert any(w.kind == "staff_refereeing" for w in plan.flat_warnings)
+    with pytest.raises(TeamEventNeedsConfirmation):
+        create_series(
+            tournament,
+            [team],
+            name="Interview",
+            kind="interview",
+            start=at(tournament, 9),
+            slot_minutes=15,
+            place="Room",
+            staff_referees=[referee],
+        )
+    cancelled = data(tournament, teams=[team], staff_referees=[referee], status="cancelled")
+    assert save_team_event(tournament, cancelled).status == "cancelled"
