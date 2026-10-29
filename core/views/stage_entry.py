@@ -220,6 +220,16 @@ class StageEntryDeleteView(_EntryPageMixin, ConfirmDeleteView):
             )
         return None
 
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        # A direct GET of the URL must not promise a removal the POST would refuse:
+        # show the refusal instead of the confirm box and button.
+        refusal = self.check_deletable()
+        if refusal:
+            ctx["delete_error"] = refusal
+            ctx["confirm_refused"] = True
+        return ctx
+
     def get_confirm_heading(self):
         return f"Remove {self.object.team.name} from {self.stage.name}?"
 

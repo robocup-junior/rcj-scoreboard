@@ -219,6 +219,17 @@ def test_delete_refused_on_a_frozen_stage(host_client, frozen_entry):
     assert StageEntry.objects.filter(pk=frozen_entry.pk).exists()
 
 
+def test_delete_confirm_on_a_frozen_stage_shows_the_refusal_not_the_warning(
+    host_client, frozen_entry
+):
+    response = host_client.get(_url("entry_delete", frozen_entry.stage, frozen_entry))
+    body = response.content.decode()
+    assert response.status_code == 200
+    assert "Remove is unavailable" in body
+    assert "has no fixtures yet" not in body
+    assert "btn-danger" not in body
+
+
 def test_delete_confirm_says_what_goes(host_client, stage):
     entry = StageEntryFactory(stage=stage, group=2, seed=3)
     body = host_client.get(_url("entry_delete", stage, entry)).content.decode()
