@@ -652,7 +652,8 @@ def test_swiss_round_in_progress_offers_no_next_step(host_client, swiss_after_ro
 
 def test_swiss_round_with_only_cancelled_matches_offers_the_next_round(host_client, fixture_league):
     stage = _stage_with_fixtures(fixture_league, STAGE_TYPE_SWISS, 4, swiss_rounds=3)
-    stage.matches.filter(is_bye=False).update(status=Match.Status.CANCELLED)
+    with unlogged_writes("test data: every match of the round is cancelled"):
+        stage.matches.filter(is_bye=False).update(status=Match.Status.CANCELLED)
     response = host_client.get(_league_url("league_detail", stage.league))
     assert _steps(response) == {stage.name: ("swiss_round", "Generate round 2 of 3")}
     assert "● Round 1 of 3 done" in response.content.decode()
@@ -696,7 +697,8 @@ def test_early_exit_is_not_offered_when_a_stage_follows_or_to_non_configurers(
 
 def test_fully_cancelled_stage_shows_no_results_not_complete(host_client, fixture_league):
     stage = _stage_with_fixtures(fixture_league, STAGE_TYPE_SWISS, 4, swiss_rounds=1)
-    stage.matches.filter(is_bye=False).update(status=Match.Status.CANCELLED)
+    with unlogged_writes("test data: every match of the round is cancelled"):
+        stage.matches.filter(is_bye=False).update(status=Match.Status.CANCELLED)
     response = host_client.get(_league_url("league_detail", stage.league))
     body = response.content.decode()
     assert "No results" in body
