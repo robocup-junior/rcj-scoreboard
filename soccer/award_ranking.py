@@ -8,7 +8,7 @@ better gameplay place. Materials that are review-only are listed, not added.
 """
 
 from dataclasses import dataclass, field
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 from core.models import League, Stage, Team
 from rescue.documents import DocumentConfig
@@ -20,6 +20,9 @@ from soccer.ranking import stage_ranking
 #: ``28 - place``. Editable per tournament (``Tournament.award_scoring``).
 DEFAULT_TOP_POINTS = (30, 27, 25)
 DEFAULT_BASE = 28
+#: The published maxima of the hand-entered criteria (2026 RCJ rubric: interview 5,
+#: sportsmanship 3, community 5). Editable per tournament (``award_scoring["maxima"]``).
+DEFAULT_MAXIMA = dict(AwardScore.MAXIMUM)
 
 
 def scoring_for(tournament) -> dict:
@@ -30,7 +33,21 @@ def scoring_for(tournament) -> dict:
         "top_points": [Decimal(str(p)) for p in (top if top else DEFAULT_TOP_POINTS)],
         "base": Decimal(str(stored.get("base", DEFAULT_BASE))),
         "disclosed": bool(stored.get("disclosed", False)),
+        "maxima": maxima_for(tournament),
     }
+
+
+def maxima_for(tournament) -> dict[str, Decimal]:
+    """``{criterion: maximum}`` of the interview, sportsmanship and community scores."""
+    stored = (tournament.award_scoring or {}).get("maxima") or {}
+    result = {}
+    for criterion, default in DEFAULT_MAXIMA.items():
+        try:
+            value = Decimal(str(stored.get(criterion, default)))
+        except InvalidOperation:
+            value = Decimal(default)
+        result[criterion] = value if value.is_finite() and value > 0 else Decimal(default)
+    return result
 
 
 def gameplay_points(place: int | None, scoring: dict) -> Decimal:

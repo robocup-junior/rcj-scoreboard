@@ -25,12 +25,12 @@
       <tbody>
         {% for row in rows %}
           <tr>
-            <th scope="row" data-label="Team">{{ row.team.name }}{% if row.conflict %}<div class="muted">Conflict of interest, you cannot score this team: {{ row.conflict|join:"; " }}</div>{% endif %}</th>
+            <th scope="row" data-label="Team">{{ row.team.name }}{% if row.conflict and row.blocked %}<div class="muted">Conflict of interest, you cannot score this team: {{ row.conflict|join:"; " }}</div>{% elif row.conflict %}<div class="field-error"><span class="pill warn">Conflict</span> {{ row.conflict|join:"; " }}. You may score this team as a host; the audit log notes the conflict.</div>{% endif %}</th>
             {% for cell in row.cells %}
               <td data-label="{{ cell.label }}">
                 <input type="hidden" name="orig_{{ row.team.pk }}_{{ cell.key }}" value="{{ cell.orig }}">
                 <input type="text" inputmode="decimal" name="{{ cell.name }}" value="{{ cell.value }}" size="5"
-                       aria-label="{{ cell.label }}, {{ row.team.name }}"{% if row.conflict or tournament.is_archived %} disabled{% endif %}{% if cell.error %} aria-invalid="true"{% endif %}>
+                       aria-label="{{ cell.label }}, {{ row.team.name }}"{% if row.blocked or tournament.is_archived %} disabled{% endif %}{% if cell.error %} aria-invalid="true"{% endif %}>
                 {% if cell.error %}<div class="field-error">{{ cell.error }}</div>{% endif %}
               </td>
             {% endfor %}
