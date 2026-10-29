@@ -223,6 +223,7 @@ CAPABILITIES = {
     "tournament:setup": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:setup_leagues": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:setup_days": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:setup_plans": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:setup_venue": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:referee_join_code": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:volunteer_request_decide": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),

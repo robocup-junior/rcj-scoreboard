@@ -9,7 +9,9 @@ there afterwards. Steps are listed in ``STEPS``; each later wizard PR adds its r
 from dataclasses import dataclass
 
 from django.contrib import messages
+from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.db.models import Count
 from django.shortcuts import redirect
 from django.views.generic import TemplateView
 from django.views.generic.edit import FormView
@@ -22,6 +24,7 @@ from core.field_setup import create_table_batch, fill_window_availability
 from core.forms.setup_wizard import (
     DaysStepForm,
     LeaguesStepForm,
+    PlansStepForm,
     VenueStepForm,
     existing_catalog_keys,
 )
@@ -31,6 +34,7 @@ from core.league_setup import create_catalog_leagues
 from core.mixins import CapabilityRequiredMixin
 from core.roles import Cap
 from soccer.models import LeagueScheduleOverrides
+from soccer.stage_plan import create_stage_plan, specs_from_template
 
 
 @dataclass(frozen=True)
@@ -44,6 +48,11 @@ STEPS = (
     Step("leagues", "Leagues and defaults", "Pick the leagues and the soccer slot length."),
     Step("days", "Event days", "Playing hours, the opening ceremony, lunch and the awards."),
     Step("venue", "Venue", "Soccer tables in numbered batches, with their playing hours."),
+    Step(
+        "plans",
+        "Stage plans",
+        "How each soccer league is played, from the first stage to the final.",
+    ),
 )
 
 
@@ -81,6 +90,9 @@ class _SetupMixin(CapabilityRequiredMixin):
             )
         if key == "venue":
             return self.tournament.fields.exists()
+        if key == "plans":
+            soccer = self.tournament.leagues.filter(league_type="soccer")
+            return soccer.exists() and not soccer.filter(stages__isnull=True).exists()
         return False
 
 
@@ -253,3 +265,57 @@ class SetupVenueView(TournamentLockedPostMixin, _SetupMixin, FailedSaveStatusMix
                 + (f" Gave them {windows} availability window(s)." if windows else ""),
             )
         return redirect(self.next_step_url("venue"))
+
+
+class SetupPlansView(TournamentLockedPostMixin, _SetupMixin, FailedSaveStatusMixin, FormView):
+    """``setup/plans/``: the template's stage plan for each soccer league that has no stages.
+
+    "Swiss (auto rounds) → Finals (page playoff, top 3)" by default. A league that already has
+    stages is left alone and shown with a link to its page. Only stages and their configs are
+    made now; planned knockout slots come with ``soccer.stage_plan.create_stage_plan`` once #378's
+    planned rounds are on this branch.
+    """
+
+    template_name = "setup/plans.html"
+    form_class = PlansStepForm
+
+    @property
+    def _soccer_leagues(self):
+        return list(
+            self.tournament.leagues.filter(league_type="soccer")
+            .annotate(stage_total=Count("stages"))
+            .order_by("order", "name")
+        )
+
+    def get_form_kwargs(self):
+        leagues = [league for league in self._soccer_leagues if not league.stage_total]
+        return {**super().get_form_kwargs(), "tournament": self.tournament, "leagues": leagues}
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["current"] = "plans"
+        ctx["planned_leagues"] = [lg for lg in self._soccer_leagues if lg.stage_total]
+        ctx["plan"] = self.template.soccer.stage_plan if self.template else ()
+        return ctx
+
+    def form_valid(self, form):
+        template = self.template
+        if template is None or not template.soccer.stage_plan:
+            form.add_error(None, "This tournament has no template to take a plan from.")
+            return self.form_invalid(form)
+        made = []
+        try:
+            with transaction.atomic():
+                for league, rounds in form.chosen():
+                    # Re-read under the lock: a stage made since the page loaded stops the plan.
+                    if league.stages.exists():
+                        continue
+                    specs = specs_from_template(template.soccer.stage_plan, swiss_rounds=rounds)
+                    create_stage_plan(league, specs)
+                    made.append(league.abbrev)
+        except ValidationError as exc:
+            form.add_error(None, exc)
+            return self.form_invalid(form)
+        if made:
+            messages.success(self.request, f"Planned the stages of {', '.join(made)}.")
+        return redirect(self.next_step_url("plans"))

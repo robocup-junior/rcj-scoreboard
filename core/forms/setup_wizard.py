@@ -203,3 +203,73 @@ class VenueStepForm(forms.Form):
                     "Add one on the leagues step, or make these tables later on the Fields page.",
                 )
         return cleaned
+
+
+class PlansStepForm(forms.Form):
+    """One stage plan per soccer league that has no stages yet, from the template's plan.
+
+    Only leagues without stages are offered: a league that has some is left alone and links to its
+    own page. "Expected teams" only sizes the Swiss rounds and is not stored.
+    """
+
+    def __init__(self, *args, tournament, leagues, **kwargs):
+        super().__init__(*args, **kwargs)
+        from soccer.format_suggestions import swiss_rounds_for
+
+        self.leagues = []
+        for league in leagues:
+            teams = league.teams.count()
+            use = forms.BooleanField(label=f"Plan {league.abbrev}", required=False, initial=True)
+            expected = forms.IntegerField(
+                label=f"Expected teams in {league.abbrev}",
+                required=False,
+                min_value=2,
+                max_value=500,
+                initial=teams if teams >= 2 else None,
+                help_text="Only sizes the Swiss rounds below; it is not stored.",
+            )
+            rounds = forms.IntegerField(
+                label=f"Swiss rounds in {league.abbrev}",
+                required=False,  # asked for in clean(), and only for a league that is planned
+                min_value=1,
+                max_value=50,
+                initial=swiss_rounds_for(teams) if teams >= 2 else 5,
+            )
+            self.fields[f"use_{league.pk}"] = use
+            self.fields[f"expected_{league.pk}"] = expected
+            self.fields[f"rounds_{league.pk}"] = rounds
+            self.leagues.append(
+                {
+                    "league": league,
+                    "use": self[f"use_{league.pk}"],
+                    "expected": self[f"expected_{league.pk}"],
+                    "rounds": self[f"rounds_{league.pk}"],
+                }
+            )
+
+    def clean(self):
+        from soccer.format_suggestions import swiss_rounds_for
+        from soccer.models import max_rounds_for
+
+        cleaned = super().clean()
+        for row in self.leagues:
+            pk = row["league"].pk
+            n = cleaned.get(f"expected_{pk}") or row["league"].teams.count()
+            rounds = cleaned.get(f"rounds_{pk}")
+            if cleaned.get(f"use_{pk}") and not rounds and f"rounds_{pk}" not in self.errors:
+                self.add_error(f"rounds_{pk}", "Enter the number of Swiss rounds.")
+            elif cleaned.get(f"use_{pk}") and rounds and n >= 2 and rounds > max_rounds_for(n):
+                self.add_error(
+                    f"rounds_{pk}",
+                    f"{n} teams can play at most {max_rounds_for(n)} Swiss rounds "
+                    f"without a rematch (suggested: {swiss_rounds_for(n)}).",
+                )
+        return cleaned
+
+    def chosen(self):
+        """``[(league, swiss_rounds)]`` for the leagues to plan."""
+        return [
+            (row["league"], self.cleaned_data[f"rounds_{row['league'].pk}"])
+            for row in self.leagues
+            if self.cleaned_data.get(f"use_{row['league'].pk}")
+        ]
