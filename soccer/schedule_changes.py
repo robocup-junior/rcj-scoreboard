@@ -70,8 +70,6 @@ def placement_conflicts(placement, state, *, allow_unconfigured_field=False):
         return ["Match duration must be positive."]
     if match.is_bye or match.status != Match.Status.SCHEDULED:
         problems.append("Only scheduled, non-bye matches can be rescheduled.")
-    if match.home_team_id is None or match.away_team_id is None:
-        problems.append("Resolve both teams before scheduling this match.")
     windows = next(
         (windows for field, windows in state.eligible_fields if field.pk == pitch.pk), None
     )

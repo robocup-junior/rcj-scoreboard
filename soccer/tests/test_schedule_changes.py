@@ -649,3 +649,20 @@ def test_importance_is_set_kept_and_cleared_from_the_match_editor(stage, host_cl
     host_client.post(url(match), data(match, field, importance=""))
     match.refresh_from_db()
     assert match.importance_override is None
+
+
+def test_a_pairing_pending_match_can_be_scheduled_and_given_a_referee(stage):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    ref = eligible_referee(stage.league)
+    match = pending_match(stage, home_team=None, away_team=None, home_placeholder="Round 2 pairing")
+    assert match.is_pairing_pending
+
+    change_schedule([change(match, field, at(tournament, 10), refs=[ref])])
+
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 10)
+    assert match.status_label == "Pairing pending"
+    row = MatchReferee.objects.get(match=match)
+    row.full_clean()  # the conflict check skips the sides that are not known yet
+    assert row.referee == ref

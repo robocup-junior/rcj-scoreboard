@@ -20,6 +20,7 @@ from core.models import EventBlock, Field, Stage, User
 from core.numbering import natural_name_key
 from soccer.conflicts import conflicts_for_tournament
 from soccer.fixtures.common import actor_context
+from soccer.fixtures.single_elim import RUNNERUP_PREFIX, WINNER_PREFIX
 from soccer.grid import Block, Grid, resolve_anchor
 from soccer.models import (
     SOCCER_LEAGUE_APP,
@@ -99,6 +100,8 @@ def effective_match_timing(match: Match) -> MatchTiming:
 
 
 class UnplacedReason(enum.Enum):
+    # Kept for stored reports: a match whose teams are not known yet is "pairing pending" and
+    # is placed like any other (#378), so auto-place no longer reports it.
     TEAMS_NOT_RESOLVED = "teams_not_resolved"
     NO_VALID_SLOT = "no_valid_slot"
     INSUFFICIENT_REFEREES = "insufficient_referees"
@@ -481,8 +484,20 @@ def _record_team_end(ends, match, start) -> None:
     for tid in (match.home_team_id, match.away_team_id):
         if tid is not None:
             ends.setdefault(tid, []).append((match.sequence, end))
+    if match.code:
+        ends.setdefault(("code", match.code), []).append(end)
     if match.stage_round_id is not None:
         ends.setdefault(("round", match.stage_round.index), []).append(end)
+
+
+def _feeder_codes(match) -> list[str]:
+    """Codes of the matches whose winner or loser fills this match's open sides."""
+    return [
+        placeholder.removeprefix(prefix)
+        for placeholder in (match.home_placeholder, match.away_placeholder)
+        for prefix in (WINNER_PREFIX, RUNNERUP_PREFIX)
+        if placeholder.startswith(prefix)
+    ]
 
 
 def _dependency_floor(match, ends) -> datetime.datetime | None:
@@ -499,6 +514,8 @@ def _dependency_floor(match, ends) -> datetime.datetime | None:
         for sequence, end in ends.get(tid, ())
         if sequence < match.sequence
     ]
+    # A knockout match whose side is still "Winner of X": after X (its pairing is pending).
+    floors += [end for code in _feeder_codes(match) for end in ends.get(("code", code), ())]
     if match.stage_round_id is not None:
         floors += [
             end
@@ -545,8 +562,11 @@ def _waits_for(match, unscheduled, source_unscheduled) -> str | None:
     if rounds:
         return f"round {min(rounds)}"
     teams = {match.home_team_id, match.away_team_id} - {None}
+    feeders = set(_feeder_codes(match))
     for other in unscheduled:
-        if other.sequence < match.sequence and teams & {other.home_team_id, other.away_team_id}:
+        if other.code in feeders or (
+            other.sequence < match.sequence and teams & {other.home_team_id, other.away_team_id}
+        ):
             return f"match {other.code}"
     return None
 
@@ -558,8 +578,6 @@ def _attempt_match(
 
     ``not_before``: the match may not start earlier (the end of the teams' previous round).
     """
-    if match.home_team_id is None or match.away_team_id is None:
-        return Unplaced(match=match, reason=UnplacedReason.TEAMS_NOT_RESOLVED)
     slot = _earliest_slot(match, state, not_before=not_before)
     if slot is None:
         return Unplaced(match=match, reason=UnplacedReason.NO_VALID_SLOT)
@@ -636,7 +654,7 @@ def _fill(stage, n_referees_per_match, mode, persist) -> AutoplaceReport:
     unscheduled = [m for m in pending if not m.is_bye] if ordered else []
     source_unscheduled = _unscheduled_source_matches(stage) if ordered else []
     for match in pending:
-        if ordered and match.home_team_id is not None and match.away_team_id is not None:
+        if ordered:
             waits = _waits_for(
                 match, [m for m in unscheduled if m.pk != match.pk], source_unscheduled
             )
