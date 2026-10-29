@@ -2,6 +2,7 @@
 
 import io
 import logging
+import os
 import pathlib
 
 import pytest
@@ -111,6 +112,28 @@ class TestUploadAndServe:
         page = inspector_client.get(_url(team, "robot_inspection")).content.decode()
         assert _url(team, "robot_photo_image", photo_pk=photo.pk) in page
         assert photo.image.url not in page
+
+    def test_photo_near_the_form_limit_uploads_past_the_request_limits(
+        self, inspector_client, team, settings
+    ):
+        """The explicit request limits must not shrink what RobotPhotoForm accepts:
+        files are spooled to disk past FILE_UPLOAD_MAX_MEMORY_SIZE, never refused."""
+        noise = Image.frombytes("RGB", (1800, 1700), os.urandom(1800 * 1700 * 3))
+        upload = _upload(noise, compress_level=0)
+        assert upload.size > settings.FILE_UPLOAD_MAX_MEMORY_SIZE
+        assert upload.size > settings.DATA_UPLOAD_MAX_MEMORY_SIZE
+        assert upload.size < RobotPhotoForm.MAX_IMAGE_BYTES
+        resp = inspector_client.post(_url(team, "robot_photo_upload"), {"image": upload})
+        assert resp.status_code == 302
+        assert RobotPhoto.objects.filter(robot=team.robots.get(number=1)).exists()
+
+    def test_oversize_form_fields_are_refused(self, inspector_client, team, settings):
+        caption = "x" * (settings.DATA_UPLOAD_MAX_MEMORY_SIZE + 1)
+        resp = inspector_client.post(
+            _url(team, "robot_photo_upload"), {"image": _png(), "caption": caption}
+        )
+        assert resp.status_code == 400
+        assert not RobotPhoto.objects.exists()
 
     def test_oversize_upload_is_rejected(self, inspector_client, team, monkeypatch):
         monkeypatch.setattr(RobotPhotoForm, "MAX_IMAGE_BYTES", 10)

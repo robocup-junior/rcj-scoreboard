@@ -45,7 +45,7 @@ from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
-from django.utils.html import strip_tags
+from django.utils.html import escape, strip_tags
 from django.views.generic import DetailView, TemplateView, View
 
 from core.forms.mail import MailComposeForm, MailTemplateForm
@@ -71,12 +71,18 @@ _CLICK_FALLBACK_REDIRECT = "/"
 _VAR_RE = re.compile(r"\$\{(\w+)\}")
 
 
-def render_template(text: str, variables: dict) -> str:
+def render_template(text: str, variables: dict, *, html: bool = False) -> str:
     """``${key}`` -> ``variables.get(key, "")``. Deliberately trivial
     string substitution, no templating engine — matches the source's own
-    regex-based helper (migration plan §E)."""
+    regex-based helper (migration plan §E).
+
+    ``html=True`` escapes each value: team, league and tournament names are
+    typed by people other than the sender and must not become markup in the
+    ``html_body``. Subjects and plain-text bodies stay unescaped."""
     if not text:
         return ""
+    if html:
+        return _VAR_RE.sub(lambda m: escape(str(variables.get(m.group(1), ""))), text)
     return _VAR_RE.sub(lambda m: str(variables.get(m.group(1), "")), text)
 
 
@@ -299,7 +305,7 @@ class MailComposeView(_MailScopeMixin, View):
                 variables["portal_url"] = portal_value
 
                 subject = render_template(subject_raw, variables)
-                html_body = render_template(html_raw, variables)
+                html_body = render_template(html_raw, variables, html=True)
                 plain_body = render_template(plain_raw, variables)
                 html_body = _append_open_pixel(html_body, request, tracking_token)
 

@@ -15,6 +15,8 @@ from core.csv_import_volunteer import COLUMN_ORDER
 from core.models import StaffGrant, Volunteer, VolunteerAssignment, VolunteerRole
 from core.roles import ROLES
 from core.tests.factories import LeagueFactory, VolunteerFactory, VolunteerRoleFactory
+from core.tests.volunteer_import_helpers import post_confirm
+from core.views.volunteer import _session_key_for
 
 pytestmark = pytest.mark.django_db
 
@@ -306,7 +308,8 @@ def _upload(*rows: dict):
 
 def _import(host_client, tournament, *rows):
     preview = host_client.post(_url("volunteer_import", tournament), {"csv_file": _upload(*rows)})
-    host_client.post(_url("volunteer_import_confirm", tournament))
+    # The preview asks for this tick whenever the file grants staff roles.
+    post_confirm(host_client, tournament, {"confirm_staff": "on"})
     return preview
 
 
@@ -338,3 +341,292 @@ def test_importing_the_removed_referee_role_makes_a_custom_general_role(host_cli
     assert role.league is None
     assert list(volunteer.assignments.values_list("role", flat=True)) == [role.pk]
     assert not StaffGrant.objects.filter(tournament=tournament).exists()
+
+
+# -- staff roles go through grantable_roles, as on Users & roles ----------------------
+
+
+@pytest.fixture
+def grants_only(monkeypatch):
+    """Narrow what the caller may grant, as a role that may manage volunteers but not
+    grant every staff role would: ``grants_only(SCOREKEEPER)``."""
+
+    def narrow(*keys):
+        monkeypatch.setattr(
+            "core.scopes.grantable_roles", lambda _user, _tournament: [ROLES[k] for k in keys]
+        )
+
+    return narrow
+
+
+def test_inline_assign_refuses_a_staff_role_the_caller_cannot_grant(
+    host_client, tournament, grants_only
+):
+    grants_only(SCOREKEEPER)
+    volunteer = VolunteerFactory(tournament=tournament, email="judy@example.test")
+
+    response = _assign(host_client, tournament, volunteer, JUDGE)
+
+    assert response.status_code == 400
+    assert "You cannot give or take away Rescue judge" in response.json()["message"]
+    assert not StaffGrant.objects.filter(tournament=tournament).exists()
+    assert _assign(host_client, tournament, volunteer, SCOREKEEPER).status_code == 200
+    assert _held(tournament, "judy@example.test") == {SCOREKEEPER}
+
+
+def test_inline_assign_refuses_to_revoke_a_staff_role_the_caller_cannot_grant(
+    host_client, tournament, grants_only
+):
+    volunteer = VolunteerFactory(tournament=tournament, email="judy@example.test")
+    assert _assign(host_client, tournament, volunteer, JUDGE).status_code == 200
+    grants_only(SCOREKEEPER)
+
+    response = _assign(host_client, tournament, volunteer)
+
+    assert response.status_code == 400
+    assert _held(tournament, "judy@example.test") == {JUDGE}
+
+
+def test_the_form_refuses_a_staff_role_the_caller_cannot_grant(
+    host_client, tournament, grants_only
+):
+    grants_only()
+    volunteer = VolunteerFactory(tournament=tournament, email="judy@example.test")
+
+    response = host_client.post(
+        _url("volunteer_edit", tournament, pk=volunteer.pk),
+        _edit_form(volunteer, link_account="on", assigned_roles=[JUDGE]),
+    )
+
+    assert response.status_code == 400
+    assert "You cannot give or take away Rescue judge" in str(
+        response.context["form"].errors["assigned_roles"]
+    )
+    assert not StaffGrant.objects.filter(tournament=tournament).exists()
+
+
+def test_import_preview_flags_a_staff_role_the_caller_cannot_grant(
+    host_client, tournament, grants_only
+):
+    grants_only(SCOREKEEPER)
+    preview = host_client.post(
+        _url("volunteer_import", tournament),
+        {
+            "csv_file": _upload(
+                {
+                    "first_name": "J",
+                    "last_name": "J",
+                    "email": "j@example.test",
+                    "assigned_roles": "Rescue judge",
+                },
+                {
+                    "first_name": "S",
+                    "last_name": "S",
+                    "email": "s@example.test",
+                    "assigned_roles": "Scorekeeper",
+                },
+            )
+        },
+    )
+
+    judge_row, keeper_row = preview.context["rows"]
+    assert judge_row.action == "error"
+    assert "You cannot give or take away Rescue judge" in judge_row.errors["assigned_roles"]
+    assert keeper_row.action == "create"
+
+
+def test_import_confirm_rechecks_what_the_caller_may_grant(host_client, tournament, grants_only):
+    row = {
+        "first_name": "J",
+        "last_name": "J",
+        "email": "j@example.test",
+        "assigned_roles": "Rescue judge",
+    }
+    host_client.post(_url("volunteer_import", tournament), {"csv_file": _upload(row)})
+    grants_only()  # the caller lost the right between preview and confirm
+
+    response = post_confirm(host_client, tournament, {"confirm_staff": "on"}, follow=True)
+
+    assert "You cannot give or take away Rescue judge" in str(
+        next(iter(response.context["messages"]))
+    )
+    assert not Volunteer.objects.filter(tournament=tournament).exists()
+    assert not StaffGrant.objects.filter(tournament=tournament).exists()
+
+
+def test_import_preview_counts_grants_accounts_and_emails(host_client, tournament):
+    known = get_user_model().objects.create_user(email="known@example.test")
+    StaffGrant.objects.create(user=known, tournament=tournament, role=JUDGE)
+    preview = host_client.post(
+        _url("volunteer_import", tournament),
+        {
+            "csv_file": _upload(
+                {
+                    "first_name": "N",
+                    "last_name": "N",
+                    "email": "new@example.test",
+                    "assigned_roles": "Rescue judge;Scorekeeper",
+                },
+                {
+                    "first_name": "K",
+                    "last_name": "K",
+                    "email": "known@example.test",
+                    "assigned_roles": "Rescue judge;Scorekeeper",
+                },
+                {"first_name": "C", "last_name": "C", "assigned_roles": "Registration Desk"},
+            )
+        },
+    )
+
+    summary = preview.context["summary"]
+    # new@: two grants and a new account; known@ already holds Rescue judge.
+    assert (summary["staff_grants"], summary["new_accounts"], summary["emails"]) == (3, 1, 3)
+    body = preview.content.decode()
+    assert "3 staff roles granted" in body
+    assert "1 login account created" in body
+    assert "3 emails sent" in body
+    assert 'name="confirm_staff"' in body
+    assert 'id="import-go" disabled' in body
+
+
+def test_import_confirm_without_the_staff_tick_changes_nothing_and_keeps_the_preview(
+    host_client, tournament
+):
+    row = {
+        "first_name": "J",
+        "last_name": "J",
+        "email": "j@example.test",
+        "assigned_roles": "Rescue judge",
+    }
+    host_client.post(_url("volunteer_import", tournament), {"csv_file": _upload(row)})
+    mail.outbox.clear()
+
+    refused = post_confirm(host_client, tournament)
+
+    assert refused.status_code == 400
+    assert "Tick the box" in refused.content.decode()
+    assert not Volunteer.objects.filter(tournament=tournament).exists()
+    assert not get_user_model().objects.filter(email="j@example.test").exists()
+    assert mail.outbox == []
+
+    post_confirm(host_client, tournament, {"confirm_staff": "on"})
+    assert _held(tournament, "j@example.test") == {JUDGE}
+    assert len(mail.outbox) == 1
+
+
+def _confirm_asks_for_the_tick_then_imports(host_client, tournament, email):
+    """An unticked confirm that would grant a role writes and mails nothing, shows the box
+    with the real counts and keeps the stash; the ticked retry imports."""
+    mail.outbox.clear()
+    refused = post_confirm(host_client, tournament)
+
+    assert refused.status_code == 400
+    body = refused.content.decode()
+    assert "Tick the box" in body
+    assert 'name="confirm_staff"' in body
+    assert "1 staff role granted" in body
+    assert _held(tournament, email) == set()
+    assert not Volunteer.objects.filter(tournament=tournament, email=email).exists()
+    assert mail.outbox == []
+
+    post_confirm(host_client, tournament, {"confirm_staff": "on"})
+    assert _held(tournament, email) == {JUDGE}
+    assert len(mail.outbox) == 1
+
+
+def test_import_confirm_asks_again_when_a_grant_was_revoked_after_the_preview(
+    host_client, tournament
+):
+    known = get_user_model().objects.create_user(email="known@example.test")
+    grant = StaffGrant.objects.create(user=known, tournament=tournament, role=JUDGE)
+    row = {
+        "first_name": "K",
+        "last_name": "K",
+        "email": "known@example.test",
+        "assigned_roles": "Rescue judge",
+    }
+    preview = host_client.post(_url("volunteer_import", tournament), {"csv_file": _upload(row)})
+    # Already held, so the preview grants nothing and asks for no tick.
+    assert preview.context["summary"]["staff_grants"] == 0
+    assert 'name="confirm_staff"' not in preview.content.decode()
+    grant.delete()
+
+    _confirm_asks_for_the_tick_then_imports(host_client, tournament, "known@example.test")
+
+
+def test_import_confirm_asks_for_the_tick_on_a_stash_saved_before_the_counts(
+    host_client, tournament
+):
+    row = {
+        "first_name": "J",
+        "last_name": "J",
+        "email": "j@example.test",
+        "assigned_roles": "Rescue judge",
+    }
+    host_client.post(_url("volunteer_import", tournament), {"csv_file": _upload(row)})
+    session = host_client.session
+    key = f"volunteer_import:{tournament.pk}"
+    stash = session[key]
+    for count in ("staff_grants", "new_accounts", "emails"):
+        del stash["summary"][count]
+    session[key] = stash
+    session.save()
+
+    _confirm_asks_for_the_tick_then_imports(host_client, tournament, "j@example.test")
+
+
+def test_import_without_staff_roles_needs_no_tick(host_client, tournament):
+    preview = host_client.post(
+        _url("volunteer_import", tournament),
+        {"csv_file": _upload({"first_name": "C", "last_name": "C", "assigned_roles": "Desk"})},
+    )
+    assert 'name="confirm_staff"' not in preview.content.decode()
+    post_confirm(host_client, tournament)
+    assert Volunteer.objects.filter(tournament=tournament).count() == 1
+
+
+def test_confirm_from_an_older_preview_tab_imports_nothing_and_shows_the_newest_preview(
+    host_client, tournament
+):
+    old = {"first_name": "Old", "last_name": "Tab", "email": "old@example.test"}
+    new = {
+        "first_name": "New",
+        "last_name": "Tab",
+        "email": "new@example.test",
+        "assigned_roles": "Rescue judge",
+    }
+    url = _url("volunteer_import", tournament)
+    host_client.post(url, {"csv_file": _upload(old)})
+    old_id = host_client.session[_session_key_for(tournament)]["preview_id"]
+    preview = host_client.post(url, {"csv_file": _upload(new)})
+    new_id = host_client.session[_session_key_for(tournament)]["preview_id"]
+    assert old_id != new_id
+    assert f'name="preview_id" value="{new_id}"' in preview.content.decode()
+    mail.outbox.clear()
+
+    stale = host_client.post(
+        _url("volunteer_import_confirm", tournament),
+        {"preview_id": old_id, "confirm_staff": "on"},
+    )
+
+    assert stale.status_code == 400
+    body = stale.content.decode()
+    assert "out of date" in body
+    assert "new@example.test" in body
+    assert f'name="preview_id" value="{new_id}"' in body
+    assert not Volunteer.objects.filter(tournament=tournament).exists()
+    assert not get_user_model().objects.filter(email="new@example.test").exists()
+    assert mail.outbox == []
+
+    # The newest preview still confirms.
+    post_confirm(host_client, tournament, {"confirm_staff": "on"})
+    assert _held(tournament, "new@example.test") == {JUDGE}
+    assert not Volunteer.objects.filter(email="old@example.test").exists()
+
+
+def test_confirm_without_a_preview_id_is_refused(host_client, tournament):
+    row = {"first_name": "A", "last_name": "B", "email": "a@example.test"}
+    host_client.post(_url("volunteer_import", tournament), {"csv_file": _upload(row)})
+    refused = host_client.post(_url("volunteer_import_confirm", tournament))
+    assert refused.status_code == 400
+    assert not Volunteer.objects.filter(tournament=tournament).exists()

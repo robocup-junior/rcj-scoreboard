@@ -6,7 +6,7 @@ from pathlib import Path
 import environ
 from django.core.exceptions import ImproperlyConfigured
 
-from rcj_scoreboard.caches import is_per_process_cache
+from rcj_scoreboard.caches import is_per_process_cache, keep_counters_for_their_window
 from rcj_scoreboard.hosts import is_loopback_host
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -89,11 +89,23 @@ DATABASES = {"default": env.db("DATABASE_URL", default=f"sqlite:///{BASE_DIR / '
 # needs only the stack's Postgres (`manage.py createcachetable`, run by start-web.sh). Its
 # increments are not atomic, so limits are approximate under concurrency. rediscache://
 # also parses, but the `redis` client is not a dependency.
-CACHES = {"default": env.cache("CACHE_URL", default="locmemcache://")}
+# The database cache also needs a longer TIMEOUT and MAX_ENTRIES to keep a count for its
+# whole hour (see keep_counters_for_their_window).
+CACHES = {
+    "default": keep_counters_for_their_window(env.cache("CACHE_URL", default="locmemcache://"))
+}
 
 # Reverse proxies in front of the app. 0 ignores the caller-supplied X-Forwarded-For; set the
 # real hop count so rate limits bucket per client, not per proxy (see core/ratelimit.py).
+# With USE_X_FORWARDED_PROTO the app is behind a proxy, so the DEBUG=False tripwire below
+# refuses 0: every client would share the proxy's one login bucket.
 TRUSTED_PROXY_HOPS = env.int("TRUSTED_PROXY_HOPS", default=0)
+
+# Site-wide ceiling per hour on accounts created by login requests (the spam risk: fresh
+# addresses from rotating IPs). Existing accounts never count; they are limited per address
+# and per client only. Past the ceiling an unknown address gets no account and no mail, and
+# the "link sent" page tells every visitor that new addresses cannot be served right now.
+LOGIN_EMAILS_PER_HOUR = env.int("LOGIN_EMAILS_PER_HOUR", default=500)
 
 AUTH_USER_MODEL = "core.User"
 
@@ -130,6 +142,18 @@ AUDITLOG_DISABLE_ON_RAW_SAVE = True
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 STATICFILES_DIRS = [BASE_DIR / "static"]
+
+# Request size limits, set explicitly (Django's 2.5 MiB defaults) so any change is a
+# reviewed diff. Neither one caps an uploaded file:
+# - DATA_UPLOAD_MAX_MEMORY_SIZE bounds a request body apart from its files (form fields,
+#   JSON posts); past it Django answers 400.
+# - FILE_UPLOAD_MAX_MEMORY_SIZE is where an upload moves from memory to a temp file, so a
+#   10 MB robot photo (RobotPhotoForm.MAX_IMAGE_BYTES) or a 500 MB document is spooled
+#   to disk instead of held in a worker's memory.
+# File sizes are capped by each form's own limit and by the proxy's client_max_body_size
+# (docs/deploy.md).
+DATA_UPLOAD_MAX_MEMORY_SIZE = 2_621_440
+FILE_UPLOAD_MAX_MEMORY_SIZE = 2_621_440
 
 # Production MEDIA_ROOT must be a mounted volume or photos vanish on redeploy.
 MEDIA_URL = "media/"
@@ -231,6 +255,16 @@ if not DEBUG:
             "reset on every deploy. Set CACHE_URL (e.g. "
             "'dbcache://rcj_cache_table' plus `manage.py createcachetable`) for DEBUG=False."
         )
+    # Behind a proxy, REMOTE_ADDR is the proxy: with 0 hops every client shares its bucket.
+    if "SECURE_PROXY_SSL_HEADER" in globals() and TRUSTED_PROXY_HOPS < 1:
+        raise ImproperlyConfigured(
+            "USE_X_FORWARDED_PROTO is set, so the app runs behind a reverse proxy, but "
+            "TRUSTED_PROXY_HOPS is 0: rate limits would see every client as the proxy. "
+            "Set TRUSTED_PROXY_HOPS to the number of proxies that append X-Forwarded-For "
+            "(1 for a single TLS proxy)."
+        )
+    if LOGIN_EMAILS_PER_HOUR < 1:
+        raise ImproperlyConfigured("LOGIN_EMAILS_PER_HOUR must be at least 1.")
     SESSION_COOKIE_SECURE = env.bool("SESSION_COOKIE_SECURE", default=True)
     CSRF_COOKIE_SECURE = env.bool("CSRF_COOKIE_SECURE", default=True)
     # Default on only behind a trusted proxy; otherwise is_secure() is always False and

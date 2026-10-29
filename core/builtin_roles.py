@@ -23,6 +23,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Exists, OuterRef
 from django.urls import reverse
 
+from core import scopes
 from core.models import StaffGrant, Volunteer, VolunteerAssignment
 from core.roles import REVIEWER_ROLE, ROLES
 
@@ -246,6 +247,19 @@ def link_account(volunteer):
     return user
 
 
+# -- who may assign which staff role -----------------------------------------------
+
+
+def grantable_keys(user, tournament) -> frozenset[str]:
+    """The staff role keys ``user`` may grant and revoke, exactly as on Users & roles."""
+    return frozenset(role.key for role in scopes.grantable_roles(user, tournament))
+
+
+def refused_message(keys) -> str:
+    labels = ", ".join(ROLES[key].label for key in sorted(keys))
+    return f"You cannot give or take away {labels}: Users & roles shows the roles you can grant."
+
+
 # -- assigning ------------------------------------------------------------------
 
 
@@ -271,20 +285,28 @@ def _revoke_staff(volunteer, key: str) -> None:
         remove_grant(volunteer.tournament, grant)
 
 
-def assign_roles(volunteer, tokens, *, granted_by, shown=None) -> list[str]:
+def assign_roles(volunteer, tokens, *, granted_by, shown=None, grantable=None) -> list[str]:
     """Give ``volunteer`` exactly the roles ``tokens`` and return newly granted staff keys.
 
     Custom roles are replaced outright. Staff roles change by what differs from
     ``shown``, the ones the page displayed (default: what they hold now), so a page
     rendered before an account was linked never takes roles it could not show.
     Unknown custom pks must have been dropped by the caller.
+
+    A staff role ``granted_by`` could not grant or revoke on Users & roles is a
+    ``ValidationError``. ``grantable`` (``grantable_keys``) saves the lookup in a loop.
     """
     tokens = set(tokens)
-    VolunteerAssignment.sync(volunteer, {int(t) for t in tokens if t.isdigit()})
     wanted = tokens & ROLES.keys()
-    if shown is None:
-        shown = held_builtins(volunteer.tournament, [volunteer])[volunteer.pk]
-    shown = set(shown) & ROLES.keys()
+    held = held_builtins(volunteer.tournament, [volunteer])[volunteer.pk]
+    shown = set(held if shown is None else shown) & ROLES.keys()
+    changes = ((wanted - shown) - held) | ((shown - wanted) & held)
+    if changes:
+        if grantable is None:
+            grantable = grantable_keys(granted_by, volunteer.tournament)
+        if refused := changes - grantable:
+            raise ValidationError(refused_message(refused))
+    VolunteerAssignment.sync(volunteer, {int(t) for t in tokens if t.isdigit()})
     newly_granted = [
         key for key in sorted(wanted - shown) if _grant_staff(volunteer, key, granted_by)
     ]

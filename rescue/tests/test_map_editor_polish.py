@@ -227,6 +227,21 @@ def test_maps_pdf_export_returns_one_page_per_map(client):
     assert int(match.group(1)) == 2
 
 
+def test_maps_pdf_export_filename_keeps_a_quoted_stage_name_intact(client):
+    tournament = TournamentFactory(is_public=False)
+    stage = _run_stage(tournament)
+    stage.name = 'Final "Day" 2'
+    stage.save(update_fields=["name"])
+    RescueMapFactory(stage=stage, name="Map A", definition=_cms_map_definition(), is_finished=True)
+    client.force_login(_staff(tournament, "rescue.committee"))
+
+    resp = client.get(_maps_pdf_url(tournament, stage.league, stage))
+    assert resp.status_code == 200
+    assert resp["Content-Disposition"] == (
+        f'attachment; filename="{stage.league.abbrev}-Final \\"Day\\" 2-maps.pdf"'
+    )
+
+
 def test_maps_pdf_export_empty_stage_returns_404_or_empty(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)

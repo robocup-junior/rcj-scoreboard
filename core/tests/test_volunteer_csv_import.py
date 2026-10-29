@@ -1,8 +1,14 @@
+import csv
 import io
 
 import pytest
 
-from core.csv_import_volunteer import COLUMN_ORDER, csv_template, parse_volunteers_csv
+from core.csv_import_volunteer import (
+    COLUMN_ORDER,
+    _name_key,
+    csv_template,
+    parse_volunteers_csv,
+)
 from core.tests.factories import (
     LeagueFactory,
     UserFactory,
@@ -41,6 +47,17 @@ def vocabulary(tournament):
     }
 
 
+def test_nul_byte_is_a_whole_file_error(tournament):
+    parsed = parse_volunteers_csv(_csv({"first_name": "Ada\x00", "last_name": "L"}), tournament)
+    assert parsed.rows == []
+    assert "NUL" in parsed.file_errors[0]
+
+
+def test_name_key_keeps_first_and_last_name_apart():
+    assert _name_key("Ada\x00Byron", "King") != _name_key("Ada", "Byron\x00King")
+    assert _name_key(" Ada ", "LOVELACE") == _name_key("ada", "lovelace")
+
+
 def test_missing_columns_are_a_file_error(tournament):
     parsed = parse_volunteers_csv(_csv(header="first_name,last_name"), tournament)
     assert parsed.rows == []
@@ -76,7 +93,15 @@ def test_email_match_classifies_as_update_case_insensitively(tournament):
     )
     row = parsed.rows[0]
     assert (row.action, row.existing_pk) == ("update", existing.pk)
-    assert parsed.summary == {"create": 0, "update": 1, "error": 0, "new_roles": 0}
+    assert parsed.summary == {
+        "create": 0,
+        "update": 1,
+        "error": 0,
+        "new_roles": 0,
+        "staff_grants": 0,
+        "new_accounts": 0,
+        "emails": 0,
+    }
 
 
 def test_name_match_is_used_when_the_email_cell_is_empty(tournament):
@@ -448,7 +473,15 @@ def test_bad_values_error_but_keep_the_row_renderable(tournament, column, value,
     assert expected_field in parsed_row.errors
     # The preview renders row.data, so it must survive the error path.
     assert parsed_row.data["last_name"] == "B"
-    assert parsed.summary == {"create": 0, "update": 0, "error": 1, "new_roles": 0}
+    assert parsed.summary == {
+        "create": 0,
+        "update": 0,
+        "error": 1,
+        "new_roles": 0,
+        "staff_grants": 0,
+        "new_accounts": 0,
+        "emails": 0,
+    }
 
 
 def test_choice_labels_are_accepted_as_well_as_values(tournament):
@@ -471,6 +504,31 @@ def test_the_downloadable_template_parses_against_its_own_tournament(tournament,
     assert [spec["pk"] for spec in parsed.rows[0].data["assigned_role_specs"]] == [
         vocabulary["maze"].pk
     ]
+
+
+def test_the_template_makes_host_typed_names_spreadsheet_safe(tournament):
+    LeagueFactory(tournament=tournament, name="=HYPERLINK(1)", abbrev="X", order=1)
+    VolunteerEventFactory(tournament=tournament, name="@SUM(1)", year=2024)
+    header, example = csv.reader(io.StringIO(csv_template(tournament)))
+    cells = dict(zip(header, example, strict=True))
+    assert cells["assigned_roles"] == "'=HYPERLINK(1) · Maze Judge"
+    assert cells["experience"] == "'@SUM(1) (2024)"
+
+
+def test_the_template_with_formula_like_names_parses_back_to_the_same_league_and_event(
+    tournament,
+):
+    league = LeagueFactory(tournament=tournament, name="-Line", abbrev="LN", order=1)
+    role = VolunteerRoleFactory(tournament=tournament, league=league, name="Maze Judge")
+    event = VolunteerEventFactory(tournament=tournament, name="@Cup", year=2024)
+    template = csv_template(tournament)
+    assert "'-Line" in template  # still guarded for spreadsheets
+
+    parsed = parse_volunteers_csv(io.BytesIO(template.encode("utf-8")), tournament)
+    assert parsed.file_errors == []
+    assert parsed.rows[0].errors == {}
+    assert [spec["pk"] for spec in parsed.rows[0].data["assigned_role_specs"]] == [role.pk]
+    assert parsed.rows[0].data["experience_pks"] == [event.pk]
 
 
 def test_the_template_parses_even_without_leagues_or_events(tournament):

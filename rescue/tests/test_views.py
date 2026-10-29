@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from django.contrib.messages import get_messages
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
 from core.mixins import role_denied_message
@@ -20,6 +21,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE
+from rescue.forms import RescueMapImportForm, RescueMazeMapImportForm
 from rescue.models import RescueField, RescueMap, RescueRound, RescueRun
 from rescue.tests.factories import (
     RescueFieldFactory,
@@ -27,6 +29,7 @@ from rescue.tests.factories import (
     RescueRoundFactory,
     RescueRunFactory,
 )
+from rescue.views import _SESSION_PREVIEW_KEY
 
 pytestmark = pytest.mark.django_db
 
@@ -596,6 +599,19 @@ def test_map_editor_post_keeps_cms_definition_when_related_run_is_locked(client,
     assert map_.definition == original_definition
 
 
+def test_map_export_filename_survives_quotes_line_breaks_and_accents(client):
+    tournament = TournamentFactory(is_public=False)
+    stage = _run_stage(tournament)
+    map_ = RescueMapFactory(stage=stage, name='Žilina "A"\r\nX-Evil: 1', is_finished=True)
+    client.force_login(_staff(tournament, "rescue.committee"))
+
+    resp = client.get(_map_export_url(tournament, stage.league, stage, map_))
+    assert resp.status_code == 200
+    assert resp["Content-Disposition"] == (
+        "attachment; filename*=utf-8''%C5%BDilina%20%22A%22%0D%0AX-Evil%3A%201.json"
+    )
+
+
 def test_map_export_returns_full_cms_definition(client):
     tournament = TournamentFactory(is_public=False)
     stage = _run_stage(tournament)
@@ -909,6 +925,60 @@ def test_csv_import_rejects_missing_columns(client):
     )
     assert resp.status_code == 400
     assert b"must have columns" in resp.content
+
+
+def test_csv_import_with_nul_is_file_error_and_stashes_nothing(client):
+    tournament = TournamentFactory(is_public=False)
+    stage = _run_stage(tournament)
+    client.force_login(_staff(tournament, "rescue.committee"))
+
+    upload = io.BytesIO(
+        b"Round,Team,Map,Field,StartTime,NormalizationGroupId\nR1,Team\x000,M1,F1,2026-07-17T09:00,1\n"
+    )
+    upload.name = "schedule.csv"
+    resp = client.post(
+        _schedule_url(tournament, stage.league, stage),
+        {"action": "import_csv", "file": upload},
+    )
+    assert resp.status_code == 400
+    assert b"NUL" in resp.content
+    assert f"{_SESSION_PREVIEW_KEY}:{stage.pk}" not in client.session
+    assert RescueRun.objects.filter(stage=stage).count() == 0
+
+
+@pytest.mark.parametrize(
+    "raw", [b'{"tiles": {}, "name": "a\x00b"}', b'{"tiles": {}, "name": "a\\u0000b"}']
+)
+def test_map_import_with_nul_is_refused_and_map_unchanged(client, raw):
+    tournament = TournamentFactory(is_public=False)
+    stage = _run_stage(tournament)
+    map_ = RescueMapFactory(stage=stage, name="Old Map", width=4, length=4)
+    definition = map_.definition
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    upload = io.BytesIO(raw)
+    upload.name = "map.json"
+    resp = client.post(_map_import_url(tournament, stage.league, stage, map_), {"file": upload})
+    assert resp.status_code in (302, 303)
+    map_.refresh_from_db()
+    assert map_.name == "Old Map"
+    assert map_.definition == definition
+
+
+@pytest.mark.parametrize("form_class", [RescueMapImportForm, RescueMazeMapImportForm])
+@pytest.mark.parametrize(
+    "raw",
+    [
+        b'{"cells": {}, "tiles": {}, "name": "a\x00b"}',
+        b'{"cells": {}, "tiles": {}, "name": "a\\u0000b"}',
+    ],
+)
+def test_map_import_forms_report_nul_as_file_error(raw, form_class):
+    upload = SimpleUploadedFile("map.json", raw)
+    form = form_class({}, {"file": upload})
+    assert not form.is_valid()
+    assert "NUL" in form.errors["file"][0]
+    assert "Excel" not in form.errors["file"][0]
 
 
 def test_public_anonymous_cannot_generate_schedule(client):

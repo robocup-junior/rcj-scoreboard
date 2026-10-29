@@ -287,6 +287,21 @@ def test_csv_preview_missing_required_column_shows_error_no_session(client):
     assert _session_key(league) not in client.session
 
 
+def test_csv_preview_with_nul_shows_file_error_no_session(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    upload = _csv_upload(["a@example.test\x00,Block"])
+
+    resp = client.post(
+        _assignments_url(tournament, league), {"action": "csv_preview", "file": upload}
+    )
+    assert resp.status_code in (302, 303)
+    assert any("NUL" in m for m in _messages(resp))
+    assert _session_key(league) not in client.session
+    assert RescueReviewAssignment.objects.count() == 0
+
+
 def test_csv_preview_unknown_reviewer_email_shows_error_no_session(client):
     tournament = TournamentFactory(is_public=False)
     league = _rescue_league(tournament)
@@ -419,6 +434,23 @@ def test_status_post_sends_reminder_email_for_reviewer_with_pending_work(client)
     assert "1 pending" in row.subject
     assert "1 pending" in row.plain_body
     assert any("Sent reminder" in m for m in _messages(resp))
+
+
+def test_status_reminder_escapes_names_in_html_body_only(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    team = TeamFactory(league=league, name="<script>x</script>")
+    block = RescueReviewBlockFactory(league=league)
+    reviewer = RescueDocumentReviewerFactory(league=league)
+    RescueReviewAssignmentFactory(review_block=block, reviewer=reviewer, team=team)
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+
+    client.post(_status_url(tournament, league), {"reviewer_pk": reviewer.pk})
+    row = OutboundEmail.objects.get(to_email=reviewer.user.email)
+    assert "<script>" not in row.html_body
+    assert "&lt;script&gt;x&lt;/script&gt;" in row.html_body
+    assert "<br>" in row.html_body
+    assert "- <script>x</script> (" in row.plain_body
 
 
 def test_status_post_no_pending_work_sends_no_email_shows_info(client):

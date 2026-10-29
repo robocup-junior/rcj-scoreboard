@@ -95,6 +95,33 @@ def test_render_template_handles_empty_text():
     assert render_template(None, {}) == ""
 
 
+def test_render_template_escapes_values_only_for_html():
+    variables = {"team_name": '<b>Bots</b> & "Co"'}
+    assert render_template("<p>${team_name}</p>", variables, html=True) == (
+        "<p>&lt;b&gt;Bots&lt;/b&gt; &amp; &quot;Co&quot;</p>"
+    )
+    assert render_template("Hi ${team_name}", variables) == 'Hi <b>Bots</b> & "Co"'
+
+
+def test_compose_post_escapes_team_name_in_html_body_only(host_client, tournament):
+    league = LeagueFactory(tournament=tournament, name="<i>Line</i>")
+    team = TeamFactory(league=league, name="<img src=x>", mentor_email="one@example.test")
+    host_client.post(
+        _compose_url(tournament),
+        {
+            "teams": [team.pk],
+            "subject": "Hello ${team_name}",
+            "html_body": "<p>Hi ${team_name} in ${league_name}</p>",
+            "plain_body": "Hi ${team_name} in ${league_name}",
+        },
+    )
+    row = OutboundEmail.objects.get(tournament=tournament)
+    assert "<p>Hi &lt;img src=x&gt; in &lt;i&gt;Line&lt;/i&gt;</p>" in row.html_body
+    assert "<img src=x>" not in row.html_body
+    assert row.plain_body == "Hi <img src=x> in <i>Line</i>"
+    assert row.subject == "Hello <img src=x>"
+
+
 # ---------------------------------------------------------------------------
 # MailComposeView -- permissions
 # ---------------------------------------------------------------------------

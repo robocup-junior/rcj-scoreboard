@@ -31,7 +31,11 @@ House style matches `rcj-slot-manager`.
    settings also refuse a process-local cache when `DEBUG=False`.
    Database-cache increments are not atomic, so the limits are
    approximate when requests overlap, which is acceptable for hourly
-   abuse limits.
+   abuse limits. Settings give the database cache a default `TIMEOUT` of
+   one hour and `MAX_ENTRIES` of 100000, so a counter lasts its whole
+   hour instead of expiring after 5 idle minutes or being culled by a
+   burst of clients; a `?timeout=` or `?max_entries=` in `CACHE_URL`
+   overrides them.
 3. **Enable the stack webhook.** Stack → *Webhooks* → enable, copy the
    URL into this repo's GitHub Actions secret `PORTAINER_WEBHOOK_URL`.
    The `deploy` job in `.github/workflows/ci.yml` POSTs to it after
@@ -45,7 +49,16 @@ House style matches `rcj-slot-manager`.
      `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for`,
      traefik and Caddy do it by default). Rate limits identify clients
      by it — the stack defaults `TRUSTED_PROXY_HOPS=1` for exactly this
-     one proxy; raise it only if you chain more proxies in front.
+     one proxy; raise it only if you chain more proxies in front. With
+     `USE_X_FORWARDED_PROTO` on, settings refuse to boot when
+     `TRUSTED_PROXY_HOPS` is 0, because every client would then share the
+     proxy's one rate-limit bucket.
+   - Accounts created by login requests are capped site-wide:
+     `LOGIN_EMAILS_PER_HOUR` (default 500). Past it, an address with no
+     account gets no account and no mail, and the "link sent" page tells every
+     visitor that new addresses cannot be served right now. Existing accounts
+     are never blocked by it, and invite mails sent when a host adds a person
+     do not count. Raise it for a very large event.
    - **Cap the request body size.** Django enforces the per-file limits
      only after the body has been parsed to temp storage, so the proxy
      cap is the real guard against oversized uploads. Keep a small
@@ -59,7 +72,14 @@ House style matches `rcj-slot-manager`.
      | `rescue/team/<pk>/<token>/document/` (document portal: picture 5, pdf 20, zip 50, movie 500 MB) | 500 MB | `520m` |
 
      Each cap is the largest file on that route plus headroom for the
-     multipart encoding and the form's text fields. The document portal
+     multipart encoding and the form's text fields. Django's own limits in
+     `rcj_scoreboard/settings.py` do not replace these caps:
+     `DATA_UPLOAD_MAX_MEMORY_SIZE` (2.5 MiB) bounds only the non-file part
+     of a request (form fields, JSON), and `FILE_UPLOAD_MAX_MEMORY_SIZE`
+     (2.5 MiB) only decides when an upload is spooled to a temp file, so a
+     10 MB robot photo passes Django and must also fit the proxy's
+     `client_max_body_size`. If you lower a proxy cap below a form's limit,
+     uploads that size get a 413 from the proxy. The document portal
      posts every file question in one request, so a team uploading
      several large files at once can exceed `520m`; they get an nginx
      413 and should save the files one at a time (already uploaded files

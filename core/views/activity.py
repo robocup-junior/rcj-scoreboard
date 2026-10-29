@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 from auditlog.models import LogEntry
 from django.http import StreamingHttpResponse
 from django.utils import timezone
+from django.utils.http import content_disposition_header
 from django.views.generic import ListView, View
 
 from core.activity import (
@@ -22,6 +23,7 @@ from core.activity import (
     snapshot_rows,
     who_label,
 )
+from core.csv_safe import csv_safe
 from core.mixins import CapabilityRequiredMixin
 from core.roles import Cap
 
@@ -32,11 +34,6 @@ CSV_COLUMNS = ["when", "who", "action", "kind", "object", "changes", "before", "
 
 def _action(entry) -> tuple[str, str]:
     return ACTIONS.get(entry.action, (entry.get_action_display(), "mute"))
-
-
-def _csv_safe(value: str) -> str:
-    """Stop spreadsheets from running user-typed names that start like formulas."""
-    return "'" + value if value[:1] in ("=", "+", "-", "@", "\t", "\r") else value
 
 
 class Echo:
@@ -107,8 +104,8 @@ class ActivityCsvView(_ActivityMixin, View):
                     yield writer.writerow(_csv_row(entry, states.get(entry.pk), fk_names, tz))
 
         response = StreamingHttpResponse(lines(), content_type="text/csv; charset=utf-8")
-        response["Content-Disposition"] = (
-            f'attachment; filename="activity-{self.tournament.slug}.csv"'
+        response["Content-Disposition"] = content_disposition_header(
+            as_attachment=True, filename=f"activity-{self.tournament.slug}.csv"
         )
         return response
 
@@ -123,11 +120,11 @@ def _csv_row(entry, states, fk_names, tz) -> list[str]:
     before, after = states or (None, None)
     return [
         timezone.localtime(entry.timestamp, tz).isoformat(),
-        _csv_safe(who_label(entry)),
+        csv_safe(who_label(entry)),
         _action(entry)[0],
         entry.content_type.name,
-        _csv_safe(entry.object_repr),
-        changes,
-        _csv_safe(before.text()) if before else "",
-        _csv_safe(after.text()) if after else "",
+        csv_safe(entry.object_repr),
+        csv_safe(changes),
+        csv_safe(before.text()) if before else "",
+        csv_safe(after.text()) if after else "",
     ]

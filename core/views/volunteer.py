@@ -1,16 +1,20 @@
 """Volunteer manager views. Host-only throughout: these rows hold personal data."""
 
 import logging
+import secrets
+import uuid
 from collections import Counter
 from functools import cached_property
 
 from django.contrib import messages
+from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Case, Count, IntegerField, Q, Value, When
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
+from django.utils.http import content_disposition_header
 from django.views import View
 from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, FormView, UpdateView
@@ -18,6 +22,7 @@ from django.views.generic.edit import CreateView, FormView, UpdateView
 from core.builtin_roles import (
     assign_roles,
     assigned_tokens,
+    grantable_keys,
     group_options,
     holding,
     merge_into_builtin,
@@ -29,6 +34,7 @@ from core.crud import ConfirmDeleteView, FormPageMixin
 from core.csv_import_volunteer import (
     CSV_TEMPLATE_HEADER,
     csv_template,
+    needs_staff_confirmation,
     new_role_specs,
     parse_volunteers_csv,
 )
@@ -338,6 +344,7 @@ class VolunteerInlineAssignView(_VolunteerAccessMixin, View):
 
         editable = {option.token for option in self.options}
         held = assigned_tokens(self.tournament, volunteers)
+        grantable = grantable_keys(request.user, self.tournament)
         granted = []
         try:
             with transaction.atomic():
@@ -355,7 +362,13 @@ class VolunteerInlineAssignView(_VolunteerAccessMixin, View):
                         for token in request.POST.getlist(f"shown_{volunteer.pk}")
                         if token in ROLES
                     }
-                    keys = assign_roles(volunteer, wanted, granted_by=request.user, shown=shown)
+                    keys = assign_roles(
+                        volunteer,
+                        wanted,
+                        granted_by=request.user,
+                        shown=shown,
+                        grantable=grantable,
+                    )
                     granted.append((volunteer, keys))
         except ValidationError as exc:
             return self.respond(request, " ".join(exc.messages), ok=False)
@@ -473,7 +486,9 @@ class VolunteerImportTemplateView(_VolunteerManagerMixin, View):
 
     def get(self, request, *args, **kwargs):
         response = HttpResponse(csv_template(self.tournament), content_type="text/csv")
-        response["Content-Disposition"] = 'attachment; filename="volunteers-template.csv"'
+        response["Content-Disposition"] = content_disposition_header(
+            as_attachment=True, filename="volunteers-template.csv"
+        )
         return response
 
 
@@ -500,15 +515,23 @@ class VolunteerImportUploadView(FormPageMixin, _VolunteerManagerMixin, FormView)
         # A stash from an earlier upload must never outlive a newer, failing one: the old
         # Confirm button would import the old file.
         self.request.session.pop(_session_key_for(self.tournament), None)
-        parsed = parse_volunteers_csv(form.cleaned_data["csv_file"], self.tournament)
+        parsed = parse_volunteers_csv(
+            form.cleaned_data["csv_file"],
+            self.tournament,
+            grantable=grantable_keys(self.request.user, self.tournament),
+        )
         if parsed.file_errors:
             return self.render_to_response(
                 self.get_context_data(form=form, file_errors=parsed.file_errors)
             )
 
         has_errors = any(row.action == "error" for row in parsed.rows)
+        preview_id = None
         if not has_errors:
+            # Bound to this preview: a confirm from an older tab carries another id.
+            preview_id = uuid.uuid4().hex
             self.request.session[_session_key_for(self.tournament)] = {
+                "preview_id": preview_id,
                 "tournament_pk": self.tournament.pk,
                 "rows": [
                     {
@@ -524,13 +547,33 @@ class VolunteerImportUploadView(FormPageMixin, _VolunteerManagerMixin, FormView)
         return render(
             self.request,
             "volunteer/import_preview.html",
-            {
-                **self.scope_context(),
-                "rows": parsed.rows,
-                "summary": parsed.summary,
-                "has_errors": has_errors,
-            },
+            _preview_context(
+                self, parsed.rows, parsed.summary, has_errors=has_errors, preview_id=preview_id
+            ),
         )
+
+
+def _preview_context(view, rows, summary, *, has_errors=False, **extra) -> dict:
+    return {
+        **view.scope_context(),
+        "rows": rows,
+        "summary": summary,
+        "has_errors": has_errors,
+        "needs_staff_confirmation": needs_staff_confirmation(summary),
+        **extra,
+    }
+
+
+class _Unconfirmed(Exception):
+    """Rolls back an unticked confirm that grants staff roles the preview did not count.
+
+    That happens when a grant is revoked or an account removed after the preview, or for
+    a stash saved before the preview counted them. ``effects`` are the real counts.
+    """
+
+    def __init__(self, effects):
+        super().__init__()
+        self.effects = effects
 
 
 def _where(row) -> str:
@@ -560,19 +603,47 @@ class VolunteerImportConfirmView(_VolunteerManagerMixin, View):
     )
 
     def post(self, request, *args, **kwargs):
-        # Popped up front: every outcome (success or failure) consumes the stash.
-        stash = request.session.pop(_session_key_for(self.tournament), None)
+        key = _session_key_for(self.tournament)
+        stash = request.session.get(key)
+        ticked = request.POST.get("confirm_staff") == "on"
+        if stash and not secrets.compare_digest(
+            str(request.POST.get("preview_id", "")), str(stash.get("preview_id", ""))
+        ):
+            # Another tab uploaded a newer file: show that preview, keep its stash, and
+            # import nothing from this older page.
+            return self.ask_to_confirm(
+                stash,
+                stash["summary"],
+                confirm_error="This preview is out of date because a newer file was "
+                "uploaded. Check the latest preview below and confirm that one.",
+            )
+        if stash and not ticked and needs_staff_confirmation(stash["summary"]):
+            return self.ask_to_confirm(stash, stash["summary"])
+        # Popped up front: every other outcome (success or failure) consumes the stash.
+        request.session.pop(key, None)
         if not stash:
             return self.fail("Import session expired; please re-upload your CSV.")
 
         row = None
         self.created_roles = 0
         self.granted = []
+        self.grantable = grantable_keys(request.user, self.tournament)
+        users = get_user_model().objects
         try:
             with transaction.atomic():
+                accounts_before = users.count()
                 self.role_pks = self.ensure_roles(stash["rows"])
                 for row in stash["rows"]:
                     self.apply_row(row)
+                grants = sum(len(keys) for _, keys in self.granted)
+                if grants and not ticked:
+                    new_accounts = users.count() - accounts_before
+                    raise _Unconfirmed(
+                        {"staff_grants": grants, "new_accounts": new_accounts, "emails": grants}
+                    )
+        except _Unconfirmed as unconfirmed:
+            request.session[key] = stash
+            return self.ask_to_confirm(stash, {**stash["summary"], **unconfirmed.effects})
         except Volunteer.DoesNotExist:
             return self.fail(f"Import failed{_where(row)}: volunteer was deleted after preview.")
         except (IntegrityError, ValidationError) as exc:
@@ -603,6 +674,22 @@ class VolunteerImportConfirmView(_VolunteerManagerMixin, View):
         )
         return redirect(self.url("tournament:volunteer_list"))
 
+    def ask_to_confirm(self, stash, summary, confirm_error=None):
+        """The preview again, with the staff box; the stash stays so a ticked retry works."""
+        return render(
+            self.request,
+            "volunteer/import_preview.html",
+            _preview_context(
+                self,
+                stash["rows"],
+                summary,
+                preview_id=stash.get("preview_id"),
+                confirm_error=confirm_error
+                or "Tick the box to confirm the staff roles, accounts and emails before importing.",
+            ),
+            status=400,
+        )
+
     def apply_row(self, row):
         data = row["data"]
         creating = row["action"] == "create"
@@ -628,6 +715,7 @@ class VolunteerImportConfirmView(_VolunteerManagerMixin, View):
                 volunteer,
                 {self.role_token(spec) for spec in data["assigned_role_specs"]},
                 granted_by=self.request.user,
+                grantable=self.grantable,
             )
             self.granted.append((volunteer, keys))
 

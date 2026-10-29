@@ -14,7 +14,18 @@ from typing import IO
 
 from django.core.exceptions import ValidationError
 
-from core.csv_import import _EXTRA_CELLS_KEY, MAX_ROWS, ParsedImport, ParsedRow, _file_error
+from core.csv_import import (
+    _EXTRA_CELLS_KEY,
+    JSON_NUL_ERROR,
+    MAX_ROWS,
+    NUL_ERROR,
+    ParsedImport,
+    ParsedRow,
+    _file_error,
+    contains_nul,
+    decode_upload,
+)
+from core.csv_safe import csv_unsafe
 from core.models import League, Team
 from soccer.assignments import scheduled_assignments_against
 from soccer.models import (
@@ -193,18 +204,16 @@ def format_window(start: datetime.datetime, end: datetime.datetime, tz) -> str:
 
 def parse_referee_file(file_like: IO[bytes], filename: str, tournament) -> ParsedImport:
     """``.json`` is an array of objects keyed like the CSV header; anything else is CSV."""
-    try:
-        # utf-8-sig strips the BOM Excel puts in front of the first header.
-        text = file_like.read().decode("utf-8-sig")
-    except UnicodeDecodeError:
-        return _file_error("File is not valid UTF-8.")
+    is_json = filename.lower().endswith(".json")
+    text = decode_upload(file_like, nul_error=JSON_NUL_ERROR if is_json else NUL_ERROR)
+    if isinstance(text, ParsedImport):
+        return text
 
     try:
         tz = zoneinfo.ZoneInfo(tournament.timezone)
     except zoneinfo.ZoneInfoNotFoundError, ValueError:
         return _file_error(f"Tournament timezone {tournament.timezone!r} is not a valid IANA zone.")
 
-    is_json = filename.lower().endswith(".json")
     loaded = _load_json(text) if is_json else _load_csv(text)
     if isinstance(loaded, ParsedImport):
         return loaded
@@ -240,10 +249,31 @@ def _load_json(text: str):
         items = json.loads(text)
     except json.JSONDecodeError as exc:
         return _file_error(f"File is not valid JSON: {exc}")
+    except RecursionError:
+        return _file_error("File is not valid JSON: it is nested too deeply.")
     if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
         return _file_error("JSON file must be an array of objects.")
+    # A cell is a scalar or a flat list, as in the CSV. Deeper nesting json.loads still
+    # accepts would overflow the recursion in ``_text``.
+    if any(not _is_cell(value) for item in items for value in item.values()):
+        return _file_error(
+            "JSON values must be text, numbers, true/false, null or a list of those."
+        )
+    # A "\u0000" escape decodes to the NUL the raw-text check already refuses.
+    if contains_nul(items):
+        return _file_error(JSON_NUL_ERROR)
     header = list(dict.fromkeys(key for item in items for key in item))
     return header, list(enumerate(items, start=2))
+
+
+def _is_scalar(value) -> bool:
+    return value is None or isinstance(value, str | int | float | bool)
+
+
+def _is_cell(value) -> bool:
+    if isinstance(value, list):
+        return all(_is_scalar(v) for v in value)
+    return _is_scalar(value)
 
 
 def _load_csv(text: str):
@@ -274,7 +304,7 @@ def _text(value) -> str:
         return "true" if value else "false"
     if isinstance(value, list):
         return "; ".join(_text(v) for v in value)
-    return str(value).strip()
+    return csv_unsafe(str(value).strip())
 
 
 def _split(text: str, separators: str) -> list[str]:

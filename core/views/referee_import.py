@@ -15,11 +15,13 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.http import HttpResponse
 from django.shortcuts import redirect, render
+from django.utils.http import content_disposition_header
 from django.views import View
 from django.views.generic.edit import FormView
 
 from core.archive import TournamentArchived, lock_tournament
 from core.crud import FormPageMixin
+from core.csv_safe import csv_safe
 from core.forms.referee import RefereeImportUploadForm
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import League, Team
@@ -155,9 +157,10 @@ def template_rows(tournament) -> list[list[str]]:
     windows = [f"{day_one:%Y-%m-%d} 09:00-17:00"]
     if tournament.end_date > day_one:
         windows.append(f"{day_one + datetime.timedelta(days=1):%Y-%m-%d} 09:00-12:00")
+    # League codes are host-typed; everything else here is a literal or a date.
     return [
-        ["Mia", "Schulz", "yes", "1", ", ".join(codes[:2]), "; ".join(windows), ""],
-        ["Tim", "Roth", "yes", "", ", ".join(codes[:1]), "", ""],
+        ["Mia", "Schulz", "yes", "1", csv_safe(", ".join(codes[:2])), "; ".join(windows), ""],
+        ["Tim", "Roth", "yes", "", csv_safe(", ".join(codes[:1])), "", ""],
     ]
 
 
@@ -177,8 +180,8 @@ class RefereeImportTemplateView(_RefereeImportAccessMixin, View):
         writer.writerow(COLUMNS)
         writer.writerows(template_rows(self.tournament))
         response = HttpResponse(out.getvalue(), content_type="text/csv; charset=utf-8")
-        response["Content-Disposition"] = (
-            f'attachment; filename="referees-{self.tournament.slug}.csv"'
+        response["Content-Disposition"] = content_disposition_header(
+            as_attachment=True, filename=f"referees-{self.tournament.slug}.csv"
         )
         return response
 

@@ -368,10 +368,11 @@ def test_extreme_dates_are_no_bound(host_client, tournament, team, query):
 
 @pytest.mark.parametrize("prefix", ["=", "+", "-", "@", "\t", "\r"])
 def test_csv_safe_guards_formula_prefixes(prefix):
-    from core.views.activity import _csv_safe
+    from core.csv_safe import csv_safe
 
-    assert _csv_safe(f"{prefix}cmd") == f"'{prefix}cmd"
-    assert _csv_safe("plain") == "plain"
+    assert csv_safe(f"{prefix}cmd") == f"'{prefix}cmd"
+    assert csv_safe("plain") == "plain"
+    assert csv_safe(None) == ""
 
 
 def test_deleted_actor_falls_back_to_stored_email(host_client, tournament, team):

@@ -45,8 +45,10 @@ from django.db import models, transaction
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from django.utils.html import escape
 from django.views.generic import TemplateView, View
 
+from core.csv_import import ParsedImport, decode_upload
 from core.mail_models import OutboundEmail
 from core.mail_views import send_outbound_email
 from core.mixins import (
@@ -518,7 +520,10 @@ class RescueReviewAssignmentView(CapabilityRequiredMixin, LeagueScopedMixin, Tem
             messages.error(request, "Choose a CSV file.")
             return self._redirect(league)
 
-        raw = request.FILES["file"].read().decode("utf-8-sig", errors="replace")
+        raw = decode_upload(request.FILES["file"])
+        if isinstance(raw, ParsedImport):
+            messages.error(request, " ".join(raw.file_errors))
+            return self._redirect(league)
         reader = csv.DictReader(io.StringIO(raw))
         expected = {"ReviewerEmail", "BlockTitle"}
         if not expected.issubset(set(reader.fieldnames or [])):
@@ -664,7 +669,8 @@ class RescueReviewStatusView(CapabilityRequiredMixin, LeagueScopedMixin, View):
             f"{team_list}\n\n"
             "Please complete them at your earliest convenience."
         )
-        html_body = "<p>" + plain_body.replace("\n", "<br>") + "</p>"
+        # Team names, block titles and the league name are typed by others: escape them.
+        html_body = "<p>" + escape(plain_body).replace("\n", "<br>") + "</p>"
 
         outbound = OutboundEmail.objects.create(
             tournament=self.tournament,
