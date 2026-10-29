@@ -26,7 +26,7 @@
         <td><code>{{ a.match.stage.league.abbrev }}</code></td>
         <td>{% if a.match.field %}{{ a.match.field.short_name|default:a.match.field.name }}{% else %}—{% endif %}</td>
         <td>{{ a.get_role_display }}</td>
-        <td>{{ a.match.get_status_display }}</td>
+        <td>{{ a.match.status_label }}</td>
       </tr>
     {% endfor %}
     {% endtimezone %}

@@ -1,6 +1,7 @@
 """Regression tests for manual scheduling, batch changes and shared timing rules."""
 
 import datetime
+import re
 import zoneinfo
 
 import pytest
@@ -499,3 +500,98 @@ def test_timetable_groups_local_dates_and_disables_unscheduled_batch_rows(host_c
     assert rows[scheduled.pk]["can_shift"]
     assert rows[pending.pk]["day"] is None
     assert not rows[pending.pk]["can_shift"]
+
+
+def test_generated_match_reads_not_scheduled_on_schedule_and_match_pages(host_client, stage):
+    """D-SCH-1 (#376): status stays "scheduled"; every page derives "Not scheduled"."""
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    pending = pending_match(stage)
+    placed = scheduled_match(stage, field=field, start=at(tournament, 10).astimezone(datetime.UTC))
+    assert (pending.status, pending.is_unscheduled, pending.status_label) == (
+        Match.Status.SCHEDULED,
+        True,
+        "Not scheduled",
+    )
+    assert (placed.is_unscheduled, placed.status_label) == (False, "Scheduled")
+
+    body = host_client.get(stage_url(stage)).content.decode()
+    assert "1 not scheduled" in body
+    assert "Needs scheduling" not in body and ">Adjust<" not in body
+    # The badge links to the same page as the row's Schedule button.
+    assert f'<a class="soccer-status" data-status="unscheduled" href="{url(pending)}"' in body
+    assert f'aria-label="Schedule {pending.code}">Schedule<' in body
+    assert '<span class="soccer-status" data-status="scheduled">Scheduled</span>' in body
+    assert "<span>Time</span>" in body
+
+    schedule_page = host_client.get(url(pending)).content.decode()
+    assert 'data-status="scheduled">Not scheduled</span>' in schedule_page
+    edit_url = reverse("soccer:match_edit", kwargs={"slug": tournament.slug, "code": pending.code})
+    match_page = host_client.get(edit_url).content.decode()
+    assert "<span>Not scheduled</span>" in match_page
+    assert "Schedule time, field and referees" in match_page
+
+
+def test_match_schedule_page_says_time_not_kickoff(host_client, stage):
+    pending = pending_match(stage)
+    page = host_client.get(url(pending)).content.decode()
+    assert "<h2>Time &amp; field</h2>" in page
+    assert "<dt>Time</dt>" in page
+    assert "Time, field and referees are checked as you edit." in page
+    assert "Automatically choose a time, field and referees" in page
+    assert "kickoff" not in page.lower()
+
+
+def test_match_schedule_page_for_a_finished_match_says_it_cannot_be_scheduled(host_client, stage):
+    match = pending_match(stage)
+    Match.objects.filter(pk=match.pk).update(status=Match.Status.CANCELLED)
+    page = host_client.get(url(match)).content.decode()
+    assert "Only matches still to be played can be scheduled." in page
+    assert "adjusted" not in page
+
+
+def test_stage_schedule_keeps_not_scheduled_for_matches_still_to_be_played(host_client, stage):
+    tournament = stage.league.tournament
+    cancelled = pending_match(stage)
+    Match.objects.filter(pk=cancelled.pk).update(status=Match.Status.CANCELLED)
+    pending = pending_match(stage)
+    placed = scheduled_match(
+        stage, field=open_field(tournament), start=at(tournament, 10).astimezone(datetime.UTC)
+    )
+    body = host_client.get(stage_url(stage)).content.decode()
+    headings = re.findall(r'<h2 class="soccer-day">([^<]*)</h2>', body)
+    assert headings[:2] == ["Not scheduled", "No time"]
+    assert len(headings) == 3  # then the placed match's day
+    # Each row sits under its own heading: the pending match first, the cancelled one after.
+    order = [body.index(f'data-match-code="{m.code}"') for m in (pending, cancelled, placed)]
+    assert order == sorted(order)
+    cancelled_row = body[order[1] : order[2]]
+    assert '<div class="soccer-fixture-time">—</div>' in cancelled_row
+    assert '<strong class="soccer-missing">Not set</strong>' not in cancelled_row
+
+
+def test_field_deleted_after_the_form_is_refused_under_the_lock(stage, host):
+    """The form validated the field before the lock; a field gone by then is a clean error."""
+    match = pending_match(stage)
+    field = FieldFactory(tournament=stage.league.tournament)
+    stale = change(match, field, at(stage.league.tournament, 10))
+    type(field).objects.filter(pk=field.pk).delete()  # between form validation and the lock
+    with pytest.raises(ScheduleChangeError) as exc:
+        change_schedule([stale], actor=host)
+    assert "accepts this league" in exc.value.errors[0] and not exc.value.stale
+    match.refresh_from_db()
+    assert match.scheduled_start is None
+
+
+def test_field_restricted_to_other_leagues_after_the_form_is_refused(stage, host):
+    from core.tests.factories import LeagueFactory
+
+    match = pending_match(stage)
+    field = FieldFactory(tournament=stage.league.tournament)
+    stale = change(match, field, at(stage.league.tournament, 10))
+    field.leagues.set([LeagueFactory(tournament=stage.league.tournament)])
+    with pytest.raises(ScheduleChangeError) as exc:
+        change_schedule([stale], actor=host)
+    assert "accepts this league" in exc.value.errors[0]
+    match.refresh_from_db()
+    assert match.scheduled_start is None

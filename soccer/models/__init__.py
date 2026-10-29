@@ -86,6 +86,7 @@ for model, path in (
     (RefereeLeagueEligibility, "referee__tournament"),
     (RefereeTeamConflict, "referee__tournament"),
     (MatchReferee, "match__stage__league__tournament"),
+    (SoccerStageConfig, "stage__league__tournament"),
 ):
     audit_register(model, tournament=path, **_AUDIT_OPTIONS.get(model, {}))
 

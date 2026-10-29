@@ -485,9 +485,10 @@ def test_list_shows_fixtures_per_round_with_unplaced_reason(client_for, swiss_st
     for match in Match.objects.filter(stage=swiss_stage).select_related("home_team"):
         assert match.code in body
         assert match.home_team.name in body
-    assert "no kickoff or field yet" in body
+    assert "no time or field yet" in body
     autoplace = _url("stage_autoplace_confirm", swiss_stage)
-    assert f'Not placed; <a href="{autoplace}">run Auto-place</a>' in body
+    assert f'Not scheduled; <a href="{autoplace}">run Auto-place</a>' in body
+    assert body.count(">Not scheduled</span>") == 2  # the status pill of each match
     kwargs = {"slug": swiss_stage.league.tournament.slug, "abbrev": swiss_stage.league.abbrev}
     assert reverse("soccer:stage_progress", kwargs={**kwargs, "pk": swiss_stage.pk}) in body
 
@@ -495,7 +496,7 @@ def test_list_shows_fixtures_per_round_with_unplaced_reason(client_for, swiss_st
 def test_list_fixtures_hide_host_links_from_the_public(client_for, swiss_stage):
     body = client_for("anon").get(_url("entry_list", swiss_stage)).content.decode()
     assert "Fixtures · 2 matches" in body
-    assert "Not placed yet" in body
+    assert "Not scheduled yet" in body
     assert _url("stage_autoplace_confirm", swiss_stage) not in body
     assert "Open Progress" not in body
 
@@ -508,8 +509,11 @@ def test_list_fixtures_show_kickoff_and_field_once_placed(
     Match.objects.filter(stage=swiss_stage).update(field=field, scheduled_start=kickoff)
     body = client_for("host").get(_url("entry_list", swiss_stage)).content.decode()
     assert "Pitch A" in body
-    assert "Not placed" not in body
-    assert "no kickoff or field yet" not in body
+    assert "Not scheduled" not in body
+    assert "no time or field yet" not in body
+    # Nothing left to place: the Auto-place button is replaced by Re-run (#376).
+    assert "Auto-place schedule" not in body
+    assert "Re-run auto-place" in body
 
 
 def test_list_without_matches_has_no_fixtures_panel(client_for, entry):
