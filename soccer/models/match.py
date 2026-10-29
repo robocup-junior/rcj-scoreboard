@@ -213,6 +213,7 @@ class Match(models.Model):
             raise ValidationError(errors)
 
     NOT_SCHEDULED_LABEL = "Not scheduled"
+    PAIRING_PENDING_LABEL = "Pairing pending"
 
     @property
     def is_unscheduled(self) -> bool:
@@ -220,9 +221,23 @@ class Match(models.Model):
         return self.status == self.Status.SCHEDULED and self.scheduled_start is None
 
     @property
+    def is_pairing_pending(self) -> bool:
+        """Planned ahead, teams not known yet: a later Swiss round or a knockout slot (#378)."""
+        return (
+            self.status == self.Status.SCHEDULED
+            and not self.is_bye
+            and (self.home_team_id is None or self.away_team_id is None)
+        )
+
+    @property
     def status_label(self) -> str:
-        """The status as shown to people: "Not scheduled" until the match has a time."""
-        return self.NOT_SCHEDULED_LABEL if self.is_unscheduled else self.get_status_display()
+        """The status as shown to people: "Not scheduled" until the match has a time, and
+        "Pairing pending" while it has a time but not its teams."""
+        if self.is_unscheduled:
+            return self.NOT_SCHEDULED_LABEL
+        if self.is_pairing_pending:
+            return self.PAIRING_PENDING_LABEL
+        return self.get_status_display()
 
     @property
     def is_reopenable(self) -> bool:

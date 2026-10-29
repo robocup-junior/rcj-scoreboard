@@ -48,7 +48,7 @@ def _frozen_at():
     return datetime.datetime.now(tz=datetime.UTC) + datetime.timedelta(seconds=5)
 
 
-def _unplaced_match(stage, sequence, home=None, away=None):
+def _unplaced_match(stage, sequence, home=None, away=None, duration=None):
     return MatchFactory(
         stage=stage,
         sequence=sequence,
@@ -56,8 +56,13 @@ def _unplaced_match(stage, sequence, home=None, away=None):
         away_team=away,
         scheduled_start=None,
         field=None,
-        duration=datetime.timedelta(minutes=25),
+        duration=duration or datetime.timedelta(minutes=25),
     )
+
+
+def _no_fit_match(stage, sequence):
+    """A match longer than any field window: it can never be placed."""
+    return _unplaced_match(stage, sequence, duration=datetime.timedelta(hours=5))
 
 
 @pytest.fixture
@@ -128,7 +133,7 @@ class TestConfirmPage:
         assert "disabled" not in body
 
     def test_unresolved_match_is_previewed_as_unplaced(self, host_client, ready_stage):
-        placeholder = _unplaced_match(ready_stage, 2)
+        placeholder = _no_fit_match(ready_stage, 2)
         resp = host_client.get(_url(ready_stage))
         plan = resp.context["plan"]
         assert plan.can_run
@@ -136,7 +141,7 @@ class TestConfirmPage:
         [unplaced] = plan.proposed_unplaced
         assert (unplaced.match_code, unplaced.reason_label) == (
             placeholder.code,
-            "Teams not yet resolved",
+            "No valid field + time slot",
         )
         assert "Won't place — 1 match" in resp.content.decode()
 
@@ -314,20 +319,17 @@ class TestPost:
         assert "Auto-place:" not in host_client.get(resp.url).content.decode()
 
     def test_partial_run_lists_the_unplaced_with_reasons_and_fixes(self, host_client, ready_stage):
-        placeholder = _unplaced_match(ready_stage, 2)
+        placeholder = _no_fit_match(ready_stage, 2)
         resp = host_client.post(_url(ready_stage))
         [row] = host_client.session[f"autoplace_report_{ready_stage.pk}"]["unplaced"]
         assert row["match_code"] == placeholder.code
-        assert row["reason"] == "teams_not_resolved"
-        assert row["reason_label"] == "Teams not yet resolved"
+        assert row["reason"] == "no_valid_slot"
+        assert row["reason_label"] == "No valid field + time slot"
 
         body = host_client.get(resp.url).content.decode()
         assert "1 match placed, 1 couldn't be placed" in body
-        assert placeholder.code in body and "Teams not yet resolved" in body
-        # Every unplaced match waits for teams: nothing to schedule by hand yet.
-        assert "Schedule them by hand" not in body
-        assert "These matches are placed once earlier results are in." in body
-        assert "as the matches are played" not in body  # no "Enter results" next step yet
+        assert placeholder.code in body and "No valid field + time slot" in body
+        assert "Schedule them by hand" in body
 
     def test_too_few_referees_place_the_match_understaffed(
         self, host_client, ready_stage, tournament, league

@@ -623,3 +623,20 @@ def test_field_restricted_to_other_leagues_after_the_form_is_refused(stage, host
     assert "accepts this league" in exc.value.errors[0]
     match.refresh_from_db()
     assert match.scheduled_start is None
+
+
+def test_a_pairing_pending_match_can_be_scheduled_and_given_a_referee(stage):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    ref = eligible_referee(stage.league)
+    match = pending_match(stage, home_team=None, away_team=None, home_placeholder="Round 2 pairing")
+    assert match.is_pairing_pending
+
+    change_schedule([change(match, field, at(tournament, 10), refs=[ref])])
+
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 10)
+    assert match.status_label == "Pairing pending"
+    row = MatchReferee.objects.get(match=match)
+    row.full_clean()  # the conflict check skips the sides that are not known yet
+    assert row.referee == ref

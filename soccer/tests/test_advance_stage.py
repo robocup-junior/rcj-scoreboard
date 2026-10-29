@@ -197,9 +197,7 @@ class TestConfirm:
         assert target.entries.count() == 4
         assert Match.objects.filter(stage=target).count() == 3
 
-    def test_places_semis_and_reports_unresolved_final(
-        self, host_client, advanceable, tournament, league
-    ):
+    def test_places_semis_and_the_pending_final(self, host_client, advanceable, tournament, league):
         target = advanceable()
         FieldAvailabilityFactory(
             field=FieldFactory(tournament=tournament),
@@ -217,10 +215,9 @@ class TestConfirm:
         )
         report = _report(host_client, _advance(host_client, target))
         placed = Match.objects.filter(stage=target, scheduled_start__isnull=False)
-        assert placed.filter(field__isnull=False).count() == 2
-        assert Match.objects.filter(stage=target, scheduled_start__isnull=True).count() == 1
-        assert "2 matches placed." in report
-        assert "teams_not_resolved" in report
+        assert placed.filter(field__isnull=False).count() == 3
+        assert Match.objects.filter(stage=target, scheduled_start__isnull=True).count() == 0
+        assert "3 matches placed." in report
 
     def test_report_is_consumed_once(self, host_client, advanceable):
         target = advanceable()
