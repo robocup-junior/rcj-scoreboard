@@ -26,10 +26,10 @@ from soccer.inspection import (
     day_bounds,
     match_inspection_block,
     match_inspection_blocks,
-    team_inspection_statuses,
     tournament_today,
 )
-from soccer.models import LeagueInspectionProfile, Match
+from soccer.inspection_rules import match_clearances
+from soccer.models import Match
 from soccer.services.match_writes import (
     SCHEDULED_WITH_TEAMS,
     commit_match_result_cas,
@@ -53,15 +53,11 @@ def annotate_entry_rows(tournament, rows, tz):
     ``row_state`` is ``enterable`` (scheduled, both teams), ``waiting`` (scheduled, a team
     still a placeholder) or ``scored`` (anything reported).
 
-    Only profiled leagues are flagged, and only up to today: recording is today-only,
-    so a future row could never be cleared.
+    Only profiled leagues are flagged, through the one resolver (``soccer.inspection_rules``).
+    In daily mode a future day is not flagged: recording is today-only, so it could never be
+    cleared ahead of time.
     """
-    profiles = {
-        p.league_id: p
-        for p in LeagueInspectionProfile.objects.filter(league__tournament=tournament)
-    }
     today = tournament_today(tournament)
-    pairs, profile_by_team = set(), {}
     for m in rows:
         scheduled = m.status == Match.Status.SCHEDULED
         m.is_submittable = scheduled and bool(m.home_team_id and m.away_team_id)
@@ -71,24 +67,25 @@ def annotate_entry_rows(tournament, rows, tz):
         m.status_display = m.get_status_display()
         local = m.scheduled_start.astimezone(tz) if m.scheduled_start else None
         m.time_label = local.strftime("%H:%M") if local else "Unscheduled"
-        m.inspection_date = None
-        profile = profiles.get(m.stage.league_id)
-        if profile and local and local.date() <= today and m.is_submittable:
-            m.inspection_date = local.date()
-            for team_id in (m.home_team_id, m.away_team_id):
-                profile_by_team[team_id] = profile
-                pairs.add((team_id, m.inspection_date))
-    statuses = team_inspection_statuses(pairs, profile_by_team) if pairs else {}
+    submittable = [m for m in rows if m.is_submittable]
+    clearances = match_clearances(submittable, today=today)
     # The pre-kick-off block: per robot, carried over from any earlier day.
-    blocks = match_inspection_blocks([m for m in rows if m.is_submittable])
+    blocks = match_inspection_blocks(submittable)
     for m in rows:
         m.home_block = m.away_block = None
         for block in blocks.get(m.pk, []):
             setattr(m, f"{block.side}_block", block)
         m.home_inspection = m.away_inspection = None
-        if m.inspection_date is not None:
-            m.home_inspection = statuses[(m.home_team_id, m.inspection_date)]
-            m.away_inspection = statuses[(m.away_team_id, m.inspection_date)]
+        m.home_inspection_reason = m.away_inspection_reason = ""
+        for side in ("home", "away"):
+            clearance = clearances.get((m.pk, side))
+            if clearance is None or clearance.mode is None:
+                continue
+            # Daily recording is today-only, so a future day can never be cleared ahead of time.
+            if clearance.mode == "daily" and clearance.date > today:
+                continue
+            setattr(m, f"{side}_inspection", clearance.status)
+            setattr(m, f"{side}_inspection_reason", clearance.message)
 
 
 class DashboardJumpToMatchView(CapabilityRequiredMixin, View):
@@ -139,7 +136,7 @@ class MatchResultsEntryView(CapabilityRequiredMixin, View):
         filters, lookups = self._parse_filters(request.GET, tz)
         all_rows = list(
             listed.filter(**lookups)
-            .select_related("home_team", "away_team", "field", "stage__league")
+            .select_related("home_team", "away_team", "field", "stage__league__tournament")
             .order_by("scheduled_start", "stage__order", "sequence", "pk")
         )
         annotate_entry_rows(tournament, all_rows, tz)

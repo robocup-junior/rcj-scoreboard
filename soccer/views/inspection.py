@@ -298,6 +298,7 @@ class LeagueInspectionDashboardView(CapabilityRequiredMixin, LeagueScopedMixin, 
             rows=rows,
             display_tz=tz,
             has_profile=profile is not None,
+            mode_label=profile.get_mode_display() if profile is not None else "",
             **kwargs,
         )
 

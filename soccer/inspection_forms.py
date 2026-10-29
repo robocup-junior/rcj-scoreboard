@@ -28,11 +28,21 @@ from soccer.models import (
     RobotPhoto,
 )
 
+MODE_HELP = (
+    "Once per event: a robot's latest inspection counts for the rest of the event. "
+    "Once a day: each match day needs its own inspection. "
+    "Before every game: each robot needs a full inspection right before each game "
+    "(soccer only, the default); a robot without one shows as blocked until it is inspected. "
+    "An open Conditional carries over in every mode until it is cleared or the robot is inspected again. Changing this applies to matches from now on; "
+    "past results stay as they are."
+)
+
 
 class LeagueInspectionProfileForm(forms.ModelForm):
     class Meta:
         model = LeagueInspectionProfile
-        fields = ["category", "robots_per_team"]
+        fields = ["category", "robots_per_team", "mode"]
+        widgets = {"mode": forms.RadioSelect}
 
     def __init__(self, *args, league=None, **kwargs):
         super().__init__(*args, **kwargs)
@@ -43,6 +53,13 @@ class LeagueInspectionProfileForm(forms.ModelForm):
             or LeagueInspectionProfile.Category.choices
         )
         self.fields["category"].choices = self.allowed_category_choices
+        mode_choices = LeagueInspectionProfile.mode_choices_for_league_type(league_type)
+        self.fields["mode"].choices = mode_choices or LeagueInspectionProfile.Mode.choices
+        self.default_mode = LeagueInspectionProfile.default_mode_for_league_type(league_type)
+        self.fields["mode"].initial = self.default_mode
+        self.fields["mode"].required = False  # left out: keep the current mode
+        self.fields["mode"].label = "Inspection required"
+        self.fields["mode"].help_text = MODE_HELP
         self.fields["robots_per_team"].required = False  # see clean_robots_per_team
 
         default_category = LeagueInspectionProfile.default_category_for_league_type(league_type)
@@ -91,6 +108,14 @@ class LeagueInspectionProfileForm(forms.ModelForm):
                 "Category cannot be changed once inspections have been recorded for this league."
             )
         return category
+
+    def clean_mode(self):
+        mode = self.cleaned_data.get("mode") or (
+            self.instance.mode if self.instance.pk else self.default_mode
+        )
+        if mode not in {value for value, _label in self.fields["mode"].choices}:
+            raise forms.ValidationError("This inspection mode is not available for this league.")
+        return mode
 
     def clean_robots_per_team(self):
         league_type = getattr(self.league, "league_type", None)
