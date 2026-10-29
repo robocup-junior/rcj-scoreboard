@@ -315,7 +315,8 @@ def test_committee_edits_events_of_its_leagues_only(
 
     assert committee.get(url("team_event_list", tournament)).status_code == 200
     assert committee.get(url("team_event_edit", tournament, pk=mine.pk)).status_code == 200
-    for blocked in (theirs, both, nobody):
+    assert committee.get(url("team_event_edit", tournament, pk=both.pk)).status_code == 200
+    for blocked in (theirs, nobody):
         assert committee.get(url("team_event_edit", tournament, pk=blocked.pk)).status_code == 403
         assert (
             committee.post(url("team_event_delete", tournament, pk=blocked.pk)).status_code == 403
@@ -344,13 +345,35 @@ def test_committee_cannot_create_for_other_leagues_or_for_nobody(
     )
 
 
-def test_a_team_in_a_foreign_league_makes_the_event_foreign_for_a_committee(
+def test_any_committee_involved_edits_a_mixed_sport_event_and_keeps_the_other_sports_part(
     client_for, tournament, soccer_league, rescue_league
 ):
     rescue_team = TeamFactory(league=rescue_league)
     mixed = event(tournament, leagues=[soccer_league], teams=[rescue_team])
-    committee = client_for("soccer.committee")
-    assert committee.get(url("team_event_edit", tournament, pk=mixed.pk)).status_code == 403
+    edit = url("team_event_edit", tournament, pk=mixed.pk)
+    soccer = client_for("soccer.committee")
+    page = soccer.get(edit)
+    assert page.status_code == 200
+    # The rescue team stays offered, so saving does not drop it.
+    assert rescue_team in page.context["form"].fields["teams"].queryset
+    data = payload(tournament, leagues=[soccer_league.pk], teams=[rescue_team.pk], name="Renamed")
+    assert soccer.post(edit, data).status_code == 302
+    mixed.refresh_from_db()
+    assert mixed.name == "Renamed" and list(mixed.teams.all()) == [rescue_team]
+    assert client_for("rescue.committee").get(edit).status_code == 200
+    assert client_for("host").get(edit).status_code == 200
+
+
+def test_a_committee_not_involved_cannot_touch_the_event(
+    client_for, tournament, soccer_league, rescue_league
+):
+    only_rescue = event(tournament, leagues=[rescue_league])
+    assert (
+        client_for("soccer.committee")
+        .get(url("team_event_edit", tournament, pk=only_rescue.pk))
+        .status_code
+        == 403
+    )
 
 
 def test_a_committee_publish_only_touches_its_own_drafts(
@@ -405,3 +428,13 @@ def test_writes_leave_no_unlogged_row(host_client, tournament, league, team):
     row = TeamEvent.objects.get()
     host_client.post(url("team_event_publish", tournament), {"visibility": "teams"})
     host_client.post(url("team_event_cancel", tournament, pk=row.pk))
+
+
+def test_a_volunteers_account_can_be_chosen_to_run_an_event(tournament):
+    from core.forms.team_event import staff_users_for
+    from core.models import Volunteer
+    from core.tests.factories import UserFactory
+
+    user = UserFactory()
+    Volunteer.objects.create(tournament=tournament, user=user, first_name="V", last_name="Olunteer")
+    assert user in staff_users_for(tournament)
