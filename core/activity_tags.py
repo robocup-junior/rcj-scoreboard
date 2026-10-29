@@ -37,7 +37,7 @@ CATEGORIES = (GAMEPLAY, SETUP, ACCESS)
 #: Where a write came from. A marker may name one; otherwise ``source_of`` derives it.
 #: ``portal`` is reserved for writes made through a team or volunteer portal link; nothing
 #: sets it yet.
-SOURCES = ("web", "referee_app", "import", "cli", "portal", "system")
+SOURCES = ("web", "referee_app", "import", "cli", "portal", "system", "ical")
 
 #: Named events. A marker may name one (``match_reopen`` does); otherwise ``classify``
 #: derives it from the entry's changes.
