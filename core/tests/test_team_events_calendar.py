@@ -121,3 +121,32 @@ def test_the_query_count_does_not_grow_with_events(host_client, tournament, leag
     with CaptureQueriesContext(connection) as many:
         host_client.get(day(tournament))
     assert len(many) == len(few)
+
+
+def test_a_mixed_league_and_sport_event_shows_in_each_leagues_view_and_counts_all_teams(
+    client_for, host_client, tournament, league
+):
+    rescue = LeagueFactory(tournament=tournament, league_type="rescue", abbrev="RES")
+    third = LeagueFactory(tournament=tournament, abbrev="THR")
+    TeamFactory(league=league)
+    TeamFactory(league=rescue)
+    single = TeamFactory(league=third)
+    row = event(
+        tournament,
+        leagues=[league, rescue],
+        teams=[single],
+        name="Joint recap",
+        place="Hall",
+        kind="recap",
+    )
+    edit = reverse("tournament:team_event_edit", kwargs={"slug": tournament.slug, "pk": row.pk})
+    html = host_client.get(day(tournament)).content.decode()
+    assert "Joint recap" in html and "3 teams" in html and edit in html
+    for shown in (league, rescue, third):
+        filtered = host_client.get(
+            url(tournament, view="day", date=tournament.start_date, league=shown.pk)
+        ).content.decode()
+        assert "Joint recap" in filtered, shown.abbrev
+    # A soccer committee sees it (a soccer league is in it) but cannot edit the Rescue part.
+    committee = client_for("soccer.committee").get(day(tournament)).content.decode()
+    assert "Joint recap" in committee and edit not in committee
