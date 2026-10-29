@@ -85,11 +85,37 @@
   </table>
 </div>
 
+{% if not has_errors and default_roles and people %}
+<fieldset class="mt-3">
+  <legend class="h6 mb-1">Default roles for the {{ people|length }} new volunteer{{ people|length|pluralize }} with an email</legend>
+  <p class="form-text mt-0 mb-2">The tournament's default roles, on top of any roles in the file. Untick any to leave it out. New volunteers without an email get none.</p>
+  <input type="hidden" name="default_roles_shown" value="1" form="import-confirm">
+  {% for role in default_roles %}
+  <div class="form-check form-check-inline">
+    <input class="form-check-input" type="checkbox" form="import-confirm" name="default_roles" id="default-role-{{ forloop.counter }}" value="{{ role.key }}" checked>
+    <label class="form-check-label" for="default-role-{{ forloop.counter }}">{{ role.label }}</label>
+  </div>
+  {% endfor %}
+</fieldset>
+{% endif %}
+
+{% if not has_errors and people %}
+<section class="mt-3" id="import-mail-list">
+  <h3 class="h6 mb-1">Who gets a login account and a roles email</h3>
+  <p class="form-text mt-0 mb-2">Confirming creates a login account for each person below who has none and emails them the roles they were given. Roles you untick above are left out; if none are left and the file names none, nobody is emailed.</p>
+  <ul class="list-unstyled mb-0">
+    {% for person in people %}
+    <li>{{ person.name }} &lt;{{ person.email }}&gt; <span class="text-muted">({% if person.has_account %}has an account{% else %}new account{% endif %})</span></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
 <div class="d-flex flex-wrap gap-2 mt-3 align-items-start">
   {% if not has_errors and summary.create|add:summary.update > 0 %}
   <form method="post"
         action="{% url 'tournament:volunteer_import_confirm' slug=tournament.slug %}"
-        class="d-inline">
+        id="import-confirm" class="d-inline">
     {% csrf_token %}
     <input type="hidden" name="preview_id" value="{{ preview_id }}">
     {% if needs_staff_confirmation %}

@@ -16,6 +16,7 @@ from django.views.generic.edit import CreateView, UpdateView
 
 from core.archive_views import TournamentLockedPostMixin
 from core.crud import ConfirmDeleteView, FormPageMixin
+from core.default_roles import grant_default_roles
 from core.forms.referee import (
     RefereeAvailabilityForm,
     RefereeConflictAddForm,
@@ -225,6 +226,7 @@ class _RefereeFormMixin(
         return {**super().get_form_kwargs(), "tournament": self.tournament}
 
     def form_valid(self, form):
+        before = form.instance.user_id
         try:
             # The mixin locked the tournament before anything else, the order the CSV
             # import locks in: saving first would let an edit and an import deadlock on
@@ -234,6 +236,18 @@ class _RefereeFormMixin(
                 form.sync_eligibility(self.object)
                 form.sync_conflicts(self.object)
                 form.save_initial_availability(self.object)
+                if self.object.user_id not in (None, before):
+                    # An existing account was linked just now: it gets the default roles the
+                    # person saving may grant, as on the other add forms. After the conflict
+                    # sync, so a confirm-only post (which raises there) grants nothing, and
+                    # inside the block, so a failed save leaves neither the link nor the grants.
+                    grant_default_roles(
+                        self.request,
+                        self.tournament,
+                        self.object.user,
+                        actor=self.request.user,
+                        granted_by=self.request.user,
+                    )
         except UnassignNeedsConfirmation as exc:
             # Nothing was saved: show the matches and ask before unassigning.
             form.ask_unassign(exc)

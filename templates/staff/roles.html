@@ -13,7 +13,7 @@
   <div class="card-body">
     <h3 class="h6">Give someone a role</h3>
     {% if option_groups %}
-      <form method="post" class="row g-2 align-items-end">
+      <form method="post" class="row g-3 align-items-start">
         {% csrf_token %}
         <input type="hidden" name="action" value="grant">
         <div class="col-md-5">
@@ -28,18 +28,20 @@
           <input class="form-control mt-2" type="email" id="staff-email" name="email" value="{{ email }}"
                  placeholder="name@example.org" autocomplete="off" aria-label="Email of someone else">
         </div>
-        <div class="col-md-5">
-          <label class="form-label" for="staff-assignment">Role</label>
-          <select class="form-select" id="staff-assignment" name="assignment" required>
-            <option value="">Choose…</option>
-            {% for group, options in option_groups %}
-              <optgroup label="{{ group }}">
-                {% for value, label in options %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
-              </optgroup>
+        <fieldset class="col-md-5">
+          <legend class="form-label fs-6">Roles</legend>
+          {% for group, options in option_groups %}
+            <div class="mb-1"><span class="text-muted small">{{ group }}</span></div>
+            {% for value, label in options %}
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" name="roles" id="staff-role-{{ value|slugify }}" value="{{ value }}"{% if value in default_keys %} checked{% endif %}>
+                <label class="form-check-label" for="staff-role-{{ value|slugify }}">{{ label }}</label>
+              </div>
             {% endfor %}
-          </select>
-        </div>
-        <div class="col-md-2">
+          {% endfor %}
+          <p class="form-text mb-0">Pre-ticked: this tournament's default roles. Untick any you do not want to give.</p>
+        </fieldset>
+        <div class="col-md-2 align-self-end">
           <button class="btn btn-primary btn-field w-100" type="submit">Grant</button>
         </div>
         <p class="form-text mb-0">The list holds accounts already working in this tournament or another one of its region. For anyone else, pick "Someone else" and enter their email: a new email gets a passwordless account and signs in with a login link.</p>

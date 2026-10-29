@@ -5,6 +5,7 @@ import re
 from django import forms
 from django.db import transaction
 
+from core.default_roles import configured_keys
 from core.forms import RegionPickerMixin, TimezoneField
 from core.forms.team import PinnedParentUniqueMixin
 from core.models import (
@@ -18,6 +19,7 @@ from core.models import (
     Tournament,
 )
 from core.regions import timezone_aliases, timezone_regions
+from core.roles import ROLES
 from rescue.models import RescueLeagueConfig
 from soccer.models import _SOCCER_TYPE_FIELD as _STAGE_TYPE_CONFIG_FIELD
 from soccer.models import (
@@ -79,16 +81,26 @@ class TournamentUpdateForm(forms.ModelForm):
             "has_third_place_match",
             "is_public",
             "description",
+            "default_roles_for_self_added",
         ]
         widgets = {
             "start_date": forms.DateInput(attrs={"type": "date"}),
             "end_date": forms.DateInput(attrs={"type": "date"}),
             "description": forms.Textarea(attrs={"rows": 3}),
         }
+        labels = {
+            "default_roles_for_self_added": (
+                "Also apply to people who added themselves or were added by another volunteer"
+            ),
+        }
         help_texts = {
             "has_third_place_match": (
                 "The default for new knockout stages. Each stage keeps its own "
                 "setting, which you can change in the stage's settings."
+            ),
+            "default_roles_for_self_added": (
+                "For open sign-up and invites from other volunteers, once they exist. "
+                "People you add yourself always get the default roles."
             ),
             "is_public": (
                 "Public: anyone can view the schedule, standings and results "
@@ -98,6 +110,29 @@ class TournamentUpdateForm(forms.ModelForm):
         }
 
     timezone = TimezoneField()
+    default_roles = forms.MultipleChoiceField(
+        label="Default roles for people added to this tournament",
+        required=False,
+        widget=forms.CheckboxSelectMultiple,
+        choices=[
+            (key, f"{role.label} ({role.sport.value.title()})") for key, role in ROLES.items()
+        ],
+        help_text=(
+            "Pre-ticked wherever someone is added: the volunteer manager, its CSV import, "
+            "Users & roles, and when a referee's login is linked. Whoever adds a person can "
+            "untick any, and can only give roles they may grant. Host is never a default."
+        ),
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.initial["default_roles"] = configured_keys(self.instance)
+
+    def save(self, commit=True):
+        # The checklist shows the roles given by default; the unticked ones are stored.
+        chosen = set(self.cleaned_data["default_roles"])
+        self.instance.default_roles_excluded = [key for key in ROLES if key not in chosen]
+        return super().save(commit=commit)
 
 
 _SOCCER_SCORING_DEFAULTS = {

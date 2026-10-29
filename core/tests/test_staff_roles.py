@@ -702,3 +702,20 @@ def test_autosave_refusals_answer_json_and_change_nothing(client, tournament, rl
     assert set(StaffGrant.objects.filter(user=gone).values_list("role", flat=True)) == {
         "rescue.judge"
     }
+
+
+def test_granting_host_with_roles_already_held_is_not_a_server_error(client, tournament, rl):
+    person = UserFactory(email="both@example.org")
+    grant(person, tournament, "rescue.judge")
+    client.force_login(UserFactory(is_superuser=True))
+
+    response = client.post(
+        _panel(tournament),
+        {"action": "grant", "email": "both@example.org", "roles": ["host", "rescue.judge"]},
+        follow=True,
+    )
+    assert response.status_code == 200
+    assert TournamentMembership.objects.get(user=person, tournament=tournament).role == "host"
+    assert StaffGrant.objects.filter(user=person, tournament=tournament).count() == 1
+    shown = [str(m) for m in response.context["messages"]]
+    assert shown == ["both@example.org is now a host."]
