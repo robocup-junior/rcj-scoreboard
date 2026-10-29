@@ -23,6 +23,8 @@ class FilterSpec:
 
     key: str
     fields: dict[str, Callable[[str], object | None]]
+    #: Fields that take several values (``?cat=a&cat=b``); they are joined with commas.
+    multi: frozenset[str] = frozenset()
 
 
 @dataclass
@@ -37,7 +39,10 @@ def _clean(spec: FilterSpec, raw_values) -> tuple[dict, dict]:
     """Return ``(cleaned values, the raw strings they came from)``; invalid or empty ones drop."""
     values, raws = {}, {}
     for name, cleaner in spec.fields.items():
-        raw = raw_values.get(name)
+        if name in spec.multi and hasattr(raw_values, "getlist"):
+            raw = ",".join(v.strip() for v in raw_values.getlist(name) if isinstance(v, str))
+        else:
+            raw = raw_values.get(name)
         if not isinstance(raw, str):
             continue
         raw = raw.strip()
@@ -117,19 +122,32 @@ def league_cleaner(tournament) -> Callable[[str], League | None]:
 def filter_chips(spec: FilterSpec, active: dict, next_url: str | None = None) -> list[dict]:
     """One chip per active field, ``active`` mapping field -> ``(label, text, raw GET value)``.
 
+    A ``multi`` field's ``text`` is a list of ``(value, text)`` pairs and its raw value the
+    comma list: it gets one chip per value, and a chip's remove link drops just that value.
+
     A chip's remove link carries every other active value and the emptied field, so the request
     still names all of the spec's fields (a request carrying any of them is a full choice).
     ``next_url`` (the validated Back target) rides along so the Back link survives filtering.
     """
-    chips = []
-    for name, (label, text, _) in active.items():
+
+    def link(overrides: dict) -> str:
         params = {
-            other: "" if other == name else active[other][2] if other in active else ""
+            other: overrides.get(other, active[other][2] if other in active else "")
             for other in spec.fields
         }
         if next_url:
             params["next"] = next_url
-        chips.append({"label": label, "text": text, "remove_url": "?" + urlencode(params)})
+        return "?" + urlencode(params)
+
+    chips = []
+    for name, (label, text, _raw) in active.items():
+        if name in spec.multi:
+            values = [value for value, _ in text]
+            for value, value_text in text:
+                rest = ",".join(v for v in values if v != value)
+                chips.append({"label": label, "text": value_text, "remove_url": link({name: rest})})
+        else:
+            chips.append({"label": label, "text": text, "remove_url": link({name: ""})})
     return chips
 
 
