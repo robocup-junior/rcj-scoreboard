@@ -138,11 +138,14 @@
       return fetch(uploadUrl, {
         method: "POST",
         credentials: "same-origin",
-        headers: { "X-CSRFToken": getCookie("csrftoken") },
+        headers: { "X-CSRFToken": getCookie("csrftoken"), Accept: "application/json" },
         body: body,
       });
     }).then(function (res) {
-      if (!res.ok) return res.json().then(function (data) { throw new Error(data.error || "Upload failed"); });
+      if (!res.ok) return res.json().then(function (data) {
+        if (data.reason === "archived") throw new Error("Tournament is archived; uploads are locked.");
+        throw new Error(data.error || "Upload failed");
+      });
       return res.json();
     }).then(function (data) {
       quill.insertEmbed(range.index, "image", data.url, "user");
@@ -196,7 +199,6 @@
     textarea.style.display = "none";
 
     var editorEl = document.createElement("div");
-    if (textarea.dataset.placeholder) editorEl.setAttribute("data-placeholder", textarea.dataset.placeholder);
     wrapper.appendChild(editorEl);
 
     var uploadUrl = textarea.dataset.imageUploadUrl;

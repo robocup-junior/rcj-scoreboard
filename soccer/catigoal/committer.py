@@ -3,7 +3,7 @@
 Parents go through get_or_create; new matches are bulk_created and only rows
 whose fields moved are saved, so audit and optimistic-lock versioning apply.
 Bookkeeping-only changes (``external_ref``) go through QuerySet.update(): no
-version bump, no audit entry and no ``updated_at`` touch.
+version bump and no ``updated_at`` touch; the change is logged by hand.
 """
 
 import datetime
@@ -11,13 +11,15 @@ import zoneinfo
 from collections import defaultdict
 from dataclasses import dataclass, field
 
+from auditlog.models import LogEntry
 from django.db import transaction
 from django.utils import timezone as djtz
 
+from core.archive import TournamentArchived, lock_tournament
+from core.audit import created_changes, log_bulk, log_change, updated_changes
 from core.models import (
     Field,
     League,
-    Region,
     Stage,
     StageEntry,
     StageRound,
@@ -28,7 +30,7 @@ from core.models import (
 from soccer.models import Match, MatchReferee, Referee, SoccerStageConfig
 
 from .dto import parse_duration
-from .plan import Action
+from .plan import FIELD_NOT_USABLE, Action, ImportWarning, field_not_usable_message
 from .stages import ROUND_ROBIN, SINGLE_ELIM, SWISS
 
 _CONFIG_FIELD = {SWISS: "swiss_rounds", ROUND_ROBIN: "rr_legs", SINGLE_ELIM: "se_bracket_size"}
@@ -43,6 +45,7 @@ class ImportResult:
     created: dict = field(default_factory=dict)
     updated: dict = field(default_factory=dict)
     skipped: dict = field(default_factory=dict)
+    warnings: list = field(default_factory=list)  # ImportWarning, for what the plan missed
     tournament_slug: str = ""  # local slug; may differ from the CatiGoal code after a rename
 
 
@@ -107,7 +110,6 @@ def _find_renamed_stage(lg, ps, planned_seqs, planned_names):
 def _resolve_tournament(plan, params, actor, cat_slug):
     """Find by CatiGoal identity or create; refuse a foreign slug owner or another region."""
     pt = plan.tournament
-    region = Region.objects.get(slug=params.region_slug)
     # Persisted so a one-click refresh reproduces the host's import choices.
     cat_ref = {
         "slug": cat_slug,
@@ -126,7 +128,7 @@ def _resolve_tournament(plan, params, actor, cat_slug):
         tournament = Tournament.objects.create(
             slug=pt.slug,
             name=pt.name,
-            region=region,
+            region=params.region_slug,
             timezone=pt.timezone,
             start_date=plan.tournament_start_date,
             end_date=plan.tournament_end_date,
@@ -141,12 +143,18 @@ def _resolve_tournament(plan, params, actor, cat_slug):
             TournamentMembership.objects.get_or_create(
                 user=actor, tournament=tournament, defaults={"role": TournamentMembership.Role.HOST}
             )
-    elif tournament.region_id != region.id:
+    elif tournament.region != params.region_slug:
         raise ImportConflict(
             f"CatiGoal tournament {cat_slug!r} already exists in a different "
             f"region; re-import it from that region."
         )
-    tournament = Tournament.objects.select_for_update().get(pk=tournament.pk)
+    # Checked under the row lock: the CLI and both web entry points all land here.
+    try:
+        tournament = lock_tournament(tournament.pk)
+    except TournamentArchived as exc:
+        raise ImportConflict(
+            f"Tournament {tournament.slug!r} is archived and read-only; unarchive it first."
+        ) from exc
 
     update_fields = []
     if tournament.timezone != pt.timezone:
@@ -205,16 +213,19 @@ def _sync_stages(plan, league_by_abbrev):
     return stage_by_key, round_by_stage_idx
 
 
-def _sync_match_referees(plan, stage_by_key, referee_by_name):
+def _sync_match_referees(plan, stage_by_key, referee_by_name, actor):
     """Diff each match's officials against the feed (first = main, rest assistants).
 
     Bulk writes on purpose: MatchReferee.clean() checks availability/eligibility
-    rows the import never creates. Byes get no officials.
+    rows the import never creates. Byes get no officials. Returns the pks of the
+    matches whose officials changed.
     """
     stage_pks = {stage.pk for stage in stage_by_key.values()}
     match_by_key = {
-        (m.stage_id, m.sequence): m for m in Match.objects.filter(stage_id__in=stage_pks)
+        (m.stage_id, m.sequence): m
+        for m in Match.objects.filter(stage_id__in=stage_pks).select_related("stage__league")
     }
+    match_by_pk = {m.pk: m for m in match_by_key.values()}
 
     desired = {}  # match_pk -> {referee_pk: role}
     for pm in plan.matches:
@@ -233,14 +244,21 @@ def _sync_match_referees(plan, stage_by_key, referee_by_name):
         existing[mr.match_id][mr.referee_id] = mr
 
     to_create, to_update, to_delete = [], [], []
+    changed = set()
+    old_roles = {}
     for match_pk, want in desired.items():
         current = existing.get(match_pk, {})
+        if {ref_pk: mr.role for ref_pk, mr in current.items()} != want:
+            changed.add(match_pk)
         to_delete += [mr.pk for ref_pk, mr in current.items() if ref_pk not in want]
         for ref_pk, role in want.items():
             mr = current.get(ref_pk)
             if mr is None:
-                to_create.append(MatchReferee(match_id=match_pk, referee_id=ref_pk, role=role))
+                to_create.append(
+                    MatchReferee(match=match_by_pk[match_pk], referee_id=ref_pk, role=role)
+                )
             elif mr.role != role:
+                old_roles[mr.pk] = mr.role
                 mr.role = role
                 to_update.append(mr)
 
@@ -248,8 +266,16 @@ def _sync_match_referees(plan, stage_by_key, referee_by_name):
         MatchReferee.objects.filter(pk__in=to_delete).delete()
     if to_create:
         MatchReferee.objects.bulk_create(to_create, batch_size=500)
+        log_bulk(to_create, action=LogEntry.Action.CREATE, actor=actor, changes_for=created_changes)
     if to_update:
         MatchReferee.objects.bulk_update(to_update, ["role"], batch_size=500)
+        log_bulk(
+            to_update,
+            action=LogEntry.Action.UPDATE,
+            actor=actor,
+            changes_for=lambda mr: {"role": [old_roles[mr.pk], str(mr.role)]},
+        )
+    return changed
 
 
 @transaction.atomic
@@ -319,7 +345,10 @@ def commit_plan(plan, params, *, actor):
             tournament=tournament, first_name=pr.first_name, last_name=pr.last_name
         )
 
+    usable_field_pks = {}  # league pk -> pks of its Field.usable_by fields
     new_objs = []
+    warnings = []
+    bookkeeping_only = set()  # pks counted as SKIP that a referee change may promote
     counts = {Action.CREATE: 0, Action.UPDATE: 0, Action.SKIP: 0}
     now = djtz.now()
     for pm in plan.matches:
@@ -328,12 +357,19 @@ def commit_plan(plan, params, *, actor):
             continue
         stage = stage_by_key[pm.stage_key]
         completed = pm.status == Match.Status.COMPLETED
+        league = stage.league
+        pitch = field_by_name.get(pm.field_name)
+        # Never place a match on a field its league may not use. The plan already unset
+        # the ones it saw; this catches a field restricted after the plan's snapshot.
+        refused = pitch is not None and pitch.pk not in _usable_field_pks(league, usable_field_pks)
+        if refused:
+            pitch = None
         fixture = dict(
             home_team=team_by_cid.get(pm.home_team_cid),
             away_team=team_by_cid.get(pm.away_team_cid),
             scheduled_start=_parse_dt(pm.scheduled_start, tournament.timezone),
             duration=parse_duration(pm.duration),
-            field=field_by_name.get(pm.field_name),
+            field=pitch,
             group=pm.group,
             stage_round=round_by_stage_idx.get((stage.pk, pm.stage_round_index)),
         )
@@ -362,6 +398,8 @@ def commit_plan(plan, params, *, actor):
             incoming = {}
             if obj.status == Match.Status.SCHEDULED and not obj.is_bye and not pm.is_bye:
                 incoming = {**fixture, **(result if completed else {})}
+                if refused:
+                    warnings.append(_field_refused(pm, league))
             if _apply_changes(obj, incoming):
                 obj.external_ref = ext
                 obj.save()
@@ -370,8 +408,17 @@ def commit_plan(plan, params, *, actor):
             # Bookkeeping only: save() would bump version and 409 a referee app's submission.
             if obj.external_ref != ext:
                 Match.objects.filter(pk=obj.pk).update(external_ref=ext)
+                log_change(
+                    obj,
+                    action=LogEntry.Action.UPDATE,
+                    actor=actor,
+                    changes=updated_changes(obj, external_ref=ext),
+                )
+            bookkeeping_only.add(obj.pk)
             counts[Action.SKIP] += 1
             continue
+        if refused:
+            warnings.append(_field_refused(pm, league))
         code = f"{stage.league.abbrev}#{stage.order}:{pm.sequence:02d}" + (
             ":BYE" if pm.is_bye else ""
         )
@@ -389,12 +436,32 @@ def commit_plan(plan, params, *, actor):
         )
         counts[Action.CREATE] += 1
     Match.objects.bulk_create(new_objs, batch_size=500)
+    log_bulk(new_objs, action=LogEntry.Action.CREATE, actor=actor, changes_for=created_changes)
 
-    _sync_match_referees(plan, stage_by_key, referee_by_name)
+    # Officials live in MatchReferee, so a referee-only change updates the row
+    # without touching Match.version.
+    promoted = len(
+        bookkeeping_only & _sync_match_referees(plan, stage_by_key, referee_by_name, actor)
+    )
+    counts[Action.UPDATE] += promoted
+    counts[Action.SKIP] -= promoted
 
     return ImportResult(
         created={"matches": counts[Action.CREATE]},
         updated={"matches": counts[Action.UPDATE]},
         skipped={"matches": counts[Action.SKIP]},
+        warnings=warnings,
         tournament_slug=tournament.slug,
+    )
+
+
+def _usable_field_pks(league, cache):
+    if league.pk not in cache:
+        cache[league.pk] = set(Field.usable_by(league).values_list("pk", flat=True))
+    return cache[league.pk]
+
+
+def _field_refused(pm, league):
+    return ImportWarning(
+        FIELD_NOT_USABLE, field_not_usable_message(pm.sequence, league.abbrev, pm.field_name)
     )

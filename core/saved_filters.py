@@ -1,0 +1,139 @@
+"""Per-user saved list filters, restored when a list is opened without a query string.
+
+A list view declares a ``FilterSpec`` and calls ``resolve_filters``. A request carrying any
+of the spec's fields is a deliberate choice and is saved; a bare request restores the last
+saved choice; ``?clear=1`` forgets it. Anonymous users get the GET values and nothing else.
+
+Rows store the raw strings GET would carry, not cleaned objects, so a restore re-runs the
+cleaners and a value that stopped being valid (a deleted league, a hidden team) is dropped.
+"""
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import datetime
+from urllib.parse import urlencode
+
+from core.models import League, UserPreference
+from core.nav import safe_next_url
+
+
+@dataclass(frozen=True)
+class FilterSpec:
+    """``key`` names the list; each cleaner maps a raw GET string to a value, or None if invalid."""
+
+    key: str
+    fields: dict[str, Callable[[str], object | None]]
+
+
+@dataclass
+class FilterState:
+    values: dict = field(default_factory=dict)
+    restored: bool = False
+    saved_at: datetime | None = None
+    clear_url: str = ""
+
+
+def _clean(spec: FilterSpec, raw_values) -> tuple[dict, dict]:
+    """Return ``(cleaned values, the raw strings they came from)``; invalid or empty ones drop."""
+    values, raws = {}, {}
+    for name, cleaner in spec.fields.items():
+        raw = raw_values.get(name)
+        if not isinstance(raw, str):
+            continue
+        raw = raw.strip()
+        if not raw:
+            continue
+        cleaned = cleaner(raw)
+        if cleaned is not None:
+            values[name], raws[name] = cleaned, raw
+    return values, raws
+
+
+def _save(user, tournament, spec: FilterSpec, raws: dict) -> None:
+    identity = {"user": user, "tournament": tournament, "key": spec.key}
+    if raws:
+        UserPreference.objects.update_or_create(**identity, defaults={"value": raws})
+    else:
+        UserPreference.objects.filter(**identity).delete()
+
+
+def resolve_filters(request, tournament, spec: FilterSpec) -> FilterState:
+    user = request.user
+    authenticated = user.is_authenticated
+    # ``next`` is the Back link's round-trip, not a filter field: it is carried, never saved.
+    clear_params = {
+        "clear": 1,
+        **({"next": next_url} if (next_url := safe_next_url(request)) else {}),
+    }
+    state = FilterState(clear_url=f"{request.path}?{urlencode(clear_params)}")
+
+    if request.GET.get("clear"):
+        if authenticated:
+            _save(user, tournament, spec, {})
+        return state
+
+    if any(name in request.GET for name in spec.fields):
+        state.values, raws = _clean(spec, request.GET)
+        if authenticated:
+            _save(user, tournament, spec, raws)
+        return state
+
+    if not authenticated:
+        return state
+
+    row = UserPreference.objects.filter(user=user, tournament=tournament, key=spec.key).first()
+    if row is None:
+        return state
+    stored = row.value if isinstance(row.value, dict) else {}
+    state.values, raws = _clean(spec, stored)
+    if raws != stored:
+        _save(user, tournament, spec, raws)
+    if state.values:
+        state.restored = True
+        state.saved_at = row.updated_at
+    return state
+
+
+def clean_text(raw: str) -> str | None:
+    """Cleaner for a free-text field: ``resolve_filters`` already stripped and dropped blanks."""
+    return raw
+
+
+def league_cleaner(tournament) -> Callable[[str], League | None]:
+    """Cleaner for a league id; one outside ``tournament`` (or since deleted) cleans to None."""
+
+    def clean(raw: str) -> League | None:
+        if not raw.isdigit():
+            return None
+        return (
+            League.objects.filter(tournament=tournament, pk=int(raw))
+            .select_related("inspection_profile")
+            .first()
+        )
+
+    return clean
+
+
+def filter_chips(spec: FilterSpec, active: dict, next_url: str | None = None) -> list[dict]:
+    """One chip per active field, ``active`` mapping field -> ``(label, text, raw GET value)``.
+
+    A chip's remove link carries every other active value and the emptied field, so the request
+    still names all of the spec's fields (a request carrying any of them is a full choice).
+    ``next_url`` (the validated Back target) rides along so the Back link survives filtering.
+    """
+    chips = []
+    for name, (label, text, _) in active.items():
+        params = {
+            other: "" if other == name else active[other][2] if other in active else ""
+            for other in spec.fields
+        }
+        if next_url:
+            params["next"] = next_url
+        chips.append({"label": label, "text": text, "remove_url": "?" + urlencode(params)})
+    return chips
+
+
+def count_label(shown: int, total: int, noun: str, *, filtered: bool) -> str:
+    """ "30 referees" unfiltered, "12 of 30 referees" when a filter is active."""
+    unit = noun if total == 1 else f"{noun}s"
+    return f"{shown} of {total} {unit}" if filtered else f"{total} {unit}"

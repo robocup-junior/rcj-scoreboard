@@ -17,7 +17,7 @@ import datetime as dt
 import pytest
 from django.core.cache import cache
 from django.http import HttpResponse
-from django.test import RequestFactory, override_settings
+from django.test import override_settings
 from django_ratelimit.decorators import ratelimit
 
 from core.ratelimit import client_ip
@@ -27,11 +27,6 @@ from soccer.models import MatchCapabilityToken
 from soccer.tests.factories import MatchFactory
 
 pytestmark = pytest.mark.django_db
-
-
-@pytest.fixture
-def rf():
-    return RequestFactory()
 
 
 def _mint():
@@ -104,26 +99,6 @@ def test_fallback_respects_trusted_proxy_hops(rf):
         HTTP_X_FORWARDED_FOR="203.0.113.7",
     )
     assert capability_token_key("", request) == "ip:203.0.113.7"
-
-
-@override_settings(TRUSTED_PROXY_HOPS=0)
-@pytest.mark.parametrize(
-    "header",
-    [
-        "Basic abc123.secret",  # wrong scheme
-        "Bearer ",  # no credential
-        "Bearer nodotseparator",  # not selector.secret
-        "Bearer .secretonly",  # empty selector
-        "Bearer selectoronly.",  # empty secret
-    ],
-)
-def test_falls_back_on_malformed_credentials(rf, header):
-    request = rf.get(
-        "/api/v1/soccer/match/",
-        REMOTE_ADDR="10.0.0.9",
-        HTTP_AUTHORIZATION=header,
-    )
-    assert capability_token_key("", request) == "ip:10.0.0.9"
 
 
 @override_settings(TRUSTED_PROXY_HOPS=0)

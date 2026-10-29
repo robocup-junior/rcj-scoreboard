@@ -1,7 +1,7 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load nav_extras %}
 {% block tournament_actions %}
-  {% if can_edit %}
+  {% if "tournament.fields.manage" in caps %}
     <a class="btn btn-primary btn-sm"
        href="{% url_with_next 'tournament:field_create' slug=tournament.slug abbrev=league.abbrev%}">New field</a>
   {% endif %}
@@ -9,7 +9,8 @@
 
 {% block tournament_content %}
 {% include "_back_link.html" %}
-<h2 class="h4 mb-3">Fields — {{ league.abbrev }}</h2>
+<h2 class="h4 mb-1">Fields — {{ league.abbrev }}</h2>
+<p class="mb-3"><a href="{% url 'tournament:field_list_all' slug=tournament.slug %}">All fields of {{ tournament.name }}</a></p>
 
 {% if fields %}
   <div class="table-wrap">
@@ -18,8 +19,10 @@
       <tr>
         <th scope="col">Name</th>
         <th scope="col">Short</th>
+        <th scope="col">Type</th>
+        <th scope="col">Leagues</th>
         <th scope="col" class="text-end">Windows</th>
-        {% if can_edit %}<th scope="col" class="text-end">Actions</th>{% endif %}
+        {% if "tournament.fields.manage" in caps %}<th scope="col" class="text-end">Actions</th>{% endif %}
       </tr>
     </thead>
     <tbody>
@@ -27,17 +30,24 @@
         <tr>
           <td class="stack-title">
             <a href="{% url_with_next 'tournament:field_detail' slug=tournament.slug abbrev=league.abbrev pk=field.pk%}">{{ field.name }}</a>
+            {% with field_leagues=field.leagues.all %}
+              {% if field_leagues|length != 1 %}
+                <span class="badge text-bg-light text-muted border" title="Used by more than one league">Shared</span>
+              {% endif %}
+            {% endwith %}
           </td>
           <td data-label="Short"><code>{{ field.short_name }}</code></td>
+          <td data-label="Type">{% include "field/_type_badge.html" %}</td>
+          <td data-label="Leagues">{% include "field/_leagues.html" %}</td>
           <td class="text-end" data-label="Windows">{{ field.availability_count }}</td>
-          {% if can_edit %}
+          {% if "tournament.fields.manage" in caps %}
             <td class="text-end stack-actions" data-label="">
-              <span class="row-actions">
+              {% if field.writable %}<span class="row-actions">
                 <a class="btn btn-sm btn-outline-secondary"
                    href="{% url_with_next 'tournament:field_edit' slug=tournament.slug abbrev=league.abbrev pk=field.pk%}">Edit</a>
                 <a class="btn btn-sm btn-outline-danger"
                    href="{% url 'tournament:field_delete' slug=tournament.slug abbrev=league.abbrev pk=field.pk %}">Delete</a>
-              </span>
+              </span>{% endif %}
             </td>
           {% endif %}
         </tr>
@@ -45,7 +55,7 @@
     </tbody>
   </table>
   </div>
-  {% if can_edit %}
+  {% if "tournament.fields.manage" in caps %}
     <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
       {% if time_window %}
         <form method="post" class="d-inline"
@@ -72,7 +82,7 @@
 {% else %}
   <p class="text-muted">
     No fields yet.
-    {% if can_edit %}
+    {% if "tournament.fields.manage" in caps %}
       <a href="{% url_with_next 'tournament:field_create' slug=tournament.slug abbrev=league.abbrev%}">Add one.</a>
     {% endif %}
   </p>

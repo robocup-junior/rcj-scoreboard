@@ -14,7 +14,6 @@ from django.db import IntegrityError
 from django.test import Client
 from django.urls import reverse
 
-from core.models import TournamentMembership
 from core.tests.factories import StageFactory, TeamFactory, TournamentFactory, UserFactory
 from rescue.constants import (
     RESCUE_APP_LABEL,
@@ -26,19 +25,13 @@ from rescue.technical_challenge import (
     compute_league_technical_challenge_scores,
     compute_technical_challenge_scores,
 )
-from rescue.tests.test_views import _member, _rescue_league, _run_stage
+from rescue.tests.test_views import _run_stage, _staff
 
 pytestmark = pytest.mark.django_db
 
 
 def _tc_stage(tournament=None, **overrides):
-    league = overrides.pop("league", None) or _rescue_league(tournament or TournamentFactory())
-    return StageFactory(
-        league=league,
-        league_app=RESCUE_APP_LABEL,
-        stage_type=RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE,
-        **overrides,
-    )
+    return _run_stage(tournament, stage_type=RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE, **overrides)
 
 
 def _stage_technical_challenge_url(tournament, league, stage):
@@ -144,18 +137,12 @@ def test_league_technical_challenge_scores_cover_every_team():
     }
 
 
-def test_league_technical_challenge_scores_without_any_stage_are_empty():
-    league = _rescue_league(TournamentFactory())
-    TeamFactory(league=league)
-    assert compute_league_technical_challenge_scores(league) == {}
-
-
 # ---------------------------------------------------------------------------
 # RescueTechnicalChallengeScoreView
 # ---------------------------------------------------------------------------
 
 
-def test_score_view_requires_editor_role(client):
+def test_score_view_requires_login(client):
     tournament = TournamentFactory(is_public=True)
     stage = _tc_stage(tournament)
     url = _stage_technical_challenge_url(tournament, stage.league, stage)
@@ -163,11 +150,11 @@ def test_score_view_requires_editor_role(client):
     assert resp.status_code == 302  # anonymous -> login redirect
 
 
-def test_score_view_renders_team_rows_for_editor(client):
+def test_score_view_renders_team_rows_for_committee(client):
     stage = _tc_stage()
     league = stage.league
     TeamFactory(league=league, name="Alpha")
-    user = _member(league.tournament, TournamentMembership.Role.EDITOR)
+    user = _staff(league.tournament, "rescue.committee")
     client.force_login(user)
 
     resp = client.get(_stage_technical_challenge_url(league.tournament, league, stage))
@@ -177,7 +164,7 @@ def test_score_view_renders_team_rows_for_editor(client):
 
 def test_score_view_404s_for_non_technical_challenge_stage():
     stage = _run_stage()
-    user = _member(stage.league.tournament, TournamentMembership.Role.EDITOR)
+    user = _staff(stage.league.tournament, "rescue.committee")
     client = Client()
     client.force_login(user)
 
@@ -190,7 +177,7 @@ def test_score_view_saves_all_team_scores_in_one_post(client):
     league = stage.league
     team_a = TeamFactory(league=league, name="A")
     team_b = TeamFactory(league=league, name="B")
-    user = _member(league.tournament, TournamentMembership.Role.EDITOR)
+    user = _staff(league.tournament, "rescue.committee")
     client.force_login(user)
 
     resp = client.post(
@@ -211,7 +198,7 @@ def test_score_view_update_overwrites_existing_score(client):
     league = stage.league
     team = TeamFactory(league=league)
     RescueTechnicalChallengeScore.objects.create(stage=stage, team=team, score=Decimal(10))
-    user = _member(league.tournament, TournamentMembership.Role.EDITOR)
+    user = _staff(league.tournament, "rescue.committee")
     client.force_login(user)
 
     client.post(
@@ -221,7 +208,7 @@ def test_score_view_update_overwrites_existing_score(client):
     assert RescueTechnicalChallengeScore.objects.get(stage=stage, team=team).score == Decimal(99)
 
 
-def test_score_view_non_editor_cannot_post(client):
+def test_score_view_non_judge_cannot_post(client):
     tournament = TournamentFactory(is_public=True)
     stage = _tc_stage(tournament)
     league = stage.league

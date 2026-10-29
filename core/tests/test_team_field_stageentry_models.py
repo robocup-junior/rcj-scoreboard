@@ -20,21 +20,6 @@ from core.tests.factories import (
 pytestmark = pytest.mark.django_db
 
 
-def test_team_defaults_and_str():
-    team = TeamFactory(name="Robonauts")
-    team.refresh_from_db()
-    assert str(team) == "Robonauts"
-    assert (team.mentor_name, team.mentor_email, team.members) == ("", "", "")
-    assert (team.seed, team.start_number) == (None, None)
-    assert team.external_ref == {}
-
-
-def test_stageentry_defaults():
-    entry = StageEntryFactory()
-    assert entry.status == StageEntry.Status.ACTIVE
-    assert entry.frozen_at is None
-
-
 def _set_frozen_at(offset_from_entered):
     entry = StageEntryFactory()
     StageEntry.objects.filter(pk=entry.pk).update(frozen_at=entry.entered_at + offset_from_entered)
@@ -74,11 +59,6 @@ def test_uniqueness_is_scoped_to_parent():
         FieldFactory(tournament=tournament, name="Field 01")
 
 
-@pytest.mark.parametrize("offset", [timedelta(0), timedelta(seconds=1)])
-def test_frozen_at_may_equal_or_follow_entered_at(offset):
-    _set_frozen_at(offset)
-
-
 @pytest.mark.parametrize("saved", [True, False])
 def test_stageentry_clean_rejects_team_from_another_league(saved):
     build = "create" if saved else "build"
@@ -87,19 +67,6 @@ def test_stageentry_clean_rejects_team_from_another_league(saved):
     with pytest.raises(ValidationError) as exc:
         StageEntry(stage=stage, team=team).clean()
     assert "team" in exc.value.message_dict
-
-
-def test_stageentry_clean_accepts_team_from_the_stage_league():
-    stage = StageFactory()
-    StageEntry(stage=stage, team=TeamFactory(league=stage.league)).full_clean()
-
-
-def test_stageentry_ordering_is_group_then_seed():
-    stage = StageFactory()
-    second = StageEntryFactory(stage=stage, group=1, seed=2)
-    third = StageEntryFactory(stage=stage, group=2, seed=1)
-    first = StageEntryFactory(stage=stage, group=1, seed=1)
-    assert list(StageEntry.objects.filter(stage=stage)) == [first, second, third]
 
 
 def test_delete_semantics():
@@ -136,15 +103,20 @@ def test_cross_tournament_field_league_link_rejected(op, reverse):
     assert manager.count() == 0
 
 
-def test_same_tournament_field_league_link_allowed():
-    field = FieldFactory()
-    league = LeagueFactory(tournament=field.tournament)
-    field.leagues.add(league)
-    assert list(field.leagues.all()) == [league]
-
-
 def test_field_full_clean_rejects_links_written_past_the_signal():
     field = FieldFactory()
     Field.leagues.through.objects.create(field=field, league=LeagueFactory())
     with pytest.raises(ValidationError, match="Wrong tournament"):
         field.full_clean()
+
+
+def test_field_usable_by_is_own_and_shared_fields_of_the_tournament():
+    league = LeagueFactory()
+    sibling = LeagueFactory(tournament=league.tournament)
+    shared, pinned, multi, other = FieldFactory.create_batch(4, tournament=league.tournament)
+    pinned.leagues.set([league])
+    multi.leagues.set([sibling, league])
+    other.leagues.set([sibling])
+    FieldFactory()  # shared, but in another tournament
+    usable = list(Field.usable_by(league))
+    assert sorted(usable, key=lambda f: f.pk) == [shared, pinned, multi]

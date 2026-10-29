@@ -9,7 +9,7 @@ legitimate aggregate so a whole field behind one address is not throttled.
 from core.ratelimit import client_ip
 from soccer.models import MatchCapabilityToken
 
-from .auth import _PREFIX
+from .auth import bearer_credentials
 
 ADDRESS_RATE = "6000/h"
 
@@ -22,16 +22,10 @@ def capability_token_key(group, request):
     the selector enters the key). Once the outer address limit has tripped, skip the token
     lookup so a flood of forged selectors cannot cause unbounded database queries.
     """
-    if not getattr(request, "limited", False):
-        header = request.META.get("HTTP_AUTHORIZATION", "")
-        if header.startswith(_PREFIX):
-            selector, sep, secret = header[len(_PREFIX) :].strip().partition(".")
-            if sep and selector and secret:
-                token = (
-                    MatchCapabilityToken.objects.only("verifier_hash")
-                    .filter(selector=selector)
-                    .first()
-                )
-                if token is not None and token.verify_secret(secret):
-                    return f"tok:{selector}"
+    credentials = None if getattr(request, "limited", False) else bearer_credentials(request)
+    if credentials is not None:
+        selector, secret = credentials
+        token = MatchCapabilityToken.objects.only("verifier_hash").filter(selector=selector).first()
+        if token is not None and token.verify_secret(secret):
+            return f"tok:{selector}"
     return f"ip:{client_ip(group, request)}"

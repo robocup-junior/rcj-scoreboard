@@ -3,18 +3,22 @@ logged-in client per permission seat. Factories are imported lazily (they touch 
 
 import pytest
 
+# Fails tests whose bulk writes to audited models go unlogged; see the module docstring.
+pytest_plugins = ["tests.audit_guard"]
+
+
+def pytest_configure():
+    from django.conf import settings
+
+    # PBKDF2 costs ~0.28 s per make_password; the login views hash on every POST.
+    settings.PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
+
 
 @pytest.fixture
 def user(db):
     from core.tests.factories import UserFactory
 
     return UserFactory()
-
-
-@pytest.fixture
-def authenticated_client(client, user):
-    client.force_login(user)
-    return client
 
 
 @pytest.fixture
@@ -68,10 +72,11 @@ def host(tournament):
 
 
 @pytest.fixture
-def editor(tournament):
+def scorer(tournament):
+    """Sport-wide Rescue judge + Scorekeeper: what an EDITOR became (core/0026)."""
     from tests.helpers import make_caller
 
-    return make_caller("editor", tournament)
+    return make_caller("scorer", tournament)
 
 
 @pytest.fixture
@@ -88,8 +93,8 @@ def host_client(client, host):
 
 
 @pytest.fixture
-def editor_client(client, editor):
-    client.force_login(editor)
+def scorer_client(client, scorer):
+    client.force_login(scorer)
     return client
 
 

@@ -8,9 +8,11 @@
 
 {% block confirm_lead %}{% endblock %}
 
+{% if not confirm_refused %}
 <div class="alert alert-warning">
   {% block confirm_warning %}{% endblock %}
 </div>
+{% endif %}
 
 {% block confirm_error %}
   {% if delete_error %}
@@ -22,9 +24,11 @@
   {% csrf_token %}
   {% block confirm_form_extra %}{% endblock %}
   <div class="d-flex gap-2">
+    {% if not confirm_refused %}
     {% block confirm_submit %}
       <button type="submit" class="btn btn-danger">{% block confirm_submit_label %}{% endblock %}</button>
     {% endblock %}
+    {% endif %}
     <a class="btn btn-outline-secondary"
        href="{% block confirm_cancel_url %}{% endblock %}">Cancel</a>
   </div>

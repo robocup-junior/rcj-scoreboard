@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Something went wrong &middot; RCJ Scoreboard</title>
+{# Django's server_error view renders this with no context and no request: keep it static, #}
+{# with no template tags, so it can still render when the database or static files are down. #}
+<style>
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         background: #f6f7f9; color: #1c2430; }
+  main { max-width: 460px; margin: 12vh auto 0; padding: 0 16px; }
+  .eyebrow { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: #5b6573; }
+  h1 { font-size: 24px; margin: 4px 0 8px; }
+  p { line-height: 1.5; }
+  a.btn { display: inline-block; margin-top: 8px; padding: 8px 16px; border-radius: 6px;
+          background: #1f5fbf; color: #fff; text-decoration: none; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #14181f; color: #e6e9ee; }
+    .eyebrow { color: #9aa4b2; }
+    a.btn { background: #5b9bf5; color: #0b1220; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <div class="eyebrow">500 &middot; server error</div>
+  <h1>Something went wrong</h1>
+  <p>This page could not be shown because of an error on our side. The error has been logged. Go back and try again; if you were saving something, check whether it was saved before you repeat it.</p>
+  <a class="btn" href="/">Back to the home page</a>
+</main>
+</body>
+</html>

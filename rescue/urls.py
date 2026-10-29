@@ -6,6 +6,9 @@ Mounted under ``/t/<slug:slug>/`` beside ``core.tournament_urls`` and
 
 from django.urls import path
 
+from core.models import League
+from core.views.sport import SportOverviewView
+from core.views.volunteer import RescueVolunteerListView
 from rescue import (
     cabinet,
     documents,
@@ -23,8 +26,23 @@ from rescue import (
 app_name = "rescue"
 
 urlpatterns = [
-    path("rescue/", views.RescueTournamentLandingView.as_view(), name="landing"),
+    path(
+        "rescue/portal-access/<int:team_pk>/regenerate/",
+        portal.TeamPortalRegenerateView.as_view(),
+        name="team_portal_regenerate",
+    ),
+    path(
+        "rescue/portal-access/<int:team_pk>/create/",
+        portal.TeamPortalCreateView.as_view(),
+        name="team_portal_create",
+    ),
+    path("rescue/", SportOverviewView.as_view(sport=League.Type.RESCUE), name="landing"),
     path("rescue/rounds/", views.RescueRoundListView.as_view(), name="rounds"),
+    path(
+        "rescue/volunteers/",
+        RescueVolunteerListView.as_view(),
+        name="volunteers",
+    ),
     path(
         "rescue/rounds/<int:pk>/delete/",
         views.RescueRoundDeleteView.as_view(),
@@ -36,6 +54,7 @@ urlpatterns = [
         documents.RescueDocumentAdminHubView.as_view(),
         name="document_admin",
     ),
+    path("rescue/my-reviews/", review.RescueMyReviewsView.as_view(), name="my_reviews"),
     path(
         "rescue/document-config/teams/",
         documents.RescueTeamDocumentListView.as_view(),
@@ -225,11 +244,6 @@ urlpatterns = [
         "rescue/team/<int:team_pk>/<str:token>/reservation/<int:reservation_pk>/",
         reservations.RescueReservationPortalDetailView.as_view(),
         name="team_reservation",
-    ),
-    path(
-        "leagues/<str:abbrev>/rescue/document-config/reviewers/",
-        review.RescueDocumentReviewerListView.as_view(),
-        name="document_reviewers",
     ),
     path(
         "leagues/<str:abbrev>/rescue/document-config/review-config/",

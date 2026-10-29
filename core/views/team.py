@@ -1,58 +1,198 @@
-"""Team roster and CRUD views. Reads are public-or-member; mutations are host-only."""
+"""Team roster and CRUD views. Reads are public-or-member; mutations need ``league.configure``."""
 
+import zoneinfo
+from functools import cached_property
+
+from django.db import IntegrityError, transaction
 from django.db.models import Q
+from django.utils import timezone
 from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, UpdateView
+from django_countries import countries
 
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
-from core.forms.team import TeamForm
-from core.mixins import HostRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
-from core.models import Team
-from core.scopes import can_enter_results
+from core.forms.team import TeamContactFormSet, TeamForm
+from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
+from core.models import League, Team
+from core.roles import Cap
+from core.saved_filters import (
+    FilterSpec,
+    clean_text,
+    count_label,
+    filter_chips,
+    league_cleaner,
+    resolve_filters,
+)
+from soccer.inspection import team_inspection_statuses
 from soccer.models import Match
 
 
-class _RosterMixin:
-    """``can_see_member_fields`` hides mentor / member names (minors' PII) from the public."""
+class TeamListView(PublicOrMemberMixin, LeagueScopedMixin, ListView):
+    """The template hides mentor / member names (minors' PII) unless ``teams.pii.view`` is held."""
 
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        user = self.request.user
-        ctx["can_see_member_fields"] = user.is_authenticated and can_enter_results(
-            user, self.tournament
-        )
-        return ctx
-
-
-class TeamListView(_RosterMixin, PublicOrMemberMixin, LeagueScopedMixin, ListView):
     template_name = "team/list.html"
     context_object_name = "teams"
 
     def get_queryset(self):
-        return self.league.teams.all()
-
-
-class TournamentTeamListView(_RosterMixin, PublicOrMemberMixin, TemplateView):
-    """Tournament-wide roster grouped by league."""
-
-    template_name = "team/list_all.html"
+        return self.league.teams.prefetch_related("contacts")
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        teams = (
-            Team.objects.filter(league__tournament=self.tournament)
-            .select_related("league")
-            .order_by("league__order", "league__abbrev", "name", "id")
-        )
-        groups: dict = {}
-        for team in teams:
-            groups.setdefault(team.league, []).append(team)
-        ctx["teams_by_league"] = list(groups.items())
-        ctx["total_count"] = len(teams)
+        ctx["has_staff_role"] = self.has_staff_role  # the Schedule button is for staff (#384)
         return ctx
 
 
-class _TeamMixin(HostRequiredMixin, LeagueScopedMixin):
+INSPECTION_LABELS = {
+    "ok": "Passed",
+    "failed": "Failed",
+    "missing": "Not inspected yet",
+    "not_ok": "Not passed today",
+}
+
+
+class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
+    """Tournament-wide roster grouped by league, narrowed by the saved filter bar.
+
+    Staff rights are per league.
+    """
+
+    template_name = "team/list_all.html"
+
+    @cached_property
+    def country_codes(self) -> list[str]:
+        return sorted(
+            set(
+                Team.objects.filter(league__tournament=self.tournament).values_list(
+                    "country", flat=True
+                )
+            )
+            - {""}
+        )
+
+    def inspection_applies(self, league) -> bool:
+        """The inspection filter is for inspectors, on one soccer league with an inspection profile."""
+        return (
+            league is not None
+            and league.league_type == League.Type.SOCCER
+            and hasattr(league, "inspection_profile")
+            and Cap.SOCCER_INSPECT in self.staff.caps(league)
+        )
+
+    @cached_property
+    def filter_spec(self) -> FilterSpec:
+        # Fields clean in order: ``inspection`` only counts for the league ``league`` just
+        # cleaned, so it must stay after it. The spec is built per request, so ``chosen``
+        # starts empty each time.
+        chosen = {}
+        league_clean = league_cleaner(self.tournament)
+
+        def league(raw):
+            chosen["league"] = league_clean(raw)
+            return chosen["league"]
+
+        def country(raw):
+            return raw.upper() if raw.upper() in self.country_codes else None
+
+        def inspection(raw):
+            applies = self.inspection_applies(chosen.get("league"))
+            return raw if applies and raw in INSPECTION_LABELS else None
+
+        return FilterSpec(
+            key="teams",
+            fields={
+                "league": league,
+                "q": clean_text,
+                "country": country,
+                "inspection": inspection,
+            },
+        )
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["has_staff_role"] = self.has_staff_role  # the Schedule button is for staff (#384)
+        state = resolve_filters(self.request, self.tournament, self.filter_spec)
+        values = state.values
+        all_teams = Team.objects.filter(league__tournament=self.tournament)
+        teams = (
+            all_teams.select_related("league")
+            .prefetch_related("contacts")
+            .order_by("league__order", "league__abbrev", "name", "id")
+        )
+        if "league" in values:
+            teams = teams.filter(league=values["league"])
+        if "q" in values:
+            teams = teams.filter(name__icontains=values["q"])
+        if "country" in values:
+            teams = teams.filter(country=values["country"])
+        teams = list(teams)
+
+        # The inspection control and column exist only where the filter applies.
+        picked = values.get("league")
+        show_inspection = self.inspection_applies(picked)
+        statuses = {}
+        if show_inspection:
+            tz = zoneinfo.ZoneInfo(self.tournament.timezone)
+            today = timezone.now().astimezone(tz).date()
+            profile = picked.inspection_profile
+            pairs = {(t.pk, today) for t in teams}
+            raw = team_inspection_statuses(pairs, {t.pk: profile for t in teams}) if pairs else {}
+            statuses = {team_id: status for (team_id, _), status in raw.items()}
+            wanted = values.get("inspection")
+            if wanted:
+                accepted = {"not_ok": {"failed", "missing"}}.get(wanted, {wanted})
+                teams = [t for t in teams if statuses[t.pk] in accepted]
+            for team in teams:
+                team.inspection_status = statuses[team.pk]
+
+        groups: dict = {}
+        for team in teams:
+            groups.setdefault(team.league, []).append(team)
+
+        active = {}
+        if "league" in values:
+            active["league"] = ("League", picked.abbrev, str(picked.pk))
+        if "q" in values:
+            active["q"] = ("Name", values["q"], values["q"])
+        if "country" in values:
+            code = values["country"]
+            active["country"] = ("Country", countries.name(code), code)
+        if "inspection" in values:
+            active["inspection"] = (
+                "Inspection",
+                INSPECTION_LABELS[values["inspection"]],
+                values["inspection"],
+            )
+        total = all_teams.count()
+        ctx.update(
+            teams_by_league=[
+                (league, league_teams, self.staff.caps(league))
+                for league, league_teams in groups.items()
+            ],
+            total_count=total,
+            state=state,
+            chips=filter_chips(self.filter_spec, active),
+            leagues=self.tournament.leagues.order_by("order", "abbrev"),
+            country_choices=[(code, countries.name(code)) for code in self.country_codes],
+            inspection_choices=list(INSPECTION_LABELS.items()),
+            show_inspection=show_inspection,
+            count_label=count_label(len(teams), total, "team", filtered=bool(values)),
+            # Empty roster: the leagues this user can add a team to (none: create one).
+            addable_leagues=(
+                []
+                if total
+                else [
+                    league
+                    for league in self.tournament.leagues.all()
+                    if Cap.LEAGUE_CONFIGURE in self.staff.caps(league)
+                ]
+            ),
+        )
+        return ctx
+
+
+class _TeamMixin(CapabilityRequiredMixin, LeagueScopedMixin):
+    required_caps = Cap.LEAGUE_CONFIGURE
+
     def get_queryset(self):
         # Scoped to the URL league so a pk from another league 404s.
         return self.league.teams.all()
@@ -63,6 +203,7 @@ class _TeamMixin(HostRequiredMixin, LeagueScopedMixin):
 
 class _TeamFormMixin(UniqueRaceMixin, FormPageMixin, _TeamMixin):
     form_class = TeamForm
+    template_name = "team/form.html"
     integrity_error_message = (
         "A team with this name or start_number already exists in this league. "
         "Try a different value."
@@ -70,6 +211,39 @@ class _TeamFormMixin(UniqueRaceMixin, FormPageMixin, _TeamMixin):
 
     def get_form_kwargs(self):
         return {**super().get_form_kwargs(), "league": self.league}
+
+    def get_contacts(self):
+        if not hasattr(self, "contact_formset"):
+            data = self.request.POST if self.request.method == "POST" else None
+            self.contact_formset = TeamContactFormSet(
+                data=data,
+                instance=self.object,
+                prefix="contacts",
+            )
+        return self.contact_formset
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["contact_formset"] = self.get_contacts()
+        return ctx
+
+    def form_valid(self, form):
+        contacts = self.get_contacts()
+        if not contacts.is_valid():
+            return self.form_invalid(form)
+        try:
+            with transaction.atomic():
+                response = super().form_valid(form)
+                if response.status_code != 302:
+                    return response
+                contacts.instance = self.object
+                contacts.save()
+        except IntegrityError:
+            form.add_error(
+                None, "A team or contact with these details already exists. Reload and try again."
+            )
+            return self.form_invalid(form)
+        return response
 
 
 class TeamCreateView(_TeamFormMixin, CreateView):
@@ -130,3 +304,17 @@ class TeamDeleteView(_TeamMixin, ConfirmDeleteView):
             f"This team cannot be deleted because it {' and '.join(reasons)}. "
             f"{' and '.join(remedies).capitalize()} first, or delete the stage."
         )
+
+
+class TeamScheduleView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
+    template_name = "team/schedule.html"
+
+    def get_context_data(self, **kwargs):
+        from django.shortcuts import get_object_or_404
+
+        from core.team_schedule import team_schedule
+
+        ctx = super().get_context_data(**kwargs)
+        team = get_object_or_404(Team, pk=self.kwargs["team_pk"], league=self.league)
+        ctx.update(team=team, schedule=team_schedule(team, public=True))
+        return ctx

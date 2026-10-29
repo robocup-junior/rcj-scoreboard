@@ -8,20 +8,20 @@ from django.shortcuts import redirect
 from django.views.generic import TemplateView, View
 
 from core.actions import SessionReportMixin, StageReportView
-from core.mixins import HostRequiredMixin, StageScopedMixin
+from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
 from core.models import Stage, StageEntry
+from core.roles import Cap
 from soccer import standings
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.fixtures.single_elim import generate_single_elim
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
-from soccer.run_state import CutInfo
+from soccer.run_state import CutInfo, cut_at
 from soccer.run_state import IneligibilityReason as Reason
 from soccer.scheduling import autoplace_stage
 from soccer.services.auto_seed import (
     AutoSeedError,
     AutoSeedTieAtCut,
     ConfirmedCutSnapshot,
-    _detect_cut_tie,
     auto_seed_from_source,
 )
 from soccer.views.seeding import _deserialize_cut_snapshot, _serialize_cut_snapshot
@@ -38,8 +38,6 @@ class _AdvanceState:
     """Preview state for advancing into ``target``; the league-detail CTA reads it too."""
 
     source: Stage | None
-    target: Stage
-    bracket_size: int | None
     rows: list = field(default_factory=list)
     cut: CutInfo | None = None
     under_supply: bool = False
@@ -63,7 +61,7 @@ def _advance_state(target: Stage) -> _AdvanceState:
     config = getattr(target, "soccer_config", None)
     source = config.seed_source_stage if config else None
     size = config.se_bracket_size if config else None
-    state = _AdvanceState(source=source, target=target, bracket_size=size)
+    state = _AdvanceState(source=source)
 
     if target.stage_type != STAGE_TYPE_SINGLE_ELIM:
         return state.block(Reason.TARGET_NOT_SINGLE_ELIM, "Target stage is not single-elimination.")
@@ -106,23 +104,16 @@ def _advance_state(target: Stage) -> _AdvanceState:
 
     rows = state.rows = standings.compute(source)
     state.under_supply = len(rows) < size
-    tied = () if state.under_supply else tuple(t.pk for t in _detect_cut_tie(rows, n=size) or ())
-    state.cut = CutInfo(
-        capacity=size,
-        qualifying_team_ids=tuple(r.team.pk for r in rows[:size]),
-        nonqualifying_team_ids=tuple(r.team.pk for r in rows[size:]),
-        tied_team_ids=tied,
-        tie_at_cut=bool(tied),
-    )
+    state.cut = cut_at(rows, size)
     if state.under_supply:
         return state.block(
             Reason.UNDER_SUPPLY,
             f"Under-supply: {len(rows)} teams available, bracket wants {size}.",
         )
-    if tied:
+    if state.cut.tie_at_cut:
         state.cut_snapshot = ConfirmedCutSnapshot(
             cut_position=size,
-            tied_ids=frozenset(tied),
+            tied_ids=frozenset(state.cut.tied_team_ids),
             qualifying_ids=frozenset(state.cut.qualifying_team_ids),
         )
     state.is_eligible = True
@@ -143,8 +134,9 @@ class _AdvanceReport:
 _REPORT_PREFIX = "advance_report_"
 
 
-class AdvancePreviewView(HostRequiredMixin, StageScopedMixin, TemplateView):
+class AdvancePreviewView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, TemplateView):
     template_name = "soccer/advance/preview.html"
+    required_caps = Cap.SCHEDULE_EDIT
 
     def get_context_data(self, **kwargs):
         state = _advance_state(self.stage)
@@ -152,9 +144,12 @@ class AdvancePreviewView(HostRequiredMixin, StageScopedMixin, TemplateView):
         return super().get_context_data(state=state, confirmed_cut_token=token, **kwargs)
 
 
-class AdvanceConfirmView(HostRequiredMixin, StageScopedMixin, SessionReportMixin, View):
+class AdvanceConfirmView(
+    CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, SessionReportMixin, View
+):
     http_method_names = ["post", "options"]
     session_key_prefix = _REPORT_PREFIX
+    required_caps = Cap.SCHEDULE_EDIT
 
     def post(self, request, *args, **kwargs):
         target = self.stage

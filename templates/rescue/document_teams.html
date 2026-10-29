@@ -3,16 +3,13 @@
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
-  <a href="{% url 'rescue:landing' slug=tournament.slug %}">Rescue</a>
-  <span class="sep">/</span>
-  <a href="{% url 'rescue:document_admin' slug=tournament.slug %}">Documents</a>
-  <span class="sep">/</span>
   <span class="cur">Team access</span>
 {% endblock %}
 
 {% block tournament_heading %}Team access{% endblock %}
 
 {% block tournament_content %}
+{% include "_error_summary.html" with form=error_form %}
 {# One empty form per row, referenced by the row's inputs via the HTML5 #}
 {# form="..." attribute (set on each widget server-side) -- lets each row #}
 {# submit independently without nesting <form> inside <tr>. #}
@@ -71,8 +68,12 @@
               <td>{{ row.form.deadline }}</td>
               <td>{{ row.form.penalty_percent }}</td>
               <td>
-                <a href="{{ row.portal_url }}" target="_blank" rel="noopener">Open</a>
-                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="navigator.clipboard.writeText('{{ row.portal_url|escapejs }}')">Copy link</button>
+                {% if row.portal_url %}
+                  <a href="{{ row.portal_url }}" target="_blank" rel="noopener">Open</a>
+                  <button type="button" class="btn btn-sm btn-outline-secondary" onclick="navigator.clipboard.writeText('{{ row.portal_url|escapejs }}')">Copy link</button>
+                {% else %}
+                  <span class="text-muted">No portal link</span>
+                {% endif %}
               </td>
               <td style="text-align:right">
                 <button type="submit" form="doc-row-{{ row.team.pk }}" class="btn btn-sm btn-primary">Save</button>

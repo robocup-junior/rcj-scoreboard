@@ -1,18 +1,16 @@
 from django import forms
 from django_countries import countries
 
-from core.forms import TIMEZONE_CHOICES
-from core.models import Region
-from core.scopes import can_create_tournament_in_region
+from core.forms import TIMEZONE_CHOICES, RegionPickerMixin
 
 
-class CatigoalImportForm(forms.Form):
+class CatigoalImportForm(RegionPickerMixin, forms.Form):
     """Region picker limited to regions the user administers; clean_region re-verifies."""
 
     slug = forms.CharField(
         label="CatiGoal tournament code", help_text="The code in the CatiGoal URL, e.g. RCJI25."
     )
-    region = forms.ModelChoiceField(queryset=Region.objects.none())
+    region = forms.ChoiceField()
     default_country = forms.ChoiceField(
         required=False,
         choices=[("", "— none (leave blank, flag for manual fix) —"), *countries],
@@ -44,21 +42,3 @@ class CatigoalImportForm(forms.Form):
     replace_imported = forms.BooleanField(
         required=False, label="Allow merging into a tournament that has non-CatiGoal matches"
     )
-
-    def __init__(self, *args, user=None, **kwargs):
-        super().__init__(*args, **kwargs)
-        self._user = user
-        if user is None or not user.is_authenticated:
-            self.fields["region"].queryset = Region.objects.none()
-        elif user.is_superuser:
-            self.fields["region"].queryset = Region.objects.all().order_by("name")
-        else:
-            self.fields["region"].queryset = (
-                Region.objects.filter(admins__user=user).order_by("name").distinct()
-            )
-
-    def clean_region(self):
-        region = self.cleaned_data["region"]
-        if not can_create_tournament_in_region(self._user, region):
-            raise forms.ValidationError("You are not a region admin of the selected region.")
-        return region

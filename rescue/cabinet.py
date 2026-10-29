@@ -15,9 +15,10 @@ the filesystem live.
 
 Two folder kinds share one flat namespace: per-**league** ("bulk
 distribution", every team in that league can read it) and per-**team**
-("individual distribution", only that team can read it). Host views manage
-both (``HostRequiredMixin`` -- the source gates cabinet at
-``ACCESSLEVELS.ADMIN`` only, no lesser tier); the team portal gets a
+("individual distribution", only that team can read it). Staff views manage
+both (``CapabilityRequiredMixin`` with ``Cap.RESCUE_TEAM_SERVICES``: hosts and the
+rescue committee, the latter only in rescue leagues; the source gates cabinet at
+``ACCESSLEVELS.ADMIN`` only); the team portal gets a
 read-only merged view of "my league's folder + my own team's folder".
 
 Deliberate improvements over the source, not silent parity: real upload
@@ -28,12 +29,10 @@ pattern) instead of the source's three-different-route ad hoc
 ``TeamCabinetDownloadView``.
 """
 
-import logging
-
 from django.conf import settings
 from django.contrib import messages
-from django.core.exceptions import ValidationError
-from django.db import models, transaction
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import models
 from django.db.models import Count, Q
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
@@ -41,11 +40,9 @@ from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.generic import TemplateView, View
 
-from core.mixins import HostRequiredMixin, TournamentScopedMixin
 from core.models import League, Team
-from rescue.portal import TeamPortalMixin
-
-logger = logging.getLogger(__name__)
+from core.storage import delete_storage_file_on_commit
+from rescue.portal import TeamPortalMixin, TeamServicesRequiredMixin
 
 
 def cabinet_file_path(instance, filename):
@@ -147,26 +144,10 @@ class CabinetFile(models.Model):
 def _delete_cabinet_file(sender, instance, **kwargs):
     """Remove the storage object when a CabinetFile row is deleted.
 
-    Mirrors ``soccer.models._delete_robot_photo_file`` exactly: Django
-    never deletes FieldFile storage objects on model deletion, and rows
-    are deleted through more paths than the UI (Django admin, FK
-    cascades from League/Team/Tournament). The storage delete is
-    deferred to ``transaction.on_commit`` so a delete inside a
-    transaction that later rolls back never orphans a file for a row
-    that ends up restored; storage errors are logged, not raised (an
-    orphaned file is the benign failure mode).
+    Rows are deleted through more paths than the UI (Django admin, FK
+    cascades from League/Team/Tournament), hence a signal receiver.
     """
-    if not instance.file:
-        return
-    storage, name = instance.file.storage, instance.file.name
-
-    def _delete_file():
-        try:
-            storage.delete(name)
-        except Exception:
-            logger.warning("Failed to delete cabinet file %r from storage", name, exc_info=True)
-
-    transaction.on_commit(_delete_file)
+    delete_storage_file_on_commit(instance.file, "cabinet file")
 
 
 # ---------------------------------------------------------------------------
@@ -186,12 +167,28 @@ from rescue.forms import CabinetFileUploadForm  # noqa: E402, I001
 # ---------------------------------------------------------------------------
 
 
-class CabinetBrowseView(HostRequiredMixin, TournamentScopedMixin, TemplateView):
+class CabinetCapabilityMixin(TeamServicesRequiredMixin):
+    """Staff guard for every Cabinet view.
+
+    The class-level check passes for anyone holding ``Cap.RESCUE_TEAM_SERVICES`` in some
+    rescue league; ``require_folder_access`` then narrows it to the league a folder
+    belongs to, so a non-host never reaches another sport's folder.
+    """
+
+    def require_folder_access(self, league):
+        if not self.can_use_league(league):
+            raise PermissionDenied(
+                f"You do not manage cabinet folders for {league.name} in {self.tournament.name}."
+            )
+
+
+class CabinetBrowseView(CabinetCapabilityMixin, TemplateView):
     """Tournament-wide folder picker: one card per league, one card per
     team -- mirrors the source's two-grid ``admin.pug`` cabinet page.
 
     Tournament-scoped, not league-scoped: Cabinet spans every league in
-    the tournament at once, unlike most other Rescue admin pages.
+    the tournament at once, unlike most other Rescue admin pages. Callers who are
+    not hosts only get the folders of the leagues they hold the capability in.
     """
 
     template_name = "rescue/cabinet_browse.html"
@@ -209,11 +206,14 @@ class CabinetBrowseView(HostRequiredMixin, TournamentScopedMixin, TemplateView):
             .annotate(cabinet_file_count=Count("cabinet_files"))
             .order_by("league__order", "league__name", "name")
         )
+        leagues = [league for league in leagues if self.can_use_league(league)]
+        allowed = {league.pk for league in leagues}
+        teams = [team for team in teams if team.league_id in allowed]
         ctx.update({"tournament": self.tournament, "leagues": leagues, "teams": teams})
         return ctx
 
 
-class CabinetFolderView(HostRequiredMixin, TournamentScopedMixin, TemplateView):
+class CabinetFolderView(CabinetCapabilityMixin, TemplateView):
     """One league's or one team's Cabinet folder: file list (size/
     uploader/date), upload (multipart POST), delete (POST).
 
@@ -222,7 +222,7 @@ class CabinetFolderView(HostRequiredMixin, TournamentScopedMixin, TemplateView):
     exactly one is set per request, matching CabinetFile's own
     exactly-one-of invariant. Delete shares the folder's POST endpoint
     (discriminated by a ``delete`` field) rather than a fourth route,
-    since the assignment's route inventory only lists three host routes.
+    since the assignment's route inventory only lists three staff routes.
     """
 
     template_name = "rescue/cabinet_folder.html"
@@ -238,6 +238,7 @@ class CabinetFolderView(HostRequiredMixin, TournamentScopedMixin, TemplateView):
                 Team, pk=self.kwargs["team_pk"], league__tournament=self.tournament
             )
             self.league = None
+        self.require_folder_access(self.league or self.team.league)
 
     def get(self, request, *args, **kwargs):
         self._resolve_folder()
@@ -256,6 +257,9 @@ class CabinetFolderView(HostRequiredMixin, TournamentScopedMixin, TemplateView):
                 "team": self.team,
                 "files": self._folder_files().select_related("uploaded_by"),
                 "form": kwargs.get("form") or CabinetFileUploadForm(),
+                "folder_teams": self.league.teams.select_related("league__tournament")
+                if self.league
+                else [],
             }
         )
         return ctx
@@ -279,24 +283,19 @@ class CabinetFolderView(HostRequiredMixin, TournamentScopedMixin, TemplateView):
         form = CabinetFileUploadForm(request.POST, request.FILES)
         if form.is_valid():
             upload = form.cleaned_data["file"]
-            cabinet_file = CabinetFile(
+            CabinetFile.objects.create(
                 tournament=self.tournament,
                 league=self.league,
                 team=self.team,
                 file=upload,
                 original_name=upload.name,
-                content_type=getattr(upload, "content_type", "") or "",
+                content_type=upload.content_type or "",
                 size=upload.size,
                 uploaded_by=request.user,
             )
-            cabinet_file.save()
             messages.success(request, "File uploaded.")
             return self._redirect_to_folder()
-        # Surface the real validation error (oversize file) instead of a
-        # hardcoded guess.
-        details = "; ".join(e for errors in form.errors.values() for e in errors)
-        messages.error(request, f"Could not upload file: {details}")
-        return self.render_to_response(self.get_context_data(form=form))
+        return self.render_to_response(self.get_context_data(form=form), status=400)
 
     def _redirect_to_folder(self):
         if self.league:
@@ -306,8 +305,19 @@ class CabinetFolderView(HostRequiredMixin, TournamentScopedMixin, TemplateView):
         return redirect("rescue:cabinet_team", slug=self.tournament.slug, team_pk=self.team.pk)
 
 
-class CabinetServeView(HostRequiredMixin, TournamentScopedMixin, View):
-    """Stream a Cabinet file to a host. Mirrors RobotPhotoServeView: a
+def _file_response(cabinet_file):
+    try:
+        return FileResponse(
+            cabinet_file.file.open("rb"),
+            filename=cabinet_file.original_name,
+            as_attachment=True,
+        )
+    except FileNotFoundError as exc:
+        raise Http404("Cabinet file is missing from storage.") from exc
+
+
+class CabinetServeView(CabinetCapabilityMixin, View):
+    """Stream a Cabinet file to staff. Mirrors RobotPhotoServeView: a
     direct MEDIA_URL link would bypass authorization entirely, and
     production has no media route outside DEBUG.
 
@@ -319,16 +329,12 @@ class CabinetServeView(HostRequiredMixin, TournamentScopedMixin, View):
 
     def get(self, request, *args, **kwargs):
         cabinet_file = get_object_or_404(
-            CabinetFile, pk=kwargs["file_pk"], tournament=self.tournament
+            CabinetFile.objects.select_related("league", "team__league"),
+            pk=kwargs["file_pk"],
+            tournament=self.tournament,
         )
-        try:
-            return FileResponse(
-                cabinet_file.file.open("rb"),
-                filename=cabinet_file.original_name,
-                as_attachment=True,
-            )
-        except FileNotFoundError as exc:
-            raise Http404("Cabinet file is missing from storage.") from exc
+        self.require_folder_access(cabinet_file.league or cabinet_file.team.league)
+        return _file_response(cabinet_file)
 
 
 # ---------------------------------------------------------------------------
@@ -344,11 +350,9 @@ class TeamCabinetView(TeamPortalMixin, View):
     template_name = "rescue/cabinet_portal.html"
 
     def get(self, request, *args, **kwargs):
-        files = (
-            CabinetFile.objects.filter(Q(league=self.team.league) | Q(team=self.team))
-            .select_related("league", "team")
-            .order_by("-created_at")
-        )
+        files = CabinetFile.objects.filter(
+            Q(league=self.team.league) | Q(team=self.team)
+        ).select_related("league", "team")
         return render(
             request,
             self.template_name,
@@ -356,6 +360,7 @@ class TeamCabinetView(TeamPortalMixin, View):
                 "tournament": self.tournament,
                 "team": self.team,
                 "profile": self.profile,
+                "portal_token": self.portal_token,
                 "files": files,
             },
         )
@@ -379,11 +384,4 @@ class TeamCabinetDownloadView(TeamPortalMixin, View):
             CabinetFile.objects.filter(Q(team=self.team) | Q(league__tournament=self.tournament)),
             pk=kwargs["file_pk"],
         )
-        try:
-            return FileResponse(
-                cabinet_file.file.open("rb"),
-                filename=cabinet_file.original_name,
-                as_attachment=True,
-            )
-        except FileNotFoundError as exc:
-            raise Http404("Cabinet file is missing from storage.") from exc
+        return _file_response(cabinet_file)

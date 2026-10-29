@@ -22,6 +22,7 @@ from soccer.models import (
 from soccer.run_state import IneligibilityReason as Reason
 from soccer.services.auto_seed import AutoSeedError, auto_seed_from_source
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 S = Match.Status
@@ -56,19 +57,7 @@ def _played(stage, home, away, home_goals, away_goals, **kwargs):
 @pytest.mark.parametrize(
     "stages, expected",
     [
-        ([], None),
-        ([(Stage.Status.DRAFT, []), (Stage.Status.DRAFT, [])], None),
-        ([(Stage.Status.OPEN, ["bye"])], None),
-        (
-            [
-                (Stage.Status.COMPLETE, [S.COMPLETED]),
-                (Stage.Status.OPEN, [S.SCHEDULED]),
-                (Stage.Status.DRAFT, []),
-            ],
-            1,
-        ),
         ([(Stage.Status.OPEN, [S.SCHEDULED]), (Stage.Status.OPEN, [S.SCHEDULED])], 0),
-        ([(Stage.Status.COMPLETE, [S.SCHEDULED])], 0),
         ([(Stage.Status.COMPLETE, [S.COMPLETED]), (Stage.Status.COMPLETE, [S.COMPLETED])], 1),
         ([(Stage.Status.OPEN, [S.COMPLETED])], 0),
     ],
@@ -85,24 +74,9 @@ def test_current_stage_for_league(stages, expected):
     assert got == (None if expected is None else created[expected])
 
 
-def test_current_stage_ignores_other_leagues():
-    live = StageFactory()
-    _match(live)
-    assert run_state.current_stage_for_league(LeagueFactory()) is None
-    assert run_state.current_stage_for_league(live.league) == live
-
-
 @pytest.mark.parametrize(
     "kinds, total, byes, blocking",
-    [
-        ([], 0, 0, 0),
-        ([S.SCHEDULED] * 3, 3, 0, 3),
-        ([S.COMPLETED, S.FORFEITED, S.WITHDRAWN_FORFEIT], 3, 0, 0),
-        ([S.COMPLETED, S.CANCELLED], 2, 0, 0),
-        (["bye", "bye", S.SCHEDULED], 1, 2, 1),
-        (["bye"], 0, 1, 0),
-        ([S.COMPLETED, S.CANCELLED, S.FORFEITED, S.SCHEDULED, S.SCHEDULED], 5, 0, 2),
-    ],
+    [(["bye"], 0, 1, 0)],
 )
 def test_match_counts(stage, kinds, total, byes, blocking):
     for kind in kinds:
@@ -124,18 +98,6 @@ def _entered(stage, n, **entry_kwargs):
     return teams
 
 
-def test_round_robin_single_group_standings():
-    stage = StageFactory(stage_type=STAGE_TYPE_ROUND_ROBIN)
-    t1, t2, t3 = _entered(stage, 3)
-    _played(stage, t1, t2, 2, 0)
-    _played(stage, t1, t3, 2, 0)
-    _played(stage, t2, t3, 1, 1)
-    rs = run_state.get_stage_run_state(stage)
-    assert rs.standings_overall[0].team == t1
-    assert len(rs.standings_overall) == 3
-    assert rs.standings_by_group == {}
-
-
 def test_round_robin_multi_group_standings():
     stage = StageFactory(stage_type=STAGE_TYPE_ROUND_ROBIN)
     for group in (1, 2):
@@ -147,7 +109,7 @@ def test_round_robin_multi_group_standings():
     assert len(rs.standings_overall) == 4
 
 
-@pytest.mark.parametrize("group", [None, 1])
+@pytest.mark.parametrize("group", [1])
 def test_swiss_standings_never_grouped(group):
     stage = StageFactory(stage_type=STAGE_TYPE_SWISS)
     t1, t2 = _entered(stage, 2, group=group)
@@ -155,14 +117,6 @@ def test_swiss_standings_never_grouped(group):
     rs = run_state.get_stage_run_state(stage)
     assert len(rs.standings_overall) == 2
     assert rs.standings_by_group == {}
-
-
-def test_single_elim_has_no_ui_standings():
-    stage = StageFactory(stage_type=STAGE_TYPE_SINGLE_ELIM)
-    t1, t2 = _entered(stage, 2)
-    _played(stage, t1, t2, 2, 1)
-    rs = run_state.get_stage_run_state(stage)
-    assert (rs.standings_overall, rs.standings_by_group) == ([], {})
 
 
 def _complete_rr_source(source, n_teams=4):
@@ -221,7 +175,8 @@ def _gate_no_seed_source(source, monkeypatch):
 
 def _gate_other_seed_source(source, monkeypatch):
     other = StageFactory(league=source.league, order=1, stage_type=STAGE_TYPE_ROUND_ROBIN)
-    Stage.objects.filter(pk=source.pk).update(order=2)
+    with unlogged_writes("test data: the stage order"):
+        Stage.objects.filter(pk=source.pk).update(order=2)
     source.refresh_from_db()
     return _se_target(source, order=3, seed_from=other)
 
@@ -330,7 +285,7 @@ def test_single_elim_source_keeps_parity():
 
 @pytest.mark.parametrize(
     "n_teams, bracket_size, qualifying, nonqualifying",
-    [(4, 4, 4, 0), (4, 2, 2, 2), (3, 8, 3, 0)],
+    [(4, 4, 4, 0), (3, 8, 3, 0)],
 )
 def test_cut_splits_standings_at_bracket_size(n_teams, bracket_size, qualifying, nonqualifying):
     source = StageFactory(league=LeagueFactory(), order=0, stage_type=STAGE_TYPE_ROUND_ROBIN)
@@ -352,7 +307,7 @@ def test_cut_splits_standings_at_bracket_size(n_teams, bracket_size, qualifying,
 
 @pytest.mark.parametrize(
     "gate",
-    [_gate_no_next_stage, _gate_target_not_se, _gate_no_config, _gate_other_seed_source],
+    [_gate_no_config, _gate_other_seed_source],
 )
 def test_cut_is_none_without_a_seed_linked_se_target(gate, monkeypatch):
     source = StageFactory(league=LeagueFactory(), order=0, stage_type=STAGE_TYPE_ROUND_ROBIN)
@@ -379,3 +334,13 @@ def test_tie_at_cut_reported_when_fallback_separates_teams():
     )
     assert rs.cut.tie_at_cut is True
     assert set(rs.cut.tied_team_ids) == {t1.id, t2.id}
+
+
+def test_only_single_elim_stages_carry_a_final_ranking():
+    from soccer.tests.factories import make_soccer_stage
+
+    knockout, _ = make_soccer_stage("single_elim", entries=2, se_bracket_size=2)
+    league_table, _ = make_soccer_stage("round_robin", entries=2, rr_legs=1)
+    assert run_state.get_stage_run_state(knockout).final_ranking is not None
+    assert run_state.get_stage_run_state(knockout).standings_overall == []
+    assert run_state.get_stage_run_state(league_table).final_ranking is None

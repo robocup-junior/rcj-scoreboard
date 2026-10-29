@@ -24,7 +24,9 @@ def load_snapshot(slug):
         cid = (t.external_ref or {}).get("catigoal", {}).get("id")
         if cid is not None:
             snap.team_pk_by_cid[cid] = t.pk
-    snap.field_pk_by_name = {v.name: v.pk for v in Field.objects.filter(tournament=tournament)}
+    fields = Field.objects.filter(tournament=tournament).prefetch_related("leagues")
+    snap.field_pk_by_name = {v.name: v.pk for v in fields}
+    snap.field_leagues_by_name = {v.name: {lg.abbrev for lg in v.leagues.all()} for v in fields}
 
     for m in Match.objects.filter(stage__league__tournament=tournament):
         ref = (m.external_ref or {}).get("catigoal")

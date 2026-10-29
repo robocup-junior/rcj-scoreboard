@@ -48,7 +48,7 @@ roll your own layout.
   .topbar            ← grid-column: 1/-1, 48px tall, sticky top
     .brand           ← R mark + "rcj" + "/scoreboard"
     .crumbs          ← {% block topbar_crumbs %}{% endblock %}
-    .kbar            ← match-code jump form (editors, tournament pages)
+    .kbar            ← match-code jump form (staff, tournament pages)
     .avatar + logout
   .sidebar           ← authenticated users only, scroll-y, sticky
     {% include "_sidebar.html" %}
@@ -188,6 +188,41 @@ Filter chip (on/off). Dashed border off, solid-on when active
 ### `.side-item` / `.side-section` / `.side-sep`
 Sidebar primitives. Already baked into `_sidebar.html` — extend that
 partial rather than reaching for these directly.
+
+### Sports: sidebar tree and overview page
+`core/sports.py` holds one entry per sport: its overview URL and the tools
+every league of the sport shares (Rescue: Rounds, Fields, Documents, Cabinet,
+Reservations, Surveys, Volunteers; Soccer: Enter results, Referees, Inspection
+modules, Volunteers), each gated on one `Cap`. Two consumers read it, so a new
+sport-wide page is one `Tool(...)` line, not template edits:
+
+- **Sidebar** (`_sidebar.html`): one `.side-group` per sport the tournament
+  has, its tools as a `.side-tools` row, then one `.side-league` per league
+  with its stages. Each `.side-toggle` is a `<button aria-expanded>`;
+  `static/js/nav.js` remembers folds in `localStorage`, and the branch holding
+  the current page (`data-nav-current`) always starts open. The groups drag by
+  their `⋮⋮` grip (`reorder.js`, items keyed by `data-key`); the order is
+  saved on the user (`User.nav_sport_order`, `core:sport_order`), so it
+  follows them to every tournament and device. A tournament without some
+  sport leaves that sport's slot alone (`core.sports.reorder_sports`).
+- **Overview page** (`core.views.sport.SportOverviewView`,
+  `templates/sport/overview.html`): the same view for `rescue:landing` and
+  `soccer:landing`. Tool cards (`.rescue-card-grid`), then one `.sport-league`
+  row per league with its stage pills.
+
+A sport's Volunteers page is the volunteer list fixed to that league type
+(`VolunteerListView(sport=…)`), open to hosts and to holders of
+`volunteers.manage` in that sport (its committee). It shows and saves only that
+sport's and the general roles; the volunteer keeps the rest.
+
+**Topbar trail** (`core/crumbs.py`, `templates/_crumbs.html`): built the same way,
+so it always matches the sidebar: `Home / <tournament> / <Sport> / <tool> /
+<league> / <stage>`, each part only where the page sits in it; pages outside a
+sport show their section (`Mail`, `Teams`, …). A template's
+`topbar_crumbs_extra` adds only what lies below that (`Runs`, `Edit`, a map
+name); never repeat the sport, tool, league or stage there. The topbar's
+Enter results button and match jump box are soccer-only and stay off rescue
+pages.
 
 ---
 

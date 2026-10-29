@@ -9,8 +9,8 @@ House style matches its sibling, [rcj-slot-manager](https://github.com/robocup-j
 
 ## What it does
 
-A tournament Host configures everything; Editors (scorekeepers) run the
-event day-to-day:
+A tournament Host configures everything and hands out staff roles (committees,
+scorekeepers, inspectors, reviewers) who run the event day-to-day:
 
 - **Tournaments, leagues, stages** — Region → Tournament → League
   (Soccer Infrared / Vision, Entry 1:1 Standard Kit / Infrared) →
@@ -30,9 +30,18 @@ event day-to-day:
   galleries (served through an authorization-checked view), a
   tournament-wide module (MAC) registry, and soft inspection warnings
   on the results grid.
+- **Volunteer manager** — volunteer profiles (gender, age, country, English,
+  past events, wishes in their own words, sport). Volunteers get the app's staff
+  roles directly (the same grant Users & roles makes) plus host-made custom
+  roles that are labels only (`<league abbrev> <name>`; no league = general).
+  Assignments autosave from a table or grid, with staffing statistics; manual
+  entry or CSV import (template, preview-then-confirm, an `id` column updates
+  instead of duplicating).
 - **Auth & audit** — passwordless magic-link login
-  ([django-sesame](https://github.com/aaugustin/django-sesame)), role
-  matrix (Site admin / Region admin / Host / Editor), and
+  ([django-sesame](https://github.com/aaugustin/django-sesame)), site/region
+  admins and tournament hosts, plus six hardcoded staff roles granted per
+  tournament (Rescue committee, judge and document reviewer; Soccer committee,
+  scorekeeper and robot inspector), and
   [django-auditlog](https://github.com/jazzband/django-auditlog)
   trails on everything that matters.
 
@@ -40,7 +49,9 @@ The full product spec lives in
 [`docs/superpowers/specs/2026-04-15-rcj-scoreboard-design.md`](docs/superpowers/specs/2026-04-15-rcj-scoreboard-design.md);
 the UI design language in [`docs/DESIGN.md`](docs/DESIGN.md). Existing
 CatiGoal tournaments can be imported wholesale — the operator's guide
-is [`docs/catigoal.md`](docs/catigoal.md).
+is [`docs/catigoal.md`](docs/catigoal.md). What the app keeps about
+people, and the open questions on retention, are in
+[`docs/data-protection.md`](docs/data-protection.md).
 
 ## Repository layout
 
@@ -69,6 +80,23 @@ uv run python manage.py runserver
 
 Login emails print to the console with the default
 `EMAIL_BACKEND`; the magic link logs you in.
+
+### Demo data
+
+`seed_demo` builds a synthetic soccer tournament ("Demo Open 2027") for manual
+testing and screenshots: four leagues with teams and contacts, eight tables,
+referees, a host account and one Swiss stage per league with round 1 generated
+and auto-placed.
+
+```sh
+uv run python manage.py seed_demo                 # create or top up; safe to re-run
+uv run python manage.py seed_demo --reset         # delete and rebuild (asks first; --yes skips)
+uv run python manage.py seed_demo --slug my-demo  # another slug
+```
+
+Log in as `demo-host@example.org` through the magic link (it prints to the console).
+It refuses to run with `DEBUG` off unless you pass `--force`, and `--reset` only
+ever deletes a tournament that `seed_demo` itself created.
 
 ### Docker-based development
 
@@ -100,6 +128,35 @@ Test settings notes: `[tool.pytest_env]` in `pyproject.toml` pins a
 test secret key, `testserver` host, and the plain static-files backend
 (the WhiteNoise manifest backend needs a `collectstatic` run that test
 environments don't have).
+
+### Browser smoke tests
+
+`tests/browser/` holds a few Playwright tests (magic-link login, league page and Progress,
+Enter results, stage schedule; each also fails on any browser console error). They are
+excluded from `uv run pytest` and need a real browser, so they run inside the official
+Playwright image through one script, with Docker or Podman and nothing installed on the host:
+
+```sh
+scripts/browser-tests.sh                    # starts a throwaway Postgres, runs all four
+scripts/browser-tests.sh -k enter_results   # extra arguments go to pytest
+```
+
+On failure, screenshots and Playwright traces land in `test-results/browser/`
+(`npx playwright show-trace <file>.trace.zip`, or trace.playwright.dev).
+
+How it works: the script creates a container from
+`mcr.microsoft.com/playwright/python:v<version>-noble`, copies the working tree in with
+`docker cp`, installs the dependencies with `uv sync --group browser`, and runs pytest. The
+tests use pytest-django's `live_server` and the factories in the same process as the browser,
+so the server, the browser and the seed data share one container and `localhost`; only Postgres
+is a second container, reached by IP on a shared network. The checkout is copied rather than
+bind-mounted because the CI runner is itself a container, so a bind-mount path would be
+resolved on the Portainer host. To bump Playwright, change `PLAYWRIGHT_VERSION` in the script
+and `playwright==` in the `browser` group of `pyproject.toml` together, then `uv lock`.
+
+CI runs this as the `browser-smoke` job in `.github/workflows/ci.yml`, with
+`continue-on-error: true` for now. To make it required, remove that line and add
+`browser-smoke` to the required status checks in the branch protection rules.
 
 ## Production deployment
 

@@ -1,0 +1,176 @@
+"""Hardcoded staff roles and the capabilities they hold.
+
+Roles are fixed in code on purpose (2026-10-13 meeting, #280): views guard on a
+:class:`Cap`, never on a role name, and a host can only hand out roles from this
+list. Every staff role belongs to rescue or soccer and covers the whole sport
+(:class:`core.models.StaffGrant`).
+
+Who holds what, outside this list: site admins, region admins of the tournament's
+region and tournament hosts hold every capability in every sport. The old
+tournament-wide EDITOR membership is gone (migration ``core/0026``): former editors
+got a Rescue judge grant (no rights yet, only tournament visibility) and a soccer
+Scorekeeper grant.
+"""
+
+from dataclasses import dataclass
+from enum import StrEnum
+
+
+class Sport(StrEnum):
+    SOCCER = "soccer"
+    RESCUE = "rescue"
+
+
+class Cap(StrEnum):
+    """One thing a page or button needs. Names read ``area.object.verb``."""
+
+    # Generic, read in the sport of the league (or page) being checked.
+    LEAGUE_CONFIGURE = "league.configure"  # league settings, stages, entries, teams, maps, fields
+    TEAMS_PII_VIEW = "teams.pii.view"  # team member names, emails
+    TEAMS_AFFILIATION_VIEW = "teams.affiliation.view"  # team school / region (not public)
+    SCHEDULE_VIEW = "schedule.view"  # internal schedule, run list, stage progress
+    SCHEDULE_EDIT = "schedule.edit"  # generate fixtures / schedules, delete runs
+    RESULTS_ENTER = "results.enter"  # score matches and runs, judge screens
+    RESULTS_CORRECT = "results.correct"  # change signed runs, reopen finished matches
+    RANKING_VIEW_UNDISCLOSED = "ranking.view_undisclosed"
+    REFEREES_MANAGE = "referees.manage"  # referee roster, availability, assignments
+    STAFF_GRANT = "staff.grant"  # Users & roles panel: grant non-committee roles
+    VOLUNTEERS_MANAGE = "volunteers.manage"  # the sport's volunteers page and their roles
+
+    # Rescue only.
+    RESCUE_DOCS_CONFIGURE = "rescue.documents.configure"  # document + review setup
+    RESCUE_DOCS_REVIEW = "rescue.documents.review"  # review queue and form
+    RESCUE_TEAM_SERVICES = "rescue.team_services"  # cabinet, reservations, surveys
+
+    # Soccer only.
+    SOCCER_INSPECT = "soccer.inspect"  # robot inspection desk: checks, photos, module assignment
+    SOCCER_MODULES_MANAGE = "soccer.modules.manage"  # register, edit, delete modules
+
+    # Generic mail, held by both committees; hosts see every sport.
+    MAIL_SEND = "mail.send"  # compose, sent log, email detail (teams of the sport)
+    MAIL_TEMPLATES_MANAGE = "mail.templates.manage"  # the tournament's mail templates
+
+    # Host only (``TOURNAMENT_CAPS``): no staff role holds these.
+    TOURNAMENT_SETTINGS = "tournament.settings"  # edit / delete tournament, schedule settings
+    TOURNAMENT_LEAGUES_MANAGE = "tournament.leagues.manage"  # create, delete, reorder leagues
+    TOURNAMENT_FIELDS_MANAGE = "tournament.fields.manage"  # fields and availability windows
+    TOURNAMENT_CATIGOAL_REFRESH = "tournament.catigoal.refresh"  # re-sync from CatiGoal
+    TOURNAMENT_MAPS_COPY = "tournament.maps.copy"  # rescue map Save As
+    TOURNAMENT_HOSTS_MANAGE = "tournament.hosts.manage"  # add / remove hosts
+    TOURNAMENT_ACTIVITY_VIEW = "tournament.activity.view"  # activity log and its CSV export
+    TOURNAMENT_REFEREE_CONFLICT_REASONS = "tournament.referees.conflict_reasons"  # why, per team
+    TOURNAMENT_VOLUNTEERS_MANAGE = "tournament.volunteers.manage"  # volunteer manager (PII)
+
+
+RESCUE_CAPS = frozenset(c for c in Cap if c.value.startswith("rescue."))
+SOCCER_CAPS = frozenset(c for c in Cap if c.value.startswith("soccer."))
+# Host-only: whole-tournament setup. Committees never hold these; hosts and admins hold every Cap.
+TOURNAMENT_CAPS = frozenset(c for c in Cap if c.value.startswith("tournament."))
+
+CAP_LABELS: dict[Cap, str] = {
+    Cap.LEAGUE_CONFIGURE: "Set up leagues, stages, entries, teams, maps and fields",
+    Cap.TEAMS_PII_VIEW: "See team members and contacts",
+    Cap.TEAMS_AFFILIATION_VIEW: "See each team's school and region",
+    Cap.SCHEDULE_VIEW: "See the internal schedule and run list",
+    Cap.SCHEDULE_EDIT: "Generate and change schedules",
+    Cap.RESULTS_ENTER: "Enter scores",
+    Cap.RESULTS_CORRECT: "Correct signed results, reopen matches",
+    Cap.RANKING_VIEW_UNDISCLOSED: "See rankings before they are disclosed",
+    Cap.REFEREES_MANAGE: "Manage referees and assign them",
+    Cap.STAFF_GRANT: "Grant the sport's other roles",
+    Cap.VOLUNTEERS_MANAGE: "See and assign the sport's volunteers",
+    Cap.RESCUE_DOCS_CONFIGURE: "Set up documents and reviews",
+    Cap.RESCUE_DOCS_REVIEW: "Review assigned team documents",
+    Cap.RESCUE_TEAM_SERVICES: "Manage cabinet, reservations and surveys",
+    Cap.SOCCER_INSPECT: "Inspect robots and assign them modules",
+    Cap.SOCCER_MODULES_MANAGE: "Register, edit and delete modules",
+    Cap.MAIL_SEND: "Email teams of the sport and read the sent log",
+    Cap.MAIL_TEMPLATES_MANAGE: "Create, edit and delete email templates",
+    Cap.TOURNAMENT_SETTINGS: "Change or delete the tournament and its schedule settings",
+    Cap.TOURNAMENT_LEAGUES_MANAGE: "Create, delete and reorder leagues",
+    Cap.TOURNAMENT_FIELDS_MANAGE: "Create and change fields and their availability",
+    Cap.TOURNAMENT_CATIGOAL_REFRESH: "Re-sync the tournament from CatiGoal",
+    Cap.TOURNAMENT_MAPS_COPY: "Copy rescue maps (Save As) into other tournaments",
+    Cap.TOURNAMENT_HOSTS_MANAGE: "Add and remove hosts",
+    Cap.TOURNAMENT_ACTIVITY_VIEW: "See every change made in the tournament",
+    Cap.TOURNAMENT_REFEREE_CONFLICT_REASONS: (
+        "See and edit why a referee has a conflict of interest with a team"
+    ),
+    Cap.TOURNAMENT_VOLUNTEERS_MANAGE: "Manage volunteers, their roles and imports",
+}
+
+
+@dataclass(frozen=True)
+class Role:
+    key: str  # stored in StaffGrant.role, e.g. "rescue.judge"
+    sport: Sport
+    label: str
+    summary: str  # one line for the Users & roles panel
+    caps: frozenset[Cap]
+    committee: bool = False  # committee roles are granted by hosts only
+
+    def __post_init__(self):
+        foreign = (SOCCER_CAPS if self.sport == Sport.RESCUE else RESCUE_CAPS) & self.caps
+        if foreign:
+            raise ValueError(f"{self.key} holds another sport's capabilities: {sorted(foreign)}")
+
+
+_RESCUE_ALL = frozenset(Cap) - SOCCER_CAPS - TOURNAMENT_CAPS
+_SOCCER_ALL = frozenset(Cap) - RESCUE_CAPS - TOURNAMENT_CAPS
+
+ROLES: dict[str, Role] = {
+    r.key: r
+    for r in [
+        Role(
+            "rescue.committee",
+            Sport.RESCUE,
+            "Rescue committee",
+            "Runs rescue: leagues, schedules, maps, documents, cabinet, reservations, surveys, "
+            "results; grants rescue roles.",
+            _RESCUE_ALL,
+            committee=True,
+        ),
+        Role(
+            "rescue.judge",
+            Sport.RESCUE,
+            "Rescue judge",
+            'Sees the tournament on the dashboard; no rescue pages yet (a "My runs" page is '
+            "planned).",
+            frozenset(),
+        ),
+        Role(
+            "rescue.reviewer",
+            Sport.RESCUE,
+            "Document reviewer",
+            "Reviews the team documents assigned to them in every rescue league (My reviews).",
+            frozenset({Cap.RESCUE_DOCS_REVIEW}),
+        ),
+        Role(
+            "soccer.committee",
+            Sport.SOCCER,
+            "Soccer committee",
+            "Runs soccer: leagues, fixtures, referees, inspection, module registry, results; "
+            "grants soccer roles.",
+            _SOCCER_ALL,
+            committee=True,
+        ),
+        Role(
+            "soccer.scorekeeper",
+            Sport.SOCCER,
+            "Scorekeeper",
+            "Results desk: enters and corrects unsigned match results for every match.",
+            frozenset({Cap.RESULTS_ENTER, Cap.SCHEDULE_VIEW, Cap.TEAMS_AFFILIATION_VIEW}),
+        ),
+        Role(
+            "soccer.inspector",
+            Sport.SOCCER,
+            "Robot inspector",
+            "Runs the inspection desk: scans robots, records checks and photos, assigns "
+            "registered modules.",
+            # The inspection desk is its own page; no stage progress needed.
+            frozenset({Cap.SOCCER_INSPECT}),
+        ),
+    ]
+}
+
+REVIEWER_ROLE = "rescue.reviewer"

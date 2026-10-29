@@ -1,0 +1,6 @@
+{% load form_extras %}
+<div class="team-contact-field team-contact-field-{{ field.name }}">
+  <label for="{{ field.id_for_label }}">{{ label|default:field.label }}</label>
+  {% if field.errors %}{{ field|render_with_error_aria }}{% else %}{{ field }}{% endif %}
+  {% if field.errors %}<span id="{{ field.id_for_label }}_errors" class="team-field-error">{% for error in field.errors %}{{ error }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</span>{% endif %}
+</div>

@@ -76,12 +76,6 @@ class TestBergerPairings:
             second = pairs[len(pairs) // 2 :]
             assert [(rnd + first_leg_rounds, a, h) for rnd, h, a in first] == second
 
-    def test_odd_n_each_team_sits_out_one_round(self):
-        rounds_played = Counter()
-        for _, home, away in _berger(5):
-            rounds_played.update([home, away])
-        assert set(rounds_played.values()) == {4}
-
     # n=6 is the smallest even n where the textbook (round + i) % 2 rule skews by 2.
     # rr_legs=2 is balanced by the mirror alone, so only the single leg is checked here.
     @pytest.mark.parametrize("n", range(3, 13))
@@ -139,13 +133,6 @@ class TestRoundRobinGeneration:
         )
         assert first.code != second.code
 
-    def test_round_zero_pairs_top_seed_with_bottom_seed_regardless_of_insert_order(self):
-        stage, _ = make_soccer_stage()
-        entries = {seed: StageEntryFactory(stage=stage, seed=seed) for seed in (4, 3, 2, 1)}
-        matches = generate_round_robin(stage)
-        top_bottom = frozenset({entries[1].team_id, entries[4].team_id})
-        assert top_bottom in {frozenset({m.home_team_id, m.away_team_id}) for m in matches[:2]}
-
     def test_groups_interleave_round_first_and_copy_the_group(self):
         """Group 1 (n=4, 3 rounds) and group 2 (n=6, 5 rounds) alternate per round."""
         stage, _ = make_soccer_stage()
@@ -155,14 +142,33 @@ class TestRoundRobinGeneration:
         matches = generate_round_robin(stage)
         assert [m.group for m in matches] == [7, 7, 9, 9, 9] * 3 + [9, 9, 9] * 2
 
-    def test_single_entry_freezes_without_matches_and_warns(self):
+    def test_single_entry_refuses_without_freezing(self):
         stage, (entry,) = make_soccer_stage(entries=1)
+        with pytest.raises(FixtureGenerationError, match="at least 2 active entries"):
+            generate_round_robin(stage)
+        assert not Match.objects.filter(stage=stage).exists()
+        entry.refresh_from_db()
+        assert entry.frozen_at is None
+
+    def test_only_solo_groups_refuses_without_freezing(self):
+        stage, _ = make_soccer_stage()
+        StageEntryFactory(stage=stage, group=1)
+        StageEntryFactory(stage=stage, group=2)
+        with pytest.raises(FixtureGenerationError, match="at least 2 active entries"):
+            generate_round_robin(stage)
+        assert not Match.objects.filter(stage=stage).exists()
+        assert not stage.entries.filter(frozen_at__isnull=False).exists()
+
+    def test_solo_group_beside_a_playable_group_warns_and_freezes(self):
+        stage, _ = make_soccer_stage()
+        for group in (1, 1, 2):
+            StageEntryFactory(stage=stage, group=group)
         # Mock the logger so the check does not depend on log propagation.
         with mock.patch.object(rr.logger, "warning") as warning:
-            assert generate_round_robin(stage) == []
+            [match] = generate_round_robin(stage)
+        assert match.group == 1
         assert "only 1 active entry" in warning.call_args.args[0]
-        entry.refresh_from_db()
-        assert entry.frozen_at is not None
+        assert not stage.entries.filter(frozen_at__isnull=True).exists()
 
     def test_mid_save_failure_rolls_back_matches_and_freeze(self):
         stage, _ = make_soccer_stage(entries=4)

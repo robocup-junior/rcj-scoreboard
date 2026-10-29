@@ -3,7 +3,7 @@
 import datetime
 
 from django.core.exceptions import ValidationError
-from django.core.validators import MinValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models.signals import post_save
 from django.dispatch import receiver
@@ -41,8 +41,9 @@ class ScheduleTemplate(models.Model):
     tournament = models.OneToOneField(
         Tournament, on_delete=models.CASCADE, related_name="schedule_template"
     )
+    # The slot: what one match reserves on its field, period, half-time and buffer included.
     default_match_duration = models.DurationField(
-        default=datetime.timedelta(minutes=25),
+        default=datetime.timedelta(minutes=40),
         validators=[MinValueValidator(datetime.timedelta(seconds=1))],
     )
     default_period_duration = models.DurationField(
@@ -52,8 +53,19 @@ class ScheduleTemplate(models.Model):
     default_half_time_duration = models.DurationField(
         default=datetime.timedelta(minutes=5), validators=[MinValueValidator(datetime.timedelta(0))]
     )
-    break_between_matches = models.DurationField(
-        default=datetime.timedelta(minutes=5), validators=[MinValueValidator(datetime.timedelta(0))]
+    grid_anchor = models.TimeField(
+        null=True,
+        blank=True,
+        verbose_name="Grid start",
+        help_text=(
+            "The first slot of each playing day starts here, in every league that has no start "
+            "of its own. Blank: the earliest opening of a field the league can use that day."
+        ),
+    )
+    referees_per_match = models.PositiveSmallIntegerField(
+        default=1,
+        validators=[MaxValueValidator(5)],
+        help_text="Referees auto-place assigns to each match (0-5). Zero allows scheduling without referees.",
     )
     autoplace_enabled = models.BooleanField(
         default=True,
@@ -67,6 +79,9 @@ class ScheduleTemplate(models.Model):
         verbose_name = "schedule template"
         verbose_name_plural = "schedule templates"
         constraints = [
+            models.CheckConstraint(
+                condition=models.Q(referees_per_match__lte=5), name="soccer_template_referees_max5"
+            ),
             models.CheckConstraint(
                 condition=models.Q(default_match_duration__gt=datetime.timedelta(0)),
                 name="soccer_scheduletemplate_match_duration_positive",
@@ -88,10 +103,6 @@ class ScheduleTemplate(models.Model):
                 ),
                 name="soccer_scheduletemplate_live_clock_fits_slot",
             ),
-            models.CheckConstraint(
-                condition=models.Q(break_between_matches__gte=datetime.timedelta(0)),
-                name="soccer_scheduletemplate_break_non_negative",
-            ),
         ]
 
     def __str__(self) -> str:
@@ -108,10 +119,47 @@ class ScheduleTemplate(models.Model):
             return
         slot, period, half_time = durations
         if period * 2 + half_time > slot:
-            message = "Two periods plus half-time must fit within the match duration."
+            message = "Two periods plus half-time must fit within the slot length."
             raise ValidationError(
                 {"default_period_duration": message, "default_half_time_duration": message}
             )
+
+
+class LeagueScheduleOverrides(models.Model):
+    """Optional soccer timing overrides. Null values inherit tournament defaults."""
+
+    league = models.OneToOneField(
+        "core.League", on_delete=models.CASCADE, related_name="schedule_overrides"
+    )
+    # Slot length override; null inherits the tournament default.
+    match_duration = models.DurationField(
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(datetime.timedelta(seconds=1))],
+    )
+    grid_anchor = models.TimeField(
+        null=True,
+        blank=True,
+        verbose_name="Grid start",
+        help_text="Overrides the tournament's grid start for this league. Blank inherits it.",
+    )
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(match_duration__isnull=True)
+                | models.Q(match_duration__gt=datetime.timedelta(0)),
+                name="soccer_league_slot_positive",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Schedule overrides ({self.league})"
+
+    def clean(self):
+        super().clean()
+        if self.league_id and self.league.league_type != "soccer":
+            raise ValidationError({"league": "Scheduling overrides are only for Soccer leagues."})
 
 
 @receiver(post_save, sender=Tournament, dispatch_uid="soccer.create_schedule_template")

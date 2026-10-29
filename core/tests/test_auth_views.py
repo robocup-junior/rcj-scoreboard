@@ -11,10 +11,12 @@ from django.core import mail
 from django.core.cache import cache
 from django.db import IntegrityError
 from django.test import Client, override_settings
+from django.urls import reverse
 from sesame.utils import get_query_string
 
 from core.tests.factories import UserFactory
 from core.views.auth import SESSION_CHALLENGE_KEY, SESSION_NEXT_KEY
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -85,7 +87,8 @@ def test_post_mails_a_link_carrying_the_session_challenge(client):
 
 def test_post_finds_user_stored_with_unnormalised_casing(client):
     # update() bypasses the lowercasing in save().
-    User.objects.filter(pk=UserFactory().pk).update(email="MixedCase@Example.Test")
+    with unlogged_writes("test data: an address stored before save() lowercased it"):
+        User.objects.filter(pk=UserFactory().pk).update(email="MixedCase@Example.Test")
     _assert_generic(_post(client, "mixedcase@example.test"))
     assert len(mail.outbox) == 1
     assert User.objects.filter(email__iexact="mixedcase@example.test").count() == 1
@@ -153,11 +156,16 @@ def test_verify_logs_in_once_and_rotates_session(client, requested):
     assert _verify(client, user, challenge).status_code == 400
 
 
-def test_verify_wrong_challenge_burns_the_real_one(client, requested):
+@pytest.mark.parametrize("bad", ["attacker-supplied", "%C3%A9t%C3%A9", "%00", "a%0A", ""])
+def test_verify_bad_challenge_is_rejected_and_keeps_the_real_one(client, requested, bad):
+    """A bad challenge (wrong, non-ASCII, control characters, empty) is a 400, never a
+    500, and does not burn the genuine link the browser is still waiting on."""
     user, challenge = requested
-    assert _verify(client, user, "attacker-supplied").status_code == 400
+    assert _verify(client, user, bad).status_code == 400
     assert "_auth_user_id" not in client.session
-    assert _verify(client, user, challenge).status_code == 400
+    assert _challenge(client) == challenge
+    assert _verify(client, user, challenge).status_code == 302
+    assert int(client.session["_auth_user_id"]) == user.pk
 
 
 def test_verify_from_another_browser_is_rejected(requested):
@@ -242,21 +250,95 @@ def test_rate_limit_per_normalised_email(client):
     assert _post(client, "TaRgEt@Example.test").status_code == 429
 
 
-def test_post_timing_parity_between_existing_and_new_email(client):
-    UserFactory(email="existing@example.test")
+@pytest.mark.usefixtures("_freeze_ratelimit_window")
+def test_rate_limit_per_email_ignores_plus_tags(client):
+    for i in range(5):
+        assert _post(client, f"victim+{i}@example.test").status_code == 302
+    assert _post(client, "Victim+other@Example.test").status_code == 429
+    assert _post(client, "victim@example.test").status_code == 429
 
-    def timed(email):
-        cache.clear()
-        start = time.perf_counter()
-        _post(client, email)
-        return time.perf_counter() - start
 
-    timed("existing@example.test")
-    timed("warmup-new@example.test")
-    existing_t = min(timed("existing@example.test") for _ in range(3))
-    new_t = min(timed(f"timing-{i}@example.test") for i in range(3))
-    ratio = max(existing_t, new_t) / min(existing_t, new_t)
-    assert ratio < 3.0, f"timing parity ratio {ratio:.2f} exceeds 3x"
+@pytest.mark.usefixtures("_freeze_ratelimit_window")
+def test_rate_limit_per_email_keeps_dots(client):
+    for _ in range(5):
+        assert _post(client, "first.last@example.test").status_code == 302
+    assert _post(client, "firstlast@example.test").status_code == 302
+
+
+def _exhaust_new_account_ceiling(n=2):
+    for i in range(n):
+        _assert_generic(_post(Client(), f"fresh{i}@example.test"))
+    assert len(mail.outbox) == n
+
+
+@pytest.mark.usefixtures("_freeze_ratelimit_window")
+@override_settings(LOGIN_EMAILS_PER_HOUR=2)
+def test_new_account_ceiling_creates_no_account_and_sends_nothing(client):
+    _exhaust_new_account_ceiling()
+    _assert_generic(_post(client, "ceiling-over@example.test"))
+    assert len(mail.outbox) == 2
+    assert _challenge(client) is None
+    assert not User.objects.filter(email="ceiling-over@example.test").exists()
+
+
+@pytest.mark.usefixtures("_freeze_ratelimit_window")
+@override_settings(LOGIN_EMAILS_PER_HOUR=2)
+def test_new_account_ceiling_never_blocks_an_existing_account(client):
+    user = UserFactory(email="existing@example.test")
+    _exhaust_new_account_ceiling()
+    _post(Client(), "over@example.test")  # spends the ceiling
+    mail.outbox.clear()
+    _assert_generic(_post(client, user.email))
+    [message] = mail.outbox
+    assert message.to == [user.email]
+    assert _verify(client, user, _challenge(client)).status_code == 302
+
+
+@pytest.mark.usefixtures("_freeze_ratelimit_window")
+@override_settings(LOGIN_EMAILS_PER_HOUR=2)
+def test_ceiling_says_honestly_that_it_could_not_send_without_revealing_accounts():
+    existing = UserFactory(email="known@example.test")
+    _exhaust_new_account_ceiling()
+    _post(Client(), "over@example.test")
+    # The same page, whether the address has an account or not.
+    pages = []
+    for email in (existing.email, "stranger@example.test"):
+        client = Client()
+        response = _post(client, email)
+        assert response["Location"] == SENT_URL
+        pages.append(client.get(SENT_URL).content)
+    for page in pages:
+        assert b"Too many login requests right now" in page
+        assert b"try again later" in page
+        assert b"If that email is registered" in page
+
+
+@pytest.mark.usefixtures("_freeze_ratelimit_window")
+def test_sent_page_has_no_ceiling_notice_while_under_the_ceiling(client):
+    _post(client, "one@example.test")
+    assert b"Too many login requests" not in client.get(SENT_URL).content
+
+
+@pytest.mark.usefixtures("_freeze_ratelimit_window")
+@override_settings(LOGIN_EMAILS_PER_HOUR=1)
+def test_staff_adding_a_person_still_mails_when_the_ceiling_is_spent(host_client, tournament):
+    from core.tests.factories import VolunteerFactory
+
+    _post(Client(), "a@example.test")
+    _post(Client(), "b@example.test")  # spends the ceiling
+    mail.outbox.clear()
+    volunteer = VolunteerFactory(tournament=tournament, email="added@example.test")
+    response = host_client.post(
+        reverse("tournament:volunteer_inline_assign", kwargs={"slug": tournament.slug}),
+        {
+            "row": [volunteer.pk],
+            f"row_roles_{volunteer.pk}": ["rescue.judge"],
+            f"shown_{volunteer.pk}": [],
+        },
+        HTTP_X_REQUESTED_WITH="fetch",
+    )
+    assert response.status_code == 200
+    assert any("added@example.test" in m.to for m in mail.outbox)
 
 
 def test_logout_is_post_only_and_clears_session(client):

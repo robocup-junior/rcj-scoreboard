@@ -1,0 +1,19 @@
+<fieldset class="team-contact-row" data-contact-row>
+  <legend class="visually-hidden">{% if contact.instance.pk %}Contact {{ contact.email.value }}{% else %}New contact{% endif %}</legend>
+  {% for field in contact.hidden_fields %}{{ field }}{{ field.errors }}{% endfor %}
+  {% if contact.non_field_errors %}<div class="team-field-error">{{ contact.non_field_errors }}</div>{% endif %}
+  <div class="team-contact-fields">
+    {% include "team/_contact_field.html" with field=contact.email label="Email address" %}
+    {% include "team/_contact_field.html" with field=contact.name label="Name (optional)" %}
+    {% include "team/_contact_field.html" with field=contact.kind label="Role" %}
+    <div class="team-contact-remove">
+      <label class="team-contact-native-delete" for="{{ contact.DELETE.id_for_label }}">{{ contact.DELETE }} Remove</label>
+      <button type="button" class="team-text-button" data-remove-contact hidden>Remove<span class="visually-hidden"> contact</span></button>
+    </div>
+  </div>
+  <div class="team-contact-removed" data-contact-removed hidden>
+    <div><strong data-removed-contact-name></strong><span>Will be removed when you save</span></div>
+    <button type="button" class="team-text-button" data-undo-contact>Undo<span class="visually-hidden"> contact removal</span></button>
+  </div>
+  {% if not contact.instance.pk %}<span class="team-contact-new" data-contact-new>New contact</span>{% endif %}
+</fieldset>

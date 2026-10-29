@@ -1,0 +1,93 @@
+/* Supporting forms for the Soccer scheduling workflow. */
+.soccer-setup { max-width: 960px; }
+.soccer-setup > h2 { display: none; } /* The task title is already the page heading. */
+.soccer-setup .setup-section {
+  min-width: 0;
+  padding: 20px 24px 8px;
+  margin: 0 0 20px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.soccer-setup .setup-section legend {
+  float: left;
+  width: 100%;
+  padding: 0;
+  margin: 0 0 20px;
+  font-size: 16px;
+  font-weight: 600;
+}
+.soccer-setup .setup-section legend + * { clear: both; }
+.soccer-setup .setup-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 24px;
+}
+.soccer-setup .setup-intro {
+  max-width: 72ch;
+  margin: 0 0 18px;
+  color: var(--ink-2);
+}
+.soccer-setup .form-text, .soccer-setup .setup-note {
+  color: var(--ink-2);
+  font-size: 12px;
+  max-width: 64ch;
+}
+.soccer-setup .setup-note { margin: 0 0 16px; grid-column: 1 / -1; }
+.soccer-setup .setup-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  margin-bottom: 12px;
+}
+.soccer-setup .setup-choice input { flex: none; margin: 0; }
+.soccer-setup input[type="checkbox"] { width: 18px; height: 18px; accent-color: #c24814; }
+.soccer-setup .form-check-input:checked { background-color: #c24814; border-color: #c24814; }
+.soccer-setup .setup-choice label { padding: 10px 0; cursor: pointer; }
+.soccer-setup .setup-leagues { margin-bottom: 12px; }
+.soccer-setup .setup-leagues > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 24px;
+}
+.soccer-setup .setup-leagues .form-check {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding-left: 0;
+  margin-bottom: 0;
+}
+.soccer-setup .setup-leagues .form-check input { float: none; flex: none; margin: 0; }
+.soccer-setup .setup-leagues .form-check label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: 10px 0;
+  cursor: pointer;
+}
+.soccer-setup .setup-conflicts { max-height: 24rem; overflow-y: auto; }
+.soccer-setup .setup-conflicts .form-label { margin: 8px 0 0; font-weight: 600; }
+.soccer-setup .setup-window[hidden] { display: none; }
+.soccer-setup .referee-setup-grid .setup-leagues > div { grid-template-columns: 1fr; }
+@media (min-width: 1100px) {
+  .soccer-setup .referee-setup-grid { display: grid; grid-template-columns: 1.1fr 1fr; gap: 24px; }
+  .soccer-setup .referee-setup-grid .setup-window { grid-template-columns: 1fr; }
+}
+.soccer-setup .btn-primary { background: #c24814; border-color: #c24814; }
+.soccer-setup .btn { min-height: 40px; padding: 8px 12px; font-size: 13px; }
+.soccer-setup .btn-primary:hover { background: #a83c0f; border-color: #a83c0f; }
+.soccer-setup a:not(.btn) { color: #c24814; }
+.soccer-setup :is(a, button, input, select, textarea):focus-visible {
+  outline: 3px solid #c24814;
+  outline-offset: 3px;
+}
+.soccer-setup form > .d-flex { margin-top: 24px; }
+@media (max-width: 760px) {
+  .soccer-setup .setup-section { padding: 16px 16px 4px; }
+  .soccer-setup .setup-grid, .soccer-setup .setup-leagues > div { grid-template-columns: 1fr; }
+  .soccer-setup :is(.form-control, .form-select) { font-size: 16px; min-height: 44px; }
+  .soccer-setup .btn { min-height: 44px; }
+  .soccer-setup form > .d-flex { flex-wrap: wrap; }
+}

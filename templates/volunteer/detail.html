@@ -1,0 +1,55 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load nav_extras %}
+
+{% block tournament_actions %}
+  <a class="btn btn-outline-primary btn-sm me-2"
+     href="{% url_back_here 'tournament:volunteer_edit' slug=tournament.slug pk=volunteer.pk %}">Edit</a>
+  <a class="btn btn-outline-danger btn-sm"
+     href="{% url 'tournament:volunteer_delete' slug=tournament.slug pk=volunteer.pk %}">Delete</a>
+{% endblock %}
+
+{% block tournament_content %}
+{% include "_back_link.html" %}
+<h2 class="h4 mb-1">{{ volunteer.full_name }}</h2>
+
+<p class="text-muted">
+  ID: {% if volunteer.external_id %}<code>{{ volunteer.external_id }}</code>{% else %}—{% endif %}<br>
+  Gender: {{ volunteer.get_gender_display }}<br>
+  Age: {{ volunteer.age|default:"—" }}<br>
+  Country: {{ volunteer.country.name }}<br>
+  English: {{ volunteer.get_english_proficiency_display }}<br>
+  League: {% if volunteer.league_type %}{{ volunteer.get_league_type_display }}{% else %}—{% endif %}<br>
+  Email: {{ volunteer.email }}<br>
+  {% if volunteer.user %}Login account: <code>{{ volunteer.user.email }}</code>{% endif %}
+</p>
+
+{% if volunteer.notes %}
+  <p>{{ volunteer.notes|linebreaksbr }}</p>
+{% endif %}
+
+<h3 class="h5 mt-4 mb-2">Experience</h3>
+{% if experience %}
+  <ul class="list-unstyled mb-0">
+    {% for event in experience %}<li>{{ event }}</li>{% endfor %}
+  </ul>
+{% else %}
+  <p class="text-muted">No experience recorded.</p>
+{% endif %}
+
+<h3 class="h5 mt-4 mb-2">Preferences</h3>
+{% if volunteer.preferences %}
+  <p>{{ volunteer.preferences|linebreaksbr }}</p>
+{% else %}
+  <p class="text-muted">None.</p>
+{% endif %}
+
+<h3 class="h5 mt-4 mb-2">Assigned roles</h3>
+{% if roles %}
+  {% for role in roles %}
+    <span class="pill ok">{{ role.label }}</span>
+  {% endfor %}
+{% else %}
+  <p class="text-muted">None.</p>
+{% endif %}
+
+{% endblock %}

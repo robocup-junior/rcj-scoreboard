@@ -9,4 +9,10 @@
 <p class="mb-0" style="color:var(--ink-2)">
   The link expires in 1 hour and works only in this browser.
 </p>
+{% if new_accounts_busy %}
+<p class="mb-0 mt-2" style="color:var(--ink-2)">
+  Too many login requests right now, so no link can be sent to an address that has no
+  account yet. If you do not receive one, try again later.
+</p>
+{% endif %}
 {% endblock %}

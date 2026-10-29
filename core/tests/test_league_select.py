@@ -69,8 +69,8 @@ def test_catalog_lists_every_league_and_only_soccer_is_selectable():
 
 def test_access(client_for, tournament):
     url = _url(tournament)
-    assert_access(client_for, url, anon=404, viewer=404, editor=403, host=200, region_admin=200)
-    assert_access(client_for, url, method="post", anon=404, viewer=404, editor=403, host=302)
+    assert_access(client_for, url, anon=404, viewer=403, scorer=403, host=200, region_admin=200)
+    assert_access(client_for, url, method="post", anon=404, viewer=403, scorer=403, host=302)
 
 
 def test_get_shows_soccer_enabled_and_the_rest_coming_soon(host_client, tournament):
@@ -271,7 +271,7 @@ def test_league_pages_link_to_the_picker_for_hosts(client_for, tournament, page)
     url = reverse(page, kwargs={"slug": tournament.slug})
     picker = _url(tournament).encode()
     assert picker in client_for("host").get(url).content
-    assert picker not in client_for("editor").get(url).content
+    assert picker not in client_for("scorer").get(url).content
 
 
 @pytest.mark.parametrize("page", ["tournament:league_list", "tournament:dashboard"])

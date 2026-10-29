@@ -1,7 +1,8 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load team_tags %}{% load form_extras %}
 
 {% block tournament_actions %}
-  {% if can_edit %}
+  {% if "league.configure" in caps %}
     <a class="btn btn-outline-secondary btn-sm me-2"
        href="{% url 'tournament:team_import' slug=tournament.slug abbrev=league.abbrev %}">Import CSV</a>
     <a class="btn btn-primary btn-sm"
@@ -21,42 +22,53 @@
         <th scope="col">Country</th>
         <th scope="col" class="text-end">Start #</th>
         <th scope="col" class="text-end">Seed</th>
-        {% if can_see_member_fields %}
-          <th scope="col">Mentor</th>
+        {% if "teams.affiliation.view" in caps %}<th scope="col">School / region</th>{% endif %}
+        {% if "teams.pii.view" in caps %}
+          <th scope="col">Contacts</th>
           <th scope="col">Members</th>
         {% endif %}
-        {% if can_edit %}<th scope="col" class="text-end">Actions</th>{% endif %}
+        {% if has_staff_role or "league.configure" in caps %}<th scope="col" class="text-end">Actions</th>{% endif %}
       </tr>
     </thead>
     <tbody>
       {% for team in teams %}
         <tr>
-          <td class="stack-title">{{ team.name }}</td>
+          <td class="stack-title"><a href="{% url 'tournament:team_schedule' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk %}">{{ team.name }}</a></td>
           <td data-label="Country">
             <span title="{{ team.country.name }}">{{ team.country.code }}</span>
           </td>
           <td class="text-end" data-label="Start #">{{ team.start_number|default:"—" }}</td>
           <td class="text-end" data-label="Seed">{{ team.seed|default:"—" }}</td>
-          {% if can_see_member_fields %}
-            <td data-label="Mentor">
-              {% if team.mentor_name %}{{ team.mentor_name }}{% endif %}
-              {% if team.mentor_email %}
-                <br><small class="text-muted">{{ team.mentor_email }}</small>
-              {% endif %}
+          {% if "teams.affiliation.view" in caps %}<td data-label="School / region">{% for org in team.organizations %}<div>{{ org }}</div>{% endfor %}{% if team.regions %}<small class="text-muted">{{ team.regions|region_names }}</small>{% endif %}{% if not team.organizations and not team.regions %}<span class="text-muted">&mdash;</span>{% endif %}</td>{% endif %}
+          {% if "teams.pii.view" in caps %}
+            <td data-label="Contacts">
+              {% for contact in team.contacts.all %}
+                <div>{{ contact.get_kind_display }}: {{ contact.name }} {{ contact.email }}</div>
+              {% empty %}
+                {% if team.mentor_name %}{{ team.mentor_name }}{% endif %}
+                {% if team.mentor_email %}<br><small class="text-muted">{{ team.mentor_email }}</small>{% endif %}
+              {% endfor %}
             </td>
             <td data-label="Members">
               {% if team.members %}<small>{{ team.members|linebreaksbr }}</small>{% endif %}
             </td>
           {% endif %}
-          {% if can_edit %}
-            <td class="text-end stack-actions" data-label="">
-              <span class="row-actions">
+          {% if has_staff_role or "league.configure" in caps %}
+          <td class="text-end stack-actions" data-label="">
+            <span class="row-actions">
+              {% if has_staff_role %}
+                <a class="btn btn-sm btn-outline-secondary"
+                   href="{% url 'tournament:team_schedule' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk %}">Schedule</a>
+              {% endif %}
+              {% if "league.configure" in caps %}
+                {% team_portal_actions team %}
                 <a class="btn btn-sm btn-outline-secondary"
                    href="{% url 'tournament:team_edit' slug=tournament.slug abbrev=league.abbrev pk=team.pk %}">Edit</a>
                 <a class="btn btn-sm btn-outline-danger"
                    href="{% url 'tournament:team_delete' slug=tournament.slug abbrev=league.abbrev pk=team.pk %}">Delete</a>
-              </span>
-            </td>
+              {% endif %}
+            </span>
+          </td>
           {% endif %}
         </tr>
       {% endfor %}
@@ -66,7 +78,7 @@
 {% else %}
   <p class="text-muted">
     No teams yet.
-    {% if can_edit %}
+    {% if "league.configure" in caps %}
       <a href="{% url 'tournament:team_create' slug=tournament.slug abbrev=league.abbrev %}">Add one manually</a>
       or
       <a href="{% url 'tournament:team_import' slug=tournament.slug abbrev=league.abbrev %}">import a CSV</a>.

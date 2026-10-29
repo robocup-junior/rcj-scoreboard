@@ -2,19 +2,11 @@
 {% load tz %}
 
 {% block tournament_actions %}
-  {% if can_edit %}
+  <a class="btn" href="{% url 'tournament:field_list_all' slug=tournament.slug %}">Fields</a>
+  {% if "tournament.settings" in caps %}
     <a class="btn" href="{% url 'tournament:edit' slug=tournament.slug %}">Edit</a>
     <a class="btn" href="{% url 'tournament:schedule_settings' slug=tournament.slug %}">Schedule</a>
-    {% if is_catigoal_import %}
-      <form method="post" action="{% url 'tournament:catigoal_refresh' slug=tournament.slug %}"
-            class="d-inline">
-        {% csrf_token %}
-        <button type="submit" class="btn"
-                title="Re-fetch the latest data from CatiGoal and sync it here">
-          ↻ Refresh from CatiGoal
-        </button>
-      </form>
-    {% endif %}
+    <a class="btn" href="{% url 'tournament:event_block_list' slug=tournament.slug %}">Event blocks</a>
     {% if setup_incomplete and not setup_steps %}
       <form method="post" action="{% url 'tournament:setup_checklist_toggle' slug=tournament.slug %}"
             class="d-inline">
@@ -22,6 +14,21 @@
         <button type="submit" class="btn">Setup checklist</button>
       </form>
     {% endif %}
+  {% endif %}
+  {% if is_catigoal_import and "tournament.catigoal.refresh" in caps %}
+    <form method="post" action="{% url 'tournament:catigoal_refresh' slug=tournament.slug %}"
+          class="d-inline">
+      {% csrf_token %}
+      <button type="submit" class="btn"
+              title="Re-fetch the latest data from CatiGoal and sync it here">
+        ↻ Refresh from CatiGoal
+      </button>
+    </form>
+  {% endif %}
+  {% if "tournament.settings" in caps %}
+    <a class="btn" href="{% url 'tournament:archive' slug=tournament.slug %}">
+      {% if tournament.is_archived %}Unarchive{% else %}Archive{% endif %}
+    </a>
     <a class="btn btn-outline-danger"
        href="{% url 'tournament:delete' slug=tournament.slug %}">Delete</a>
   {% endif %}
@@ -50,7 +57,7 @@
               {% if not step.required %}<span class="pill mute">optional</span>{% endif %}
               {% if step.done %}<span class="visually-hidden">(done)</span>{% endif %}
             </div>
-            <div class="setup-step-hint">{{ step.hint }}</div>
+            <div class="setup-step-hint">{% if step.blocked_by %}<strong>{{ step.blocked_by }}</strong> {% endif %}{{ step.hint }}</div>
           </div>
           <span class="setup-step-count mono">{{ step.display|default:step.count }}</span>
         </li>
@@ -59,7 +66,22 @@
   </div>
 {% endif %}
 
-{% if can_enter_results %}
+{% if schedule_teams %}
+<div class="panel">
+  <div class="panel-head"><div class="panel-title">Find your team's schedule</div></div>
+  <form method="get" class="panel-body d-flex gap-2 align-items-end">
+    <div class="flex-grow-1">
+      <label class="form-label" for="schedule-team">Team</label>
+      <select id="schedule-team" class="form-select" name="team" required>
+        <option value="">Choose a team</option>
+        {% for schedule_team in schedule_teams %}<option value="{{ schedule_team.pk }}">{{ schedule_team.league.abbrev }} · {{ schedule_team.name }}</option>{% endfor %}
+      </select>
+    </div>
+    <button class="btn btn-primary" type="submit">Show schedule</button>
+  </form>
+</div>
+{% endif %}
+{% if "results.enter" in nav_soccer_caps %}
   <div class="mb-3">
     <a class="btn btn-primary"
        href="{% url 'soccer:results_entry' slug=tournament.slug %}">
@@ -74,7 +96,7 @@
   </div>
   <dl class="kv">
     <dt>Region</dt>
-    <dd>{{ tournament.region.name }}</dd>
+    <dd>{{ tournament.get_region_display }}</dd>
 
     <dt>Dates</dt>
     <dd class="mono">
@@ -100,7 +122,7 @@
     </dd>
 
 
-    <dt>Soccer third place</dt>
+    <dt>Third-place match in new knockout stages</dt>
     <dd>
       {% if tournament.has_third_place_match %}
         <span class="pill ok">enabled</span>
@@ -121,7 +143,7 @@
     <div class="panel-title">
       Leagues <span class="muted">· {{ leagues|length }}</span>
     </div>
-    {% if can_edit %}
+    {% if "tournament.leagues.manage" in caps %}
       <span class="d-inline-flex gap-2">
         <a class="btn btn-sm btn-primary"
            href="{% url 'tournament:league_select' slug=tournament.slug %}">Choose leagues</a>
@@ -144,7 +166,7 @@
   {% else %}
     <div class="panel-empty">
       No leagues yet.
-      {% if can_edit %}
+      {% if "tournament.leagues.manage" in caps %}
         <a href="{% url 'tournament:league_select' slug=tournament.slug %}">Choose from the RCJ leagues</a>
         or <a href="{% url 'tournament:league_create' slug=tournament.slug %}">create one</a>.
       {% endif %}

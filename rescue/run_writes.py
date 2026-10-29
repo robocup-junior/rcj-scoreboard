@@ -1,15 +1,15 @@
 """Shared write-side guards for Rescue runs.
 
-Every write to a run (the host/editor edit form and the three judge POSTs)
+Every write to a run (the run edit form and the three judge POSTs)
 re-reads the run with ``select_for_update()`` inside
 ``transaction.atomic()`` and checks its status again under that lock, so a
-sign-off that lands between page load and save is never overwritten.
+sign-off that lands between page load and save is never overwritten. The
+tournament row is locked first and its archive re-checked (#213).
 """
-
-from __future__ import annotations
 
 from django.shortcuts import get_object_or_404
 
+from core.archive import lock_tournament
 from rescue.models import RescueRun
 
 #: Run statuses past which the judge UIs stop accepting scoring: SIGNED
@@ -37,7 +37,12 @@ class JudgeRunLocked(Exception):
 def lock_run(stage, run_pk):
     """The run of ``stage``, re-read with a row lock held until the caller's
     transaction ends. Must be called inside ``transaction.atomic()``; any
-    status or score read before this call may already be stale."""
+    status or score read before this call may already be stale.
+
+    Takes the tournament lock first and raises
+    ``core.archive.TournamentArchived`` when the locked tournament is archived:
+    the view's dispatch check ran before the lock."""
+    lock_tournament(stage.league.tournament_id)
     return get_object_or_404(RescueRun.objects.select_for_update(), pk=run_pk, stage=stage)
 
 

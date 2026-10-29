@@ -44,6 +44,11 @@ class SoccerStageConfigFactory(factory.django.DjangoModelFactory):
     def se_bracket_size(self):
         return 4 if self.stage.stage_type == STAGE_TYPE_SINGLE_ELIM else None
 
+    @factory.lazy_attribute
+    def third_place_match(self):
+        # Follows the tournament's default, as a stage created through the form does.
+        return self.stage.league.tournament.has_third_place_match
+
 
 class FieldAvailabilityFactory(factory.django.DjangoModelFactory):
     """A window inside the field's tournament dates, so the outside-range warning stays quiet."""

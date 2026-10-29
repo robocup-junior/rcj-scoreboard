@@ -7,7 +7,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 from core.models import League, Stage, StageEntry
-from soccer import standings
+from soccer import ranking, standings
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, Match, SoccerStageConfig
 from soccer.services.auto_seed import _detect_cut_tie
 
@@ -55,6 +55,8 @@ class StageRunState:
     next_stage_eligible: bool = False
     ineligibility_reason: IneligibilityReason | None = None
     cut: CutInfo | None = None
+    #: Knockout stages only: places, in place of a points table.
+    final_ranking: ranking.FinalRanking | None = None
 
 
 def get_stage_run_state(stage: Stage) -> StageRunState:
@@ -77,6 +79,9 @@ def get_stage_run_state(stage: Stage) -> StageRunState:
         next_stage_eligible=next_stage is not None and reason is None,
         ineligibility_reason=reason,
         cut=_compute_cut(stage, next_stage, seed_source_rows),
+        final_ranking=(
+            ranking.final_ranking(stage) if stage.stage_type == STAGE_TYPE_SINGLE_ELIM else None
+        ),
     )
 
 
@@ -127,12 +132,16 @@ def _compute_cut(source, target, source_standings) -> CutInfo | None:
         return None
     if config.seed_source_stage_id != source.id or not _is_rank_ascending(source_standings):
         return None
-    capacity = config.se_bracket_size
-    tied_teams = _detect_cut_tie(source_standings, n=capacity)
+    return cut_at(source_standings, config.se_bracket_size)
+
+
+def cut_at(rows: list[standings.Row], capacity: int) -> CutInfo:
+    """The cut of ranked ``rows`` at ``capacity``; no tie is reported when under-supplied."""
+    tied_teams = _detect_cut_tie(rows, n=capacity)
     return CutInfo(
         capacity=capacity,
-        qualifying_team_ids=tuple(r.team.id for r in source_standings[:capacity]),
-        nonqualifying_team_ids=tuple(r.team.id for r in source_standings[capacity:]),
+        qualifying_team_ids=tuple(r.team.id for r in rows[:capacity]),
+        nonqualifying_team_ids=tuple(r.team.id for r in rows[capacity:]),
         tied_team_ids=tuple(t.id for t in tied_teams),
         tie_at_cut=bool(tied_teams),
     )

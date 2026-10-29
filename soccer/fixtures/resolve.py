@@ -5,24 +5,26 @@ import logging
 from django.db import transaction
 from django.db.models import Q
 
+from soccer.assignments import unassign_conflicted_referees
 from soccer.fixtures.common import actor_context
 from soccer.fixtures.errors import FixtureGenerationError
+from soccer.fixtures.single_elim import RUNNERUP_PREFIX, WINNER_PREFIX
 from soccer.models import Match
 
 logger = logging.getLogger(__name__)
-
-# Must match the placeholders emitted by single_elim._bracket_plan.
-_WINNER_PREFIX = "Winner of "
-_RUNNERUP_PREFIX = "Runner-up of "
 
 
 def resolve_downstream_placeholders(match, *, actor=None):
     """Write ``match``'s winner / loser into scheduled dependents in the same tournament.
 
-    Must run inside the caller's ``transaction.atomic()`` and ``match`` must reflect
+    Must run inside the caller's ``transaction.atomic()``, holding the tournament row lock
+    (taken before any match row, as ``assign_referee`` does), and ``match`` must reflect
     committed state. A scheduled or cancelled feeder clears the slots (reopen path).
+    A referee assigned to a dependent that conflicts with a team just placed there is
+    unassigned, so the match shows as needing a referee.
     Raises ``FixtureGenerationError`` for a bye feeder, a reported feeder without a
     determinable winner, or a dependent that would change but is no longer scheduled.
+    A feeder with no dependents is a no-op (returns 0).
     Returns the number of dependents written.
     """
     if not transaction.get_connection().in_atomic_block:
@@ -34,31 +36,37 @@ def resolve_downstream_placeholders(match, *, actor=None):
             f"Cannot resolve placeholders from bye feeder {match.code}: "
             "SE generation does not emit byes as feeders; this call is a bug."
         )
-    winner, loser = _winner_loser(match)
-    if winner is None and loser is None and match.status in Match.REPORTED_STATUSES:
-        raise FixtureGenerationError(
-            f"Cannot resolve placeholders from feeder {match.code}: "
-            f"status={match.status!r} but no winner could be determined "
-            "(null or tied goals/points). Data likely slipped past "
-            "Match validation via a bulk-update path."
-        )
-
-    slot_for = {f"{_WINNER_PREFIX}{match.code}": winner, f"{_RUNNERUP_PREFIX}{match.code}": loser}
+    winner, loser = winner_loser(match)
+    slot_for = {f"{WINNER_PREFIX}{match.code}": winner, f"{RUNNERUP_PREFIX}{match.code}": loser}
 
     with actor_context(actor):
-        deps = (
+        deps = list(
             Match.objects.select_for_update(of=("self",))
             .filter(stage__league__tournament_id=match.stage.league.tournament_id)
             .filter(Q(home_placeholder__in=list(slot_for)) | Q(away_placeholder__in=list(slot_for)))
             .order_by("stage__order", "sequence", "id")
         )
+        if not deps:
+            # Round-robin, Swiss and group matches feed nothing; a draw there is fine.
+            return 0
+        if winner is None and loser is None and match.status in Match.REPORTED_STATUSES:
+            raise FixtureGenerationError(
+                f"Cannot resolve placeholders from feeder {match.code}: "
+                f"status={match.status!r} but no winner could be determined "
+                f"(null or tied goals/points), and {', '.join(d.code for d in deps)} "
+                "depend on it. Record a decisive result (e.g. after a shootout)."
+            )
         written = 0
         for dep in deps:
             changed = False
+            placed = set()
             for side in ("home", "away"):
                 placeholder = getattr(dep, f"{side}_placeholder")
-                if placeholder in slot_for:
-                    changed |= _set_if_changed(dep, f"{side}_team", slot_for[placeholder])
+                if placeholder in slot_for and _set_if_changed(
+                    dep, f"{side}_team", slot_for[placeholder]
+                ):
+                    changed = True
+                    placed.add(getattr(dep, f"{side}_team_id"))
             if not changed:
                 continue
             if dep.status != Match.Status.SCHEDULED:
@@ -66,6 +74,7 @@ def resolve_downstream_placeholders(match, *, actor=None):
                     f"Cannot propagate feeder {match.code} into {dep.code}: "
                     f"dependent is {dep.status!r}, not scheduled; reopen it first."
                 )
+            unassign_conflicted_referees(dep, placed)
             dep.save()
             written += 1
 
@@ -87,7 +96,7 @@ def _set_if_changed(dep, attr, want):
     return True
 
 
-def _winner_loser(match):
+def winner_loser(match):
     """``(winner, loser)`` by goals for completed, by points for forfeits; else ``(None, None)``."""
     if match.status == Match.Status.COMPLETED:
         home, away = match.home_goals, match.away_goals
