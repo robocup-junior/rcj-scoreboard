@@ -18,9 +18,14 @@ from django.utils import timezone
 from core.archive import ARCHIVED_MESSAGE, TournamentArchived, lock_tournament
 from core.models import Field, League, StageEntry, Tournament
 from core.referee_import import COLUMNS
-from core.tests.factories import FieldFactory, LeagueFactory
+from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory
 from rescue.models import RescueField, RescueRound
-from soccer.assignments import AssignmentError, assign_referee, remove_referee
+from soccer.assignments import (
+    AssignmentError,
+    assign_referee,
+    remove_referee,
+    update_conflicts,
+)
 from soccer.fixtures import FixtureGenerationError, generate_fixtures, generate_single_elim
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
@@ -30,6 +35,7 @@ from soccer.models import (
     Match,
     MatchReferee,
     Referee,
+    RefereeTeamConflict,
 )
 from soccer.schedule_changes import (
     ScheduleChange,
@@ -44,6 +50,7 @@ from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,
     RefereeFactory,
+    RefereeTeamConflictFactory,
     make_soccer_stage,
 )
 from soccer.tests.scheduling_helpers import at, open_field, pending_match
@@ -408,3 +415,43 @@ def test_assign_and_remove_refuse_an_archive_after_the_check(tournament, schedul
     with pytest.raises(AssignmentError, match="archived"):
         remove_referee(scheduled, assigned.pk)
     assert list(MatchReferee.objects.values_list("pk", flat=True)) == [assigned.pk]
+
+
+# Referee and conflict writes (#382) take the same lock as assign and remove.
+
+
+def _tournament_url(name, tournament, **kwargs):
+    return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kwargs})
+
+
+def test_referee_edit_refuses_an_archive_after_dispatch(
+    host_client, tournament, archive_after_dispatch
+):
+    referee = RefereeFactory(tournament=tournament, first_name="Ada", last_name="Lovelace")
+    url = _tournament_url("referee_edit", tournament, pk=referee.pk)
+    data = {"first_name": "Renamed", "last_name": "Lovelace", "active": "on"}
+    _assert_locked_page(host_client.post(url, data))
+    assert Referee.objects.get(pk=referee.pk).first_name == "Ada"
+
+
+def test_conflict_add_and_remove_refuse_an_archive_after_dispatch(
+    host_client, tournament, archive_after_dispatch
+):
+    referee = RefereeFactory(tournament=tournament)
+    league = LeagueFactory(tournament=tournament)
+    kept = RefereeTeamConflictFactory(referee=referee, team=TeamFactory(league=league))
+    other = TeamFactory(league=league)
+    add_url = _tournament_url("referee_conflict_create", tournament, pk=referee.pk)
+    _assert_locked_page(host_client.post(add_url, {"teams": [other.pk]}))
+    delete_url = _tournament_url("referee_conflict_delete", tournament, pk=referee.pk, cid=kept.pk)
+    _assert_locked_page(host_client.post(delete_url))
+    assert list(RefereeTeamConflict.objects.values_list("pk", flat=True)) == [kept.pk]
+
+
+def test_update_conflicts_refuses_an_archive_after_the_check(tournament):
+    referee = RefereeFactory(tournament=tournament)
+    team = TeamFactory(league=LeagueFactory(tournament=tournament))
+    _archive(tournament)
+    with pytest.raises(TournamentArchived):
+        update_conflicts(referee, add=[team.pk])
+    assert not RefereeTeamConflict.objects.exists()

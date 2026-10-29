@@ -14,6 +14,7 @@ from django.shortcuts import get_object_or_404, redirect
 from django.views.generic import FormView, ListView, TemplateView
 from django.views.generic.edit import CreateView, UpdateView
 
+from core.archive_views import TournamentLockedPostMixin
 from core.crud import ConfirmDeleteView, FormPageMixin
 from core.forms.referee import (
     RefereeAvailabilityForm,
@@ -27,7 +28,6 @@ from core.mixins import (
     PublicOrMemberMixin,
     TournamentScopedMixin,
 )
-from core.models import Tournament
 from core.nav import NextUrlMixin, safe_next_url
 from core.roles import Cap, Sport
 from core.saved_filters import (
@@ -207,7 +207,10 @@ class MyMatchesView(_ScheduleMixin, LoginRequiredVisibleMixin, TemplateView):
         return referee
 
 
-class _RefereeFormMixin(FormPageMixin, NextUrlMixin, CapabilityRequiredMixin):
+# Referee and conflict writes re-check the archive on the locked tournament row (#213).
+class _RefereeFormMixin(
+    TournamentLockedPostMixin, FormPageMixin, NextUrlMixin, CapabilityRequiredMixin
+):
     template_name = "referee/form.html"
     form_class = RefereeForm
     required_caps = Cap.REFEREES_MANAGE
@@ -218,10 +221,10 @@ class _RefereeFormMixin(FormPageMixin, NextUrlMixin, CapabilityRequiredMixin):
 
     def form_valid(self, form):
         try:
+            # The mixin locked the tournament before anything else, the order the CSV
+            # import locks in: saving first would let an edit and an import deadlock on
+            # Postgres. The savepoint undoes a save that then asks to confirm unassigning.
             with transaction.atomic():
-                # Tournament before referee, the order the CSV import locks in: saving
-                # first would let an edit and an import deadlock on Postgres.
-                Tournament.objects.select_for_update().get(pk=self.tournament.pk)
                 self.object = form.save()
                 form.sync_eligibility(self.object)
                 form.sync_conflicts(self.object)
@@ -353,7 +356,7 @@ class RefereeAvailabilityDeleteView(_RefereeAvailabilityMixin, ConfirmDeleteView
 
 
 class RefereeConflictCreateView(
-    FormPageMixin, CapabilityRequiredMixin, _RefereeScopedMixin, FormView
+    TournamentLockedPostMixin, FormPageMixin, CapabilityRequiredMixin, _RefereeScopedMixin, FormView
 ):
     """Add conflicts with several teams; the detail page posts here, errors render here."""
 
@@ -388,7 +391,9 @@ class RefereeConflictCreateView(
         return redirect(self.get_success_url())
 
 
-class _RefereeConflictMixin(CapabilityRequiredMixin, _RefereeScopedMixin):
+class _RefereeConflictMixin(
+    TournamentLockedPostMixin, CapabilityRequiredMixin, _RefereeScopedMixin
+):
     required_caps = Cap.REFEREES_MANAGE
     capability_sport = Sport.SOCCER
     pk_url_kwarg = "cid"

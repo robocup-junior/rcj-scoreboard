@@ -15,7 +15,6 @@ from django.db.models import F, Q
 
 from core.archive import TournamentArchived, lock_tournament
 from core.audit import audit_context, created_changes, log_bulk
-from core.models import Tournament
 from soccer.models import Match, MatchReferee, Referee, RefereeTeamConflict, ScheduleTemplate
 from soccer.models.referee import conflict_of_interest_label, has_covering_availability
 
@@ -232,14 +231,15 @@ def update_conflicts(referee, *, add=(), remove=(), reason: str = "", unassign=(
     """Add / remove team conflicts one row at a time, so auditlog logs each change.
 
     Teams that already have a conflict are skipped, so a repeated submit changes nothing.
-    Runs under the tournament lock ``assign_referee`` takes. If the referee is assigned to
+    Runs under the tournament lock ``assign_referee`` takes, so an archive that committed
+    after the caller's check raises ``TournamentArchived``. If the referee is assigned to
     upcoming matches of an added team, raises :class:`UnassignNeedsConfirmation` unless
     every such match is in ``unassign`` (the pks the user confirmed); confirmed ones lose
     the referee. ``reason`` only applies to the added rows.
     """
     add, remove, unassign = set(add), set(remove), set(unassign)
     with transaction.atomic():
-        Tournament.objects.select_for_update().get(pk=referee.tournament_id)
+        lock_tournament(referee.tournament_id)
         add -= set(referee.conflicts.filter(team_id__in=add).values_list("team_id", flat=True))
         matches = scheduled_assignments_against(referee, add, lock=True)
         if any(match.pk not in unassign for match in matches):
