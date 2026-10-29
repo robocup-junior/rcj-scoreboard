@@ -257,6 +257,37 @@ def test_a_conflict_with_an_upcoming_assignment_asks_then_unassigns(
     assert "Needs a referee." in page
 
 
+def test_a_confirm_only_post_links_no_account_and_grants_no_default_roles(
+    host_client, tour, league, referee, alpha, beta
+):
+    """#421's default roles come after #393's confirm step: the first post saves nothing."""
+    from django.core import mail
+
+    from core.models import StaffGrant
+    from core.tests.factories import UserFactory
+
+    UserFactory(email="ada@example.test")
+    match = scheduled_match(StageFactory(league=league), home_team=alpha, away_team=beta)
+    MatchRefereeFactory(match=match, referee=referee)
+    url = _url("referee_edit", tour, pk=referee.pk)
+    data = _form_data(email="ada@example.test", conflict_teams=[alpha.pk], leagues=[league.pk])
+
+    response = host_client.post(url, data)
+
+    assert response.status_code == 200  # asks to confirm the unassignment
+    referee.refresh_from_db()
+    assert referee.user_id is None
+    assert not StaffGrant.objects.filter(tournament=tour, user__email="ada@example.test").exists()
+    assert mail.outbox == []
+
+    response = host_client.post(url, {**data, "unassign_step": "1", "unassign_matches": match.pk})
+
+    assert response.status_code == 302
+    referee.refresh_from_db()
+    assert referee.user.email == "ada@example.test"
+    assert StaffGrant.objects.filter(tournament=tour, user=referee.user).exists()
+
+
 def test_a_match_assigned_after_the_confirm_page_asks_again(
     host_client, tour, league, referee, alpha
 ):
