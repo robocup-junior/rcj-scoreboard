@@ -50,11 +50,7 @@ class Referee(models.Model):
         null=True,
         blank=True,
         validators=[MinValueValidator(Decimal("0")), MaxValueValidator(Decimal("5"))],
-        help_text=(
-            "0 to 5, in steps of 0.1. 1 new, 2 has refereed before, 3 experienced, "
-            "4 lead; in-between values such as 2.5 are fine. 3.0 or more counts as "
-            "experienced. Blank means not assessed yet."
-        ),
+        help_text="0–5, decimals allowed; 3.0 or more counts as experienced",  # noqa: RUF001
     )
     past_events = models.PositiveSmallIntegerField(
         null=True,

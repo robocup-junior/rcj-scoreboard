@@ -22,10 +22,12 @@
   Eligible leagues:
   {% for league in eligible_leagues %}<code>{{ league.abbrev }}</code>{% if not forloop.last %} {% endif %}{% empty %}<span>none yet</span>{% endfor %}
 </p>
+{% if "referees.manage" in caps %}
 <p class="text-muted">
   Experience: {% if referee.experience_level is not None %}<strong>{{ referee.experience_level }}</strong> / 5{% if referee.is_experienced %} (experienced){% endif %}{% else %}not assessed{% endif %}
   {% if referee.past_events is not None %}&middot; {{ referee.past_events }} past event{{ referee.past_events|pluralize }}{% endif %}
 </p>
+{% endif %}
 {% if "referees.manage" in caps and referee.organizations or "referees.manage" in caps and referee.regions %}
 <p class="text-muted">
   {% if referee.organizations %}Organization: {{ referee.organizations|join:", " }}{% endif %}
