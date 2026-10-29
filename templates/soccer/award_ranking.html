@@ -51,6 +51,11 @@
   <div class="panel-body">
     <label class="d-block">Points of the first places, in order <input type="text" name="top_points" value="{{ top_points_text }}"></label>
     <label class="d-block">Later places score this number minus the place <input type="number" step="any" name="base" value="{{ ranking.scoring.base|floatformat:'-2' }}"></label>
+    <div class="d-block">Highest score of each hand-entered criterion:
+      <label>Interview <input type="number" step="any" min="0" name="max_interview" value="{{ ranking.scoring.maxima.interview|floatformat:'-2' }}"></label>
+      <label>Sportsmanship <input type="number" step="any" min="0" name="max_sportsmanship" value="{{ ranking.scoring.maxima.sportsmanship|floatformat:'-2' }}"></label>
+      <label>Community <input type="number" step="any" min="0" name="max_community" value="{{ ranking.scoring.maxima.community|floatformat:'-2' }}"></label>
+    </div>
     <label class="d-block"><input type="checkbox" name="disclosed"{% if ranking.scoring.disclosed %} checked{% endif %}> Disclosed (visible to everyone)</label>
     <button type="submit" class="btn btn-primary mt-2">Save</button>
   </div>

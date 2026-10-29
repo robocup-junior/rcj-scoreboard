@@ -173,3 +173,98 @@ def test_lock_order_is_tournament_first(client, league, teams):
     with mock.patch.object(module, "lock_tournament", spy):
         client.post(_url(league), _form(teams, **{"0_interview": "3"}))
     assert calls == ["tournament"]
+
+
+def _settings_url(league):
+    return reverse(
+        "soccer:award_ranking_settings", kwargs={"slug": league.tournament.slug, "abbrev": "SOC"}
+    )
+
+
+def _host(client, league):
+    host = UserFactory()
+    TournamentMembership.objects.create(user=host, tournament=league.tournament, role="host")
+    client.force_login(host)
+    return host
+
+
+def test_the_maxima_default_to_5_3_5_and_a_host_can_change_them_per_tournament(
+    client, league, teams
+):
+    assert ar.maxima_for(league.tournament) == {
+        "interview": 5,
+        "sportsmanship": 3,
+        "community": 5,
+    }
+    host = _host(client, league)
+    assert client.post(_url(league), _form(teams, **{"0_interview": "7"})).status_code == 400
+    response = client.post(
+        _settings_url(league),
+        {"max_interview": "10", "max_sportsmanship": "3", "max_community": "4,5"},
+    )
+    assert response.status_code == 302
+    league.tournament.refresh_from_db()
+    assert ar.maxima_for(league.tournament) == {
+        "interview": 10,
+        "sportsmanship": 3,
+        "community": Decimal("4.5"),
+    }
+    # audited: the tournament setting changes with who made it
+    entry = LogEntry.objects.get_for_object(league.tournament).latest("pk")
+    assert "award_scoring" in entry.changes and entry.actor_id == host.pk
+    assert client.post(_url(league), _form(teams, **{"0_interview": "7"})).status_code == 302
+    assert AwardScore.objects.get(team=teams[0], criterion="interview").points == 7
+    assert client.post(_url(league), _form(teams, **{"1_community": "5"})).status_code == 400
+    assert (
+        "outside 0 to 4.5"
+        in client.post(_url(league), _form(teams, **{"1_community": "5"})).content.decode()
+    )
+
+
+@pytest.mark.parametrize("bad", ["0", "-1", "abc", "nan"])
+def test_a_bad_maximum_is_refused_and_changes_nothing(client, league, bad):
+    _host(client, league)
+    client.post(_settings_url(league), {"max_interview": bad})
+    league.tournament.refresh_from_db()
+    assert ar.maxima_for(league.tournament)["interview"] == 5
+
+
+def test_a_reviewer_cannot_change_the_maxima(client, league):
+    _as(client, league, "soccer.reviewer")
+    assert client.post(_settings_url(league), {"max_interview": "9"}).status_code == 403
+
+
+def test_a_lowered_maximum_does_not_block_saving_other_cells(client, league, teams):
+    AwardScore.objects.create(team=teams[0], criterion="interview", points=5)
+    league.tournament.award_scoring = {"maxima": {"interview": 4}}
+    league.tournament.save()
+    data = _form(teams, **{"1_interview": "4"})
+    data[f"orig_{teams[0].pk}_interview"] = "5"
+    data[f"score_{teams[0].pk}_interview"] = "5"
+    _as(client, league, "soccer.committee")
+    assert client.post(_url(league), data).status_code == 302
+    assert AwardScore.objects.get(team=teams[1], criterion="interview").points == 4
+
+
+def test_a_host_scoring_a_conflicted_team_sees_the_warning_and_the_audit_notes_it(
+    client, league, teams
+):
+    host = _host(client, league)
+    teams[0].contacts.create(email=host.email, kind="mentor")
+    page = client.get(_url(league)).content.decode()
+    assert "Conflict" in page and "you cannot score" not in page
+    assert "disabled" not in page.split(teams[0].name, 1)[1].split("</tr>", 1)[0]
+    assert (
+        client.post(
+            _url(league), _form(teams, **{"0_interview": "3", "1_interview": "2"})
+        ).status_code
+        == 302
+    )
+    entries = {
+        e.object_pk: e
+        for e in LogEntry.objects.get_for_model(AwardScore).filter(action=LogEntry.Action.CREATE)
+    }
+    conflicted = AwardScore.objects.get(team=teams[0])
+    other = AwardScore.objects.get(team=teams[1])
+    assert entries[str(conflicted.pk)].additional_data["conflict"]
+    assert "conflict" not in entries[str(other.pk)].additional_data
