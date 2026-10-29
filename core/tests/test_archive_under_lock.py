@@ -89,7 +89,7 @@ def test_field_create_refuses_an_archive_after_dispatch(
     host_client, league, archive_after_dispatch
 ):
     response = host_client.post(
-        _field_url("field_create", league), {"name": "Field 01", "short_name": "F1"}
+        _field_url("field_create", league), {"name": "Field 01", "short_name": "F1", "scope": "any"}
     )
     _assert_locked_page(response)
     assert not Field.objects.exists()
@@ -98,7 +98,7 @@ def test_field_create_refuses_an_archive_after_dispatch(
 def test_field_create_still_writes_when_live(host_client, league, monkeypatch):
     monkeypatch.setattr("core.mixins.archive_lock", lambda *args, **kwargs: None)
     response = host_client.post(
-        _field_url("field_create", league), {"name": "Field 01", "short_name": "F1"}
+        _field_url("field_create", league), {"name": "Field 01", "short_name": "F1", "scope": "any"}
     )
     assert response.status_code == 302
     assert Field.objects.filter(name="Field 01").exists()
