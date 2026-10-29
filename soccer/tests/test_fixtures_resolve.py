@@ -16,7 +16,7 @@ from soccer.fixtures import (
     generate_single_elim,
     resolve_downstream_placeholders,
 )
-from soccer.fixtures.resolve import _winner_loser
+from soccer.fixtures.resolve import winner_loser
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match, MatchReferee
 from soccer.services.match_writes import resolve_downstream_placeholders_best_effort
 from soccer.tests.factories import (
@@ -64,7 +64,7 @@ def test_winner_loser(status, goals, points, expected):
     match.refresh_from_db()
     home, away = match.home_team, match.away_team
     want = {"home": (home, away), "away": (away, home), None: (None, None)}[expected]
-    assert _winner_loser(match) == want
+    assert winner_loser(match) == want
 
 
 def _bracket(size=4, *, bronze=True, abbrev=None, stage_order=None):
