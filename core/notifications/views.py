@@ -19,7 +19,7 @@ from core.mail_views import _MailScopeMixin
 from core.mixins import CapabilityRequiredMixin, LoginRequiredVisibleMixin
 from core.models import NotificationOptIn, NotificationSettings, NotifierStatus
 from core.notifications import optin as optins
-from core.notifications.audience import enable_counts
+from core.notifications.audience import enable_counts, has_extra_role
 from core.notifications.forms import NotificationSettingsForm
 from core.ratelimit import client_ip
 from core.roles import Cap
@@ -105,12 +105,13 @@ class MyNotificationsView(TournamentLockedPostMixin, LoginRequiredVisibleMixin, 
 
     http_method_names = ["post"]
 
-    required_role = "a team contact or referee of this tournament"
+    required_role = "a team contact, referee or staff member of this tournament"
 
     def has_required_role(self, user, tournament) -> bool:
         return (
             linked_teams(user).filter(league__tournament=tournament).exists()
             or tournament.referees.filter(user=user, active=True).exists()
+            or has_extra_role(user, tournament)
         )
 
     def post(self, request, *args, **kwargs):

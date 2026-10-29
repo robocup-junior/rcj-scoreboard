@@ -85,17 +85,36 @@ def apply_host_choice(tournament, email: str, *, notify: bool, recorded_by, note
         opt_out(existing)
 
 
+def _is_team_contact(optin: NotificationOptIn) -> bool:
+    from core.models import TeamContact
+
+    return TeamContact.objects.filter(
+        team__league__tournament_id=optin.tournament_id, email__iexact=optin.email
+    ).exists()
+
+
 def welcome_payload(optin: NotificationOptIn, tournament) -> dict:
     who = "a host recorded your agreement" if optin.source != Source.SELF else "you asked for them"
-    return {
-        "heading": "Schedule emails for " + tournament.name,
-        "lines": [
-            f"You will get reminders and change notices about your matches by email, because {who}.",
-            "You can stop them at any time with the link below; it needs no login.",
-        ],
+    lines = [
+        f"You will get reminders and change notices about your matches by email, because {who}.",
+        "You can stop them at any time with the link below; it needs no login.",
+    ]
+    link = {
         "manage_path": f"/notify/{optin.manage_token}/",
         "link_label": "Change or stop these emails",
     }
+    if not _is_team_contact(optin):
+        # A referee or staff member: the schedule they are told about is behind a login.
+        from django.urls import reverse
+
+        lines.insert(
+            1,
+            "To see your own schedule, log in with this email address: you get a sign-in link "
+            "by email, there is no password.",
+        )
+        link["link_path"] = reverse("accounts:login")
+        link["link_label"] = "Log in to see your schedule"
+    return {"heading": "Schedule emails for " + tournament.name, "lines": lines, **link}
 
 
 def queue_welcome(optin: NotificationOptIn) -> NotificationDelivery | None:

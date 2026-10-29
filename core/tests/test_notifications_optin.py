@@ -391,3 +391,62 @@ def test_the_archive_view_calls_the_purge(world, optin, client):
     client.post(reverse("tournament:archive", kwargs={"slug": tournament.slug}), {"archive": "1"})
     queued.refresh_from_db()
     assert queued.status == "dropped"
+
+
+# --- referees by login email, no login needed; the welcome explains it (#184) --------------
+
+
+def test_a_referee_with_only_a_login_email_is_in_the_audience(world):
+    tournament = world[0]
+    referee = RefereeFactory(tournament=tournament, login_email="ref@example.test")
+    optins.record_optin(tournament, "ref@example.test", source="host")
+    assert audience(tournament)["ref@example.test"].referee_ids == {referee.pk}
+
+
+def test_host_consent_with_a_known_login_email_welcomes_at_once_with_login_and_stop_links(
+    host_client, world
+):
+    tournament = world[0]
+    settings_on(tournament)
+    referee = RefereeFactory(tournament=tournament)
+    referee_post(host_client, referee, notify="on", notify_consent="on")
+    welcome = NotificationDelivery.objects.get(kind="welcome")
+    assert welcome.email == "ref@example.test"
+    assert (
+        welcome.payload["link_path"].endswith("/login/") or "login" in welcome.payload["link_path"]
+    )
+    assert any("log in" in line for line in welcome.payload["lines"])
+    assert welcome.payload["manage_path"].startswith("/notify/")
+    assert audience(tournament)["ref@example.test"].referee_ids == {referee.pk}
+
+
+def test_a_team_contacts_welcome_has_no_login_instructions(host_client, world):
+    tournament, _, team = world
+    settings_on(tournament)
+    team_post(host_client, team, notify=True, consent=True)
+    welcome = NotificationDelivery.objects.get(kind="welcome")
+    assert "link_path" not in welcome.payload
+
+
+def test_audience_sources_and_role_checks_open_the_toggle_to_other_accounts(world, client):
+    from core.notifications import audience as aud_mod
+
+    tournament = world[0]
+    user = UserFactory(email="staff@example.test")
+    settings_on(tournament)
+    calls = []
+    source = lambda t: [("staff@example.test", ("user", user.pk))]  # noqa: E731
+    check = lambda u, t: u.pk == user.pk  # noqa: E731
+    aud_mod.AUDIENCE_SOURCES.append(source)
+    aud_mod.ROLE_CHECKS.append(check)
+    try:
+        client.force_login(user)
+        assert client.post(my_url(tournament), {"action": "on"}).status_code == 302
+        reach = audience(tournament)
+        assert reach["staff@example.test"].extra_scopes == {("user", user.pk)}
+        assert calls == []
+    finally:
+        aud_mod.AUDIENCE_SOURCES.remove(source)
+        aud_mod.ROLE_CHECKS.remove(check)
+    client.force_login(UserFactory())
+    assert client.post(my_url(tournament), {"action": "on"}).status_code == 403

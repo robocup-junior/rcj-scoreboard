@@ -12,6 +12,7 @@ import zoneinfo
 from decimal import Decimal
 
 from django.contrib import messages
+from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.http import HttpResponse
@@ -25,6 +26,7 @@ from core.archive import TournamentArchived, lock_tournament
 from core.audit import import_context
 from core.crud import FormPageMixin
 from core.csv_safe import csv_safe
+from core.default_roles import grant_default_roles
 from core.forms.referee import RefereeImportUploadForm
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import League, Team
@@ -61,6 +63,7 @@ _DIFF_LABELS = {
     "eligible_leagues": "leagues",
     "available_windows": "available",
     "cannot_host": "can't referee",
+    "login_email": "login email",
     "notify_consent": "schedule emails",
 }
 # ``ParsedRow.errors`` keys: the file's columns plus the row-level checks.
@@ -75,6 +78,7 @@ _ERROR_LABELS = {
     "eligible_leagues": "Leagues",
     "available_windows": "Available",
     "cannot_host": "Can't referee",
+    "login_email": "Login email",
     "notify_consent": "Notify consent",
     "name": "Name",
     "assignments": "Match assignments",
@@ -183,8 +187,9 @@ def template_rows(tournament) -> list[list[str]]:
             "; ".join(windows),
             "",
             "",
+            "",
         ],
-        ["Tim", "Roth", "yes", "", "", "", "", csv_safe(", ".join(codes[:1])), "", "", ""],
+        ["Tim", "Roth", "yes", "", "", "", "", csv_safe(", ".join(codes[:1])), "", "", "", ""],
     ]
 
 
@@ -406,6 +411,15 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
             for field in ("active", "experience", "past_events", "organizations", "regions"):
                 if is_new or field in columns:
                     fields[field] = data[field]
+            email = data.get("login_email") or ""
+            if (is_new or "login_email" in columns) and email != referee_email(referee):
+                # Like the referee form: an existing account is linked now, otherwise the
+                # referee is linked at their first login; clearing it unlinks.
+                fields["login_email"] = email
+                fields["user"] = (
+                    get_user_model().objects.filter(email__iexact=email).first() if email else None
+                )
+            before_user = referee.user_id
             if fields.get("experience") is not None:
                 fields["experience"] = Decimal(fields["experience"])
             if "experience" in fields:
@@ -417,6 +431,14 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
                 setattr(referee, name, value)
             if changed:
                 referee.save()
+            if referee.user_id not in (None, before_user):
+                grant_default_roles(
+                    self.request,
+                    self.tournament,
+                    referee.user,
+                    actor=self.request.user,
+                    granted_by=self.request.user,
+                )
             self.sync_children(referee, data, columns, is_new=is_new)
             if data.get("notify_consent") and (is_new or "notify_consent" in columns):
                 self.record_notify_consent(referee)
