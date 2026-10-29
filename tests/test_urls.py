@@ -267,6 +267,7 @@ EXPECTED_GATES = {
         "tournament:catigoal_refresh",
     },
     "CapabilityRequiredMixin(TOURNAMENT_FIELDS_MANAGE)": {
+        "tournament:calendar_paint",
         "tournament:availability_create",
         "tournament:availability_delete",
         "tournament:availability_edit",

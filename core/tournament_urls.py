@@ -317,6 +317,7 @@ urlpatterns = [
     path("leagues/reorder/", league.LeagueReorderView.as_view(), name="league_reorder"),
     path("leagues/<str:abbrev>/", include(league_patterns)),
     path("calendar/", calendar.CalendarView.as_view(), name="calendar"),
+    path("calendar/paint/", calendar.CalendarPaintView.as_view(), name="calendar_paint"),
     path("blocks/", event_block.EventBlockListView.as_view(), name="event_block_list"),
     path("blocks/new/", event_block.EventBlockCreateView.as_view(), name="event_block_create"),
     path(
