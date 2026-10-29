@@ -6,7 +6,7 @@ stamps hand-written ones. A ``pre_save`` guard on ``LogEntry`` refuses anything 
 ``audit_context`` adds markers (and an actor) to every entry written inside it, either way.
 
 The one exception is ``SITE_MODELS``: a short, fixed list of records that sit above any
-tournament (accounts, region-admin grants). Their entries carry ``"scope": "site"`` instead
+tournament (accounts, region-admin grants, organizer requests). Their entries carry ``"scope": "site"`` instead
 of a tournament, never appear on a tournament's Activity page, and are read with
 ``site_entries()``. Any other entry without a tournament is still refused.
 
@@ -60,7 +60,7 @@ _SCOPES: dict[type[Model], str] = {}
 
 #: The only models whose entries may be written without a tournament, by label. Adding one
 #: is a decision, not a convenience: its entries never show on any tournament's Activity.
-SITE_MODELS = frozenset({"core.User", "core.RegionAdmin"})
+SITE_MODELS = frozenset({"core.User", "core.RegionAdmin", "core.OrganizerRequest"})
 #: ``additional_data["scope"]`` of a site entry.
 SITE_SCOPE = "site"
 _SITE: set[type[Model]] = set()

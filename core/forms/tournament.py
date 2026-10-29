@@ -3,6 +3,7 @@ import json
 import re
 
 from django import forms
+from django.conf import settings
 from django.db import transaction
 
 from core.default_roles import configured_keys
@@ -13,6 +14,7 @@ from core.models import (
     SOCCER_POINTS_LOSS_DEFAULT,
     SOCCER_POINTS_WIN_DEFAULT,
     League,
+    OrganizerRequest,
     Stage,
     StageEntry,
     Team,
@@ -69,6 +71,45 @@ class TournamentCreateForm(RegionPickerMixin, forms.ModelForm):
         zones = timezone_regions(slug for slug, _ in region.choices if slug)
         if zones:
             region.widget.attrs["data-region-timezones"] = json.dumps(zones)
+
+
+class OrganizerRequestForm(forms.ModelForm):
+    """Any region may be requested; the requester is set by the view."""
+
+    class Meta:
+        model = OrganizerRequest
+        fields = [
+            "region",
+            "name",
+            "slug",
+            "start_date",
+            "end_date",
+            "timezone",
+            "description",
+            "message",
+        ]
+        labels = {"name": "Tournament name", "message": "Message to the region admins"}
+        help_texts = {"slug": "Short web address for the tournament, e.g. german-open-2026."}
+        widgets = {
+            "start_date": forms.DateInput(attrs={"type": "date"}),
+            "end_date": forms.DateInput(attrs={"type": "date"}),
+            "description": forms.Textarea(attrs={"rows": 3}),
+            "message": forms.Textarea(attrs={"rows": 3}),
+        }
+
+    timezone = TimezoneField()
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Without this the select opens on the alphabetically first zone (Africa/Abidjan).
+        self.fields["timezone"].initial = settings.TIME_ZONE
+
+    def clean_slug(self):
+        # Re-checked on approval; this catches the common clash early.
+        slug = self.cleaned_data["slug"]
+        if Tournament.objects.filter(slug=slug).exists():
+            raise forms.ValidationError("A tournament with this slug already exists.")
+        return slug
 
 
 class TournamentUpdateForm(forms.ModelForm):

@@ -15,7 +15,7 @@ from django.urls import reverse
 from sesame.utils import get_query_string
 
 from core.tests.factories import UserFactory
-from core.views.auth import SESSION_CHALLENGE_KEY
+from core.views.auth import SESSION_CHALLENGE_KEY, SESSION_NEXT_KEY
 from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
@@ -173,6 +173,39 @@ def test_verify_from_another_browser_is_rejected(requested):
     attacker = Client()
     assert _verify(attacker, user, challenge).status_code == 400
     assert "_auth_user_id" not in attacker.session
+
+
+def test_login_form_carries_a_safe_next(client):
+    assert b'name="next" value="/t/x/"' in client.get(f"{LOGIN_URL}?next=/t/x/").content
+    assert b'name="next"' not in client.get(f"{LOGIN_URL}?next=https://evil.test/").content
+
+
+def test_verify_returns_to_next_once(client):
+    user = UserFactory()
+    client.post(LOGIN_URL, {"email": user.email, "next": "/join/ABCD2345/"})
+    response = _verify(client, user, _challenge(client))
+    assert response["Location"] == "/join/ABCD2345/"
+    assert SESSION_NEXT_KEY not in client.session
+
+
+@pytest.mark.parametrize("next_url", ["https://evil.test/", "//evil.test/", "javascript:alert(1)"])
+def test_offsite_next_is_ignored(client, next_url):
+    user = UserFactory()
+    client.post(LOGIN_URL, {"email": user.email, "next": next_url})
+    assert SESSION_NEXT_KEY not in client.session
+    assert _verify(client, user, _challenge(client))["Location"] == settings.LOGIN_REDIRECT_URL
+
+
+def test_later_request_without_next_clears_a_stale_one(client):
+    user = UserFactory()
+    client.post(LOGIN_URL, {"email": user.email, "next": "/t/old/"})
+    _post(client, user.email)
+    assert _verify(client, user, _challenge(client))["Location"] == settings.LOGIN_REDIRECT_URL
+
+
+def test_next_is_not_stored_when_no_link_was_sent(client):
+    client.post(LOGIN_URL, {"email": "not-an-email", "next": "/t/x/"})
+    assert SESSION_NEXT_KEY not in client.session
 
 
 @pytest.mark.usefixtures("_freeze_ratelimit_window")

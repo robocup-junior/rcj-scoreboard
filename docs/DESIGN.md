@@ -128,6 +128,23 @@ Bordered, rounded container for grouped content. Replaces Bootstrap
 
 Empty states inside panels: `<div class="panel-empty">…</div>`.
 
+### `.start-grid`
+A responsive row of equal-height `.panel`s, each a short explanation plus
+one call to action pinned to the bottom. Used for the landing page's
+"what do you want to do?" choices; not a general card grid.
+
+```html
+<div class="start-grid">
+  <section class="panel">
+    <div class="panel-head"><div class="panel-title">Organize a tournament</div></div>
+    <div class="panel-body">
+      <p>Set up leagues, fields, referees and the schedule.</p>
+      <a class="btn btn-primary" href="…">Create tournament</a>
+    </div>
+  </section>
+</div>
+```
+
 ### `dl.kv` (key-value grid)
 Property lists on detail pages. Use for tournament/league/stage meta.
 

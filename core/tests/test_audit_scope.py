@@ -40,6 +40,7 @@ def test_site_scope_is_only_the_allowlist():
         == {
             "core.User",
             "core.RegionAdmin",
+            "core.OrganizerRequest",
         }
     )
 
@@ -233,8 +234,12 @@ def test_site_entry_naming_a_tournament_is_refused(tournament):
 
 @pytest.mark.parametrize(
     ("factory", "rename"),
-    [(factories.UserFactory, "first_name"), (factories.RegionAdminFactory, None)],
-    ids=["User", "RegionAdmin"],
+    [
+        (factories.UserFactory, "first_name"),
+        (factories.RegionAdminFactory, None),
+        (factories.OrganizerRequestFactory, "message"),
+    ],
+    ids=["User", "RegionAdmin", "OrganizerRequest"],
 )
 def test_site_models_are_logged_without_a_tournament(factory, rename):
     obj = factory()
