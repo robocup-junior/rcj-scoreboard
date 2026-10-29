@@ -362,7 +362,8 @@ def test_grid_counter_carries_the_counts_the_js_decrements(scorer_client, tourna
     MatchFactory(stage=stage)
     MatchFactory(stage=stage)
     placeholder = MatchFactory(stage=stage)
-    Match.objects.filter(pk=placeholder.pk).update(home_team=None, away_team=None)
+    with unlogged_writes("test data: a match still waiting for its teams"):
+        Match.objects.filter(pk=placeholder.pk).update(home_team=None, away_team=None)
 
     counter = _counter(scorer_client, tournament)
 
@@ -374,7 +375,8 @@ def test_grid_counter_carries_the_counts_the_js_decrements(scorer_client, tourna
 
 
 def test_grid_counter_reads_all_scored_with_only_placeholder_rows(scorer_client, tournament, match):
-    Match.objects.filter(pk=match.pk).update(home_team=None, away_team=None)
+    with unlogged_writes("test data: a match still waiting for its teams"):
+        Match.objects.filter(pk=match.pk).update(home_team=None, away_team=None)
 
     counter = _counter(scorer_client, tournament)
 
