@@ -11,11 +11,14 @@ from django.urls import reverse
 
 from core.archive import TournamentArchived
 from core.models import EventBlock
+from core.tests.test_archive_under_lock_pg import race
 from soccer.assignments import assign_referee
 from soccer.models import Match, MatchReferee, RefereePlanDraft
+from soccer.refplan import solve
 from soccer.refplan.apply import MovesNeedConfirmation, apply_draft
-from soccer.refplan.snapshot import build_snapshot
-from soccer.refplan.solve import PlanBusy, one_solve_at_a_time, run_plan
+from soccer.refplan.snapshot import build_snapshot, default_plan_day
+from soccer.refplan.solve import PlanBusy, PlanTooBig, one_solve_at_a_time, run_plan
+from soccer.scheduling import autoplace_stage
 from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,
@@ -264,17 +267,134 @@ def test_only_the_last_five_drafts_are_kept(world):
     assert RefereePlanDraft.objects.filter(tournament=world.tournament).count() == 5
 
 
-@pytest.mark.skipif(connection.vendor != "postgresql", reason="advisory locks are PostgreSQL's")
+PG_ONLY = pytest.mark.skipif(
+    connection.vendor != "postgresql", reason="advisory locks are PostgreSQL's"
+)
+
+
+@PG_ONLY
 def test_a_second_concurrent_solve_is_refused():
     other = connection.copy()
-    with other.cursor() as cursor:
-        cursor.execute("SELECT pg_advisory_lock(382, 99)")
     try:
-        with pytest.raises(PlanBusy), one_solve_at_a_time(99):
-            pass
-    finally:
         with other.cursor() as cursor:
-            cursor.execute("SELECT pg_advisory_unlock(382, 99)")
+            cursor.execute("SELECT pg_advisory_lock(382, 99)")
+        try:
+            with pytest.raises(PlanBusy), one_solve_at_a_time(99):
+                pass
+        finally:
+            with other.cursor() as cursor:
+                cursor.execute("SELECT pg_advisory_unlock(382, 99)")
+    finally:
+        other.close()  # an open copy would be reported as a leak in whichever test runs next
+
+
+@PG_ONLY
+def test_the_solve_lock_is_released_after_a_normal_run_and_after_an_error():
+    with one_solve_at_a_time(98):
+        pass
+    with one_solve_at_a_time(98):  # free again
+        pass
+    with pytest.raises(RuntimeError), one_solve_at_a_time(98):
+        raise RuntimeError("the solver crashed")
+    with one_solve_at_a_time(98):  # released by the error too
+        pass
+
+
+# --- apply against the other writers, on PostgreSQL ---------------------------------------
+#
+# The main thread plays the other writer: it holds the tournament lock (as assign_referee or
+# auto-place does) and writes inside it. Apply, in a second thread, waits on the lock and must
+# then see the committed state. The other direction runs apply in the main thread and the
+# writer in the second one.
+
+
+def _two_overlapping_matches_planned(world):
+    first, second = world.match(0), world.match(0)  # the same slot
+    world.referee(4)
+    world.referee(3)
+    draft = run_plan(world.tournament, world.scope, FILL, workers=1)
+    planned = draft.result["matches"][str(first.pk)]["add"][0]["referee"]
+    return first, second, draft, planned
+
+
+@PG_ONLY
+@pytest.mark.django_db(transaction=True)
+def test_apply_refuses_a_referee_assigned_elsewhere_while_it_waited(world):
+    first, second, draft, planned = _two_overlapping_matches_planned(world)
+    busy_now = world.tournament.referees.get(pk=planned)
+    outcome = race(
+        world.tournament,
+        lambda: apply_draft(draft, [first.pk], None),
+        archive=False,
+        while_blocked=lambda: assign_referee(second, busy_now),
+    )
+    assert outcome.applied == [] and outcome.refused
+    assert not MatchReferee.objects.filter(match=first).exists()
+    assert MatchReferee.objects.filter(match=second, referee=busy_now).count() == 1
+
+
+@PG_ONLY
+@pytest.mark.django_db(transaction=True)
+def test_assign_referee_waits_for_a_running_apply_and_nothing_is_lost(world):
+    first, second, draft, planned = _two_overlapping_matches_planned(world)
+    other = world.tournament.referees.exclude(pk=planned).get()
+    applied = []
+    race(
+        world.tournament,
+        lambda: assign_referee(second, other),
+        archive=False,
+        while_blocked=lambda: applied.append(apply_draft(draft, [first.pk], None)),
+    )
+    assert applied[0].applied == [first.code]
+    assert set(_rows(first)) == {planned}
+    assert set(_rows(second)) == {other.pk}
+
+
+@PG_ONLY
+@pytest.mark.django_db(transaction=True)
+def test_apply_refuses_a_match_that_auto_place_reset_while_it_waited(world):
+    first, second, draft, _ = _two_overlapping_matches_planned(world)
+    outcome = race(
+        world.tournament,
+        lambda: apply_draft(draft, [first.pk, second.pk], None),
+        archive=False,
+        while_blocked=lambda: autoplace_stage(world.stage, n_referees_per_match=0, mode="reset"),
+    )
+    assert outcome.applied == [] and len(outcome.refused) == 2
+    assert not MatchReferee.objects.exists()
+    assert Match.objects.get(pk=first.pk).scheduled_start is None
+
+
+@PG_ONLY
+@pytest.mark.django_db(transaction=True)
+def test_auto_place_waits_for_a_running_apply_and_then_runs_on_the_result(world):
+    first, second, draft, _ = _two_overlapping_matches_planned(world)
+    applied = []
+    race(
+        world.tournament,
+        lambda: autoplace_stage(world.stage, n_referees_per_match=0, mode="reset"),
+        archive=False,
+        while_blocked=lambda: applied.append(apply_draft(draft, [first.pk, second.pk], None)),
+    )
+    assert len(applied[0].applied) == 2  # apply ran first, whole
+    assert not MatchReferee.objects.exists()  # then the reset cleared the stage
+    assert Match.objects.get(pk=first.pk).scheduled_start is None
+
+
+@PG_ONLY
+@pytest.mark.django_db(transaction=True)
+def test_apply_waits_for_an_archive_and_writes_nothing(world):
+    first, _, draft, _ = _two_overlapping_matches_planned(world)
+
+    def write():
+        try:
+            apply_draft(draft, [first.pk], None)
+        except TournamentArchived:
+            return "archived"
+        return "applied"
+
+    assert race(world.tournament, write) == "archived"
+    assert not MatchReferee.objects.exists()
 
 
 # --- the pages ---------------------------------------------------------------------------
@@ -349,3 +469,88 @@ def test_the_page_says_so_when_the_solver_is_switched_off(host_client, world, se
     )
     assert response.status_code == 503
     assert Match.objects.filter(pk=world.match(0).pk).exists()
+
+
+def test_the_solver_reads_the_one_importance_value(world):
+    """Standings and the hand-set value reach the model; it is soccer.importance's value."""
+    from core.tests.factories import StageEntryFactory, TeamFactory
+    from soccer.importance import DECISIVE_SCORE
+    from soccer.models import SoccerStageConfig
+    from soccer.tests.factories import report_match
+
+    config = SoccerStageConfig.objects.get(stage=world.stage)
+    config.num_qualifiers = 2
+    config.save()
+    teams = [TeamFactory(league=world.league) for _ in range(4)]
+    for team in teams:
+        StageEntryFactory(stage=world.stage, team=team)
+    for a, b in [(0, 1), (0, 2), (1, 3), (2, 3)]:  # A 6, B 3, C 3, D 0
+        report_match(MatchFactory(stage=world.stage, home_team=teams[a], away_team=teams[b]), 1, 0)
+    cut = world.match(0, home_team=teams[0], away_team=teams[3])
+    set_by_hand = world.match(1, home_team=teams[1], away_team=teams[2], importance_override=0.1)
+    infos = build_snapshot(world.tournament, world.scope, FILL).infos
+    assert infos[cut.pk].importance == DECISIVE_SCORE
+    assert infos[set_by_hand.pk].importance == 0.1
+    assert infos[set_by_hand.pk].why == "set by hand"
+
+
+# --- planning per day or per stage ---------------------------------------------------------
+
+
+def test_the_page_offers_a_day_or_a_stage_not_the_whole_event(host_client, world):
+    page = host_client.get(_url("referee_plan", world.tournament)).content.decode()
+    assert "One day" in page and "One stage" in page
+    assert "All upcoming" not in page and "background worker" in page
+    response = host_client.post(
+        _url("referee_plan", world.tournament), {"scope": "all", "mode": "fill"}
+    )
+    assert response.status_code == 400
+    assert not RefereePlanDraft.objects.exists()
+
+
+def test_the_day_defaults_to_the_first_day_with_matches_from_today(world, monkeypatch):
+    world.match(0)
+
+    def pretend_today(days):
+        monkeypatch.setattr(
+            "soccer.refplan.snapshot.timezone.now",
+            lambda: world.day + datetime.timedelta(days=days),
+        )
+
+    pretend_today(-3)  # before the event: the first match day
+    assert default_plan_day(world.tournament) == world.day.date()
+    pretend_today(0)  # on the day itself
+    assert default_plan_day(world.tournament) == world.day.date()
+    pretend_today(2)  # after it: nothing left to plan
+    assert default_plan_day(world.tournament) is None
+
+
+def test_matches_outside_the_chosen_scope_keep_their_referees_busy(world):
+    from core.tests.factories import StageFactory
+
+    elsewhere = StageFactory(league=world.league)
+    busy, free = world.referee(5), world.referee(1)
+    MatchRefereeFactory(
+        match=MatchFactory(
+            stage=elsewhere, scheduled_start=world.day, duration=datetime.timedelta(minutes=25)
+        ),
+        referee=busy,
+    )
+    planned = world.match(0)  # the same slot, in the stage being planned
+    draft = run_plan(world.tournament, world.scope, FILL, workers=1)
+    added = [a["referee"] for a in draft.result["matches"][str(planned.pk)]["add"]]
+    assert added == [free.pk]
+
+
+def test_a_scope_with_too_many_matches_is_refused_with_advice(world, monkeypatch, host_client):
+    world.match(0)
+    world.match(1)
+    monkeypatch.setattr(solve, "MAX_SCOPE_MATCHES", 1)
+    with pytest.raises(PlanTooBig, match="single day or a smaller stage"):
+        run_plan(world.tournament, world.scope, FILL, workers=1)
+    assert not RefereePlanDraft.objects.exists()
+    response = host_client.post(
+        _url("referee_plan", world.tournament),
+        {"scope": "stage", "stage": world.stage.pk, "mode": "fill"},
+    )
+    assert response.status_code == 400 and not RefereePlanDraft.objects.exists()

@@ -9,7 +9,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ('core', '0035_eventblock'),
-        ('soccer', '0045_referee_staffing_pins_plan_settings'),
+        ('soccer', '0046_match_importance_override'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 

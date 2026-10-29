@@ -16,6 +16,7 @@ from django.utils import timezone
 
 from core.models import EventBlock
 from soccer.conflicts import conflict_map
+from soccer.importance import ImportanceContext, match_importance
 from soccer.models import (
     Match,
     MatchReferee,
@@ -25,7 +26,6 @@ from soccer.models import (
     RefereePlanDraft,
     RefereePlanSettings,
 )
-from soccer.refplan.importance import ImportanceContext, match_importance
 from soccer.refplan.model import LunchWindow, PlanInput, PMatch, PRef, Weights
 from soccer.scheduling import effective_match_duration, referee_staffing_for
 
@@ -96,6 +96,25 @@ def scope_matches(tournament, scope: dict):
         "home_team",
         "away_team",
     ).order_by("scheduled_start", "pk")
+
+
+def default_plan_day(tournament) -> datetime.date | None:
+    """Today's date when it still has scheduled matches, else the next day that has some."""
+    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    today = timezone.now().astimezone(tz).date()
+    start = datetime.datetime.combine(today, datetime.time(0), tzinfo=tz)
+    first = (
+        Match.objects.filter(
+            stage__league__tournament=tournament,
+            status=Match.Status.SCHEDULED,
+            is_bye=False,
+            scheduled_start__gte=start,
+        )
+        .order_by("scheduled_start")
+        .values_list("scheduled_start", flat=True)
+        .first()
+    )
+    return first.astimezone(tz).date() if first else None
 
 
 def build_snapshot(tournament, scope: dict, mode: str) -> Snapshot:

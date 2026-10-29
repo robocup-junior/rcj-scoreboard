@@ -25,6 +25,7 @@ Soft goals, all weighted (a bigger weight matters more):
 from __future__ import annotations
 
 import datetime
+import time
 from collections import defaultdict
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -90,7 +91,11 @@ class PlanInput:
     fixed_count: dict[int, int] = field(default_factory=dict)  # matches outside the scope
     lunch: list[LunchWindow] = field(default_factory=list)
     weights: Weights = field(default_factory=Weights)
+    # Total wall-clock budget for the whole call (model build plus solve), in seconds.
     time_limit: float = 10.0
+    # A work-based bound instead of the clock: the same input stops at the same point whatever
+    # the machine's load. Tests use it (with one worker) so results never depend on timing.
+    deterministic_limit: float | None = None
     workers: int = 4
     seed: int = SEED
 
@@ -120,6 +125,7 @@ def _overlap(a_start, a_end, b_start, b_end) -> bool:
 def plan(data: PlanInput) -> PlanResult:
     from ortools.sat.python import cp_model
 
+    started = time.monotonic()
     w = data.weights
     model = cp_model.CpModel()
     matches = {m.id: m for m in data.matches}
@@ -251,9 +257,10 @@ def plan(data: PlanInput) -> PlanResult:
     longest = max((m.end - m.start for m in matches.values()), default=datetime.timedelta(0))
     for r, ms in by_ref.items():
         busy = data.fixed_busy.get(r, [])
+        spans = [(matches[m].start, matches[m].end, x[r, m]) for m in ms]
 
-        def busy_at(t, r=r, ms=ms, busy=busy):
-            terms = [x[r, m] for m in ms if matches[m].start <= t < matches[m].end]
+        def busy_at(t, spans=spans, busy=busy):
+            terms = [var for s, e, var in spans if s <= t < e]
             fixed = 1 if any(s <= t < e for s, e in busy) else 0
             return sum(terms) + fixed if terms or fixed else 0
 
@@ -274,17 +281,17 @@ def plan(data: PlanInput) -> PlanResult:
     # --- lunch ----------------------------------------------------------------------------------
     for window_index, window in enumerate(data.lunch):
         gap = min(LUNCH_GAP, window.end - window.start)
-        in_window = [
-            m
+        in_window = {
+            m.id
             for m in matches.values()
             if _overlap(m.start, m.end, window.start, window.end)
             and window.league_id in (None, m.league_id)
-        ]
+        }
         starts = {window.start} | {
             m.end for m in matches.values() if window.start < m.end <= window.end - gap
         }
         for r, ms in by_ref.items():
-            relevant = [m for m in ms if matches[m] in in_window]
+            relevant = [m for m in ms if m in in_window]
             if not relevant:
                 continue
             busy = data.fixed_busy.get(r, [])
@@ -308,13 +315,16 @@ def plan(data: PlanInput) -> PlanResult:
     model.Maximize(sum(coefficient * term for coefficient, term in objective))
 
     solver = cp_model.CpSolver()
-    solver.parameters.max_time_in_seconds = data.time_limit
+    # The budget covers building the model too, so a request never outlives its cap.
+    solver.parameters.max_time_in_seconds = max(1.0, data.time_limit - (time.monotonic() - started))
+    if data.deterministic_limit is not None:
+        solver.parameters.max_deterministic_time = data.deterministic_limit
     solver.parameters.random_seed = data.seed
     solver.parameters.num_workers = max(1, data.workers)
     status = solver.Solve(model)
     name = solver.StatusName(status)
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
-        return PlanResult(name, {}, [], {}, None, solver.WallTime())
+        return PlanResult(name, {}, [], {}, None, time.monotonic() - started)
 
     chosen = defaultdict(list)
     for (r, m), var in x.items():
@@ -343,5 +353,10 @@ def plan(data: PlanInput) -> PlanResult:
         if len(rows) < m.min_refs:
             understaffed.append((m.id, len(rows), m.min_refs))
     return PlanResult(
-        name, assignments, understaffed, dict(counts), solver.ObjectiveValue(), solver.WallTime()
+        name,
+        assignments,
+        understaffed,
+        dict(counts),
+        solver.ObjectiveValue(),
+        time.monotonic() - started,
     )
