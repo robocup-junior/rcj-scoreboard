@@ -1,4 +1,4 @@
-"""Advance a source stage into its single-elim target: preview, confirm (seed, generate,
+"""Advance a source stage into its target stage: preview, confirm (seed, generate,
 auto-place), report. Each step commits on its own, so a later failure keeps earlier writes."""
 
 from dataclasses import dataclass, field
@@ -12,8 +12,8 @@ from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
 from core.models import Stage, StageEntry
 from core.roles import Cap
 from soccer import standings
+from soccer.fixtures import GENERATED_MATCH_COUNT_ATTR, generate_fixtures
 from soccer.fixtures.errors import FixtureGenerationError
-from soccer.fixtures.single_elim import generate_single_elim
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.run_state import CutInfo, cut_at
 from soccer.run_state import IneligibilityReason as Reason
@@ -23,6 +23,8 @@ from soccer.services.auto_seed import (
     AutoSeedTieAtCut,
     ConfirmedCutSnapshot,
     auto_seed_from_source,
+    seed_candidates,
+    target_capacity,
 )
 from soccer.views.seeding import _deserialize_cut_snapshot, _serialize_cut_snapshot
 
@@ -60,14 +62,11 @@ class _AdvanceState:
 def _advance_state(target: Stage) -> _AdvanceState:
     config = getattr(target, "soccer_config", None)
     source = config.seed_source_stage if config else None
-    size = config.se_bracket_size if config else None
     state = _AdvanceState(source=source)
 
-    if target.stage_type != STAGE_TYPE_SINGLE_ELIM:
-        return state.block(Reason.TARGET_NOT_SINGLE_ELIM, "Target stage is not single-elimination.")
     if config is None:
         return state.block(Reason.TARGET_NO_CONFIG, "Target stage has no SoccerStageConfig.")
-    if size is None:
+    if target.stage_type == STAGE_TYPE_SINGLE_ELIM and config.se_bracket_size is None:
         return state.block(Reason.TARGET_NO_BRACKET_SIZE, "Target stage has no bracket size set.")
     if source is None:
         return state.block(Reason.TARGET_NO_SEED_SOURCE, "Target stage has no seed source.")
@@ -102,13 +101,16 @@ def _advance_state(target: Stage) -> _AdvanceState:
             f"Source stage has {state.blocking_count} matches outstanding.",
         )
 
-    rows = state.rows = standings.compute(source)
-    state.under_supply = len(rows) < size
-    state.cut = cut_at(rows, size)
+    state.rows = standings.compute(source)
+    candidates = seed_candidates(target, source, state.rows)
+    size = target_capacity(target, source, candidates)
+    state.under_supply = len(candidates) < size
+    state.cut = cut_at(candidates, size)
     if state.under_supply:
         return state.block(
             Reason.UNDER_SUPPLY,
-            f"Under-supply: {len(rows)} teams available, bracket wants {size}.",
+            f"Under-supply: {len(candidates)} teams available, "
+            f"{'bracket' if target.stage_type == STAGE_TYPE_SINGLE_ELIM else 'stage'} wants {size}.",
         )
     if state.cut.tie_at_cut:
         state.cut_snapshot = ConfirmedCutSnapshot(
@@ -176,7 +178,10 @@ class AdvanceConfirmView(
         report.tied_at_cut_names = [team.name for team in seeded.tied_at_cut]
 
         try:
-            report.generated_count = len(generate_single_elim(target, actor=request.user))
+            generated = generate_fixtures(target, actor=request.user)
+            report.generated_count = getattr(generated, GENERATED_MATCH_COUNT_ATTR, None) or len(
+                generated
+            )
         except FixtureGenerationError as exc:
             return self._fail(report, "generate", str(exc))
 

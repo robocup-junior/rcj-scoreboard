@@ -19,6 +19,7 @@ from core.tests.factories import (
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
+    STAGE_TYPE_SWISS,
     Match,
     SoccerStageConfig,
 )
@@ -277,3 +278,46 @@ class TestTieAtCut:
         with pytest.raises(AutoSeedTieAtCut):
             auto_seed_from_source(target, confirm_cut=snapshot)
         assert not target.entries.exists()
+
+
+def _typed_target(source, stage_type, **config):
+    target = StageFactory(stage_type=stage_type, league=source.league, order=source.order + 1)
+    SoccerStageConfigFactory(stage=target, **config)
+    _link(target, source)
+    return target
+
+
+@pytest.mark.django_db
+class TestAnyTargetType:
+    @pytest.mark.parametrize(
+        ("stage_type", "config"),
+        [(STAGE_TYPE_SWISS, {"swiss_rounds": 2}), (STAGE_TYPE_ROUND_ROBIN, {"rr_legs": 1})],
+    )
+    def test_takes_every_source_team_ranked(self, stage_type, config):
+        source, _ = _source(5)
+        target = _typed_target(source, stage_type, **config)
+        result = auto_seed_from_source(target)
+        assert _seeded(result) == [(f"T{i}", i) for i in range(1, 6)]
+
+    def test_source_num_qualifiers_caps_the_capacity(self):
+        source, _ = _source(5)
+        with unlogged_writes("test data: a qualifier count"):
+            SoccerStageConfig.objects.filter(stage=source).update(num_qualifiers=3)
+        target = _typed_target(source, STAGE_TYPE_SWISS, swiss_rounds=2)
+        assert [name for name, _ in _seeded(auto_seed_from_source(target))] == ["T1", "T2", "T3"]
+
+    def test_withdrawn_source_teams_are_left_out(self):
+        source, teams = _source(4)
+        entry = source.entries.get(team=teams[0])
+        entry.status = StageEntry.Status.WITHDRAWN
+        entry.save()
+        target = _typed_target(source, STAGE_TYPE_SWISS, swiss_rounds=1)
+        assert [name for name, _ in _seeded(auto_seed_from_source(target))] == ["T2", "T3", "T4"]
+
+    def test_num_qualifiers_above_the_supply_is_under_supply(self):
+        source, _ = _source(3)
+        with unlogged_writes("test data: a qualifier count"):
+            SoccerStageConfig.objects.filter(stage=source).update(num_qualifiers=5)
+        target = _typed_target(source, STAGE_TYPE_SWISS, swiss_rounds=1)
+        with pytest.raises(AutoSeedError, match="N=5"):
+            auto_seed_from_source(target)
