@@ -1,0 +1,16 @@
+{# One placed item. `p` is a core.calendar.Placed. #}
+{% with item=p.item %}
+{% if item.kind == "window" %}
+  <div class="cal-window" style="grid-column:{{ p.col }};grid-row:{{ p.row|add:2 }} / span {{ p.row_span }}" aria-hidden="true"></div>
+{% else %}
+  {% if item.url %}<a href="{{ item.url }}"{% else %}<div{% endif %}
+    class="cal-item cal-{{ item.kind }}{% if item.state %} is-{{ item.state }}{% endif %}{% if item.lane == '*' %} cal-overlay{% endif %}"
+    style="grid-column:{{ p.col }} / span {{ p.col_span }};grid-row:{{ p.row|add:2 }} / span {{ p.row_span }}"
+    {% if item.reasons %}title="{{ item.reasons|join:'. ' }}"{% endif %}>
+    <span class="cal-item-title">{% if item.state == "flagged" %}<span class="cal-flag" aria-hidden="true">&#9888;</span>{% endif %}{{ item.label }}</span>
+    <span class="cal-item-time">{{ p.start_label }}&ndash;{{ p.end_label }}</span>
+    {% if item.detail %}<span class="cal-item-detail">{{ item.detail }}</span>{% endif %}
+    {% if item.reasons %}<span class="visually-hidden">Warning: {{ item.reasons|join:". " }}</span>{% endif %}
+  {% if item.url %}</a>{% else %}</div>{% endif %}
+{% endif %}
+{% endwith %}

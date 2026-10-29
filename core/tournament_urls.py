@@ -6,6 +6,7 @@ from core import mail_views
 from core.notifications import views as notification_views
 from core.views import (
     activity,
+    calendar,
     catigoal_import,
     event_block,
     field,
@@ -315,6 +316,7 @@ urlpatterns = [
     path("leagues/select/", league.LeagueSelectView.as_view(), name="league_select"),
     path("leagues/reorder/", league.LeagueReorderView.as_view(), name="league_reorder"),
     path("leagues/<str:abbrev>/", include(league_patterns)),
+    path("calendar/", calendar.CalendarView.as_view(), name="calendar"),
     path("blocks/", event_block.EventBlockListView.as_view(), name="event_block_list"),
     path("blocks/new/", event_block.EventBlockCreateView.as_view(), name="event_block_create"),
     path(

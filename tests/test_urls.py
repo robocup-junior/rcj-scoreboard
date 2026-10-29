@@ -195,6 +195,7 @@ EXPECTED_GATES = {
         "tournament:stage_next_round_confirm",
     },
     "CapabilityRequiredMixin(SCHEDULE_VIEW)": {
+        "tournament:calendar",
         "soccer:stage_progress",
     },
     "CapabilityRequiredMixin(SOCCER_INSPECT)": {
