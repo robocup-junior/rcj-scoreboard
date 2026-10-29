@@ -1,0 +1,41 @@
+{% extends "tournament/_base_tournament.html" %}
+{% block tournament_heading %}Team events{% endblock %}
+
+{% block tournament_content %}
+{% include "_back_link.html" %}
+<h2 class="h4 mb-3">Publish draft events</h2>
+{% if ready %}
+  <div class="alert alert-warning">
+    <strong>Publishing {{ ready|length }} event{{ ready|length|pluralize }} for {{ team_total }} team{{ team_total|pluralize }}.</strong>
+    {% if target == "public" %}They will appear on the public schedule too.{% else %}They will appear on each team's schedule.{% endif %}
+    Draft events stay staff-only until you do this.
+    <span class="small d-block mt-1">Notifications are not available yet: nobody is mailed.</span>
+  </div>
+{% else %}
+  <p class="text-muted">There are no drafts ready to publish.</p>
+{% endif %}
+{% if refused %}
+  <div class="alert alert-secondary">
+    <strong>{{ refused|length }} cannot be published yet</strong> (no team or league, no place or table, or cancelled):
+    <ul class="mb-0">{% for event in refused|slice:":10" %}<li><a href="{% url 'tournament:team_event_edit' slug=tournament.slug pk=event.pk %}">{{ event.name }}</a></li>{% endfor %}{% if refused|length > 10 %}<li>and {{ refused|length|add:"-10" }} more</li>{% endif %}</ul>
+  </div>
+{% endif %}
+<form method="post">
+  {% csrf_token %}
+  <input type="hidden" name="series" value="{{ series }}">
+  <input type="hidden" name="league" value="{{ league }}">
+  {% if ready %}
+    <div class="mb-3">
+      <label class="form-label" for="p-visibility">Show them to</label>
+      <select id="p-visibility" name="visibility" class="form-select" style="max-width:24rem">
+        <option value="teams"{% if target == "teams" %} selected{% endif %}>The teams (their schedule and portal)</option>
+        <option value="public"{% if target == "public" %} selected{% endif %}>Everyone (also the public schedule)</option>
+      </select>
+    </div>
+  {% endif %}
+  <div class="d-flex gap-2">
+    {% if ready %}<button type="submit" class="btn btn-primary">Publish {{ ready|length }} event{{ ready|length|pluralize }}</button>{% endif %}
+    <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}
