@@ -345,6 +345,7 @@ def _apply_changes(
     *,
     persist,
     confirm_blocked=False,
+    confirm_grid=False,
     accepted_problems=frozenset(),
     check_grid=False,
     check_five_minutes=False,
@@ -417,7 +418,7 @@ def _apply_changes(
     # A confirm (``confirm_blocked``) also accepts an overlap with a team event.
     open_events = {} if confirm_blocked else dict(event_confirmed)
     # A confirm (``confirm_blocked``) accepts every grid warning too.
-    open_grid = {} if confirm_blocked else dict(grid_confirmed)
+    open_grid = {} if confirm_grid or confirm_blocked else dict(grid_confirmed)
     # A confirm (``confirm_blocked``) also accepts a soft block (#411).
     open_soft = {} if confirm_blocked else dict(soft_confirmed)
     if open_blocked or open_rest or open_grid or open_events or open_soft:
@@ -544,6 +545,7 @@ def change_schedule(
     actor=None,
     persist=True,
     confirm_blocked=False,
+    confirm_grid=False,
     accepted_problems=frozenset(),
     expected_versions=None,
     check_grid=False,
@@ -563,6 +565,7 @@ def change_schedule(
     """
     kwargs = {
         "confirm_blocked": confirm_blocked,
+        "confirm_grid": confirm_grid,
         "accepted_problems": frozenset(accepted_problems),
         "check_grid": check_grid,
         "check_five_minutes": check_five_minutes,

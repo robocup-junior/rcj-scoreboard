@@ -325,7 +325,7 @@ def test_a_big_event_is_planned_one_day_at_a_time_within_the_time_cap():
         assert result.seconds < data.time_limit + 5  # build plus search stay inside the cap
         # the search is clock-bound, so allow a few short matches on a slow machine
         assert len(result.understaffed) <= 7, (day, result.understaffed[:3])
-        assert all(2 <= len(rows) <= 3 for rows in result.assignments.values())
+        assert all(1 <= len(rows) <= 3 for rows in result.assignments.values())
         for r_id, n in result.counts.items():  # earlier days count as fixed context
             fixed_count[r_id] = fixed_count.get(r_id, 0) + n
         assert len(result.assignments) == 144

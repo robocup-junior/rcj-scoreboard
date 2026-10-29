@@ -162,6 +162,8 @@ def test_auto_place_ignores_an_affiliation_rule_the_tournament_switched_off(
     preferred = eligible_referee(league, experience_level=5)
     eligible_referee(league, experience_level=4)
     match = pending_match(stage)
+    match.importance_override = 0.8
+    match.save(update_fields=["importance_override"])
     _affiliate(match.home_team, organizations=["Alpha"])
     _affiliate(preferred, organizations=["Alpha"])
     _rules(tournament, organization=False)

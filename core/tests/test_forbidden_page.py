@@ -30,20 +30,18 @@ def test_403_names_account_role_and_way_back(client, tournament, league):
     assert reverse("tournament:dashboard", kwargs={"slug": tournament.slug}) in body
 
 
-def test_403_outside_a_tournament_links_home(client, tournament):
+def test_tournament_create_sends_non_admins_to_the_organizer_request(client, tournament):
     client.force_login(make_caller("viewer", tournament))
     response = client.get("/tournaments/new/")
-    assert response.status_code == 403
-    body = response.content.decode()
-    assert "Only region admins and site admins can create tournaments." in body
-    assert f'href="{reverse("core:home")}"' in body
+    assert response.status_code == 302
+    assert response["Location"] == reverse("core:organizer_request_create")
 
 
-def test_403_for_tournament_create_points_to_a_site_admin(client, tournament):
+def test_tournament_create_does_not_show_stale_site_admin_advice(client, tournament):
     client.force_login(make_caller("viewer", tournament))
-    body = client.get("/tournaments/new/").content.decode()
-    assert REGION_ADVICE in body
-    assert TOURNAMENT_ADVICE not in body
+    response = client.get("/tournaments/new/")
+    assert response.status_code == 302
+    assert response["Location"] == reverse("core:organizer_request_create")
 
 
 def test_403_for_a_site_admin_page_points_to_a_site_admin(client):

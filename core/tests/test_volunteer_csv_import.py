@@ -35,9 +35,8 @@ def _roles_cell(tournament, cell, **person):
 @pytest.fixture
 def more_roles(tournament, vocabulary):
     """A general role, and a bare name ("Line Judge") that two leagues share."""
-    VolunteerRoleFactory(tournament=tournament, league=vocabulary["rescue"], name="Line Judge")
     VolunteerRoleFactory(tournament=tournament, league=vocabulary["soccer"], name="Line Judge")
-    return VolunteerRoleFactory(tournament=tournament, league=None, name="Desk")
+    return vocabulary["desk"]
 
 
 def test_a_wrong_header_is_a_file_error(tournament):
@@ -267,7 +266,15 @@ def test_bad_values_error_but_keep_the_row_renderable(tournament, column, value)
     assert column in row.errors
     # The preview renders row.data, so it must survive the error path.
     assert row.data["last_name"] == "B"
-    assert parsed.summary == {"create": 0, "update": 0, "error": 1, "new_roles": 0}
+    assert parsed.summary == {
+        "create": 0,
+        "update": 0,
+        "error": 1,
+        "new_roles": 0,
+        "staff_grants": 0,
+        "new_accounts": 0,
+        "emails": 0,
+    }
 
 
 def test_choice_labels_are_accepted_as_well_as_values(tournament):
@@ -300,12 +307,8 @@ HEADER = ",".join(COLUMN_ORDER)
 
 
 def _csv(*rows: dict, header: str = HEADER) -> io.BytesIO:
-    """Rows are dicts of column -> cell; unlisted columns are empty."""
-    columns = header.split(",")
-    lines = [header]
-    for row in rows:
-        lines.append(",".join(f'"{row.get(column, "")}"' for column in columns))
-    return io.BytesIO(("\n".join(lines) + "\n").encode("utf-8"))
+    """Compatibility wrapper for the shared uploaded CSV factory."""
+    return volunteer_csv(*rows, header=header)
 
 
 @pytest.fixture

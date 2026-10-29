@@ -7,9 +7,8 @@ from django.db.migrations.executor import MigrationExecutor
 BEFORE = [
     ("core", "0050_stageround_paired_at"),
     ("soccer", "0057_rest_strategies"),
-    ("soccer", "0044_soccerstageconfig_knockout_format"),
 ]
-AFTER = [("soccer", "0058_stage_intake_places")]
+AFTER = [("core", "0050_stageround_paired_at"), ("soccer", "0058_stage_intake_places")]
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

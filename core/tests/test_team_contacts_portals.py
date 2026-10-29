@@ -60,7 +60,7 @@ def test_migration_extracts_unique_legacy_addresses_and_preserves_source(league)
         mentor_email="PAT@example.test",
         members="Alex <alex@example.test>; pat@example.test; name without an address",
     )
-    migration = importlib.import_module("core.migrations.0027_team_contacts")
+    migration = importlib.import_module("core.migrations.0032_team_contacts")
     migration.migrate_contacts(apps, SimpleNamespace(connection=connection))
     assert set(team.contacts.values_list("email", "kind", "name")) == {
         ("pat@example.test", "mentor", "Pat"),
@@ -91,7 +91,7 @@ def test_legacy_contact_extraction_keeps_overlong_addresses_in_source_only(leagu
         {"email": "normal@example.test", "name": "", "kind": "member"}
     ]
     team = TeamFactory(league=league, members=members)
-    migration = importlib.import_module("core.migrations.0027_team_contacts")
+    migration = importlib.import_module("core.migrations.0032_team_contacts")
     migration.migrate_contacts(apps, SimpleNamespace(connection=connection))
     assert list(team.contacts.values_list("email", flat=True)) == ["normal@example.test"]
     team.refresh_from_db()

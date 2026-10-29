@@ -183,7 +183,11 @@ def test_apply_round_robin(host_client, league):
     assert (stage.stage_type, stage.status) == (STAGE_TYPE_ROUND_ROBIN, Stage.Status.DRAFT)
     config = stage.soccer_config
     assert (config.rr_legs, config.swiss_rounds, config.se_bracket_size) == (1, None, None)
-    assert (config.num_qualifiers, config.seed_source_stage) == (None, None)
+    assert (config.takes_from_place, config.takes_to_place, config.seed_source_stage) == (
+        1,
+        None,
+        None,
+    )
     assert _messages(response) == [
         "Created Round robin. Next: add the teams to Round robin, then generate its fixtures."
     ]
@@ -197,11 +201,11 @@ def test_apply_groups_and_knockout_links_the_seeding(host_client, league):
         ("Groups", 1, STAGE_TYPE_ROUND_ROBIN),
         ("Finals (top 4)", 2, STAGE_TYPE_SINGLE_ELIM),
     ]
-    assert (groups.soccer_config.rr_legs, groups.soccer_config.num_qualifiers) == (1, 4)
+    assert (groups.soccer_config.rr_legs, groups.soccer_config.takes_to_place) == (1, None)
     assert groups.soccer_config.seed_source_stage is None
     assert finals.soccer_config.se_bracket_size == 4
     assert finals.soccer_config.seed_source_stage == groups
-    assert finals.soccer_config.num_qualifiers is None
+    assert (finals.soccer_config.takes_from_place, finals.soccer_config.takes_to_place) == (1, 4)
     [message] = _messages(response)
     assert "give each one a group number from 1 to 3" in message
 
@@ -211,9 +215,10 @@ def test_apply_swiss_and_knockout(host_client, league):
     host_client.post(_apply_url(league), {"key": "swiss5-se8"})
     swiss, finals = league.stages.order_by("order")
     assert (swiss.stage_type, swiss.soccer_config.swiss_rounds) == (STAGE_TYPE_SWISS, 5)
-    assert swiss.soccer_config.num_qualifiers == 8
+    assert swiss.soccer_config.takes_to_place is None
     assert (finals.name, finals.soccer_config.se_bracket_size) == ("Finals (top 8)", 8)
     assert finals.soccer_config.seed_source_stage == swiss
+    assert (finals.soccer_config.takes_from_place, finals.soccer_config.takes_to_place) == (1, 8)
 
 
 def test_apply_refused_when_the_league_has_stages(host_client, stage):

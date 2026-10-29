@@ -41,7 +41,7 @@ def _upload(host_client, tournament, *rows):
 
 
 def _confirm(host_client, tournament):
-    return host_client.post(_url("volunteer_import_confirm", tournament), follow=True)
+    return post_confirm(host_client, tournament, {"confirm_staff": "on"}, follow=True)
 
 
 def test_a_foreign_volunteer_pk_is_not_found(host_client, tournament):
@@ -449,7 +449,15 @@ def test_import_creates_and_updates_in_one_pass(host_client, tournament, vocabul
         },
         {"first_name": "Ada", "last_name": "L", "email": "ada@example.org", "age": "32"},
     )
-    assert preview.context["summary"] == {"create": 1, "update": 1, "error": 0, "new_roles": 0}
+    assert preview.context["summary"] == {
+        "create": 1,
+        "update": 1,
+        "error": 0,
+        "new_roles": 0,
+        "staff_grants": 0,
+        "new_accounts": 0,
+        "emails": 0,
+    }
     _confirm(host_client, tournament)
 
     grace = Volunteer.objects.get(email="grace@example.org")

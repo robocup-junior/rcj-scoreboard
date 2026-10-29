@@ -36,13 +36,14 @@ def test_creating_a_plan_makes_linked_stages_with_their_configs():
         ("Finals", 2, "single_elim"),
     ]
     swiss, finals = (s.soccer_config for s in stages)
-    assert (swiss.swiss_rounds, swiss.num_qualifiers, swiss.seed_source_stage) == (4, 4, None)
+    assert (swiss.swiss_rounds, swiss.takes_to_place, swiss.seed_source_stage) == (4, None, None)
     assert (finals.se_bracket_size, finals.knockout_format, finals.seed_source_stage) == (
         4,
         "bracket",
         stages[0],
     )
     assert finals.third_place_match is True
+    assert (finals.takes_from_place, finals.takes_to_place) == (1, 4)
     assert SoccerStageConfig.objects.filter(stage__league=league).count() == 2
 
 

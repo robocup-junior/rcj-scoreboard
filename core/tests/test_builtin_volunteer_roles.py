@@ -280,7 +280,7 @@ def test_importing_applies_built_in_roles_but_a_removed_one_becomes_a_custom_rol
         {"first_name": "Rhea", "last_name": "Fairplay", "assigned_roles": "Referee"},
     )
     host_client.post(_url("volunteer_import", tournament), {"csv_file": upload})
-    host_client.post(_url("volunteer_import_confirm", tournament))
+    post_confirm(host_client, tournament, {"confirm_staff": "on"})
 
     assert _held(tournament, "judy@example.test") == {JUDGE, SCOREKEEPER}
     assert any("judy@example.test" in message.to for message in mail.outbox)

@@ -511,7 +511,6 @@ PUBLIC_POST = {"rescue:stage_ranking": Cap.LEAGUE_CONFIGURE}
 EMPTY_POST_404 = frozenset(
     {
         "soccer:robot_module_attach",  # module_pk
-        "soccer:inspection_standard_item",  # key
         "rescue:document_config_teams",  # team_pk
         "rescue:stage_schedule",  # action
         "rescue:document_review_assignments",  # block / reviewer
@@ -643,10 +642,11 @@ EXCEPTIONS: dict[str, Rule] = {
         denied=Outcome.NOT_FOUND,
     ),
     "tournament:my_notifications": Rule(
-        # Contacts of a team here pass too; the matrix has no such caller, so only the linked
-        # referees show up as allowed. The view's own tests cover contacts.
-        lambda c, w: c.referee_linked,
-        "the caller is a contact of a team here or a linked referee (403 for everyone else)",
+        # Hosts, staff and volunteers are eligible to run team events and can manage their own
+        # event-email opt-in. The matrix models these as tournament seats/roles. Contacts of
+        # teams and linked referees also pass; only linked referees appear as separate callers.
+        lambda c, w: c.referee_linked or c.kind == "host" or bool(c.roles),
+        "the caller is a team contact, linked referee, or a host/staff account eligible to run an event",
     ),
     "tournament:my_matches_calendar": Rule(
         lambda c, w: c.referee_linked,

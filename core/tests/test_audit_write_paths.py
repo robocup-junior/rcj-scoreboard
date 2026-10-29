@@ -50,6 +50,14 @@ NO_LOG_NEEDED = {
         "transient clear of the teams so none is in two rows at once; every row is then "
         "saved, which writes the audit entry (DEBUG-only replay of a past event)"
     ),
+    "core/ical/sync.py::_finish": (
+        "CalendarSyncRun rows are retained operational sync history, deliberately not auditlog "
+        "models; clearing a superseded held_plan expires a pending apply proposal"
+    ),
+    "core/notifications/planner.py::_write": (
+        "notification recipient/item states are derived planner cursors and delivery dedupe "
+        "state, not user-authored tournament changes; delivery rows are separately processed"
+    ),
 }
 
 

@@ -6,7 +6,7 @@
 {% block tournament_actions %}<a class="btn" href="{{ back_url }}">Back to the schedule</a>{% endblock %}
 {% block tournament_content %}
 <div class="ripple-preview">
-  <p class="muted">Nothing has changed yet. Each collision below can be fixed by shifting the other match too, or left flagged: it is then applied as it is and shows under schedule problems. All times in <strong>{{ tz_name }}</strong>.</p>
+  <p class="muted">Nothing has changed yet. Each collision below can be fixed by shifting the other match too, or left flagged: it is then applied as it is and shows under schedule problems. Applying a shift with an off-grid start confirms that warning. All times in <strong>{{ tz_name }}</strong>.</p>
   {% if preview_errors %}
     <div class="alert alert-error" role="alert"><strong>This shift cannot be applied.</strong>
       <ul>{% for error in preview_errors %}<li>{{ error }}</li>{% endfor %}</ul></div>
@@ -45,7 +45,7 @@
                 <tr data-collision="{{ row.collision.kind }}">
                   <td class="mono">{{ row.collision.match.code }}</td>
                   <td>{{ row.label }}: {{ row.collision.message }}</td>
-                  <td>{% if row.can_pull %}<button class="btn btn-sm" type="submit" name="action" value="add:{{ row.collision.other.pk }}">Shift {{ row.collision.other.code }} too</button>{% elif row.foreign %}<span class="muted">Another league: ask its committee</span>{% else %}<span class="muted">Can only be left flagged</span>{% endif %}</td>
+                  <td>{% if row.can_pull %}<button class="btn btn-sm" type="submit" name="action" value="add:{{ row.collision.other.pk }}">Shift {{ row.collision.other.code }} too</button>{% elif row.foreign %}<span class="muted">Another league: ask its committee</span>{% elif row.collision.kind == "off_grid" %}<span class="muted">Confirmed when you apply</span>{% else %}<span class="muted">Can only be left flagged</span>{% endif %}</td>
                 </tr>
               {% endfor %}
             </tbody>
@@ -65,7 +65,7 @@
       {% csrf_token %}
       <input type="hidden" name="action" value="apply">
       <input type="hidden" name="token" value="{{ ripple.token }}">
-      <button class="btn btn-primary" type="submit">{% if rows %}Apply and leave {{ rows|length }} problem{{ rows|length|pluralize }} flagged{% else %}Apply the shift{% endif %}</button>
+      <button class="btn btn-primary" type="submit">{% if ripple.has_off_grid %}Confirm and apply shift{% elif rows %}Apply and leave {{ rows|length }} problem{{ rows|length|pluralize }} flagged{% else %}Apply the shift{% endif %}</button>
     </form>
   {% endif %}
 </div>

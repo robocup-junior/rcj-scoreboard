@@ -359,6 +359,7 @@ def test_opting_out_works_on_an_archived_tournament_but_switching_on_is_refused(
     assert not optin.active
 
 
+@override_settings(RATELIMIT_ENABLE=True)
 def test_manage_post_is_rate_limited_per_ip(optin, client):
     statuses = [client.post(manage_url(optin), {"reminders": "on"}).status_code for _ in range(31)]
     assert statuses[:30] == [200] * 30 and statuses[30] == 429

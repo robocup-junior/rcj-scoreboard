@@ -207,6 +207,7 @@ TAGS: dict[str, Tags] = {
     ),
     "core.StaffGrant": _none(ACCESS, "a role over the whole tournament"),
     "core.TournamentMembership": _none(ACCESS, "a host of the whole tournament"),
+    "core.TodoDismissal": _none(SETUP, "a dismissed to-do key is tournament-wide"),
     "core.Volunteer": _none(SETUP, "volunteers are tournament-wide"),
     "core.VolunteerRole": Tags(
         SETUP, leagues=("league_id",)
@@ -238,6 +239,7 @@ TAGS: dict[str, Tags] = {
     "soccer.FieldAvailability": Tags(SETUP, leagues=("field__leagues__id",), fields=("field_id",)),
     "soccer.Referee": Tags(SETUP, referees=("pk",)),
     "soccer.RefereeAvailability": Tags(SETUP, referees=("referee_id",)),
+    "soccer.RefereePlanSettings": _none(SETUP, "planner weights are tournament-wide"),
     "soccer.RefereeLeagueEligibility": Tags(
         SETUP, leagues=("league_id",), referees=("referee_id",)
     ),
