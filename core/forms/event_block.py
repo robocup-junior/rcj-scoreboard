@@ -70,3 +70,10 @@ class EventBlockForm(forms.ModelForm):
                 where = league.abbrev if league else "all leagues"
                 self.add_error("kind", f"There is already a lunch window on this day for {where}.")
         return cleaned
+
+    def save(self, commit=True):
+        # A hand edit of an imported block keeps the edit: the feed stops overwriting it and
+        # flags upstream changes instead (#411). "Re-sync this block" clears the flag.
+        if self.instance.pk and self.instance.source_id and self.changed_data:
+            self.instance.locally_edited = True
+        return super().save(commit=commit)

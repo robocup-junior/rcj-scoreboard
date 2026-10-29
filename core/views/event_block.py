@@ -48,7 +48,7 @@ class EventBlockListView(_BlockAccessMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        blocks = list(self.tournament.event_blocks.select_related("league"))
+        blocks = list(self.tournament.event_blocks.select_related("league", "source"))
         for block in blocks:
             block.editable = self.can_edit(block)
         ctx["days"] = [(day, list(rows)) for day, rows in groupby(blocks, key=lambda b: b.date)]

@@ -155,6 +155,8 @@ TAGS: dict[str, Tags] = {
     # yet (they are set after the insert, by a link entry that names them).
     "core.EventBlock": Tags(SETUP, leagues=("league_id",)),
     # Rotating or revoking a team link concerns that team; the whole-event link has neither.
+    "core.CalendarFeed": _none(SETUP, "an import feed applies to the event or to chosen leagues"),
+    "core.CalendarFeedRule": _none(SETUP, "a kind rule of a feed"),
     "core.CalendarExportLink": Tags(SETUP, leagues=("league_id",), teams=("team_id",)),
     "core.Field": Tags(
         SETUP,
