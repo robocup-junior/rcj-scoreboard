@@ -22,7 +22,7 @@
 </div>
 <div class="soccer-editor-actions">
   <button class="btn btn-primary" type="submit"{% if schedule_stale %} disabled{% endif %}>Save schedule</button>
-  {% if schedule_needs_confirm %}<button class="btn" type="submit" name="confirm_blocked" value="1">Confirm: place it in the blocked period anyway</button>{% endif %}
+  {% if schedule_needs_confirm %}<button class="btn" type="submit" name="confirm_blocked" value="1">Confirm: place it there anyway</button>{% endif %}
   <button class="btn" type="submit" name="action" value="preview" data-preview-button>Check conflicts</button>
   {% if quick_edit %}<button class="soccer-text-button" type="button" data-close-editor>Cancel</button>{% else %}<a class="soccer-text-button" href="{{ return_url }}">Cancel</a>{% endif %}
 </div>

@@ -101,6 +101,15 @@ class ScheduleTemplate(models.Model):
             "regional event, where everyone is from the same region."
         ),
     )
+    rest_free_slots = models.PositiveSmallIntegerField(
+        default=1,
+        validators=[MaxValueValidator(5)],
+        verbose_name="Rest between matches (slots)",
+        help_text=(
+            "Free slots a team gets between two of its matches. Auto-place keeps to it and "
+            "asking to break it by hand needs a confirmation. 0 turns the rule off."
+        ),
+    )
     autoplace_enabled = models.BooleanField(
         default=True,
         help_text=(

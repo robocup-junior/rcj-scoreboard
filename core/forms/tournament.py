@@ -879,6 +879,7 @@ class ScheduleTemplateForm(forms.ModelForm):
         "conflict_rule_recorded",
         "conflict_rule_organization",
         "conflict_rule_region",
+        "rest_free_slots",
         "autoplace_enabled",
         "conflict_rules_shown",
     ]
@@ -892,6 +893,7 @@ class ScheduleTemplateForm(forms.ModelForm):
             "conflict_rule_recorded",
             "conflict_rule_organization",
             "conflict_rule_region",
+            "rest_free_slots",
             "autoplace_enabled",
         ]
         help_texts = {
@@ -918,6 +920,9 @@ class ScheduleTemplateForm(forms.ModelForm):
             self.data = self.data.copy()
             if self.instance.referees_per_match_max is not None:
                 self.data["referees_per_match_max"] = self.instance.referees_per_match_max
+        if self.is_bound and "rest_free_slots" not in self.data:
+            self.data = self.data.copy()
+            self.data["rest_free_slots"] = self.instance.rest_free_slots
         for attr, name in self.DURATION_FIELDS.items():
             self.fields[name].initial = self._stored_minutes(attr)
 
