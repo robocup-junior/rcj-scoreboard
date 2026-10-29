@@ -147,11 +147,30 @@ class LeagueCreateView(
                 from rescue.documents import sync_reviewer_rows
 
                 sync_reviewer_rows(self.tournament)
+                if self.object.league_type == League.Type.SOCCER:
+                    messages.info(
+                        self.request,
+                        "League created. Its team materials (team description paper, poster, video "
+                        "and engineering journal) are not set up yet: this page offers to do that.",
+                    )
         return response
 
 
 class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
     template_name = "league/detail.html"
+
+    def _materials_offer(self):
+        """The standard soccer materials this league could be set up with, offered (never
+        created) to those who configure materials. Empty when there is nothing to offer."""
+        if (
+            self.league.league_type != League.Type.SOCCER
+            or self.tournament.is_archived
+            or Cap.DOCS_CONFIGURE not in self.staff.caps(self.league)
+        ):
+            return []
+        from rescue.materials import materials_offer
+
+        return materials_offer(self.league)
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -204,6 +223,7 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
         ):
             ctx.update(self._format_suggestions_context())
         self._add_todo(ctx, todo_ctx, todo_items)
+        ctx["materials_offer"] = self._materials_offer()
 
         # Standings panel for the latest stage that has matches.
         featured = next((s for s in reversed(stages) if s.fixture_summary), None)

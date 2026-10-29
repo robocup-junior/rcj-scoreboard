@@ -12,6 +12,11 @@ app_name = "materials"
 urlpatterns = [
     path("materials/", materials.MaterialsHubView.as_view(), name="hub"),
     path(
+        "leagues/<str:abbrev>/materials/setup/",
+        materials.LeagueMaterialsSetupView.as_view(),
+        name="league_setup",
+    ),
+    path(
         "leagues/<str:abbrev>/materials/<slug:kind>/",
         materials.MaterialConfigView.as_view(),
         name="config",

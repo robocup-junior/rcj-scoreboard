@@ -122,6 +122,7 @@ EXPECTED_GATES = {
         "soccer:award_scores",
     },
     "CapabilityRequiredMixin(DOCS_CONFIGURE)": {
+        "materials:league_setup",
         "materials:review_assignments",
         "soccer:award_ranking_settings",
         "materials:review_config",

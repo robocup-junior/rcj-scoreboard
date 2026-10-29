@@ -1,0 +1,15 @@
+{# The offer to set up a soccer league's standard materials (#402). Needs: league, offer (list), next ("hub" or empty). Creates nothing until the button is pressed. #}
+<form method="post" action="{% url 'materials:league_setup' slug=tournament.slug abbrev=league.abbrev %}" class="panel mt-3 materials-offer">
+  {% csrf_token %}
+  <input type="hidden" name="next" value="{{ next }}">
+  <div class="panel-head"><div class="panel-title">Set up the standard materials for {{ league.abbrev }}</div></div>
+  <div class="panel-body">
+    <p class="muted">Nothing is set up yet. This would add the following, with these starting values; every one can be changed or switched off afterwards in its settings.</p>
+    <ul class="list-unstyled">
+      {% for item in offer %}
+        <li><label><input type="checkbox" name="kinds" value="{{ item.kind }}" checked> <strong>{{ item.label }}</strong> <span class="muted">&middot; {{ item.requirement|lower }}, handed in as {{ item.hand_in|lower }}{% if item.points %}, worth {{ item.points }} point{{ item.points|pluralize }} in the award ranking{% else %}, reviewed but not scored{% endif %}</span></label></li>
+      {% endfor %}
+    </ul>
+    <button type="submit" class="btn btn-primary">Set up the standard materials for {{ league.abbrev }}</button>
+  </div>
+</form>
