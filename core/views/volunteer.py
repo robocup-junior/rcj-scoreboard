@@ -88,18 +88,19 @@ def _sport(value) -> str:
     return value if value in SPORT_LIST_URLS else ""
 
 
-def editable_options(tournament, sport: str, *, is_host: bool) -> list:
-    """The roles a page may show and set: all of them, or on a sport's page that sport's
-    and the general ones. Committee roles stay with hosts, as on Users & roles."""
+def sport_options(tournament, sport: str) -> list:
+    """The roles of a sport's page: that sport's and the general ones (all without a sport)."""
     options = role_options(tournament)
-    if not sport:
+    return [option for option in options if option.league_type in ("", sport)] if sport else options
+
+
+def editable_options(tournament, sport: str, *, is_host: bool) -> list:
+    """The roles a page may show and set. On a sport's page committee roles stay with
+    hosts, as on Users & roles."""
+    options = sport_options(tournament, sport)
+    if not sport or is_host:
         return options
-    return [
-        option
-        for option in options
-        if option.league_type in ("", sport)
-        and (is_host or not (option.builtin and ROLES[option.token].committee))
-    ]
+    return [option for option in options if not (option.builtin and ROLES[option.token].committee)]
 
 
 class _VolunteerAccessMixin(_VolunteerManagerMixin):
@@ -123,6 +124,10 @@ class _VolunteerAccessMixin(_VolunteerManagerMixin):
     @cached_property
     def options(self):
         return editable_options(self.tournament, self.sport, is_host=self.is_host)
+
+    @cached_property
+    def list_url(self) -> str:
+        return self.url(SPORT_LIST_URLS.get(self.sport, "tournament:volunteer_list"))
 
 
 class VolunteerListView(_VolunteerAccessMixin, ListView):
@@ -178,7 +183,7 @@ class VolunteerListView(_VolunteerAccessMixin, ListView):
         ctx["is_host"] = self.is_host
         ctx["sport"] = self.sport
         ctx["sport_label"] = League.Type(self.sport).label if self.sport else ""
-        ctx["list_url"] = self.url(SPORT_LIST_URLS.get(self.sport, "tournament:volunteer_list"))
+        ctx["list_url"] = self.list_url
         ctx["assign_url"] = self.url("tournament:volunteer_inline_assign") + (
             f"?sport={self.sport}" if self.sport else ""
         )
@@ -273,11 +278,10 @@ def assignment_stats(tournament, sport="") -> dict:
     the filtered page, so a filter cannot hide what is left to do. Built-in roles count too.
     """
     volunteers = tournament.volunteers.only("pk", "user_id")
-    options = role_options(tournament)
     leagues = tournament.leagues.all()
+    options = sport_options(tournament, sport)
     if sport:
         volunteers = volunteers.filter(league_type=sport)
-        options = [option for option in options if option.league_type in ("", sport)]
         leagues = leagues.filter(league_type=sport)
     held = assigned_tokens(tournament, volunteers)
     per_volunteer = [len(tokens) for tokens in held.values()]
@@ -386,19 +390,18 @@ class VolunteerInlineAssignView(_VolunteerAccessMixin, View):
         return volunteer, keys
 
     def respond(self, request, message: str, *, ok: bool):
-        sport = self.sport
         if request.headers.get("X-Requested-With") == "fetch":
             # The counts move with every save, so hand back fresh markup for them.
             stats = render_to_string(
                 "volunteer/_stats.html",
-                assignment_stats(self.tournament, sport=sport),
+                assignment_stats(self.tournament, sport=self.sport),
                 request=request,
             )
             return JsonResponse(
                 {"ok": ok, "message": message, "stats": stats}, status=200 if ok else 400
             )
         (messages.success if ok else messages.error)(request, message)
-        back = self.url(SPORT_LIST_URLS.get(sport, "tournament:volunteer_list"))
+        back = self.list_url
         query = request.POST.get("query", "")
         return redirect(f"{back}?{query}" if query else back)
 

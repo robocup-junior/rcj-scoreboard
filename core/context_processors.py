@@ -8,7 +8,7 @@ from functools import lru_cache
 
 from django.contrib import messages
 from django.contrib.messages import constants as message_constants
-from django.db.models import Count, Prefetch
+from django.db.models import Count
 from django.urls import reverse
 from django.utils import timezone
 
@@ -17,7 +17,6 @@ from core.models import (
     League,
     PendingToast,
     RegionAdmin,
-    Stage,
     Team,
     TournamentMembership,
     UserPreference,
@@ -25,7 +24,7 @@ from core.models import (
 from core.nav_sections import resolve_section
 from core.roles import Cap
 from core.scopes import staff_snapshot, tournaments_visible_to
-from core.sports import sport_tree
+from core.sports import STAGES_PREFETCH, page_sport, sport_tree
 
 logger = logging.getLogger(__name__)
 
@@ -77,8 +76,7 @@ def _account_context(user, is_region_admin):
 
 
 def _tournament_context(user, slug, is_region_admin, match, section_key):
-    """Signed-in tournament context, plus the page's league and the per-league caps lookup
-    (both reused by the breadcrumb trail)."""
+    """Signed-in tournament context, plus the page's league (reused by the breadcrumb trail)."""
     from rescue.models import RescueDocumentReviewer
     from soccer.models import Referee
 
@@ -92,9 +90,7 @@ def _tournament_context(user, slug, is_region_admin, match, section_key):
         .order_by("order", "name")
         .select_related("inspection_profile")
         .annotate(nav_team_count=Count("teams"))
-        .prefetch_related(
-            Prefetch("stages", queryset=Stage.objects.order_by("order"), to_attr="nav_stages")
-        )
+        .prefetch_related(STAGES_PREFETCH)
     )
     current_league = crumbs.find_league(match, leagues)
 
@@ -169,7 +165,7 @@ def _tournament_context(user, slug, is_region_admin, match, section_key):
         ctx["role_label"] = membership_role  # tournament role outranks site/region labels
     elif labels := snapshot.role_labels():
         ctx["role_label"] = ", ".join(labels)
-    return ctx, current_league, snapshot.caps
+    return ctx, current_league
 
 
 def nav(request):
@@ -182,23 +178,22 @@ def nav(request):
     section = resolve_section(getattr(match, "view_name", None))
     if section is not None:
         ctx["nav_section_key"] = section.key
-    league, league_caps, leagues_loaded = None, lambda league: frozenset(), False
+    league = None
     if user is not None and user.is_authenticated:
         is_region_admin = RegionAdmin.objects.filter(user=user).exists()
         ctx.update(_account_context(user, is_region_admin))
         if slug is not None:
-            tournament_ctx, league, league_caps = _tournament_context(
+            tournament_ctx, league = _tournament_context(
                 user, slug, is_region_admin, match, ctx["nav_section_key"]
             )
             ctx.update(tournament_ctx)
-            leagues_loaded = True
+    elif slug is not None:
+        league = crumbs.find_league(match)
     if slug is not None:
-        if not leagues_loaded:
-            league = crumbs.find_league(match)
-        ctx["nav_crumbs"] = crumbs.trail(match, section, request.path, league, league_caps)
-        sport = crumbs.page_sport(league, section)
+        ctx["nav_crumbs"] = crumbs.trail(match, section, request.path, league)
         ctx["nav_show_results_desk"] = (
-            Cap.RESULTS_ENTER in ctx["nav_soccer_caps"] and sport != League.Type.RESCUE
+            Cap.RESULTS_ENTER in ctx["nav_soccer_caps"]
+            and page_sport(league, ctx["nav_section_key"]) != League.Type.RESCUE
         )
     return ctx
 

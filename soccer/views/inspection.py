@@ -265,7 +265,6 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
             unassigned_modules=Module.objects.filter(
                 tournament=self.tournament, robot__isnull=True
             ).order_by("mac_address"),
-            can_manage_modules=self.holds(Cap.SOCCER_MODULES_MANAGE),
         )
         return render(self.request, self.template_name, context, status=status)
 
@@ -421,9 +420,7 @@ class ModuleRegistryView(_ModuleFormView):
 
     def get_context_data(self, **kwargs):
         modules = Module.objects.filter(tournament=self.tournament).select_related("robot__team")
-        return super().get_context_data(
-            modules=modules, can_manage_modules=self.holds(Cap.SOCCER_MODULES_MANAGE), **kwargs
-        )
+        return super().get_context_data(modules=modules, **kwargs)
 
 
 class ModuleEditView(FormPageMixin, _ModuleFormView):

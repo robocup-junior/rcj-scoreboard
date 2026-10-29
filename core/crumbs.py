@@ -10,10 +10,7 @@ from dataclasses import dataclass
 from django.urls import reverse
 
 from core.models import League
-from core.sports import SPORTS, SPORTS_BY_KEY, stage_url
-
-# Section keys (core.nav_sections) that belong to a sport even without a league in the URL.
-_SECTION_SPORT = {key: sport.key for sport in SPORTS for key in sport.sections}
+from core.sports import SPORTS_BY_KEY, page_sport, stage_url
 
 
 @dataclass(frozen=True)
@@ -34,40 +31,39 @@ def find_league(match, leagues=None):
     ).first()
 
 
-def page_sport(league, section) -> str | None:
-    """The sport the page belongs to, from its league (if any) or its section."""
-    if league is not None:
-        return league.league_type
-    return _SECTION_SPORT.get(section.key) if section is not None else None
+def _stage_crumb(slug, league, pk) -> Crumb | None:
+    """The league's stage ``pk``; its link is the one the sidebar gave it (``nav_url``), or
+    the public one for a league the sidebar did not load."""
+    stages = getattr(league, "nav_stages", None)
+    stage = (
+        next((st for st in stages if st.pk == pk), None)
+        if stages is not None
+        else league.stages.filter(pk=pk).first()
+    )
+    if stage is None:
+        return None
+    return Crumb(stage.name, getattr(stage, "nav_url", None) or stage_url(slug, league, stage, ()))
 
 
-def trail(match, section, path, league, league_caps=lambda league: frozenset()) -> list[Crumb]:
+def trail(match, section, path, league) -> list[Crumb]:
     slug = match.kwargs.get("slug")
     view_name = getattr(match, "view_name", None) or ""
-    sport = SPORTS_BY_KEY.get(page_sport(league, section))
+    sport = SPORTS_BY_KEY.get(page_sport(league, section.key if section else None))
     crumbs = []
     if sport is not None and sport.landing:
-        crumbs.append(Crumb(sport.label, reverse(sport.landing, kwargs={"slug": slug})))
-        tool = next((t for t in sport.tools if view_name.startswith(t.prefixes)), None)
+        crumbs.append(Crumb(sport.label, sport.url(slug)))
+        tool = next((t for t in sport.tools if t.owns(view_name)), None)
         if tool is not None:
-            crumbs.append(Crumb(tool.label, reverse(tool.url_name, kwargs={"slug": slug})))
+            crumbs.append(Crumb(tool.label, tool.url(slug)))
     elif section is not None:
         url = reverse(section.landing, kwargs={"slug": slug}) if section.landing else None
         crumbs.append(Crumb(section.label, url))
     if league is not None:
         kwargs = {"slug": slug, "abbrev": league.abbrev}
         crumbs.append(Crumb(league.abbrev, reverse("tournament:league_detail", kwargs=kwargs)))
-        if "stages/<int:pk>" in (getattr(match, "route", None) or ""):
-            pk = match.kwargs.get("pk")
-            stages = getattr(league, "nav_stages", None)
-            stage = (
-                next((st for st in stages if st.pk == pk), None)
-                if stages is not None
-                else league.stages.filter(pk=pk).first()
-            )
-            if stage is not None:
-                url = stage_url(slug, league, stage, league_caps(league))
-                crumbs.append(Crumb(stage.name, url))
+        in_stage = "stages/<int:pk>" in (getattr(match, "route", None) or "")
+        if in_stage and (stage := _stage_crumb(slug, league, match.kwargs.get("pk"))):
+            crumbs.append(stage)
     # The page itself is the last crumb: shown, not linked.
     if crumbs and crumbs[-1].url == path:
         crumbs[-1] = Crumb(crumbs[-1].label, None)
