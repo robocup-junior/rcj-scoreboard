@@ -18,6 +18,7 @@ _KIND_LABELS = {
     "unknown_stage": "Skipped — stage type could not be recognized",
     "score_not_imported": "Score not imported (tied knockout)",
     "event_no_time": "Skipped — an interview entry with no start time",
+    "event_team_unmatched": "Interview imported without its team (no single team of that name)",
     "field_not_usable": "Field not open to the match's league (imported without a field)",
 }
 

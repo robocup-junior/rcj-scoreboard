@@ -105,12 +105,13 @@ def test_reimport_changes_nothing_and_duplicates_nothing():
 def test_a_republished_entry_updates_an_unchanged_event_and_keeps_attached_teams():
     run()
     event = TeamEvent.objects.get(external_ref__catigoal__number=216)
-    team = Team.objects.first()
+    team = Team.objects.exclude(name="AIR").first()
     event.teams.add(team)
     result = run(edit_matches=republish(216, pitch="Room 9"))
     assert result.updated["events"] == 1
     event.refresh_from_db()
-    assert event.place == "Room 9" and list(event.teams.all()) == [team]
+    assert event.place == "Room 9"
+    assert {t.name for t in event.teams.all()} == {team.name, "AIR"}
 
 
 def test_a_hand_edited_event_is_never_overwritten_and_is_listed():
@@ -123,3 +124,35 @@ def test_a_hand_edited_event_is_never_overwritten_and_is_listed():
     assert event.place == "Room Z"
     assert result.updated["events"] == 0
     assert any(w.kind == "event_hand_edited" for w in result.warnings)
+
+
+def test_an_imported_interview_attaches_the_real_team_it_names():
+    run()
+    sample = TeamEvent.objects.get(external_ref__catigoal__number=216)
+    (attached,) = sample.teams.all()
+    assert attached.name == "AIR"
+    # The real team in its competitive league, not a copy in the interview pseudo-league.
+    assert attached.league.name == "Lightweight"
+    assert not League.objects.filter(name__icontains="interview").exists()
+    assert attached.external_ref["catigoal"]["id"] == 2134
+
+
+def test_interviews_of_teams_from_different_leagues_each_attach_their_own_team():
+    run()
+    attached = [(e, t) for e in TeamEvent.objects.all() for t in e.teams.all()]
+    assert len({t.league_id for _e, t in attached}) > 1 or len(attached) > 1
+    for event, team in attached:
+        assert team.name.lower() in event.name.lower()
+        assert team.league.tournament_id == event.tournament_id
+
+
+def test_an_interview_whose_team_is_not_found_is_listed_and_left_without_one():
+    def rename(payload):
+        for row in payload["matches"]:
+            if row["number"] == 216:
+                row["team1"] = {**row["team1"], "name": "Nobody Known"}
+
+    plan, _ = plan_for(edit_matches=rename)
+    assert any(w.kind == "event_team_unmatched" for w in plan.warnings)
+    event = next(e for e in plan.events if e.number == 216)
+    assert event.team_cids == ()
