@@ -11,7 +11,11 @@ team in its audience (its own teams and the teams of its leagues, as of now):
   by the planner, so a first publish of 150 interview slots is one message per contact.
 * the reminder lead is the event's own ``reminder_lead_minutes`` when set, else the
   tournament's; the wording reads "Interview in 15 minutes, Room B".
-* never in an item: the staff note, linked staff, other teams.
+* the people running an event (its linked referees, and referees linked to its accounts) get
+  the same items on their own referee seat: a reminder and the same change lines ("when
+  assigned to referee, to interview etc."). They need their own #184 opt-in, like anyone, and
+  an account that is not a referee in this tournament has no seat to notify.
+* never in an item: the staff note, the staff's names, other teams.
 """
 
 from __future__ import annotations
@@ -24,6 +28,39 @@ from core.team_event_models import TeamEvent
 from core.team_events import audiences
 
 
+def staff_referee_ids(events) -> dict[int, set[int]]:
+    """``{event pk: referee ids}`` of the active, login-linked referees running each event:
+    those linked on the event and the referees linked to the accounts linked on it."""
+    from soccer.models import Referee
+
+    events = list(events)
+    user_ids = {user.pk for event in events for user in event.staff_users.all()}
+    by_user = (
+        dict(
+            Referee.objects.filter(
+                tournament_id__in={e.tournament_id for e in events},
+                active=True,
+                user_id__in=user_ids,
+            ).values_list("user_id", "pk")
+        )
+        if user_ids
+        else {}
+    )
+    linked = set(
+        Referee.objects.filter(
+            pk__in={r.pk for e in events for r in e.staff_referees.all()},
+            active=True,
+            user__isnull=False,
+        ).values_list("pk", flat=True)
+    )
+    found = {}
+    for event in events:
+        ids = {r.pk for r in event.staff_referees.all() if r.pk in linked}
+        ids |= {by_user[u.pk] for u in event.staff_users.all() if u.pk in by_user}
+        found[event.pk] = ids
+    return found
+
+
 @provider
 def team_event_items(tournament) -> list[Item]:
     events = list(
@@ -32,11 +69,12 @@ def team_event_items(tournament) -> list[Item]:
             visibility__in=[TeamEvent.Visibility.TEAMS, TeamEvent.Visibility.PUBLIC],
         )
         .select_related("field")
-        .prefetch_related("teams", "leagues")
+        .prefetch_related("teams", "leagues", "staff_referees", "staff_users")
     )
     if not events:
         return []
     members = audiences(events)
+    staff = staff_referee_ids(events)
     now = timezone.now()
     items = []
     for event in events:
@@ -46,11 +84,13 @@ def team_event_items(tournament) -> list[Item]:
             "name": event.name,
             "status": event.status,
         }
-        for team_id in sorted(members[event.pk]):
+        scopes = [("team", team_id) for team_id in sorted(members[event.pk])]
+        scopes += [("referee", referee_id) for referee_id in sorted(staff[event.pk])]
+        for scope in scopes:
             items.append(
                 Item(
                     key=f"event:{event.pk}",
-                    scope=("team", team_id),
+                    scope=scope,
                     title=event.name,
                     start=event.starts_at,
                     fp=fp,
@@ -76,14 +116,19 @@ def affected_recipients(tournament, events, target: str) -> dict | None:
         return None
     events = list(events)
     team_ids = set().union(*audiences(events).values()) if events else set()
-    addresses = set()
+    staff_ids = set().union(*staff_referee_ids(events).values()) if events else set()
+    addresses, staff_addresses = set(), set()
     for email, aud in audience(tournament).items():
         if aud.team_ids & team_ids or (
             target == TeamEvent.Visibility.PUBLIC and aud.follow_team_ids & team_ids
         ):
             addresses.add(email)
+        if aud.referee_ids & staff_ids:
+            addresses.add(email)
+            staff_addresses.add(email)
     return {
         "addresses": len(addresses),
+        "staff": len(staff_addresses),
         "teams": len(team_ids),
         "events": len(events),
         "batch_minutes": conf.batch_minutes,

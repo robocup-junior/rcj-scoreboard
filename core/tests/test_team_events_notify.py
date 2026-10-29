@@ -14,7 +14,7 @@ from core.notifications import optin as optins
 from core.notifications.planner import plan_tournament
 from core.team_events import set_cancelled
 from core.team_events_notify import affected_recipients, team_event_items
-from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
+from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -230,3 +230,105 @@ def test_an_archived_tournament_plans_nothing(world):
     world.tournament.is_archived = True
     world.tournament.save(update_fields=["is_archived"])
     assert plan(world, at(13, 30)) == [] and not deliveries()
+
+
+# --- the people running an event (#435, decision 2026-10-29) -----------------------------
+
+
+def staff_referee(w, email="ref@example.test", *, optin=True):
+    from soccer.tests.factories import RefereeFactory
+
+    referee = RefereeFactory(
+        tournament=w.tournament, user=UserFactory(email=email), first_name="Rita", last_name="Ref"
+    )
+    if optin:
+        optins.record_optin(w.tournament, email, source="host")
+    return referee
+
+
+def test_a_linked_referee_running_an_event_is_an_item_on_their_seat(world):
+    referee = staff_referee(world)
+    row = make(world)
+    row.staff_referees.add(referee)
+    scopes = {i.scope for i in team_event_items(world.tournament)}
+    assert scopes == {("team", world.team.pk), ("referee", referee.pk)}
+
+
+def test_an_account_running_an_event_counts_through_its_referee_seat(world):
+    referee = staff_referee(world)
+    row = make(world)
+    row.staff_users.add(referee.user)
+    assert ("referee", referee.pk) in {i.scope for i in team_event_items(world.tournament)}
+    stranger = UserFactory()
+    row.staff_users.add(stranger)  # an account with no referee seat has nothing to notify
+    assert len(team_event_items(world.tournament)) == 2
+
+
+def test_staff_get_the_reminder_and_the_change_notice_like_teams_do(world):
+    referee = staff_referee(world)
+    row = make(world)
+    row.staff_referees.add(referee)
+    plan(world, at(8))
+    plan(world, at(13, 30))
+    reminders = {d.email: d for d in deliveries("reminder")}
+    assert set(reminders) == {"a@example.test", "ref@example.test"}
+    mine = reminders["ref@example.test"]
+    assert mine.for_referee and mine.subject == "Reminder: Interview in 30 minutes, Room B"
+    assert SECRET not in str(mine.payload) and "Alpha" not in str(mine.payload)
+    row.place = "Room C"
+    row.save()
+    plan(world, at(13, 31))
+    plan(world, at(13, 45))
+    notices = {d.email: d for d in deliveries("change")}
+    assert set(notices) == {"a@example.test", "ref@example.test"}
+    assert "place changed from Room B to Room C" in notices["ref@example.test"].payload["lines"][0]
+
+
+def test_staff_without_an_opt_in_get_nothing(world):
+    referee = staff_referee(world, optin=False)
+    row = make(world)
+    row.staff_referees.add(referee)
+    plan(world, at(8))
+    plan(world, at(13, 30))
+    assert {d.email for d in deliveries("reminder")} == {"a@example.test"}
+
+
+def test_staff_who_switched_reminders_off_still_get_change_notices(world):
+    referee = staff_referee(world, optin=False)
+    optins.record_optin(
+        world.tournament, "ref@example.test", source="self", reminders=False, changes=True
+    )
+    row = make(world)
+    row.staff_referees.add(referee)
+    plan(world, at(8))
+    row.place = "Room C"
+    row.save()
+    plan(world, at(9))
+    plan(world, at(9, 11))
+    plan(world, at(13, 30))
+    assert {d.email for d in deliveries("reminder")} == {"a@example.test"}
+    assert "ref@example.test" in {d.email for d in deliveries("change")}
+
+
+def test_a_draft_or_cancelled_event_tells_staff_what_it_tells_teams(world):
+    referee = staff_referee(world)
+    draft = make(world, visibility="draft")
+    draft.staff_referees.add(referee)
+    assert team_event_items(world.tournament) == []
+    draft.visibility = "teams"
+    draft.save()
+    plan(world, at(8))
+    set_cancelled(world.tournament, draft, cancelled=True)
+    plan(world, at(9))
+    plan(world, at(9, 11))
+    assert {d.email for d in deliveries("change")} == {"a@example.test", "ref@example.test"}
+    plan(world, at(13, 30))
+    assert not deliveries("reminder")
+
+
+def test_publish_counts_include_the_staff_addresses_once(world):
+    referee = staff_referee(world)
+    row = make(world, visibility="draft")
+    row.staff_referees.add(referee)
+    counts = affected_recipients(world.tournament, [row], "teams")
+    assert counts["addresses"] == 2 and counts["staff"] == 1
