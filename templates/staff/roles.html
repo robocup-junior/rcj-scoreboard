@@ -13,7 +13,7 @@
   <div class="card-body">
     <h3 class="h6">Give someone a role</h3>
     {% if option_groups %}
-      <form method="post" class="row g-2 align-items-end">
+      <form method="post" class="row g-3 align-items-start">
         {% csrf_token %}
         <input type="hidden" name="action" value="grant">
         <div class="col-md-5">
@@ -41,7 +41,7 @@
           {% endfor %}
           <p class="form-text mb-0">Pre-ticked: this tournament's default roles. Untick any you do not want to give.</p>
         </fieldset>
-        <div class="col-md-2">
+        <div class="col-md-2 align-self-end">
           <button class="btn btn-primary btn-field w-100" type="submit">Grant</button>
         </div>
         <p class="form-text mb-0">The list holds accounts already working in this tournament or another one of its region. For anyone else, pick "Someone else" and enter their email: a new email gets a passwordless account and signs in with a login link.</p>
