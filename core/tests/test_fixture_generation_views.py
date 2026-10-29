@@ -267,7 +267,9 @@ class TestPost:
         resp = host_client.post(_url(stage), follow=True)
         fixtures_url = _url(stage, "tournament:entry_list") + "#fixtures"
         assert resp.redirect_chain[-1][0] == fixtures_url
-        assert Match.objects.filter(stage=stage).count() == expected
+        # A Swiss stage also gets its later rounds as pairing-pending rows (2 per round).
+        planned_ahead = 4 if stage_type == STAGE_TYPE_SWISS else 0
+        assert Match.objects.filter(stage=stage).count() == expected + planned_ahead
         assert not stage.entries.filter(
             status=StageEntry.Status.ACTIVE, frozen_at__isnull=True
         ).exists()

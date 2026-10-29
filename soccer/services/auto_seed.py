@@ -13,6 +13,7 @@ from core.audit import created_changes, log_bulk
 from core.models import Stage, StageEntry, Team
 from soccer import standings
 from soccer.fixtures.common import actor_context
+from soccer.fixtures.swiss import discard_unpaired_rounds
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 
 logger = logging.getLogger(__name__)
@@ -104,13 +105,19 @@ def auto_seed_from_source(
         source = Stage.objects.select_for_update().get(pk=config.seed_source_stage_id)
         _assert_source_invariants(target, source)
         _assert_target_empty(target)
-        n_open = Match.objects.filter(stage=source, status=Match.Status.SCHEDULED).count()
+        n_open = (
+            Match.objects.filter(stage=source, status=Match.Status.SCHEDULED)
+            .exclude(stage_round__isnull=False, stage_round__paired_at__isnull=True)
+            .count()
+        )
         if n_open:
             raise AutoSeedError(
                 f"Source stage {source.name!r} has {n_open} scheduled match(es); "
                 f"finish or cancel them before seeding."
             )
         _lock_source(source)
+        # Swiss rounds that were planned ahead but will not be played go (one entry each).
+        discard_unpaired_rounds(source)
 
         rows = standings.compute(source)
         # Mirrors run_state's SOURCE_STANDINGS_UNORDERED gate.

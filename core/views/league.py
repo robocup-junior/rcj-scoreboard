@@ -112,28 +112,39 @@ def _rr_round_count(rows) -> int | None:
     return legs * (n if n % 2 else n - 1)
 
 
-def _swiss_fields(stage, played, round_ids) -> dict:
-    """Swiss summary fields from the stage's non-bye rows and ``[round_id, ...]`` by index."""
+def _swiss_fields(stage, played, round_ids, planned=()) -> dict:
+    """Swiss summary fields from the stage's non-bye rows and ``[round_id, ...]`` by index.
+
+    ``round_ids`` are the paired rounds, ``played`` their rows; ``planned`` are the
+    pairing-pending rows of rounds planned ahead (#378).
+    """
     current = len(round_ids)
     config = getattr(stage, "soccer_config", None)
     configured = (config.swiss_rounds if config else None) or None
     planned_rounds = max(current, configured or 0)
     latest = round_ids[-1] if round_ids else None
     per_round = sum(row["stage_round_id"] == latest for row in played)
+    # Rounds with no rows yet (a stage that was not planned ahead) assume the latest size.
+    rows_per_round = len(planned) + len(played)
+    unplanned_rounds = max(
+        planned_rounds - current - len({r["stage_round_id"] for r in planned}), 0
+    )
     return {
         # Unknown (not "the generated rounds") when the config row is missing.
         "round_count": planned_rounds if configured else None,
         "current_round": current,
         "generated_match_count": len(played),
-        "planned_match_count": len(played) + (planned_rounds - current) * per_round,
+        "planned_match_count": rows_per_round + unplanned_rounds * per_round,
     }
 
 
-def _summarise(stage, rows, round_ids) -> _FixtureSummary:
+def _summarise(stage, rows, round_ids, planned_round_ids=frozenset()) -> _FixtureSummary:
+    planned = [row for row in rows if row["stage_round_id"] in planned_round_ids]
+    rows = [row for row in rows if row["stage_round_id"] not in planned_round_ids]
     played = [row for row in rows if not row["is_bye"]]
     fields = {"round_count": None}
     if stage.stage_type == STAGE_TYPE_SWISS:
-        fields = _swiss_fields(stage, played, round_ids)
+        fields = _swiss_fields(stage, played, round_ids, planned)
     elif stage.stage_type == STAGE_TYPE_SINGLE_ELIM:
         fields["round_count"] = _se_round_count(rows)
     elif stage.stage_type == STAGE_TYPE_ROUND_ROBIN:
@@ -161,14 +172,23 @@ def _fixture_summaries(league, stages) -> dict[int, _FixtureSummary]:
     ):
         rows_by_stage[row["stage_id"]].append(row)
     round_ids_by_stage = defaultdict(list)
-    for stage_id, round_id in (
+    planned_ids_by_stage = defaultdict(set)
+    for stage_id, round_id, paired_at in (
         StageRound.objects.filter(stage__league=league)
         .order_by("index")
-        .values_list("stage_id", "id")
+        .values_list("stage_id", "id", "paired_at")
     ):
-        round_ids_by_stage[stage_id].append(round_id)
+        if paired_at is None:
+            planned_ids_by_stage[stage_id].add(round_id)
+        else:
+            round_ids_by_stage[stage_id].append(round_id)
     return {
-        stage.id: _summarise(stage, rows_by_stage[stage.id], round_ids_by_stage[stage.id])
+        stage.id: _summarise(
+            stage,
+            rows_by_stage[stage.id],
+            round_ids_by_stage[stage.id],
+            planned_ids_by_stage[stage.id],
+        )
         for stage in stages
         if rows_by_stage.get(stage.id)
     }
