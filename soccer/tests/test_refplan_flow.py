@@ -554,3 +554,12 @@ def test_a_scope_with_too_many_matches_is_refused_with_advice(world, monkeypatch
         {"scope": "stage", "stage": world.stage.pk, "mode": "fill"},
     )
     assert response.status_code == 400 and not RefereePlanDraft.objects.exists()
+
+
+def test_the_plan_page_links_to_the_planning_settings(host_client, world):
+    from django.urls import reverse
+
+    page = host_client.get(_url("referee_plan", world.tournament)).content.decode()
+    assert (
+        reverse("tournament:referee_plan_settings", kwargs={"slug": world.tournament.slug}) in page
+    )

@@ -24,6 +24,7 @@ from core.forms.referee import (
     RefereeConflictAddForm,
     RefereeConflictReasonForm,
     RefereeForm,
+    RefereePlanSettingsForm,
 )
 from core.mixins import (
     CapabilityRequiredMixin,
@@ -43,7 +44,7 @@ from core.saved_filters import (
 )
 from core.schedule import partition_assignments, referee_assignments_qs
 from soccer.assignments import UnassignNeedsConfirmation
-from soccer.models import Referee
+from soccer.models import Referee, RefereePlanSettings
 from soccer.past_events import counts_for
 
 
@@ -488,3 +489,30 @@ class RefereeConflictDeleteView(_RefereeConflictMixin, ConfirmDeleteView):
                 "It is deleted too."
             )
         return warning
+
+
+class RefereePlanSettingsView(
+    TournamentLockedPostMixin, FormPageMixin, CapabilityRequiredMixin, UpdateView
+):
+    """Referee planning settings (#382): the "experienced" levels and the planner weights.
+
+    POST runs under the tournament lock first (and re-checks the archive on it); the row is
+    created on the first save, so a GET writes nothing. The write is audited."""
+
+    form_class = RefereePlanSettingsForm
+    required_caps = Cap.REFEREES_MANAGE
+    capability_sport = Sport.SOCCER
+    submit_label = "Save settings"
+
+    def get_object(self, queryset=None):
+        found = RefereePlanSettings.objects.filter(tournament=self.tournament).first()
+        return found or RefereePlanSettings(tournament=self.tournament)
+
+    def get_form_title(self):
+        return "Referee planning settings"
+
+    def get_success_url(self):
+        return self.url("tournament:referee_list")
+
+    def get_cancel_url(self):
+        return self.url("tournament:referee_list")

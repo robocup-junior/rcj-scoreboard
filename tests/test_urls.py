@@ -104,6 +104,7 @@ EXPECTED_GATES = {
         "soccer:referee_plan",
         "soccer:referee_plan_preview",
         "soccer:referee_plan_apply",
+        "tournament:referee_plan_settings",
     },
     "CapabilityRequiredMixin(RESCUE_DOCS_CONFIGURE)": {
         "rescue:document_config",
