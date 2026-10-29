@@ -2,6 +2,7 @@
 
 import datetime as dt
 import json
+from unittest import mock
 
 import pytest
 from auditlog.models import LogEntry
@@ -228,6 +229,27 @@ class TestMatchPage:
         assert inspection.cleared_how == "conditions_met"
         assert "Before kick-off" not in scorer_client.get(edit_url(setup)).content.decode()
 
+    def test_the_panel_is_rendered_once(self, scorer_client, setup):
+        _, (a,) = conditional(setup.home_team)
+        page = scorer_client.get(edit_url(setup)).content.decode()
+        assert page.count('id="before-kickoff"') == 1
+        assert page.count(f'id="cond-{a.pk}"') == 1
+
+    def test_a_non_ascii_digit_is_ignored_not_a_500(self, scorer_client, setup):
+        conditional(setup.home_team)
+        resp = scorer_client.post(
+            edit_url(setup, "soccer:match_inspection_confirm"), {"condition": ["\u00b2"]}
+        )
+        assert resp.status_code == 302
+
+    def test_confirming_runs_under_the_tournament_lock(self, scorer_client, setup):
+        _, (a,) = conditional(setup.home_team)
+        with mock.patch("core.archive_views.lock_tournament") as lock:
+            scorer_client.post(
+                edit_url(setup, "soccer:match_inspection_confirm"), {"condition": [a.pk]}
+            )
+        lock.assert_called_once_with(setup.stage.league.tournament.pk)
+
     def test_no_panel_without_open_conditions(self, scorer_client, setup):
         assert "Before kick-off" not in scorer_client.get(edit_url(setup)).content.decode()
 
@@ -322,6 +344,26 @@ class TestCommitteeClear:
             or LogEntry.objects.filter(object_pk=str(inspection.pk)).count() >= 2
         )
 
+    def test_clearing_and_the_inspectors_save_run_under_the_tournament_lock(
+        self, host_client, setup
+    ):
+        conditional(setup.home_team)
+        with mock.patch("core.archive_views.lock_tournament") as lock:
+            host_client.post(self.clear_url(setup, setup.home_team), {"clear_note": "ok"})
+            host_client.post(
+                reverse(
+                    "soccer:robot_inspection",
+                    kwargs={
+                        "slug": setup.stage.league.tournament.slug,
+                        "abbrev": setup.stage.league.abbrev,
+                        "team_pk": setup.home_team.pk,
+                        "number": 1,
+                    },
+                ),
+                {},
+            )
+        assert lock.call_count == 2
+
     def test_robot_page_shows_the_open_conditions_and_form(self, host_client, setup):
         conditional(setup.home_team)
         robot_url = reverse(
@@ -335,6 +377,7 @@ class TestCommitteeClear:
         )
         page = host_client.get(robot_url).content.decode()
         assert "Open conditions" in page and "Clear conditions" in page
+        assert page.count('id="open-conditions"') == 1  # one panel, not two
 
 
 def test_only_the_committee_holds_the_override_cap():
