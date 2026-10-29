@@ -2,8 +2,10 @@
 
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.shortcuts import render
+from django.urls import reverse
 from django.views import View
 
+from core.ical.views import team_calendar
 from core.team_contacts import linked_teams
 from core.team_schedule import team_schedule
 
@@ -22,6 +24,8 @@ class MyTeamsView(LoginRequiredMixin, View):
                         "team": team,
                         "tournament": team.league.tournament,
                         "schedule": team_schedule(team, include_results=True),
+                        "calendar": team_calendar(request, team),
+                        "calendar_action_url": reverse("core:my_team_calendar", args=[team.pk]),
                     }
                     for team in teams
                 ],

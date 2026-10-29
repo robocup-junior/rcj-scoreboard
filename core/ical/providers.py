@@ -16,6 +16,7 @@ from core.ical.export import ExportItem, ExportRequest
 
 PROVIDER_PATHS = (
     "core.ical.blocks.export_items",
+    "core.ical.team.export_items",
     "soccer.ical.export_items",
     "rescue.ical.export_items",
 )

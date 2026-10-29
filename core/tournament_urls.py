@@ -298,6 +298,11 @@ urlpatterns = [
     path("staff/", staff.StaffRolesView.as_view(), name="staff_roles"),
     path("volunteers/", include(volunteer_patterns)),
     path("my-matches/", referee.MyMatchesView.as_view(), name="my_matches"),
+    path(
+        "my-matches/calendar/",
+        ical_views.MyMatchesCalendarView.as_view(),
+        name="my_matches_calendar",
+    ),
     path("activity/", activity.ActivityListView.as_view(), name="activity"),
     path("activity.csv", activity.ActivityCsvView.as_view(), name="activity_csv"),
     path(

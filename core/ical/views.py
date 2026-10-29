@@ -8,8 +8,10 @@ from datetime import timedelta
 from functools import cached_property
 
 from django.contrib import messages
+from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
+from django.db import transaction
 from django.db.models import Q
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect
@@ -20,17 +22,26 @@ from django.views.generic import TemplateView
 from django_ratelimit.core import is_ratelimited
 from django_ratelimit.decorators import ratelimit
 
+from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
 from core.ical import links
 from core.ical.export import ExportRequest, build_calendar, etag_for, uid_host
 from core.ical.providers import collect_items
 from core.ical_models import CalendarExportLink
-from core.mixins import CapabilityRequiredMixin, role_denied_message
+from core.mixins import (
+    CapabilityRequiredMixin,
+    LoginRequiredVisibleMixin,
+    archived_response,
+    role_denied_message,
+)
 from core.ratelimit import client_ip
 from core.roles import Cap
+from core.team_contacts import linked_teams
 
 #: Scopes the feed builder serves. Team and referee feeds are enabled with their own pages.
-SERVED_SCOPES = frozenset({"event", "league"})
+SERVED_SCOPES = frozenset({"event", "league", "team", "referee"})
+#: Scopes managed from the tournament links page (the others are held by their own people).
+STAFF_SCOPES = frozenset({"event", "league"})
 TOKEN_RATE = "120/h"  # generous for a calendar app that polls every 15 minutes
 ADDRESS_RATE = "600/h"  # bounds the lookups an unauthenticated flood can cause
 BODY_CACHE_SECONDS = 60
@@ -41,6 +52,10 @@ _TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
 def _scope_label(link) -> str:
     if link.scope == "league":
         return link.league.name
+    if link.scope == "team":
+        return link.team.name
+    if link.scope == "referee":
+        return "My matches"
     return "Whole event" if link.scope == "event" else link.get_scope_display()
 
 
@@ -51,7 +66,12 @@ def build_body(link, *, current) -> bytes:
     body = cache.get(key)
     if body is None:
         tournament = link.tournament
-        leagues = [link.league] if link.scope == "league" else list(tournament.leagues.all())
+        if link.scope == "league":
+            leagues = [link.league]
+        elif link.scope == "team":
+            leagues = [link.team.league]
+        else:
+            leagues = list(tournament.leagues.all())
         request = ExportRequest(
             tournament=tournament,
             scope=link.scope,
@@ -87,7 +107,7 @@ def feed(request, token):
     if _TOKEN.fullmatch(token):
         link = (
             CalendarExportLink.objects.filter(token=token, revoked_at__isnull=True)
-            .select_related("tournament", "league", "team", "referee")
+            .select_related("tournament", "league", "team__league", "referee")
             .first()
         )
     if link is None or link.scope not in SERVED_SCOPES:
@@ -147,7 +167,7 @@ class ICalLinksView(_LinksAccess, TemplateView):
         active = {
             (link.scope, link.league_id): link
             for link in CalendarExportLink.objects.filter(
-                tournament=self.tournament, scope__in=SERVED_SCOPES, revoked_at__isnull=True
+                tournament=self.tournament, scope__in=STAFF_SCOPES, revoked_at__isnull=True
             )
         }
         rows = []
@@ -163,6 +183,15 @@ class ICalLinksView(_LinksAccess, TemplateView):
                 )
             )
         ctx["rows"] = rows
+        if self.is_host:
+            ctx["team_links"] = [
+                {"link": link, "url": links.feed_url(link, self.request)}
+                for link in CalendarExportLink.objects.filter(
+                    tournament=self.tournament, scope="team", revoked_at__isnull=True
+                )
+                .select_related("team__league")
+                .order_by("team__league__order", "team__name")
+            ]
         return ctx
 
     def _row(self, scope, league, label, link):
@@ -221,7 +250,7 @@ class _ObjectAction(_LinkAction):
             CalendarExportLink.objects.select_related("league"),
             pk=self.kwargs["pk"],
             tournament=self.tournament,
-            scope__in=SERVED_SCOPES,
+            scope__in=STAFF_SCOPES,
             revoked_at__isnull=True,
         )
 
@@ -249,3 +278,88 @@ class ICalLinkRevokeView(_ObjectAction):
     def post(self, request, *args, **kwargs):
         links.revoke_link(self.link)
         return self.done("Calendar link revoked.")
+
+
+# --- links held by their own people: team contacts and referees -----------------------------
+
+
+def _personal_link(request, tournament, scope, **target):
+    """``{"url", "webcal", "link"}`` for the target's active link, or ``None``. The URL is shown
+    to the people who may hold it, never in a mail."""
+    link = links.active_link(tournament, scope, **target)
+    if link is None:
+        return None
+    url = links.feed_url(link, request)
+    return {"link": link, "url": url, "webcal": links.webcal_url(url)}
+
+
+def team_calendar(request, team):
+    return _personal_link(request, team.league.tournament, "team", team=team)
+
+
+def referee_calendar(request, referee):
+    return _personal_link(request, referee.tournament, "referee", referee=referee)
+
+
+class MyTeamCalendarView(LoginRequiredMixin, View):
+    """POST ``action`` = create / rotate / revoke the calendar link of one of the caller's
+    teams (a linked contact). Runs under the tournament lock: an archived tournament answers
+    423. Someone who is not a contact is sent back with a message, never told whether the
+    team exists."""
+
+    http_method_names = ["post"]
+
+    def post(self, request, team_pk):
+        team = linked_teams(request.user).filter(pk=team_pk).first()
+        if team is None:
+            messages.error(request, "That team is not linked to your account.")
+            return redirect("core:my_teams")
+        with transaction.atomic():
+            try:
+                lock_tournament(team.league.tournament_id)
+            except TournamentArchived as exc:
+                return archived_response(request, exc.tournament)
+            message = links.apply_action(
+                request.POST.get("action"),
+                team.league.tournament,
+                "team",
+                team=team,
+                actor=request.user,
+            )
+        if message is None:
+            messages.error(request, "Choose what to do with the calendar link.")
+        else:
+            messages.success(request, message)
+        return redirect("core:my_teams")
+
+
+class MyMatchesCalendarView(TournamentLockedPostMixin, LoginRequiredVisibleMixin, View):
+    """The same for a referee's own link, on My matches. 404 unless the caller is a referee
+    of this tournament (the page's own rule)."""
+
+    http_method_names = ["post"]
+
+    @cached_property
+    def referee(self):
+        return self.tournament.referees.filter(user=self.request.user).first()
+
+    def has_required_role(self, user, tournament) -> bool:
+        # Before the archive lock: a non-referee gets the 404, only a referee the 423.
+        if self.referee is None:
+            raise Http404("You are not a referee in this tournament.")
+        return True
+
+    def post(self, request, *args, **kwargs):
+        referee = self.referee
+        message = links.apply_action(
+            request.POST.get("action"),
+            self.tournament,
+            "referee",
+            referee=referee,
+            actor=request.user,
+        )
+        if message is None:
+            messages.error(request, "Choose what to do with the calendar link.")
+        else:
+            messages.success(request, message)
+        return redirect(self.url("tournament:my_matches"))

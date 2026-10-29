@@ -271,11 +271,15 @@ EXPECTED_GATES = {
         "tournament:schedule_settings",
     },
     "LoginRequiredMixin": {
+        "core:my_team_calendar",
         "core:my_teams",
         "core:sport_order",
     },
     "LoginRequiredVisibleMixin": {
         "tournament:my_matches",
+    },
+    "LoginRequiredVisibleMixin(has_required_role=MyMatchesCalendarView)": {
+        "tournament:my_matches_calendar",
     },
     "MatchEditAccessMixin": {
         "soccer:match_edit",

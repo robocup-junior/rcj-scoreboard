@@ -42,7 +42,44 @@ def side_name(team, placeholder: str) -> str:
     return team.name if team else (placeholder or "TBD")
 
 
+def _referee_items(referee) -> list[ExportItem]:
+    """A referee's own assignments: role, field and the two sides. No co-referee names."""
+    from core.schedule import referee_assignments_qs
+
+    items = []
+    for assignment in referee_assignments_qs([referee.pk]).select_related(
+        "match__stage__league__schedule_overrides",
+        "match__stage__league__tournament__schedule_template",
+    ):
+        match = assignment.match
+        if (
+            match.scheduled_start is None
+            or match.is_bye
+            or match.status == Match.Status.CANCELLED
+            or match.stage.status == Stage.Status.DRAFT
+        ):
+            continue
+        league = match.stage.league
+        items.append(
+            ExportItem(
+                key=f"match-{match.pk}",
+                summary=(
+                    f"Referee ({assignment.get_role_display()}): "
+                    f"{side_name(match.home_team, match.home_placeholder)} v "
+                    f"{side_name(match.away_team, match.away_placeholder)} ({league.abbrev})"
+                ),
+                starts_at=match.scheduled_start,
+                ends_at=match.scheduled_start + duration_of(match),
+                location=match.field.name if match.field else "",
+                categories=(league.abbrev, "Referee"),
+            )
+        )
+    return items
+
+
 def export_items(request: ExportRequest) -> list[ExportItem]:
+    if request.scope == "referee" and request.referee is not None:
+        return _referee_items(request.referee)
     if request.scope not in ("event", "league"):
         return []
     items = []
