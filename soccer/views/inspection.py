@@ -187,7 +187,7 @@ class InspectionSurplusRobotsView(
         )
 
     def post(self, request, *args, **kwargs):
-        ids = [pk for pk in request.POST.getlist("robot") if pk.isdigit()]
+        ids = [pk for pk in request.POST.getlist("robot") if re.fullmatch("[0-9]+", pk)]
         deleted = 0
         for robot in self.surplus().filter(pk__in=ids):
             robot.delete()  # per row: the cascade is logged
