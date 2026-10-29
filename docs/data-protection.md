@@ -25,6 +25,15 @@ open. Add an entry (with its date) whenever a decision is made or changed.
 - **Mail open and click tracking continues on archived tournaments.** Decided 2026-10-29:
   opens and clicks of mails sent for a tournament are still recorded after it is archived
   (the links are tracking links anyway). May change later (see Open).
+- **Notification mail is tracked, and says so** ([#184](https://github.com/robocup-junior/rcj-scoreboard/issues/184)).
+  Decided 2026-10-29: reminders, change notices and welcome mails record that they were
+  sent and, where the mail client allows, that they were opened (an image pixel) and that
+  the schedule link was clicked. The maintainer wants to be able to show that a person was
+  informed. Each message ends with a line saying this, and the delivery log (host-only)
+  shows the result per message. "Opened" is approximate: some clients preload images, some
+  block them, and a missing open proves nothing. No "delivered" signal exists without a
+  provider callback; none is wired up. Open and click data of mails sent for an archived
+  tournament keep being recorded, as for composed mail (see above).
 - **Sport committees see volunteers' age, gender and preferences** on their sport's volunteer
   page. Decided 2026-10-29, intended: they plan the volunteers.
 
@@ -34,6 +43,10 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   entries are eventually deleted (see Decided, 2026-10-29).
 - **Mail tracking on archived tournaments.** Whether opens and clicks should stop being
   recorded once a tournament is archived (see Decided, 2026-10-29).
+- **Notification records.** The delivery log, its tracking events and (once built) opt-in
+  records are kept with the tournament and are not purged by the archive. Whether and when
+  to delete them is open. A visitor's follow-by-email address (once built) is deleted on
+  archive.
 - **Self-service team accounts.** "Anyone may start a team" does not exist yet; to be designed
   later.
 - **Audit log and deleted people.** Should entries of deleted volunteers or accounts be

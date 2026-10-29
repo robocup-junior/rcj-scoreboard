@@ -152,6 +152,21 @@ House style matches `rcj-slot-manager`.
   (`MEDIA_ROOT`). They are private tournament content served through
   authorization-checked Django views — the proxy must NOT serve `/media/`
   directly.
+- **Notifications** (#184: reminders and change notices) are queued in the database and sent
+  by `python manage.py send_due_notifications`. One call is one idempotent pass (plan what
+  is due, send what is queued, record a heartbeat), and it is safe to run from several
+  places at once, so whatever scheduler the team picks can call it. **That choice is open**
+  (a `notifier` container looping every minute, a host cron line such as
+  `* * * * * docker exec <web> python manage.py send_due_notifications`, or a task queue;
+  discussed on #184) and no worker is deployed yet: until something calls the command,
+  messages stay queued and the Notifications settings page shows "Not running".
+  `PUBLIC_BASE_URL` must be set (links in mails cannot come from a request); the
+  `NOTIFY_*` and `FOLLOW_EMAILS_PER_HOUR` limits are in `.env.portainer.example`.
+  `send_due_notifications --check` exits 1 when no pass ran in the last
+  `NOTIFIER_STALE_SECONDS` (180), for use as a healthcheck; `--dry-run` writes and sends
+  nothing. Delivery is at-least-once: a crash between the SMTP send and the status update
+  can resend one message. Notification mail is tracked (sent, opened, link clicked) like
+  composed mail, and the mail says so; see `docs/data-protection.md`.
 - **Database** lives in the `postgres_data` volume. Backups (nightly
   `pg_dump` + tournament-window hourly) are tracked separately in
   issue #39 and are not part of this stack yet.

@@ -213,6 +213,24 @@ EMAIL_TIMEOUT = env.int("EMAIL_TIMEOUT", default=10)
 # gunicorn worker timeout (120 s in scripts/start-web.sh).
 MAIL_BATCH_SECONDS = env.int("MAIL_BATCH_SECONDS", default=90)
 
+# Notifications (#184): reminders and change notices for teams and referees. They go out from
+# a database outbox that `manage.py send_due_notifications` drains, one idempotent pass per
+# call. Who calls it (a loop container, host cron, a task queue) is deployment's choice.
+# Links in these mails cannot come from a request, so notifications stay off without this.
+PUBLIC_BASE_URL = env("PUBLIC_BASE_URL", default="").rstrip("/")
+# Sends per rolling minute across the site (the pass counts what already went out).
+NOTIFY_SEND_PER_MINUTE = env.int("NOTIFY_SEND_PER_MINUTE", default=30)
+# Runaway fuse on reminder and change mail per rolling hour. Welcome mails (a host just
+# recorded the consent) and follow confirmations (own limit) never count, so people are
+# not blocked by a site-wide ceiling.
+NOTIFY_EMAILS_PER_HOUR = env.int("NOTIFY_EMAILS_PER_HOUR", default=2000)
+# Change notices one address may get per rolling hour; the rest wait for the next window.
+NOTIFY_CHANGES_PER_RECIPIENT_PER_HOUR = env.int("NOTIFY_CHANGES_PER_RECIPIENT_PER_HOUR", default=6)
+# Site-wide ceiling on follow confirmation mails (mail to strangers' addresses).
+FOLLOW_EMAILS_PER_HOUR = env.int("FOLLOW_EMAILS_PER_HOUR", default=200)
+# The heartbeat counts as stale after this long without a pass.
+NOTIFIER_STALE_SECONDS = env.int("NOTIFIER_STALE_SECONDS", default=180)
+
 REFEREE_TOKEN_TTL = datetime.timedelta(hours=3)
 REFEREE_APP_STORE_URL = env(
     "REFEREE_APP_STORE_URL",
@@ -265,6 +283,14 @@ if not DEBUG:
         )
     if LOGIN_EMAILS_PER_HOUR < 1:
         raise ImproperlyConfigured("LOGIN_EMAILS_PER_HOUR must be at least 1.")
+    for _name in (
+        "NOTIFY_SEND_PER_MINUTE",
+        "NOTIFY_EMAILS_PER_HOUR",
+        "NOTIFY_CHANGES_PER_RECIPIENT_PER_HOUR",
+        "FOLLOW_EMAILS_PER_HOUR",
+    ):
+        if globals()[_name] < 1:
+            raise ImproperlyConfigured(f"{_name} must be at least 1.")
     SESSION_COOKIE_SECURE = env.bool("SESSION_COOKIE_SECURE", default=True)
     CSRF_COOKIE_SECURE = env.bool("CSRF_COOKIE_SECURE", default=True)
     # Default on only behind a trusted proxy; otherwise is_secure() is always False and

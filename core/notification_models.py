@@ -1,0 +1,190 @@
+"""Notifications (#184): per-tournament settings, the outbox and send log, the worker heartbeat.
+
+Models live here and are bottom-imported in ``core/models.py``, like ``core.mail_models``.
+
+``NotificationDelivery`` is both the outbox (``queued`` rows wait for ``send_after``) and the
+log of what was sent to whom and why. It is not audit-registered: it is itself the record,
+and the planner and sender write it constantly. Settings changes are audited.
+
+Who runs ``manage.py send_due_notifications`` is not decided (loop container, host cron or
+task queue); the models and the command do not depend on it.
+"""
+
+import datetime
+
+from django.conf import settings
+from django.db import models
+from django.utils import timezone
+
+CHANNEL_EMAIL = "email"
+#: ``channel`` values reserved for later (#384): only email sends today.
+CHANNEL_CHOICES = [("email", "Email"), ("discord", "Discord"), ("whatsapp", "WhatsApp")]
+
+
+class NotificationSettings(models.Model):
+    """One tournament's notification switches. Created on the settings page's first POST."""
+
+    tournament = models.OneToOneField(
+        "core.Tournament", on_delete=models.CASCADE, related_name="notification_settings"
+    )
+    enabled = models.BooleanField(
+        default=False,
+        help_text="Master switch. Nothing is planned or sent while this is off.",
+    )
+    reminders_enabled = models.BooleanField(default=True, verbose_name="Send reminders")
+    reminder_lead_minutes = models.PositiveSmallIntegerField(
+        default=30,
+        verbose_name="Reminder lead time (minutes)",
+        help_text="How long before a match, run or appointment the reminder goes out (5-240).",
+    )
+    changes_enabled = models.BooleanField(default=True, verbose_name="Send change notices")
+    batch_minutes = models.PositiveSmallIntegerField(
+        default=10,
+        verbose_name="Change batching window (minutes)",
+        help_text=(
+            "Changes are collected for this long and sent as one message; a change that is "
+            "reverted inside the window sends nothing (0-60)."
+        ),
+    )
+    quiet_start = models.TimeField(
+        null=True,
+        blank=True,
+        default=datetime.time(22, 0),
+        help_text="Change notices for later matches wait until quiet hours end (tournament time).",
+    )
+    quiet_end = models.TimeField(null=True, blank=True, default=datetime.time(7, 0))
+    public_follow_enabled = models.BooleanField(
+        default=False,
+        verbose_name="Let visitors follow a team by email",
+        help_text="Adds a follow form to the public team schedule; addresses are confirmed first.",
+    )
+    reply_to = models.EmailField(blank=True, help_text="Optional Reply-To for notification mail.")
+    enabled_at = models.DateTimeField(null=True, blank=True, editable=False)
+    enabled_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        editable=False,
+        related_name="+",
+    )
+
+    class Meta:
+        verbose_name_plural = "notification settings"
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(reminder_lead_minutes__gte=5, reminder_lead_minutes__lte=240),
+                name="core_notificationsettings_lead_5_240",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(batch_minutes__lte=60),
+                name="core_notificationsettings_batch_0_60",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(quiet_start__isnull=True, quiet_end__isnull=True)
+                    | models.Q(quiet_start__isnull=False, quiet_end__isnull=False)
+                ),
+                name="core_notificationsettings_quiet_both_or_none",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Notifications for tournament {self.tournament_id}"
+
+    @classmethod
+    def for_tournament(cls, tournament) -> NotificationSettings:
+        """The saved row, or an unsaved default one (a GET must not create it)."""
+        found = cls.objects.filter(tournament=tournament).first()
+        return found if found is not None else cls(tournament=tournament)
+
+
+class NotificationDelivery(models.Model):
+    """One message to one address: queued, then sent or dropped. The outbox and the log."""
+
+    class Kind(models.TextChoices):
+        WELCOME = "welcome", "Welcome"
+        REMINDER = "reminder", "Reminder"
+        CHANGE = "change", "Change notice"
+        FOLLOW_CONFIRM = "follow_confirm", "Follow confirmation"
+
+    class Status(models.TextChoices):
+        QUEUED = "queued", "Queued"
+        SENDING = "sending", "Sending"
+        SENT = "sent", "Sent"
+        FAILED = "failed", "Failed"
+        DROPPED = "dropped", "Dropped"
+
+    #: Kinds the runaway fuse (``NOTIFY_EMAILS_PER_HOUR``) counts. Welcome mail follows a
+    #: host's recorded consent and follow confirmations have their own limit.
+    FUSED_KINDS = (Kind.REMINDER, Kind.CHANGE)
+
+    tournament = models.ForeignKey(
+        "core.Tournament", on_delete=models.CASCADE, related_name="notification_deliveries"
+    )
+    email = models.EmailField()
+    channel = models.CharField(max_length=10, choices=CHANNEL_CHOICES, default=CHANNEL_EMAIL)
+    kind = models.CharField(max_length=20, choices=Kind.choices)
+    #: Teams the message is about, for scoping who may read it in the log.
+    teams = models.ManyToManyField("core.Team", blank=True, related_name="notification_deliveries")
+    #: True when the message is about the address's referee assignments.
+    for_referee = models.BooleanField(default=False)
+    #: What the message says: ``heading``, ``lines``, ``link_path``, ``manage_path`` and, for
+    #: changes, the items with before and after. Rendered by ``core.notifications.render``.
+    payload = models.JSONField(default=dict, blank=True)
+    subject = models.CharField(max_length=255)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.QUEUED)
+    reason = models.TextField(blank=True)
+    send_after = models.DateTimeField(default=timezone.now)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    dedupe_key = models.CharField(max_length=255, unique=True, null=True, blank=True)
+    outbound_email = models.ForeignKey(
+        "core.OutboundEmail",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="notification_deliveries",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    claimed_at = models.DateTimeField(null=True, blank=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [
+            models.Index(fields=["status", "send_after"], name="core_notifdel_status_due"),
+            models.Index(fields=["tournament", "email"], name="core_notifdel_tourn_email"),
+        ]
+
+    def __str__(self):
+        return f"{self.kind} to {self.email} ({self.status})"
+
+
+class NotifierStatus(models.Model):
+    """Singleton (pk=1): the heartbeat of the last ``send_due_notifications`` pass."""
+
+    last_pass_at = models.DateTimeField(null=True, blank=True)
+    last_pass_ms = models.PositiveIntegerField(default=0)
+    last_error = models.TextField(blank=True)
+    last_error_at = models.DateTimeField(null=True, blank=True)
+    sent_last_pass = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        verbose_name_plural = "notifier status"
+
+    def __str__(self):
+        return "Notifier status"
+
+    @classmethod
+    def get(cls) -> NotifierStatus:
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return obj
+
+    def age_seconds(self, now=None) -> float | None:
+        if self.last_pass_at is None:
+            return None
+        return ((now or timezone.now()) - self.last_pass_at).total_seconds()
+
+    def is_stale(self, now=None) -> bool:
+        age = self.age_seconds(now)
+        return age is None or age > settings.NOTIFIER_STALE_SECONDS

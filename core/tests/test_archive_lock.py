@@ -131,6 +131,7 @@ LOCKED = frozenset(
     {
         "tournament:edit",
         "tournament:schedule_settings",
+        "tournament:notification_settings",
         "tournament:delete",
         "tournament:catigoal_refresh",
         "tournament:league_create",
@@ -677,6 +678,10 @@ VALID_WRITES = {
     "tournament:field_edit": (_field_for_soccer_only, {}),
     "tournament:field_edit_all": (_field_for_soccer_only, {}),
     "tournament:mail_compose": (lambda w: _mail_to_a_mentor(w), {}),
+    "tournament:notification_settings": (
+        lambda w: {"reminders_enabled": "on", "reminder_lead_minutes": "30", "batch_minutes": "10"},
+        {},
+    ),
     "soccer:match_result_json": (
         lambda w: {"home_goals": 1, "away_goals": 0, "version": w.match.version},
         {"content_type": "application/json"},

@@ -1,0 +1,50 @@
+"""One notifier pass: plan due notifications, send what is queued, record the heartbeat.
+
+Idempotent and safe to run concurrently, so a loop container, a host cron line or a task
+queue worker can all call it. See ``core.notifications.passes``.
+
+    python manage.py send_due_notifications            # one pass
+    python manage.py send_due_notifications --dry-run  # show what would go out, write nothing
+    python manage.py send_due_notifications --check    # exit 1 if no pass ran recently
+"""
+
+import sys
+
+from django.core.management.base import BaseCommand
+
+from core.models import NotifierStatus
+from core.notifications.passes import run_pass
+
+
+class Command(BaseCommand):
+    help = "Plan due notifications and send the queued ones (one pass; idempotent)."
+
+    def add_arguments(self, parser):
+        parser.add_argument("--dry-run", action="store_true", help="Write nothing, send nothing.")
+        parser.add_argument(
+            "--check",
+            action="store_true",
+            help="Exit 1 if the last pass is older than NOTIFIER_STALE_SECONDS.",
+        )
+
+    def handle(self, *args, **options):
+        if options["check"]:
+            status = NotifierStatus.objects.filter(pk=1).first()
+            if status is None or status.is_stale():
+                self.stderr.write("No recent notifier pass.")
+                sys.exit(1)
+            self.stdout.write("OK")
+            return
+        result = run_pass(dry_run=options["dry_run"])
+        drained = result.drain
+        if options["dry_run"]:
+            self.stdout.write(f"Would send {len(drained.would_send)} notification(s).")
+        else:
+            self.stdout.write(
+                f"sent={drained.sent} retried={drained.retried} failed={drained.failed} "
+                f"dropped={drained.dropped}"
+            )
+        if drained.blocked:
+            self.stderr.write(f"Stopped early: {drained.blocked}")
+        if result.error:
+            self.stderr.write(result.error)
