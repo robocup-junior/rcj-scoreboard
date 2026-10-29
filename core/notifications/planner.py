@@ -118,6 +118,9 @@ def _recipient_items(ctx: TournamentContext, aud: Audience) -> dict[str, Item]:
     for referee_id in aud.referee_ids:
         for item in ctx.items.get(("referee", referee_id), []):
             found[item.key] = item
+    for scope in aud.extra_scopes:
+        for item in ctx.items.get(scope, []):
+            found[item.key] = item
     return found
 
 

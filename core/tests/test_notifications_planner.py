@@ -484,3 +484,18 @@ def test_a_full_pass_plans_and_sends_the_reminder(world, settings):
     assert result.drain.sent == 1
     body = mail.outbox[0].body
     assert "Away FC" in body and "Table 3" in body and "/notify/" in body
+
+
+def test_a_referee_known_only_by_login_email_has_items():
+    from django.utils import timezone
+
+    from core.notifications.items import soccer_referee_items
+    from core.tests.factories import LeagueFactory, StageFactory
+    from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
+
+    referee = RefereeFactory(login_email="ref@example.test", user=None)
+    stage = StageFactory(league=LeagueFactory(tournament=referee.tournament), status="open")
+    MatchRefereeFactory(
+        referee=referee, match=MatchFactory(stage=stage, scheduled_start=timezone.now())
+    )
+    assert [i.scope for i in soccer_referee_items(referee.tournament)] == [("referee", referee.pk)]

@@ -29,7 +29,7 @@ from tests.audit_guard import unlogged_writes
 pytestmark = pytest.mark.django_db
 
 # The layout most tests write their rows in; the newer columns have tests of their own.
-LATER_COLUMNS = ("past_events", "organizations", "regions", "notify_consent")
+LATER_COLUMNS = ("past_events", "organizations", "regions", "login_email", "notify_consent")
 HEADER = ",".join(c for c in COLUMNS if c not in LATER_COLUMNS)
 EMPTY_SUMMARY = {"create": 0, "update": 0, "error": 0}
 

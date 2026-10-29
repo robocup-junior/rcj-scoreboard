@@ -106,8 +106,8 @@ def soccer_referee_items(tournament) -> list[Item]:
         MatchReferee.objects.filter(
             match__stage__league__tournament=tournament,
             referee__active=True,
-            referee__user__isnull=False,
         )
+        .exclude(referee__user__isnull=True, referee__login_email="")
         .exclude(match__stage__status=Stage.Status.DRAFT)
         .select_related("match__field", "match__home_team", "match__away_team")
     )
