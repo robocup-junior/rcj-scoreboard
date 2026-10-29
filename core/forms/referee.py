@@ -5,6 +5,7 @@ from django import forms
 from django.contrib.auth import get_user_model
 from django.utils import timezone as dj_timezone
 
+from core.csv_import import MAX_ROWS
 from core.forms.datetime import TournamentDateTimeField
 from core.models import League
 from soccer.models import Referee, RefereeAvailability, RefereeLeagueEligibility
@@ -253,7 +254,7 @@ class RefereeImportUploadForm(forms.Form):
 
     file = forms.FileField(
         label="CSV or JSON file",
-        help_text="UTF-8 CSV with a header row, or a JSON array. Max 1 MB, 2000 rows.",
+        help_text=f"UTF-8 CSV with a header row, or a JSON array. Max 1 MB, {MAX_ROWS} rows.",
     )
 
     def clean_file(self):
