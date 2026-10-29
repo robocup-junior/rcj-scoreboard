@@ -96,7 +96,7 @@ class RefereeListView(NextUrlMixin, PublicOrMemberMixin, ListView):
                 conflict_count=Count("conflicts", distinct=True),
             )
             .prefetch_related("league_eligibilities__league")
-            .order_by(F("position").asc(nulls_last=True), "last_name", "first_name", "id")
+            .order_by(F("experience_level").desc(nulls_last=True), "last_name", "first_name", "id")
         )
         values = self.filter_state.values
         if "league" in values:

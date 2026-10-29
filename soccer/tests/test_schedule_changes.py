@@ -135,10 +135,10 @@ def test_tournament_zero_ref_setting_places_without_referee_setup(stage):
     assert not MatchReferee.objects.filter(match=match).exists()
 
 
-def test_referee_priority_breaks_equal_workload_ties(stage):
+def test_referee_experience_breaks_equal_workload_ties(stage):
     open_field(stage.league.tournament)
-    high = eligible_referee(stage.league, position=1)
-    eligible_referee(stage.league, position=7)
+    high = eligible_referee(stage.league, experience_level=4)
+    eligible_referee(stage.league, experience_level=1)
     match = pending_match(stage)
     autoplace_stage(stage)
     assert MatchReferee.objects.get(match=match).referee == high

@@ -129,7 +129,7 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
 
     class Meta:
         model = Referee
-        fields = ["first_name", "last_name", "active", "position", "notes"]
+        fields = ["first_name", "last_name", "active", "experience_level", "past_events", "notes"]
         widgets = {"notes": forms.Textarea(attrs={"rows": 3})}
 
     def __init__(self, *args, tournament, **kwargs):

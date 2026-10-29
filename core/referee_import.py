@@ -10,6 +10,7 @@ import re
 import unicodedata
 import zoneinfo
 from collections import Counter, defaultdict
+from decimal import Decimal
 from typing import IO
 
 from django.core.exceptions import ValidationError
@@ -32,17 +33,21 @@ COLUMNS = (
     "first_name",
     "last_name",
     "active",
-    "position",
+    "experience",
+    "past_events",
     "eligible_leagues",
     "available_windows",
     "cannot_host",
 )
+#: Columns old files still carry: accepted so they import, ignored, and warned about.
+LEGACY_COLUMNS = ("position",)
+LEGACY_POSITION_WARNING = "The Position (priority) column is no longer used and was ignored."
 REQUIRED_COLUMNS = ("first_name", "last_name")
 #: Row actions, in summary order. "unchanged" is an existing referee the file leaves as is.
 ACTIONS = ("create", "update", "unchanged", "error")
 
 _NAME_MAX_LENGTH = 100
-_POSITION_MAX = 2_147_483_647  # PostgreSQL integer ceiling
+_PAST_EVENTS_MAX = 32_767  # PositiveSmallIntegerField ceiling
 _TRUE = frozenset({"true", "yes", "y", "1"})
 _FALSE = frozenset({"false", "no", "n", "0"})
 
@@ -57,7 +62,8 @@ _SPAN_WINDOW = re.compile(rf"{_DATE}\s+{_TIME}\s*-\s*{_DATE}\s+{_TIME}")
 # Values for a create row whose file has no such column; all JSON-safe for the session.
 _DEFAULTS = {
     "active": True,
-    "position": None,
+    "experience": None,
+    "past_events": None,
     "league_ids": [],
     "windows": [],
     "conflict_team_ids": [],
@@ -215,7 +221,7 @@ def parse_referee_file(file_like: IO[bytes], filename: str, tournament) -> Parse
     if dupes:
         file_errors.append(f"Duplicate column(s): {', '.join(dupes)}")
     missing = [c for c in REQUIRED_COLUMNS if c not in header]
-    extra = sorted({h or "(blank)" for h in header} - set(COLUMNS))
+    extra = sorted({h or "(blank)" for h in header} - set(COLUMNS) - set(LEGACY_COLUMNS))
     if missing:
         file_errors.append(f"Missing columns: {', '.join(missing)}")
     if extra:
@@ -231,7 +237,14 @@ def parse_referee_file(file_like: IO[bytes], filename: str, tournament) -> Parse
     rows = _validate_and_classify(records, set(header), tournament, tz)
     counts = Counter(row.action for row in rows)
     summary = {action: counts[action] for action in ACTIONS}
-    return ParsedImport(rows=rows, file_errors=[], summary=summary, columns=frozenset(header))
+    warnings = [LEGACY_POSITION_WARNING] if "position" in header else []
+    return ParsedImport(
+        rows=rows,
+        file_errors=[],
+        summary=summary,
+        columns=frozenset(header) - set(LEGACY_COLUMNS),
+        file_warnings=warnings,
+    )
 
 
 def _load_json(text: str):
@@ -367,6 +380,24 @@ def _parse_windows_cell(text: str, tournament, tz, errors: dict, data: dict) -> 
     data["windows"] = [list(pair) for pair in pairs]
 
 
+def _parse_experience(text: str, errors: dict, data: dict) -> None:
+    """0 to 5 with at most one decimal place; ``.`` or ``,`` as the separator."""
+    if not text:
+        data["experience"] = None
+        return
+    try:
+        value = Decimal(text.replace(",", "."))
+        if not value.is_finite() or value != value.quantize(Decimal("0.1")):
+            raise ValueError
+        if not 0 <= value <= 5:
+            raise ValueError
+    except ValueError, ArithmeticError:
+        errors["experience"] = f"Not a level from 0 to 5 with at most one decimal: {text!r}"
+    else:
+        # A string in ``data``: the preview rows are stored in the JSON session.
+        data["experience"] = str(value.quantize(Decimal("0.1")))
+
+
 def _parse_row(raw: dict, row_number: int, present: set, lookups: _Lookups, tournament, tz):
     """Shape checks shared by create and update rows. Absent columns set no ``data`` key."""
     errors: dict[str, str] = {}
@@ -396,19 +427,22 @@ def _parse_row(raw: dict, row_number: int, present: set, lookups: _Lookups, tour
         else:
             errors["active"] = f"Not a yes/no value: {cell('active')!r}"
 
-    if "position" in present:
-        position = cell("position")
-        if not position:
-            data["position"] = None
+    if "experience" in present:
+        _parse_experience(cell("experience"), errors, data)
+
+    if "past_events" in present:
+        past_events = cell("past_events")
+        if not past_events:
+            data["past_events"] = None
         else:
             try:
-                value = int(position)
-                if not 1 <= value <= _POSITION_MAX:
+                value = int(past_events)
+                if not 0 <= value <= _PAST_EVENTS_MAX:
                     raise ValueError
             except ValueError:
-                errors["position"] = f"Not a positive integer: {position!r}"
+                errors["past_events"] = f"Not a whole number of events: {past_events!r}"
             else:
-                data["position"] = value
+                data["past_events"] = value
 
     if "eligible_leagues" in present:
         _parse_leagues(cell("eligible_leagues"), lookups, errors, data)
@@ -564,7 +598,8 @@ def _fill_from_existing(row: ParsedRow, referee: Referee, state, lookups: _Looku
     pk = referee.pk
     data = row.data
     data.setdefault("active", referee.active)
-    data.setdefault("position", referee.position)
+    data.setdefault("experience", _level_text(referee.experience_level))
+    data.setdefault("past_events", referee.past_events)
 
     old_name = f"{referee.first_name} {referee.last_name}"
     if (data["first_name"], data["last_name"]) != (referee.first_name, referee.last_name):
@@ -575,8 +610,14 @@ def _fill_from_existing(row: ParsedRow, referee: Referee, state, lookups: _Looku
             row.diff["name"] = f"{old_name} → {_full_name(data)}"
     if data["active"] != referee.active:
         row.diff["active"] = f"{_yes_no(referee.active)} → {_yes_no(data['active'])}"
-    if data["position"] != referee.position:
-        row.diff["position"] = f"{_or_none(referee.position)} → {_or_none(data['position'])}"
+    if data["experience"] != _level_text(referee.experience_level):
+        row.diff["experience"] = (
+            f"{_or_none(_level_text(referee.experience_level))} → {_or_none(data['experience'])}"
+        )
+    if data["past_events"] != referee.past_events:
+        row.diff["past_events"] = (
+            f"{_or_none(referee.past_events)} → {_or_none(data['past_events'])}"
+        )
 
     old_league_ids = state.league_ids[pk]
     data.setdefault("league_ids", sorted(old_league_ids))
@@ -607,6 +648,11 @@ def _fill_from_existing(row: ParsedRow, referee: Referee, state, lookups: _Looku
     for key, (before, after) in changes.items():
         if before != after:
             row.diff[key] = f"{_show(before, tz)} → {_show(after, tz)}"
+
+
+def _level_text(level) -> str | None:
+    """A stored level as the JSON-safe text ``_parse_experience`` produces."""
+    return None if level is None else str(level.quantize(Decimal("0.1")))
 
 
 def _yes_no(value: bool) -> str:
@@ -644,7 +690,8 @@ def current_data(referee: Referee) -> dict:
     """The referee as stored now (read from the database), in the shape of ``ParsedRow.data``."""
     return {
         "active": referee.active,
-        "position": referee.position,
+        "experience": _level_text(referee.experience_level),
+        "past_events": referee.past_events,
         "league_ids": list(referee.league_eligibilities.values_list("league_id", flat=True)),
         "windows": [
             [start.isoformat(), end.isoformat()]

@@ -1,5 +1,6 @@
 import datetime
 import zoneinfo
+from decimal import Decimal
 
 import pytest
 from django.contrib.auth import get_user_model
@@ -183,8 +184,8 @@ def test_new_referee_offers_optional_whole_event_window(tour):
     assert form.initial["availability_end"] == _local(
         tour, tour.end_date + datetime.timedelta(days=1), 0
     )
-    assert form.fields["position"].label == "Priority"
-    assert "Lower numbers" in form.fields["position"].help_text
+    assert "position" not in form.fields
+    assert "3.0 or more counts as experienced" in form.fields["experience_level"].help_text
 
 
 def test_initial_availability_uses_tournament_local_time(tour):
@@ -235,3 +236,43 @@ def test_initial_window_rejects_wholly_outside_event(tour):
 def test_edit_referee_does_not_offer_initial_window(referee, tour):
     form = RefereeForm(instance=referee, tournament=tour)
     assert "add_initial_availability" not in form.fields
+
+
+# --- experience level and past events (#382) ------------------------------------------------
+
+
+@pytest.mark.parametrize("value", ["0", "2.5", "3.0", "5", "5.0"])
+def test_experience_level_accepts_decimals_from_0_to_5(tour, value):
+    form = RefereeForm(data=_data(experience_level=value), tournament=tour)
+    assert form.is_valid(), form.errors
+
+
+@pytest.mark.parametrize("value", ["5.1", "-1", "2.55", "abc"])
+def test_experience_level_rejects_values_outside_the_scale(tour, value):
+    form = RefereeForm(data=_data(experience_level=value), tournament=tour)
+    assert not form.is_valid()
+    assert "experience_level" in form.errors
+
+
+def test_experience_and_past_events_are_saved_and_optional(tour):
+    form = RefereeForm(data=_data(experience_level="2.5", past_events="4"), tournament=tour)
+    assert form.is_valid(), form.errors
+    saved = form.save()
+    saved.refresh_from_db()
+    assert (saved.experience_level, saved.past_events) == (Decimal("2.5"), 4)
+    blank = RefereeForm(data=_data(first_name="Bo"), tournament=tour)
+    assert blank.is_valid(), blank.errors
+    assert blank.save().experience_level is None
+
+
+def test_negative_past_events_are_rejected(tour):
+    form = RefereeForm(data=_data(past_events="-1"), tournament=tour)
+    assert not form.is_valid()
+
+
+@pytest.mark.parametrize(
+    ("level", "experienced"), [("3.0", True), ("2.9", False), ("5.0", True), (None, False)]
+)
+def test_three_or_more_counts_as_experienced(level, experienced):
+    referee = RefereeFactory.build(experience_level=None if level is None else Decimal(level))
+    assert referee.is_experienced is experienced

@@ -194,9 +194,9 @@ def test_list_links_carry_next(host_client, tour, referee):
     assert f"{detail}?next={BACK}".encode() in response.content
 
 
-def test_list_orders_positionless_referee_last(host_client, tour):
-    RefereeFactory(tournament=tour, position=None, last_name="Zzz")
-    RefereeFactory(tournament=tour, position=1, last_name="Aaa")
+def test_list_orders_most_experienced_first_and_unrated_last(host_client, tour):
+    RefereeFactory(tournament=tour, experience_level=None, last_name="Zzz")
+    RefereeFactory(tournament=tour, experience_level="2.5", last_name="Aaa")
     html = host_client.get(_url("referee_list", tour)).content
     assert html.index(b"Aaa") < html.index(b"Zzz")
 

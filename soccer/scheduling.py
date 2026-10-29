@@ -330,7 +330,8 @@ def _earliest_slot(match, state: SchedulingState, *, not_before=None):
 
 
 def _pick_referees(match, start, state: SchedulingState, n_referees_per_match):
-    """Up to N eligible referees, fewest scheduled matches first; the first is MAIN."""
+    """Up to N eligible referees, fewest scheduled matches first, then the most experienced;
+    the most experienced of those picked is MAIN."""
     duration = effective_match_duration(match)
     eligible = [
         ref
@@ -340,16 +341,23 @@ def _pick_referees(match, start, state: SchedulingState, n_referees_per_match):
     eligible.sort(
         key=lambda r: (
             len(state.ref_occupancy.get(r.id, ())),
-            r.position is None,
-            r.position or 0,
+            r.experience_level is None,
+            -(r.experience_level or 0),
             r.last_name,
             r.first_name,
             r.id,
         )
     )
+    picked = eligible[:n_referees_per_match]
+    # Most experienced leads (unrated last); ``sorted`` is stable, so ties keep pick order.
+    main = min(
+        picked,
+        key=lambda r: (r.experience_level is None, -(r.experience_level or 0)),
+        default=None,
+    )
     return [
-        (ref, MatchReferee.Role.MAIN if i == 0 else MatchReferee.Role.ASSISTANT)
-        for i, ref in enumerate(eligible[:n_referees_per_match])
+        (ref, MatchReferee.Role.MAIN if ref is main else MatchReferee.Role.ASSISTANT)
+        for ref in picked
     ]
 
 
