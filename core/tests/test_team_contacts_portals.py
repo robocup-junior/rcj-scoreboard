@@ -262,12 +262,16 @@ def test_mail_sends_once_per_address_and_mentors_only(host_client, tournament, c
         "subject": "Hello",
         "html_body": "<p>${portal_url}</p>",
     }
+    assert host_client.post(url, data).status_code == 200  # two teams: confirm page first
+    assert not mail.outbox
+    data["confirm_recipients"] = 3
     assert host_client.post(url, data).status_code == 302
     assert {m.to[0] for m in mail.outbox} == {shared, "member@example.test"}
     shared_emails = OutboundEmail.objects.filter(to_email=shared)
     assert shared_emails.count() == 2
     assert all("/rescue/team/" in url for row in shared_emails for url in row.click_map.values())
     data["mentors_only"] = "on"
+    data["confirm_recipients"] = 2
     host_client.post(url, data)
     assert len(mail.outbox) == 5
     assert mail.outbox[-1].to == [shared]
@@ -276,6 +280,7 @@ def test_mail_sends_once_per_address_and_mentors_only(host_client, tournament, c
     # Kept legacy columns never restore a removed address to the mailing list.
     contact_team.mentor_email = shared
     contact_team.save()
+    data["confirm_recipients"] = 0
     host_client.post(url, data)
     assert len(mail.outbox) == 5
 

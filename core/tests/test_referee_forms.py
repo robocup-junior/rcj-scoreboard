@@ -74,12 +74,86 @@ def test_blank_email_leaves_user_null(tour):
     assert form.save().user_id is None
 
 
-def test_new_email_creates_normalized_passwordless_user(tour):
+def test_new_email_is_stored_on_the_referee_and_creates_no_account(tour):
+    users_before = User.objects.count()
     form = RefereeForm(data=_data(email="Ref@Example.com"), tournament=tour)
     assert form.is_valid(), form.errors
-    user = form.save().user
-    assert user.email == "ref@example.com"
-    assert not user.has_usable_password()
+    referee = form.save()
+    assert referee.login_email == "ref@example.com"
+    assert referee.user_id is None
+    assert User.objects.count() == users_before
+
+
+def test_first_login_links_the_referee(tour, client):
+    from django.core import mail
+    from sesame.utils import get_query_string
+
+    referee = RefereeForm(data=_data(email="Ref@Example.com"), tournament=tour)
+    assert referee.is_valid(), referee.errors
+    referee = referee.save()
+    other = RefereeFactory(tournament=tour)
+    client.post("/accounts/login/", {"email": "ref@example.com"})
+    assert len(mail.outbox) == 1
+    user = User.objects.get(email="ref@example.com")
+    referee.refresh_from_db()
+    assert referee.user_id is None  # requesting the link proves nothing yet
+    challenge = client.session["login_challenge"]
+    response = client.get(f"/accounts/login/verify/{get_query_string(user)}&challenge={challenge}")
+    assert response.status_code == 302
+    referee.refresh_from_db()
+    other.refresh_from_db()
+    assert referee.user_id == user.pk
+    assert other.user_id is None
+
+
+def test_changing_the_email_before_login_links_the_new_address(tour, client):
+    from sesame.utils import get_query_string
+
+    referee = RefereeFactory(tournament=tour, login_email="typo@example.com")
+    form = RefereeForm(data=_data(email="right@example.com"), tournament=tour, instance=referee)
+    assert form.is_valid(), form.errors
+    form.save()
+    assert RefereeForm(tournament=tour, instance=referee).fields["email"].initial == (
+        "right@example.com"
+    )
+    client.post("/accounts/login/", {"email": "typo@example.com"})
+    typo = User.objects.get(email="typo@example.com")
+    client.get(
+        f"/accounts/login/verify/{get_query_string(typo)}"
+        f"&challenge={client.session['login_challenge']}"
+    )
+    referee.refresh_from_db()
+    assert referee.user_id is None
+    client.post("/accounts/logout/")
+    client.post("/accounts/login/", {"email": "right@example.com"})
+    right = User.objects.get(email="right@example.com")
+    client.get(
+        f"/accounts/login/verify/{get_query_string(right)}"
+        f"&challenge={client.session['login_challenge']}"
+    )
+    referee.refresh_from_db()
+    assert referee.user_id == right.pk
+
+
+def test_login_does_not_link_a_second_referee_of_the_same_tournament(tour):
+    from soccer.referee_link import link_referees
+
+    user = UserFactory(email="ref@example.com")
+    first = RefereeFactory(tournament=tour, user=user)
+    second = RefereeFactory(tournament=tour, login_email="REF@example.com")
+    assert link_referees(user) == 0
+    second.refresh_from_db()
+    assert second.user_id is None
+    first.refresh_from_db()
+    assert first.user_id == user.pk
+
+
+def test_an_already_linked_referee_stays_linked_when_the_form_is_saved_unchanged(tour):
+    user = UserFactory(email="ref@example.com")
+    referee = RefereeFactory(tournament=tour, user=user)
+    form = RefereeForm(data=_data(email="ref@example.com"), tournament=tour, instance=referee)
+    assert form.is_valid(), form.errors
+    assert form.save().user_id == user.pk
 
 
 def test_existing_email_links_without_duplicate_user(tour):

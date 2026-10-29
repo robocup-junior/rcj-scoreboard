@@ -31,7 +31,8 @@ EXPECTED_COLUMNS = frozenset(COLUMNS) - set(CONTACT_COLUMNS)
 # Older files may put all of a team's contacts in one quoted ``contacts`` cell instead.
 _ALLOWED_COLUMNS = frozenset(COLUMNS) | {"contacts"}
 
-MAX_ROWS = 500
+# Lines of the file, so a team with several contact lines counts once per line.
+MAX_ROWS = 2000
 
 # ``csv.DictReader`` restkey: cells beyond the header width land here.
 _EXTRA_CELLS_KEY = "__extra__"
