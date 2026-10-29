@@ -48,7 +48,7 @@ def test_rescue_reviewer_grant_does_not_reach_soccer(world):
 
 
 def test_revoking_one_sport_keeps_the_other(world):
-    tournament, soccer, rescue = world
+    tournament, _soccer, rescue = world
     user = UserFactory()
     for role in ("soccer.reviewer", "rescue.reviewer"):
         StaffGrant.objects.create(user=user, tournament=tournament, role=role)
@@ -62,7 +62,7 @@ def test_revoking_one_sport_keeps_the_other(world):
 
 
 def test_new_soccer_league_gets_reviewer_rows(client, world):
-    tournament, soccer, rescue = world
+    tournament, _soccer, _rescue = world
     reviewer = UserFactory()
     StaffGrant.objects.create(user=reviewer, tournament=tournament, role="soccer.reviewer")
     sync_reviewer_rows(tournament)
