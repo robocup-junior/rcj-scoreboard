@@ -187,7 +187,7 @@ def test_referees_per_match_from_the_schedule_settings(tournament, league, stage
     template.referees_per_match = n
     template.save()
     open_field(tournament)
-    for level in (1, 2, 3, 4, 5, 6):
+    for level in (0, 1, 2, 3, 4, 5):
         eligible_referee(league, experience_level=level)
     match = pending_match(stage)
 
