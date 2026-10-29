@@ -364,7 +364,7 @@ def test_the_solver_reads_the_one_importance_value(world):
     teams = [TeamFactory(league=world.league) for _ in range(4)]
     for team in teams:
         StageEntryFactory(stage=world.stage, team=team)
-    for i, (a, b) in enumerate([(0, 1), (0, 2), (1, 3), (2, 3)]):  # A 6, B 3, C 3, D 0
+    for a, b in [(0, 1), (0, 2), (1, 3), (2, 3)]:  # A 6, B 3, C 3, D 0
         report_match(MatchFactory(stage=world.stage, home_team=teams[a], away_team=teams[b]), 1, 0)
     cut = world.match(0, home_team=teams[0], away_team=teams[3])
     set_by_hand = world.match(1, home_team=teams[1], away_team=teams[2], importance_override=0.1)
