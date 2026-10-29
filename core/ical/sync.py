@@ -19,7 +19,7 @@ from django.utils.timezone import now as timezone_now
 from core.archive import TournamentArchived, lock_tournament
 from core.ical import apply
 from core.ical.fetch import FeedFetchError, fetch_feed, host_label
-from core.ical.parse import FeedParseError, ParseResult, parse_feed
+from core.ical.parse import FeedParseError, ParsedEvent, ParseResult, parse_feed
 from core.ical_models import CalendarFeed, CalendarSyncRun, ImportedEvent
 
 #: Runs kept per feed.
@@ -28,6 +28,8 @@ KEEP_RUNS = 30
 FUSE_MIN_REMOVALS = 10
 MAX_CLASHES = 200
 FAILURES_NOTICE = 5
+#: "Apply anyway" applies exactly the held plan the host saw, but only while it is this fresh.
+HELD_PLAN_MAX_AGE = dt.timedelta(minutes=10)
 
 Status = CalendarSyncRun.Status
 
@@ -119,6 +121,66 @@ def preview(feed_like_url: str, *, tournament, default_kind, rules, fetcher=None
     }
 
 
+def serialise_plan(parsed: ParseResult, *, fetched_at, state) -> dict:
+    """What a held sync was planned from: the parsed occurrences (title, time, place, category
+    only, never the address) and the fetch state to store when it is applied."""
+    return {
+        "fetched_at": fetched_at.isoformat(),
+        "state": state,
+        "cancelled": parsed.cancelled,
+        "invalid": parsed.invalid,
+        "outside_window": parsed.outside_window,
+        "unknown_timezone": parsed.unknown_timezone,
+        "events": [
+            {
+                "uid": e.uid,
+                "recurrence_key": e.recurrence_key,
+                "summary": e.summary,
+                "location": e.location,
+                "categories": list(e.categories),
+                "starts_at": e.starts_at.isoformat(),
+                "ends_at": e.ends_at.isoformat(),
+                "all_day": e.all_day,
+            }
+            for e in parsed.events
+        ],
+    }
+
+
+def load_plan(data: dict, tz) -> ParseResult:
+    return ParseResult(
+        events=[
+            ParsedEvent(
+                uid=e["uid"],
+                recurrence_key=e["recurrence_key"],
+                summary=e["summary"],
+                location=e["location"],
+                categories=tuple(e["categories"]),
+                starts_at=dt.datetime.fromisoformat(e["starts_at"]).astimezone(tz),
+                ends_at=dt.datetime.fromisoformat(e["ends_at"]).astimezone(tz),
+                all_day=e["all_day"],
+            )
+            for e in data["events"]
+        ],
+        cancelled=data["cancelled"],
+        invalid=data["invalid"],
+        outside_window=data["outside_window"],
+        unknown_timezone=data["unknown_timezone"],
+    )
+
+
+def held_fresh(run: CalendarSyncRun, now) -> bool:
+    """Can ``run`` still be applied as planned? Only a held run with a stored plan under
+    ten minutes old."""
+    if run is None or run.status != Status.HELD or not run.held_plan or not run.held_detail:
+        return False
+    try:
+        fetched = dt.datetime.fromisoformat(run.held_plan["fetched_at"])
+    except KeyError, ValueError:
+        return False
+    return now - fetched < HELD_PLAN_MAX_AGE
+
+
 def _team_names(match):
     home = match.home_team.name if match.home_team else (match.home_placeholder or "TBD")
     away = match.away_team.name if match.away_team else (match.away_placeholder or "TBD")
@@ -158,6 +220,8 @@ def _finish(feed, run, *, status, now, error="", state=None):
     run.error = error[:300]
     run.finished_at = now
     run.save()
+    # An earlier held plan is superseded by this attempt: drop its stored calendar.
+    feed.runs.filter(status=Status.HELD).exclude(pk=run.pk).update(held_plan={})
     update = {"last_attempt_at": now}
     if status in (Status.OK, Status.UNCHANGED):
         update.update(last_ok_at=now, last_error="", consecutive_failures=0)
@@ -184,13 +248,16 @@ def sync_feed(
     trigger,
     actor=None,
     now=None,
-    confirmed_removals=None,
+    apply_held=None,
     fetcher=None,
 ) -> CalendarSyncRun:
     """Run one sync of ``feed_id`` and return its run row.
 
-    ``confirmed_removals``: apply a sync the fuse held, once the host has seen it would remove
-    this many events; a sync that now removes more is held again.
+    ``apply_held``: the pk of the held run a host chose "Apply anyway" on. While that run is under
+    ten minutes old its stored plan is applied as it stands, with no fetch, so exactly what the
+    host saw happens. An older one is not applied: the calendar is fetched again and, if it
+    still trips the fuse, held again with the new plan. A plan that no longer matches the data
+    (more or fewer removals than the host saw) is held again too.
     ``fetcher``: a stand-in for ``fetch_feed`` (tests never touch the network).
     """
     fetcher = fetcher or fetch_feed
@@ -201,11 +268,22 @@ def sync_feed(
     )
     if feed.tournament.is_archived:
         return _archived(run, now)
+    forced = apply_held is not None
+    if forced:
+        held = feed.runs.filter(pk=apply_held).first()
+        latest = feed.runs.first()
+        if (
+            held is not None
+            and latest is not None
+            and held.pk == latest.pk
+            and held_fresh(held, now)
+        ):
+            return _apply_held(feed, run, held, now=now, actor=actor)
     try:
         result = fetcher(
             feed.url,
-            etag="" if confirmed_removals is not None else feed.etag,
-            last_modified="" if confirmed_removals is not None else feed.last_modified,
+            etag="" if forced else feed.etag,
+            last_modified="" if forced else feed.last_modified,
         )
     except FeedFetchError as exc:
         run.save()
@@ -213,11 +291,11 @@ def sync_feed(
     except Exception:  # a bug must not look like a deleted calendar; nothing was changed
         run.save()
         return _finish(feed, run, status=Status.ERROR, now=now, error="The fetch failed.")
-    if result.status == "unchanged" and confirmed_removals is None:
+    if result.status == "unchanged" and not forced:
         run.save()
         return _finish(feed, run, status=Status.UNCHANGED, now=now)
     body_hash = hashlib.sha256(result.body).hexdigest()
-    if result.status == "ok" and body_hash == feed.content_hash and confirmed_removals is None:
+    if result.status == "ok" and body_hash == feed.content_hash and not forced:
         run.save()
         return _finish(
             feed,
@@ -247,20 +325,52 @@ def sync_feed(
                 .get(pk=feed.pk)
             )
             feed.tournament = tournament
+            return _apply(feed, run, parsed, state=state, now=now, actor=actor, fetched_at=now)
+    except TournamentArchived:
+        return _archived(run, now)
+
+
+def _apply_held(feed, run, held, *, now, actor) -> CalendarSyncRun:
+    """Apply the plan stored on ``held``: the parsed calendar the host saw, no new fetch."""
+    tz = zoneinfo.ZoneInfo(feed.tournament.timezone)
+    plan_data = held.held_plan
+    parsed = load_plan(plan_data, tz)
+    try:
+        with transaction.atomic():
+            tournament = lock_tournament(feed.tournament_id)
+            feed = (
+                CalendarFeed.objects.select_for_update()
+                .select_related("tournament")
+                .get(pk=feed.pk)
+            )
+            feed.tournament = tournament
             return _apply(
-                feed, run, parsed, state=state, now=now, actor=actor, confirmed=confirmed_removals
+                feed,
+                run,
+                parsed,
+                state=plan_data["state"],
+                now=now,
+                actor=actor,
+                fetched_at=dt.datetime.fromisoformat(plan_data["fetched_at"]),
+                confirmed=dict(held.held_detail),
             )
     except TournamentArchived:
         return _archived(run, now)
 
 
-def _apply(feed, run, parsed, *, state, now, actor, confirmed) -> CalendarSyncRun:
+def _apply(feed, run, parsed, *, state, now, actor, fetched_at, confirmed=None) -> CalendarSyncRun:
+    """``confirmed``: the ``held_detail`` a host saw and chose to apply. The plan is applied only
+    if it still says exactly that; anything else is held again."""
     plan = plan_sync(feed, parsed)
     total_existing = feed.events.count()
     counters = apply.Counters()
     counters.outside_dates = plan.outside
-    if fuse_trips(plan, total_existing) and (confirmed is None or len(plan.gone) > confirmed):
-        run.held_detail = {"remove": len(plan.gone), "total": total_existing}
+    detail = {"remove": len(plan.gone), "total": total_existing}
+    if (confirmed is None and fuse_trips(plan, total_existing)) or (
+        confirmed is not None and confirmed != detail
+    ):
+        run.held_detail = detail
+        run.held_plan = serialise_plan(parsed, fetched_at=fetched_at, state=state)
         # The state (hash, ETag) is not stored: the next attempt must see the same change.
         previous = feed.runs.first()
         if (
@@ -269,7 +379,8 @@ def _apply(feed, run, parsed, *, state, now, actor, confirmed) -> CalendarSyncRu
             and previous.held_detail == run.held_detail
         ):
             previous.finished_at = now
-            previous.save(update_fields=["finished_at"])
+            previous.held_plan = run.held_plan
+            previous.save(update_fields=["finished_at", "held_plan"])
             run = previous
         else:
             run.save()
@@ -331,6 +442,7 @@ def _apply(feed, run, parsed, *, state, now, actor, confirmed) -> CalendarSyncRu
     run.unchanged, run.hidden = counters.unchanged, counters.hidden
     run.outside_dates, run.flagged = counters.outside_dates, counters.flagged
     run.held_detail = {}
+    run.held_plan = {}
     run.clashes = clash_rows(feed.tournament, counters.touched_blocks)
     return _finish(feed, run, status=Status.OK, now=now, state=state)
 

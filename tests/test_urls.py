@@ -270,6 +270,8 @@ EXPECTED_GATES = {
         "tournament:calendar_feed_detail",
         "tournament:calendar_feed_edit",
         "tournament:calendar_feed_event_kind",
+        "tournament:calendar_feed_event_public",
+        "tournament:calendar_feed_restore_block",
         "tournament:calendar_feed_preview",
         "tournament:calendar_feed_sync",
         "tournament:calendar_feeds",

@@ -104,7 +104,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='eventblock',
             name='public',
-            field=models.BooleanField(default=True, help_text='Info blocks only: may show on team and public pages (imported ones follow the feed).'),
+            field=models.BooleanField(default=True, help_text='Public blocks may show on team calendars and public pages; turn off to keep this one staff-only.'),
         ),
         migrations.AddField(
             model_name='eventblock',

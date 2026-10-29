@@ -149,6 +149,7 @@ def test_editing_an_imported_block_marks_it_locally_edited(tournament, host_clie
     url = reverse("tournament:event_block_edit", kwargs={"slug": tournament.slug, "pk": block.pk})
     unchanged = {
         "name": "Imported",
+        "public": "on",
         "date": tournament.start_date.isoformat(),
         "starts_at": "09:00",
         "ends_at": "10:00",

@@ -157,6 +157,7 @@ TAGS: dict[str, Tags] = {
     # Rotating or revoking a team link concerns that team; the whole-event link has neither.
     "core.CalendarFeed": _none(SETUP, "an import feed applies to the event or to chosen leagues"),
     "core.CalendarFeedRule": _none(SETUP, "a kind rule of a feed"),
+    "core.HandDeletedBlock": Tags(SETUP, leagues=("league_id",)),
     "core.CalendarExportLink": Tags(SETUP, leagues=("league_id",), teams=("team_id",)),
     "core.Field": Tags(
         SETUP,
