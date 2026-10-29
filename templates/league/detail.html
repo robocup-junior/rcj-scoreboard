@@ -277,3 +277,11 @@
   </div>
 {% endif %}
 {% endblock %}
+
+{% block page_actions %}
+  {% if todo_next %}
+    {% include "_page_actions.html" with status=todo_next.hint primary_label=todo_next.title primary_url=todo_next.url %}
+  {% elif todo_archived %}
+    <div class="page-actions" role="group" aria-label="Page actions"><span class="page-actions-status">Archived: read-only, no next step.</span></div>
+  {% endif %}
+{% endblock %}

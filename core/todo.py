@@ -247,6 +247,20 @@ def next_step(items: Iterable[TodoItem], staff) -> TodoItem | None:
     return min(candidates, key=lambda item: item.phase, default=None)
 
 
+def tournament_next_step(
+    grouped: dict, staff, now: datetime, *, skip: Iterable[str] = ()
+) -> TodoItem | None:
+    """The most urgent next step across leagues (ties go to the earlier phase)."""
+    skip = set(skip)
+    candidates = [
+        item
+        for items in grouped.values()
+        for item in items
+        if item.step not in skip and next_step([item], staff) is not None
+    ]
+    return min(candidates, key=lambda item: (item.urgency(now), item.phase), default=None)
+
+
 def stage_step(items: Iterable[TodoItem], stage: Stage, staff) -> TodoItem | None:
     """The progression step (next round, Advance, Final ranking) a stage's row links to."""
     return next_step(

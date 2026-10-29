@@ -235,3 +235,36 @@ def test_dashboard_queries_do_not_grow_with_the_leagues(host_client, public_tour
             host_client.get(_dashboard(public_tournament))
         counts.append(len(ctx))
     assert counts[0] == counts[1], counts
+
+
+# --- the Next button ---------------------------------------------------------------------------
+
+
+def _bar(body):
+    start = body.index('class="page-actions"')
+    return body[start : body.index("</div>", start)]
+
+
+def test_the_bottom_bar_offers_the_next_step_bottom_right(host_client, soccer):
+    body = host_client.get(_league_url(soccer)).content.decode()
+    bar = _bar(body)
+    assert bar.count("btn-primary") == 1
+    assert "Fields with availability" in bar
+    # Dismissing the first step moves Next on to the following one.
+    _post(host_client, "todo_dismiss", soccer.tournament, key=_key(soccer, "fields"))
+    assert "Fields with availability" not in _bar(
+        host_client.get(_league_url(soccer)).content.decode()
+    )
+
+
+def test_no_next_button_for_someone_who_cannot_act(client_for, soccer):
+    body = client_for("soccer.scorekeeper").get(_league_url(soccer)).content.decode()
+    assert 'class="page-actions"' not in body
+
+
+def test_archived_has_no_next_button_and_says_so(host_client, soccer):
+    soccer.tournament.is_archived = True
+    soccer.tournament.save()
+    body = host_client.get(_league_url(soccer)).content.decode()
+    assert "btn-primary page-actions-primary" not in body
+    assert "Archived: read-only, no next step." in body

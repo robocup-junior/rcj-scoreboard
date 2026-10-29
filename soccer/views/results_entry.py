@@ -10,6 +10,7 @@ from operator import attrgetter
 from django.contrib import messages
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
+from django.utils import timezone
 from django.views.generic import View
 
 from core.mixins import CapabilityRequiredMixin
@@ -18,6 +19,7 @@ from core.nav import safe_next_url
 from core.numbering import natural_name_key
 from core.roles import Cap, Sport
 from core.scopes import leagues_with
+from core.todo import tournament_next_step, tournament_todo
 from soccer.inspection import day_bounds, team_inspection_statuses, tournament_today
 from soccer.models import LeagueInspectionProfile, Match
 from soccer.services.match_writes import (
@@ -160,8 +162,18 @@ class MatchResultsEntryView(CapabilityRequiredMixin, View):
             effective_date=filters["date"],
             next_match_day=next_match_day,
             display_tz=tz,
+            todo_next=self._todo_next(),
         )
         return render(request, "soccer/match_results_entry.html", context)
+
+    def _todo_next(self):
+        """What comes after scoring (next round, Advance, ...), from the to-do engine (#386)."""
+        if self.tournament.is_archived:
+            return None
+        grouped = tournament_todo(self.tournament, staff=self.staff)
+        return tournament_next_step(
+            grouped, self.staff, timezone.now(), skip=("enter_results", "final_ranking")
+        )
 
     @staticmethod
     def _show_all_query(params):
