@@ -68,6 +68,7 @@ EXPECTED_GATES = {
         "soccer:inspection_items",
         "soccer:inspection_item_update",
         "soccer:inspection_standard_item",
+        "soccer:inspection_surplus_robots",
         "tournament:entry_activate",
         "tournament:entry_create",
         "tournament:entry_delete",
@@ -202,12 +203,14 @@ EXPECTED_GATES = {
         "soccer:robot_photo_delete",
         "soccer:robot_photo_image",
         "soccer:robot_photo_upload",
+        "soccer:robot_rename",
     },
     "CapabilityRequiredMixin(SOCCER_MODULES_MANAGE)": {
         "soccer:robot_module_register",
     },
     "CapabilityRequiredMixin(SOCCER_INSPECTION_OVERRIDE)": {
         "soccer:robot_inspection_clear",
+        "soccer:robot_inspection_delete",
     },
     "CapabilityRequiredMixin(SOCCER_MODULES_MANAGE; sport=soccer)": {
         "soccer:inspection_module_delete",

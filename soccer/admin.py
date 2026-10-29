@@ -278,7 +278,7 @@ class LeagueInspectionProfileAdmin(FrozenOneToOneMixin, admin.ModelAdmin):
 
 
 @admin.register(Robot)
-class RobotAdmin(admin.ModelAdmin):  # the only place surplus robots can be deleted
+class RobotAdmin(admin.ModelAdmin):  # no longer the only place: see the inspection pages
     list_display = ("team", "number", "name", "created_at")
     list_filter = ("team__league__tournament",)
     list_select_related = ("team",)

@@ -1,7 +1,7 @@
 {% extends "soccer/inspection/_robot_base.html" %}
 {% load nav_extras static %}
 
-{% block robot_actions %}<span class="muted">{{ today }}</span>{% endblock %}
+{% block robot_actions %}<span class="muted">{{ today }}{% if is_past_day %} · past day (committee edit){% endif %}</span>{% endblock %}
 
 {% block robot_body %}
   <div class="panel{% if saved == 'checklist' %} just-saved{% endif %}" id="checklist">
@@ -10,6 +10,7 @@
     </div>
     <form id="checklist-form" method="post" novalidate class="panel-body">
       {% csrf_token %}
+      {% if is_past_day %}<input type="hidden" name="date" value="{{ today|date:'Y-m-d' }}">{% endif %}
       {% include "_error_summary.html" %}
       {% if form.notices %}
         <div class="notice-list mb-3" role="note">
@@ -35,6 +36,14 @@
       {% include "tournament/_form_field.html" with field=form.conditions %}
       {% include "tournament/_form_field.html" with field=form.notes %}
     </form>
+    {% if can_clear_conditions %}
+      <form method="post" class="panel-body"
+            action="{% url 'soccer:robot_inspection_delete' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number %}">
+        {% csrf_token %}
+        <input type="hidden" name="date" value="{{ today|date:'Y-m-d' }}">
+        <button type="submit" class="btn btn-sm btn-outline-danger">Delete the {{ today|date:'Y-m-d' }} inspection</button>
+      </form>
+    {% endif %}
   </div>
 
   <div class="panel">
