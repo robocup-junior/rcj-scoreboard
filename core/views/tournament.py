@@ -7,7 +7,7 @@ from django.shortcuts import get_object_or_404, redirect
 from django.views.generic import TemplateView, View
 from django.views.generic.edit import FormView, UpdateView
 
-from core import setup_checklist
+from core import setup_checklist, setup_templates
 from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
 from core.crud import (
@@ -32,6 +32,7 @@ from core.nav import NextUrlMixin
 from core.roles import Cap
 from core.schedule import partition_assignments, referee_assignments_qs
 from core.scopes import can_create_tournaments, reviewable_requests, tournaments_visible_to
+from core.setup_apply import apply_template
 from core.team_contacts import linked_teams
 from core.views.join import join_link
 from core.views.volunteer_request import volunteer_link
@@ -164,6 +165,12 @@ def create_tournament(form: TournamentCreateForm, host) -> Tournament:
         if host is not None:
             TournamentMembership.objects.create(
                 user=host, tournament=tournament, role=TournamentMembership.Role.HOST
+            )
+        # The "Start from" template (#310): its tournament-level defaults, then the wizard.
+        template = setup_templates.load(form.cleaned_data.get("start_from", ""))
+        if template is not None:
+            apply_template(
+                tournament, template, keep_hours=bool(form.cleaned_data.get("day_starts_at"))
             )
     return tournament
 

@@ -6,6 +6,7 @@ from django import forms
 from django.conf import settings
 from django.db import transaction
 
+from core import setup_templates
 from core.default_roles import configured_keys
 from core.forms import RegionPickerMixin, TimezoneField
 from core.forms.team import PinnedParentUniqueMixin
@@ -71,9 +72,24 @@ class TournamentCreateForm(RegionPickerMixin, forms.ModelForm):
         }
 
     timezone = TimezoneField()
+    start_from = forms.ChoiceField(
+        label="Start from",
+        required=False,
+        help_text=(
+            "A template fills in the daily hours, the slot length and the other defaults you "
+            "would otherwise set by hand; you can change everything afterwards."
+        ),
+    )
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        templates = setup_templates.available()
+        self.fields["start_from"].choices = [
+            ("", "Nothing (an empty tournament)"),
+            *[(t.key, t.label) for t in templates],
+        ]
+        if not self.is_bound:
+            self.fields["start_from"].initial = setup_templates.DEFAULT_KEY
         # Hooks for js/tournament_create.js. The browser-timezone default is
         # fresh-form only, so a re-render keeps the zone the user picked.
         self.fields["slug"].widget.attrs["data-slugify-from"] = "name"
