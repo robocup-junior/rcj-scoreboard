@@ -73,6 +73,10 @@ a.cal-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px
 .cal-overlay .cal-item-time, .cal-overlay .cal-item-detail { display: none; }
 .cal-blocked { background: repeating-linear-gradient(135deg, rgba(77,11,24,.16) 0 8px, rgba(77,11,24,.07) 8px 16px); border: 1px solid var(--emphasis); color: var(--emphasis); }
 .cal-lunch { background: rgba(251,239,210,.7); border: 1px solid var(--warn); color: var(--warn); }
+.cal-team_event { border-left: 4px solid var(--ink-2); background: var(--surface-2); }
+.cal-team_event_band { border-left: 4px solid var(--ink-2); background: var(--surface-2); }
+.cal-team_event.is-draft, .cal-team_event_band.is-draft { border: 2px dashed var(--ink-2); background: transparent; }
+.cal-team_event.is-cancelled { opacity: .6; text-decoration: line-through; }
 .cal-info { background: rgba(255,255,255,.6); border: 1px dotted var(--ink-2); border-style: dotted; color: var(--ink-2); }
 .cal-empty { margin: 1rem; color: var(--mute); }
 
