@@ -228,3 +228,65 @@ def test_edit_page_of_a_completed_match_shows_what_it_counts_as(scorer_client, m
     page = scorer_client.get(_edit_url(match))
     assert page.status_code == 200
     assert b"Counts as" in page.content
+
+
+def test_a_hand_awarded_result_survives_a_later_edit(scorer_client, match):
+    _edit_post(
+        scorer_client,
+        match,
+        home_goals="3",
+        away_goals="1",
+        home_points="1",
+        away_points="1",
+        confirm="points_mismatch",
+    )
+    match.refresh_from_db()
+    assert (match.home_points, match.away_points) == (1, 1)
+
+    page = scorer_client.get(_edit_url(match))
+    assert b'name="home_points"' in page.content
+    form = page.context["form"]
+    assert (form["home_points"].value(), form["away_points"].value()) == (1, 1)
+    assert (
+        b"match-edit-points" in page.content
+        and b"open>" in page.content.split(b"match-edit-points")[1][:40]
+    )
+
+    # The browser posts the seeded values back with the comment change.
+    _edit_post(
+        scorer_client,
+        match,
+        home_goals="3",
+        away_goals="1",
+        home_points="1",
+        away_points="1",
+        comment="typo fixed",
+        confirm="points_mismatch",
+    )
+    match.refresh_from_db()
+    assert (match.home_points, match.away_points) == (1, 1)
+
+
+def test_a_cap_of_zero_is_refused_by_the_model():
+    from django.core.exceptions import ValidationError
+
+    stage = StageFactory()
+    stage.league.goal_diff_cap = 0
+    with pytest.raises(ValidationError):
+        stage.league.full_clean(
+            exclude=[f.name for f in stage.league._meta.fields if f.name != "goal_diff_cap"]
+        )
+
+
+def test_goal_tiebreaks_see_the_counted_goals_not_the_actual_ones():
+    """Decided: goal difference, goals scored and head-to-head use the capped goals."""
+    stage = StageFactory()
+    teams = {n: TeamFactory(league=stage.league, name=n) for n in "ABCD"}
+    for team in teams.values():
+        StageEntryFactory(stage=stage, team=team)
+    report_match(MatchFactory(stage=stage, home_team=teams["A"], away_team=teams["B"]), 20, 0)
+    report_match(MatchFactory(stage=stage, home_team=teams["C"], away_team=teams["D"]), 10, 0)
+    rows = {r.team.name: r for r in compute(stage)}
+    assert (rows["A"].goals_for, rows["A"].goal_diff) == (10, 10)
+    assert (rows["C"].goals_for, rows["C"].goal_diff) == (10, 10)
+    assert rows["A"].goals_for == rows["C"].goals_for

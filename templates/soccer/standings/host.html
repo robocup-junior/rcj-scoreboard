@@ -65,7 +65,7 @@
             {% if forloop.last %}<div class="panel-subhead">Overall</div>{% endif %}
           {% endfor %}
           {% include "soccer/standings/_table.html" with rows=run_state.standings_overall cut=run_state.cut only %}
-          {% if goal_diff_cap %}<p class="st-footnote text-muted small" id="st-cap-note" style="margin:0;padding:.5rem 1rem">Goals in this table are the counted ones: a game counts for at most {{ goal_diff_cap }} goals of difference, so a bigger win is rounded down (for example {{ cap_example }}). Match pages show the actual score.</p>{% endif %}
+          {% if goal_diff_cap %}<p class="st-footnote text-muted small" id="st-cap-note" style="margin:0;padding:.5rem 1rem">Goals in this table are the counted ones: a game counts for at most {{ goal_diff_cap }} goals of difference, so a bigger win is rounded down (for example {{ cap_example }}). Goal-based tiebreaks (goal difference, goals scored, head-to-head) use these counted goals too. Match pages show the actual score.</p>{% endif %}
         {% endif %}
       {% endif %}
     {% else %}

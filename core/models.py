@@ -7,7 +7,7 @@ from django.contrib.auth.hashers import make_password
 from django.contrib.auth.models import AbstractUser
 from django.contrib.auth.models import UserManager as BaseUserManager
 from django.core.exceptions import ValidationError
-from django.core.validators import RegexValidator
+from django.core.validators import MinValueValidator, RegexValidator
 from django.db import models
 from django.db.models.functions import Lower, Upper
 from django.db.models.signals import m2m_changed
@@ -326,6 +326,7 @@ class League(models.Model):
         null=True,
         blank=True,
         default=SOCCER_GOAL_DIFF_CAP_DEFAULT,
+        validators=[MinValueValidator(1)],
         help_text=(
             "Most goals of difference one game counts for in the standings (15:3 counts as "
             "13:3 with 10). Results keep the actual score. Empty = no cap."
