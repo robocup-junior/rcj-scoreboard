@@ -31,7 +31,7 @@ from tests.helpers import assert_access
 pytestmark = pytest.mark.django_db
 
 # The layout most tests write their rows in; the newer columns have tests of their own.
-LATER_COLUMNS = ("past_events", "organizations", "regions", "notify_consent")
+LATER_COLUMNS = ("past_events", "organizations", "regions", "login_email", "notify_consent")
 HEADER = ",".join(c for c in COLUMNS if c not in LATER_COLUMNS)
 
 
@@ -1069,3 +1069,78 @@ def test_notify_consent_no_or_blank_changes_nothing_and_junk_is_an_error(host_cl
     assert "Not a yes/no value" in response.content.decode()
     _consent_upload(host_client, tournament, "Mia,Schulz,")
     assert not NotificationOptIn.objects.exists()
+
+
+# --- login email column (#410 behaviour, #184) ---------------------------------------------
+
+
+def _login_upload(host_client, tournament, *rows):
+    return _upload(
+        host_client,
+        tournament,
+        *rows,
+        header="first_name,last_name,login_email,notify_consent",
+    )
+
+
+def test_login_email_column_sets_the_login_email_and_notify_consent_applies_to_new_rows(
+    host_client, tournament
+):
+    from core.models import NotificationOptIn
+
+    account = UserFactory(email="mia@example.test")
+    response = _login_upload(
+        host_client,
+        tournament,
+        "Mia,Schulz,Mia@Example.test,yes",
+        "Tim,Roth,tim@example.test,",
+        "Eva,Berg,,",
+    )
+    assert response.status_code == 200 and "Not an email" not in response.content.decode()
+    _confirm(host_client, tournament)
+    mia = Referee.objects.get(first_name="Mia")
+    assert mia.login_email == "mia@example.test" and mia.user == account
+    tim = Referee.objects.get(first_name="Tim")
+    assert tim.login_email == "tim@example.test" and tim.user is None
+    assert Referee.objects.get(first_name="Eva").login_email == ""
+    row = NotificationOptIn.objects.get()
+    assert row.email == "mia@example.test" and row.source == "host" and row.recorded_by
+
+
+def test_login_email_is_validated_and_unique(host_client, tournament):
+    RefereeFactory(
+        tournament=tournament, first_name="Old", last_name="Ref", login_email="x@example.test"
+    )
+    response = _login_upload(
+        host_client,
+        tournament,
+        "A,One,bad-address,",
+        "B,Two,x@example.test,",
+        "C,Three,dup@example.test,",
+        "D,Four,dup@example.test,",
+    )
+    html = response.content.decode()
+    assert "Not an email address" in html
+    assert "Already the login email of another referee" in html
+    assert "Also the login email of row" in html
+
+
+def test_login_email_overwrite_shows_the_change_and_blank_clears_but_absent_keeps(
+    host_client, tournament
+):
+    mia = RefereeFactory(
+        tournament=tournament, first_name="Mia", last_name="Schulz", login_email="old@example.test"
+    )
+    response = _login_upload(host_client, tournament, "Mia,Schulz,new@example.test,")
+    assert "old@example.test → new@example.test" in response.content.decode()
+    _confirm(host_client, tournament, confirm_overwrite="on")
+    mia.refresh_from_db()
+    assert mia.login_email == "new@example.test"
+    _upload(host_client, tournament, "Mia,Schulz,yes", header="first_name,last_name,active")
+    _confirm(host_client, tournament, confirm_overwrite="on")
+    mia.refresh_from_db()
+    assert mia.login_email == "new@example.test"
+    _login_upload(host_client, tournament, "Mia,Schulz,,")
+    _confirm(host_client, tournament, confirm_overwrite="on")
+    mia.refresh_from_db()
+    assert mia.login_email == "" and mia.user is None
