@@ -621,8 +621,19 @@ def _field_for_soccer_only(world):
     }
 
 
+def _referees_needed(world):
+    # "Place without referees" (#376) sets the stage's referees per match to 0.
+    from soccer.models import SoccerStageConfig
+
+    SoccerStageConfig.objects.filter(stage__league__tournament=world.tournament).update(
+        referees_per_match=None
+    )
+    return {"action": "without_referees"}
+
+
 # route -> (body for the world, built before the snapshot; extra client kwargs)
 VALID_WRITES = {
+    "tournament:stage_autoplace_confirm": (_referees_needed, {}),
     "tournament:team_create": (_team_with_a_contact, {}),
     "tournament:field_edit": (_field_for_soccer_only, {}),
     "tournament:mail_compose": (lambda w: _mail_to_a_mentor(w), {}),

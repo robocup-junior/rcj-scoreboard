@@ -218,18 +218,14 @@ def test_insufficient_referees(tournament, stage, field, with_ineligible_ref):
 
     report = scheduling.autoplace_stage(stage)
 
-    [unplaced] = report.unplaced
-    assert unplaced.reason == UnplacedReason.INSUFFICIENT_REFEREES
-    assert unplaced.detail == {
-        "available": 0,
-        "required": 1,
-        "attempted_start_iso": at(tournament, 9).isoformat(),
-        "attempted_field_id": field.id,
-        "attempted_field_name": field.name,
-    }
+    # The show must go on: placed without referees, and reported as understaffed.
+    assert report.unplaced == []
+    [placement] = report.understaffed
+    assert placement.understaffed and (len(placement.assignments), placement.required) == (0, 1)
     match.refresh_from_db()
-    assert match.scheduled_start is None
-    assert match.field is None
+    assert match.scheduled_start == at(tournament, 9)
+    assert match.field == field
+    assert not match.match_referees.exists()
 
 
 def test_sweeps_past_team_busy_in_another_stage(tournament, league, stage, field, ref):
@@ -375,21 +371,28 @@ def test_every_created_assignment_passes_full_clean(tournament, league, stage):
         mr.full_clean()
 
 
-def test_rerun_after_adding_a_referee_places_only_the_leftovers(tournament, league, stage, field):
+def test_rerun_after_adding_a_referee_leaves_understaffed_matches_alone(
+    tournament, league, stage, field
+):
     eligible_referee(league, starts_at=at(tournament, 9), ends_at=at(tournament, 9, 25))
     first, second = pending_match(stage), pending_match(stage)
 
-    scheduling.autoplace_stage(stage)
+    report = scheduling.autoplace_stage(stage)
+    assert [p.match for p in report.understaffed] == [second]  # placed, without a referee
     first.refresh_from_db()
-    first_slot = (first.scheduled_start, first.field_id)
-    assert first_slot[0] is not None
-    assert _starts([second]) == [None]
+    second.refresh_from_db()
+    slots = [(m.scheduled_start, m.field_id) for m in (first, second)]
+    assert all(slot[0] is not None for slot in slots)
+    assert not second.match_referees.exists()
 
     eligible_referee(league, starts_at=at(tournament, 9))
-    scheduling.autoplace_stage(stage, mode="fill")
+    assert scheduling.autoplace_stage(stage, mode="fill").placed_count == 0  # nothing untimed
     first.refresh_from_db()
-    assert (first.scheduled_start, first.field_id) == first_slot
-    assert _starts([second]) != [None]
+    second.refresh_from_db()
+    assert [(m.scheduled_start, m.field_id) for m in (first, second)] == slots
+    # A reset re-places everything, now fully staffed.
+    assert scheduling.autoplace_stage(stage, mode="reset").understaffed == []
+    assert second.match_referees.count() == 1
 
 
 def test_local_field_time_survives_non_utc_timezone():

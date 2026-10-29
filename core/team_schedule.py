@@ -56,7 +56,7 @@ def team_schedule(team, *, include_results=False, public=False):
                 venue=match.field.name if match.field else "Field to be confirmed",
                 stage=match.stage.name,
                 round=f"Match {match.sequence}",
-                status=match.get_status_display() if include_results else "",
+                status=match.status_label if include_results else "",
                 finished=(
                     match.scheduled_start is not None and match.scheduled_start < timezone.now()
                 )

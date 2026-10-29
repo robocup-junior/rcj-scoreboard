@@ -1,4 +1,4 @@
-"""Small forms for kickoff/field/referee edits and atomic batch shifts."""
+"""Small forms for time/field/referee edits and atomic batch shifts."""
 
 import zoneinfo
 
@@ -11,7 +11,7 @@ from soccer.models import Referee
 
 class MatchScheduleForm(forms.Form):
     version = forms.IntegerField(min_value=0, widget=forms.HiddenInput)
-    scheduled_start = TournamentDateTimeField(label="Kickoff")
+    scheduled_start = TournamentDateTimeField(label="Time")
     field = forms.ModelChoiceField(queryset=None)
     referees = forms.ModelMultipleChoiceField(
         queryset=Referee.objects.none(),
