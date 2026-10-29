@@ -1,7 +1,8 @@
 """Team events: the host list, the editor, the series generator and the publish step (#435).
 
-Who may change an event: a host any event; anyone else only an event whose leagues (its own
-and those of its single teams) they can all edit schedules in. An event for nobody (no league,
+Who may change an event: a host any event; anyone else an event of which at least one league
+(its own and those of its single teams) they can edit schedules in (a mixed-sport event is
+editable by any committee involved). An event for nobody (no league,
 no team) is host-only. The writes are services in ``core.team_events``; this module reads,
 validates the form and shows the warnings.
 """
@@ -60,9 +61,10 @@ class _EventAccessMixin(CapabilityRequiredMixin):
     def can_edit(self, event) -> bool:
         if self.is_host:
             return True
+        # Any committee involved: one of the event's leagues is a league they edit.
         league_ids = event_league_ids(event)
         editable = {league.pk for league in self.editable_leagues}
-        return bool(league_ids) and league_ids <= editable
+        return bool(league_ids & editable)
 
     def event_queryset(self):
         return self.tournament.team_events.select_related("field").prefetch_related(
@@ -166,11 +168,20 @@ class _EventFormView(_EventAccessMixin, TemplateView):
     form_title = ""
 
     def get_form(self):
+        if self.is_host:
+            offered = list(self.tournament.leagues.all())
+        else:
+            # An event of several sports keeps its other leagues and teams when a committee
+            # of one of them edits it, so those are offered (and kept) too.
+            keep = event_league_ids(self.event) if self.event is not None else set()
+            offered = [
+                league
+                for league in self.tournament.leagues.order_by("order", "abbrev")
+                if league in self.editable_leagues or league.pk in keep
+            ]
         kwargs = {
             "tournament": self.tournament,
-            "leagues": self.editable_leagues
-            if not self.is_host
-            else list(self.tournament.leagues.all()),
+            "leagues": offered,
             "can_global": self.is_host,
             "event": self.event,
         }
@@ -254,8 +265,11 @@ class _EventObjectMixin:
         return get_object_or_404(self.event_queryset(), pk=self.kwargs["pk"])
 
     def capability_league(self):
-        ids = sorted(event_league_ids(self.event))
-        return self.tournament.leagues.filter(pk=ids[0]).first() if ids else None
+        ids = event_league_ids(self.event)
+        mine = [league for league in self.editable_leagues if league.pk in ids]
+        if mine:
+            return mine[0]
+        return self.tournament.leagues.filter(pk=min(ids)).first() if ids else None
 
     def has_required_role(self, user, tournament) -> bool:
         return self.can_edit(self.event) and super().has_required_role(user, tournament)
