@@ -1,7 +1,9 @@
 """Sibling ``order`` handling for leagues and stages: append on create, drag-drop reorder.
 
 Views supply ``order_parent()`` (the row whose lock serialises writers) and
-``order_siblings()`` (the queryset being ordered under it).
+``order_siblings()`` (the queryset being ordered under it). The tournament row is
+locked first, with the archive re-checked on it (#213): a ``TournamentArchived``
+answers 423 (``core.mixins.refusing_late_archive``).
 """
 
 import json
@@ -11,10 +13,14 @@ from django.db import transaction
 from django.db.models import Max
 from django.http import HttpResponse, JsonResponse
 
+from core.archive import lock_tournament
 from core.audit import log_bulk, updated_changes
 
 
-def _lock(row) -> None:
+def _lock_parent(view) -> None:
+    """Tournament first (a no-op re-lock when it is the parent), then the order parent."""
+    lock_tournament(view.tournament.pk)
+    row = view.order_parent()
     type(row).objects.select_for_update().filter(pk=row.pk).get()
 
 
@@ -27,7 +33,7 @@ class AppendOrderMixin:
 
     def form_valid(self, form):
         with transaction.atomic():
-            _lock(self.order_parent())
+            _lock_parent(self)
             form.instance.order = _max_order(self.order_siblings()) + 1
             return super().form_valid(form)
 
@@ -70,7 +76,7 @@ class ReorderMixin:
             return JsonResponse({"error": "duplicate_ids"}, status=400)
 
         with transaction.atomic():
-            _lock(self.order_parent())
+            _lock_parent(self)
             queryset = self.order_siblings()
             current_ids = set(queryset.values_list("pk", flat=True))
             missing = sorted(current_ids - set(ordered_ids))

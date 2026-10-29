@@ -8,7 +8,8 @@ from dataclasses import dataclass
 from django.db import transaction
 from django.utils import timezone
 
-from core.models import Field, PendingToast, Tournament, User, tournament_tz
+from core.archive import lock_tournament
+from core.models import Field, PendingToast, User, tournament_tz
 from soccer.models import Match
 from soccer.services.match_writes import (
     cleared_payload,
@@ -40,6 +41,8 @@ def reopen_match(*, match: Match, actor: User, submitted_version: int) -> Reopen
 
     ``durable=True`` makes a caller's surrounding ``atomic()`` fail loudly instead of
     turning the CAS + audit + toast into a savepoint. Propagation runs after the commit.
+    Raises ``core.archive.TournamentArchived`` when the tournament, read under its row
+    lock, is archived (#213); the view answers it like dispatch's archive check.
     """
     if not match.is_reopenable:
         return ReopenOutcome(reason="terminal_mismatch")
@@ -48,7 +51,7 @@ def reopen_match(*, match: Match, actor: User, submitted_version: int) -> Reopen
     with transaction.atomic(durable=True):
         # Field sharing edits and schedule writers hold this row too, so the field's
         # leagues can't change between the check below and the reopen.
-        Tournament.objects.select_for_update().get(pk=match.stage.league.tournament_id)
+        lock_tournament(match.stage.league.tournament_id)
         if (
             match.field_id
             and not Field.usable_by(match.stage.league).filter(pk=match.field_id).exists()

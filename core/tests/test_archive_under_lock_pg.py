@@ -5,6 +5,7 @@ it. The writer runs in a second thread; its dispatch check still reads the live 
 ``pg_locks`` shows the writer waiting, the archive commits, and the writer must refuse.
 """
 
+import json
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -13,13 +14,29 @@ import pytest
 from django.db import connection, transaction
 from django.urls import reverse
 
-from core.models import Tournament
-from core.tests.factories import FieldFactory, LeagueFactory
-from rescue.models import RescueField, RescueRound
-from soccer.fixtures import FixtureGenerationError, generate_fixtures
-from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SWISS, FieldAvailability, Match
+from core.models import League, StageEntry, Tournament
+from core.tests.factories import (
+    FieldFactory,
+    LeagueFactory,
+    StageEntryFactory,
+    StageFactory,
+    TeamFactory,
+)
+from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE
+from rescue.models import RescueField, RescueRound, RescueRun
+from rescue.run_writes import run_version
+from rescue.tests.factories import RescueRunFactory
+from soccer.fixtures import FixtureGenerationError, generate_fixtures, generate_single_elim
+from soccer.models import (
+    STAGE_TYPE_ROUND_ROBIN,
+    STAGE_TYPE_SINGLE_ELIM,
+    STAGE_TYPE_SWISS,
+    FieldAvailability,
+    Match,
+)
 from soccer.services import AutoSeedError, auto_seed_from_source
-from soccer.tests.factories import make_soccer_stage
+from soccer.services.match_writes import resolve_downstream_placeholders_best_effort
+from soccer.tests.factories import MatchFactory, make_soccer_stage, report_match
 
 pytestmark = [
     pytest.mark.django_db(transaction=True),
@@ -170,3 +187,83 @@ def test_rescue_single_add_refuses_an_archive_that_commits_while_it_waits(
     response = race(tournament, lambda: host_client.post(url, {"name": "Late 1"}))
     assert response.status_code == 423
     assert not model.objects.filter(tournament=tournament).exists()
+
+
+# -- Remaining write paths (the sweep after #401) ----------------------------------------
+
+
+def test_stage_entry_withdraw_refuses_an_archive_that_commits_while_it_waits(host_client, stage):
+    entry = StageEntryFactory(stage=stage, team=TeamFactory(league=stage.league))
+    kwargs = {
+        "slug": stage.league.tournament.slug,
+        "abbrev": stage.league.abbrev,
+        "pk": stage.pk,
+        "eid": entry.pk,
+    }
+    url = reverse("tournament:entry_withdraw", kwargs=kwargs)
+    response = race(stage.league.tournament, lambda: host_client.post(url))
+    assert response.status_code == 423
+    entry.refresh_from_db()
+    assert entry.status == StageEntry.Status.ACTIVE
+
+
+def _soccer_url(name, match):
+    kwargs = {"slug": match.stage.league.tournament.slug, "code": match.code}
+    return reverse(f"soccer:{name}", kwargs=kwargs)
+
+
+def test_results_grid_refuses_an_archive_that_commits_while_it_waits(host_client, stage):
+    match = MatchFactory(stage=stage)
+    body = json.dumps({"home_goals": 2, "away_goals": 1, "version": match.version})
+    url = _soccer_url("match_result_json", match)
+    response = race(
+        stage.league.tournament,
+        lambda: host_client.post(url, data=body, content_type="application/json"),
+    )
+    assert response.status_code == 423
+    assert response.json() == {"ok": False, "reason": "archived"}
+    match.refresh_from_db()
+    assert (match.status, match.home_goals) == (Match.Status.SCHEDULED, None)
+
+
+def test_match_reopen_refuses_an_archive_that_commits_while_it_waits(host_client, stage):
+    match = report_match(MatchFactory(stage=stage), 3, 1)
+    url = _soccer_url("match_reopen", match)
+    response = race(
+        stage.league.tournament, lambda: host_client.post(url, {"version": match.version})
+    )
+    assert response.status_code == 423
+    match.refresh_from_db()
+    assert (match.status, match.home_goals) == (Match.Status.COMPLETED, 3)
+
+
+def test_result_propagation_skips_an_archive_that_commits_while_it_waits():
+    stage, _ = make_soccer_stage(STAGE_TYPE_SINGLE_ELIM, entries=4, se_bracket_size=4)
+    bracket = {m.code.rsplit(":", 1)[1]: m for m in generate_single_elim(stage)}
+    final, sf1 = bracket["F"], report_match(bracket["SF1"], 3, 1)
+    propagated = race(
+        stage.league.tournament,
+        lambda: resolve_downstream_placeholders_best_effort(
+            sf1, actor=None, expected_feeder_version=sf1.version
+        ),
+    )
+    assert propagated is False
+    final.refresh_from_db()
+    assert final.home_team_id is None
+
+
+def test_rescue_run_edit_refuses_an_archive_that_commits_while_it_waits(host_client, tournament):
+    league = LeagueFactory(tournament=tournament, league_type=League.Type.RESCUE, abbrev="RSC")
+    stage = StageFactory(
+        league=league, league_app=RESCUE_APP_LABEL, stage_type=RESCUE_STAGE_TYPE_LINE
+    )
+    run = RescueRunFactory(stage=stage, status=RescueRun.Status.SCORED, score=42)
+    url = reverse(
+        "rescue:stage_run_edit",
+        kwargs={"slug": tournament.slug, "abbrev": "RSC", "pk": stage.pk, "run_pk": run.pk},
+    )
+    data = {"action": "reset", "version": run_version(run)}
+    response = race(tournament, lambda: host_client.post(url, data))
+    assert response.status_code == 423
+    run.refresh_from_db()
+    assert (run.status, run.score) == (RescueRun.Status.SCORED, 42)

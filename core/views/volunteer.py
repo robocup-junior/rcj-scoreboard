@@ -19,6 +19,7 @@ from django.views import View
 from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, FormView, UpdateView
 
+from core.archive import lock_tournament
 from core.audit import import_context
 from core.builtin_roles import (
     assign_roles,
@@ -686,6 +687,9 @@ class VolunteerImportConfirmView(_VolunteerManagerMixin, View):
             self.default_keys = [key for key in self.default_keys if key in ticked]
         try:
             with import_context("volunteer_csv"), transaction.atomic():
+                # The archive is re-checked on the locked tournament row (#213), before
+                # anything else is read or written.
+                lock_tournament(self.tournament.pk)
                 accounts_before = users.count()
                 self.role_pks = self.ensure_roles(stash["rows"])
                 for row in stash["rows"]:

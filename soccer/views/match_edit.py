@@ -17,6 +17,7 @@ from django.utils.decorators import method_decorator
 from django.utils.functional import SimpleLazyObject
 from django.views.generic import View
 
+from core.archive import lock_tournament
 from core.audit import log_change
 from core.mixins import CapabilityRequiredMixin, RoleRequiredMixin
 from core.models import League
@@ -404,9 +405,11 @@ def _lock_league_for_tokens(match):
     """Serialise mint against the revoke sweep so a mint cannot land between its SELECT and UPDATE.
 
     The league row is the shared lock, not the match or stage: the result API locks
-    token -> stage -> match, so taking a match or stage lock before token rows would invert
-    that order and risk deadlock.
+    tournament -> token -> stage -> match, so taking a match or stage lock before token
+    rows would invert that order and risk deadlock. The tournament row comes first, as
+    there, and is re-checked for an archive that landed after dispatch (#213).
     """
+    lock_tournament(match.stage.league.tournament_id)
     League.objects.select_for_update().get(pk=match.stage.league_id)
 
 
