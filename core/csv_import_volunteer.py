@@ -293,6 +293,8 @@ def _parse_row(raw: dict, row_number: int, catalog: _Catalog) -> ParsedRow:
         except ValidationError:
             errors["email"] = f"Not a valid email: {email!r}"
 
+    age = _parse_age(cell("age"), errors)
+
     country = cell("country").upper()
     if country and country not in _COUNTRY_CODES:
         errors["country"] = f"Not a valid ISO-2 country code: {cell('country')!r}"
@@ -309,7 +311,7 @@ def _parse_row(raw: dict, row_number: int, catalog: _Catalog) -> ParsedRow:
         "last_name": last_name,
         "email": email,
         "gender": _match_choice(cell("gender"), Volunteer.Gender, "gender", errors),
-        "age": _parse_age(cell("age"), errors),
+        "age": age,
         "country": country,
         "english_proficiency": _match_choice(
             cell("english_proficiency"), Volunteer.English, "english_proficiency", errors
