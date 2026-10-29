@@ -225,7 +225,6 @@ CAPABILITIES = {
     "tournament:setup_days": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:setup_venue": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:referee_join_code": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
-    "tournament:volunteer_request_decide": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:catigoal_refresh": CapabilityRule(Cap.TOURNAMENT_CATIGOAL_REFRESH, None),
     "tournament:league_create": CapabilityRule(Cap.TOURNAMENT_LEAGUES_MANAGE, None),
     "tournament:league_select": CapabilityRule(Cap.TOURNAMENT_LEAGUES_MANAGE, None),
@@ -507,6 +506,14 @@ EXCEPTIONS: dict[str, Rule] = {
         "the caller is a referee of this tournament (404 for everyone else, hosts too)",
         denied=Outcome.NOT_FOUND,
         get_only=True,
+    ),
+    "tournament:volunteer_request_decide": Rule(
+        lambda c, w: any(
+            {Cap.TOURNAMENT_SETTINGS, Cap.VOLUNTEERS_MANAGE} & c.caps(sport)
+            for sport in (SOCCER, RESCUE)
+        ),
+        "hosts, or a committee (the world's request names no league); other volunteers are "
+        "tested in test_volunteer_request_views.py",
     ),
     "tournament:volunteer_request": Rule(
         lambda c, w: (w.tournament.is_public and not w.tournament.is_archived) or c.referee_linked,

@@ -36,7 +36,7 @@
     "profile_name": "Soccer playing times",
     "stage_plan": [
       {"name": "Swiss", "type": "swiss", "rounds": "auto"},
-      {"name": "Finals", "type": "single_elim", "format": "page_playoff", "qualifiers": 3}
+      {"name": "Finals", "type": "single_elim", "format": "bracket", "qualifiers": 4}
     ]
   },
   "rescue": {

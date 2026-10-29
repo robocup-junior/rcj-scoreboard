@@ -33,6 +33,7 @@ _KEY = re.compile(r"[a-z0-9][a-z0-9-]*")
 BLOCK_KINDS = ("blocked", "lunch", "info")
 GRID_AFTER = ("restart", "keep", "")
 STAGE_TYPES = ("round_robin", "swiss", "single_elim")
+KNOCKOUT_FORMATS = ("bracket", "page_playoff", "final_third")
 
 
 class TemplateError(ValueError):
@@ -252,6 +253,8 @@ def _soccer(raw, source: str) -> SoccerSpec:
         p = _obj(p, f"{where}.stage_plan", {"name", "type", "rounds", "format", "qualifiers"})
         if p.get("type") not in STAGE_TYPES:
             raise TemplateError(f"{where}.stage_plan: type must be one of {STAGE_TYPES}")
+        if p.get("format") is not None and p["format"] not in KNOCKOUT_FORMATS:
+            raise TemplateError(f"{where}.stage_plan: format must be one of {KNOCKOUT_FORMATS}")
         rounds = p.get("rounds")
         if rounds is not None and rounds != "auto":
             rounds = _int(rounds, source, "stage_plan rounds", low=1)
