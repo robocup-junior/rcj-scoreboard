@@ -7,7 +7,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ('core', '0031_merge_0028_user_nav_sport_order_0030_merge'),
-        ('soccer', '0033_scheduling_controls'),
+        ('soccer', '0038_referee_affiliation'),
     ]
 
     operations = [
