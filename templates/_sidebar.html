@@ -24,6 +24,10 @@
     <span class="icon">◍</span><span>Teams</span><span class="count">{{ nav_tournament_team_count }}</span>{% if "teams" in nav_filtered_lists %}<span class="dot" title="You have a filter on this list"></span>{% endif %}
   </a>
 
+  <a class="side-item{% if nav_section_key == 'fields' %} active{% endif %}" href="{% url 'tournament:field_list_all' slug=tournament.slug %}">
+    <span class="icon">▦</span><span>Fields</span>
+  </a>
+
   {% if "tournament.volunteers.manage" in nav_caps %}
     <a class="side-item{% if nav_section_key == 'volunteers' %} active{% endif %}" href="{% url 'tournament:volunteer_list' slug=tournament.slug %}">
       <span class="icon">☺</span><span>Volunteers</span>

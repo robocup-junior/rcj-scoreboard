@@ -1,11 +1,11 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load nav_extras %}
+{% load field_extras nav_extras %}
 {% block tournament_actions %}
   {% if "tournament.fields.manage" in caps %}
     <a class="btn btn-outline-primary btn-sm me-2"
-       href="{% url_with_next 'tournament:field_edit' slug=tournament.slug abbrev=league.abbrev pk=field.pk%}">Edit</a>
+       href="{% field_url 'edit' True pk=field.pk %}">Edit</a>
     <a class="btn btn-outline-danger btn-sm"
-       href="{% url 'tournament:field_delete' slug=tournament.slug abbrev=league.abbrev pk=field.pk %}">Delete</a>
+       href="{% field_url 'delete' pk=field.pk %}">Delete</a>
   {% endif %}
 {% endblock %}
 
@@ -19,7 +19,7 @@
   <h3 class="h5 mb-0">Availability</h3>
   {% if "tournament.fields.manage" in caps %}
     <a class="btn btn-primary btn-sm"
-       href="{% url_with_next 'tournament:availability_create' slug=tournament.slug abbrev=league.abbrev pk=field.pk%}">+ Add window</a>
+       href="{% field_url 'window_create' True pk=field.pk %}">+ Add window</a>
   {% endif %}
 </div>
 
@@ -43,9 +43,9 @@
             <td class="text-end">
               <span class="btn-group btn-group-sm">
                 <a class="btn btn-outline-secondary"
-                   href="{% url 'tournament:availability_edit' slug=tournament.slug abbrev=league.abbrev pk=field.pk aid=window.pk %}">Edit</a>
+                   href="{% field_url 'window_edit' pk=field.pk aid=window.pk %}">Edit</a>
                 <a class="btn btn-outline-danger"
-                   href="{% url 'tournament:availability_delete' slug=tournament.slug abbrev=league.abbrev pk=field.pk aid=window.pk %}">Delete</a>
+                   href="{% field_url 'window_delete' pk=field.pk aid=window.pk %}">Delete</a>
               </span>
             </td>
           {% endif %}
@@ -57,7 +57,7 @@
   <p class="text-muted">
     No availability yet.
     {% if "tournament.fields.manage" in caps %}
-      <a href="{% url_with_next 'tournament:availability_create' slug=tournament.slug abbrev=league.abbrev pk=field.pk%}">Add at least one window</a>
+      <a href="{% field_url 'window_create' True pk=field.pk %}">Add at least one window</a>
       before the schedule runs.
     {% endif %}
   </p>
