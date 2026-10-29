@@ -18,7 +18,13 @@ from core import setup_templates
 from core.archive_views import TournamentLockedPostMixin
 from core.crud import FailedSaveStatusMixin
 from core.event_block_setup import create_blocks, event_days, plan_blocks
-from core.forms.setup_wizard import DaysStepForm, LeaguesStepForm, existing_catalog_leagues
+from core.field_setup import create_table_batch, fill_window_availability
+from core.forms.setup_wizard import (
+    DaysStepForm,
+    LeaguesStepForm,
+    VenueStepForm,
+    existing_catalog_leagues,
+)
 from core.forms.tournament import set_league_overrides
 from core.league_catalog import BY_KEY
 from core.league_setup import create_catalog_leagues
@@ -39,6 +45,7 @@ class Step:
 STEPS = (
     Step("leagues", "Leagues and defaults", "Pick the leagues and the soccer slot length."),
     Step("days", "Event days", "Playing hours, the opening ceremony, lunch and the awards."),
+    Step("venue", "Venue", "Soccer tables in numbered batches, with their playing hours."),
 )
 
 
@@ -74,6 +81,8 @@ class _SetupMixin(CapabilityRequiredMixin):
             return (
                 self.tournament.event_blocks.exists() or self.tournament.time_window() is not None
             )
+        if key == "venue":
+            return self.tournament.fields.exists()
         return False
 
 
@@ -240,3 +249,52 @@ class SetupDaysView(TournamentLockedPostMixin, _SetupMixin, FailedSaveStatusMixi
             messages.success(self.request, f"Added {len(created)} event block(s).")
         messages.success(self.request, "Saved the event days.")
         return redirect(self.next_step_url("days"))
+
+
+class SetupVenueView(TournamentLockedPostMixin, _SetupMixin, FailedSaveStatusMixin, FormView):
+    """``setup/venue/``: soccer tables in batches by table type, each for the leagues of its type.
+
+    Rescue arenas and rounds, and the shared "Soccer playing times" profile of the fields plan,
+    are not part of this step yet (they need the rescue field model decision and #377 C).
+    """
+
+    template_name = "setup/venue.html"
+    form_class = VenueStepForm
+
+    def get_form_kwargs(self):
+        return {
+            **super().get_form_kwargs(),
+            "tournament": self.tournament,
+            "template": self.template,
+        }
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["current"] = "venue"
+        ctx["tables"] = list(self.tournament.fields.prefetch_related("leagues"))
+        return ctx
+
+    def form_valid(self, form):
+        tournament, data = self.tournament, form.cleaned_data
+        made = []
+        with transaction.atomic():
+            for kind in ("2v2", "1v1"):
+                count = data.get(f"tables_{kind}") or 0
+                if count:
+                    made += create_table_batch(
+                        tournament,
+                        count=count,
+                        table_type=kind,
+                        prefix=data["prefix"],
+                        leagues=form.leagues_by_type[kind],
+                    )
+            windows = 0
+            if made and data["fill_hours"]:
+                windows = fill_window_availability(tournament, made, actor=self.request.user)
+        if made:
+            messages.success(
+                self.request,
+                f"Added {len(made)} table(s), {made[0].name} to {made[-1].name}."
+                + (f" Gave them {windows} availability window(s)." if windows else ""),
+            )
+        return redirect(self.next_step_url("venue"))
