@@ -236,6 +236,7 @@ EXPECTED_GATES = {
         "rescue:stage_map_save_as",
     },
     "CapabilityRequiredMixin(TOURNAMENT_SETTINGS)": {
+        "rescue:team_portal_create",
         "rescue:team_portal_regenerate",
         "tournament:archive",
         "tournament:delete",

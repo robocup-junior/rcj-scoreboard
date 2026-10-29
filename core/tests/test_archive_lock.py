@@ -228,6 +228,7 @@ LOCKED = frozenset(
         "rescue:team_document_upload_image",
         "rescue:team_survey",
         "rescue:team_reservation",
+        "rescue:team_portal_create",
         "rescue:team_portal_regenerate",
         "tournament:referee_import",
         "tournament:referee_import_confirm",
