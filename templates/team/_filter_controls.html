@@ -1,0 +1,21 @@
+{% include "_filter_league_name.html" with q_placeholder="Search teams" %}
+<div>
+  <label for="fbar-country">Country</label>
+  <select id="fbar-country" name="country" class="form-select form-select-sm{% if 'country' in state.values %} set{% endif %}"{% if request.GET.focus == "country" %} autofocus{% endif %}>
+    <option value="">Any country</option>
+    {% for code, name in country_choices %}
+      <option value="{{ code }}"{% if state.values.country == code %} selected{% endif %}>{{ name }}</option>
+    {% endfor %}
+  </select>
+</div>
+{% if show_inspection %}
+  <div>
+    <label for="fbar-inspection">Inspection (today)</label>
+    <select id="fbar-inspection" name="inspection" class="form-select form-select-sm{% if 'inspection' in state.values %} set{% endif %}"{% if request.GET.focus == "inspection" %} autofocus{% endif %}>
+      <option value="">Any</option>
+      {% for value, label in inspection_choices %}
+        <option value="{{ value }}"{% if state.values.inspection == value %} selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </div>
+{% endif %}

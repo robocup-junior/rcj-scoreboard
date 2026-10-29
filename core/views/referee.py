@@ -4,7 +4,7 @@ import zoneinfo
 from functools import cached_property
 
 from django.db import transaction
-from django.db.models import Count, F
+from django.db.models import Count, F, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.views.generic import ListView, TemplateView
@@ -20,6 +20,13 @@ from core.mixins import (
 )
 from core.nav import NextUrlMixin, safe_next_url
 from core.roles import Cap, Sport
+from core.saved_filters import (
+    FilterSpec,
+    clean_text,
+    filter_bar_context,
+    league_cleaner,
+    resolve_filters,
+)
 from core.schedule import partition_assignments, referee_assignments_qs
 from soccer.models import Referee
 
@@ -40,19 +47,67 @@ class _RefereeScopedMixin(TournamentScopedMixin):
         return self.url("tournament:referee_detail", pk=self.referee.pk)
 
 
+STATUS_LABELS = {"active": "Active", "inactive": "Inactive"}
+
+
 class RefereeListView(NextUrlMixin, PublicOrMemberMixin, ListView):
     capability_sport = Sport.SOCCER
     template_name = "referee/list.html"
     context_object_name = "referees"
 
+    @cached_property
+    def filter_spec(self) -> FilterSpec:
+        return FilterSpec(
+            key="referees",
+            fields={
+                "league": league_cleaner(self.tournament),
+                "q": clean_text,
+                "status": lambda raw: raw if raw in STATUS_LABELS else None,
+            },
+        )
+
+    @cached_property
+    def filter_state(self):
+        return resolve_filters(self.request, self.tournament, self.filter_spec)
+
     def get_queryset(self):
         # annotate() drops Meta.ordering, so re-apply it (nulls_last keeps SQLite
         # and Postgres ordering NULL positions the same way).
-        return (
+        referees = (
             self.tournament.referees.annotate(availability_count=Count("availability"))
             .prefetch_related("league_eligibilities__league")
             .order_by(F("position").asc(nulls_last=True), "last_name", "first_name", "id")
         )
+        values = self.filter_state.values
+        if "league" in values:
+            referees = referees.filter(league_eligibilities__league=values["league"])
+        if "q" in values:
+            # Every word must appear in the first or last name, so "Mia Schulz" and
+            # "Schulz, Mia" both find her.
+            for term in values["q"].replace(",", " ").split():
+                referees = referees.filter(
+                    Q(first_name__icontains=term) | Q(last_name__icontains=term)
+                )
+        if "status" in values:
+            referees = referees.filter(active=values["status"] == "active")
+        return referees
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx.update(
+            filter_bar_context(
+                self.filter_spec,
+                self.filter_state,
+                shown=len(ctx["referees"]),
+                total=self.tournament.referees.count(),
+                noun="referee",
+                choices=(("status", "Status", STATUS_LABELS),),
+                next_url=ctx.get("next_url"),
+            ),
+            leagues=self.tournament.leagues.order_by("order", "abbrev"),
+            status_choices=list(STATUS_LABELS.items()),
+        )
+        return ctx
 
 
 class RefereeDetailView(NextUrlMixin, PublicOrMemberMixin, _RefereeScopedMixin, TemplateView):

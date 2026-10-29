@@ -89,6 +89,9 @@ EXPECTED_GATES = {
         "tournament:referee_create",
         "tournament:referee_delete",
         "tournament:referee_edit",
+        "tournament:referee_import",
+        "tournament:referee_import_confirm",
+        "tournament:referee_import_template",
     },
     "CapabilityRequiredMixin(RESCUE_DOCS_CONFIGURE)": {
         "rescue:document_config",
@@ -214,6 +217,10 @@ EXPECTED_GATES = {
         "tournament:field_create",
         "tournament:field_delete",
         "tournament:field_edit",
+    },
+    "CapabilityRequiredMixin(TOURNAMENT_ACTIVITY_VIEW)": {
+        "tournament:activity",
+        "tournament:activity_csv",
     },
     "CapabilityRequiredMixin(TOURNAMENT_LEAGUES_MANAGE)": {
         "tournament:league_create",

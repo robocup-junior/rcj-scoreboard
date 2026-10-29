@@ -21,6 +21,7 @@ class Tool:
     url_name: str  # reversible from the tournament slug alone
     prefixes: tuple[str, ...]  # view names of the pages under the tool (highlights it)
     cap: Cap | None = None  # None: everyone who can see the tournament
+    filter_key: str | None = None  # core.saved_filters list key: the sidebar dots a saved filter
 
 
 @dataclass(frozen=True)
@@ -125,6 +126,7 @@ SPORTS: tuple[Sport, ...] = (
                 "Roster, league eligibility and availability.",
                 "tournament:referee_list",
                 ("tournament:referee_",),
+                filter_key="referees",
             ),
             Tool(
                 "Inspection modules",
@@ -167,6 +169,7 @@ class ToolLink:
     description: str
     url: str
     active: bool
+    filter_key: str | None = None
 
 
 def tool_links(sport: Sport, caps, *, slug: str, view_name: str = "") -> list[ToolLink]:
@@ -178,6 +181,7 @@ def tool_links(sport: Sport, caps, *, slug: str, view_name: str = "") -> list[To
             tool.description,
             reverse(tool.url_name, kwargs={"slug": slug}),
             bool(view_name) and view_name.startswith(tool.prefixes),
+            tool.filter_key,
         )
         for tool in sport.tools
         if tool.cap is None or tool.cap in caps

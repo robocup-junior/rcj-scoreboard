@@ -56,3 +56,18 @@ def test_repair_tolerates_concurrent_insert_race():
     with patch.object(ScheduleTemplate.objects, "bulk_create", side_effect=racing_bulk_create):
         _audit("--repair")
     assert ScheduleTemplate.objects.filter(tournament=orphan).count() == 1
+    from auditlog.models import LogEntry
+
+    template = ScheduleTemplate.objects.get(tournament=orphan)
+    creates = LogEntry.objects.get_for_object(template).filter(action=LogEntry.Action.CREATE)
+    assert creates.count() == 1  # the racing save logged it; the repair must not again
+
+
+def test_repair_records_each_created_template_in_the_audit_log():
+    from auditlog.models import LogEntry
+
+    [orphan] = _orphans(1)
+    _audit("--repair")
+    template = ScheduleTemplate.objects.get(tournament=orphan)
+    [entry] = LogEntry.objects.get_for_object(template).filter(action=LogEntry.Action.CREATE)
+    assert entry.additional_data["tournament_id"] == orphan.pk

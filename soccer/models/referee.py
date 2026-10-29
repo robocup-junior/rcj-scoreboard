@@ -13,6 +13,26 @@ from django.utils import timezone as dj_timezone
 
 from soccer.models.match import Match
 
+#: What the audit log shows in place of host-only free text.
+REDACTED = "[redacted]"
+
+
+def redact_for_audit(value: str) -> str:
+    """auditlog ``mask_callable``: the default one keeps the second half of the text.
+
+    Blank values (``""``, or ``"None"`` for the missing side of a create/delete) stay
+    visible so the trail tells adding or clearing the text apart from editing it.
+    """
+    return value if value in ("", "None") else REDACTED
+
+
+def format_window(start: datetime.datetime, end: datetime.datetime, tz) -> str:
+    """``start``-``end`` on ``tz``'s wall clock; the end date shows only when the day differs."""
+    start, end = start.astimezone(tz), end.astimezone(tz)
+    if start.date() == end.date():
+        return f"{start:%Y-%m-%d %H:%M}-{end:%H:%M}"
+    return f"{start:%Y-%m-%d %H:%M} - {end:%Y-%m-%d %H:%M}"
+
 
 class Referee(models.Model):
     """``notes`` is host-only free text; keep it out of list/search views."""
@@ -85,7 +105,10 @@ class RefereeAvailability(models.Model):
         ]
 
     def __str__(self):
-        return f"{self.referee} {self.starts_at:%Y-%m-%d %H:%M}-{self.ends_at:%H:%M}"
+        # Rows read from the database carry UTC; show the tournament's wall clock, as the
+        # import and the Activity log do.
+        tz = zoneinfo.ZoneInfo(self.referee.tournament.timezone)
+        return f"{self.referee} {format_window(self.starts_at, self.ends_at, tz)}"
 
     def clean(self):
         super().clean()
@@ -99,25 +122,30 @@ class RefereeAvailability(models.Model):
         if naive:
             raise ValidationError(naive)
 
-        t = self.referee.tournament
-        try:
-            tz = zoneinfo.ZoneInfo(t.timezone)
-        except zoneinfo.ZoneInfoNotFoundError as exc:
-            raise ValidationError(
-                f"Tournament timezone {t.timezone!r} is not a valid "
-                "IANA zone; cannot evaluate availability window."
-            ) from exc
-        window_start = datetime.datetime.combine(t.start_date, datetime.time(), tzinfo=tz)
-        window_end = datetime.datetime.combine(
-            t.end_date + datetime.timedelta(days=1), datetime.time(), tzinfo=tz
+        check_window_in_tournament(self.referee.tournament, self.starts_at, self.ends_at)
+
+
+def check_window_in_tournament(tournament, starts_at, ends_at) -> None:
+    """Raise ``ValidationError`` unless the window overlaps the tournament's dates."""
+    t = tournament
+    try:
+        tz = zoneinfo.ZoneInfo(t.timezone)
+    except zoneinfo.ZoneInfoNotFoundError as exc:
+        raise ValidationError(
+            f"Tournament timezone {t.timezone!r} is not a valid "
+            "IANA zone; cannot evaluate availability window."
+        ) from exc
+    window_start = datetime.datetime.combine(t.start_date, datetime.time(), tzinfo=tz)
+    window_end = datetime.datetime.combine(
+        t.end_date + datetime.timedelta(days=1), datetime.time(), tzinfo=tz
+    )
+    if ends_at <= window_start or starts_at >= window_end:
+        raise ValidationError(
+            {
+                "starts_at": "Availability window is fully outside the tournament's "
+                f"date range [{t.start_date} .. {t.end_date}] ({t.timezone})."
+            }
         )
-        if self.ends_at <= window_start or self.starts_at >= window_end:
-            raise ValidationError(
-                {
-                    "starts_at": "Availability window is fully outside the tournament's "
-                    f"date range [{t.start_date} .. {t.end_date}] ({t.timezone})."
-                }
-            )
 
 
 class RefereeLeagueEligibility(models.Model):

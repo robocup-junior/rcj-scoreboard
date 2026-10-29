@@ -1,7 +1,6 @@
 """Soccer models. Submodules group the tables by concern; import from here."""
 
-from auditlog.registry import auditlog
-
+from core.audit import audit_register, audit_scope
 from soccer.models.config import (
     _SOCCER_TYPE_FIELD,
     SOCCER_LEAGUE_APP,
@@ -62,14 +61,31 @@ __all__ = [
     "robot_photo_path",
 ]
 
-for model in (
-    Match,
-    ScheduleTemplate,
-    LeagueInspectionProfile,
-    Robot,
-    Module,
-    Inspection,
-    InspectionMeasurement,
-    RobotPhoto,
+# Host-only free text (``HostOnlyFieldMixin`` in admin): an edit is logged, its text is not.
+_REDACT = "soccer.models.referee.redact_for_audit"
+_AUDIT_OPTIONS = {
+    # ``version`` is an optimistic-lock counter bumped on every save; logging it is noise.
+    Match: {"exclude_fields": ["version"]},
+    Referee: {"mask_fields": ["notes"], "mask_callable": _REDACT},
+    RefereeTeamConflict: {"mask_fields": ["reason"], "mask_callable": _REDACT},
+}
+
+for model, path in (
+    (Match, "stage__league__tournament"),
+    (ScheduleTemplate, "tournament"),
+    (LeagueInspectionProfile, "league__tournament"),
+    (Robot, "team__league__tournament"),
+    (Module, "tournament"),
+    (Inspection, "robot__team__league__tournament"),
+    (InspectionMeasurement, "inspection__robot__team__league__tournament"),
+    (RobotPhoto, "robot__team__league__tournament"),
+    (Referee, "tournament"),
+    (RefereeAvailability, "referee__tournament"),
+    (RefereeLeagueEligibility, "referee__tournament"),
+    (RefereeTeamConflict, "referee__tournament"),
+    (MatchReferee, "match__stage__league__tournament"),
 ):
-    auditlog.register(model)
+    audit_register(model, tournament=path, **_AUDIT_OPTIONS.get(model, {}))
+
+# Not auditlog-registered (revokes are bulk updates logged by hand), but scoped for log_change.
+audit_scope(MatchCapabilityToken, tournament="match__stage__league__tournament")

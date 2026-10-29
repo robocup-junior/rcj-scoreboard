@@ -44,6 +44,10 @@ class ParsedRow:
     data: dict
     existing_pk: int | None = None
     errors: dict[str, str] = field(default_factory=dict)
+    # Update rows only: human-readable "before → after" per changed field.
+    diff: dict[str, str] = field(default_factory=dict)
+    # Worth a look but no reason to block the import, keyed like ``errors``.
+    warnings: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -53,6 +57,8 @@ class ParsedImport:
     rows: list[ParsedRow]
     file_errors: list[str]
     summary: dict
+    # Referee import: the columns the file has, so absent ones can be left unchanged.
+    columns: frozenset[str] = frozenset()
 
 
 def _file_error(*messages: str) -> ParsedImport:
