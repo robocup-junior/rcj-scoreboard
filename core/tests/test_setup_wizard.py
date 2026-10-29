@@ -28,7 +28,7 @@ def templated(tournament):
 
 
 def test_access(client_for, tournament):
-    for name in ("", "leagues"):
+    for name in ("", "leagues", "days"):
         url = _url(name, tournament)
         assert_access(client_for, url, anon=404, viewer=403, scorer=403, host=200, region_admin=200)
     assert_access(
@@ -76,7 +76,7 @@ def test_saving_creates_the_leagues_with_their_profiles_and_sets_the_defaults(
         grid_start="10:00",
     )
     assert response.status_code == 302
-    assert response["Location"] == _url("", templated)
+    assert response["Location"] == _url("days", templated)
     infrared = templated.leagues.get(catalog_key="soccer_infrared")
     assert (infrared.abbrev, infrared.table_type, infrared.inspection_profile.category) == (
         "SIR",
@@ -206,3 +206,156 @@ def test_creating_from_a_template_lands_in_the_wizard(client, region_admin, tour
     # Nothing: today's behaviour, the dashboard.
     payload.update(slug="plain-cup", start_from="")
     assert client.post(reverse("core:tournament_create"), payload)["Location"] == "/t/plain-cup/"
+
+
+# --- the event days step ---------------------------------------------------------
+
+
+def _days_post(client, tournament, blocks, **extra):
+    data = {"day_starts_at": "09:00", "day_ends_at": "18:00", "blocks": blocks, **extra}
+    return client.post(_url("days", tournament), data)
+
+
+@pytest.fixture
+def three_days(templated):
+    templated.start_date = datetime.date(2026, 7, 1)  # a Wednesday
+    templated.end_date = datetime.date(2026, 7, 3)
+    templated.save()
+    return templated
+
+
+def test_the_days_step_lists_the_days_and_the_templates_blocks(host_client, three_days):
+    response = host_client.get(_url("days", three_days))
+    days = response.context["days"]
+    assert [d["date"] for d in days] == [datetime.date(2026, 7, n) for n in (1, 2, 3)]
+    assert [[p.spec.name for p in d["planned"]] for d in days] == [
+        ["Opening ceremony", "Lunch"],
+        ["Lunch"],
+        ["Lunch", "Awards ceremony"],
+    ]
+    assert b"Wednesday 01 Jul 2026" in response.content
+    form = response.context["form"]
+    assert len(form.initial["blocks"]) == 5
+    assert form.initial["day_starts_at"] == datetime.time(9)
+
+
+def test_saving_places_the_blocks_on_the_right_days(host_client, three_days):
+    form = host_client.get(_url("days", three_days)).context["form"]
+    response = _days_post(host_client, three_days, form.initial["blocks"])
+    assert response.status_code == 302
+    blocks = list(
+        three_days.event_blocks.order_by("date", "starts_at").values_list(
+            "name", "date", "starts_at", "ends_at", "kind", "grid_after", "league"
+        )
+    )
+    assert blocks == [
+        (
+            "Opening ceremony",
+            datetime.date(2026, 7, 1),
+            datetime.time(9),
+            datetime.time(9, 45),
+            "blocked",
+            "restart",
+            None,
+        ),
+        (
+            "Lunch",
+            datetime.date(2026, 7, 1),
+            datetime.time(12),
+            datetime.time(13),
+            "lunch",
+            "",
+            None,
+        ),
+        (
+            "Lunch",
+            datetime.date(2026, 7, 2),
+            datetime.time(12),
+            datetime.time(13),
+            "lunch",
+            "",
+            None,
+        ),
+        (
+            "Lunch",
+            datetime.date(2026, 7, 3),
+            datetime.time(12),
+            datetime.time(13),
+            "lunch",
+            "",
+            None,
+        ),
+        (
+            "Awards ceremony",
+            datetime.date(2026, 7, 3),
+            datetime.time(15, 30),
+            datetime.time(16, 30),
+            "blocked",
+            "keep",
+            None,
+        ),
+    ]
+
+
+def test_saving_twice_adds_nothing_and_a_hand_made_lunch_counts(host_client, three_days):
+    from core.models import EventBlock
+
+    EventBlock.objects.create(
+        tournament=three_days,
+        name="Meal",
+        date=datetime.date(2026, 7, 2),
+        starts_at=datetime.time(12, 30),
+        ends_at=datetime.time(13, 30),
+        kind="lunch",
+    )
+    form = host_client.get(_url("days", three_days)).context["form"]
+    assert len(form.initial["blocks"]) == 4  # the 2 July lunch is already there
+    _days_post(host_client, three_days, form.initial["blocks"])
+    count = three_days.event_blocks.count()
+    again = host_client.get(_url("days", three_days)).context["form"]
+    assert again.initial["blocks"] == []
+    _days_post(host_client, three_days, [])
+    assert three_days.event_blocks.count() == count == 5
+
+
+def test_unticked_blocks_are_not_created_and_hours_save_alone(host_client, three_days):
+    response = _days_post(host_client, three_days, [], day_starts_at="08:30", day_ends_at="17:00")
+    assert response.status_code == 302
+    three_days.refresh_from_db()
+    assert (three_days.day_starts_at, three_days.day_ends_at) == (
+        datetime.time(8, 30),
+        datetime.time(17),
+    )
+    assert not three_days.event_blocks.exists()
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"day_ends_at": ""},
+        {"day_starts_at": "18:00", "day_ends_at": "09:00"},
+        {"blocks": ["x|2026-07-01|09:00"]},
+    ],
+)
+def test_bad_days_re_render_without_saving(host_client, three_days, bad):
+    response = (
+        _days_post(host_client, three_days, [], **bad)
+        if "blocks" not in bad
+        else host_client.post(
+            _url("days", three_days), {"day_starts_at": "09:00", "day_ends_at": "18:00", **bad}
+        )
+    )
+    assert response.status_code == 400
+    assert not three_days.event_blocks.exists()
+
+
+def test_a_tournament_without_a_template_has_no_blocks_to_add(host_client, tournament):
+    response = host_client.get(_url("days", tournament))
+    assert response.context["form"].initial["blocks"] == []
+    assert b"has no template" in response.content
+
+
+def test_an_archived_tournament_refuses_the_days_save(host_client, three_days):
+    three_days.is_archived = True
+    three_days.save()
+    assert _days_post(host_client, three_days, []).status_code == 423
