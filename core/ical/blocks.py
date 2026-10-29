@@ -27,9 +27,7 @@ def export_items(request: ExportRequest) -> list[ExportItem]:
         blocks = [b for b in blocks if b.league_id in (None, request.leagues[0].pk)]
     elif request.scope == "team":
         league_id = request.team.league_id if request.team else None
-        blocks = [
-            b for b in blocks if team_visible(b) and b.league_id in (None, league_id)
-        ]
+        blocks = [b for b in blocks if team_visible(b) and b.league_id in (None, league_id)]
     items = []
     for block in blocks:
         start = dt.datetime.combine(block.date, block.starts_at, tzinfo=tz)
