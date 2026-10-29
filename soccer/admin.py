@@ -5,6 +5,7 @@ from django.db import models
 from core.models import TournamentMembership
 from soccer.assignments import scheduled_assignments_against
 from soccer.models import (
+    AwardScore,
     FieldAvailability,
     Inspection,
     InspectionMeasurement,
@@ -311,3 +312,15 @@ class InspectionMeasurementAdmin(admin.ModelAdmin):
 class RobotPhotoAdmin(admin.ModelAdmin):
     list_display = ("robot", "caption", "inspection", "uploaded_by", "created_at")
     list_select_related = ("robot__team", "inspection", "uploaded_by")
+
+
+@admin.register(AwardScore)
+class AwardScoreAdmin(admin.ModelAdmin):
+    """Hand-entered interview, sportsmanship and community scores (the entry screen is a
+    follow-up)."""
+
+    list_display = ("team", "criterion", "points")
+    list_filter = ("criterion", "team__league__tournament")
+    list_select_related = ("team__league__tournament",)
+    search_fields = ("team__name",)
+    autocomplete_fields = ("team",)

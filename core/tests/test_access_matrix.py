@@ -370,6 +370,7 @@ CAPABILITIES = {
     "rescue:round_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:fields": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "materials:hub": CapabilityRule(Cap.DOCS_CONFIGURE, SOCCER),
+    "soccer:award_ranking_settings": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "materials:team_portal_create": CapabilityRule(Cap.DOCS_CONFIGURE, SOCCER),
     "materials:config": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "rescue:document_admin": CapabilityRule(Cap.DOCS_CONFIGURE, RESCUE),
@@ -436,6 +437,7 @@ PUBLIC = frozenset(
         "soccer:league_next_matches",
         "soccer:league_standings",
         "soccer:stage_standings",
+        "soccer:award_ranking",
         "rescue:landing",
         "soccer:landing",
         "rescue:league",
@@ -800,6 +802,8 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
     simulation = rescue_stage(RESCUE_STAGE_TYPE_SIMULATION)
     challenge = rescue_stage(RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE)
     RescueRankingConfig.objects.create(stage=line, disclose=disclose_rankings)
+    tournament.award_scoring = {"disclosed": disclose_rankings}
+    tournament.save(update_fields=["award_scoring"])
     line_map = RescueMapFactory(stage=line, is_finished=True)
     maze_map = RescueMazeMapFactory(stage=maze, is_finished=True)
     rl_team = TeamFactory(league=rl)
@@ -1396,12 +1400,17 @@ def test_an_undisclosed_ranking_is_staff_only(kind, settings, tmp_path):
     world = build_world(True, disclose_rankings=False)
     caller = CALLERS[kind]
     client = new_client(kind, world)
-    sees = Cap.RANKING_VIEW_UNDISCLOSED in caller.caps(RESCUE) and not caller.anonymous
     wrong = []
     for route in TOURNAMENT_ROUTES:
-        if route.name not in ("rescue:stage_ranking", "rescue:stage_ranking_print"):
+        if route.name not in (
+            "rescue:stage_ranking",
+            "rescue:stage_ranking_print",
+            "soccer:award_ranking",
+        ):
             continue
-        url = url_for(route, route_kwargs(route, world, RESCUE))
+        sport = SOCCER if route.name == "soccer:award_ranking" else RESCUE
+        sees = Cap.RANKING_VIEW_UNDISCLOSED in caller.caps(sport) and not caller.anonymous
+        url = url_for(route, route_kwargs(route, world, sport))
         got = observed_outcome(send(client, "get", url))
         if got != (Outcome.ALLOW if sees else Outcome.NOT_FOUND):
             wrong.append(f"GET {route.label} {url}: {got.name}")

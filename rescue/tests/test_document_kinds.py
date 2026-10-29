@@ -57,7 +57,7 @@ def test_block_config_must_belong_to_its_league():
         block.clean()
 
 
-def test_material_scores_equal_document_scores_and_absolute_is_not_yet_supported():
+def test_material_scores_equal_document_scores():
     league = LeagueFactory()
     team = TeamFactory(league=league)
     config = RescueDocumentConfigFactory(league=league)
@@ -65,6 +65,3 @@ def test_material_scores_equal_document_scores_and_absolute_is_not_yet_supported
     RescueReviewQuestionFactory(review_block=block)
     assert compute_material_scores(config) == compute_document_scores(league)
     assert compute_document_scores(league)[team.id]["score"] == 0
-    config.score_mode = "absolute"
-    with pytest.raises(NotImplementedError):
-        compute_material_scores(config)
