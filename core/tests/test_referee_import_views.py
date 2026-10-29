@@ -375,6 +375,15 @@ def test_template_uploaded_unchanged_previews_without_errors(host_client, tourna
     assert "Import complete: 2 created" in _flash(_confirm(host_client, tournament))[0]
 
 
+def test_template_with_a_formula_like_league_code_previews_without_errors(host_client, tournament):
+    LeagueFactory(tournament=tournament, abbrev="-2+3", name="Odd")
+    body = host_client.get(_url("referee_import_template", tournament)).content
+    _upload(host_client, tournament, body=body)
+    summary = host_client.session[_stash_key(tournament)]["summary"]
+    assert summary["error"] == 0
+    assert summary["create"] == 2
+
+
 def test_template_without_leagues_still_previews(host_client, tournament):
     body = host_client.get(_url("referee_import_template", tournament)).content
     _upload(host_client, tournament, body=body)

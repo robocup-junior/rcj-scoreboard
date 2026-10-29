@@ -30,7 +30,7 @@ from core.csv_import import (
     read_csv,
     summarize,
 )
-from core.csv_safe import csv_safe
+from core.csv_safe import csv_safe, csv_unsafe
 from core.models import StaffGrant, Volunteer
 
 # Documented order for the header row shown on the upload page.
@@ -274,7 +274,7 @@ def _parse_row(raw: dict, row_number: int, catalog: _Catalog) -> ParsedRow:
     errors: dict[str, str] = {}
 
     def cell(key: str) -> str:
-        return (raw.get(key) or "").strip()
+        return csv_unsafe((raw.get(key) or "").strip())
 
     if any((extra or "").strip() for extra in raw.get(_EXTRA_CELLS_KEY) or []):
         errors["__all__"] = "Row has extra cells beyond the header columns."

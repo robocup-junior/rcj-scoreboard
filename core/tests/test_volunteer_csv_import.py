@@ -515,6 +515,22 @@ def test_the_template_makes_host_typed_names_spreadsheet_safe(tournament):
     assert cells["experience"] == "'@SUM(1) (2024)"
 
 
+def test_the_template_with_formula_like_names_parses_back_to_the_same_league_and_event(
+    tournament,
+):
+    league = LeagueFactory(tournament=tournament, name="-Line", abbrev="LN", order=1)
+    role = VolunteerRoleFactory(tournament=tournament, league=league, name="Maze Judge")
+    event = VolunteerEventFactory(tournament=tournament, name="@Cup", year=2024)
+    template = csv_template(tournament)
+    assert "'-Line" in template  # still guarded for spreadsheets
+
+    parsed = parse_volunteers_csv(io.BytesIO(template.encode("utf-8")), tournament)
+    assert parsed.file_errors == []
+    assert parsed.rows[0].errors == {}
+    assert [spec["pk"] for spec in parsed.rows[0].data["assigned_role_specs"]] == [role.pk]
+    assert parsed.rows[0].data["experience_pks"] == [event.pk]
+
+
 def test_the_template_parses_even_without_leagues_or_events(tournament):
     parsed = parse_volunteers_csv(io.BytesIO(csv_template(tournament).encode("utf-8")), tournament)
     assert parsed.file_errors == []

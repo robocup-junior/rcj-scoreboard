@@ -25,6 +25,7 @@ from core.csv_import import (
     contains_nul,
     decode_upload,
 )
+from core.csv_safe import csv_unsafe
 from core.models import League, Team
 from soccer.models import (
     Match,
@@ -302,7 +303,7 @@ def _text(value) -> str:
         return "true" if value else "false"
     if isinstance(value, list):
         return "; ".join(_text(v) for v in value)
-    return str(value).strip()
+    return csv_unsafe(str(value).strip())
 
 
 def _split(text: str, separators: str) -> list[str]:
