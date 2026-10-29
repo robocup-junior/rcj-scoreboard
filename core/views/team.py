@@ -10,6 +10,7 @@ from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, UpdateView
 from django_countries import countries
 
+from core.archive_views import TournamentLockedPostMixin
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.team import TeamContactFormSet, TeamForm
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
@@ -240,14 +241,14 @@ class _TeamFormMixin(UniqueRaceMixin, FormPageMixin, _TeamMixin):
         return response
 
 
-class TeamCreateView(_TeamFormMixin, CreateView):
+class TeamCreateView(TournamentLockedPostMixin, _TeamFormMixin, CreateView):
     submit_label = "Create"
 
     def get_form_title(self):
         return f"New team in {self.league.abbrev}"
 
 
-class TeamUpdateView(_TeamFormMixin, UpdateView):
+class TeamUpdateView(TournamentLockedPostMixin, _TeamFormMixin, UpdateView):
     def get_form_title(self):
         return f"Edit team: {self.object.name}"
 
