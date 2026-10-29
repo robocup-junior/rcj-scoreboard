@@ -25,14 +25,18 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
+from django.apps import apps
 from django.core.exceptions import ObjectDoesNotExist
 from django.db.models import Manager, Model, prefetch_related_objects
+from django.utils.module_loading import import_string
 
 #: Bump when a rule below changes; older entries are then re-tagged by the backfill.
-TAG_VERSION = 1
+TAG_VERSION = 2
 
 GAMEPLAY, SETUP, ACCESS = "gameplay", "setup", "access"
 CATEGORIES = (GAMEPLAY, SETUP, ACCESS)
+#: The context of an action, for the models whose category depends on it (``Tags.contextual``).
+CONTEXTS = (GAMEPLAY, SETUP)
 
 #: Where a write came from. A marker may name one; otherwise ``source_of`` derives it.
 #: ``portal`` is reserved for writes made through a team or volunteer portal link; nothing
@@ -76,6 +80,10 @@ ACCESS_EVENTS = frozenset(
 #: The keys of ``involves``. Id lists are sorted and never empty; an empty one is left out.
 ID_KEYS = ("league_ids", "team_ids", "referee_ids", "field_ids")
 MATCH_ID, MATCH_CODE = "match_id", "match_code"
+#: Who submitted a result: the account, or the referee-app link (its id, never its secret).
+SUBMITTER_KEYS = ("user_ids", "link_ids")
+#: Events that are result lines; they carry their submitter.
+RESULT_EVENTS = frozenset({"result_entered", "result_corrected"})
 
 # auditlog's ``LogEntry.Action`` values, repeated so this module stays import-light.
 CREATE, UPDATE, DELETE = 0, 1, 2
@@ -90,6 +98,14 @@ class Tags:
     deleted one logs its own children). ``links`` maps a logged many-to-many field to the id
     key its added or removed members join (a field's removed league is still involved).
     ``none`` says why a model involves nothing; it is required when no path is declared.
+
+    Context (#399, 2026-10-29): ``contextual`` models take their category from the entry's
+    ``context`` marker (``gameplay`` or ``setup``) when it has one, else ``category``.
+    ``write_context`` names a function (``module.path:name``) that derives ``context`` and
+    ``context_match`` (the match an action happened during) from the row at write time; an
+    explicit ``audit_context`` marker wins over it. ``replaced`` maps a foreign key whose OLD
+    value stays involved ("robot" -> the robot a module was taken from) to the model it
+    points at and the id keys to read there, so a detach still shows for the old team.
     """
 
     category: str
@@ -102,6 +118,9 @@ class Tags:
     on_update: frozenset[str] = frozenset()
     links: Mapping[str, str] = field(default_factory=dict)
     none: str = ""
+    contextual: bool = False
+    write_context: str | None = None
+    replaced: Mapping[str, tuple[str, Mapping[str, str]]] = field(default_factory=dict)
 
     def __post_init__(self):
         if self.category not in CATEGORIES:
@@ -200,20 +219,42 @@ TAGS: dict[str, Tags] = {
     "soccer.RefereeTeamConflict": Tags(
         SETUP, leagues=("team__league_id",), teams=("team_id",), referees=("referee_id",)
     ),
-    # Inspections are gameplay (#399); a robot belongs to its team's inspections.
-    "soccer.Robot": Tags(GAMEPLAY, leagues=("team__league_id",), teams=("team_id",)),
+    # Context decides the category (#399, 2026-10-29). A robot is setup unless a marker says
+    # the write came from a game (the referee app or API); an inspection is gameplay on a
+    # tournament day or for a match, else setup. Teams and the match always stay on the line,
+    # so filtering for either shows it whatever its category.
+    "soccer.Robot": Tags(SETUP, leagues=("team__league_id",), teams=("team_id",), contextual=True),
     "soccer.RobotPhoto": Tags(
-        GAMEPLAY, leagues=("robot__team__league_id",), teams=("robot__team_id",)
+        SETUP,
+        leagues=("robot__team__league_id",),
+        teams=("robot__team_id",),
+        contextual=True,
+        write_context="soccer.activity_context:photo_context",
     ),
     "soccer.Inspection": Tags(
-        GAMEPLAY, leagues=("robot__team__league_id",), teams=("robot__team_id",)
+        GAMEPLAY,
+        leagues=("robot__team__league_id",),
+        teams=("robot__team_id",),
+        contextual=True,
+        write_context="soccer.activity_context:inspection_context",
     ),
     "soccer.InspectionMeasurement": Tags(
         GAMEPLAY,
         leagues=("inspection__robot__team__league_id",),
         teams=("inspection__robot__team_id",),
+        contextual=True,
+        write_context="soccer.activity_context:measurement_context",
     ),
-    "soccer.Module": _none(SETUP, "tournament-wide hardware registry"),
+    # A module is setup, but one assigned or replaced during a game also involves the match.
+    "soccer.Module": Tags(
+        SETUP,
+        leagues=("robot__team__league_id",),
+        teams=("robot__team_id",),
+        write_context="soccer.activity_context:module_context",
+        replaced={
+            "robot": ("soccer.Robot", {"team_ids": "team_id", "league_ids": "team__league_id"})
+        },
+    ),
     "rescue.RescueRound": _none(SETUP, "tournament-wide Rescue round names"),
     "rescue.RescueField": _none(SETUP, "a Rescue field, not a core Field (plan Q6)"),
     "rescue.RescueMap": Tags(SETUP, leagues=("stage__league_id",)),
@@ -436,15 +477,19 @@ def classify(
     *,
     record: Mapping | None = None,
     event: str | None = None,
+    context: str | None = None,
 ) -> tuple[str, str | None]:
     """``(category, event)`` of an entry on a ``label`` model.
 
     ``changes`` maps field names (not attnames) to auditlog's ``[old, new]`` strings;
     ``record`` is the entry's ``unchanged`` values. An explicit ``event`` marker wins over
-    the rules; an access event makes the entry an access entry.
+    the rules; an access event makes the entry an access entry. ``context`` (``gameplay`` or
+    ``setup``) sets the category of a ``contextual`` model; elsewhere it is ignored.
     """
     tags = TAGS.get(label)
     category = tags.category if tags else SETUP
+    if tags and tags.contextual and context in CONTEXTS:
+        category = context
     if event is None and (rule := _EVENT_RULES.get(label)):
         pairs = {k: v for k, v in changes.items() if isinstance(v, list | tuple) and len(v) >= 2}
         state = {**(record or {}), **{k: v[1] for k, v in pairs.items()}}
@@ -471,3 +516,74 @@ def check_markers(data: Mapping) -> None:
         raise ValueError(f"unknown audit source {data['source']!r}; one of {SOURCES}")
     if "event" in data and data["event"] not in EVENTS:
         raise ValueError(f"unknown audit event {data['event']!r}; one of {EVENTS}")
+
+
+def check_context_markers(data: Mapping) -> None:
+    """Refuse a ``context`` or ``context_match`` marker of the wrong shape."""
+    if "context" in data and data["context"] not in CONTEXTS:
+        raise ValueError(f"unknown audit context {data['context']!r}; one of {CONTEXTS}")
+    if "context_match" in data:
+        match = data["context_match"]
+        ok = (
+            isinstance(match, Mapping)
+            and set(match) == {"id", "code"}
+            and isinstance(match["id"], int)
+            and isinstance(match["code"], str)
+        )
+        if not ok:
+            raise ValueError('context_match must be {"id": <int>, "code": <str>}')
+
+
+def write_context_of(obj: Model) -> dict:
+    """``context`` / ``context_match`` markers the model derives from ``obj`` at write time.
+
+    A row whose parents are gone (a cascade) just has no context.
+    """
+    tags = tags_for(type(obj))
+    if tags is None or not tags.write_context:
+        return {}
+    try:
+        return import_string(tags.write_context.replace(":", "."))(obj) or {}
+    except ObjectDoesNotExist:
+        return {}
+
+
+def replaced_involves(label: str, changes: Mapping) -> dict:
+    """Ids of the OLD target of a foreign key the entry changed (``Tags.replaced``): one
+    query, only when such a key changed. Keys are ``involves`` id keys."""
+    tags = TAGS.get(label)
+    out: dict[str, set] = {}
+    for name, (target, id_keys) in (tags.replaced if tags else {}).items():
+        change = changes.get(name)
+        if not isinstance(change, list | tuple) or not (old := _ids([change[0]])):
+            continue
+        rows = apps.get_model(target).objects.filter(pk__in=old).values_list(*id_keys.values())
+        for row in rows:
+            for key, value in zip(id_keys, row, strict=True):
+                out.setdefault(key, set()).update(_ids([value]))
+    return {key: sorted(ids) for key, ids in out.items() if ids}
+
+
+def merge_involves(involves: Mapping, extra: Mapping) -> dict:
+    """``involves`` plus ``extra``'s ids (lists are unioned; a match already named stays)."""
+    merged = dict(involves)
+    for key, value in extra.items():
+        if isinstance(value, list):
+            merged[key] = sorted(set(merged.get(key, [])) | set(value))
+        else:
+            merged.setdefault(key, value)
+    return merged
+
+
+def matches_involvement(
+    data: Mapping, *, team_id: int | None = None, match_id: int | None = None
+) -> bool:
+    """Whether an entry's ``additional_data`` shows when filtering for a team and/or a match.
+
+    Involvement always wins (#399): the entry's category is never consulted, so a robot, module
+    or inspection line shows for its team, and for the match it happened during.
+    """
+    involves = data.get("involves") or {}
+    if team_id is not None and team_id not in involves.get("team_ids", []):
+        return False
+    return match_id is None or involves.get(MATCH_ID) == match_id

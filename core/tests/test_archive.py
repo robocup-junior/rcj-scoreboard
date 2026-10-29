@@ -477,6 +477,9 @@ COMMANDS = {
         "refused: only creates a new tournament; --reset of an archived replay raises "
         "CommandError (soccer/tests/test_replay_catigoal.py)"
     ),
+    "strip_robot_photo_metadata": (
+        "allowed: sanitises stored originals losslessly, no DB rows change (test below)"
+    ),
     "audit_schedule_templates": (
         "refused: --repair skips archived tournaments (reported) unless --force "
         "(soccer/tests/test_audit_schedule_templates_command.py)"
@@ -511,6 +514,31 @@ def test_thumbnail_backfill_reaches_an_archived_tournament(tournament, settings,
     _archive(tournament)
     call_command("backfill_robot_photo_thumbnails", stdout=io.StringIO())
     assert RobotPhoto.objects.get(pk=photo.pk).thumbnail
+
+
+def test_photo_metadata_strip_reaches_an_archived_tournament(tournament, settings, tmp_path):
+    from PIL import Image
+
+    from soccer.tests.factories import RobotPhotoFactory
+
+    settings.MEDIA_ROOT = tmp_path
+    photo = RobotPhotoFactory(robot__team__league__tournament=tournament)
+    with Image.open(photo.image.path) as im:
+        im.save(photo.image.path, "PNG", pnginfo=_text_info())
+    _archive(tournament)
+    out = io.StringIO()
+    call_command("strip_robot_photo_metadata", stdout=out)
+    assert "Stripped 1" in out.getvalue()
+    with Image.open(photo.image.path) as im:
+        assert not im.text
+
+
+def _text_info():
+    from PIL.PngImagePlugin import PngInfo
+
+    info = PngInfo()
+    info.add_text("Comment", "secret")
+    return info
 
 
 # -- deliberately not locked (open product decisions, see #213) ----------------------

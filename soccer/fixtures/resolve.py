@@ -36,7 +36,7 @@ def resolve_downstream_placeholders(match, *, actor=None):
             f"Cannot resolve placeholders from bye feeder {match.code}: "
             "SE generation does not emit byes as feeders; this call is a bug."
         )
-    winner, loser = _winner_loser(match)
+    winner, loser = winner_loser(match)
     slot_for = {f"{WINNER_PREFIX}{match.code}": winner, f"{RUNNERUP_PREFIX}{match.code}": loser}
 
     with actor_context(actor):
@@ -96,7 +96,7 @@ def _set_if_changed(dep, attr, want):
     return True
 
 
-def _winner_loser(match):
+def winner_loser(match):
     """``(winner, loser)`` by goals for completed, by points for forfeits; else ``(None, None)``."""
     if match.status == Match.Status.COMPLETED:
         home, away = match.home_goals, match.away_goals
