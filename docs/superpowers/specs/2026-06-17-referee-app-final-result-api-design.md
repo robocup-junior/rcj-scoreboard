@@ -196,6 +196,12 @@ auto-configure its screen.
     reason per robot is in `needs`. Only conditions can be confirmed through
     `match/conditions/`; the others are fixed at the inspection desk.
 
+  - What each mode means (#403): `once` counts a robot's latest inspection for the whole
+    event; `daily` needs one on the match's day; `every_game` needs a full inspection
+    recorded for that match (`pregame_inspected`), made at the inspection desk or from the
+    match page's "Inspect robot N now". The block is a pre-kick-off gate, not a score
+    refusal; a team that cannot play forfeits.
+
 ### 4.1a `POST /api/v1/soccer/match/conditions/`
 
 Body: `{"conditions": [id, ...]}`, ids from `*_inspection_conditions`. Marks those

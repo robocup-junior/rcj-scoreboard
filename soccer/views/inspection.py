@@ -98,7 +98,42 @@ class LeagueInspectionProfileView(
         return self.url("tournament:league_detail")
 
 
-class LeagueInspectionDashboardView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateView):
+class _NextMatches:
+    """The dashboard's every-game "Next match" column."""
+
+    def _next_matches(self, teams, view_date, tz) -> dict:
+        """``{team_id: {"match", "clearance"}}``: each team's first unreported game that day."""
+        from django.db.models import Q
+
+        from soccer.inspection_rules import match_clearances
+        from soccer.models import Match
+
+        start, end = day_bounds(view_date, tz)
+        ids = [team.pk for team in teams]
+        matches = list(
+            Match.objects.filter(
+                scheduled_start__gte=start,
+                scheduled_start__lt=end,
+                status=Match.Status.SCHEDULED,
+                is_bye=False,
+            )
+            .filter(Q(home_team_id__in=ids) | Q(away_team_id__in=ids))
+            .select_related("home_team", "away_team", "stage__league__tournament")
+            .order_by("scheduled_start", "pk")
+        )
+        clearances = match_clearances(matches)
+        found = {}
+        for match in matches:
+            for side in ("home", "away"):
+                team_id = getattr(match, f"{side}_team_id")
+                if team_id in ids and team_id not in found and (match.pk, side) in clearances:
+                    found[team_id] = {"match": match, "clearance": clearances[(match.pk, side)]}
+        return found
+
+
+class LeagueInspectionDashboardView(
+    _NextMatches, CapabilityRequiredMixin, LeagueScopedMixin, TemplateView
+):
     template_name = "soccer/inspection/dashboard.html"
     required_caps = Cap.SOCCER_INSPECT
 
@@ -129,19 +164,26 @@ class LeagueInspectionDashboardView(CapabilityRequiredMixin, LeagueScopedMixin, 
         for team_id, team_robots in robots.items():
             for row in team_robots:
                 row["name"] = names.get((team_id, row["robot"]), "")
+        every_game = profile is not None and profile.mode == profile.Mode.EVERY_GAME
+        next_matches = self._next_matches(teams, view_date, tz) if every_game else {}
+        only_cant_play = every_game and self.request.GET.get("cant_play") == "1"
         now = timezone.now()
         rows = []
         for team in teams:
             first_match = starts.get(team.pk)
-            rows.append(
-                {
-                    "team": team,
-                    "robots": robots[team.pk],
-                    "status": rollup_status(robots[team.pk]),
-                    "first_match": first_match,
-                    "started": is_today and first_match is not None and first_match <= now,
-                }
-            )
+            row = {
+                "team": team,
+                "robots": robots[team.pk],
+                "status": rollup_status(robots[team.pk]),
+                "first_match": first_match,
+                "started": is_today and first_match is not None and first_match <= now,
+                "next_match": next_matches.get(team.pk),
+            }
+            if only_cant_play and not (
+                row["next_match"] and row["next_match"]["clearance"].blocked
+            ):
+                continue
+            rows.append(row)
         # Soonest first so teams about to play stand out; teams without a match that day last.
         rows.sort(key=lambda row: (row["first_match"] is None, row["first_match"] or now))
         return super().get_context_data(
@@ -153,6 +195,9 @@ class LeagueInspectionDashboardView(CapabilityRequiredMixin, LeagueScopedMixin, 
             display_tz=tz,
             has_profile=profile is not None,
             mode_label=profile.get_mode_display() if profile is not None else "",
+            every_game=every_game,
+            only_cant_play=only_cant_play,
+            cant_play_count=sum(1 for n in next_matches.values() if n["clearance"].blocked),
             **kwargs,
         )
 
