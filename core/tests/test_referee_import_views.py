@@ -15,7 +15,7 @@ from django.urls import reverse
 from core.models import StaffGrant
 from core.referee_import import COLUMNS
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
-from soccer.models import Referee, RefereeAvailability
+from soccer.models import Match, Referee, RefereeAvailability
 from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,
@@ -261,6 +261,61 @@ def test_assignment_conflict_detected_at_confirm(host_client, tournament, league
     assert any("Mia Schulz is assigned to" in m for m in _flash(response)), _flash(response)
     assert mia.availability.count() == availability_before
     assert _stash_key(tournament) not in host_client.session
+
+
+def _conflict_setup(host_client, tournament, stage, *, played=False):
+    mia = RefereeFactory(tournament=tournament, first_name="Mia", last_name="Schulz")
+    day = _day(tournament)
+    start = datetime.datetime.combine(
+        tournament.start_date, datetime.time(10, 0), tzinfo=zoneinfo.ZoneInfo(tournament.timezone)
+    )
+    match = MatchFactory(
+        stage=stage, scheduled_start=start, duration=datetime.timedelta(minutes=30)
+    )
+    MatchRefereeFactory(match=match, referee=mia)
+    if played:
+        Match.objects.filter(pk=match.pk).update(status=Match.Status.COMPLETED)
+    league_abbrev = stage.league.abbrev
+    row = f'Mia,Schulz,yes,,{league_abbrev},"{day} 09:00-12:00",{match.home_team.name}'
+    return mia, match, row
+
+
+def test_conflict_import_lists_and_unassigns_upcoming_match(host_client, tournament, stage):
+    from soccer.assignments import CONFLICT_UNASSIGN_EVENT
+
+    mia, match, row = _conflict_setup(host_client, tournament, stage)
+    response = _upload(host_client, tournament, row)
+    assert f"{match.code}" in response.content.decode()
+    assert "when imported" in response.content.decode()
+    version = Match.objects.get(pk=match.pk).version
+
+    _confirm(host_client, tournament, confirm_overwrite="on")
+    assert list(mia.conflicts.values_list("team_id", flat=True)) == [match.home_team_id]
+    assert not match.match_referees.exists()
+    assert Match.objects.get(pk=match.pk).version == version + 1
+    entry = LogEntry.objects.filter(
+        action=LogEntry.Action.DELETE, additional_data__event=CONFLICT_UNASSIGN_EVENT
+    )
+    assert entry.count() == 1
+
+
+def test_conflict_import_leaves_played_match_assigned(host_client, tournament, stage):
+    mia, match, row = _conflict_setup(host_client, tournament, stage, played=True)
+    _upload(host_client, tournament, row)
+    _confirm(host_client, tournament, confirm_overwrite="on")
+    assert mia.conflicts.count() == 1
+    assert match.match_referees.count() == 1
+
+
+def test_conflict_import_aborts_on_assignment_added_after_preview(host_client, tournament, stage):
+    mia, match, row = _conflict_setup(host_client, tournament, stage)
+    match.match_referees.all().delete()
+    _upload(host_client, tournament, row)  # preview lists nothing to unassign
+    MatchRefereeFactory(match=match, referee=mia)
+    response = _confirm(host_client, tournament, confirm_overwrite="on")
+    assert any("re-upload" in m.lower() for m in _flash(response)), _flash(response)
+    assert mia.conflicts.count() == 0
+    assert match.match_referees.count() == 1
 
 
 def test_confirm_rechecks_windows_against_current_tournament_dates(host_client, tournament, league):
@@ -629,7 +684,7 @@ def test_failure_while_writing_commits_no_row(host_client, tournament, league, m
     """All or nothing at confirm too: a write that fails half way rolls back the rest."""
     from django.db import IntegrityError
 
-    from core.views import referee_import as view_module
+    from soccer import assignments as assignments_module
     from soccer.models import RefereeTeamConflict
 
     TeamFactory(league=league, name="Robonauts")
@@ -638,11 +693,11 @@ def test_failure_while_writing_commits_no_row(host_client, tournament, league, m
     class FlakyConflict:
         class objects:  # stands in for the model manager
             @staticmethod
-            def create(**kwargs):
+            def get_or_create(**kwargs):
                 calls.append(kwargs)
                 if len(calls) == 2:
                     raise IntegrityError("simulated")
-                return RefereeTeamConflict.objects.create(**kwargs)
+                return RefereeTeamConflict.objects.get_or_create(**kwargs)
 
     day = _day(tournament)
     _upload(
@@ -652,7 +707,7 @@ def test_failure_while_writing_commits_no_row(host_client, tournament, league, m
         f'Tim,Roth,yes,2,IR,"{day} 13:00-17:00",Robonauts',
     )
     before = LogEntry.objects.count()
-    monkeypatch.setattr(view_module, "RefereeTeamConflict", FlakyConflict)
+    monkeypatch.setattr(assignments_module, "RefereeTeamConflict", FlakyConflict)
 
     response = _confirm(host_client, tournament)
 

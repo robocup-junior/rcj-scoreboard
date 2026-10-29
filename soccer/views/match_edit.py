@@ -23,10 +23,13 @@ from core.models import League
 from core.roles import Cap, Sport
 from soccer.assignments import (
     AssignmentError,
+    ConflictNeedsConfirmation,
+    assign_choices,
     assign_referee,
-    assignable_referees,
     assignment_warnings,
+    needs_referee,
     remove_referee,
+    required_referees,
 )
 from soccer.forms import MatchResultForm
 from soccer.models import Match, MatchCapabilityToken, MatchReferee, Referee
@@ -107,16 +110,23 @@ class MatchEditView(MatchEditAccessMixin, View):
             ).exists()
         )
         if Cap.REFEREES_MANAGE in context["caps"] and match.is_assignable:
-            assignees = match.match_referees.select_related("referee").order_by(
-                "assigned_at", "referee__last_name", "referee__first_name"
+            assignees = list(
+                match.match_referees.select_related("referee").order_by(
+                    "assigned_at", "referee__last_name", "referee__first_name"
+                )
             )
+            choices = assign_choices(match)
+            required = required_referees(match.stage.league.tournament)
             context["referee_section"] = {
                 "assignees": [
                     {"mr": mr, "warnings": assignment_warnings(match, mr.referee)}
                     for mr in assignees
                 ],
-                "assignable": assignable_referees(match),
+                "assignable": choices,
+                "conflicted": [choice for choice in choices if choice["conflict"]],
                 "roles": MatchReferee.Role.choices,
+                "needs_referee": needs_referee(match, len(assignees), required),
+                "required": required,
             }
         return context
 
@@ -262,7 +272,8 @@ class _RefereeAssignmentView(MatchEditAccessMixin, View):
         match = self.get_match()
         if match.status == Match.Status.SCHEDULED:
             try:
-                self.change(request, match)
+                if (response := self.change(request, match)) is not None:
+                    return response
             except AssignmentError as exc:
                 messages.error(request, str(exc))
         else:
@@ -272,10 +283,13 @@ class _RefereeAssignmentView(MatchEditAccessMixin, View):
         return redirect(self.edit_url(match))
 
     def change(self, request, match):
+        """Apply the change; return a response to show instead of the redirect, or None."""
         raise NotImplementedError
 
 
 class MatchRefereeAssignView(_RefereeAssignmentView):
+    """Assign a referee; a conflict of interest first asks for an explicit confirmation."""
+
     def change(self, request, match):
         raw_id = (request.POST.get("referee") or "").strip()
         referee = None
@@ -283,23 +297,46 @@ class MatchRefereeAssignView(_RefereeAssignmentView):
             referee = Referee.objects.filter(pk=int(raw_id), tournament=self.tournament).first()
         if referee is None:
             messages.error(request, "Choose a referee to assign.")
-            return
+            return None
+        role = request.POST.get("role", MatchReferee.Role.MAIN)
         try:
             assign_referee(
-                match, referee, request.POST.get("role", MatchReferee.Role.MAIN), actor=request.user
+                match,
+                referee,
+                role,
+                actor=request.user,
+                confirm_conflict=request.POST.get("confirm_conflict") == "on",
             )
+        except ConflictNeedsConfirmation as exc:
+            return self.render_confirm(request, match, exc, role)
         except AssignmentError as exc:
             messages.error(request, str(exc))
-            return
+            return None
         messages.success(request, f"Assigned {referee} to {match.code}.")
         for warning in assignment_warnings(match, referee):
             messages.warning(request, warning)
+        return None
+
+    def render_confirm(self, request, match, exc, role):
+        """The second step: names the conflict (never its reason) and asks for a tick."""
+        confirm_error = None
+        if request.POST.get("confirm_step"):
+            confirm_error = "Tick the box to confirm, or cancel."
+        context = self.get_context_data(
+            match=match,
+            referee=exc.referee,
+            conflict=exc.label,
+            role=role,
+            confirm_error=confirm_error,
+        )
+        return render(request, "soccer/match_referee_conflict_confirm.html", context)
 
 
 class MatchRefereeRemoveView(_RefereeAssignmentView):
     def change(self, request, match):
         if remove_referee(match, self.kwargs["mr_pk"]):
             messages.success(request, "Referee unassigned.")
+        return None
 
 
 # The reopen service opens a ``durable`` transaction, which ATOMIC_REQUESTS would break.

@@ -167,6 +167,9 @@ LOCKED = frozenset(
         "tournament:referee_availability_create",
         "tournament:referee_availability_edit",
         "tournament:referee_availability_delete",
+        "tournament:referee_conflict_create",
+        "tournament:referee_conflict_reason",
+        "tournament:referee_conflict_delete",
         "tournament:staff_roles",
         "tournament:mail_compose",
         "tournament:mail_template_create",
@@ -619,6 +622,14 @@ VALID_WRITES = {
     "soccer:robot_photo_upload": (lambda w: {"image": _png()}, {}),
     "soccer:robot_module_register": (
         lambda w: {"mac_address": "11:22:33:44:55:66", "module_type": "comm"},
+        {},
+    ),
+    # A fresh team: the world's referee is assigned against the world's match teams.
+    "tournament:referee_conflict_create": (
+        lambda w: {
+            "teams": [TeamFactory(league=w.referee_conflict.team.league).pk],
+            "reason": "Coaches this team",
+        },
         {},
     ),
     "rescue:cabinet_league": (
