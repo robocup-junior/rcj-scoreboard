@@ -107,7 +107,7 @@ uv run python manage.py replay_catigoal /private/go2026.json --report-md /privat
 The replay walks the event in CatiGoal's time order. For each Swiss round it generates the
 round, compares the pairing, puts CatiGoal's real pairing in place, auto-places it, enters
 the real results and compares the table. A "Finals" stage with a final and a third-place
-match (no semi-finals) becomes two 2-team knockout stages. Each difference is labelled
+match (no semi-finals) becomes one knockout stage in the "Final and third place" format. Each difference is labelled
 `bug`, `rule` (different but valid), `unsupported`, `data` (a CatiGoal artefact, e.g. a
 table published before later corrections) or `info` (scheduling and referees). Results
 missing from the feed are recovered from the published standings.
