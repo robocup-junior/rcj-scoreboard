@@ -52,7 +52,10 @@ DJANGO_SETTINGS_MODULE = "rcj_scoreboard.settings"
 addopts = "--reuse-db --ignore=tests/browser"
 python_files = ["test_*.py"]
 testpaths = ["tests", "core/tests", "soccer/tests", "rescue/tests"]
-markers = ["browser: Playwright smoke test against a live server (tests/browser)"]
+markers = [
+    "browser: Playwright smoke test against a live server (tests/browser)",
+    "slow: long end-to-end checks, skipped unless RUN_SLOW_TESTS=1 (e.g. the CatiGoal replay, #385)",
+]
 filterwarnings = [
     "error",
     # STATIC_ROOT only exists after collectstatic.

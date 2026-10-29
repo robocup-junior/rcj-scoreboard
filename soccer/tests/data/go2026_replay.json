@@ -1,0 +1,6459 @@
+{
+ "format": "rcj-scoreboard/catigoal-replay/1",
+ "source": {
+  "system": "catigoal",
+  "slug": "GO2026",
+  "how": "public REST feed + public standings pages (GET only)",
+  "anonymised": true
+ },
+ "tournament": {
+  "name": "Replayed open (anonymised)",
+  "timezone": "Etc/GMT-1",
+  "days": [
+   {
+    "date": "2026-03-12",
+    "starts": "09:20",
+    "ends": "18:00"
+   },
+   {
+    "date": "2026-03-13",
+    "starts": "09:20",
+    "ends": "18:40"
+   },
+   {
+    "date": "2026-03-14",
+    "starts": "09:20",
+    "ends": "12:40"
+   }
+  ],
+  "first_start": "2026-03-12T09:20:00"
+ },
+ "fields": [
+  {
+   "name": "A_Field01",
+   "leagues": [
+    "1vs1e",
+    "1vs1L"
+   ]
+  },
+  {
+   "name": "A_Field02",
+   "leagues": [
+    "1vs1e",
+    "1vs1L"
+   ]
+  },
+  {
+   "name": "A_Field03",
+   "leagues": [
+    "1vs1e",
+    "1vs1L"
+   ]
+  },
+  {
+   "name": "A_Field04",
+   "leagues": [
+    "1vs1e",
+    "1vs1L"
+   ]
+  },
+  {
+   "name": "A_Field06",
+   "leagues": [
+    "1vs1e",
+    "1vs1L"
+   ]
+  },
+  {
+   "name": "A_Field05",
+   "leagues": [
+    "1vs1e",
+    "1vs1L"
+   ]
+  },
+  {
+   "name": "B_Field07",
+   "leagues": [
+    "2vs2L"
+   ]
+  },
+  {
+   "name": "B_Field08",
+   "leagues": [
+    "2vs2L",
+    "2vs2o"
+   ]
+  },
+  {
+   "name": "B_Field09",
+   "leagues": [
+    "2vs2L",
+    "2vs2o"
+   ]
+  },
+  {
+   "name": "B_Field10",
+   "leagues": [
+    "2vs2L",
+    "2vs2o"
+   ]
+  },
+  {
+   "name": "Superteamfield_11",
+   "leagues": [
+    "Sent",
+    "Sligh",
+    "Sinfr",
+    "Svisi"
+   ]
+  }
+ ],
+ "referees": [
+  {
+   "key": "R07",
+   "first_name": "Referee",
+   "last_name": "07",
+   "leagues": [
+    "1vs1e",
+    "1vs1L",
+    "Sligh",
+    "Sinfr"
+   ]
+  },
+  {
+   "key": "R11",
+   "first_name": "Referee",
+   "last_name": "11",
+   "leagues": [
+    "1vs1e",
+    "1vs1L",
+    "2vs2L",
+    "2vs2o"
+   ]
+  },
+  {
+   "key": "R06",
+   "first_name": "Referee",
+   "last_name": "06",
+   "leagues": [
+    "1vs1e",
+    "1vs1L",
+    "2vs2L",
+    "2vs2o",
+    "Sent",
+    "Sinfr"
+   ]
+  },
+  {
+   "key": "R09",
+   "first_name": "Referee",
+   "last_name": "09",
+   "leagues": [
+    "1vs1e",
+    "1vs1L",
+    "2vs2L",
+    "2vs2o",
+    "Sent",
+    "Sligh",
+    "Sinfr"
+   ]
+  },
+  {
+   "key": "R16",
+   "first_name": "Referee",
+   "last_name": "16",
+   "leagues": [
+    "1vs1e",
+    "1vs1L",
+    "Sent",
+    "Sligh",
+    "Sinfr",
+    "Svisi"
+   ]
+  },
+  {
+   "key": "R08",
+   "first_name": "Referee",
+   "last_name": "08",
+   "leagues": [
+    "1vs1e",
+    "1vs1L",
+    "2vs2L",
+    "2vs2o"
+   ]
+  },
+  {
+   "key": "R20",
+   "first_name": "Referee",
+   "last_name": "20",
+   "leagues": [
+    "1vs1e",
+    "1vs1L",
+    "2vs2L",
+    "2vs2o",
+    "Sent",
+    "Sligh",
+    "Sinfr"
+   ]
+  },
+  {
+   "key": "R21",
+   "first_name": "Referee",
+   "last_name": "21",
+   "leagues": [
+    "1vs1e",
+    "1vs1L",
+    "2vs2L",
+    "Sent",
+    "Sligh",
+    "Sinfr"
+   ]
+  },
+  {
+   "key": "R02",
+   "first_name": "Referee",
+   "last_name": "02",
+   "leagues": [
+    "1vs1e",
+    "1vs1L",
+    "2vs2L",
+    "2vs2o"
+   ]
+  },
+  {
+   "key": "R18",
+   "first_name": "Referee",
+   "last_name": "18",
+   "leagues": [
+    "1vs1e",
+    "1vs1L",
+    "2vs2L",
+    "2vs2o"
+   ]
+  },
+  {
+   "key": "R05",
+   "first_name": "Referee",
+   "last_name": "05",
+   "leagues": [
+    "1vs1e",
+    "1vs1L",
+    "2vs2L",
+    "2vs2o",
+    "Sligh"
+   ]
+  },
+  {
+   "key": "R04",
+   "first_name": "Referee",
+   "last_name": "04",
+   "leagues": [
+    "1vs1e",
+    "1vs1L",
+    "2vs2L",
+    "2vs2o",
+    "Sligh",
+    "Svisi"
+   ]
+  },
+  {
+   "key": "R17",
+   "first_name": "Referee",
+   "last_name": "17",
+   "leagues": [
+    "1vs1e",
+    "1vs1L",
+    "2vs2L",
+    "2vs2o",
+    "Sinfr"
+   ]
+  },
+  {
+   "key": "R10",
+   "first_name": "Referee",
+   "last_name": "10",
+   "leagues": [
+    "1vs1e",
+    "1vs1L",
+    "2vs2L",
+    "Sent",
+    "Sligh",
+    "Sinfr"
+   ]
+  },
+  {
+   "key": "R12",
+   "first_name": "Referee",
+   "last_name": "12",
+   "leagues": [
+    "1vs1e",
+    "1vs1L",
+    "2vs2L",
+    "Sent",
+    "Sligh",
+    "Svisi"
+   ]
+  },
+  {
+   "key": "R03",
+   "first_name": "Referee",
+   "last_name": "03",
+   "leagues": [
+    "1vs1e",
+    "1vs1L",
+    "2vs2L",
+    "2vs2o",
+    "Sent",
+    "Sligh",
+    "Svisi"
+   ]
+  },
+  {
+   "key": "R14",
+   "first_name": "Referee",
+   "last_name": "14",
+   "leagues": [
+    "1vs1e",
+    "1vs1L",
+    "Sent",
+    "Svisi"
+   ]
+  },
+  {
+   "key": "R19",
+   "first_name": "Referee",
+   "last_name": "19",
+   "leagues": [
+    "1vs1e",
+    "2vs2L",
+    "2vs2o",
+    "Sent",
+    "Sligh",
+    "Sinfr",
+    "Svisi"
+   ]
+  },
+  {
+   "key": "R15",
+   "first_name": "Referee",
+   "last_name": "15",
+   "leagues": [
+    "1vs1e",
+    "1vs1L",
+    "2vs2L",
+    "2vs2o",
+    "Sent"
+   ]
+  },
+  {
+   "key": "R13",
+   "first_name": "Referee",
+   "last_name": "13",
+   "leagues": [
+    "1vs1e",
+    "2vs2L",
+    "2vs2o"
+   ]
+  },
+  {
+   "key": "R01",
+   "first_name": "Referee",
+   "last_name": "01",
+   "leagues": [
+    "2vs2L",
+    "Sinfr",
+    "Svisi"
+   ]
+  }
+ ],
+ "leagues": [
+  {
+   "abbrev": "1vs1e",
+   "name": "1vs1 entry",
+   "seed_source": "catigoal seeding list",
+   "teams": [
+    {
+     "key": "T001",
+     "name": "Team 1vs1e-01",
+     "affiliation": "Organization 1",
+     "seed": 7
+    },
+    {
+     "key": "T002",
+     "name": "Team 1vs1e-02",
+     "affiliation": "Organization 2",
+     "seed": 13
+    },
+    {
+     "key": "T003",
+     "name": "Team 1vs1e-03",
+     "affiliation": "Organization 1",
+     "seed": 6
+    },
+    {
+     "key": "T004",
+     "name": "Team 1vs1e-04",
+     "affiliation": "Organization 3",
+     "seed": 9
+    },
+    {
+     "key": "T005",
+     "name": "Team 1vs1e-05",
+     "affiliation": "Organization 2",
+     "seed": 16
+    },
+    {
+     "key": "T006",
+     "name": "Team 1vs1e-06",
+     "affiliation": "Organization 4",
+     "seed": 15
+    },
+    {
+     "key": "T007",
+     "name": "Team 1vs1e-07",
+     "affiliation": "Organization 5",
+     "seed": 18
+    },
+    {
+     "key": "T008",
+     "name": "Team 1vs1e-08",
+     "affiliation": "Organization 4",
+     "seed": 14
+    },
+    {
+     "key": "T009",
+     "name": "Team 1vs1e-09",
+     "affiliation": "Organization 6",
+     "seed": 10
+    },
+    {
+     "key": "T010",
+     "name": "Team 1vs1e-10",
+     "affiliation": "Organization 7",
+     "seed": 17
+    },
+    {
+     "key": "T011",
+     "name": "Team 1vs1e-11",
+     "affiliation": "Organization 6",
+     "seed": 11
+    },
+    {
+     "key": "T012",
+     "name": "Team 1vs1e-12",
+     "affiliation": "Organization 8",
+     "seed": 3
+    },
+    {
+     "key": "T013",
+     "name": "Team 1vs1e-13",
+     "affiliation": "Organization 8",
+     "seed": 2
+    },
+    {
+     "key": "T014",
+     "name": "Team 1vs1e-14",
+     "affiliation": "Organization 8",
+     "seed": 5
+    },
+    {
+     "key": "T015",
+     "name": "Team 1vs1e-15",
+     "affiliation": "Organization 8",
+     "seed": 4
+    },
+    {
+     "key": "T016",
+     "name": "Team 1vs1e-16",
+     "affiliation": "Organization 9",
+     "seed": 1
+    },
+    {
+     "key": "T017",
+     "name": "Team 1vs1e-17",
+     "affiliation": "Organization 10",
+     "seed": 12
+    },
+    {
+     "key": "T018",
+     "name": "Team 1vs1e-18",
+     "affiliation": "Organization 9",
+     "seed": 8
+    }
+   ],
+   "stages": [
+    {
+     "kind": "swiss",
+     "name": "Swiss",
+     "rounds": [
+      {
+       "name": "Runde 1",
+       "matches": [
+        {
+         "number": 1,
+         "home": "T016",
+         "away": "T013",
+         "start": "2026-03-12T10:00:00",
+         "minutes": 40,
+         "field": "A_Field01",
+         "referees": [
+          "R07",
+          "R11"
+         ],
+         "home_goals": 4,
+         "away_goals": 6,
+         "result_source": "feed"
+        },
+        {
+         "number": 2,
+         "home": "T012",
+         "away": "T015",
+         "start": "2026-03-12T10:00:00",
+         "minutes": 40,
+         "field": "A_Field02",
+         "referees": [
+          "R06",
+          "R09"
+         ],
+         "home_goals": 0,
+         "away_goals": 1,
+         "result_source": "feed"
+        },
+        {
+         "number": 3,
+         "home": "T014",
+         "away": "T003",
+         "start": "2026-03-12T10:00:00",
+         "minutes": 40,
+         "field": "A_Field03",
+         "referees": [
+          "R16",
+          "R08"
+         ],
+         "home_goals": 5,
+         "away_goals": 3,
+         "result_source": "feed"
+        },
+        {
+         "number": 4,
+         "home": "T001",
+         "away": "T018",
+         "start": "2026-03-12T10:40:00",
+         "minutes": 40,
+         "field": "A_Field01",
+         "referees": [
+          "R16",
+          "R20"
+         ],
+         "home_goals": 7,
+         "away_goals": 4,
+         "result_source": "feed"
+        },
+        {
+         "number": 5,
+         "home": "T004",
+         "away": "T009",
+         "start": "2026-03-12T10:40:00",
+         "minutes": 40,
+         "field": "A_Field04",
+         "referees": [
+          "R21",
+          "R02"
+         ],
+         "home_goals": 5,
+         "away_goals": 14,
+         "result_source": "feed"
+        },
+        {
+         "number": 6,
+         "home": "T011",
+         "away": "T017",
+         "start": "2026-03-12T10:40:00",
+         "minutes": 40,
+         "field": "A_Field03",
+         "referees": [
+          "R06",
+          "R07"
+         ],
+         "home_goals": 4,
+         "away_goals": 12,
+         "result_source": "feed"
+        },
+        {
+         "number": 7,
+         "home": "T002",
+         "away": "T008",
+         "start": "2026-03-12T11:20:00",
+         "minutes": 40,
+         "field": "A_Field01",
+         "referees": [
+          "R21",
+          "R09"
+         ],
+         "home_goals": 2,
+         "away_goals": 12,
+         "result_source": "feed"
+        },
+        {
+         "number": 8,
+         "home": "T006",
+         "away": "T005",
+         "start": "2026-03-12T11:20:00",
+         "minutes": 40,
+         "field": "A_Field04",
+         "referees": [
+          "R16",
+          "R18"
+         ],
+         "home_goals": 12,
+         "away_goals": 2,
+         "result_source": "feed"
+        },
+        {
+         "number": 9,
+         "home": "T010",
+         "away": "T007",
+         "start": "2026-03-12T11:20:00",
+         "minutes": 40,
+         "field": "A_Field03",
+         "referees": [
+          "R06",
+          "R20"
+         ],
+         "home_goals": 2,
+         "away_goals": 8,
+         "result_source": "feed"
+        }
+       ],
+       "standings": [
+        {
+         "team": "T006",
+         "rank": 1,
+         "played": 1,
+         "won": 1,
+         "drawn": 0,
+         "lost": 0,
+         "points": 3,
+         "goals_for": 12,
+         "goals_against": 2
+        },
+        {
+         "team": "T008",
+         "rank": 1,
+         "played": 1,
+         "won": 1,
+         "drawn": 0,
+         "lost": 0,
+         "points": 3,
+         "goals_for": 12,
+         "goals_against": 2
+        },
+        {
+         "team": "T009",
+         "rank": 3,
+         "played": 1,
+         "won": 1,
+         "drawn": 0,
+         "lost": 0,
+         "points": 3,
+         "goals_for": 14,
+         "goals_against": 5
+        },
+        {
+         "team": "T017",
+         "rank": 4,
+         "played": 1,
+         "won": 1,
+         "drawn": 0,
+         "lost": 0,
+         "points": 3,
+         "goals_for": 12,
+         "goals_against": 4
+        },
+        {
+         "team": "T007",
+         "rank": 5,
+         "played": 1,
+         "won": 1,
+         "drawn": 0,
+         "lost": 0,
+         "points": 3,
+         "goals_for": 8,
+         "goals_against": 2
+        },
+        {
+         "team": "T001",
+         "rank": 6,
+         "played": 1,
+         "won": 1,
+         "drawn": 0,
+         "lost": 0,
+         "points": 3,
+         "goals_for": 7,
+         "goals_against": 4
+        },
+        {
+         "team": "T013",
+         "rank": 7,
+         "played": 1,
+         "won": 1,
+         "drawn": 0,
+         "lost": 0,
+         "points": 3,
+         "goals_for": 6,
+         "goals_against": 4
+        },
+        {
+         "team": "T014",
+         "rank": 7,
+         "played": 1,
+         "won": 1,
+         "drawn": 0,
+         "lost": 0,
+         "points": 3,
+         "goals_for": 5,
+         "goals_against": 3
+        },
+        {
+         "team": "T015",
+         "rank": 9,
+         "played": 1,
+         "won": 1,
+         "drawn": 0,
+         "lost": 0,
+         "points": 3,
+         "goals_for": 1,
+         "goals_against": 0
+        },
+        {
+         "team": "T012",
+         "rank": 10,
+         "played": 1,
+         "won": 0,
+         "drawn": 0,
+         "lost": 1,
+         "points": 0,
+         "goals_for": 0,
+         "goals_against": 1
+        },
+        {
+         "team": "T003",
+         "rank": 11,
+         "played": 1,
+         "won": 0,
+         "drawn": 0,
+         "lost": 1,
+         "points": 0,
+         "goals_for": 3,
+         "goals_against": 5
+        },
+        {
+         "team": "T016",
+         "rank": 11,
+         "played": 1,
+         "won": 0,
+         "drawn": 0,
+         "lost": 1,
+         "points": 0,
+         "goals_for": 4,
+         "goals_against": 6
+        },
+        {
+         "team": "T018",
+         "rank": 13,
+         "played": 1,
+         "won": 0,
+         "drawn": 0,
+         "lost": 1,
+         "points": 0,
+         "goals_for": 4,
+         "goals_against": 7
+        },
+        {
+         "team": "T010",
+         "rank": 14,
+         "played": 1,
+         "won": 0,
+         "drawn": 0,
+         "lost": 1,
+         "points": 0,
+         "goals_for": 2,
+         "goals_against": 8
+        },
+        {
+         "team": "T011",
+         "rank": 15,
+         "played": 1,
+         "won": 0,
+         "drawn": 0,
+         "lost": 1,
+         "points": 0,
+         "goals_for": 4,
+         "goals_against": 12
+        },
+        {
+         "team": "T004",
+         "rank": 16,
+         "played": 1,
+         "won": 0,
+         "drawn": 0,
+         "lost": 1,
+         "points": 0,
+         "goals_for": 5,
+         "goals_against": 14
+        },
+        {
+         "team": "T002",
+         "rank": 17,
+         "played": 1,
+         "won": 0,
+         "drawn": 0,
+         "lost": 1,
+         "points": 0,
+         "goals_for": 2,
+         "goals_against": 12
+        },
+        {
+         "team": "T005",
+         "rank": 17,
+         "played": 1,
+         "won": 0,
+         "drawn": 0,
+         "lost": 1,
+         "points": 0,
+         "goals_for": 2,
+         "goals_against": 12
+        }
+       ],
+       "standings_state": "PUBLISHED"
+      },
+      {
+       "name": "Runde 2",
+       "matches": [
+        {
+         "number": 10,
+         "home": "T006",
+         "away": "T008",
+         "start": "2026-03-12T16:40:00",
+         "minutes": 40,
+         "field": "A_Field01",
+         "referees": [
+          "R21",
+          "R05"
+         ],
+         "home_goals": 20,
+         "away_goals": 13,
+         "result_source": "feed"
+        },
+        {
+         "number": 11,
+         "home": "T009",
+         "away": "T017",
+         "start": "2026-03-12T16:40:00",
+         "minutes": 40,
+         "field": "A_Field02",
+         "referees": [
+          "R04",
+          "R16"
+         ],
+         "home_goals": 8,
+         "away_goals": 18,
+         "result_source": "feed"
+        },
+        {
+         "number": 12,
+         "home": "T007",
+         "away": "T001",
+         "start": "2026-03-12T16:40:00",
+         "minutes": 40,
+         "field": "A_Field03",
+         "referees": [
+          "R08",
+          "R06"
+         ],
+         "home_goals": 12,
+         "away_goals": 3,
+         "result_source": "feed"
+        },
+        {
+         "number": 13,
+         "home": "T013",
+         "away": "T014",
+         "start": "2026-03-12T16:40:00",
+         "minutes": 40,
+         "field": "A_Field04",
+         "referees": [
+          "R17",
+          "R10"
+         ],
+         "home_goals": 14,
+         "away_goals": 7,
+         "result_source": "feed"
+        },
+        {
+         "number": 14,
+         "home": "T015",
+         "away": "T003",
+         "start": "2026-03-12T17:20:00",
+         "minutes": 40,
+         "field": "A_Field01",
+         "referees": [
+          "R17",
+          "R09"
+         ],
+         "home_goals": 1,
+         "away_goals": 11,
+         "result_source": "feed"
+        },
+        {
+         "number": 15,
+         "home": "T012",
+         "away": "T016",
+         "start": "2026-03-12T17:20:00",
+         "minutes": 40,
+         "field": "A_Field02",
+         "referees": [
+          "R12",
+          "R03"
+         ],
+         "home_goals": 3,
+         "away_goals": 3,
+         "result_source": "feed"
+        },
+        {
+         "number": 16,
+         "home": "T018",
+         "away": "T010",
+         "start": "2026-03-12T17:20:00",
+         "minutes": 40,
+         "field": "A_Field03",
+         "referees": [
+          "R04",
+          "R18"
+         ],
+         "home_goals": 1,
+         "away_goals": 3,
+         "result_source": "feed"
+        },
+        {
+         "number": 17,
+         "home": "T011",
+         "away": "T004",
+         "start": "2026-03-12T17:20:00",
+         "minutes": 40,
+         "field": "A_Field04",
+         "referees": [
+          "R11",
+          "R10"
+         ],
+         "home_goals": 3,
+         "away_goals": 4,
+         "result_source": "feed"
+        },
+        {
+         "number": 18,
+         "home": "T002",
+         "away": "T005",
+         "start": "2026-03-12T17:20:00",
+         "minutes": 40,
+         "field": "A_Field06",
+         "referees": [
+          "R08",
+          "R05"
+         ],
+         "home_goals": 1,
+         "away_goals": 5,
+         "result_source": "feed"
+        }
+       ],
+       "standings": [
+        {
+         "team": "T017",
+         "rank": 1,
+         "played": 2,
+         "won": 2,
+         "drawn": 0,
+         "lost": 0,
+         "points": 6,
+         "goals_for": 30,
+         "goals_against": 12
+        },
+        {
+         "team": "T006",
+         "rank": 2,
+         "played": 2,
+         "won": 2,
+         "drawn": 0,
+         "lost": 0,
+         "points": 6,
+         "goals_for": 32,
+         "goals_against": 15
+        },
+        {
+         "team": "T007",
+         "rank": 3,
+         "played": 2,
+         "won": 2,
+         "drawn": 0,
+         "lost": 0,
+         "points": 6,
+         "goals_for": 20,
+         "goals_against": 5
+        },
+        {
+         "team": "T013",
+         "rank": 4,
+         "played": 2,
+         "won": 2,
+         "drawn": 0,
+         "lost": 0,
+         "points": 6,
+         "goals_for": 20,
+         "goals_against": 11
+        },
+        {
+         "team": "T003",
+         "rank": 5,
+         "played": 2,
+         "won": 1,
+         "drawn": 0,
+         "lost": 1,
+         "points": 3,
+         "goals_for": 14,
+         "goals_against": 6
+        },
+        {
+         "team": "T008",
+         "rank": 6,
+         "played": 2,
+         "won": 1,
+         "drawn": 0,
+         "lost": 1,
+         "points": 3,
+         "goals_for": 25,
+         "goals_against": 22
+        },
+        {
+         "team": "T009",
+         "rank": 7,
+         "played": 2,
+         "won": 1,
+         "drawn": 0,
+         "lost": 1,
+         "points": 3,
+         "goals_for": 22,
+         "goals_against": 23
+        },
+        {
+         "team": "T010",
+         "rank": 8,
+         "played": 2,
+         "won": 1,
+         "drawn": 0,
+         "lost": 1,
+         "points": 3,
+         "goals_for": 5,
+         "goals_against": 9
+        },
+        {
+         "team": "T014",
+         "rank": 9,
+         "played": 2,
+         "won": 1,
+         "drawn": 0,
+         "lost": 1,
+         "points": 3,
+         "goals_for": 12,
+         "goals_against": 17
+        },
+        {
+         "team": "T001",
+         "rank": 10,
+         "played": 2,
+         "won": 1,
+         "drawn": 0,
+         "lost": 1,
+         "points": 3,
+         "goals_for": 10,
+         "goals_against": 16
+        },
+        {
+         "team": "T005",
+         "rank": 10,
+         "played": 2,
+         "won": 1,
+         "drawn": 0,
+         "lost": 1,
+         "points": 3,
+         "goals_for": 7,
+         "goals_against": 13
+        },
+        {
+         "team": "T004",
+         "rank": 12,
+         "played": 2,
+         "won": 1,
+         "drawn": 0,
+         "lost": 1,
+         "points": 3,
+         "goals_for": 9,
+         "goals_against": 17
+        },
+        {
+         "team": "T015",
+         "rank": 13,
+         "played": 2,
+         "won": 1,
+         "drawn": 0,
+         "lost": 1,
+         "points": 3,
+         "goals_for": 2,
+         "goals_against": 11
+        },
+        {
+         "team": "T012",
+         "rank": 14,
+         "played": 2,
+         "won": 0,
+         "drawn": 1,
+         "lost": 1,
+         "points": 1,
+         "goals_for": 3,
+         "goals_against": 4
+        },
+        {
+         "team": "T016",
+         "rank": 15,
+         "played": 2,
+         "won": 0,
+         "drawn": 1,
+         "lost": 1,
+         "points": 1,
+         "goals_for": 7,
+         "goals_against": 9
+        },
+        {
+         "team": "T018",
+         "rank": 16,
+         "played": 2,
+         "won": 0,
+         "drawn": 0,
+         "lost": 2,
+         "points": 0,
+         "goals_for": 5,
+         "goals_against": 10
+        },
+        {
+         "team": "T011",
+         "rank": 17,
+         "played": 2,
+         "won": 0,
+         "drawn": 0,
+         "lost": 2,
+         "points": 0,
+         "goals_for": 7,
+         "goals_against": 16
+        },
+        {
+         "team": "T002",
+         "rank": 18,
+         "played": 2,
+         "won": 0,
+         "drawn": 0,
+         "lost": 2,
+         "points": 0,
+         "goals_for": 3,
+         "goals_against": 17
+        }
+       ],
+       "standings_state": "PUBLISHED"
+      },
+      {
+       "name": "Runde 3",
+       "matches": [
+        {
+         "number": 19,
+         "home": "T017",
+         "away": "T006",
+         "start": "2026-03-13T09:20:00",
+         "minutes": 40,
+         "field": "A_Field01",
+         "referees": [
+          "R10",
+          "R18"
+         ],
+         "home_goals": 18,
+         "away_goals": 14,
+         "result_source": "feed"
+        },
+        {
+         "number": 20,
+         "home": "T007",
+         "away": "T013",
+         "start": "2026-03-13T09:20:00",
+         "minutes": 40,
+         "field": "A_Field02",
+         "referees": [
+          "R14",
+          "R09"
+         ],
+         "home_goals": 12,
+         "away_goals": 2,
+         "result_source": "feed"
+        },
+        {
+         "number": 21,
+         "home": "T003",
+         "away": "T008",
+         "start": "2026-03-13T09:20:00",
+         "minutes": 40,
+         "field": "A_Field03",
+         "referees": [
+          "R21",
+          "R20"
+         ],
+         "home_goals": 3,
+         "away_goals": 13,
+         "result_source": "feed"
+        },
+        {
+         "number": 22,
+         "home": "T009",
+         "away": "T010",
+         "start": "2026-03-13T09:20:00",
+         "minutes": 40,
+         "field": "A_Field04",
+         "referees": [
+          "R16",
+          "R06"
+         ],
+         "home_goals": 21,
+         "away_goals": 13,
+         "result_source": "feed"
+        },
+        {
+         "number": 23,
+         "home": "T014",
+         "away": "T001",
+         "start": "2026-03-13T09:20:00",
+         "minutes": 40,
+         "field": "A_Field05",
+         "referees": [
+          "R12",
+          "R07"
+         ],
+         "home_goals": 9,
+         "away_goals": 8,
+         "result_source": "feed"
+        },
+        {
+         "number": 24,
+         "home": "T005",
+         "away": "T004",
+         "start": "2026-03-13T09:20:00",
+         "minutes": 40,
+         "field": "A_Field06",
+         "referees": [
+          "R03",
+          "R04"
+         ],
+         "home_goals": 5,
+         "away_goals": 1,
+         "result_source": "feed"
+        },
+        {
+         "number": 25,
+         "home": "T015",
+         "away": "T016",
+         "start": "2026-03-13T10:00:00",
+         "minutes": 40,
+         "field": "A_Field03",
+         "referees": [
+          "R14",
+          "R12"
+         ],
+         "home_goals": 7,
+         "away_goals": 4,
+         "result_source": "feed"
+        },
+        {
+         "number": 26,
+         "home": "T012",
+         "away": "T018",
+         "start": "2026-03-13T10:00:00",
+         "minutes": 40,
+         "field": "A_Field02",
+         "referees": [
+          "R16",
+          "R19"
+         ],
+         "home_goals": 1,
+         "away_goals": 5,
+         "result_source": "feed"
+        },
+        {
+         "number": 27,
+         "home": "T011",
+         "away": "T002",
+         "start": "2026-03-13T10:00:00",
+         "minutes": 40,
+         "field": "A_Field01",
+         "referees": [
+          "R21",
+          "R05"
+         ],
+         "home_goals": 1,
+         "away_goals": 11,
+         "result_source": "feed"
+        }
+       ],
+       "standings": [
+        {
+         "team": "T007",
+         "rank": 1,
+         "played": 3,
+         "won": 3,
+         "drawn": 0,
+         "lost": 0,
+         "points": 9,
+         "goals_for": 32,
+         "goals_against": 7
+        },
+        {
+         "team": "T017",
+         "rank": 2,
+         "played": 3,
+         "won": 3,
+         "drawn": 0,
+         "lost": 0,
+         "points": 9,
+         "goals_for": 48,
+         "goals_against": 26
+        },
+        {
+         "team": "T006",
+         "rank": 3,
+         "played": 3,
+         "won": 2,
+         "drawn": 0,
+         "lost": 1,
+         "points": 6,
+         "goals_for": 46,
+         "goals_against": 33
+        },
+        {
+         "team": "T008",
+         "rank": 4,
+         "played": 3,
+         "won": 2,
+         "drawn": 0,
+         "lost": 1,
+         "points": 6,
+         "goals_for": 38,
+         "goals_against": 25
+        },
+        {
+         "team": "T009",
+         "rank": 5,
+         "played": 3,
+         "won": 2,
+         "drawn": 0,
+         "lost": 1,
+         "points": 6,
+         "goals_for": 43,
+         "goals_against": 36
+        },
+        {
+         "team": "T013",
+         "rank": 6,
+         "played": 3,
+         "won": 2,
+         "drawn": 0,
+         "lost": 1,
+         "points": 6,
+         "goals_for": 22,
+         "goals_against": 23
+        },
+        {
+         "team": "T005",
+         "rank": 7,
+         "played": 3,
+         "won": 2,
+         "drawn": 0,
+         "lost": 1,
+         "points": 6,
+         "goals_for": 12,
+         "goals_against": 14
+        },
+        {
+         "team": "T014",
+         "rank": 8,
+         "played": 3,
+         "won": 2,
+         "drawn": 0,
+         "lost": 1,
+         "points": 6,
+         "goals_for": 21,
+         "goals_against": 25
+        },
+        {
+         "team": "T015",
+         "rank": 9,
+         "played": 3,
+         "won": 2,
+         "drawn": 0,
+         "lost": 1,
+         "points": 6,
+         "goals_for": 9,
+         "goals_against": 15
+        },
+        {
+         "team": "T018",
+         "rank": 10,
+         "played": 3,
+         "won": 1,
+         "drawn": 0,
+         "lost": 2,
+         "points": 3,
+         "goals_for": 10,
+         "goals_against": 11
+        },
+        {
+         "team": "T003",
+         "rank": 11,
+         "played": 3,
+         "won": 1,
+         "drawn": 0,
+         "lost": 2,
+         "points": 3,
+         "goals_for": 17,
+         "goals_against": 19
+        },
+        {
+         "team": "T002",
+         "rank": 12,
+         "played": 3,
+         "won": 1,
+         "drawn": 0,
+         "lost": 2,
+         "points": 3,
+         "goals_for": 14,
+         "goals_against": 18
+        },
+        {
+         "team": "T001",
+         "rank": 13,
+         "played": 3,
+         "won": 1,
+         "drawn": 0,
+         "lost": 2,
+         "points": 3,
+         "goals_for": 18,
+         "goals_against": 25
+        },
+        {
+         "team": "T004",
+         "rank": 14,
+         "played": 3,
+         "won": 1,
+         "drawn": 0,
+         "lost": 2,
+         "points": 3,
+         "goals_for": 10,
+         "goals_against": 22
+        },
+        {
+         "team": "T010",
+         "rank": 14,
+         "played": 3,
+         "won": 1,
+         "drawn": 0,
+         "lost": 2,
+         "points": 3,
+         "goals_for": 18,
+         "goals_against": 30
+        },
+        {
+         "team": "T012",
+         "rank": 16,
+         "played": 3,
+         "won": 0,
+         "drawn": 1,
+         "lost": 2,
+         "points": 1,
+         "goals_for": 4,
+         "goals_against": 9
+        },
+        {
+         "team": "T016",
+         "rank": 16,
+         "played": 3,
+         "won": 0,
+         "drawn": 1,
+         "lost": 2,
+         "points": 1,
+         "goals_for": 11,
+         "goals_against": 16
+        },
+        {
+         "team": "T011",
+         "rank": 18,
+         "played": 3,
+         "won": 0,
+         "drawn": 0,
+         "lost": 3,
+         "points": 0,
+         "goals_for": 8,
+         "goals_against": 27
+        }
+       ],
+       "standings_state": "PUBLISHED"
+      },
+      {
+       "name": "Runde 4",
+       "matches": [
+        {
+         "number": 28,
+         "home": "T007",
+         "away": "T017",
+         "start": "2026-03-13T12:00:00",
+         "minutes": 40,
+         "field": "A_Field01",
+         "referees": [
+          "R05",
+          "R16"
+         ],
+         "home_goals": 14,
+         "away_goals": 10,
+         "result_source": "feed"
+        },
+        {
+         "number": 29,
+         "home": "T006",
+         "away": "T009",
+         "start": "2026-03-13T12:00:00",
+         "minutes": 40,
+         "field": "A_Field02",
+         "referees": [
+          "R21",
+          "R18"
+         ],
+         "home_goals": 21,
+         "away_goals": 11,
+         "result_source": "feed"
+        },
+        {
+         "number": 30,
+         "home": "T008",
+         "away": "T013",
+         "start": "2026-03-13T12:00:00",
+         "minutes": 40,
+         "field": "A_Field03",
+         "referees": [
+          "R17",
+          "R14"
+         ],
+         "home_goals": 13,
+         "away_goals": 3,
+         "result_source": "feed"
+        },
+        {
+         "number": 31,
+         "home": "T005",
+         "away": "T014",
+         "start": "2026-03-13T12:00:00",
+         "minutes": 40,
+         "field": "A_Field04",
+         "referees": [
+          "R10",
+          "R19"
+         ],
+         "home_goals": 5,
+         "away_goals": 8,
+         "result_source": "feed"
+        },
+        {
+         "number": 32,
+         "home": "T015",
+         "away": "T018",
+         "start": "2026-03-13T12:40:00",
+         "minutes": 40,
+         "field": "A_Field01",
+         "referees": [
+          "R09",
+          "R07"
+         ],
+         "home_goals": 1,
+         "away_goals": 2,
+         "result_source": "feed"
+        },
+        {
+         "number": 33,
+         "home": "T003",
+         "away": "T002",
+         "start": "2026-03-13T12:40:00",
+         "minutes": 40,
+         "field": "A_Field02",
+         "referees": [
+          "R18",
+          "R20"
+         ],
+         "home_goals": 10,
+         "away_goals": 0,
+         "result_source": "feed"
+        },
+        {
+         "number": 34,
+         "home": "T001",
+         "away": "T004",
+         "start": "2026-03-13T12:40:00",
+         "minutes": 40,
+         "field": "A_Field03",
+         "referees": [
+          "R10",
+          "R02"
+         ],
+         "home_goals": 5,
+         "away_goals": 6,
+         "result_source": "feed"
+        },
+        {
+         "number": 35,
+         "home": "T010",
+         "away": "T012",
+         "start": "2026-03-13T12:40:00",
+         "minutes": 40,
+         "field": "A_Field06",
+         "referees": [
+          "R06",
+          "R15"
+         ],
+         "home_goals": 3,
+         "away_goals": 0,
+         "result_source": "feed"
+        },
+        {
+         "number": 36,
+         "home": "T016",
+         "away": "T011",
+         "start": "2026-03-13T12:40:00",
+         "minutes": 40,
+         "field": "A_Field05",
+         "referees": [
+          "R17",
+          "R16"
+         ],
+         "home_goals": 10,
+         "away_goals": 0,
+         "result_source": "feed"
+        }
+       ],
+       "standings": [
+        {
+         "team": "T007",
+         "rank": 1,
+         "played": 4,
+         "won": 4,
+         "drawn": 0,
+         "lost": 0,
+         "points": 12,
+         "goals_for": 46,
+         "goals_against": 17
+        },
+        {
+         "team": "T006",
+         "rank": 2,
+         "played": 4,
+         "won": 3,
+         "drawn": 0,
+         "lost": 1,
+         "points": 9,
+         "goals_for": 67,
+         "goals_against": 44
+        },
+        {
+         "team": "T008",
+         "rank": 3,
+         "played": 4,
+         "won": 3,
+         "drawn": 0,
+         "lost": 1,
+         "points": 9,
+         "goals_for": 51,
+         "goals_against": 28
+        },
+        {
+         "team": "T017",
+         "rank": 4,
+         "played": 4,
+         "won": 3,
+         "drawn": 0,
+         "lost": 1,
+         "points": 9,
+         "goals_for": 58,
+         "goals_against": 40
+        },
+        {
+         "team": "T014",
+         "rank": 5,
+         "played": 4,
+         "won": 3,
+         "drawn": 0,
+         "lost": 1,
+         "points": 9,
+         "goals_for": 29,
+         "goals_against": 30
+        },
+        {
+         "team": "T003",
+         "rank": 6,
+         "played": 4,
+         "won": 2,
+         "drawn": 0,
+         "lost": 2,
+         "points": 6,
+         "goals_for": 27,
+         "goals_against": 19
+        },
+        {
+         "team": "T018",
+         "rank": 7,
+         "played": 4,
+         "won": 2,
+         "drawn": 0,
+         "lost": 2,
+         "points": 6,
+         "goals_for": 12,
+         "goals_against": 12
+        },
+        {
+         "team": "T009",
+         "rank": 8,
+         "played": 4,
+         "won": 2,
+         "drawn": 0,
+         "lost": 2,
+         "points": 6,
+         "goals_for": 54,
+         "goals_against": 57
+        },
+        {
+         "team": "T005",
+         "rank": 9,
+         "played": 4,
+         "won": 2,
+         "drawn": 0,
+         "lost": 2,
+         "points": 6,
+         "goals_for": 17,
+         "goals_against": 22
+        },
+        {
+         "team": "T015",
+         "rank": 10,
+         "played": 4,
+         "won": 2,
+         "drawn": 0,
+         "lost": 2,
+         "points": 6,
+         "goals_for": 10,
+         "goals_against": 17
+        },
+        {
+         "team": "T010",
+         "rank": 11,
+         "played": 4,
+         "won": 2,
+         "drawn": 0,
+         "lost": 2,
+         "points": 6,
+         "goals_for": 21,
+         "goals_against": 30
+        },
+        {
+         "team": "T004",
+         "rank": 12,
+         "played": 4,
+         "won": 2,
+         "drawn": 0,
+         "lost": 2,
+         "points": 6,
+         "goals_for": 16,
+         "goals_against": 27
+        },
+        {
+         "team": "T013",
+         "rank": 12,
+         "played": 4,
+         "won": 2,
+         "drawn": 0,
+         "lost": 2,
+         "points": 6,
+         "goals_for": 25,
+         "goals_against": 36
+        },
+        {
+         "team": "T016",
+         "rank": 14,
+         "played": 4,
+         "won": 1,
+         "drawn": 1,
+         "lost": 2,
+         "points": 4,
+         "goals_for": 21,
+         "goals_against": 16
+        },
+        {
+         "team": "T001",
+         "rank": 15,
+         "played": 4,
+         "won": 1,
+         "drawn": 0,
+         "lost": 3,
+         "points": 3,
+         "goals_for": 23,
+         "goals_against": 31
+        },
+        {
+         "team": "T002",
+         "rank": 16,
+         "played": 4,
+         "won": 1,
+         "drawn": 0,
+         "lost": 3,
+         "points": 3,
+         "goals_for": 14,
+         "goals_against": 28
+        },
+        {
+         "team": "T012",
+         "rank": 17,
+         "played": 4,
+         "won": 0,
+         "drawn": 1,
+         "lost": 3,
+         "points": 1,
+         "goals_for": 4,
+         "goals_against": 12
+        },
+        {
+         "team": "T011",
+         "rank": 18,
+         "played": 4,
+         "won": 0,
+         "drawn": 0,
+         "lost": 4,
+         "points": 0,
+         "goals_for": 8,
+         "goals_against": 37
+        }
+       ],
+       "standings_state": "PUBLISHED"
+      },
+      {
+       "name": "Runde 5",
+       "matches": [
+        {
+         "number": 37,
+         "home": "T007",
+         "away": "T006",
+         "start": "2026-03-13T14:40:00",
+         "minutes": 40,
+         "field": "A_Field01",
+         "referees": [
+          "R21",
+          "R05"
+         ],
+         "home_goals": 7,
+         "away_goals": 17,
+         "result_source": "feed"
+        },
+        {
+         "number": 38,
+         "home": "T008",
+         "away": "T017",
+         "start": "2026-03-13T14:40:00",
+         "minutes": 40,
+         "field": "A_Field02",
+         "referees": [
+          "R12",
+          "R04"
+         ],
+         "home_goals": 15,
+         "away_goals": 8,
+         "result_source": "feed"
+        },
+        {
+         "number": 39,
+         "home": "T014",
+         "away": "T018",
+         "start": "2026-03-13T15:20:00",
+         "minutes": 40,
+         "field": "A_Field01",
+         "referees": [
+          "R12",
+          "R16"
+         ],
+         "home_goals": 11,
+         "away_goals": 1,
+         "result_source": "feed"
+        },
+        {
+         "number": 40,
+         "home": "T003",
+         "away": "T009",
+         "start": "2026-03-13T15:20:00",
+         "minutes": 40,
+         "field": "A_Field02",
+         "referees": [
+          "R14",
+          "R09"
+         ],
+         "home_goals": 3,
+         "away_goals": 7,
+         "result_source": "feed"
+        },
+        {
+         "number": 41,
+         "home": "T005",
+         "away": "T015",
+         "start": "2026-03-13T16:00:00",
+         "minutes": 40,
+         "field": "A_Field01",
+         "referees": [
+          "R12",
+          "R13"
+         ],
+         "home_goals": 5,
+         "away_goals": 6,
+         "result_source": "feed"
+        },
+        {
+         "number": 42,
+         "home": "T010",
+         "away": "T004",
+         "start": "2026-03-13T16:00:00",
+         "minutes": 40,
+         "field": "A_Field02",
+         "referees": [
+          "R04",
+          "R21"
+         ],
+         "home_goals": 2,
+         "away_goals": 1,
+         "result_source": "feed"
+        },
+        {
+         "number": 43,
+         "home": "T013",
+         "away": "T001",
+         "start": "2026-03-13T16:00:00",
+         "minutes": 40,
+         "field": "A_Field03",
+         "referees": [
+          "R17",
+          "R20"
+         ],
+         "home_goals": 12,
+         "away_goals": 3,
+         "result_source": "feed"
+        },
+        {
+         "number": 44,
+         "home": "T016",
+         "away": "T002",
+         "start": "2026-03-13T16:00:00",
+         "minutes": 40,
+         "field": "A_Field04",
+         "referees": [
+          "R09",
+          "R18"
+         ],
+         "home_goals": 3,
+         "away_goals": 3,
+         "result_source": "feed"
+        },
+        {
+         "number": 45,
+         "home": "T012",
+         "away": "T011",
+         "start": "2026-03-13T16:00:00",
+         "minutes": 40,
+         "field": "A_Field05",
+         "referees": [
+          "R05",
+          "R02"
+         ],
+         "home_goals": 10,
+         "away_goals": 0,
+         "result_source": "feed"
+        }
+       ],
+       "standings": [
+        {
+         "team": "T006",
+         "rank": 1,
+         "played": 5,
+         "won": 4,
+         "drawn": 0,
+         "lost": 1,
+         "points": 12,
+         "goals_for": 84,
+         "goals_against": 51
+        },
+        {
+         "team": "T008",
+         "rank": 2,
+         "played": 5,
+         "won": 4,
+         "drawn": 0,
+         "lost": 1,
+         "points": 12,
+         "goals_for": 66,
+         "goals_against": 36
+        },
+        {
+         "team": "T007",
+         "rank": 3,
+         "played": 5,
+         "won": 4,
+         "drawn": 0,
+         "lost": 1,
+         "points": 12,
+         "goals_for": 53,
+         "goals_against": 34
+        },
+        {
+         "team": "T014",
+         "rank": 4,
+         "played": 5,
+         "won": 4,
+         "drawn": 0,
+         "lost": 1,
+         "points": 12,
+         "goals_for": 40,
+         "goals_against": 31
+        },
+        {
+         "team": "T017",
+         "rank": 5,
+         "played": 5,
+         "won": 3,
+         "drawn": 0,
+         "lost": 2,
+         "points": 9,
+         "goals_for": 66,
+         "goals_against": 55
+        },
+        {
+         "team": "T009",
+         "rank": 6,
+         "played": 5,
+         "won": 3,
+         "drawn": 0,
+         "lost": 2,
+         "points": 9,
+         "goals_for": 61,
+         "goals_against": 60
+        },
+        {
+         "team": "T013",
+         "rank": 7,
+         "played": 5,
+         "won": 3,
+         "drawn": 0,
+         "lost": 2,
+         "points": 9,
+         "goals_for": 37,
+         "goals_against": 39
+        },
+        {
+         "team": "T015",
+         "rank": 8,
+         "played": 5,
+         "won": 3,
+         "drawn": 0,
+         "lost": 2,
+         "points": 9,
+         "goals_for": 16,
+         "goals_against": 22
+        },
+        {
+         "team": "T010",
+         "rank": 9,
+         "played": 5,
+         "won": 3,
+         "drawn": 0,
+         "lost": 2,
+         "points": 9,
+         "goals_for": 23,
+         "goals_against": 31
+        },
+        {
+         "team": "T003",
+         "rank": 10,
+         "played": 5,
+         "won": 2,
+         "drawn": 0,
+         "lost": 3,
+         "points": 6,
+         "goals_for": 30,
+         "goals_against": 26
+        },
+        {
+         "team": "T005",
+         "rank": 11,
+         "played": 5,
+         "won": 2,
+         "drawn": 0,
+         "lost": 3,
+         "points": 6,
+         "goals_for": 22,
+         "goals_against": 28
+        },
+        {
+         "team": "T018",
+         "rank": 12,
+         "played": 5,
+         "won": 2,
+         "drawn": 0,
+         "lost": 3,
+         "points": 6,
+         "goals_for": 13,
+         "goals_against": 23
+        },
+        {
+         "team": "T004",
+         "rank": 13,
+         "played": 5,
+         "won": 2,
+         "drawn": 0,
+         "lost": 3,
+         "points": 6,
+         "goals_for": 17,
+         "goals_against": 29
+        },
+        {
+         "team": "T016",
+         "rank": 14,
+         "played": 5,
+         "won": 1,
+         "drawn": 2,
+         "lost": 2,
+         "points": 5,
+         "goals_for": 24,
+         "goals_against": 19
+        },
+        {
+         "team": "T012",
+         "rank": 15,
+         "played": 5,
+         "won": 1,
+         "drawn": 1,
+         "lost": 3,
+         "points": 4,
+         "goals_for": 14,
+         "goals_against": 12
+        },
+        {
+         "team": "T002",
+         "rank": 16,
+         "played": 5,
+         "won": 1,
+         "drawn": 1,
+         "lost": 3,
+         "points": 4,
+         "goals_for": 17,
+         "goals_against": 31
+        },
+        {
+         "team": "T001",
+         "rank": 17,
+         "played": 5,
+         "won": 1,
+         "drawn": 0,
+         "lost": 4,
+         "points": 3,
+         "goals_for": 26,
+         "goals_against": 43
+        },
+        {
+         "team": "T011",
+         "rank": 18,
+         "played": 5,
+         "won": 0,
+         "drawn": 0,
+         "lost": 5,
+         "points": 0,
+         "goals_for": 8,
+         "goals_against": 47
+        }
+       ],
+       "standings_state": "PUBLISHED"
+      },
+      {
+       "name": "Runde 6",
+       "matches": [
+        {
+         "number": 47,
+         "home": "T008",
+         "away": "T007",
+         "start": "2026-03-14T09:20:00",
+         "minutes": 40,
+         "field": "A_Field02",
+         "referees": [
+          "R03",
+          "R13"
+         ],
+         "home_goals": 15,
+         "away_goals": 8,
+         "result_source": "standings"
+        },
+        {
+         "number": 48,
+         "home": "T017",
+         "away": "T013",
+         "start": "2026-03-14T09:20:00",
+         "minutes": 40,
+         "field": "A_Field03",
+         "referees": [
+          "R12",
+          "R09"
+         ],
+         "home_goals": 14,
+         "away_goals": 4,
+         "result_source": "standings"
+        },
+        {
+         "number": 49,
+         "home": "T009",
+         "away": "T015",
+         "start": "2026-03-14T09:20:00",
+         "minutes": 40,
+         "field": "A_Field04",
+         "referees": [
+          "R05",
+          "R08"
+         ],
+         "home_goals": 15,
+         "away_goals": 5,
+         "result_source": "standings"
+        },
+        {
+         "number": 54,
+         "home": "T001",
+         "away": "T011",
+         "start": "2026-03-14T09:20:00",
+         "minutes": 40,
+         "field": "A_Field01",
+         "referees": [
+          "R04",
+          "R17"
+         ],
+         "home_goals": 10,
+         "away_goals": 0,
+         "result_source": "standings"
+        },
+        {
+         "number": 46,
+         "home": "T006",
+         "away": "T014",
+         "start": "2026-03-14T10:00:00",
+         "minutes": 40,
+         "field": "A_Field05",
+         "referees": [
+          "R04",
+          "R16"
+         ],
+         "home_goals": 14,
+         "away_goals": 7,
+         "result_source": "standings"
+        },
+        {
+         "number": 50,
+         "home": "T010",
+         "away": "T003",
+         "start": "2026-03-14T10:00:00",
+         "minutes": 40,
+         "field": "A_Field01",
+         "referees": [
+          "R12",
+          "R19"
+         ],
+         "home_goals": 2,
+         "away_goals": 12,
+         "result_source": "standings"
+        },
+        {
+         "number": 51,
+         "home": "T005",
+         "away": "T018",
+         "start": "2026-03-14T10:00:00",
+         "minutes": 40,
+         "field": "A_Field02",
+         "referees": [
+          "R21",
+          "R07"
+         ],
+         "home_goals": 3,
+         "away_goals": 3,
+         "result_source": "standings"
+        },
+        {
+         "number": 52,
+         "home": "T004",
+         "away": "T016",
+         "start": "2026-03-14T10:00:00",
+         "minutes": 40,
+         "field": "A_Field03",
+         "referees": [
+          "R10",
+          "R18"
+         ],
+         "home_goals": 6,
+         "away_goals": 3,
+         "result_source": "standings"
+        },
+        {
+         "number": 53,
+         "home": "T012",
+         "away": "T002",
+         "start": "2026-03-14T10:00:00",
+         "minutes": 40,
+         "field": "A_Field04",
+         "referees": [
+          "R20",
+          "R09"
+         ],
+         "home_goals": 5,
+         "away_goals": 10,
+         "result_source": "standings"
+        }
+       ],
+       "standings": [
+        {
+         "team": "T006",
+         "rank": 1,
+         "played": 6,
+         "won": 5,
+         "drawn": 0,
+         "lost": 1,
+         "points": 15,
+         "goals_for": 98,
+         "goals_against": 58
+        },
+        {
+         "team": "T008",
+         "rank": 2,
+         "played": 6,
+         "won": 5,
+         "drawn": 0,
+         "lost": 1,
+         "points": 15,
+         "goals_for": 81,
+         "goals_against": 44
+        },
+        {
+         "team": "T017",
+         "rank": 3,
+         "played": 6,
+         "won": 4,
+         "drawn": 0,
+         "lost": 2,
+         "points": 12,
+         "goals_for": 80,
+         "goals_against": 59
+        },
+        {
+         "team": "T007",
+         "rank": 4,
+         "played": 6,
+         "won": 4,
+         "drawn": 0,
+         "lost": 2,
+         "points": 12,
+         "goals_for": 61,
+         "goals_against": 49
+        },
+        {
+         "team": "T009",
+         "rank": 5,
+         "played": 6,
+         "won": 4,
+         "drawn": 0,
+         "lost": 2,
+         "points": 12,
+         "goals_for": 76,
+         "goals_against": 65
+        },
+        {
+         "team": "T014",
+         "rank": 6,
+         "played": 6,
+         "won": 4,
+         "drawn": 0,
+         "lost": 2,
+         "points": 12,
+         "goals_for": 47,
+         "goals_against": 45
+        },
+        {
+         "team": "T003",
+         "rank": 7,
+         "played": 6,
+         "won": 3,
+         "drawn": 0,
+         "lost": 3,
+         "points": 9,
+         "goals_for": 42,
+         "goals_against": 28
+        },
+        {
+         "team": "T004",
+         "rank": 8,
+         "played": 6,
+         "won": 3,
+         "drawn": 0,
+         "lost": 3,
+         "points": 9,
+         "goals_for": 23,
+         "goals_against": 32
+        },
+        {
+         "team": "T013",
+         "rank": 9,
+         "played": 6,
+         "won": 3,
+         "drawn": 0,
+         "lost": 3,
+         "points": 9,
+         "goals_for": 41,
+         "goals_against": 53
+        },
+        {
+         "team": "T015",
+         "rank": 10,
+         "played": 6,
+         "won": 3,
+         "drawn": 0,
+         "lost": 3,
+         "points": 9,
+         "goals_for": 21,
+         "goals_against": 37
+        },
+        {
+         "team": "T010",
+         "rank": 11,
+         "played": 6,
+         "won": 3,
+         "drawn": 0,
+         "lost": 3,
+         "points": 9,
+         "goals_for": 25,
+         "goals_against": 43
+        },
+        {
+         "team": "T005",
+         "rank": 12,
+         "played": 6,
+         "won": 2,
+         "drawn": 1,
+         "lost": 3,
+         "points": 7,
+         "goals_for": 25,
+         "goals_against": 31
+        },
+        {
+         "team": "T002",
+         "rank": 13,
+         "played": 6,
+         "won": 2,
+         "drawn": 1,
+         "lost": 3,
+         "points": 7,
+         "goals_for": 27,
+         "goals_against": 36
+        },
+        {
+         "team": "T018",
+         "rank": 14,
+         "played": 6,
+         "won": 2,
+         "drawn": 1,
+         "lost": 3,
+         "points": 7,
+         "goals_for": 16,
+         "goals_against": 26
+        },
+        {
+         "team": "T001",
+         "rank": 15,
+         "played": 6,
+         "won": 2,
+         "drawn": 0,
+         "lost": 4,
+         "points": 6,
+         "goals_for": 36,
+         "goals_against": 43
+        },
+        {
+         "team": "T016",
+         "rank": 16,
+         "played": 6,
+         "won": 1,
+         "drawn": 2,
+         "lost": 3,
+         "points": 5,
+         "goals_for": 27,
+         "goals_against": 25
+        },
+        {
+         "team": "T012",
+         "rank": 17,
+         "played": 6,
+         "won": 1,
+         "drawn": 1,
+         "lost": 4,
+         "points": 4,
+         "goals_for": 19,
+         "goals_against": 22
+        },
+        {
+         "team": "T011",
+         "rank": 18,
+         "played": 6,
+         "won": 0,
+         "drawn": 0,
+         "lost": 6,
+         "points": 0,
+         "goals_for": 8,
+         "goals_against": 57
+        }
+       ],
+       "standings_state": "PUBLISHED"
+      }
+     ]
+    }
+   ],
+   "final_ranking": [
+    {
+     "team": "T006",
+     "rank": 1
+    },
+    {
+     "team": "T008",
+     "rank": 2
+    },
+    {
+     "team": "T017",
+     "rank": 3
+    },
+    {
+     "team": "T007",
+     "rank": 4
+    },
+    {
+     "team": "T009",
+     "rank": 5
+    },
+    {
+     "team": "T014",
+     "rank": 6
+    },
+    {
+     "team": "T003",
+     "rank": 7
+    },
+    {
+     "team": "T004",
+     "rank": 8
+    },
+    {
+     "team": "T013",
+     "rank": 9
+    },
+    {
+     "team": "T015",
+     "rank": 10
+    },
+    {
+     "team": "T010",
+     "rank": 11
+    },
+    {
+     "team": "T005",
+     "rank": 12
+    },
+    {
+     "team": "T002",
+     "rank": 13
+    },
+    {
+     "team": "T018",
+     "rank": 14
+    },
+    {
+     "team": "T001",
+     "rank": 15
+    },
+    {
+     "team": "T016",
+     "rank": 16
+    },
+    {
+     "team": "T012",
+     "rank": 17
+    },
+    {
+     "team": "T011",
+     "rank": 18
+    }
+   ],
+   "final_ranking_outdated": false
+  },
+  {
+   "abbrev": "1vs1L",
+   "name": "1vs1 lightweight",
+   "seed_source": "first-round draw",
+   "teams": [
+    {
+     "key": "T019",
+     "name": "Team 1vs1L-01",
+     "affiliation": "Organization 11",
+     "seed": 16
+    },
+    {
+     "key": "T020",
+     "name": "Team 1vs1L-02",
+     "affiliation": "Organization 12",
+     "seed": 11
+    },
+    {
+     "key": "T021",
+     "name": "Team 1vs1L-03",
+     "affiliation": "Organization 13",
+     "seed": 1
+    },
+    {
+     "key": "T022",
+     "name": "Team 1vs1L-04",
+     "affiliation": "Organization 11",
+     "seed": 12
+    },
+    {
+     "key": "T023",
+     "name": "Team 1vs1L-05",
+     "affiliation": "Organization 5",
+     "seed": 15
+    },
+    {
+     "key": "T024",
+     "name": "Team 1vs1L-06",
+     "affiliation": "Organization 5",
+     "seed": 14
+    },
+    {
+     "key": "T025",
+     "name": "Team 1vs1L-07",
+     "affiliation": "Organization 6",
+     "seed": 9
+    },
+    {
+     "key": "T026",
+     "name": "Team 1vs1L-08",
+     "affiliation": "Organization 3",
+     "seed": 10
+    },
+    {
+     "key": "T027",
+     "name": "Team 1vs1L-09",
+     "affiliation": "Organization 1",
+     "seed": 6
+    },
+    {
+     "key": "T028",
+     "name": "Team 1vs1L-10",
+     "affiliation": "Organization 1",
+     "seed": 8
+    },
+    {
+     "key": "T029",
+     "name": "Team 1vs1L-11",
+     "affiliation": "Organization 1",
+     "seed": 7
+    },
+    {
+     "key": "T030",
+     "name": "Team 1vs1L-12",
+     "affiliation": "Organization 1",
+     "seed": 4
+    },
+    {
+     "key": "T031",
+     "name": "Team 1vs1L-13",
+     "affiliation": "Organization 1",
+     "seed": 5
+    },
+    {
+     "key": "T032",
+     "name": "Team 1vs1L-14",
+     "affiliation": "Organization 8",
+     "seed": 3
+    },
+    {
+     "key": "T033",
+     "name": "Team 1vs1L-15",
+     "affiliation": "Organization 8",
+     "seed": 2
+    },
+    {
+     "key": "T034",
+     "name": "Team 1vs1L-16",
+     "affiliation": "Organization 7",
+     "seed": 13
+    }
+   ],
+   "stages": [
+    {
+     "kind": "swiss",
+     "name": "Swiss",
+     "rounds": [
+      {
+       "name": "Runde 1",
+       "matches": [
+        {
+         "number": 55,
+         "home": "T021",
+         "away": "T033",
+         "start": "2026-03-12T09:20:00",
+         "minutes": 40,
+         "field": "A_Field06",
+         "referees": [
+          "R04",
+          "R02"
+         ],
+         "home_goals": 0,
+         "away_goals": 10,
+         "result_source": "feed"
+        },
+        {
+         "number": 57,
+         "home": "T031",
+         "away": "T027",
+         "start": "2026-03-12T09:20:00",
+         "minutes": 40,
+         "field": "A_Field04",
+         "referees": [
+          "R21",
+          "R20"
+         ],
+         "home_goals": 2,
+         "away_goals": 8,
+         "result_source": "feed"
+        },
+        {
+         "number": 58,
+         "home": "T029",
+         "away": "T028",
+         "start": "2026-03-12T09:20:00",
+         "minutes": 40,
+         "field": "A_Field03",
+         "referees": [
+          "R16",
+          "R18"
+         ],
+         "home_goals": 13,
+         "away_goals": 3,
+         "result_source": "feed"
+        },
+        {
+         "number": 59,
+         "home": "T025",
+         "away": "T026",
+         "start": "2026-03-12T09:20:00",
+         "minutes": 40,
+         "field": "A_Field02",
+         "referees": [
+          "R06",
+          "R08"
+         ],
+         "home_goals": 12,
+         "away_goals": 2,
+         "result_source": "feed"
+        },
+        {
+         "number": 60,
+         "home": "T020",
+         "away": "T022",
+         "start": "2026-03-12T09:20:00",
+         "minutes": 40,
+         "field": "A_Field05",
+         "referees": [
+          "R07",
+          "R09"
+         ],
+         "home_goals": 10,
+         "away_goals": 1,
+         "result_source": "feed"
+        },
+        {
+         "number": 56,
+         "home": "T032",
+         "away": "T030",
+         "start": "2026-03-12T10:00:00",
+         "minutes": 40,
+         "field": "A_Field04",
+         "referees": [
+          "R21",
+          "R20"
+         ],
+         "home_goals": 16,
+         "away_goals": 6,
+         "result_source": "feed"
+        },
+        {
+         "number": 61,
+         "home": "T034",
+         "away": "T024",
+         "start": "2026-03-12T10:00:00",
+         "minutes": 40,
+         "field": "A_Field06",
+         "referees": [
+          "R03",
+          "R12"
+         ],
+         "home_goals": 0,
+         "away_goals": 10,
+         "result_source": "feed"
+        },
+        {
+         "number": 62,
+         "home": "T023",
+         "away": "T019",
+         "start": "2026-03-12T10:00:00",
+         "minutes": 40,
+         "field": "A_Field05",
+         "referees": [
+          "R04",
+          "R02"
+         ],
+         "home_goals": 0,
+         "away_goals": 10,
+         "result_source": "feed"
+        }
+       ],
+       "standings": [
+        {
+         "team": "T032",
+         "rank": 1,
+         "played": 1,
+         "won": 1,
+         "drawn": 0,
+         "lost": 0,
+         "points": 3,
+         "goals_for": 16,
+         "goals_against": 6
+        },
+        {
+         "team": "T029",
+         "rank": 2,
+         "played": 1,
+         "won": 1,
+         "drawn": 0,
+         "lost": 0,
+         "points": 3,
+         "goals_for": 13,
+         "goals_against": 3
+        },
+        {
+         "team": "T025",
+         "rank": 3,
+         "played": 1,
+         "won": 1,
+         "drawn": 0,
+         "lost": 0,
+         "points": 3,
+         "goals_for": 12,
+         "goals_against": 2
+        },
+        {
+         "team": "T024",
+         "rank": 4,
+         "played": 1,
+         "won": 1,
+         "drawn": 0,
+         "lost": 0,
+         "points": 3,
+         "goals_for": 10,
+         "goals_against": 0
+        },
+        {
+         "team": "T033",
+         "rank": 4,
+         "played": 1,
+         "won": 1,
+         "drawn": 0,
+         "lost": 0,
+         "points": 3,
+         "goals_for": 10,
+         "goals_against": 0
+        },
+        {
+         "team": "T019",
+         "rank": 4,
+         "played": 1,
+         "won": 1,
+         "drawn": 0,
+         "lost": 0,
+         "points": 3,
+         "goals_for": 10,
+         "goals_against": 0
+        },
+        {
+         "team": "T020",
+         "rank": 7,
+         "played": 1,
+         "won": 1,
+         "drawn": 0,
+         "lost": 0,
+         "points": 3,
+         "goals_for": 10,
+         "goals_against": 1
+        },
+        {
+         "team": "T027",
+         "rank": 8,
+         "played": 1,
+         "won": 1,
+         "drawn": 0,
+         "lost": 0,
+         "points": 3,
+         "goals_for": 8,
+         "goals_against": 2
+        },
+        {
+         "team": "T031",
+         "rank": 9,
+         "played": 1,
+         "won": 0,
+         "drawn": 0,
+         "lost": 1,
+         "points": 0,
+         "goals_for": 2,
+         "goals_against": 8
+        },
+        {
+         "team": "T022",
+         "rank": 10,
+         "played": 1,
+         "won": 0,
+         "drawn": 0,
+         "lost": 1,
+         "points": 0,
+         "goals_for": 1,
+         "goals_against": 10
+        },
+        {
+         "team": "T030",
+         "rank": 11,
+         "played": 1,
+         "won": 0,
+         "drawn": 0,
+         "lost": 1,
+         "points": 0,
+         "goals_for": 6,
+         "goals_against": 16
+        },
+        {
+         "team": "T028",
+         "rank": 12,
+         "played": 1,
+         "won": 0,
+         "drawn": 0,
+         "lost": 1,
+         "points": 0,
+         "goals_for": 3,
+         "goals_against": 13
+        },
+        {
+         "team": "T026",
+         "rank": 13,
+         "played": 1,
+         "won": 0,
+         "drawn": 0,
+         "lost": 1,
+         "points": 0,
+         "goals_for": 2,
+         "goals_against": 12
+        },
+        {
+         "team": "T021",
+         "rank": 14,
+         "played": 1,
+         "won": 0,
+         "drawn": 0,
+         "lost": 1,
+         "points": 0,
+         "goals_for": 0,
+         "goals_against": 10
+        },
+        {
+         "team": "T023",
+         "rank": 14,
+         "played": 1,
+         "won": 0,
+         "drawn": 0,
+         "lost": 1,
+         "points": 0,
+         "goals_for": 0,
+         "goals_against": 10
+        },
+        {
+         "team": "T034",
+         "rank": 14,
+         "played": 1,
+         "won": 0,
+         "drawn": 0,
+         "lost": 1,
+         "points": 0,
+         "goals_for": 0,
+         "goals_against": 10
+        }
+       ],
+       "standings_state": "PUBLISHED"
+      },
+      {
+       "name": "Runde 2",
+       "matches": [
+        {
+         "number": 64,
+         "home": "T032",
+         "away": "T029",
+         "start": "2026-03-12T12:40:00",
+         "minutes": 40,
+         "field": "A_Field06",
+         "referees": [
+          "R06",
+          "R18"
+         ],
+         "home_goals": 10,
+         "away_goals": 0,
+         "result_source": "feed"
+        },
+        {
+         "number": 65,
+         "home": "T025",
+         "away": "T024",
+         "start": "2026-03-12T12:40:00",
+         "minutes": 40,
+         "field": "A_Field04",
+         "referees": [
+          "R16",
+          "R09"
+         ],
+         "home_goals": 6,
+         "away_goals": 7,
+         "result_source": "feed"
+        },
+        {
+         "number": 67,
+         "home": "T020",
+         "away": "T027",
+         "start": "2026-03-12T12:40:00",
+         "minutes": 40,
+         "field": "A_Field03",
+         "referees": [
+          "R04",
+          "R20"
+         ],
+         "home_goals": 15,
+         "away_goals": 5,
+         "result_source": "feed"
+        },
+        {
+         "number": 68,
+         "home": "T031",
+         "away": "T022",
+         "start": "2026-03-12T12:40:00",
+         "minutes": 40,
+         "field": "A_Field02",
+         "referees": [
+          "R03",
+          "R12"
+         ],
+         "home_goals": 11,
+         "away_goals": 1,
+         "result_source": "feed"
+        },
+        {
+         "number": 69,
+         "home": "T030",
+         "away": "T028",
+         "start": "2026-03-12T12:40:00",
+         "minutes": 40,
+         "field": "A_Field01",
+         "referees": [
+          "R07",
+          "R05"
+         ],
+         "home_goals": 14,
+         "away_goals": 14,
+         "result_source": "feed"
+        },
+        {
+         "number": 66,
+         "home": "T033",
+         "away": "T019",
+         "start": "2026-03-12T13:20:00",
+         "minutes": 40,
+         "field": "A_Field03",
+         "referees": [
+          "R18",
+          "R04"
+         ],
+         "home_goals": 12,
+         "away_goals": 3,
+         "result_source": "feed"
+        },
+        {
+         "number": 70,
+         "home": "T026",
+         "away": "T021",
+         "start": "2026-03-12T13:20:00",
+         "minutes": 40,
+         "field": "A_Field06",
+         "referees": [
+          "R17",
+          "R07"
+         ],
+         "home_goals": 10,
+         "away_goals": 0,
+         "result_source": "feed"
+        },
+        {
+         "number": 71,
+         "home": "T023",
+         "away": "T034",
+         "start": "2026-03-12T13:20:00",
+         "minutes": 40,
+         "field": "A_Field04",
+         "referees": [
+          "R05",
+          "R12"
+         ],
+         "home_goals": 0,
+         "away_goals": 0,
+         "result_source": "feed"
+        }
+       ],
+       "standings": [
+        {
+         "team": "T032",
+         "rank": 1,
+         "played": 2,
+         "won": 2,
+         "drawn": 0,
+         "lost": 0,
+         "points": 6,
+         "goals_for": 26,
+         "goals_against": 6
+        },
+        {
+         "team": "T020",
+         "rank": 2,
+         "played": 2,
+         "won": 2,
+         "drawn": 0,
+         "lost": 0,
+         "points": 6,
+         "goals_for": 25,
+         "goals_against": 6
+        },
+        {
+         "team": "T033",
+         "rank": 3,
+         "played": 2,
+         "won": 2,
+         "drawn": 0,
+         "lost": 0,
+         "points": 6,
+         "goals_for": 22,
+         "goals_against": 3
+        },
+        {
+         "team": "T024",
+         "rank": 4,
+         "played": 2,
+         "won": 2,
+         "drawn": 0,
+         "lost": 0,
+         "points": 6,
+         "goals_for": 17,
+         "goals_against": 6
+        },
+        {
+         "team": "T025",
+         "rank": 5,
+         "played": 2,
+         "won": 1,
+         "drawn": 0,
+         "lost": 1,
+         "points": 3,
+         "goals_for": 18,
+         "goals_against": 9
+        },
+        {
+         "team": "T031",
+         "rank": 6,
+         "played": 2,
+         "won": 1,
+         "drawn": 0,
+         "lost": 1,
+         "points": 3,
+         "goals_for": 13,
+         "goals_against": 9
+        },
+        {
+         "team": "T019",
+         "rank": 7,
+         "played": 2,
+         "won": 1,
+         "drawn": 0,
+         "lost": 1,
+         "points": 3,
+         "goals_for": 13,
+         "goals_against": 12
+        },
+        {
+         "team": "T029",
+         "rank": 8,
+         "played": 2,
+         "won": 1,
+         "drawn": 0,
+         "lost": 1,
+         "points": 3,
+         "goals_for": 13,
+         "goals_against": 13
+        },
+        {
+         "team": "T026",
+         "rank": 9,
+         "played": 2,
+         "won": 1,
+         "drawn": 0,
+         "lost": 1,
+         "points": 3,
+         "goals_for": 12,
+         "goals_against": 12
+        },
+        {
+         "team": "T027",
+         "rank": 10,
+         "played": 2,
+         "won": 1,
+         "drawn": 0,
+         "lost": 1,
+         "points": 3,
+         "goals_for": 13,
+         "goals_against": 17
+        },
+        {
+         "team": "T030",
+         "rank": 11,
+         "played": 2,
+         "won": 0,
+         "drawn": 1,
+         "lost": 1,
+         "points": 1,
+         "goals_for": 20,
+         "goals_against": 30
+        },
+        {
+         "team": "T028",
+         "rank": 12,
+         "played": 2,
+         "won": 0,
+         "drawn": 1,
+         "lost": 1,
+         "points": 1,
+         "goals_for": 17,
+         "goals_against": 27
+        },
+        {
+         "team": "T023",
+         "rank": 13,
+         "played": 2,
+         "won": 0,
+         "drawn": 1,
+         "lost": 1,
+         "points": 1,
+         "goals_for": 0,
+         "goals_against": 10
+        },
+        {
+         "team": "T034",
+         "rank": 13,
+         "played": 2,
+         "won": 0,
+         "drawn": 1,
+         "lost": 1,
+         "points": 1,
+         "goals_for": 0,
+         "goals_against": 10
+        },
+        {
+         "team": "T022",
+         "rank": 15,
+         "played": 2,
+         "won": 0,
+         "drawn": 0,
+         "lost": 2,
+         "points": 0,
+         "goals_for": 2,
+         "goals_against": 21
+        },
+        {
+         "team": "T021",
+         "rank": 16,
+         "played": 2,
+         "won": 0,
+         "drawn": 0,
+         "lost": 2,
+         "points": 0,
+         "goals_for": 0,
+         "goals_against": 20
+        }
+       ],
+       "standings_state": "PUBLISHED"
+      },
+      {
+       "name": "Runde 3",
+       "matches": [
+        {
+         "number": 73,
+         "home": "T032",
+         "away": "T020",
+         "start": "2026-03-12T15:20:00",
+         "minutes": 40,
+         "field": "A_Field06",
+         "referees": [
+          "R07",
+          "R11"
+         ],
+         "home_goals": 8,
+         "away_goals": 1,
+         "result_source": "feed"
+        },
+        {
+         "number": 74,
+         "home": "T033",
+         "away": "T024",
+         "start": "2026-03-12T15:20:00",
+         "minutes": 40,
+         "field": "A_Field03",
+         "referees": [
+          "R03",
+          "R02"
+         ],
+         "home_goals": 11,
+         "away_goals": 1,
+         "result_source": "feed"
+        },
+        {
+         "number": 75,
+         "home": "T025",
+         "away": "T031",
+         "start": "2026-03-12T15:20:00",
+         "minutes": 40,
+         "field": "A_Field04",
+         "referees": [
+          "R04",
+          "R20"
+         ],
+         "home_goals": 0,
+         "away_goals": 10,
+         "result_source": "feed"
+        },
+        {
+         "number": 76,
+         "home": "T019",
+         "away": "T029",
+         "start": "2026-03-12T16:00:00",
+         "minutes": 40,
+         "field": "A_Field06",
+         "referees": [
+          "R12",
+          "R03"
+         ],
+         "home_goals": 16,
+         "away_goals": 6,
+         "result_source": "feed"
+        },
+        {
+         "number": 77,
+         "home": "T026",
+         "away": "T027",
+         "start": "2026-03-12T16:00:00",
+         "minutes": 40,
+         "field": "A_Field02",
+         "referees": [
+          "R21",
+          "R04"
+         ],
+         "home_goals": 0,
+         "away_goals": 10,
+         "result_source": "feed"
+        },
+        {
+         "number": 78,
+         "home": "T030",
+         "away": "T023",
+         "start": "2026-03-12T16:00:00",
+         "minutes": 40,
+         "field": "A_Field04",
+         "referees": [
+          "R06",
+          "R09"
+         ],
+         "home_goals": 9,
+         "away_goals": 0,
+         "result_source": "feed"
+        },
+        {
+         "number": 79,
+         "home": "T028",
+         "away": "T034",
+         "start": "2026-03-12T16:00:00",
+         "minutes": 40,
+         "field": "A_Field03",
+         "referees": [
+          "R07",
+          "R16"
+         ],
+         "home_goals": 10,
+         "away_goals": 0,
+         "result_source": "feed"
+        },
+        {
+         "number": 80,
+         "home": "T022",
+         "away": "T021",
+         "start": "2026-03-12T16:40:00",
+         "minutes": 40,
+         "field": "A_Field06",
+         "referees": [
+          "R12",
+          "R11"
+         ],
+         "home_goals": 9,
+         "away_goals": 11,
+         "result_source": "feed"
+        }
+       ],
+       "standings": [
+        {
+         "team": "T033",
+         "rank": 1,
+         "played": 3,
+         "won": 3,
+         "drawn": 0,
+         "lost": 0,
+         "points": 9,
+         "goals_for": 33,
+         "goals_against": 4
+        },
+        {
+         "team": "T032",
+         "rank": 2,
+         "played": 3,
+         "won": 3,
+         "drawn": 0,
+         "lost": 0,
+         "points": 9,
+         "goals_for": 34,
+         "goals_against": 7
+        },
+        {
+         "team": "T031",
+         "rank": 3,
+         "played": 3,
+         "won": 2,
+         "drawn": 0,
+         "lost": 1,
+         "points": 6,
+         "goals_for": 23,
+         "goals_against": 9
+        },
+        {
+         "team": "T020",
+         "rank": 4,
+         "played": 3,
+         "won": 2,
+         "drawn": 0,
+         "lost": 1,
+         "points": 6,
+         "goals_for": 26,
+         "goals_against": 14
+        },
+        {
+         "team": "T019",
+         "rank": 5,
+         "played": 3,
+         "won": 2,
+         "drawn": 0,
+         "lost": 1,
+         "points": 6,
+         "goals_for": 29,
+         "goals_against": 18
+        },
+        {
+         "team": "T027",
+         "rank": 6,
+         "played": 3,
+         "won": 2,
+         "drawn": 0,
+         "lost": 1,
+         "points": 6,
+         "goals_for": 23,
+         "goals_against": 17
+        },
+        {
+         "team": "T024",
+         "rank": 7,
+         "played": 3,
+         "won": 2,
+         "drawn": 0,
+         "lost": 1,
+         "points": 6,
+         "goals_for": 18,
+         "goals_against": 17
+        },
+        {
+         "team": "T028",
+         "rank": 8,
+         "played": 3,
+         "won": 1,
+         "drawn": 1,
+         "lost": 1,
+         "points": 4,
+         "goals_for": 27,
+         "goals_against": 27
+        },
+        {
+         "team": "T030",
+         "rank": 9,
+         "played": 3,
+         "won": 1,
+         "drawn": 1,
+         "lost": 1,
+         "points": 4,
+         "goals_for": 29,
+         "goals_against": 30
+        },
+        {
+         "team": "T025",
+         "rank": 10,
+         "played": 3,
+         "won": 1,
+         "drawn": 0,
+         "lost": 2,
+         "points": 3,
+         "goals_for": 18,
+         "goals_against": 19
+        },
+        {
+         "team": "T029",
+         "rank": 11,
+         "played": 3,
+         "won": 1,
+         "drawn": 0,
+         "lost": 2,
+         "points": 3,
+         "goals_for": 19,
+         "goals_against": 29
+        },
+        {
+         "team": "T026",
+         "rank": 12,
+         "played": 3,
+         "won": 1,
+         "drawn": 0,
+         "lost": 2,
+         "points": 3,
+         "goals_for": 12,
+         "goals_against": 22
+        },
+        {
+         "team": "T021",
+         "rank": 13,
+         "played": 3,
+         "won": 1,
+         "drawn": 0,
+         "lost": 2,
+         "points": 3,
+         "goals_for": 11,
+         "goals_against": 29
+        },
+        {
+         "team": "T023",
+         "rank": 14,
+         "played": 3,
+         "won": 0,
+         "drawn": 1,
+         "lost": 2,
+         "points": 1,
+         "goals_for": 0,
+         "goals_against": 19
+        },
+        {
+         "team": "T034",
+         "rank": 15,
+         "played": 3,
+         "won": 0,
+         "drawn": 1,
+         "lost": 2,
+         "points": 1,
+         "goals_for": 0,
+         "goals_against": 20
+        },
+        {
+         "team": "T022",
+         "rank": 16,
+         "played": 3,
+         "won": 0,
+         "drawn": 0,
+         "lost": 3,
+         "points": 0,
+         "goals_for": 11,
+         "goals_against": 32
+        }
+       ],
+       "standings_state": "PUBLISHED"
+      },
+      {
+       "name": "Runde 4",
+       "matches": [
+        {
+         "number": 82,
+         "home": "T033",
+         "away": "T032",
+         "start": "2026-03-13T10:40:00",
+         "minutes": 40,
+         "field": "A_Field06",
+         "referees": [
+          "R14",
+          "R04"
+         ],
+         "home_goals": 3,
+         "away_goals": 3,
+         "result_source": "feed"
+        },
+        {
+         "number": 83,
+         "home": "T031",
+         "away": "T020",
+         "start": "2026-03-13T10:40:00",
+         "minutes": 40,
+         "field": "A_Field05",
+         "referees": [
+          "R10",
+          "R12"
+         ],
+         "home_goals": 3,
+         "away_goals": 13,
+         "result_source": "feed"
+        },
+        {
+         "number": 84,
+         "home": "T019",
+         "away": "T027",
+         "start": "2026-03-13T10:40:00",
+         "minutes": 40,
+         "field": "A_Field04",
+         "referees": [
+          "R21",
+          "R05"
+         ],
+         "home_goals": 15,
+         "away_goals": 7,
+         "result_source": "feed"
+        },
+        {
+         "number": 86,
+         "home": "T030",
+         "away": "T025",
+         "start": "2026-03-13T11:20:00",
+         "minutes": 40,
+         "field": "A_Field06",
+         "referees": [
+          "R21",
+          "R06"
+         ],
+         "home_goals": 17,
+         "away_goals": 11,
+         "result_source": "feed"
+        },
+        {
+         "number": 87,
+         "home": "T029",
+         "away": "T026",
+         "start": "2026-03-13T11:20:00",
+         "minutes": 40,
+         "field": "A_Field05",
+         "referees": [
+          "R05",
+          "R14"
+         ],
+         "home_goals": 10,
+         "away_goals": 0,
+         "result_source": "feed"
+        },
+        {
+         "number": 88,
+         "home": "T021",
+         "away": "T023",
+         "start": "2026-03-13T11:20:00",
+         "minutes": 40,
+         "field": "A_Field04",
+         "referees": [
+          "R10",
+          "R04"
+         ],
+         "home_goals": 5,
+         "away_goals": 15,
+         "result_source": "feed"
+        },
+        {
+         "number": 85,
+         "home": "T024",
+         "away": "T028",
+         "start": "2026-03-13T12:00:00",
+         "minutes": 40,
+         "field": "A_Field05",
+         "referees": [
+          "R03",
+          "R04"
+         ],
+         "home_goals": 11,
+         "away_goals": 11,
+         "result_source": "feed"
+        },
+        {
+         "number": 89,
+         "home": "T034",
+         "away": "T022",
+         "start": "2026-03-13T12:00:00",
+         "minutes": 40,
+         "field": "A_Field06",
+         "referees": [
+          "R12",
+          "R20"
+         ],
+         "home_goals": 0,
+         "away_goals": 10,
+         "result_source": "feed"
+        }
+       ],
+       "standings": [
+        {
+         "team": "T033",
+         "rank": 1,
+         "played": 4,
+         "won": 3,
+         "drawn": 1,
+         "lost": 0,
+         "points": 10,
+         "goals_for": 36,
+         "goals_against": 7
+        },
+        {
+         "team": "T032",
+         "rank": 2,
+         "played": 4,
+         "won": 3,
+         "drawn": 1,
+         "lost": 0,
+         "points": 10,
+         "goals_for": 37,
+         "goals_against": 10
+        },
+        {
+         "team": "T020",
+         "rank": 3,
+         "played": 4,
+         "won": 3,
+         "drawn": 0,
+         "lost": 1,
+         "points": 9,
+         "goals_for": 39,
+         "goals_against": 17
+        },
+        {
+         "team": "T019",
+         "rank": 4,
+         "played": 4,
+         "won": 3,
+         "drawn": 0,
+         "lost": 1,
+         "points": 9,
+         "goals_for": 44,
+         "goals_against": 25
+        },
+        {
+         "team": "T030",
+         "rank": 5,
+         "played": 4,
+         "won": 2,
+         "drawn": 1,
+         "lost": 1,
+         "points": 7,
+         "goals_for": 46,
+         "goals_against": 41
+        },
+        {
+         "team": "T024",
+         "rank": 6,
+         "played": 4,
+         "won": 2,
+         "drawn": 1,
+         "lost": 1,
+         "points": 7,
+         "goals_for": 29,
+         "goals_against": 28
+        },
+        {
+         "team": "T031",
+         "rank": 7,
+         "played": 4,
+         "won": 2,
+         "drawn": 0,
+         "lost": 2,
+         "points": 6,
+         "goals_for": 26,
+         "goals_against": 22
+        },
+        {
+         "team": "T029",
+         "rank": 8,
+         "played": 4,
+         "won": 2,
+         "drawn": 0,
+         "lost": 2,
+         "points": 6,
+         "goals_for": 29,
+         "goals_against": 29
+        },
+        {
+         "team": "T027",
+         "rank": 9,
+         "played": 4,
+         "won": 2,
+         "drawn": 0,
+         "lost": 2,
+         "points": 6,
+         "goals_for": 30,
+         "goals_against": 32
+        },
+        {
+         "team": "T028",
+         "rank": 10,
+         "played": 4,
+         "won": 1,
+         "drawn": 2,
+         "lost": 1,
+         "points": 5,
+         "goals_for": 38,
+         "goals_against": 38
+        },
+        {
+         "team": "T023",
+         "rank": 11,
+         "played": 4,
+         "won": 1,
+         "drawn": 1,
+         "lost": 2,
+         "points": 4,
+         "goals_for": 15,
+         "goals_against": 24
+        },
+        {
+         "team": "T025",
+         "rank": 12,
+         "played": 4,
+         "won": 1,
+         "drawn": 0,
+         "lost": 3,
+         "points": 3,
+         "goals_for": 29,
+         "goals_against": 36
+        },
+        {
+         "team": "T022",
+         "rank": 13,
+         "played": 4,
+         "won": 1,
+         "drawn": 0,
+         "lost": 3,
+         "points": 3,
+         "goals_for": 21,
+         "goals_against": 32
+        },
+        {
+         "team": "T026",
+         "rank": 14,
+         "played": 4,
+         "won": 1,
+         "drawn": 0,
+         "lost": 3,
+         "points": 3,
+         "goals_for": 12,
+         "goals_against": 32
+        },
+        {
+         "team": "T021",
+         "rank": 15,
+         "played": 4,
+         "won": 1,
+         "drawn": 0,
+         "lost": 3,
+         "points": 3,
+         "goals_for": 16,
+         "goals_against": 44
+        },
+        {
+         "team": "T034",
+         "rank": 16,
+         "played": 4,
+         "won": 0,
+         "drawn": 1,
+         "lost": 3,
+         "points": 1,
+         "goals_for": 0,
+         "goals_against": 30
+        }
+       ],
+       "standings_state": "PUBLISHED"
+      },
+      {
+       "name": "Runde 5",
+       "matches": [
+        {
+         "number": 91,
+         "home": "T033",
+         "away": "T020",
+         "start": "2026-03-13T16:40:00",
+         "minutes": 40,
+         "field": "A_Field06",
+         "referees": [
+          "R03",
+          "R04"
+         ],
+         "home_goals": 0,
+         "away_goals": 3,
+         "result_source": "feed"
+        },
+        {
+         "number": 92,
+         "home": "T032",
+         "away": "T019",
+         "start": "2026-03-13T16:40:00",
+         "minutes": 40,
+         "field": "A_Field05",
+         "referees": [
+          "R14",
+          "R02"
+         ],
+         "home_goals": 7,
+         "away_goals": 13,
+         "result_source": "feed"
+        },
+        {
+         "number": 93,
+         "home": "T030",
+         "away": "T024",
+         "start": "2026-03-13T16:40:00",
+         "minutes": 40,
+         "field": "A_Field04",
+         "referees": [
+          "R12",
+          "R20"
+         ],
+         "home_goals": 14,
+         "away_goals": 4,
+         "result_source": "feed"
+        },
+        {
+         "number": 94,
+         "home": "T031",
+         "away": "T029",
+         "start": "2026-03-13T16:40:00",
+         "minutes": 40,
+         "field": "A_Field03",
+         "referees": [
+          "R16",
+          "R15"
+         ],
+         "home_goals": 5,
+         "away_goals": 12,
+         "result_source": "feed"
+        },
+        {
+         "number": 95,
+         "home": "T027",
+         "away": "T028",
+         "start": "2026-03-13T17:20:00",
+         "minutes": 40,
+         "field": "A_Field06",
+         "referees": [
+          "R07",
+          "R17"
+         ],
+         "home_goals": 8,
+         "away_goals": 8,
+         "result_source": "feed"
+        },
+        {
+         "number": 96,
+         "home": "T023",
+         "away": "T025",
+         "start": "2026-03-13T17:20:00",
+         "minutes": 40,
+         "field": "A_Field05",
+         "referees": [
+          "R08",
+          "R02"
+         ],
+         "home_goals": 9,
+         "away_goals": 8,
+         "result_source": "feed"
+        },
+        {
+         "number": 97,
+         "home": "T022",
+         "away": "T026",
+         "start": "2026-03-13T17:20:00",
+         "minutes": 40,
+         "field": "A_Field04",
+         "referees": [
+          "R05",
+          "R18"
+         ],
+         "home_goals": 3,
+         "away_goals": 10,
+         "result_source": "feed"
+        },
+        {
+         "number": 98,
+         "home": "T021",
+         "away": "T034",
+         "start": "2026-03-13T17:20:00",
+         "minutes": 40,
+         "field": "A_Field03",
+         "referees": [
+          "R09",
+          "R15"
+         ],
+         "home_goals": 5,
+         "away_goals": 5,
+         "result_source": "feed"
+        }
+       ],
+       "standings": [
+        {
+         "team": "T019",
+         "rank": 1,
+         "played": 5,
+         "won": 4,
+         "drawn": 0,
+         "lost": 1,
+         "points": 12,
+         "goals_for": 57,
+         "goals_against": 32
+        },
+        {
+         "team": "T020",
+         "rank": 2,
+         "played": 5,
+         "won": 4,
+         "drawn": 0,
+         "lost": 1,
+         "points": 12,
+         "goals_for": 42,
+         "goals_against": 17
+        },
+        {
+         "team": "T033",
+         "rank": 3,
+         "played": 5,
+         "won": 3,
+         "drawn": 1,
+         "lost": 1,
+         "points": 10,
+         "goals_for": 36,
+         "goals_against": 10
+        },
+        {
+         "team": "T032",
+         "rank": 4,
+         "played": 5,
+         "won": 3,
+         "drawn": 1,
+         "lost": 1,
+         "points": 10,
+         "goals_for": 44,
+         "goals_against": 23
+        },
+        {
+         "team": "T030",
+         "rank": 5,
+         "played": 5,
+         "won": 3,
+         "drawn": 1,
+         "lost": 1,
+         "points": 10,
+         "goals_for": 60,
+         "goals_against": 45
+        },
+        {
+         "team": "T029",
+         "rank": 6,
+         "played": 5,
+         "won": 3,
+         "drawn": 0,
+         "lost": 2,
+         "points": 9,
+         "goals_for": 41,
+         "goals_against": 34
+        },
+        {
+         "team": "T027",
+         "rank": 7,
+         "played": 5,
+         "won": 2,
+         "drawn": 1,
+         "lost": 2,
+         "points": 7,
+         "goals_for": 38,
+         "goals_against": 40
+        },
+        {
+         "team": "T023",
+         "rank": 8,
+         "played": 5,
+         "won": 2,
+         "drawn": 1,
+         "lost": 2,
+         "points": 7,
+         "goals_for": 24,
+         "goals_against": 32
+        },
+        {
+         "team": "T024",
+         "rank": 9,
+         "played": 5,
+         "won": 2,
+         "drawn": 1,
+         "lost": 2,
+         "points": 7,
+         "goals_for": 33,
+         "goals_against": 42
+        },
+        {
+         "team": "T028",
+         "rank": 10,
+         "played": 5,
+         "won": 1,
+         "drawn": 3,
+         "lost": 1,
+         "points": 6,
+         "goals_for": 46,
+         "goals_against": 46
+        },
+        {
+         "team": "T031",
+         "rank": 11,
+         "played": 5,
+         "won": 2,
+         "drawn": 0,
+         "lost": 3,
+         "points": 6,
+         "goals_for": 31,
+         "goals_against": 34
+        },
+        {
+         "team": "T026",
+         "rank": 12,
+         "played": 5,
+         "won": 2,
+         "drawn": 0,
+         "lost": 3,
+         "points": 6,
+         "goals_for": 22,
+         "goals_against": 35
+        },
+        {
+         "team": "T021",
+         "rank": 13,
+         "played": 5,
+         "won": 1,
+         "drawn": 1,
+         "lost": 3,
+         "points": 4,
+         "goals_for": 21,
+         "goals_against": 49
+        },
+        {
+         "team": "T025",
+         "rank": 14,
+         "played": 5,
+         "won": 1,
+         "drawn": 0,
+         "lost": 4,
+         "points": 3,
+         "goals_for": 37,
+         "goals_against": 45
+        },
+        {
+         "team": "T022",
+         "rank": 15,
+         "played": 5,
+         "won": 1,
+         "drawn": 0,
+         "lost": 4,
+         "points": 3,
+         "goals_for": 24,
+         "goals_against": 42
+        },
+        {
+         "team": "T034",
+         "rank": 16,
+         "played": 5,
+         "won": 0,
+         "drawn": 2,
+         "lost": 3,
+         "points": 2,
+         "goals_for": 5,
+         "goals_against": 35
+        }
+       ],
+       "standings_state": "PUBLISHED"
+      }
+     ]
+    }
+   ],
+   "final_ranking": [
+    {
+     "team": "T019",
+     "rank": 1
+    },
+    {
+     "team": "T020",
+     "rank": 2
+    },
+    {
+     "team": "T033",
+     "rank": 3
+    },
+    {
+     "team": "T032",
+     "rank": 4
+    },
+    {
+     "team": "T030",
+     "rank": 5
+    },
+    {
+     "team": "T029",
+     "rank": 6
+    },
+    {
+     "team": "T027",
+     "rank": 7
+    },
+    {
+     "team": "T023",
+     "rank": 8
+    },
+    {
+     "team": "T024",
+     "rank": 9
+    },
+    {
+     "team": "T028",
+     "rank": 10
+    },
+    {
+     "team": "T031",
+     "rank": 11
+    },
+    {
+     "team": "T026",
+     "rank": 12
+    },
+    {
+     "team": "T021",
+     "rank": 13
+    },
+    {
+     "team": "T025",
+     "rank": 14
+    },
+    {
+     "team": "T022",
+     "rank": 15
+    },
+    {
+     "team": "T034",
+     "rank": 16
+    }
+   ],
+   "final_ranking_outdated": false
+  },
+  {
+   "abbrev": "2vs2L",
+   "name": "2vs2 infrared",
+   "seed_source": "first-round draw",
+   "teams": [
+    {
+     "key": "T035",
+     "name": "Team 2vs2L-01",
+     "affiliation": "Organization 14",
+     "seed": 8
+    },
+    {
+     "key": "T036",
+     "name": "Team 2vs2L-02",
+     "affiliation": "Organization 15",
+     "seed": 5
+    },
+    {
+     "key": "T037",
+     "name": "Team 2vs2L-03",
+     "affiliation": "Organization 5",
+     "seed": 9
+    },
+    {
+     "key": "T038",
+     "name": "Team 2vs2L-04",
+     "affiliation": "Organization 16",
+     "seed": 6
+    },
+    {
+     "key": "T039",
+     "name": "Team 2vs2L-05",
+     "affiliation": "Organization 9",
+     "seed": 7
+    },
+    {
+     "key": "T040",
+     "name": "Team 2vs2L-06",
+     "affiliation": "Organization 17",
+     "seed": 1
+    },
+    {
+     "key": "T041",
+     "name": "Team 2vs2L-07",
+     "affiliation": "Organization 1",
+     "seed": 4
+    },
+    {
+     "key": "T042",
+     "name": "Team 2vs2L-08",
+     "affiliation": "Organization 8",
+     "seed": 2
+    },
+    {
+     "key": "T043",
+     "name": "Team 2vs2L-09",
+     "affiliation": "Organization 8",
+     "seed": 3
+    }
+   ],
+   "stages": [
+    {
+     "kind": "swiss",
+     "name": "Swiss",
+     "rounds": [
+      {
+       "name": "Runde 1",
+       "matches": [
+        {
+         "number": 100,
+         "home": "T040",
+         "away": "T042",
+         "start": "2026-03-12T10:40:00",
+         "minutes": 40,
+         "field": "B_Field07",
+         "referees": [
+          "R11",
+          "R12",
+          "R03"
+         ],
+         "home_goals": 2,
+         "away_goals": 9,
+         "result_source": "feed"
+        },
+        {
+         "number": 101,
+         "home": "T043",
+         "away": "T041",
+         "start": "2026-03-12T10:40:00",
+         "minutes": 40,
+         "field": "B_Field08",
+         "referees": [
+          "R17",
+          "R04",
+          "R10"
+         ],
+         "home_goals": 10,
+         "away_goals": 7,
+         "result_source": "feed"
+        },
+        {
+         "number": 102,
+         "home": "T036",
+         "away": "T038",
+         "start": "2026-03-12T11:20:00",
+         "minutes": 40,
+         "field": "B_Field07",
+         "referees": [
+          "R11",
+          "R04",
+          "R12"
+         ],
+         "home_goals": 5,
+         "away_goals": 9,
+         "result_source": "feed"
+        },
+        {
+         "number": 103,
+         "home": "T039",
+         "away": "T035",
+         "start": "2026-03-12T11:20:00",
+         "minutes": 40,
+         "field": "B_Field08",
+         "referees": [
+          "R17",
+          "R05",
+          "R03"
+         ],
+         "home_goals": 8,
+         "away_goals": 5,
+         "result_source": "feed"
+        },
+        {
+         "number": 104,
+         "home": "T037",
+         "away": null,
+         "start": null,
+         "minutes": null,
+         "field": null,
+         "referees": [],
+         "home_goals": 10,
+         "away_goals": 0,
+         "result_source": "feed"
+        }
+       ],
+       "standings": [
+        {
+         "team": "T042",
+         "rank": 1,
+         "played": 1,
+         "won": 1,
+         "drawn": 0,
+         "lost": 0,
+         "points": 3,
+         "goals_for": 9,
+         "goals_against": 2
+        },
+        {
+         "team": "T038",
+         "rank": 2,
+         "played": 1,
+         "won": 1,
+         "drawn": 0,
+         "lost": 0,
+         "points": 3,
+         "goals_for": 9,
+         "goals_against": 5
+        },
+        {
+         "team": "T039",
+         "rank": 3,
+         "played": 1,
+         "won": 1,
+         "drawn": 0,
+         "lost": 0,
+         "points": 3,
+         "goals_for": 8,
+         "goals_against": 5
+        },
+        {
+         "team": "T043",
+         "rank": 3,
+         "played": 1,
+         "won": 1,
+         "drawn": 0,
+         "lost": 0,
+         "points": 3,
+         "goals_for": 10,
+         "goals_against": 7
+        },
+        {
+         "team": "T037",
+         "rank": 5,
+         "played": 1,
+         "won": 1,
+         "drawn": 0,
+         "lost": 0,
+         "points": 3,
+         "goals_for": 0,
+         "goals_against": 0
+        },
+        {
+         "team": "T035",
+         "rank": 6,
+         "played": 1,
+         "won": 0,
+         "drawn": 0,
+         "lost": 1,
+         "points": 0,
+         "goals_for": 5,
+         "goals_against": 8
+        },
+        {
+         "team": "T041",
+         "rank": 6,
+         "played": 1,
+         "won": 0,
+         "drawn": 0,
+         "lost": 1,
+         "points": 0,
+         "goals_for": 7,
+         "goals_against": 10
+        },
+        {
+         "team": "T036",
+         "rank": 8,
+         "played": 1,
+         "won": 0,
+         "drawn": 0,
+         "lost": 1,
+         "points": 0,
+         "goals_for": 5,
+         "goals_against": 9
+        },
+        {
+         "team": "T040",
+         "rank": 9,
+         "played": 1,
+         "won": 0,
+         "drawn": 0,
+         "lost": 1,
+         "points": 0,
+         "goals_for": 2,
+         "goals_against": 9
+        }
+       ],
+       "standings_state": "PUBLISHED_OUTDATED"
+      },
+      {
+       "name": "Runde 2",
+       "matches": [
+        {
+         "number": 105,
+         "home": "T042",
+         "away": "T038",
+         "start": "2026-03-12T13:20:00",
+         "minutes": 40,
+         "field": "B_Field07",
+         "referees": [
+          "R11",
+          "R09",
+          "R02"
+         ],
+         "home_goals": 10,
+         "away_goals": 6,
+         "result_source": "feed"
+        },
+        {
+         "number": 106,
+         "home": "T039",
+         "away": "T043",
+         "start": "2026-03-12T14:00:00",
+         "minutes": 40,
+         "field": "B_Field07",
+         "referees": [
+          "R11",
+          "R18",
+          "R05"
+         ],
+         "home_goals": 1,
+         "away_goals": 11,
+         "result_source": "feed"
+        },
+        {
+         "number": 107,
+         "home": "T037",
+         "away": "T035",
+         "start": "2026-03-12T14:00:00",
+         "minutes": 40,
+         "field": "B_Field08",
+         "referees": [
+          "R17",
+          "R20",
+          "R03"
+         ],
+         "home_goals": 7,
+         "away_goals": 1,
+         "result_source": "feed"
+        },
+        {
+         "number": 108,
+         "home": "T041",
+         "away": "T036",
+         "start": "2026-03-12T14:40:00",
+         "minutes": 40,
+         "field": "B_Field07",
+         "referees": [
+          "R09",
+          "R05",
+          "R11"
+         ],
+         "home_goals": 10,
+         "away_goals": 0,
+         "result_source": "feed"
+        },
+        {
+         "number": 109,
+         "home": "T040",
+         "away": null,
+         "start": null,
+         "minutes": null,
+         "field": null,
+         "referees": [],
+         "home_goals": 10,
+         "away_goals": 0,
+         "result_source": "feed"
+        }
+       ],
+       "standings": [
+        {
+         "team": "T043",
+         "rank": 1,
+         "played": 2,
+         "won": 2,
+         "drawn": 0,
+         "lost": 0,
+         "points": 6,
+         "goals_for": 21,
+         "goals_against": 8
+        },
+        {
+         "team": "T042",
+         "rank": 2,
+         "played": 2,
+         "won": 2,
+         "drawn": 0,
+         "lost": 0,
+         "points": 6,
+         "goals_for": 19,
+         "goals_against": 8
+        },
+        {
+         "team": "T037",
+         "rank": 3,
+         "played": 2,
+         "won": 2,
+         "drawn": 0,
+         "lost": 0,
+         "points": 6,
+         "goals_for": 7,
+         "goals_against": 1
+        },
+        {
+         "team": "T041",
+         "rank": 4,
+         "played": 2,
+         "won": 1,
+         "drawn": 0,
+         "lost": 1,
+         "points": 3,
+         "goals_for": 17,
+         "goals_against": 10
+        },
+        {
+         "team": "T038",
+         "rank": 5,
+         "played": 2,
+         "won": 1,
+         "drawn": 0,
+         "lost": 1,
+         "points": 3,
+         "goals_for": 15,
+         "goals_against": 15
+        },
+        {
+         "team": "T039",
+         "rank": 6,
+         "played": 2,
+         "won": 1,
+         "drawn": 0,
+         "lost": 1,
+         "points": 3,
+         "goals_for": 9,
+         "goals_against": 16
+        },
+        {
+         "team": "T040",
+         "rank": 6,
+         "played": 2,
+         "won": 1,
+         "drawn": 0,
+         "lost": 1,
+         "points": 3,
+         "goals_for": 2,
+         "goals_against": 9
+        },
+        {
+         "team": "T035",
+         "rank": 8,
+         "played": 2,
+         "won": 0,
+         "drawn": 0,
+         "lost": 2,
+         "points": 0,
+         "goals_for": 6,
+         "goals_against": 15
+        },
+        {
+         "team": "T036",
+         "rank": 9,
+         "played": 2,
+         "won": 0,
+         "drawn": 0,
+         "lost": 2,
+         "points": 0,
+         "goals_for": 5,
+         "goals_against": 19
+        }
+       ],
+       "standings_state": "PUBLISHED_OUTDATED"
+      },
+      {
+       "name": "Runde 3",
+       "matches": [
+        {
+         "number": 110,
+         "home": "T043",
+         "away": "T042",
+         "start": "2026-03-13T09:20:00",
+         "minutes": 40,
+         "field": "B_Field07",
+         "referees": [
+          "R17",
+          "R08",
+          "R05"
+         ],
+         "home_goals": 8,
+         "away_goals": 9,
+         "result_source": "feed"
+        },
+        {
+         "number": 111,
+         "home": "T037",
+         "away": "T041",
+         "start": "2026-03-13T10:00:00",
+         "minutes": 40,
+         "field": "B_Field07",
+         "referees": [
+          "R17",
+          "R09",
+          "R04"
+         ],
+         "home_goals": 3,
+         "away_goals": 13,
+         "result_source": "feed"
+        },
+        {
+         "number": 112,
+         "home": "T038",
+         "away": "T039",
+         "start": "2026-03-13T10:00:00",
+         "minutes": 40,
+         "field": "B_Field08",
+         "referees": [
+          "R18",
+          "R06",
+          "R15"
+         ],
+         "home_goals": 15,
+         "away_goals": 6,
+         "result_source": "feed"
+        },
+        {
+         "number": 113,
+         "home": "T040",
+         "away": "T035",
+         "start": "2026-03-13T10:00:00",
+         "minutes": 40,
+         "field": "B_Field09",
+         "referees": [
+          "R08",
+          "R03",
+          "R13"
+         ],
+         "home_goals": 4,
+         "away_goals": 14,
+         "result_source": "feed"
+        },
+        {
+         "number": 114,
+         "home": "T036",
+         "away": null,
+         "start": null,
+         "minutes": null,
+         "field": null,
+         "referees": [],
+         "home_goals": 10,
+         "away_goals": 0,
+         "result_source": "feed"
+        }
+       ],
+       "standings": [
+        {
+         "team": "T042",
+         "rank": 1,
+         "played": 3,
+         "won": 3,
+         "drawn": 0,
+         "lost": 0,
+         "points": 9,
+         "goals_for": 28,
+         "goals_against": 16
+        },
+        {
+         "team": "T041",
+         "rank": 2,
+         "played": 3,
+         "won": 2,
+         "drawn": 0,
+         "lost": 1,
+         "points": 6,
+         "goals_for": 30,
+         "goals_against": 13
+        },
+        {
+         "team": "T043",
+         "rank": 3,
+         "played": 3,
+         "won": 2,
+         "drawn": 0,
+         "lost": 1,
+         "points": 6,
+         "goals_for": 29,
+         "goals_against": 17
+        },
+        {
+         "team": "T038",
+         "rank": 4,
+         "played": 3,
+         "won": 2,
+         "drawn": 0,
+         "lost": 1,
+         "points": 6,
+         "goals_for": 30,
+         "goals_against": 21
+        },
+        {
+         "team": "T037",
+         "rank": 5,
+         "played": 3,
+         "won": 2,
+         "drawn": 0,
+         "lost": 1,
+         "points": 6,
+         "goals_for": 10,
+         "goals_against": 14
+        },
+        {
+         "team": "T035",
+         "rank": 6,
+         "played": 3,
+         "won": 1,
+         "drawn": 0,
+         "lost": 2,
+         "points": 3,
+         "goals_for": 20,
+         "goals_against": 19
+        },
+        {
+         "team": "T036",
+         "rank": 7,
+         "played": 3,
+         "won": 1,
+         "drawn": 0,
+         "lost": 2,
+         "points": 3,
+         "goals_for": 5,
+         "goals_against": 19
+        },
+        {
+         "team": "T039",
+         "rank": 8,
+         "played": 3,
+         "won": 1,
+         "drawn": 0,
+         "lost": 2,
+         "points": 3,
+         "goals_for": 15,
+         "goals_against": 31
+        },
+        {
+         "team": "T040",
+         "rank": 9,
+         "played": 3,
+         "won": 1,
+         "drawn": 0,
+         "lost": 2,
+         "points": 3,
+         "goals_for": 6,
+         "goals_against": 23
+        }
+       ],
+       "standings_state": "PUBLISHED_OUTDATED"
+      },
+      {
+       "name": "Runde 4",
+       "matches": [
+        {
+         "number": 115,
+         "home": "T042",
+         "away": "T041",
+         "start": "2026-03-13T15:20:00",
+         "minutes": 40,
+         "field": "B_Field07",
+         "referees": [
+          "R17",
+          "R04",
+          "R10",
+          "R19"
+         ],
+         "home_goals": 4,
+         "away_goals": 4,
+         "result_source": "feed"
+        },
+        {
+         "number": 116,
+         "home": "T043",
+         "away": "T038",
+         "start": "2026-03-13T15:20:00",
+         "minutes": 40,
+         "field": "B_Field08",
+         "referees": [
+          "R03",
+          "R13",
+          "R01"
+         ],
+         "home_goals": 4,
+         "away_goals": 13,
+         "result_source": "feed"
+        },
+        {
+         "number": 117,
+         "home": "T037",
+         "away": "T040",
+         "start": "2026-03-13T15:20:00",
+         "minutes": 40,
+         "field": "B_Field09",
+         "referees": [
+          "R05",
+          "R02",
+          "R15"
+         ],
+         "home_goals": 9,
+         "away_goals": 3,
+         "result_source": "feed"
+        },
+        {
+         "number": 118,
+         "home": "T035",
+         "away": "T036",
+         "start": "2026-03-13T15:20:00",
+         "minutes": 40,
+         "field": "B_Field10",
+         "referees": [
+          "R20",
+          "R18",
+          "R21"
+         ],
+         "home_goals": 5,
+         "away_goals": 0,
+         "result_source": "feed"
+        },
+        {
+         "number": 119,
+         "home": "T039",
+         "away": null,
+         "start": null,
+         "minutes": null,
+         "field": null,
+         "referees": [],
+         "home_goals": 10,
+         "away_goals": 0,
+         "result_source": "feed"
+        }
+       ],
+       "standings": [
+        {
+         "team": "T042",
+         "rank": 1,
+         "played": 4,
+         "won": 3,
+         "drawn": 1,
+         "lost": 0,
+         "points": 10,
+         "goals_for": 32,
+         "goals_against": 20
+        },
+        {
+         "team": "T038",
+         "rank": 2,
+         "played": 4,
+         "won": 3,
+         "drawn": 0,
+         "lost": 1,
+         "points": 9,
+         "goals_for": 43,
+         "goals_against": 25
+        },
+        {
+         "team": "T037",
+         "rank": 3,
+         "played": 4,
+         "won": 3,
+         "drawn": 0,
+         "lost": 1,
+         "points": 9,
+         "goals_for": 29,
+         "goals_against": 17
+        },
+        {
+         "team": "T041",
+         "rank": 4,
+         "played": 4,
+         "won": 2,
+         "drawn": 1,
+         "lost": 1,
+         "points": 7,
+         "goals_for": 34,
+         "goals_against": 17
+        },
+        {
+         "team": "T035",
+         "rank": 5,
+         "played": 4,
+         "won": 2,
+         "drawn": 0,
+         "lost": 2,
+         "points": 6,
+         "goals_for": 25,
+         "goals_against": 19
+        },
+        {
+         "team": "T043",
+         "rank": 6,
+         "played": 4,
+         "won": 2,
+         "drawn": 0,
+         "lost": 2,
+         "points": 6,
+         "goals_for": 33,
+         "goals_against": 30
+        },
+        {
+         "team": "T039",
+         "rank": 7,
+         "played": 4,
+         "won": 2,
+         "drawn": 0,
+         "lost": 2,
+         "points": 6,
+         "goals_for": 25,
+         "goals_against": 31
+        },
+        {
+         "team": "T036",
+         "rank": 8,
+         "played": 4,
+         "won": 1,
+         "drawn": 0,
+         "lost": 3,
+         "points": 3,
+         "goals_for": 15,
+         "goals_against": 24
+        },
+        {
+         "team": "T040",
+         "rank": 9,
+         "played": 4,
+         "won": 1,
+         "drawn": 0,
+         "lost": 3,
+         "points": 3,
+         "goals_for": 19,
+         "goals_against": 32
+        }
+       ],
+       "standings_state": "PUBLISHED"
+      }
+     ]
+    },
+    {
+     "kind": "final_and_third",
+     "name": "Finals",
+     "matches": [
+      {
+       "number": 120,
+       "home": "T042",
+       "away": "T038",
+       "start": "2026-03-14T10:40:00",
+       "minutes": 40,
+       "field": "B_Field07",
+       "referees": [
+        "R20",
+        "R12",
+        "R17",
+        "R02"
+       ],
+       "home_goals": 2,
+       "away_goals": 3,
+       "result_source": "standings",
+       "label": "F"
+      },
+      {
+       "number": 121,
+       "home": "T037",
+       "away": "T041",
+       "start": "2026-03-14T10:40:00",
+       "minutes": 40,
+       "field": "B_Field08",
+       "referees": [
+        "R09",
+        "R19",
+        "R15",
+        "R18"
+       ],
+       "home_goals": 9,
+       "away_goals": 17,
+       "result_source": "standings",
+       "label": "3RD"
+      }
+     ],
+     "standings": [
+      {
+       "team": "T038",
+       "rank": 1,
+       "played": 1,
+       "won": 1,
+       "drawn": 0,
+       "lost": 0,
+       "points": 3,
+       "goals_for": 3,
+       "goals_against": 2
+      },
+      {
+       "team": "T042",
+       "rank": 2,
+       "played": 1,
+       "won": 0,
+       "drawn": 0,
+       "lost": 1,
+       "points": 0,
+       "goals_for": 2,
+       "goals_against": 3
+      },
+      {
+       "team": "T041",
+       "rank": 3,
+       "played": 1,
+       "won": 1,
+       "drawn": 0,
+       "lost": 0,
+       "points": 3,
+       "goals_for": 17,
+       "goals_against": 9
+      },
+      {
+       "team": "T037",
+       "rank": 4,
+       "played": 1,
+       "won": 0,
+       "drawn": 0,
+       "lost": 1,
+       "points": 0,
+       "goals_for": 9,
+       "goals_against": 17
+      }
+     ],
+     "standings_state": "PUBLISHED"
+    }
+   ],
+   "final_ranking": [
+    {
+     "team": "T038",
+     "rank": 1
+    },
+    {
+     "team": "T042",
+     "rank": 2
+    },
+    {
+     "team": "T041",
+     "rank": 3
+    },
+    {
+     "team": "T037",
+     "rank": 4
+    },
+    {
+     "team": "T035",
+     "rank": 5
+    },
+    {
+     "team": "T043",
+     "rank": 6
+    },
+    {
+     "team": "T039",
+     "rank": 7
+    },
+    {
+     "team": "T036",
+     "rank": 8
+    },
+    {
+     "team": "T040",
+     "rank": 9
+    }
+   ],
+   "final_ranking_outdated": false
+  },
+  {
+   "abbrev": "2vs2o",
+   "name": "2vs2 vision",
+   "seed_source": "first-round draw",
+   "teams": [
+    {
+     "key": "T044",
+     "name": "Team 2vs2o-01",
+     "affiliation": "Organization 6",
+     "seed": 4
+    },
+    {
+     "key": "T045",
+     "name": "Team 2vs2o-02",
+     "affiliation": "Organization 16",
+     "seed": 5
+    },
+    {
+     "key": "T046",
+     "name": "Team 2vs2o-03",
+     "affiliation": "Organization 1",
+     "seed": 2
+    },
+    {
+     "key": "T047",
+     "name": "Team 2vs2o-04",
+     "affiliation": "Organization 16",
+     "seed": 6
+    },
+    {
+     "key": "T048",
+     "name": "Team 2vs2o-05",
+     "affiliation": "Organization 1",
+     "seed": 3
+    },
+    {
+     "key": "T049",
+     "name": "Team 2vs2o-06",
+     "affiliation": "Organization 8",
+     "seed": 1
+    },
+    {
+     "key": "T050",
+     "name": "Team 2vs2o-07",
+     "affiliation": "Organization 4",
+     "seed": 7
+    }
+   ],
+   "stages": [
+    {
+     "kind": "swiss",
+     "name": "Swiss",
+     "rounds": [
+      {
+       "name": "Runde 1",
+       "matches": [
+        {
+         "number": 122,
+         "home": "T049",
+         "away": "T046",
+         "start": "2026-03-12T09:20:00",
+         "minutes": 40,
+         "field": "B_Field10",
+         "referees": [
+          "R17",
+          "R11",
+          "R03"
+         ],
+         "home_goals": 1,
+         "away_goals": 11,
+         "result_source": "feed"
+        },
+        {
+         "number": 123,
+         "home": "T048",
+         "away": "T044",
+         "start": "2026-03-12T10:00:00",
+         "minutes": 40,
+         "field": "B_Field10",
+         "referees": [
+          "R18",
+          "R05",
+          "R17"
+         ],
+         "home_goals": 10,
+         "away_goals": 0,
+         "result_source": "feed"
+        },
+        {
+         "number": 124,
+         "home": "T045",
+         "away": "T047",
+         "start": "2026-03-12T10:40:00",
+         "minutes": 40,
+         "field": "B_Field09",
+         "referees": [
+          "R18",
+          "R09",
+          "R05"
+         ],
+         "home_goals": 1,
+         "away_goals": 11,
+         "result_source": "feed"
+        },
+        {
+         "number": 125,
+         "home": "T050",
+         "away": null,
+         "start": null,
+         "minutes": null,
+         "field": null,
+         "referees": [],
+         "home_goals": 10,
+         "away_goals": 0,
+         "result_source": "feed"
+        }
+       ],
+       "standings": [
+        {
+         "team": "T046",
+         "rank": 1,
+         "played": 1,
+         "won": 1,
+         "drawn": 0,
+         "lost": 0,
+         "points": 3,
+         "goals_for": 11,
+         "goals_against": 1
+        },
+        {
+         "team": "T047",
+         "rank": 1,
+         "played": 1,
+         "won": 1,
+         "drawn": 0,
+         "lost": 0,
+         "points": 3,
+         "goals_for": 11,
+         "goals_against": 1
+        },
+        {
+         "team": "T048",
+         "rank": 1,
+         "played": 1,
+         "won": 1,
+         "drawn": 0,
+         "lost": 0,
+         "points": 3,
+         "goals_for": 10,
+         "goals_against": 0
+        },
+        {
+         "team": "T050",
+         "rank": 4,
+         "played": 1,
+         "won": 1,
+         "drawn": 0,
+         "lost": 0,
+         "points": 3,
+         "goals_for": 0,
+         "goals_against": 0
+        },
+        {
+         "team": "T044",
+         "rank": 5,
+         "played": 1,
+         "won": 0,
+         "drawn": 0,
+         "lost": 1,
+         "points": 0,
+         "goals_for": 0,
+         "goals_against": 10
+        },
+        {
+         "team": "T045",
+         "rank": 5,
+         "played": 1,
+         "won": 0,
+         "drawn": 0,
+         "lost": 1,
+         "points": 0,
+         "goals_for": 1,
+         "goals_against": 11
+        },
+        {
+         "team": "T049",
+         "rank": 5,
+         "played": 1,
+         "won": 0,
+         "drawn": 0,
+         "lost": 1,
+         "points": 0,
+         "goals_for": 1,
+         "goals_against": 11
+        }
+       ],
+       "standings_state": "PUBLISHED_OUTDATED"
+      },
+      {
+       "name": "Runde 2",
+       "matches": [
+        {
+         "number": 126,
+         "home": "T046",
+         "away": "T047",
+         "start": "2026-03-12T16:00:00",
+         "minutes": 40,
+         "field": "B_Field08",
+         "referees": [
+          "R17",
+          "R18",
+          "R02"
+         ],
+         "home_goals": 8,
+         "away_goals": 1,
+         "result_source": "feed"
+        },
+        {
+         "number": 127,
+         "home": "T048",
+         "away": "T050",
+         "start": "2026-03-12T16:00:00",
+         "minutes": 40,
+         "field": "B_Field09",
+         "referees": [
+          "R05",
+          "R20",
+          "R15"
+         ],
+         "home_goals": 11,
+         "away_goals": 1,
+         "result_source": "feed"
+        },
+        {
+         "number": 128,
+         "home": "T044",
+         "away": "T045",
+         "start": "2026-03-12T16:40:00",
+         "minutes": 40,
+         "field": "B_Field10",
+         "referees": [
+          "R18",
+          "R03",
+          "R20"
+         ],
+         "home_goals": 6,
+         "away_goals": 5,
+         "result_source": "feed"
+        },
+        {
+         "number": 129,
+         "home": "T049",
+         "away": null,
+         "start": null,
+         "minutes": null,
+         "field": null,
+         "referees": [],
+         "home_goals": 10,
+         "away_goals": 0,
+         "result_source": "feed"
+        }
+       ],
+       "standings": [
+        {
+         "team": "T048",
+         "rank": 1,
+         "played": 2,
+         "won": 2,
+         "drawn": 0,
+         "lost": 0,
+         "points": 6,
+         "goals_for": 21,
+         "goals_against": 1
+        },
+        {
+         "team": "T046",
+         "rank": 2,
+         "played": 2,
+         "won": 2,
+         "drawn": 0,
+         "lost": 0,
+         "points": 6,
+         "goals_for": 19,
+         "goals_against": 2
+        },
+        {
+         "team": "T047",
+         "rank": 3,
+         "played": 2,
+         "won": 1,
+         "drawn": 0,
+         "lost": 1,
+         "points": 3,
+         "goals_for": 12,
+         "goals_against": 9
+        },
+        {
+         "team": "T044",
+         "rank": 4,
+         "played": 2,
+         "won": 1,
+         "drawn": 0,
+         "lost": 1,
+         "points": 3,
+         "goals_for": 6,
+         "goals_against": 15
+        },
+        {
+         "team": "T049",
+         "rank": 5,
+         "played": 2,
+         "won": 1,
+         "drawn": 0,
+         "lost": 1,
+         "points": 3,
+         "goals_for": 1,
+         "goals_against": 11
+        },
+        {
+         "team": "T050",
+         "rank": 5,
+         "played": 2,
+         "won": 1,
+         "drawn": 0,
+         "lost": 1,
+         "points": 3,
+         "goals_for": 1,
+         "goals_against": 11
+        },
+        {
+         "team": "T045",
+         "rank": 7,
+         "played": 2,
+         "won": 0,
+         "drawn": 0,
+         "lost": 2,
+         "points": 0,
+         "goals_for": 6,
+         "goals_against": 17
+        }
+       ],
+       "standings_state": "PUBLISHED_OUTDATED"
+      },
+      {
+       "name": "Runde 3",
+       "matches": [
+        {
+         "number": 130,
+         "home": "T048",
+         "away": "T046",
+         "start": "2026-03-13T10:40:00",
+         "minutes": 40,
+         "field": "B_Field10",
+         "referees": [
+          "R17",
+          "R03",
+          "R20",
+          "R19"
+         ],
+         "home_goals": 1,
+         "away_goals": 11,
+         "result_source": "feed"
+        },
+        {
+         "number": 131,
+         "home": "T047",
+         "away": "T044",
+         "start": "2026-03-13T10:40:00",
+         "minutes": 40,
+         "field": "B_Field09",
+         "referees": [
+          "R06",
+          "R15",
+          "R09"
+         ],
+         "home_goals": 10,
+         "away_goals": 4,
+         "result_source": "feed"
+        },
+        {
+         "number": 148,
+         "home": "T049",
+         "away": "T050",
+         "start": "2026-03-13T11:20:00",
+         "minutes": 40,
+         "field": "B_Field10",
+         "referees": [
+          "R03",
+          "R18",
+          "R13"
+         ],
+         "home_goals": 10,
+         "away_goals": 0,
+         "result_source": "feed"
+        },
+        {
+         "number": 149,
+         "home": "T045",
+         "away": null,
+         "start": null,
+         "minutes": null,
+         "field": null,
+         "referees": [],
+         "home_goals": 10,
+         "away_goals": 0,
+         "result_source": "feed"
+        }
+       ],
+       "standings": [
+        {
+         "team": "T046",
+         "rank": 1,
+         "played": 3,
+         "won": 3,
+         "drawn": 0,
+         "lost": 0,
+         "points": 9,
+         "goals_for": 30,
+         "goals_against": 3
+        },
+        {
+         "team": "T048",
+         "rank": 2,
+         "played": 3,
+         "won": 2,
+         "drawn": 0,
+         "lost": 1,
+         "points": 6,
+         "goals_for": 22,
+         "goals_against": 12
+        },
+        {
+         "team": "T047",
+         "rank": 3,
+         "played": 3,
+         "won": 2,
+         "drawn": 0,
+         "lost": 1,
+         "points": 6,
+         "goals_for": 22,
+         "goals_against": 13
+        },
+        {
+         "team": "T049",
+         "rank": 4,
+         "played": 3,
+         "won": 2,
+         "drawn": 0,
+         "lost": 1,
+         "points": 6,
+         "goals_for": 11,
+         "goals_against": 11
+        },
+        {
+         "team": "T045",
+         "rank": 5,
+         "played": 3,
+         "won": 1,
+         "drawn": 0,
+         "lost": 2,
+         "points": 3,
+         "goals_for": 6,
+         "goals_against": 17
+        },
+        {
+         "team": "T044",
+         "rank": 6,
+         "played": 3,
+         "won": 1,
+         "drawn": 0,
+         "lost": 2,
+         "points": 3,
+         "goals_for": 10,
+         "goals_against": 25
+        },
+        {
+         "team": "T050",
+         "rank": 7,
+         "played": 3,
+         "won": 1,
+         "drawn": 0,
+         "lost": 2,
+         "points": 3,
+         "goals_for": 1,
+         "goals_against": 21
+        }
+       ],
+       "standings_state": "PUBLISHED_OUTDATED"
+      },
+      {
+       "name": "Runde 4",
+       "matches": [
+        {
+         "number": 132,
+         "home": "T046",
+         "away": "T045",
+         "start": "2026-03-13T14:00:00",
+         "minutes": 40,
+         "field": "B_Field10",
+         "referees": [
+          "R04",
+          "R13",
+          "R02"
+         ],
+         "home_goals": 10,
+         "away_goals": 0,
+         "result_source": "feed"
+        },
+        {
+         "number": 133,
+         "home": "T048",
+         "away": "T049",
+         "start": "2026-03-13T14:00:00",
+         "minutes": 40,
+         "field": "B_Field09",
+         "referees": [
+          "R03",
+          "R09",
+          "R15"
+         ],
+         "home_goals": 3,
+         "away_goals": 13,
+         "result_source": "feed"
+        },
+        {
+         "number": 134,
+         "home": "T047",
+         "away": "T050",
+         "start": "2026-03-13T14:40:00",
+         "minutes": 40,
+         "field": "B_Field10",
+         "referees": [
+          "R18",
+          "R09",
+          "R02",
+          "R19"
+         ],
+         "home_goals": 14,
+         "away_goals": 4,
+         "result_source": "feed"
+        },
+        {
+         "number": 135,
+         "home": "T044",
+         "away": null,
+         "start": null,
+         "minutes": null,
+         "field": null,
+         "referees": [],
+         "home_goals": 10,
+         "away_goals": 0,
+         "result_source": "feed"
+        }
+       ],
+       "standings": [
+        {
+         "team": "T046",
+         "rank": 1,
+         "played": 4,
+         "won": 4,
+         "drawn": 0,
+         "lost": 0,
+         "points": 12,
+         "goals_for": 40,
+         "goals_against": 3
+        },
+        {
+         "team": "T049",
+         "rank": 2,
+         "played": 4,
+         "won": 3,
+         "drawn": 0,
+         "lost": 1,
+         "points": 9,
+         "goals_for": 34,
+         "goals_against": 14
+        },
+        {
+         "team": "T047",
+         "rank": 3,
+         "played": 4,
+         "won": 3,
+         "drawn": 0,
+         "lost": 1,
+         "points": 9,
+         "goals_for": 36,
+         "goals_against": 17
+        },
+        {
+         "team": "T048",
+         "rank": 4,
+         "played": 4,
+         "won": 2,
+         "drawn": 0,
+         "lost": 2,
+         "points": 6,
+         "goals_for": 25,
+         "goals_against": 25
+        },
+        {
+         "team": "T044",
+         "rank": 5,
+         "played": 4,
+         "won": 2,
+         "drawn": 0,
+         "lost": 2,
+         "points": 6,
+         "goals_for": 20,
+         "goals_against": 25
+        },
+        {
+         "team": "T045",
+         "rank": 6,
+         "played": 4,
+         "won": 1,
+         "drawn": 0,
+         "lost": 3,
+         "points": 3,
+         "goals_for": 16,
+         "goals_against": 27
+        },
+        {
+         "team": "T050",
+         "rank": 7,
+         "played": 4,
+         "won": 1,
+         "drawn": 0,
+         "lost": 3,
+         "points": 3,
+         "goals_for": 15,
+         "goals_against": 35
+        }
+       ],
+       "standings_state": "PUBLISHED"
+      }
+     ]
+    },
+    {
+     "kind": "final_and_third",
+     "name": "Finals",
+     "matches": [
+      {
+       "number": 136,
+       "home": "T046",
+       "away": "T049",
+       "start": "2026-03-14T12:00:00",
+       "minutes": 40,
+       "field": "B_Field09",
+       "referees": [
+        "R02",
+        "R15",
+        "R18",
+        "R13"
+       ],
+       "home_goals": 11,
+       "away_goals": 4,
+       "result_source": "standings",
+       "label": "F"
+      },
+      {
+       "number": 137,
+       "home": "T047",
+       "away": "T048",
+       "start": "2026-03-14T12:00:00",
+       "minutes": 40,
+       "field": "B_Field10",
+       "referees": [
+        "R17",
+        "R19",
+        "R05",
+        "R08"
+       ],
+       "home_goals": 15,
+       "away_goals": 5,
+       "result_source": "standings",
+       "label": "3RD"
+      }
+     ],
+     "standings": [
+      {
+       "team": "T046",
+       "rank": 1,
+       "played": 1,
+       "won": 1,
+       "drawn": 0,
+       "lost": 0,
+       "points": 3,
+       "goals_for": 11,
+       "goals_against": 4
+      },
+      {
+       "team": "T049",
+       "rank": 2,
+       "played": 1,
+       "won": 0,
+       "drawn": 0,
+       "lost": 1,
+       "points": 0,
+       "goals_for": 4,
+       "goals_against": 11
+      },
+      {
+       "team": "T047",
+       "rank": 3,
+       "played": 1,
+       "won": 1,
+       "drawn": 0,
+       "lost": 0,
+       "points": 3,
+       "goals_for": 15,
+       "goals_against": 5
+      },
+      {
+       "team": "T048",
+       "rank": 4,
+       "played": 1,
+       "won": 0,
+       "drawn": 0,
+       "lost": 1,
+       "points": 0,
+       "goals_for": 5,
+       "goals_against": 15
+      }
+     ],
+     "standings_state": "PUBLISHED"
+    }
+   ],
+   "final_ranking": [
+    {
+     "team": "T046",
+     "rank": 1
+    },
+    {
+     "team": "T049",
+     "rank": 2
+    },
+    {
+     "team": "T047",
+     "rank": 3
+    },
+    {
+     "team": "T048",
+     "rank": 4
+    },
+    {
+     "team": "T044",
+     "rank": 5
+    },
+    {
+     "team": "T045",
+     "rank": 6
+    },
+    {
+     "team": "T050",
+     "rank": 7
+    }
+   ],
+   "final_ranking_outdated": false
+  },
+  {
+   "abbrev": "Sent",
+   "name": "1vs1 entry Superteam",
+   "seed_source": "team id order",
+   "teams": [
+    {
+     "key": "T051",
+     "name": "Team Sent-01",
+     "affiliation": "",
+     "seed": 1
+    },
+    {
+     "key": "T052",
+     "name": "Team Sent-02",
+     "affiliation": "",
+     "seed": 2
+    },
+    {
+     "key": "T053",
+     "name": "Team Sent-03",
+     "affiliation": "",
+     "seed": 3
+    }
+   ],
+   "stages": [
+    {
+     "kind": "round_robin",
+     "name": "Round Robin",
+     "stage_names": [
+      "Round Robin"
+     ],
+     "legs": 1,
+     "matches": [
+      {
+       "number": 150,
+       "home": "T051",
+       "away": "T053",
+       "start": "2026-03-12T14:40:00",
+       "minutes": 40,
+       "field": "Superteamfield_11",
+       "referees": [
+        "R21",
+        "R16",
+        "R06",
+        "R20",
+        "R03"
+       ],
+       "home_goals": 0,
+       "away_goals": 5,
+       "result_source": "feed"
+      },
+      {
+       "number": 168,
+       "home": "T052",
+       "away": "T053",
+       "start": "2026-03-12T15:20:00",
+       "minutes": 40,
+       "field": "Superteamfield_11",
+       "referees": [
+        "R16",
+        "R21",
+        "R06",
+        "R12",
+        "R09",
+        "R10",
+        "R15"
+       ],
+       "home_goals": 2,
+       "away_goals": 2,
+       "result_source": "feed"
+      },
+      {
+       "number": 170,
+       "home": "T051",
+       "away": "T052",
+       "start": "2026-03-13T17:20:00",
+       "minutes": 40,
+       "field": "Superteamfield_11",
+       "referees": [
+        "R20",
+        "R10",
+        "R03",
+        "R14",
+        "R19"
+       ],
+       "home_goals": 3,
+       "away_goals": 2,
+       "result_source": "feed"
+      }
+     ],
+     "byes_dropped": 3,
+     "standings": [
+      {
+       "team": "T053",
+       "rank": 1,
+       "played": 2,
+       "won": 1,
+       "drawn": 1,
+       "lost": 0,
+       "points": 4,
+       "goals_for": 7,
+       "goals_against": 2
+      },
+      {
+       "team": "T052",
+       "rank": 2,
+       "played": 1,
+       "won": 0,
+       "drawn": 1,
+       "lost": 0,
+       "points": 1,
+       "goals_for": 2,
+       "goals_against": 2
+      },
+      {
+       "team": "T051",
+       "rank": 3,
+       "played": 1,
+       "won": 0,
+       "drawn": 0,
+       "lost": 1,
+       "points": 0,
+       "goals_for": 0,
+       "goals_against": 5
+      }
+     ],
+     "standings_state": "PUBLISHED_OUTDATED"
+    }
+   ],
+   "final_ranking": [
+    {
+     "team": "T053",
+     "rank": 1
+    },
+    {
+     "team": "T052",
+     "rank": 2
+    },
+    {
+     "team": "T051",
+     "rank": 3
+    }
+   ],
+   "final_ranking_outdated": true
+  },
+  {
+   "abbrev": "Sligh",
+   "name": "1vs1 lightweight Superteam",
+   "seed_source": "team id order",
+   "teams": [
+    {
+     "key": "T054",
+     "name": "Team Sligh-01",
+     "affiliation": "",
+     "seed": 1
+    },
+    {
+     "key": "T055",
+     "name": "Team Sligh-02",
+     "affiliation": "",
+     "seed": 2
+    },
+    {
+     "key": "T056",
+     "name": "Team Sligh-03",
+     "affiliation": "",
+     "seed": 3
+    }
+   ],
+   "stages": [
+    {
+     "kind": "round_robin",
+     "name": "Round Robin",
+     "stage_names": [
+      "Round Robin"
+     ],
+     "legs": 1,
+     "matches": [
+      {
+       "number": 151,
+       "home": "T054",
+       "away": "T056",
+       "start": "2026-03-14T09:20:00",
+       "minutes": 40,
+       "field": "Superteamfield_11",
+       "referees": [
+        "R19",
+        "R10",
+        "R07",
+        "R21",
+        "R20"
+       ],
+       "home_goals": 3,
+       "away_goals": 5,
+       "result_source": "feed"
+      },
+      {
+       "number": 153,
+       "home": "T055",
+       "away": "T056",
+       "start": "2026-03-14T10:20:00",
+       "minutes": 40,
+       "field": "Superteamfield_11",
+       "referees": [
+        "R03",
+        "R05",
+        "R16",
+        "R21",
+        "R04"
+       ],
+       "home_goals": 6,
+       "away_goals": 3,
+       "result_source": "feed"
+      },
+      {
+       "number": 155,
+       "home": "T054",
+       "away": "T055",
+       "start": "2026-03-14T11:20:00",
+       "minutes": 40,
+       "field": "Superteamfield_11",
+       "referees": [
+        "R20",
+        "R12",
+        "R16",
+        "R04",
+        "R09"
+       ],
+       "home_goals": 2,
+       "away_goals": 5,
+       "result_source": "feed"
+      }
+     ],
+     "byes_dropped": 3,
+     "standings": null,
+     "standings_state": "UNPUBLISHED"
+    }
+   ],
+   "final_ranking": null,
+   "final_ranking_outdated": false
+  },
+  {
+   "abbrev": "Sinfr",
+   "name": "2vs2 infrared Superteam",
+   "seed_source": "team id order",
+   "teams": [
+    {
+     "key": "T057",
+     "name": "Team Sinfr-01",
+     "affiliation": "",
+     "seed": 1
+    },
+    {
+     "key": "T058",
+     "name": "Team Sinfr-02",
+     "affiliation": "",
+     "seed": 2
+    },
+    {
+     "key": "T059",
+     "name": "Team Sinfr-03",
+     "affiliation": "",
+     "seed": 3
+    }
+   ],
+   "stages": [
+    {
+     "kind": "round_robin",
+     "name": "Round Robin",
+     "stage_names": [
+      "Round Robin"
+     ],
+     "legs": 1,
+     "matches": [
+      {
+       "number": 157,
+       "home": "T057",
+       "away": "T059",
+       "start": "2026-03-12T17:20:00",
+       "minutes": 40,
+       "field": "Superteamfield_11",
+       "referees": [
+        "R16",
+        "R06",
+        "R21",
+        "R20"
+       ],
+       "home_goals": 9,
+       "away_goals": 2,
+       "result_source": "feed"
+      },
+      {
+       "number": 159,
+       "home": "T058",
+       "away": "T059",
+       "start": "2026-03-13T11:20:00",
+       "minutes": 40,
+       "field": "Superteamfield_11",
+       "referees": [
+        "R20",
+        "R07",
+        "R16",
+        "R09",
+        "R19"
+       ],
+       "home_goals": 6,
+       "away_goals": 0,
+       "result_source": "feed"
+      },
+      {
+       "number": 161,
+       "home": "T057",
+       "away": "T058",
+       "start": "2026-03-13T16:40:00",
+       "minutes": 40,
+       "field": "Superteamfield_11",
+       "referees": [
+        "R10",
+        "R17",
+        "R21",
+        "R19",
+        "R01"
+       ],
+       "home_goals": 8,
+       "away_goals": 3,
+       "result_source": "feed"
+      }
+     ],
+     "byes_dropped": 3,
+     "standings": null,
+     "standings_state": "UNPUBLISHED"
+    }
+   ],
+   "final_ranking": null,
+   "final_ranking_outdated": false
+  },
+  {
+   "abbrev": "Svisi",
+   "name": "2vs2 vision Superteam",
+   "seed_source": "team id order",
+   "teams": [
+    {
+     "key": "T060",
+     "name": "Team Svisi-01",
+     "affiliation": "",
+     "seed": 1
+    },
+    {
+     "key": "T061",
+     "name": "Team Svisi-02",
+     "affiliation": "",
+     "seed": 2
+    }
+   ],
+   "stages": [
+    {
+     "kind": "round_robin",
+     "name": "Hinrunde",
+     "stage_names": [
+      "Hinrunde",
+      "Rückrunde"
+     ],
+     "legs": 2,
+     "matches": [
+      {
+       "number": 163,
+       "home": "T060",
+       "away": "T061",
+       "start": "2026-03-13T12:40:00",
+       "minutes": 40,
+       "field": "Superteamfield_11",
+       "referees": [
+        "R04",
+        "R12",
+        "R03",
+        "R14",
+        "R19"
+       ],
+       "home_goals": 11,
+       "away_goals": 2,
+       "result_source": "feed"
+      },
+      {
+       "number": 164,
+       "home": "T060",
+       "away": "T061",
+       "start": "2026-03-13T16:00:00",
+       "minutes": 40,
+       "field": "Superteamfield_11",
+       "referees": [
+        "R16",
+        "R03",
+        "R14",
+        "R19",
+        "R01"
+       ],
+       "home_goals": 5,
+       "away_goals": 1,
+       "result_source": "feed"
+      }
+     ],
+     "byes_dropped": 0,
+     "standings": null,
+     "standings_state": "UNPUBLISHED"
+    }
+   ],
+   "final_ranking": null,
+   "final_ranking_outdated": false
+  }
+ ],
+ "out_of_scope": [
+  {
+   "league": "JvsM",
+   "name": "JvsM",
+   "stages": [
+    "Challenge"
+   ],
+   "matches": 1,
+   "reason": "no played match between two teams"
+  },
+  {
+   "league": "TechC",
+   "name": "TechC",
+   "stages": [
+    "1vs1 entry TechChallenge Presentation",
+    "1vs1 LWL TechChallenge Presentation",
+    "2vs2 infrared TechChallenge Presentation",
+    "2vs2 visionTechChallenge Presentation",
+    "1vs1 entry TechChallenge Ausgabe",
+    "1vs1 LWL TechChallenge Ausgabe",
+    "2vs2 infrared TechChallenge Ausgabe",
+    "2vs2 visionTechChallenge Ausgabe"
+   ],
+   "matches": 32,
+   "reason": "no played match between two teams"
+  },
+  {
+   "league": "Recap",
+   "name": "Recap",
+   "stages": [
+    "Recap Do"
+   ],
+   "matches": 1,
+   "reason": "no played match between two teams"
+  },
+  {
+   "league": "int",
+   "name": "int",
+   "stages": [
+    "Entry Interview",
+    "1vs1 LW Interview",
+    "2vs2 Infrared Interview",
+    "2vs2 Vision"
+   ],
+   "matches": 8,
+   "reason": "no played match between two teams"
+  }
+ ]
+}
