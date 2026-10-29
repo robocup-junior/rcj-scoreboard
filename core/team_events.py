@@ -1,0 +1,639 @@
+"""Team events (#435): busy time, overlap warnings and every write.
+
+Nothing here knows about views. Writers take the tournament row lock first (``lock_tournament``,
+as ``change_schedule`` and auto-place do), so an event save and a schedule write never
+interleave, and re-read ``is_archived`` on the locked row. A write that finds warnings (an
+overlap with a game, a Rescue run or another event) raises ``TeamEventNeedsConfirmation``
+unless ``confirm`` is set; a confirmed write is logged on the event.
+
+Busy time (``team_event_intervals``, ``field_event_intervals``): a scheduled event blocks its
+teams and its table whatever its visibility (hosts plan in draft); a cancelled one never does.
+Soccer imports this module, so it imports soccer and rescue only inside functions.
+"""
+
+from __future__ import annotations
+
+import datetime
+import uuid
+import zoneinfo
+from collections import defaultdict
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+
+from auditlog.models import LogEntry
+from django.db import transaction
+from django.db.models import Q
+from django.utils import timezone
+
+from core.archive import lock_tournament
+from core.audit import log_change
+from core.models import Field, Team, Tournament
+from core.team_event_models import TeamEvent
+
+Span = tuple[datetime.datetime, datetime.datetime]
+
+#: A Rescue run stores only its start. Its length is a generator setting that is not kept,
+#: so a run counts as this long when checking an event against it.
+RESCUE_RUN_WINDOW = datetime.timedelta(minutes=12)
+#: The longest soccer slot the pre-filter allows for; the exact end is checked afterwards.
+_LONGEST_MATCH = datetime.timedelta(hours=3)
+#: Warning lines shown at most (a whole-league event can overlap hundreds of games).
+WARNING_LIMIT = 25
+
+TEAM_GAME = "team_game"
+TEAM_RUN = "team_run"
+TEAM_EVENT = "team_event"
+FIELD_GAME = "field_game"
+FIELD_EVENT = "field_event"
+OUTSIDE_DATES = "outside_dates"
+
+
+class TeamEventError(Exception):
+    """The write is refused; ``errors`` are the messages to show."""
+
+    def __init__(self, errors: Iterable[str]):
+        self.errors = list(errors)
+        super().__init__(" ".join(self.errors))
+
+
+@dataclass(frozen=True)
+class EventWarning:
+    kind: str
+    text: str
+
+
+class TeamEventNeedsConfirmation(Exception):
+    def __init__(self, warnings: list[EventWarning]):
+        self.warnings = warnings
+        super().__init__(f"{len(warnings)} overlap(s) need a confirmation")
+
+
+@dataclass(frozen=True)
+class Probe:
+    """One proposed slot to check: when, for whom and on which table."""
+
+    key: object
+    starts_at: datetime.datetime
+    ends_at: datetime.datetime
+    team_ids: frozenset[int]
+    field_id: int | None = None
+    exclude_pk: int | None = None
+
+
+# --- Who an event is for ---------------------------------------------------------------
+
+
+def audiences(events: Iterable[TeamEvent]) -> dict[int, set[int]]:
+    """``{event pk: team ids}``: the event's teams plus every team of its leagues, as of now.
+
+    One query for the league teams and the (prefetched) link tables, whatever the number of
+    events, so a late-added team is included and a ceremony for 150 teams costs the same.
+    """
+    events = list(events)
+    if events:
+        from django.db.models import prefetch_related_objects
+
+        prefetch_related_objects(
+            events,
+            *(
+                name
+                for name in ("teams", "leagues")
+                if not all(name in getattr(e, "_prefetched_objects_cache", {}) for e in events)
+            ),
+        )
+    league_ids = {league.pk for event in events for league in event.leagues.all()}
+    by_league: dict[int, set[int]] = defaultdict(set)
+    if league_ids:
+        for team_id, league_id in Team.objects.filter(league_id__in=league_ids).values_list(
+            "pk", "league_id"
+        ):
+            by_league[league_id].add(team_id)
+    found = {}
+    for event in events:
+        ids = {team.pk for team in event.teams.all()}
+        for league in event.leagues.all():
+            ids |= by_league.get(league.pk, set())
+        found[event.pk] = ids
+    return found
+
+
+def audience_team_ids(event: TeamEvent) -> set[int]:
+    return audiences([event]).get(event.pk, set())
+
+
+def event_league_ids(event: TeamEvent) -> set[int]:
+    """Every league the event touches: its leagues and the leagues of its single teams."""
+    ids = {league.pk for league in event.leagues.all()}
+    ids |= set(event.teams.values_list("league_id", flat=True))
+    return ids
+
+
+# --- Busy time -------------------------------------------------------------------------
+
+
+def _blocking(tournament, start, end):
+    qs = TeamEvent.objects.filter(tournament=tournament, status=TeamEvent.Status.SCHEDULED)
+    if start is not None:
+        qs = qs.filter(ends_at__gt=start)
+    if end is not None:
+        qs = qs.filter(starts_at__lt=end)
+    return qs
+
+
+def team_event_intervals(
+    tournament, team_ids: Iterable[int] | None = None, *, start=None, end=None
+) -> dict[int, list[Span]]:
+    """``{team id: [(start, end), ...]}`` of the scheduled events that keep a team busy.
+
+    ``team_ids=None`` means every team. Draft events block, cancelled ones do not.
+    """
+    wanted = None if team_ids is None else set(team_ids)
+    events = list(_blocking(tournament, start, end).prefetch_related("teams", "leagues"))
+    members = audiences(events)
+    spans: dict[int, list[Span]] = defaultdict(list)
+    for event in events:
+        for team_id in members[event.pk]:
+            if wanted is None or team_id in wanted:
+                spans[team_id].append((event.starts_at, event.ends_at))
+    for team_spans in spans.values():
+        team_spans.sort()
+    return dict(spans)
+
+
+def field_event_intervals(
+    tournament, field_ids: Iterable[int] | None = None, *, start=None, end=None
+) -> dict[int, list[Span]]:
+    """``{field id: [(start, end), ...]}``: tables held by a scheduled event."""
+    qs = _blocking(tournament, start, end).filter(field__isnull=False)
+    if field_ids is not None:
+        qs = qs.filter(field_id__in=list(field_ids))
+    spans: dict[int, list[Span]] = defaultdict(list)
+    for field_id, starts_at, ends_at in qs.values_list("field_id", "starts_at", "ends_at"):
+        spans[field_id].append((starts_at, ends_at))
+    for field_spans in spans.values():
+        field_spans.sort()
+    return dict(spans)
+
+
+def events_overlapping(
+    tournament, team_ids: Iterable[int], start, end, *, exclude_pk=None
+) -> list[TeamEvent]:
+    """Scheduled events that keep any of ``team_ids`` busy during ``[start, end)``."""
+    wanted = set(team_ids)
+    events = list(
+        _blocking(tournament, start, end)
+        .exclude(pk=exclude_pk)
+        .prefetch_related("teams", "leagues")
+    )
+    members = audiences(events)
+    return [event for event in events if members[event.pk] & wanted]
+
+
+# --- Warnings --------------------------------------------------------------------------
+
+
+def _hhmm(moment, tz) -> str:
+    return f"{moment.astimezone(tz):%H:%M}"
+
+
+def _span_label(start, end, tz) -> str:
+    return f"{_hhmm(start, tz)}-{_hhmm(end, tz)}"
+
+
+def _clash(a_start, a_end, b_start, b_end) -> bool:
+    return a_start < b_end and b_start < a_end
+
+
+def overlap_warnings(tournament, probes: list[Probe]) -> dict[object, list[EventWarning]]:
+    """Warnings per probe key: games, Rescue runs and other events in the way.
+
+    Everything is read in a handful of queries for all the probes together, so a series of
+    150 slots is as cheap as one event.
+    """
+    from rescue.models import RescueRun
+    from soccer.models import Match
+    from soccer.scheduling import effective_match_duration
+
+    result: dict[object, list[EventWarning]] = {probe.key: [] for probe in probes}
+    if not probes:
+        return result
+    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    lo = min(p.starts_at for p in probes)
+    hi = max(p.ends_at for p in probes)
+    team_ids = set().union(*(p.team_ids for p in probes))
+    field_ids = {p.field_id for p in probes if p.field_id is not None}
+    names = dict(Team.objects.filter(pk__in=team_ids).values_list("pk", "name"))
+    field_names = dict(Field.objects.filter(pk__in=field_ids).values_list("pk", "name"))
+
+    games = []
+    if team_ids or field_ids:
+        games = list(
+            Match.objects.filter(
+                stage__league__tournament=tournament,
+                scheduled_start__gte=lo - _LONGEST_MATCH,
+                scheduled_start__lt=hi,
+                is_bye=False,
+            )
+            .filter(
+                Q(home_team_id__in=team_ids)
+                | Q(away_team_id__in=team_ids)
+                | Q(field_id__in=field_ids)
+            )
+            .exclude(status__in=[Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
+            .select_related(
+                "stage__league__tournament__schedule_template",
+                "stage__league__schedule_overrides",
+            )
+        )
+    runs = (
+        list(
+            RescueRun.objects.filter(
+                stage__league__tournament=tournament,
+                team_id__in=team_ids,
+                start_time__gte=lo - RESCUE_RUN_WINDOW,
+                start_time__lt=hi,
+            ).exclude(status=RescueRun.Status.CANCELLED)
+        )
+        if team_ids
+        else []
+    )
+    events = list(
+        _blocking(tournament, lo, hi).prefetch_related("teams", "leagues").select_related("field")
+    )
+    members = audiences(events)
+
+    for probe in probes:
+        out = result[probe.key]
+        for match in games:
+            start = match.scheduled_start
+            end = start + effective_match_duration(match)
+            if not _clash(probe.starts_at, probe.ends_at, start, end):
+                continue
+            label = f"{match.code} at {_span_label(start, end, tz)}"
+            for team_id in sorted(
+                probe.team_ids & {match.home_team_id, match.away_team_id}, key=names.get
+            ):
+                out.append(EventWarning(TEAM_GAME, f"{names[team_id]} plays {label}"))
+            if probe.field_id is not None and match.field_id == probe.field_id:
+                out.append(
+                    EventWarning(FIELD_GAME, f"{field_names[probe.field_id]} is used by {label}")
+                )
+        for run in runs:
+            if run.team_id in probe.team_ids and _clash(
+                probe.starts_at,
+                probe.ends_at,
+                run.start_time,
+                run.start_time + RESCUE_RUN_WINDOW,
+            ):
+                out.append(
+                    EventWarning(
+                        TEAM_RUN,
+                        f"{names[run.team_id]} has a Rescue run at {_hhmm(run.start_time, tz)}",
+                    )
+                )
+        for event in events:
+            if event.pk == probe.exclude_pk or not _clash(
+                probe.starts_at, probe.ends_at, event.starts_at, event.ends_at
+            ):
+                continue
+            label = f"{event.name} at {_span_label(event.starts_at, event.ends_at, tz)}"
+            for team_id in sorted(probe.team_ids & members[event.pk], key=names.get):
+                out.append(EventWarning(TEAM_EVENT, f"{names[team_id]} is also in {label}"))
+            if probe.field_id is not None and event.field_id == probe.field_id:
+                out.append(
+                    EventWarning(FIELD_EVENT, f"{field_names[probe.field_id]} is held by {label}")
+                )
+    return result
+
+
+def conflict_count(tournament, events: list[TeamEvent]) -> dict[int, int]:
+    """``{event pk: number of overlap warnings}`` for the host list's conflicts column."""
+    members = audiences(events)
+    probes = [
+        Probe(
+            key=event.pk,
+            starts_at=event.starts_at,
+            ends_at=event.ends_at,
+            team_ids=frozenset(members[event.pk]),
+            field_id=event.field_id,
+            exclude_pk=event.pk,
+        )
+        for event in events
+        if not event.is_cancelled
+    ]
+    return {key: len(found) for key, found in overlap_warnings(tournament, probes).items()}
+
+
+def summarise(warnings: list[EventWarning], limit: int = WARNING_LIMIT) -> list[str]:
+    """Display lines: duplicates dropped, and a "and N more" line past ``limit``."""
+    seen, lines = set(), []
+    for item in warnings:
+        if item.text not in seen:
+            seen.add(item.text)
+            lines.append(item.text)
+    if len(lines) > limit:
+        lines = [*lines[:limit], f"... and {len(lines) - limit} more"]
+    return lines
+
+
+# --- Validation ------------------------------------------------------------------------
+
+_LINKS = ("leagues", "teams", "staff_referees", "staff_users")
+
+
+def _check(tournament, data, *, event=None) -> list[str]:
+    """Hard rules, checked under the lock against the rows as they are now."""
+    errors = []
+    starts, ends = data["starts_at"], data["ends_at"]
+    if starts is None or ends is None or timezone.is_naive(starts) or timezone.is_naive(ends):
+        errors.append("Enter a start and an end time.")
+    elif ends <= starts:
+        errors.append("The event must end after it starts.")
+    pitch = data.get("field")
+    if pitch is not None and pitch.tournament_id != tournament.pk:
+        errors.append("Choose a table of this tournament.")
+    for name, label in (("leagues", "league"), ("teams", "team")):
+        for row in data.get(name, ()):
+            owner = row.tournament_id if name == "leagues" else row.league.tournament_id
+            if owner != tournament.pk:
+                errors.append(f"A {label} outside this tournament cannot be added.")
+                break
+    for row in data.get("staff_referees", ()):
+        if row.tournament_id != tournament.pk:
+            errors.append("A referee outside this tournament cannot be added.")
+            break
+    visibility = data.get("visibility", TeamEvent.Visibility.DRAFT)
+    if visibility != TeamEvent.Visibility.DRAFT:
+        if not data.get("leagues") and not data.get("teams"):
+            errors.append(
+                "Name the teams or leagues before showing the event to teams: "
+                "an event for nobody would appear nowhere."
+            )
+        if not data.get("place") and pitch is None:
+            errors.append("Give a place or a table before showing the event to teams.")
+    return errors
+
+
+def date_warnings(tournament, starts_at, ends_at) -> list[EventWarning]:
+    """Setup days exist, so a day outside the tournament's dates is a warning, not an error."""
+    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    first, last = starts_at.astimezone(tz).date(), ends_at.astimezone(tz).date()
+    if first < tournament.start_date or last > tournament.end_date:
+        return [
+            EventWarning(
+                OUTSIDE_DATES,
+                f"This is outside the tournament's dates "
+                f"({tournament.start_date:%d %b} to {tournament.end_date:%d %b}).",
+            )
+        ]
+    return []
+
+
+def _probe(data, *, key=None, exclude_pk=None) -> Probe:
+    ids = {team.pk for team in data.get("teams", ())}
+    league_ids = [league.pk for league in data.get("leagues", ())]
+    if league_ids:
+        ids |= set(Team.objects.filter(league_id__in=league_ids).values_list("pk", flat=True))
+    pitch = data.get("field")
+    return Probe(
+        key=key,
+        starts_at=data["starts_at"],
+        ends_at=data["ends_at"],
+        team_ids=frozenset(ids),
+        field_id=pitch.pk if pitch else None,
+        exclude_pk=exclude_pk,
+    )
+
+
+_PLAIN = (
+    "name",
+    "kind",
+    "starts_at",
+    "ends_at",
+    "place",
+    "field",
+    "staff",
+    "visibility",
+    "status",
+    "reminder_lead_minutes",
+)
+
+
+def _confirmation_note(warnings) -> str:
+    return "; ".join(summarise(warnings, 5))
+
+
+# --- Writers ---------------------------------------------------------------------------
+
+
+def save_team_event(
+    tournament: Tournament,
+    data: dict,
+    *,
+    event: TeamEvent | None = None,
+    confirm: bool = False,
+) -> TeamEvent:
+    """Create (``event=None``) or update one event.
+
+    ``data`` holds the plain fields (``name`` ... ``reminder_lead_minutes``) and the four link
+    lists. Raises ``TournamentArchived``, ``TeamEventError`` or ``TeamEventNeedsConfirmation``;
+    nothing is written then.
+    """
+    with transaction.atomic():
+        lock_tournament(tournament.pk)
+        if event is not None:
+            event = TeamEvent.objects.get(pk=event.pk, tournament=tournament)
+        if errors := _check(tournament, data, event=event):
+            raise TeamEventError(errors)
+        warnings = []
+        if data.get("status", getattr(event, "status", None)) != TeamEvent.Status.CANCELLED:
+            probe = _probe(data, key="one", exclude_pk=event.pk if event else None)
+            warnings = overlap_warnings(tournament, [probe])["one"]
+            warnings += date_warnings(tournament, data["starts_at"], data["ends_at"])
+        if warnings and not confirm:
+            raise TeamEventNeedsConfirmation(warnings)
+        creating = event is None
+        if creating:
+            event = TeamEvent(tournament=tournament)
+        for name in _PLAIN:
+            if name in data:
+                setattr(event, name, data[name])
+        event.full_clean(exclude=["series", "external_ref"])
+        event.save()
+        _set_links(event, data, creating=creating)
+        if warnings:
+            log_change(
+                event,
+                action=LogEntry.Action.UPDATE,
+                changes={"confirmed_overlap": ["", _confirmation_note(warnings)]},
+            )
+        return event
+
+
+def _set_links(event, data, *, creating):
+    for name in _LINKS:
+        if name in data:
+            getattr(event, name).set(data[name])
+
+
+def set_cancelled(tournament, event: TeamEvent, *, cancelled: bool) -> TeamEvent:
+    """Cancel an event (teams are told; it stops blocking) or put it back."""
+    with transaction.atomic():
+        lock_tournament(tournament.pk)
+        event = TeamEvent.objects.get(pk=event.pk, tournament=tournament)
+        event.status = TeamEvent.Status.CANCELLED if cancelled else TeamEvent.Status.SCHEDULED
+        event.save(update_fields=["status", "updated_at"])
+        return event
+
+
+def delete_team_event(tournament, event: TeamEvent) -> None:
+    with transaction.atomic():
+        lock_tournament(tournament.pk)
+        TeamEvent.objects.get(pk=event.pk, tournament=tournament).delete()
+
+
+def set_visibility(tournament, events: Iterable[TeamEvent], visibility: str) -> list[TeamEvent]:
+    """Publish (or pull back) events one by one, each checked like a save.
+
+    Refuses the whole batch if any event would be shown to nobody or without a place.
+    """
+    with transaction.atomic():
+        lock_tournament(tournament.pk)
+        pks = [e.pk for e in events]
+        rows = list(
+            TeamEvent.objects.filter(pk__in=pks, tournament=tournament)
+            .prefetch_related("leagues", "teams")
+            .order_by("pk")
+        )
+        errors = []
+        if visibility != TeamEvent.Visibility.DRAFT:
+            for row in rows:
+                if not row.leagues.all() and not row.teams.all():
+                    errors.append(f"{row.name}: no teams or leagues yet.")
+                elif not row.place and row.field_id is None:
+                    errors.append(f"{row.name}: no place or table yet.")
+        if errors:
+            raise TeamEventError(errors)
+        for row in rows:
+            if row.visibility != visibility:
+                row.visibility = visibility
+                row.save(update_fields=["visibility", "updated_at"])
+        return rows
+
+
+# --- Series generator ------------------------------------------------------------------
+
+
+@dataclass
+class SeriesPlan:
+    slots: list[tuple[Team, datetime.datetime, datetime.datetime]] = field(default_factory=list)
+    warnings: dict[int, list[EventWarning]] = field(default_factory=dict)
+
+    @property
+    def flat_warnings(self) -> list[EventWarning]:
+        return [w for index in sorted(self.warnings) for w in self.warnings[index]]
+
+
+def plan_series(
+    tournament, teams: list[Team], *, start, slot_minutes: int, gap_minutes: int = 0, field=None
+) -> SeriesPlan:
+    """One slot per team, ``slot_minutes`` long and ``slot_minutes + gap_minutes`` apart.
+
+    Real elapsed time: a slot across a daylight-saving change is still that many minutes.
+    """
+    if slot_minutes < 1:
+        raise TeamEventError(["A slot must be at least a minute long."])
+    utc = datetime.UTC
+    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    begin = start.astimezone(utc)
+    plan = SeriesPlan()
+    for index, team in enumerate(teams):
+        slot_start = begin + datetime.timedelta(minutes=index * (slot_minutes + gap_minutes))
+        slot_end = slot_start + datetime.timedelta(minutes=slot_minutes)
+        plan.slots.append((team, slot_start.astimezone(tz), slot_end.astimezone(tz)))
+    probes = [
+        Probe(
+            key=index,
+            starts_at=s,
+            ends_at=e,
+            team_ids=frozenset({team.pk}),
+            field_id=field.pk if field else None,
+        )
+        for index, (team, s, e) in enumerate(plan.slots)
+    ]
+    plan.warnings = {k: v for k, v in overlap_warnings(tournament, probes).items() if v}
+    return plan
+
+
+def create_series(
+    tournament: Tournament,
+    teams: list[Team],
+    *,
+    name: str,
+    kind: str,
+    start,
+    slot_minutes: int,
+    gap_minutes: int = 0,
+    place: str = "",
+    field=None,
+    staff: str = "",
+    staff_referees=(),
+    staff_users=(),
+    reminder_lead_minutes=None,
+    confirm: bool = False,
+) -> list[TeamEvent]:
+    """Create one draft event per team, sharing a ``series`` id. All or none."""
+    with transaction.atomic():
+        lock_tournament(tournament.pk)
+        if not teams:
+            raise TeamEventError(["Choose at least one team."])
+        for team in teams:
+            if team.league.tournament_id != tournament.pk:
+                raise TeamEventError(["A team outside this tournament cannot be added."])
+        if field is not None and field.tournament_id != tournament.pk:
+            raise TeamEventError(["Choose a table of this tournament."])
+        for ref in staff_referees:
+            if ref.tournament_id != tournament.pk:
+                raise TeamEventError(["A referee outside this tournament cannot be added."])
+        plan = plan_series(
+            tournament,
+            teams,
+            start=start,
+            slot_minutes=slot_minutes,
+            gap_minutes=gap_minutes,
+            field=field,
+        )
+        if plan.warnings and not confirm:
+            raise TeamEventNeedsConfirmation(plan.flat_warnings)
+        series = str(uuid.uuid4())
+        created = []
+        for index, (team, slot_start, slot_end) in enumerate(plan.slots):
+            event = TeamEvent(
+                tournament=tournament,
+                name=f"{name}: {team.name}"[:120],
+                kind=kind,
+                starts_at=slot_start,
+                ends_at=slot_end,
+                place=place,
+                field=field,
+                staff=staff,
+                reminder_lead_minutes=reminder_lead_minutes,
+                series=series,
+            )
+            event.full_clean(exclude=["external_ref"])
+            event.save()
+            event.teams.set([team])
+            if staff_referees:
+                event.staff_referees.set(staff_referees)
+            if staff_users:
+                event.staff_users.set(staff_users)
+            if index in plan.warnings:
+                log_change(
+                    event,
+                    action=LogEntry.Action.UPDATE,
+                    changes={
+                        "confirmed_overlap": ["", _confirmation_note(plan.warnings[index])],
+                    },
+                )
+            created.append(event)
+        return created
