@@ -182,3 +182,19 @@ def test_stage_is_immutable_through_save_but_other_fields_are_editable():
     config.stage = StageFactory(stage_type=RR)
     with pytest.raises(ValueError):
         config.save()
+
+
+@pytest.mark.parametrize("n, valid", [(None, True), (0, True), (4, True), (5, True), (6, False)])
+@pytest.mark.django_db
+def test_stage_referees_per_match_cap_is_five(n, valid):
+    stage = StageFactory(stage_type=RR)
+    config = SoccerStageConfigFactory(stage=stage)
+    config.referees_per_match = n
+    if valid:
+        config.full_clean()
+        config.save()
+        return
+    with pytest.raises(ValidationError):
+        config.full_clean()
+    with pytest.raises(IntegrityError):
+        SoccerStageConfig.objects.filter(pk=config.pk).update(referees_per_match=n)

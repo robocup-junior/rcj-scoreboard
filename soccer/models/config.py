@@ -100,7 +100,7 @@ class SoccerStageConfig(models.Model):
     referees_per_match = models.PositiveSmallIntegerField(
         null=True,
         blank=True,
-        validators=[MaxValueValidator(3)],
+        validators=[MaxValueValidator(5)],
         help_text=(
             "Auto-place gives each match of this stage this many referees. "
             "Blank uses the tournament's schedule setting."
@@ -151,9 +151,9 @@ class SoccerStageConfig(models.Model):
             ),
             models.CheckConstraint(
                 condition=(
-                    models.Q(referees_per_match__isnull=True) | models.Q(referees_per_match__lte=3)
+                    models.Q(referees_per_match__isnull=True) | models.Q(referees_per_match__lte=5)
                 ),
-                name="soccer_stageconfig_referees_max3",
+                name="soccer_stageconfig_referees_max5",
             ),
         ]
 

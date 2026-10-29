@@ -181,13 +181,13 @@ def test_referee_can_work_back_to_back_slots_on_two_fields(tournament, league, s
     assert second.scheduled_start == at(tournament, 9, 25)
 
 
-@pytest.mark.parametrize("n", [0, 1, 2, 3])
+@pytest.mark.parametrize("n", [0, 1, 2, 3, 4, 5])
 def test_referees_per_match_from_the_schedule_settings(tournament, league, stage, n):
     template = tournament.schedule_template
     template.referees_per_match = n
     template.save()
     open_field(tournament)
-    for level in (1, 2, 3):
+    for level in (1, 2, 3, 4, 5, 6):
         eligible_referee(league, experience_level=level)
     match = pending_match(stage)
 
@@ -216,9 +216,9 @@ def test_too_few_referees_for_the_setting_places_the_match_understaffed(tourname
     assert MatchReferee.objects.filter(match=match).count() == 2
 
 
-@pytest.mark.parametrize("n", [4, -1])
-def test_referees_per_match_outside_0_to_3_is_refused(stage, n):
-    with pytest.raises(ValueError, match="between 0 and 3"):
+@pytest.mark.parametrize("n", [6, -1])
+def test_referees_per_match_outside_0_to_5_is_refused(stage, n):
+    with pytest.raises(ValueError, match="between 0 and 5"):
         scheduling.autoplace_stage(stage, n_referees_per_match=n)
 
 
