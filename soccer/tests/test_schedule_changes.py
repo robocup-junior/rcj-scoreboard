@@ -640,3 +640,36 @@ def test_a_pairing_pending_match_can_be_scheduled_and_given_a_referee(stage):
     row = MatchReferee.objects.get(match=match)
     row.full_clean()  # the conflict check skips the sides that are not known yet
     assert row.referee == ref
+
+
+def _rest_pair(stage):
+    tournament = stage.league.tournament
+    slot_25(tournament)
+    field = open_field(tournament)
+    team = scheduled_match(stage, start=at(tournament, 9), field=field).home_team
+    other = pending_match(stage, home_team=team)
+    return tournament, field, other
+
+
+def test_breaking_team_rest_by_hand_warns_then_confirms_and_logs(stage):
+    tournament, field, match = _rest_pair(stage)
+    # 09:25 directly after the team's 09:00-09:25 match: no free slot between them.
+    with pytest.raises(ScheduleChangeError) as caught:
+        change_schedule([change(match, field, at(tournament, 9, 25))])
+    assert caught.value.needs_confirm and "less rest" in caught.value.errors[0]
+    match.refresh_from_db()
+    assert match.scheduled_start is None
+
+    change_schedule([change(match, field, at(tournament, 9, 25))], confirm_blocked=True)
+
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 9, 25)
+    entry = LogEntry.objects.filter(object_pk=str(match.pk)).latest("timestamp")
+    assert "confirmed_team_rest" in entry.changes
+
+
+def test_a_slot_with_the_rest_needs_no_confirmation(stage):
+    tournament, field, match = _rest_pair(stage)
+    change_schedule([change(match, field, at(tournament, 9, 50))])
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 9, 50)

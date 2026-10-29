@@ -86,6 +86,12 @@ def league_grid_anchor(league, window_starts: list[datetime.time]) -> datetime.t
     )
 
 
+def rest_gap(league) -> datetime.timedelta:
+    """The free time a team of ``league`` gets between two matches: whole slots (0 = off)."""
+    template = league.tournament.schedule_template
+    return template.rest_free_slots * league_slot(league)
+
+
 def effective_match_timing(match: Match) -> MatchTiming:
     template = match.stage.league.tournament.schedule_template
     slot = effective_match_duration(match)
@@ -107,6 +113,8 @@ class UnplacedReason(enum.Enum):
     INSUFFICIENT_REFEREES = "insufficient_referees"
     # An earlier round / feeder match / seed stage still has no time, so the floor is unknown.
     WAITS_FOR_SCHEDULE = "waits_for_schedule"
+    # Placeable only by giving a team less than the rest between its matches; the host decides.
+    TEAM_REST = "team_rest"
 
 
 class InsufficientRefereesDetail(TypedDict):
@@ -371,16 +379,20 @@ def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
     )
 
 
-def _earliest_slot(match, state: SchedulingState, *, not_before=None):
+def _earliest_slot(match, state: SchedulingState, *, not_before=None, rest=True):
     """Earliest ``(start, field)`` across eligible fields, or None.
 
     A tie goes to the field that comes first in ``state.eligible_fields``: lowest number
-    first ("Table 2" before "Table 10").
+    first ("Table 2" before "Table 10"). With ``rest`` a team's matches are widened by the
+    league's rest gap, so the match keeps clear of them by that much.
     """
     duration = effective_match_duration(match)
-    team_combined = state.team_occupancy.get(match.home_team_id, []) + state.team_occupancy.get(
-        match.away_team_id, []
-    )
+    gap = rest_gap(match.stage.league) if rest else datetime.timedelta(0)
+    team_combined = [
+        (ts - gap, te + gap)
+        for ts, te in state.team_occupancy.get(match.home_team_id, [])
+        + state.team_occupancy.get(match.away_team_id, [])
+    ]
     candidates = []
     for rank, (pitch, windows) in enumerate(state.eligible_fields):
         for ws, we in windows:
@@ -526,6 +538,12 @@ def _dependency_floor(match, ends) -> datetime.datetime | None:
     return max(floors, default=None)
 
 
+def _floor_with_rest(match, ends) -> datetime.datetime | None:
+    """The dependency floor plus one rest gap: a pending match follows its feeders by a rest."""
+    floor = _dependency_floor(match, ends)
+    return None if floor is None else floor + rest_gap(match.stage.league)
+
+
 def _unscheduled_source_matches(stage) -> list:
     """Matches of the stage this one is seeded from that could still be given a time (#385).
 
@@ -580,7 +598,21 @@ def _attempt_match(
     """
     slot = _earliest_slot(match, state, not_before=not_before)
     if slot is None:
-        return Unplaced(match=match, reason=UnplacedReason.NO_VALID_SLOT)
+        without_rest = _earliest_slot(match, state, not_before=not_before, rest=False)
+        if without_rest is None:
+            return Unplaced(match=match, reason=UnplacedReason.NO_VALID_SLOT)
+        # Only breaking a team's rest would place it: the host chooses (#388).
+        return Unplaced(
+            match=match,
+            reason=UnplacedReason.TEAM_REST,
+            detail={
+                "start_iso": without_rest[0].isoformat(),
+                "field_id": without_rest[1].pk,
+                "field_name": without_rest[1].name,
+                "message": f"only fits by giving a team less than the rest between matches "
+                f"({without_rest[0]:%H:%M} on {without_rest[1].name})",
+            },
+        )
     start, field = slot
     assignments = _pick_referees(match, start, state, n_referees_per_match)
     # A referee may become free after the earliest field slot. Try those finite
@@ -673,7 +705,7 @@ def _fill(stage, n_referees_per_match, mode, persist) -> AutoplaceReport:
                 match,
                 state,
                 n_referees_per_match,
-                not_before=_dependency_floor(match, team_ends) if ordered else None,
+                not_before=_floor_with_rest(match, team_ends) if ordered else None,
             )
         if isinstance(outcome, Unplaced):
             # Dry runs fire on every confirm-page GET, so log them quietly.

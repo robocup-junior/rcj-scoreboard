@@ -36,6 +36,20 @@ from tests.audit_guard import unlogged_writes
 pytestmark = pytest.mark.django_db
 
 
+@pytest.fixture(autouse=True)
+def no_rest(tournament):
+    """The placement tests below predate the rest rule; rest has its own tests."""
+    template = tournament.schedule_template
+    template.rest_free_slots = 0
+    template.save()
+
+
+def with_rest(tournament, slots=1):
+    template = tournament.schedule_template
+    template.rest_free_slots = slots
+    template.save()
+
+
 @pytest.fixture
 def field(tournament):
     return open_field(tournament)
@@ -677,3 +691,53 @@ def test_pending_final_waits_while_a_feeder_has_no_time(tournament, league, fiel
         _waits(report)[final.pk].detail["message"]
         == f"waits for match {feeder.code} to be scheduled"
     )
+
+
+def test_no_team_plays_two_slots_in_a_row_while_another_slot_exists(tournament, league, field, ref):
+    slot_25(tournament)
+    with_rest(tournament)
+    stage = StageFactory(league=league)
+    a, b = TeamFactory(league=league), TeamFactory(league=league)
+    first = pending_match(stage, sequence=1, home_team=a, away_team=b)
+    second = pending_match(stage, sequence=2, home_team=a, away_team=TeamFactory(league=league))
+
+    report = scheduling.autoplace_stage(stage)
+
+    assert report.placed_count == 2
+    first.refresh_from_db()
+    second.refresh_from_db()
+    # 09:00-09:25, then one free slot (09:25-09:50), then 09:50.
+    assert (first.scheduled_start, second.scheduled_start) == (
+        at(tournament, 9),
+        at(tournament, 9, 50),
+    )
+
+
+def test_a_match_that_only_fits_by_breaking_rest_is_reported_as_team_rest(tournament, league, ref):
+    slot_25(tournament)
+    with_rest(tournament)
+    open_field(tournament, start=datetime.time(9), end=datetime.time(9, 50))
+    stage = StageFactory(league=league)
+    a = TeamFactory(league=league)
+    pending_match(stage, sequence=1, home_team=a, away_team=TeamFactory(league=league))
+    second = pending_match(stage, sequence=2, home_team=a, away_team=TeamFactory(league=league))
+
+    for run in (scheduling.predict_autoplace, scheduling.autoplace_stage):
+        report = run(stage)
+        [unplaced] = report.unplaced
+        assert unplaced.match == second and unplaced.reason == UnplacedReason.TEAM_REST
+        assert unplaced.detail["start_iso"].startswith(f"{tournament.start_date}T09:25")
+    second.refresh_from_db()
+    assert second.scheduled_start is None
+
+
+def test_rest_zero_turns_the_rule_off(tournament, league, field, ref):
+    slot_25(tournament)
+    with_rest(tournament, 0)
+    stage = StageFactory(league=league)
+    a = TeamFactory(league=league)
+    pending_match(stage, sequence=1, home_team=a, away_team=TeamFactory(league=league))
+    second = pending_match(stage, sequence=2, home_team=a, away_team=TeamFactory(league=league))
+    scheduling.autoplace_stage(stage)
+    second.refresh_from_db()
+    assert second.scheduled_start == at(tournament, 9, 25)

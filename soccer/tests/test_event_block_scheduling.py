@@ -247,7 +247,7 @@ def test_match_editor_asks_then_confirms(host_client, stage):
     response = host_client.post(url, data)
     assert response.status_code == 400
     assert b"during a blocked period" in response.content
-    assert b"Confirm: place it in the blocked period anyway" in response.content
+    assert b"Confirm: place it there anyway" in response.content
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 12)
 
@@ -269,7 +269,7 @@ def test_batch_shift_asks_then_confirms(host_client, stage):
     data = {"matches": [match.pk], f"version_{match.pk}": match.version, "minutes": "-30"}
     response = host_client.post(url, data)
     assert response.status_code == 400
-    assert b"Confirm: shift into the blocked period anyway" in response.content
+    assert b"Confirm: shift them there anyway" in response.content
     assert host_client.post(url, {**data, "confirm_blocked": "1"}).status_code == 302
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 9, 30)
