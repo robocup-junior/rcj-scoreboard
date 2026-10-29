@@ -225,6 +225,17 @@ def blocked_overlaps(placement, state) -> list:
     ]
 
 
+def slot_changes(placement) -> bool:
+    """Whether the placement moves the match or changes its slot length (or places it first).
+
+    A re-fielded or re-staffed match keeps its rest as it was, so it is not asked about again.
+    """
+    match = placement.match
+    if match.scheduled_start is None or match.scheduled_start != placement.start:
+        return True
+    return getattr(match, "previous_duration", match.duration) != match.duration
+
+
 def rest_shortfalls(placement, state) -> list[str]:
     """Teams of the match that would get less than the league's rest around the proposed slot.
 
@@ -278,8 +289,10 @@ def _apply_changes(changes, *, persist, confirm_blocked=False, accepted_problems
                 flagged.setdefault(pk, []).append(kind)
             else:
                 errors.append(f"{placement.match.code}: {error}")
-        if short := rest_shortfalls(placement, state):
-            rest_short[placement.match.pk] = " and ".join(short).lower() + " team"
+        if slot_changes(placement) and (short := rest_shortfalls(placement, state)):
+            rest_short[placement.match.pk] = " and ".join(short).lower() + (
+                " teams" if len(short) > 1 else " team"
+            )
         state.add_placement(placement)
     if errors:
         raise ScheduleChangeError(errors)
