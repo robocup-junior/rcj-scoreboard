@@ -13,51 +13,53 @@
 {% if tournament %}
   <div class="side-sep"></div>
   <div class="side-section">{{ tournament.name }}</div>
-  <a class="side-item{% if view_name == 'tournament:dashboard' %} active{% endif %}" href="{% url 'tournament:dashboard' slug=tournament.slug %}">
+  <a class="side-item{% if nav_section_key == 'dashboard' %} active{% endif %}" href="{% url 'tournament:dashboard' slug=tournament.slug %}">
     <span class="icon">◈</span><span>Dashboard</span>
   </a>
-  <a class="side-item{% if view_name == 'tournament:league_list' %} active{% endif %}" href="{% url 'tournament:league_list' slug=tournament.slug %}">
+  <a class="side-item{% if nav_section_key == 'leagues' %} active{% endif %}" href="{% url 'tournament:league_list' slug=tournament.slug %}">
     <span class="icon">◎</span><span>Leagues</span><span class="count">{{ nav_tournament_leagues|length }}</span>
   </a>
-  <a class="side-item{% if view_name == 'tournament:team_list_all' %} active{% endif %}" href="{% url 'tournament:team_list_all' slug=tournament.slug %}">
+  <a class="side-item{% if nav_section_key == 'teams' %} active{% endif %}" href="{% url 'tournament:team_list_all' slug=tournament.slug %}">
     <span class="icon">◍</span><span>Teams</span><span class="count">{{ nav_tournament_team_count }}</span>{% if "teams" in nav_filtered_lists %}<span class="dot" title="You have a filter on this list"></span>{% endif %}
   </a>
-  <a class="side-item{% if request.resolver_match.namespace == 'rescue' and view_name != 'rescue:my_reviews' %} active{% endif %}" href="{% url 'rescue:landing' slug=tournament.slug %}">
+  <a class="side-item{% if nav_section_key == 'rescue' %} active{% endif %}" href="{% url 'rescue:landing' slug=tournament.slug %}">
     <span class="icon">△</span><span>Rescue</span>
   </a>
-  <a class="side-item{% if view_name == 'tournament:referee_list' %} active{% endif %}" href="{% url 'tournament:referee_list' slug=tournament.slug %}">
+  <a class="side-item{% if nav_section_key == 'referees' %} active{% endif %}" href="{% url 'tournament:referee_list' slug=tournament.slug %}">
     <span class="icon">⚑</span><span>Referees</span>{% if "referees" in nav_filtered_lists %}<span class="dot" title="You have a filter on this list"></span>{% endif %}
   </a>
+  {% if "tournament.volunteers.manage" in nav_caps %}
+    <a class="side-item{% if nav_section_key == 'volunteers' %} active{% endif %}" href="{% url 'tournament:volunteer_list' slug=tournament.slug %}">
+      <span class="icon">☺</span><span>Volunteers</span>
+    </a>
+  {% endif %}
   {% if "mail.send" in nav_caps %}
-    <a class="side-item{% if request.resolver_match.url_name|slice:':5' == 'mail_' %} active{% endif %}"
-       href="{% url 'tournament:mail_sent_log' slug=tournament.slug %}">
-      <span class="icon">&#9993;</span>
-      <span>Mail</span>
+    <a class="side-item{% if nav_section_key == 'mail' %} active{% endif %}" href="{% url 'tournament:mail_sent_log' slug=tournament.slug %}">
+      <span class="icon">&#9993;</span><span>Mail</span>
     </a>
   {% endif %}
   {% if "tournament.activity.view" in nav_caps %}
-    <a class="side-item{% if view_name == 'tournament:activity' %} active{% endif %}"
-       href="{% url 'tournament:activity' slug=tournament.slug %}">
+    <a class="side-item{% if nav_section_key == 'activity' %} active{% endif %}" href="{% url 'tournament:activity' slug=tournament.slug %}">
       <span class="icon">☰</span><span>Activity</span>
     </a>
   {% endif %}
   {% if "staff.grant" in nav_caps %}
-    <a class="side-item{% if view_name == 'tournament:staff_roles' %} active{% endif %}" href="{% url 'tournament:staff_roles' slug=tournament.slug %}">
+    <a class="side-item{% if nav_section_key == 'staff' %} active{% endif %}" href="{% url 'tournament:staff_roles' slug=tournament.slug %}">
       <span class="icon">⚿</span><span>Users &amp; roles</span>
     </a>
   {% endif %}
   {% if "results.enter" in nav_soccer_caps %}
-    <a class="side-item{% if view_name == 'soccer:results_entry' %} active{% endif %}" href="{% url 'soccer:results_entry' slug=tournament.slug %}">
+    <a class="side-item{% if nav_section_key == 'results' %} active{% endif %}" href="{% url 'soccer:results_entry' slug=tournament.slug %}">
       <span class="icon">✎</span><span>Enter results</span>
     </a>
   {% endif %}
   {% if nav_my_matches_url %}
-    <a class="side-item{% if view_name == 'tournament:my_matches' %} active{% endif %}" href="{{ nav_my_matches_url }}">
+    <a class="side-item{% if nav_section_key == 'my_matches' %} active{% endif %}" href="{{ nav_my_matches_url }}">
       <span class="icon">◷</span><span>My matches</span>
     </a>
   {% endif %}
   {% if nav_my_reviews_url %}
-    <a class="side-item{% if view_name == 'rescue:my_reviews' %} active{% endif %}" href="{{ nav_my_reviews_url }}">
+    <a class="side-item{% if nav_section_key == 'my_reviews' %} active{% endif %}" href="{{ nav_my_reviews_url }}">
       <span class="icon">✓</span><span>My reviews</span>
     </a>
   {% endif %}
@@ -77,7 +79,7 @@
           <a class="side-item nested-2{% if view_name == 'rescue:stage' and url_kwargs.pk == stage.pk %} active{% endif %}"
              href="{% url 'rescue:stage' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{{ stage.name }}</a>
         {% elif "schedule.view" in league.nav_caps %}
-          <a class="side-item nested-2{% if view_name == 'soccer:stage_progress' and url_kwargs.pk == stage.pk %} active{% endif %}"
+          <a class="side-item nested-2{% if view_name == 'soccer:stage_progress' or view_name == 'soccer:stage_standings' %}{% if url_kwargs.pk == stage.pk %} active{% endif %}{% endif %}"
              href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{{ stage.name }}</a>
         {% else %}
           <a class="side-item nested-2{% if view_name == 'soccer:stage_standings' and url_kwargs.pk == stage.pk %} active{% endif %}"

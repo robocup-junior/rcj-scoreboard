@@ -49,6 +49,9 @@ from core.tests.factories import (
     StageFactory,
     TeamFactory,
     TournamentFactory,
+    VolunteerEventFactory,
+    VolunteerFactory,
+    VolunteerRoleFactory,
 )
 from rescue.constants import (
     RESCUE_APP_LABEL,
@@ -251,6 +254,27 @@ CAPABILITIES = {
     "tournament:mail_template_create": CapabilityRule(Cap.MAIL_TEMPLATES_MANAGE, None),
     "tournament:mail_template_edit": CapabilityRule(Cap.MAIL_TEMPLATES_MANAGE, None),
     "tournament:mail_template_delete": CapabilityRule(Cap.MAIL_TEMPLATES_MANAGE, None),
+    **{
+        f"tournament:volunteer_{name}": CapabilityRule(Cap.TOURNAMENT_VOLUNTEERS_MANAGE, None)
+        for name in (
+            "list",
+            "create",
+            "detail",
+            "edit",
+            "delete",
+            "import",
+            "import_confirm",
+            "import_template",
+            "setup",
+            "inline_assign",
+            "role_create",
+            "role_edit",
+            "role_delete",
+            "event_create",
+            "event_edit",
+            "event_delete",
+        )
+    },
     "soccer:results_entry": CapabilityRule(Cap.RESULTS_ENTER, SOCCER),
     "soccer:match_result_json": CapabilityRule(Cap.RESULTS_ENTER, "league"),
     "soccer:match_reopen": CapabilityRule(Cap.RESULTS_CORRECT, "league"),
@@ -574,6 +598,9 @@ class World:
     reservation: object
     slot: object
     shortlink: object
+    volunteer: object
+    volunteer_role: object
+    volunteer_event: object
 
 
 def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
@@ -657,11 +684,17 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
         reservation=reservation,
         slot=RescueReservationSlotFactory(reservation=reservation),
         shortlink=ShortLinkFactory(),
+        volunteer=VolunteerFactory(tournament=tournament),
+        volunteer_role=VolunteerRoleFactory(tournament=tournament),
+        volunteer_event=VolunteerEventFactory(tournament=tournament),
     )
 
 
 # What a ``pk`` kwarg means, by where it sits in the pattern (first match wins).
 _PK_KINDS = [
+    ("/volunteers/setup/roles/<int:pk>/", "volunteer_role"),
+    ("/volunteers/setup/events/<int:pk>/", "volunteer_event"),
+    ("/volunteers/<int:pk>/", "volunteer"),
     ("/stages/<int:pk>/", "stage"),
     ("/teams/<int:pk>/", "team"),
     ("/rescue/fields/<int:pk>/", "rescue_field"),
@@ -702,6 +735,9 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "module": world.module,
             "survey": world.survey,
             "reservation": world.reservation,
+            "volunteer": world.volunteer,
+            "volunteer_role": world.volunteer_role,
+            "volunteer_event": world.volunteer_event,
         }[kind].pk
 
     def file_pk():
