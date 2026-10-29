@@ -259,7 +259,7 @@ def photo_context(robot, day):
     }
 
 
-class RobotInspectionView(_RobotScopedMixin, TemplateView):
+class RobotInspectionView(TournamentLockedPostMixin, _RobotScopedMixin, TemplateView):
     """Record today's inspection for one robot; ``?date=`` shows another day read-only."""
 
     template_name = "soccer/inspection/robot.html"
@@ -272,7 +272,7 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
         form_class = build_inspection_form_class(self.profile.category)
         return self._render(form_class(initial=self._initial_for(today)))
 
-    def post(self, request, *args, **kwargs):
+    def locked_post(self, request, *args, **kwargs):
         form = build_inspection_form_class(self.profile.category)(request.POST)
         if not form.is_valid():
             return self._render(form, status=400)
@@ -416,8 +416,8 @@ class RobotInspectionClearView(TournamentLockedPostMixin, _RobotScopedMixin, Vie
 
     required_caps = Cap.SOCCER_INSPECTION_OVERRIDE
 
-    def post(self, request, *args, **kwargs):
-        note = (request.POST.get("clear_note") or "").strip()
+    def locked_post(self, request, *args, **kwargs):
+        note = (request.POST.get("clear_note") or "").strip()[:500]
         block = self.open_conditional()
         if block is None:
             messages.info(request, f"Robot {self.robot.number} has no open conditions.")

@@ -11,6 +11,9 @@ class TournamentLockedPostMixin:
 
     Dispatch's ``archive_lock`` check runs before the lock, so an archive that commits
     in between is only seen on the locked row: it still answers 423, nothing written.
+
+    A view that writes in its own ``post`` would shadow this mixin; it names that method
+    ``locked_post`` instead and this mixin calls it under the lock.
     """
 
     def post(self, request, *args, **kwargs):
@@ -19,4 +22,5 @@ class TournamentLockedPostMixin:
                 lock_tournament(self.tournament.pk)
             except TournamentArchived as exc:
                 return archived_response(request, exc.tournament)
-            return super().post(request, *args, **kwargs)
+            handler = getattr(self, "locked_post", None) or super().post
+            return handler(request, *args, **kwargs)
