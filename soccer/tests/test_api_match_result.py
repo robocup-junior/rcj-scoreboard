@@ -165,16 +165,20 @@ def test_happy_path_completes_consumes_and_audits(submit, match, token, scorer):
     assert token.consumed_at is not None
     entry = LogEntry.objects.get_for_object(match).latest("id")
     _assert_from_the_referee_app(entry, token, match, scorer)
+    assert entry.additional_data["event"] == "result_entered"
 
 
 def _assert_from_the_referee_app(entry, token, match, scorer):
     """The marker, actor and address every write of a submission carries."""
     assert entry.actor_id == scorer.pk
     assert entry.remote_addr == "127.0.0.1"
-    assert entry_markers(entry) == {
+    markers = entry_markers(entry)
+    markers.pop("event", None)  # a named event (#399) depends on the write, not the link
+    assert markers == {
         "via_token": {"id": token.pk, "match": match.code},
         "tournament_id": match.stage.league.tournament_id,
     }
+    assert entry.additional_data["source"] == "referee_app"
 
 
 def test_propagated_placeholder_is_audited_as_coming_from_the_referee_app(
