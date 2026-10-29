@@ -11,7 +11,7 @@ from django.urls import reverse
 
 from core.csv_import import COLUMNS
 from core.models import Team, TeamContact
-from core.tests.factories import LeagueFactory, TeamFactory
+from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
 from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
@@ -327,3 +327,153 @@ def test_one_address_may_be_a_contact_of_several_teams(host_client, league):
     host_client.post(_url("team_import_confirm", league))
     teams = TeamContact.objects.filter(email="pat@example.org").values_list("team__name", flat=True)
     assert sorted(teams) == ["Elsewhere", "One", "Two"]
+
+
+# Discord / phone / consent columns (#384).
+def _messaging_row(**cells):
+    return {
+        "name": "Team",
+        "country": "SK",
+        "contact_kind": "mentor",
+        "contact_email": "pat@example.org",
+        **cells,
+    }
+
+
+def test_messaging_columns_are_accepted_and_consent_recorded(host_client, host, league):
+    body = _contacts_body(
+        _messaging_row(
+            contact_discord="@Pat.M",
+            contact_phone="0049 151 234 5678",
+            contact_consent="yes",
+            contact_keep="yes",
+        )
+    )
+    _upload(host_client, league, body=body)
+    host_client.post(_url("team_import_confirm", league))
+    contact = TeamContact.objects.get(email="pat@example.org")
+    assert (contact.discord_handle, contact.phone) == ("pat.m", "+491512345678")
+    assert contact.keep_after_archive is True
+    assert contact.consent_source == "csv_import"
+    assert contact.consent_by == host
+    assert contact.consent_at is not None
+
+
+@pytest.mark.parametrize(
+    ("cells", "message"),
+    [
+        ({"contact_phone": "+491512345678"}, "needs contact_consent = yes"),
+        ({"contact_discord": "pat", "contact_consent": "no"}, "needs contact_consent = yes"),
+        ({"contact_keep": "yes"}, "contact_keep = yes needs contact_consent"),
+        ({"contact_consent": "maybe"}, "use yes or no"),
+        ({"contact_phone": "12", "contact_consent": "yes"}, "country code"),
+        ({"contact_discord": "a b", "contact_consent": "yes"}, "Discord username"),
+    ],
+)
+def test_messaging_row_errors_show_in_the_preview(host_client, league, cells, message):
+    response = _upload(host_client, league, body=_contacts_body(_messaging_row(**cells)))
+    assert message in response.content.decode()
+    assert _stash_key(league) not in host_client.session
+
+
+def test_preview_shows_handle_and_phone_for_staff(host_client, league):
+    row = _messaging_row(
+        contact_discord="pat.m", contact_phone="+491512345678", contact_consent="yes"
+    )
+    html = _upload(host_client, league, body=_contacts_body(row)).content.decode()
+    assert "Discord pat.m" in html and "+491512345678" in html
+    assert "deleted on archive" in html
+
+
+def test_reimport_without_the_new_cells_keeps_existing_values(host_client, host, league):
+    _upload(
+        host_client,
+        league,
+        body=_contacts_body(
+            _messaging_row(
+                contact_discord="pat.m",
+                contact_phone="+491512345678",
+                contact_consent="yes",
+                contact_keep="yes",
+            )
+        ),
+    )
+    host_client.post(_url("team_import_confirm", league))
+    first = TeamContact.objects.get()
+    other = UserFactory()
+    first.consent_by = other
+    first.save()
+
+    narrow = tuple(
+        c
+        for c in COLUMNS
+        if c not in {"contact_discord", "contact_phone", "contact_consent", "contact_keep"}
+    )
+    _upload(
+        host_client,
+        league,
+        body=_contacts_body(_messaging_row(contact_name="Pat Renamed"), columns=narrow),
+    )
+    host_client.post(_url("team_import_confirm", league))
+    contact = TeamContact.objects.get()
+    assert contact.name == "Pat Renamed"
+    assert (contact.discord_handle, contact.phone) == ("pat.m", "+491512345678")
+    assert contact.keep_after_archive is True
+    assert contact.consent_by == other
+    assert contact.consent_at == first.consent_at
+
+
+def test_reimport_consent_no_clears_the_stored_values(host_client, league):
+    _upload(
+        host_client,
+        league,
+        body=_contacts_body(_messaging_row(contact_discord="pat.m", contact_consent="yes")),
+    )
+    host_client.post(_url("team_import_confirm", league))
+    _upload(host_client, league, body=_contacts_body(_messaging_row(contact_consent="no")))
+    host_client.post(_url("team_import_confirm", league))
+    contact = TeamContact.objects.get()
+    assert (contact.discord_handle, contact.consent_at) == ("", None)
+
+
+def test_import_audit_log_never_holds_the_values(host_client, league):
+    _upload(
+        host_client,
+        league,
+        body=_contacts_body(
+            _messaging_row(
+                contact_discord="secretpat", contact_phone="+491512345678", contact_consent="yes"
+            )
+        ),
+    )
+    host_client.post(_url("team_import_confirm", league))
+    dump = " ".join(
+        f"{e.changes} {e.additional_data}"
+        for e in LogEntry.objects.filter(
+            content_type=ContentType.objects.get_for_model(TeamContact)
+        )
+    )
+    assert dump and "secretpat" not in dump and "1512345678" not in dump
+
+
+def test_confirm_consumes_the_stash_that_holds_the_numbers(host_client, league):
+    _upload(
+        host_client,
+        league,
+        body=_contacts_body(_messaging_row(contact_phone="+491512345678", contact_consent="yes")),
+    )
+    assert _stash_key(league) in host_client.session
+    host_client.post(_url("team_import_confirm", league))
+    assert _stash_key(league) not in host_client.session
+
+
+def test_upload_page_documents_the_messaging_columns(host_client, league):
+    html = host_client.get(_url("team_import", league)).content.decode()
+    for column in ("contact_discord", "contact_phone", "contact_consent", "contact_keep"):
+        assert column in html
+
+
+def test_example_download_has_messaging_cells_that_preview_cleanly(host_client, league):
+    body = host_client.get(_url("team_import_template", league)).content
+    html = _upload(host_client, league, body=body).content.decode()
+    assert "Discord juergen.m" in html

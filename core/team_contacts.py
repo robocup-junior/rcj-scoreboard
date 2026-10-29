@@ -4,8 +4,9 @@ import re
 
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
+from django.utils.timezone import now
 
-from core.models import Team, TeamContact
+from core.models import Team, TeamContact, normalize_discord, normalize_phone
 
 _EMAIL_RE = re.compile(r"[\w.!#$%&'*+/=?^`{|}~-]+@[\w.-]+\.[a-zA-Z]{2,}")
 
@@ -33,18 +34,93 @@ def legacy_contacts(mentor_email, mentor_name="", members=""):
 MAX_CONTACTS = 100
 
 
-def clean_contact(kind, name, email):
-    """One imported contact; errors name the field (``email: ...``)."""
+_YES = frozenset({"yes", "y", "true", "1", "x"})
+_NO = frozenset({"no", "n", "false", "0"})
+
+
+def parse_flag(value: str, label: str) -> bool | None:
+    """A yes/no cell: ``None`` when blank (leave the stored value alone)."""
+    value = (value or "").strip().lower()
+    if not value:
+        return None
+    if value in _YES:
+        return True
+    if value in _NO:
+        return False
+    raise ValidationError(f"{label}: use yes or no.")
+
+
+def clean_contact(kind, name, email, discord="", phone="", consent="", keep=""):
+    """One imported contact; errors name the field (``email: ...``).
+
+    Discord, phone and the two flags are optional cells. A key is in the result only when
+    its cell had a value, so a blank cell can carry the stored value over on re-import.
+    A handle or phone needs ``consent`` = yes (#384); ``keep`` = yes needs it too.
+    """
     kind = kind.strip().lower()
     if kind not in TeamContact.Kind.values:
         raise ValidationError("choose mentor or member.")
-    contact = TeamContact(kind=kind, name=name.strip(), email=email.strip().lower())
+    contact = TeamContact(
+        kind=kind,
+        name=name.strip(),
+        email=email.strip().lower(),
+        discord_handle=normalize_discord(discord),
+        phone=normalize_phone(phone),
+    )
+    consent_flag = parse_flag(consent, "contact_consent")
+    keep_flag = parse_flag(keep, "contact_keep")
+    if (contact.discord_handle or contact.phone) and consent_flag is not True:
+        raise ValidationError("a Discord handle or phone needs contact_consent = yes.")
+    if keep_flag and consent_flag is not True:
+        raise ValidationError("contact_keep = yes needs contact_consent = yes.")
+    contact.consent_at = now() if consent_flag else None  # checked above; stored later
     try:
-        contact.full_clean(exclude=["team"], validate_unique=False, validate_constraints=False)
+        contact.full_clean(
+            exclude=["team", "consent_at"], validate_unique=False, validate_constraints=False
+        )
     except ValidationError as exc:
         problems = (f"{key}: {msg}" for key, msgs in exc.message_dict.items() for msg in msgs)
         raise ValidationError("; ".join(problems)) from exc
-    return {"email": contact.email, "name": contact.name, "kind": contact.kind}
+    result = {"email": contact.email, "name": contact.name, "kind": contact.kind}
+    if contact.discord_handle:
+        result["discord_handle"] = contact.discord_handle
+    if contact.phone:
+        result["phone"] = contact.phone
+    if consent_flag is not None:
+        result["consent"] = consent_flag
+    if keep_flag is not None:
+        result["keep_after_archive"] = keep_flag
+    return result
+
+
+def contact_fields(contact: dict, old: dict | None, importer) -> dict:
+    """The ``TeamContact`` field values to store for imported ``contact``.
+
+    ``old`` is the same address's stored messaging and consent fields, snapshotted before
+    the team's contacts are replaced; blank cells carry them over. Consent given in the
+    file is recorded as ``csv_import`` by ``importer``, unless the contact already had it.
+    """
+    old = old or {}
+    fields = {"email": contact["email"], "name": contact["name"], "kind": contact["kind"]}
+    consent = contact.get("consent")
+    if consent is False:
+        return fields  # consent withdrawn: nothing stays, whatever the old row held
+    fields["discord_handle"] = contact.get("discord_handle") or old.get("discord_handle", "")
+    fields["phone"] = contact.get("phone") or old.get("phone", "")
+    keep = contact.get("keep_after_archive")
+    fields["keep_after_archive"] = old.get("keep_after_archive", False) if keep is None else keep
+    if old.get("consent_at"):
+        for key in ("consent_at", "consent_by_id", "consent_source"):
+            fields[key] = old[key]
+    elif consent:
+        fields.update(
+            consent_at=now(),
+            consent_by=importer,
+            consent_source=TeamContact.ConsentSource.CSV_IMPORT,
+        )
+    else:  # nothing consented to: nothing to carry over either
+        fields.update(discord_handle="", phone="", keep_after_archive=False)
+    return fields
 
 
 def parse_contact_lines(text):

@@ -21,7 +21,15 @@ from core.affiliation import (
 from core.models import League
 from core.team_contacts import MAX_CONTACTS, clean_contact, parse_contact_lines
 
-CONTACT_COLUMNS = ("contact_kind", "contact_name", "contact_email")
+CONTACT_COLUMNS = (
+    "contact_kind",
+    "contact_name",
+    "contact_email",
+    "contact_discord",
+    "contact_phone",
+    "contact_consent",
+    "contact_keep",
+)
 AFFILIATION_COLUMNS = ("organizations", "regions")
 # Header order of the example file. Only the contact and affiliation columns are optional.
 COLUMNS = (
