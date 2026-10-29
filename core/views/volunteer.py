@@ -5,6 +5,7 @@ from collections import Counter
 from functools import cached_property
 
 from django.contrib import messages
+from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Case, Count, IntegerField, Q, Value, When
@@ -555,16 +556,16 @@ def _preview_context(view, rows, summary, *, has_errors=False, **extra) -> dict:
     }
 
 
-def _stash_needs_confirmation(stash) -> bool:
-    """A stash from before the counts were stored asks whenever it names a staff role."""
-    summary = stash["summary"]
-    if "staff_grants" in summary:
-        return needs_staff_confirmation(summary)
-    return any(
-        row["action"] == "create" and spec["builtin"]
-        for row in stash["rows"]
-        for spec in row["data"]["assigned_role_specs"]
-    )
+class _Unconfirmed(Exception):
+    """Rolls back an unticked confirm that grants staff roles the preview did not count.
+
+    That happens when a grant is revoked or an account removed after the preview, or for
+    a stash saved before the preview counted them. ``effects`` are the real counts.
+    """
+
+    def __init__(self, effects):
+        super().__init__()
+        self.effects = effects
 
 
 def _where(row) -> str:
@@ -596,20 +597,9 @@ class VolunteerImportConfirmView(_VolunteerManagerMixin, View):
     def post(self, request, *args, **kwargs):
         key = _session_key_for(self.tournament)
         stash = request.session.get(key)
-        if stash and _stash_needs_confirmation(stash) and request.POST.get("confirm_staff") != "on":
-            # The stash stays, so ticking the box and retrying works.
-            return render(
-                request,
-                "volunteer/import_preview.html",
-                _preview_context(
-                    self,
-                    stash["rows"],
-                    stash["summary"],
-                    confirm_error="Tick the box to confirm the staff roles, accounts and "
-                    "emails before importing.",
-                ),
-                status=400,
-            )
+        ticked = request.POST.get("confirm_staff") == "on"
+        if stash and not ticked and needs_staff_confirmation(stash["summary"]):
+            return self.ask_to_confirm(stash, stash["summary"])
         # Popped up front: every other outcome (success or failure) consumes the stash.
         request.session.pop(key, None)
         if not stash:
@@ -619,11 +609,22 @@ class VolunteerImportConfirmView(_VolunteerManagerMixin, View):
         self.created_roles = 0
         self.granted = []
         self.grantable = grantable_keys(request.user, self.tournament)
+        users = get_user_model().objects
         try:
             with transaction.atomic():
+                accounts_before = users.count()
                 self.role_pks = self.ensure_roles(stash["rows"])
                 for row in stash["rows"]:
                     self.apply_row(row)
+                grants = sum(len(keys) for _, keys in self.granted)
+                if grants and not ticked:
+                    new_accounts = users.count() - accounts_before
+                    raise _Unconfirmed(
+                        {"staff_grants": grants, "new_accounts": new_accounts, "emails": grants}
+                    )
+        except _Unconfirmed as unconfirmed:
+            request.session[key] = stash
+            return self.ask_to_confirm(stash, {**stash["summary"], **unconfirmed.effects})
         except Volunteer.DoesNotExist:
             return self.fail(f"Import failed{_where(row)}: volunteer was deleted after preview.")
         except (IntegrityError, ValidationError) as exc:
@@ -653,6 +654,21 @@ class VolunteerImportConfirmView(_VolunteerManagerMixin, View):
             f"{summary['update']} updated{role_note}.",
         )
         return redirect(self.url("tournament:volunteer_list"))
+
+    def ask_to_confirm(self, stash, summary):
+        """The preview again, with the staff box; the stash stays so a ticked retry works."""
+        return render(
+            self.request,
+            "volunteer/import_preview.html",
+            _preview_context(
+                self,
+                stash["rows"],
+                summary,
+                confirm_error="Tick the box to confirm the staff roles, accounts and "
+                "emails before importing.",
+            ),
+            status=400,
+        )
 
     def apply_row(self, row):
         data = row["data"]

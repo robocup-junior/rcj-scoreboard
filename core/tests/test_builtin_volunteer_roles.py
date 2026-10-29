@@ -514,6 +514,67 @@ def test_import_confirm_without_the_staff_tick_changes_nothing_and_keeps_the_pre
     assert len(mail.outbox) == 1
 
 
+def _confirm_asks_for_the_tick_then_imports(host_client, tournament, email):
+    """An unticked confirm that would grant a role writes and mails nothing, shows the box
+    with the real counts and keeps the stash; the ticked retry imports."""
+    mail.outbox.clear()
+    refused = host_client.post(_url("volunteer_import_confirm", tournament))
+
+    assert refused.status_code == 400
+    body = refused.content.decode()
+    assert "Tick the box" in body
+    assert 'name="confirm_staff"' in body
+    assert "1 staff role granted" in body
+    assert _held(tournament, email) == set()
+    assert not Volunteer.objects.filter(tournament=tournament, email=email).exists()
+    assert mail.outbox == []
+
+    host_client.post(_url("volunteer_import_confirm", tournament), {"confirm_staff": "on"})
+    assert _held(tournament, email) == {JUDGE}
+    assert len(mail.outbox) == 1
+
+
+def test_import_confirm_asks_again_when_a_grant_was_revoked_after_the_preview(
+    host_client, tournament
+):
+    known = get_user_model().objects.create_user(email="known@example.test")
+    grant = StaffGrant.objects.create(user=known, tournament=tournament, role=JUDGE)
+    row = {
+        "first_name": "K",
+        "last_name": "K",
+        "email": "known@example.test",
+        "assigned_roles": "Rescue judge",
+    }
+    preview = host_client.post(_url("volunteer_import", tournament), {"csv_file": _upload(row)})
+    # Already held, so the preview grants nothing and asks for no tick.
+    assert preview.context["summary"]["staff_grants"] == 0
+    assert 'name="confirm_staff"' not in preview.content.decode()
+    grant.delete()
+
+    _confirm_asks_for_the_tick_then_imports(host_client, tournament, "known@example.test")
+
+
+def test_import_confirm_asks_for_the_tick_on_a_stash_saved_before_the_counts(
+    host_client, tournament
+):
+    row = {
+        "first_name": "J",
+        "last_name": "J",
+        "email": "j@example.test",
+        "assigned_roles": "Rescue judge",
+    }
+    host_client.post(_url("volunteer_import", tournament), {"csv_file": _upload(row)})
+    session = host_client.session
+    key = f"volunteer_import:{tournament.pk}"
+    stash = session[key]
+    for count in ("staff_grants", "new_accounts", "emails"):
+        del stash["summary"][count]
+    session[key] = stash
+    session.save()
+
+    _confirm_asks_for_the_tick_then_imports(host_client, tournament, "j@example.test")
+
+
 def test_import_without_staff_roles_needs_no_tick(host_client, tournament):
     preview = host_client.post(
         _url("volunteer_import", tournament),
