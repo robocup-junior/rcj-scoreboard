@@ -5,7 +5,15 @@ from django.contrib.auth import get_user_model
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import League, Stage, StageEntry, Team, Tournament, TournamentMembership
+from core.models import (
+    Field,
+    League,
+    Stage,
+    StageEntry,
+    Team,
+    Tournament,
+    TournamentMembership,
+)
 from core.tests.factories import (
     LeagueFactory,
     TeamFactory,
@@ -16,6 +24,7 @@ from soccer import standings
 from soccer.catigoal.committer import ImportConflict, commit_plan
 from soccer.catigoal.params import ImportParams
 from soccer.catigoal.planner import build_plan
+from soccer.catigoal.presenter import plan_to_context
 from soccer.catigoal.snapshot import load_snapshot
 from soccer.models import (
     Match,
@@ -456,3 +465,73 @@ def test_snapshot_reads_only_catigoal_keyed_rows():
     assert snapshot.tournament == t
     assert snapshot.league_pk_by_abbrev == {"OPEN": league.pk}
     assert snapshot.team_pk_by_cid == {2163: team.pk}
+
+
+class TestFieldLeagues:
+    """A match only lands on a field ``Field.usable_by`` lets its league use."""
+
+    PITCH = "Field 5 (1vs1 Standard Kit)"
+
+    def _restrict_pitch_away_from_match_1(self):
+        """Pin the pitch to a league other than match 1's."""
+        match = _match("rcje26", 1)
+        other = League.objects.filter(tournament=match.stage.league.tournament).exclude(
+            pk=match.stage.league_id
+        )[0]
+        Field.objects.get(name=self.PITCH).leagues.set([other])
+        return match
+
+    def test_plan_reports_the_field_and_leaves_it_unset(self, actor):
+        _import(actor, "RCJE26")
+        match = self._restrict_pitch_away_from_match_1()
+        before = match.field_id
+        params = ImportParams(region_slug="germany", slug="RCJE26", default_country="BR")
+        fixture = feed("RCJE26", edit_matches=_republish(1, pitch=self.PITCH))
+        plan = build_plan(fixture, params, load_snapshot("RCJE26"))
+
+        refused = [w.message for w in plan.warnings if w.kind == "field_not_usable"]
+        assert len(refused) == 1 and "Match 1 " in refused[0] and self.PITCH in refused[0]
+        assert next(m for m in plan.matches if m.sequence == 1).field_name is None
+        sections = {label: kinds for _, label, kinds in plan_to_context(plan)["warning_sections"]}
+        assert "field_not_usable" in {
+            k["kind"] for k in sections["Needs your attention before importing"]
+        }
+
+        result = commit_plan(plan, params, actor=actor)
+        match.refresh_from_db()
+        assert match.field_id is None and before is not None
+        assert result.warnings == []  # the plan already reported it
+
+    def test_commit_refuses_a_field_restricted_after_the_preview(self, actor):
+        _import(actor, "RCJE26")
+        # Match 1 is new to this import: drop it locally so the plan creates it again.
+        Match.objects.filter(pk=_match("rcje26", 1).pk).delete()
+        params = ImportParams(region_slug="germany", slug="RCJE26", default_country="BR")
+        fixture = feed("RCJE26", edit_matches=_republish(1, pitch=self.PITCH))
+        plan = build_plan(fixture, params, load_snapshot("RCJE26"))
+        assert not [w for w in plan.warnings if w.kind == "field_not_usable"]
+        planned = next(m for m in plan.matches if m.sequence == 1)
+        assert planned.action == "create" and planned.field_name == self.PITCH
+
+        # The field is pinned to another league between preview and confirm.
+        league_of_1 = League.objects.get(
+            tournament__slug="rcje26", abbrev=planned.league_abbrev.upper()
+        )
+        other = League.objects.filter(tournament__slug="rcje26").exclude(pk=league_of_1.pk)[0]
+        Field.objects.get(name=self.PITCH).leagues.set([other])
+
+        result = commit_plan(plan, params, actor=actor)
+        assert _match("rcje26", 1).field_id is None
+        assert [w.kind for w in result.warnings] == ["field_not_usable"]
+        assert "Match 1 " in result.warnings[0].message
+
+    def test_a_field_listing_the_league_is_still_assigned(self, actor):
+        _import(actor, "RCJE26")
+        match = _match("rcje26", 1)
+        Field.objects.get(name=self.PITCH).leagues.set([match.stage.league])
+        result = _import(
+            actor, "RCJE26", feed("RCJE26", edit_matches=_republish(1, pitch=self.PITCH))
+        )
+        match.refresh_from_db()
+        assert match.field.name == self.PITCH
+        assert result.warnings == []

@@ -18,10 +18,11 @@ from django.shortcuts import redirect, render
 from django.views import View
 from django.views.generic.edit import FormView
 
+from core.archive import TournamentArchived, lock_tournament
 from core.crud import FormPageMixin
 from core.forms.referee import RefereeImportUploadForm
-from core.mixins import CapabilityRequiredMixin
-from core.models import League, Team, Tournament
+from core.mixins import CapabilityRequiredMixin, archived_response
+from core.models import League, Team
 from core.referee_import import (
     COLUMNS,
     assignment_problems,
@@ -289,6 +290,8 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
         try:
             with transaction.atomic():
                 self.apply(stash["rows"], set(stash["columns"]))
+        except TournamentArchived as exc:
+            return archived_response(request, exc.tournament)
         except _ImportAborted as exc:
             return self.fail(f"Import aborted: {exc} No rows were committed.")
         except IntegrityError:
@@ -319,8 +322,9 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
         # Unchanged rows matched the referee as it was at preview: nothing to write.
         rows = [row for row in rows if row["action"] in ("create", "update")]
         # Serialise concurrent confirms on this tournament, then re-check everything
-        # that could have changed since the preview before writing a single row.
-        tournament = Tournament.objects.select_for_update().get(pk=self.tournament.pk)
+        # that could have changed since the preview before writing a single row,
+        # starting with an archive that landed after dispatch's check.
+        tournament = lock_tournament(self.tournament.pk)
         self.check_windows(tournament, rows, columns)
         updates = [row for row in rows if row["action"] == "update"]
         referees = {

@@ -10,6 +10,7 @@ from auditlog.models import LogEntry
 from django.db import transaction
 from django.utils import timezone
 
+from core.archive import TournamentArchived
 from core.audit import created_changes, log_bulk, log_change
 from core.models import Field
 from soccer.fixtures.common import actor_context
@@ -209,6 +210,14 @@ def _apply_changes(changes, *, persist):
     return placements
 
 
+def _lock_schedule(stage):
+    """``_lock_tournament_rows``, refusing an archive that landed after the view's check."""
+    try:
+        _lock_tournament_rows(stage)
+    except TournamentArchived as exc:
+        raise ScheduleChangeError([str(exc)]) from exc
+
+
 def change_schedule(changes, *, actor=None, persist=True):
     """All selected rows change together, or none do. Preview follows the same checks."""
     if not persist:
@@ -216,14 +225,14 @@ def change_schedule(changes, *, actor=None, persist=True):
     if not changes:
         raise ScheduleChangeError(["Select at least one match."])
     with transaction.atomic(), actor_context(actor):
-        _lock_tournament_rows(changes[0].match.stage)
+        _lock_schedule(changes[0].match.stage)
         return _apply_changes(changes, persist=True)
 
 
 def resolve_match(match, *, version, actor=None):
     """Auto-place exactly this match, preserving all other fixtures and assignments."""
     with transaction.atomic(), actor_context(actor):
-        _lock_tournament_rows(match.stage)
+        _lock_schedule(match.stage)
         match = Match.objects.select_related("stage__league__tournament__schedule_template").get(
             pk=match.pk
         )

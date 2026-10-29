@@ -15,6 +15,7 @@ from django.shortcuts import get_object_or_404
 from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, UpdateView
 
+from core.archive_views import TournamentLockedPostMixin
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.field import FieldAvailabilityForm, FieldForm
 from core.mixins import (
@@ -115,7 +116,8 @@ class _FieldFormMixin(UniqueRaceMixin, FormPageMixin, NextUrlMixin, CapabilityRe
         return safe_next_url(self.request) or self.url("tournament:field_list")
 
 
-class FieldCreateView(_FieldFormMixin, _FieldScopedMixin, CreateView):
+# Create, edit and delete re-check the archive on the locked tournament row (#213).
+class FieldCreateView(TournamentLockedPostMixin, _FieldFormMixin, _FieldScopedMixin, CreateView):
     submit_label = "Create"
 
     def get_form_title(self):
@@ -136,7 +138,7 @@ class FieldCreateView(_FieldFormMixin, _FieldScopedMixin, CreateView):
         return self.url("tournament:field_list")
 
 
-class FieldUpdateView(_FieldFormMixin, _FieldScopedMixin, UpdateView):
+class FieldUpdateView(TournamentLockedPostMixin, _FieldFormMixin, _FieldScopedMixin, UpdateView):
     def get_object(self, queryset=None):
         return self.field
 
@@ -167,7 +169,9 @@ class FieldUpdateView(_FieldFormMixin, _FieldScopedMixin, UpdateView):
         )
 
 
-class FieldDeleteView(CapabilityRequiredMixin, _FieldScopedMixin, ConfirmDeleteView):
+class FieldDeleteView(
+    TournamentLockedPostMixin, CapabilityRequiredMixin, _FieldScopedMixin, ConfirmDeleteView
+):
     required_caps = Cap.TOURNAMENT_FIELDS_MANAGE
 
     def get_object(self, queryset=None):
@@ -203,7 +207,8 @@ class FieldDeleteView(CapabilityRequiredMixin, _FieldScopedMixin, ConfirmDeleteV
         return ctx
 
 
-class _AvailabilityMixin(CapabilityRequiredMixin, _FieldScopedMixin):
+# Window create, edit and delete re-check the archive on the locked tournament row (#213).
+class _AvailabilityMixin(TournamentLockedPostMixin, CapabilityRequiredMixin, _FieldScopedMixin):
     required_caps = Cap.TOURNAMENT_FIELDS_MANAGE
     pk_url_kwarg = "aid"
     context_object_name = "window"
