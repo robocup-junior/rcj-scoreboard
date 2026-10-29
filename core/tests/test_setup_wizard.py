@@ -41,7 +41,7 @@ def test_overview_points_at_the_first_open_step(host_client, templated):
     assert response.context["resume"]["step"].key == "leagues"
     assert b"RoboCupJunior standard" in response.content
     LeagueFactory(tournament=templated)
-    assert host_client.get(_url("", templated)).context["resume"]["step"].key == "days"
+    assert host_client.get(_url("", templated)).context["resume"]["step"].key == "venue"
 
 
 def test_the_leagues_step_preticks_the_templates_selectable_leagues(host_client, templated):
