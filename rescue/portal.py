@@ -16,6 +16,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.generic import View
 
 from core.archive import lock_tournament
+from core.audit import audit_context
 from core.mixins import CapabilityRequiredMixin, archive_lock
 from core.models import League, Team, Tournament
 from core.roles import Cap, Sport
@@ -109,7 +110,15 @@ class TeamPortalMixin:
         )
         if locked := archive_lock(self, request, self.tournament, back_url=home):
             return locked
-        return super().dispatch(request, *args, **kwargs)
+        # Every write of a portal request names the team's portal; the actor stays the
+        # signed-in contact in account mode, and is nobody on a private link.
+        with audit_context(
+            additional_data={
+                "source": "portal",
+                "via_portal": {"team": self.team.pk, "name": self.team.name},
+            }
+        ):
+            return super().dispatch(request, *args, **kwargs)
 
     #: A view that renders without touching the profile sets this, so a first visit
     #: through an account does not write on a GET (see ``TeamPortalHomeView``).
