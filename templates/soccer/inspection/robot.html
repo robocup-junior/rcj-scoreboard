@@ -1,15 +1,33 @@
 {% extends "soccer/inspection/_robot_base.html" %}
-{% load nav_extras static %}
+{% load nav_extras static tz %}
 
 {% block robot_actions %}<span class="muted">{{ today }}{% if is_past_day %} · past day (committee edit){% endif %}</span>{% endblock %}
 
 {% block robot_body %}
+  {% if upcoming_matches %}
+    <div class="panel" id="pregame">
+      <div class="panel-head"><div class="panel-title">Inspection before a game</div></div>
+      <div class="panel-body">
+        <p class="muted mb-2">This league inspects every robot right before each game. It is a full inspection, recorded for one match. Nothing is recorded until you save the checklist below.</p>
+        <form method="get" class="photo-upload-row">
+          <select name="match" class="form-select" aria-label="Match">
+            {% for m in upcoming_matches %}
+              <option value="{{ m.code }}"{% if pregame_match and pregame_match.pk == m.pk %} selected{% endif %}>{% if forloop.first %}Next: {% endif %}Match {{ m.code }}{% if m.scheduled_start %} · {% timezone tournament.timezone %}{{ m.scheduled_start|date:"D H:i" }}{% endtimezone %}{% endif %}{% if m.field %} · {{ m.field.short_name }}{% endif %}</option>
+            {% endfor %}
+          </select>
+          <button type="submit" class="btn btn-outline-primary">Inspect for this match</button>
+          {% if pregame_match %}<a class="btn btn-outline-secondary" href="{% url 'soccer:robot_inspection' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number %}">Regular inspection</a>{% endif %}
+        </form>
+      </div>
+    </div>
+  {% endif %}
   <div class="panel{% if saved == 'checklist' %} just-saved{% endif %}" id="checklist">
     <div class="panel-head">
-      <div class="panel-title">Checklist</div>
+      <div class="panel-title">Checklist{% if pregame_match %} · for match {{ pregame_match.code }}{% endif %}</div>
     </div>
     <form method="post" novalidate class="panel-body">
       {% csrf_token %}
+      {% if pregame_match %}<input type="hidden" name="match" value="{{ pregame_match.code }}">{% endif %}
       {% if is_past_day %}<input type="hidden" name="date" value="{{ today|date:'Y-m-d' }}">{% endif %}
       {% include "_error_summary.html" %}
       {# Measurement criteria in a two-column grid; result + notes full width. #}

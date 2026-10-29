@@ -114,6 +114,7 @@ class MatchEditView(MatchEditAccessMixin, View):
             ).exists()
         )
         context["inspection_blocks"] = match_block(match)
+        context["can_inspect"] = Cap.SOCCER_INSPECT in context["caps"]
         context["can_clear_conditions"] = Cap.SOCCER_INSPECTION_OVERRIDE in context["caps"]
         if Cap.REFEREES_MANAGE in context["caps"] and match.is_assignable:
             assignees = list(

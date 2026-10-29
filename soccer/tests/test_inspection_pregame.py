@@ -1,0 +1,186 @@
+"""Pre-game inspections (#403): a full inspection recorded for one match, never by default."""
+
+import datetime as dt
+from urllib.parse import quote, urlencode
+
+import pytest
+from django.urls import reverse
+
+from core.models import StaffGrant
+from core.tests.factories import TeamFactory, UserFactory
+from soccer.inspection import tournament_today
+from soccer.models import Inspection, Match
+from soccer.tests.factories import (
+    InspectionFactory,
+    LeagueInspectionProfileFactory,
+    MatchFactory,
+    RobotFactory,
+)
+from soccer.tests.test_inspection_views import FULL_PASS
+from tests.audit_guard import unlogged_writes
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture
+def profile(league):
+    return LeagueInspectionProfileFactory(
+        league=league, category="infrared", robots_per_team=1, mode="every_game"
+    )
+
+
+@pytest.fixture
+def team(league, profile):
+    team = TeamFactory(league=league)
+    RobotFactory(team=team, number=1)
+    return team
+
+
+@pytest.fixture
+def inspector_client(client, tournament):
+    user = UserFactory()
+    StaffGrant.objects.create(user=user, tournament=tournament, role="soccer.inspector")
+    client.force_login(user)
+    return client
+
+
+def two_matches(stage, team):
+    now = dt.datetime.now(dt.UTC)
+    first = MatchFactory(stage=stage, home_team=team, scheduled_start=now + dt.timedelta(hours=1))
+    second = MatchFactory(stage=stage, home_team=team, scheduled_start=now + dt.timedelta(hours=3))
+    return first, second
+
+
+def robot_url(team, **query):
+    league = team.league
+    url = reverse(
+        "soccer:robot_inspection",
+        kwargs={
+            "slug": league.tournament.slug,
+            "abbrev": league.abbrev,
+            "team_pk": team.pk,
+            "number": 1,
+        },
+    )
+    return url + ("?" + urlencode(query) if query else "")
+
+
+class TestPregame:
+    def test_nothing_is_created_by_opening_the_page(self, inspector_client, stage, team):
+        first, _ = two_matches(stage, team)
+        page = inspector_client.get(robot_url(team)).content.decode()
+        assert "Inspection before a game" in page and f"Match {first.code}" in page
+        inspector_client.get(robot_url(team, match=first.code))
+        assert not Inspection.objects.exists()
+
+    def test_a_plain_save_records_no_match(self, inspector_client, stage, team):
+        first, _ = two_matches(stage, team)
+        inspector_client.post(robot_url(team), FULL_PASS)
+        inspection = Inspection.objects.get()
+        assert inspection.for_match_id is None
+        assert match_needs(first) == ["pregame_inspection"]  # a plain inspection never counts
+
+    def test_a_full_inspection_for_the_next_match(self, inspector_client, stage, team):
+        first, second = two_matches(stage, team)
+        page = inspector_client.get(robot_url(team, match=first.code)).content.decode()
+        assert f'name="match" value="{first.code}"' in page
+        resp = inspector_client.post(robot_url(team), {**FULL_PASS, "match": first.code})
+        assert resp.status_code == 302 and f"match={quote(first.code, safe='')}" in resp["Location"]
+        inspection = Inspection.objects.get()
+        assert inspection.for_match == first and inspection.inspected_by is not None
+        assert inspection.measurements.count() > 5  # the normal full checklist
+        assert match_needs(first) == [] and match_needs(second) == ["pregame_inspection"]
+
+    def test_registering_ahead_for_a_later_match_is_a_deliberate_choice(
+        self, inspector_client, stage, team
+    ):
+        _, second = two_matches(stage, team)
+        inspector_client.post(robot_url(team), {**FULL_PASS, "match": second.code})
+        assert Inspection.objects.get().for_match == second
+
+    def test_resaving_updates_the_same_record_and_a_plain_one_coexists(
+        self, inspector_client, stage, team
+    ):
+        first, _ = two_matches(stage, team)
+        inspector_client.post(robot_url(team), {**FULL_PASS, "match": first.code})
+        inspector_client.post(
+            robot_url(team),
+            {**FULL_PASS, "match": first.code, "result": "fail", "crit_handle": "false"},
+        )
+        inspector_client.post(robot_url(team), FULL_PASS)
+        today = tournament_today(stage.league.tournament)
+        assert Inspection.objects.filter(inspection_date=today).count() == 2
+        assert Inspection.objects.get(for_match=first).result == "fail"
+
+    def test_a_conditional_pregame_inspection_blocks_until_met(self, inspector_client, stage, team):
+        first, _ = two_matches(stage, team)
+        inspector_client.post(
+            robot_url(team),
+            {**FULL_PASS, "match": first.code, "result": "conditional", "conditions": "Tape it"},
+        )
+        assert match_needs(first) == ["conditions"]
+
+    @pytest.mark.parametrize("case", ["third_team", "reported", "bye", "unknown"])
+    def test_refused_matches(self, inspector_client, stage, team, case):
+        first, _ = two_matches(stage, team)
+        if case == "third_team":
+            code = MatchFactory(stage=stage).code
+        elif case == "reported":
+            with unlogged_writes("test data: a reported match"):
+                Match.objects.filter(pk=first.pk).update(status=Match.Status.COMPLETED)
+            code = first.code
+        elif case == "bye":
+            code = MatchFactory(stage=stage, home_team=team, away_team=None, is_bye=True).code
+        else:
+            code = "NOPE"
+        resp = inspector_client.post(robot_url(team), {**FULL_PASS, "match": code})
+        assert resp.status_code == 400
+        assert not Inspection.objects.exists()
+
+    def test_refused_in_daily_mode(self, inspector_client, stage, team, profile):
+        first, _ = two_matches(stage, team)
+        profile.mode = "daily"
+        profile.save()
+        resp = inspector_client.post(robot_url(team), {**FULL_PASS, "match": first.code})
+        assert resp.status_code == 400 and not Inspection.objects.exists()
+        assert (
+            "Inspection before a game" not in inspector_client.get(robot_url(team)).content.decode()
+        )
+
+    def test_two_inspections_one_day_only_with_different_matches(self, stage, team):
+        first, second = two_matches(stage, team)
+        robot = team.robots.get()
+        InspectionFactory(robot=robot, for_match=first)
+        InspectionFactory(robot=robot, for_match=second)
+        from django.db import IntegrityError, transaction
+
+        with pytest.raises(IntegrityError), transaction.atomic():
+            InspectionFactory(robot=robot, for_match=first)
+
+    def test_match_page_links_to_the_pregame_form(self, scorer_client, host_client, stage, team):
+        first, _ = two_matches(stage, team)
+        url = reverse(
+            "soccer:match_edit", kwargs={"slug": stage.league.tournament.slug, "code": first.code}
+        )
+        page = host_client.get(url).content.decode()
+        assert "Inspect robot 1 now" in page and f"?match={quote(first.code)}" in page
+
+
+def test_activity_tags_put_a_pregame_inspection_in_gameplay_with_its_match(stage, team):
+    from auditlog.models import LogEntry
+
+    first, _ = two_matches(stage, team)
+    inspection = InspectionFactory(robot=team.robots.get(), for_match=first)
+    entry = LogEntry.objects.filter(object_pk=str(inspection.pk)).first()
+    assert entry.additional_data["category"] == "gameplay"
+    assert entry.additional_data["involves"]["match_id"] == first.pk
+
+
+def match_needs(match):
+    from soccer.inspection_rules import match_clearances
+
+    match = Match.objects.select_related("stage__league__tournament", "home_team", "away_team").get(
+        pk=match.pk
+    )
+    clearance = match_clearances([match])[(match.pk, "home")]
+    return [str(need) for need in clearance.robots[0].needs]
