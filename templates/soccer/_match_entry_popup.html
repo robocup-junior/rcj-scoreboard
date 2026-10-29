@@ -1,0 +1,8 @@
+{# Body of the Ctrl+K match popup: one results-entry row plus its referee-app form. #}
+{% include "soccer/_match_results_entry_row.html" %}
+{% if m.row_state == "enterable" %}
+  <form id="{{ refapp_prefix }}{{ m.code }}" method="post" hidden
+        action="{% url 'soccer:match_referee_app' slug=tournament.slug code=m.code %}">
+    {% csrf_token %}
+  </form>
+{% endif %}

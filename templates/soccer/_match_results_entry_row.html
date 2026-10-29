@@ -1,4 +1,5 @@
 {# One match row in three states: enterable (form), scored (read-only result) or waiting for teams. #}
+{# The "readonly" state is the popup's archived-tournament view of an enterable row. #}
 {# Needs `m` (annotated by MatchResultsEntryView), `tournament` and `display_tz`. #}
 {% if m.row_state == "enterable" %}
   <form class="mre-row is-unscored" data-code="{{ m.code }}"
@@ -19,14 +20,14 @@
 
     <div class="mre-status" role="status"></div>
   </form>
-{% elif m.row_state == "scored" %}
+{% elif m.row_state == "scored" or m.row_state == "readonly" %}
   <div class="mre-row is-scored" data-code="{{ m.code }}">
     <div class="mre-team mre-team-home">{{ m.home_team.name|default:m.home_placeholder|default:"—" }}</div>
     <div class="mre-score">
       <span class="mre-result">{{ m.result_label|default:"—" }}</span>
     </div>
     <div class="mre-team mre-team-away">{{ m.away_team.name|default:m.away_placeholder|default:"—" }}</div>
-    <span class="pill ok mre-state">{{ m.status_display }}</span>
+    <span class="pill {% if m.row_state == "readonly" %}mute{% else %}ok{% endif %} mre-state">{{ m.status_display }}</span>
 
     {% include "soccer/_match_results_entry_meta.html" %}
   </div>

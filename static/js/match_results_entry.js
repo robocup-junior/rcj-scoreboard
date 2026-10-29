@@ -1,7 +1,10 @@
 // Results-entry grid: per-row JSON submit, a saved row stays in its slot (and
 // stays listed until reload), a live "N of M left to score" counter and
-// Enter-moves-to-next-row. Text from the network or DOM only ever goes
-// through textContent, and every href passes through safeUrl().
+// Enter-moves-to-next-row. The handlers are delegated on `document`, so they
+// also drive rows inside the Ctrl+K match popup (kbar.js). Text from JSON
+// responses and the DOM only ever goes through textContent and every href
+// passes through safeUrl(). The one HTML insertion is the popup's row fragment
+// (kbar.js): same-origin, text/html only, rendered and escaped by Django.
 (function () {
   "use strict";
 
@@ -104,6 +107,13 @@
   // Skip siblings without an enabled number input (group headers, locked,
   // saved or placeholder rows, empty state).
   function focusNextRow(row) {
+    var popup = row.closest("dialog");
+    if (popup) {
+      // Nothing follows a popup row; keep focus inside the dialog.
+      var close = popup.querySelector("[data-popup-close]");
+      if (close) close.focus();
+      return;
+    }
     for (var next = row.nextElementSibling; next; next = next.nextElementSibling) {
       var input = next.querySelector('input[type="number"]:not(:disabled)');
       if (input) {
@@ -111,6 +121,16 @@
         return;
       }
     }
+  }
+
+  // A row saved in the popup is also on the results page behind it: mark it there too.
+  // decrementRemaining() counts each code once, so the counter moves by one.
+  function markPageRowBehindPopup(row, payload) {
+    if (!row.closest("dialog") || !row.dataset.code) return;
+    var behind = document.querySelector(
+      ".mre-rows form.mre-row[data-code=\"" + CSS.escape(row.dataset.code) + "\"]"
+    );
+    if (behind && behind.dataset.scored !== "1") markScored(behind, payload);
   }
 
   function renderFieldErrors(row, errors) {
@@ -132,6 +152,7 @@
       setStatusError(row, "Unexpected response from server.");
     } else if (status === 200 && body.ok === true) {
       markScored(row, body);
+      markPageRowBehindPopup(row, body);
       decrementRemaining(row.dataset.code);
       focusNextRow(row);
     } else if (status === 409 && body.reason === "conflict") {
@@ -189,25 +210,23 @@
   }
 
   function wire() {
-    document.querySelectorAll("form.mre-row").forEach(function (row) {
-      row.addEventListener("submit", function (event) {
-        event.preventDefault();
-        submitRow(row);
-      });
+    document.addEventListener("submit", function (event) {
+      var row = event.target;
+      if (!row.matches || !row.matches("form.mre-row")) return;
+      event.preventDefault();
+      submitRow(row);
     });
-    var rowsContainer = document.querySelector(".mre-rows");
-    if (rowsContainer) {
-      rowsContainer.addEventListener("keydown", function (event) {
-        if (event.key !== "Enter" || !event.target.matches('input[type="number"]')) return;
-        var form = event.target.closest("form.mre-row");
-        if (form) {
-          event.preventDefault();
-          form.requestSubmit();
-        }
-      });
-    }
 
-    // "/" focuses the jump-to-code input unless the user is already typing somewhere.
+    document.addEventListener("keydown", function (event) {
+      if (event.key !== "Enter" || !event.target.matches || !event.target.matches('input[type="number"]')) return;
+      var form = event.target.closest("form.mre-row");
+      if (form) {
+        event.preventDefault();
+        form.requestSubmit();
+      }
+    });
+
+    // "/" focuses the in-page jump-to-code input unless the user is already typing somewhere.
     document.addEventListener("keydown", function (event) {
       if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return;
       var target = event.target;
@@ -222,6 +241,5 @@
     });
   }
 
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", wire);
-  else wire();
+  wire();
 })();

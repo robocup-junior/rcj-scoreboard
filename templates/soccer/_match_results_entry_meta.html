@@ -8,10 +8,10 @@
   <span class="mre-where">{{ m.field.name|default:"—" }}</span>
   {% if m.row_state == "enterable" %}
     <span class="mre-todo">To score</span>
-    <button type="submit" form="refapp-{{ m.code }}" class="mre-refapp-link">
+    <button type="submit" form="{{ refapp_prefix|default:'refapp-' }}{{ m.code }}" class="mre-refapp-link">
       Referee app <span aria-hidden="true">↗</span>
     </button>
-  {% elif m.row_state == "scored" %}
+  {% elif m.row_state == "scored" or m.row_state == "readonly" %}
     <a class="mre-open-link" href="{% url 'soccer:match_edit' slug=tournament.slug code=m.code %}">Edit</a>
   {% else %}
     <a class="mre-open-link" href="{% url 'soccer:match_edit' slug=tournament.slug code=m.code %}">Open →</a>

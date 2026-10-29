@@ -2428,6 +2428,35 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .side-item .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-left: auto; flex: none; }
 .side-item .count + .dot { margin-left: 0; }
 
+/* Ctrl+K match popup (kbar.js): one results-entry row in a native dialog. */
+.match-popup {
+  width: min(680px, calc(100vw - 24px));
+  max-height: calc(100vh - 48px);
+  padding: 0;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 24px 60px rgba(20, 16, 10, 0.28);
+}
+.match-popup::backdrop { background: rgba(20, 16, 10, 0.45); }
+.match-popup-title { margin: 0; padding: 14px 52px 10px 18px; font-size: 15px; font-weight: 600; border-bottom: 1px solid var(--line); }
+.match-popup-title:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.match-popup-body .mre-row { border-top: 0; }
+.match-popup-close {
+  position: absolute; top: 8px; right: 10px; width: 32px; height: 32px;
+  border: 0; border-radius: 6px; background: none; color: var(--mute);
+  font-size: 22px; line-height: 1; cursor: pointer;
+}
+.match-popup-close:hover { background: var(--surface-2); color: var(--ink); }
+.match-popup-close:focus-visible { outline: 2px solid var(--accent); }
+/* A code that matched nothing, shown under the jump box that was used. */
+.jump-miss {
+  z-index: 60; max-width: min(360px, calc(100vw - 16px));
+  padding: 6px 10px; border-radius: 6px;
+  background: var(--danger-soft); border: 1px solid rgba(77, 11, 24, 0.18);
+  color: var(--danger); font-size: 12.5px;
+}
 /* Referee page: the "Add conflicts" team list can be long. */
 .referee-conflict-teams .form-check-input + .form-check-label { overflow-wrap: anywhere; }
 .referee-conflict-teams [id$="teams"] { max-height: 20rem; overflow-y: auto; columns: 16rem; column-gap: 24px; }
