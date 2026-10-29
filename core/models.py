@@ -752,7 +752,7 @@ class EventBlock(models.Model):
     source_note = models.CharField(max_length=200, blank=True)
     public = models.BooleanField(
         default=True,
-        help_text="Info blocks only: may show on team and public pages (imported ones follow the feed).",
+        help_text="Public blocks may show on team calendars and public pages; turn off to keep this one staff-only.",
     )
     created_at = models.DateTimeField(auto_now_add=True)
 
