@@ -10,13 +10,13 @@ from core.models import StaffGrant, TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from rescue.conflicts import active_rules, conflict_reasons
 from rescue.documents import (
-    RescueDocumentReviewer,
-    RescueTeamDocument,
+    DocumentReviewer,
+    TeamDocument,
     sync_reviewer_rows,
 )
 from rescue.materials import ensure_material
 from rescue.portal import get_or_create_team_profile
-from rescue.review import RescueDocumentReview, RescueReviewAssignment, sync_review_blocks
+from rescue.review import DocumentReview, ReviewAssignment, sync_review_blocks
 from soccer.models import RefereeTeamConflict
 from soccer.tests.factories import RefereeFactory
 
@@ -30,7 +30,7 @@ def world():
     config, _ = ensure_material(league, "tdp")
     team = TeamFactory(league=league, name="Alpha")
     profile = get_or_create_team_profile(team)
-    document = RescueTeamDocument.objects.create(
+    document = TeamDocument.objects.create(
         profile=profile, config=config, answers={"electrical": "<p>x</p>"}
     )
     reviewer = UserFactory()
@@ -84,7 +84,7 @@ def test_a_soccer_reviewer_scores_with_the_level_picker(client, world):
     assert bad.status_code == 400 and "Pick one of the levels" in bad.content.decode()
     ok = client.post(_url(world, "team", team_pk=world["team"].pk), {**scores, "action": "submit"})
     assert ok.status_code == 302
-    review = RescueDocumentReview.objects.get(document=world["document"])
+    review = DocumentReview.objects.get(document=world["document"])
     assert review.submitted_at is not None
     assert sorted(set(review.scores.values())) == [1, 3]  # bonus items 0/1, the rest 0/1/3/5
 
@@ -148,16 +148,16 @@ def test_naming_a_conflicted_reviewer_warns_and_a_confirmation_is_logged(client,
     TournamentMembership.objects.create(user=host, tournament=world["tournament"], role="host")
     client.force_login(host)
     block = world["config"].review_blocks.first()
-    row = RescueDocumentReviewer.objects.get(user=reviewer, league=world["league"])
+    row = DocumentReviewer.objects.get(user=reviewer, league=world["league"])
     data = {"action": "add", "review_block": block.pk, "reviewer": row.pk, "team": team.pk}
     page = client.post(_url(world, "assignments"), data, follow=True)
     assert "conflict of interest" in page.content.decode()
-    assert not RescueReviewAssignment.objects.exists()
+    assert not ReviewAssignment.objects.exists()
     client.post(_url(world, "assignments"), {**data, "confirm_conflict": "1"})
-    assignment = RescueReviewAssignment.objects.get()
+    assignment = ReviewAssignment.objects.get()
     assert assignment.conflict_confirmed
     entry = LogEntry.objects.filter(
-        content_type__model="rescuereviewassignment", action=LogEntry.Action.CREATE
+        content_type__model="reviewassignment", action=LogEntry.Action.CREATE
     ).get()
     assert entry.additional_data["conflict_confirmed"] == {"reviewer": reviewer.email}
     # The host's confirmation lifts the conflict for that team only.
@@ -168,7 +168,7 @@ def test_naming_a_conflicted_reviewer_warns_and_a_confirmation_is_logged(client,
 def test_an_all_teams_assignment_leaves_conflicted_teams_out(client, world):
     other = TeamFactory(league=world["league"], name="Bravo")
     profile = get_or_create_team_profile(other)
-    RescueTeamDocument.objects.create(profile=profile, config=world["config"])
+    TeamDocument.objects.create(profile=profile, config=world["config"])
     world["team"].contacts.create(email=world["reviewer"].email, kind="mentor")
     client.force_login(world["reviewer"])
     html = client.get(_url(world, "queue")).content.decode()
@@ -241,7 +241,7 @@ def test_the_queue_query_count_is_flat_in_the_number_of_teams(client, world):
     few = count()
     for i in range(30):
         team = TeamFactory(league=world["league"], name=f"T{i}")
-        RescueTeamDocument.objects.create(
+        TeamDocument.objects.create(
             profile=get_or_create_team_profile(team), config=world["config"]
         )
     assert count() == few

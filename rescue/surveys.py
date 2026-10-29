@@ -53,7 +53,7 @@ unset/empty -> every team in the tournament (excluding the answering team
 itself), not zero teams.
 
 Gating is three independent, server-validated conditions, mirroring
-``rescue/documents.py``'s ``RescueTeamDocument.is_editable`` split:
+``rescue/documents.py``'s ``TeamDocument.is_editable`` split:
 ``opens_at`` (visibility -- the page itself renders a clean "opens on
 <date>" state before this, fixing the source's own bug where only the API
 enforced ``open``, not the page render, which showed a broken-looking
@@ -218,7 +218,7 @@ class Survey(models.Model):
     def save(self, *args, **kwargs):
         # Skips validation on Django's raw save() path; run the invariants
         # explicitly so malformed questions cannot persist programmatically.
-        # Mirrors RescueDocumentConfig.save()/clean().
+        # Mirrors DocumentConfig.save()/clean().
         self.clean()
         super().save(*args, **kwargs)
 
@@ -293,7 +293,7 @@ class SurveyAnswer(models.Model):
 class SurveyFileAnswer(models.Model):
     """One uploaded file answering a ``file``-type question. Re-uploading
     the same question replaces (delete+recreate) rather than accumulating,
-    mirroring ``rescue.documents.RescueDocumentFile``."""
+    mirroring ``rescue.documents.DocumentFile``."""
 
     answer = models.ForeignKey(SurveyAnswer, on_delete=models.CASCADE, related_name="files")
     question_id = models.CharField(max_length=64)

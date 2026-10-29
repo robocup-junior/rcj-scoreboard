@@ -8,10 +8,10 @@ from django.utils import timezone
 
 from core.models import StaffGrant, TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
-from rescue.documents import RescueDocumentReviewer, RescueTeamDocument
+from rescue.documents import DocumentReviewer, TeamDocument
 from rescue.materials import ensure_soccer_materials
 from rescue.portal import get_or_create_team_profile
-from rescue.review import RescueDocumentReview, compute_material_scores
+from rescue.review import DocumentReview, compute_material_scores
 from soccer import award_ranking as ar
 from soccer.models import AwardScore
 
@@ -27,17 +27,17 @@ def league():
 
 def _review(league, team, kind, levels, *, reviewer=None, submitted=True):
     """A review of ``team``'s ``kind`` giving each question the level in ``levels`` (by order)."""
-    from rescue.documents import RescueDocumentConfig
+    from rescue.documents import DocumentConfig
 
-    config = RescueDocumentConfig.objects.get(league=league, kind=kind)
+    config = DocumentConfig.objects.get(league=league, kind=kind)
     reviewer = reviewer or UserFactory()
-    RescueDocumentReviewer.objects.get_or_create(user=reviewer, league=league)
-    document, _ = RescueTeamDocument.objects.get_or_create(
+    DocumentReviewer.objects.get_or_create(user=reviewer, league=league)
+    document, _ = TeamDocument.objects.get_or_create(
         profile=get_or_create_team_profile(team), config=config
     )
     questions = [q for b in config.review_blocks.all() for q in b.questions.all()]
     scores = {str(q.id): levels[i] for i, q in enumerate(questions)}
-    return RescueDocumentReview.objects.create(
+    return DocumentReview.objects.create(
         document=document,
         reviewer=reviewer,
         scores=scores,
@@ -46,9 +46,9 @@ def _review(league, team, kind, levels, *, reviewer=None, submitted=True):
 
 
 def _score(league, team, kind):
-    from rescue.documents import RescueDocumentConfig
+    from rescue.documents import DocumentConfig
 
-    config = RescueDocumentConfig.objects.get(league=league, kind=kind)
+    config = DocumentConfig.objects.get(league=league, kind=kind)
     return compute_material_scores(config)[team.pk]["score"]
 
 
@@ -81,7 +81,7 @@ def test_drafts_and_strangers_do_not_count_and_scores_average(league):
     _review(league, team, "poster", [5] * 6)
     _review(league, team, "poster", [1] * 6)
     assert _score(league, team, "poster") == Decimal("3.00")  # the average level is 3 of 5
-    document = RescueTeamDocument.objects.get(profile__team=team, config__kind="poster")
+    document = TeamDocument.objects.get(profile__team=team, config__kind="poster")
     document.penalty_percent = 20
     document.save()
     assert _score(league, team, "poster") == Decimal("2.40")

@@ -1,5 +1,5 @@
 /**
- * Visual block/question builder for RescueDocumentConfig, replacing the
+ * Visual block/question builder for DocumentConfig, replacing the
  * v1 raw-JSON textarea with add/remove/reorder controls and per-type
  * fields -- mirrors the source CMS's Angular block/question editor
  * (rcj-rescue-cms-1/views/document/form_editor.pug) minus the pieces

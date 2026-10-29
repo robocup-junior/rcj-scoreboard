@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 
 from core.models import League, Stage, Team
-from rescue.documents import RescueDocumentConfig
+from rescue.documents import DocumentConfig
 from rescue.review import compute_material_scores
 from soccer import standings
 from soccer.models import SOCCER_LEAGUE_APP, AwardScore
@@ -92,9 +92,9 @@ def award_ranking(league: League) -> AwardRanking:
     scoring = scoring_for(league.tournament)
     places = gameplay_places(league)
     configs = list(
-        RescueDocumentConfig.objects.filter(league=league, enabled=True)
-        .exclude(kind=RescueDocumentConfig.Kind.DOCUMENT)
-        .exclude(requirement=RescueDocumentConfig.Requirement.OFF)
+        DocumentConfig.objects.filter(league=league, enabled=True)
+        .exclude(kind=DocumentConfig.Kind.DOCUMENT)
+        .exclude(requirement=DocumentConfig.Requirement.OFF)
         .order_by("order", "id")
     )
     counted = [c for c in configs if c.counts_toward_ranking]

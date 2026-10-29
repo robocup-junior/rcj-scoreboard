@@ -219,24 +219,24 @@ TAGS: dict[str, Tags] = {
     "rescue.RescueMap": Tags(SETUP, leagues=("stage__league_id",)),
     "rescue.RescueRun": Tags(GAMEPLAY, leagues=("stage__league_id",), teams=("team_id",)),
     "soccer.AwardScore": Tags(SETUP, leagues=("team__league_id",), teams=("team_id",)),
-    "rescue.RescueDocumentConfig": Tags(SETUP, leagues=("league_id",)),
-    "rescue.RescueTeamDocument": Tags(
+    "rescue.DocumentConfig": Tags(SETUP, leagues=("league_id",)),
+    "rescue.TeamDocument": Tags(
         SETUP, leagues=("profile__team__league_id",), teams=("profile__team_id",)
     ),
-    "rescue.RescueDocumentFile": Tags(
+    "rescue.DocumentFile": Tags(
         SETUP,
         leagues=("document__profile__team__league_id",),
         teams=("document__profile__team_id",),
     ),
-    "rescue.RescueDocumentReviewer": Tags(ACCESS, leagues=("league_id",)),
-    "rescue.RescueDocumentReview": Tags(
+    "rescue.DocumentReviewer": Tags(ACCESS, leagues=("league_id",)),
+    "rescue.DocumentReview": Tags(
         SETUP,
         leagues=("document__profile__team__league_id",),
         teams=("document__profile__team_id",),
     ),
-    "rescue.RescueReviewBlock": Tags(SETUP, leagues=("league_id",)),
-    "rescue.RescueReviewQuestion": Tags(SETUP, leagues=("review_block__league_id",)),
-    "rescue.RescueReviewAssignment": Tags(
+    "rescue.ReviewBlock": Tags(SETUP, leagues=("league_id",)),
+    "rescue.ReviewQuestion": Tags(SETUP, leagues=("review_block__league_id",)),
+    "rescue.ReviewAssignment": Tags(
         ACCESS, leagues=("review_block__league_id",), teams=("team_id",)
     ),
     "rescue.RescueTeamProfile": Tags(ACCESS, leagues=("team__league_id",), teams=("team_id",)),

@@ -367,17 +367,17 @@ from rescue.cabinet import CabinetFile  # noqa: E402, F401
 # file layout). Same bare-import-for-migration-autodetection reason as
 # the CabinetFile import above.
 from rescue.documents import (  # noqa: E402
-    RescueDocumentConfig,
-    RescueDocumentFile,
-    RescueDocumentReview,
-    RescueDocumentReviewer,
-    RescueTeamDocument,
+    DocumentConfig,
+    DocumentFile,
+    DocumentReview,
+    DocumentReviewer,
+    TeamDocument,
 )
 
 # Reservation / slot booking feature — models physically live in
 # rescue/reservations.py (alongside their views, per the migration plan's
 # file layout). Same bare-import-for-migration-autodetection reason as
-# the CabinetFile/RescueDocumentConfig imports above.
+# the CabinetFile/DocumentConfig imports above.
 from rescue.reservations import (  # noqa: E402, F401
     RescueReservation,
     RescueReservationBooking,
@@ -387,18 +387,18 @@ from rescue.reservations import (  # noqa: E402, F401
 # Document review (rubric blocks/questions/assignment) feature — models
 # physically live in rescue/review.py (alongside their views, per the
 # migration plan's file layout). Same bare-import-for-migration-
-# autodetection reason as the CabinetFile/RescueDocumentConfig imports
+# autodetection reason as the CabinetFile/DocumentConfig imports
 # above.
 from rescue.review import (  # noqa: E402
-    RescueReviewAssignment,
-    RescueReviewBlock,
-    RescueReviewQuestion,
+    ReviewAssignment,
+    ReviewBlock,
+    ReviewQuestion,
 )
 
 # Survey / Questionnaire feature — models physically live in
 # rescue/surveys.py (alongside their views, per the migration plan's file
 # layout). Same bare-import-for-migration-autodetection reason as the
-# CabinetFile/RescueDocumentConfig/Reservation imports above.
+# CabinetFile/DocumentConfig/Reservation imports above.
 from rescue.surveys import (  # noqa: E402, F401
     Survey,
     SurveyAnswer,
@@ -408,7 +408,7 @@ from rescue.surveys import (  # noqa: E402, F401
 # Technical Challenge feature — model physically lives in
 # rescue/technical_challenge.py (alongside its view), per the migration
 # plan's file layout. Same bare-import-for-migration-autodetection reason
-# as the CabinetFile/RescueDocumentConfig imports above.
+# as the CabinetFile/DocumentConfig imports above.
 from rescue.technical_challenge import RescueTechnicalChallengeScore  # noqa: E402, F401
 
 audit_register(
@@ -420,14 +420,14 @@ audit_register(
 for _model, _path in (
     # Team documents and their review (#402): the answers are logged in full (the old text
     # must stay available); the Activity page shows long values collapsed.
-    (RescueDocumentConfig, "tournament"),
-    (RescueTeamDocument, "profile__team__league__tournament"),
-    (RescueDocumentFile, "document__profile__team__league__tournament"),
-    (RescueDocumentReviewer, "league__tournament"),
-    (RescueDocumentReview, "document__profile__team__league__tournament"),
-    (RescueReviewBlock, "league__tournament"),
-    (RescueReviewQuestion, "review_block__league__tournament"),
-    (RescueReviewAssignment, "review_block__league__tournament"),
+    (DocumentConfig, "tournament"),
+    (TeamDocument, "profile__team__league__tournament"),
+    (DocumentFile, "document__profile__team__league__tournament"),
+    (DocumentReviewer, "league__tournament"),
+    (DocumentReview, "document__profile__team__league__tournament"),
+    (ReviewBlock, "league__tournament"),
+    (ReviewQuestion, "review_block__league__tournament"),
+    (ReviewAssignment, "review_block__league__tournament"),
     (RescueRound, "tournament"),
     (RescueField, "tournament"),
     (RescueMap, "stage__league__tournament"),

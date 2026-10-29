@@ -23,18 +23,18 @@ def team_materials(team, portal_token):
     from django.urls import reverse
     from django.utils import timezone
 
-    from rescue.documents import RescueDocumentConfig, RescueTeamDocument
+    from rescue.documents import DocumentConfig, TeamDocument
 
     configs = list(
-        RescueDocumentConfig.objects.filter(league=team.league, enabled=True)
-        .exclude(kind=RescueDocumentConfig.Kind.DOCUMENT)
-        .exclude(requirement=RescueDocumentConfig.Requirement.OFF)
+        DocumentConfig.objects.filter(league=team.league, enabled=True)
+        .exclude(kind=DocumentConfig.Kind.DOCUMENT)
+        .exclude(requirement=DocumentConfig.Requirement.OFF)
     )
     if not configs:
         return []
     documents = {
         d.config_id: d
-        for d in RescueTeamDocument.objects.filter(profile__team=team, config__in=configs).exclude(
+        for d in TeamDocument.objects.filter(profile__team=team, config__in=configs).exclude(
             submitted_at=None
         )
     }
@@ -53,7 +53,7 @@ def team_materials(team, portal_token):
                 "overdue": bool(deadline) and deadline < now,
                 "closed": bool(deadline)
                 and deadline < now
-                and config.late_policy == RescueDocumentConfig.LatePolicy.CLOSED,
+                and config.late_policy == DocumentConfig.LatePolicy.CLOSED,
                 "url": reverse(
                     "materials:team_material",
                     kwargs={

@@ -92,7 +92,7 @@ def test_draft_review_shows_as_draft(client):
 
 
 def test_file_only_submission_is_not_shown_as_missing(client, settings, tmp_path):
-    """File questions are stored as ``RescueDocumentFile`` rows, not in
+    """File questions are stored as ``DocumentFile`` rows, not in
     ``answers``: an upload-only submission still counts, on this page and on
     the per-league queue it links to."""
     settings.MEDIA_ROOT = tmp_path

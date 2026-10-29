@@ -3,7 +3,7 @@
 per-reviewer completion status + reminders (RescueReviewStatusView), and
 the rewritten reviewer-facing queue/scoring form
 (RescueDocumentReviewQueueView / RescueDocumentReviewFormView) against
-the new RescueReviewBlock/RescueReviewQuestion/RescueReviewAssignment
+the new ReviewBlock/ReviewQuestion/ReviewAssignment
 models.
 
 Scope: everything the deleted RescueDocumentBlockReviewer-era
@@ -29,10 +29,10 @@ from core.mail_models import OutboundEmail
 from core.models import TournamentMembership
 from core.tests.factories import TeamFactory, TournamentFactory, UserFactory
 from rescue.models import (
-    RescueDocumentFile,
-    RescueDocumentReview,
-    RescueReviewAssignment,
+    DocumentFile,
+    DocumentReview,
     RescueTeamProfile,
+    ReviewAssignment,
 )
 from rescue.portal import get_or_create_team_profile
 from rescue.tests.factories import (
@@ -115,7 +115,7 @@ def test_add_blank_team_creates_all_teams_assignment(client):
         {"action": "add", "review_block": block.pk, "reviewer": reviewer.pk, "team": ""},
     )
     assert resp.status_code in (302, 303)
-    assignment = RescueReviewAssignment.objects.get(review_block=block, reviewer=reviewer)
+    assignment = ReviewAssignment.objects.get(review_block=block, reviewer=reviewer)
     assert assignment.team is None
     assert any("all teams" in m for m in _messages(resp))
 
@@ -133,7 +133,7 @@ def test_add_with_team_creates_team_scoped_assignment(client):
         {"action": "add", "review_block": block.pk, "reviewer": reviewer.pk, "team": team.pk},
     )
     assert resp.status_code in (302, 303)
-    assignment = RescueReviewAssignment.objects.get(review_block=block, reviewer=reviewer)
+    assignment = ReviewAssignment.objects.get(review_block=block, reviewer=reviewer)
     assert assignment.team_id == team.id
 
 
@@ -148,7 +148,7 @@ def test_add_duplicate_does_not_create_second_row_shows_info(client):
     client.post(_assignments_url(tournament, league), payload)
     resp = client.post(_assignments_url(tournament, league), payload)
 
-    assert RescueReviewAssignment.objects.filter(review_block=block, reviewer=reviewer).count() == 1
+    assert ReviewAssignment.objects.filter(review_block=block, reviewer=reviewer).count() == 1
     assert any("already exists" in m for m in _messages(resp))
 
 
@@ -164,7 +164,7 @@ def test_remove_deletes_assignment_in_same_league(client):
         _assignments_url(tournament, league), {"action": "remove", "assignment_pk": assignment.pk}
     )
     assert resp.status_code in (302, 303)
-    assert not RescueReviewAssignment.objects.filter(pk=assignment.pk).exists()
+    assert not ReviewAssignment.objects.filter(pk=assignment.pk).exists()
 
 
 def test_remove_cross_league_assignment_is_not_deletable(client):
@@ -183,7 +183,7 @@ def test_remove_cross_league_assignment_is_not_deletable(client):
         {"action": "remove", "assignment_pk": other_assignment.pk},
     )
     assert resp.status_code in (302, 303)
-    assert RescueReviewAssignment.objects.filter(pk=other_assignment.pk).exists()
+    assert ReviewAssignment.objects.filter(pk=other_assignment.pk).exists()
 
 
 # ---------------------------------------------------------------------------
@@ -210,7 +210,7 @@ def test_csv_preview_valid_stashes_session_without_writing_db(client):
         _assignments_url(tournament, league), {"action": "csv_preview", "file": upload}
     )
     assert resp.status_code in (302, 303)
-    assert RescueReviewAssignment.objects.count() == 0
+    assert ReviewAssignment.objects.count() == 0
     rows = client.session[_session_key(league)]
     assert len(rows) == 2
     assert any("Previewing 2 assignment" in m for m in _messages(resp))
@@ -234,11 +234,11 @@ def test_csv_execute_commits_previewed_rows(client):
 
     resp = client.post(_assignments_url(tournament, league), {"action": "csv_execute"})
     assert resp.status_code in (302, 303)
-    assert RescueReviewAssignment.objects.filter(review_block=block, reviewer=reviewer).count() == 2
-    assert RescueReviewAssignment.objects.filter(
+    assert ReviewAssignment.objects.filter(review_block=block, reviewer=reviewer).count() == 2
+    assert ReviewAssignment.objects.filter(
         review_block=block, reviewer=reviewer, team=team
     ).exists()
-    assert RescueReviewAssignment.objects.filter(
+    assert ReviewAssignment.objects.filter(
         review_block=block, reviewer=reviewer, team__isnull=True
     ).exists()
     assert any("Imported 2 new assignment" in m for m in _messages(resp))
@@ -252,7 +252,7 @@ def test_csv_execute_without_pending_preview_shows_error_and_no_op(client):
 
     resp = client.post(_assignments_url(tournament, league), {"action": "csv_execute"})
     assert resp.status_code in (302, 303)
-    assert RescueReviewAssignment.objects.count() == 0
+    assert ReviewAssignment.objects.count() == 0
     assert any("Nothing to import" in m for m in _messages(resp))
 
 
@@ -266,10 +266,10 @@ def test_csv_execute_second_run_after_consumed_session_is_a_no_op(client):
     upload = _csv_upload([f"{reviewer_user.email},{block.title},"])
     client.post(_assignments_url(tournament, league), {"action": "csv_preview", "file": upload})
     client.post(_assignments_url(tournament, league), {"action": "csv_execute"})
-    assert RescueReviewAssignment.objects.count() == 1
+    assert ReviewAssignment.objects.count() == 1
 
     resp = client.post(_assignments_url(tournament, league), {"action": "csv_execute"})
-    assert RescueReviewAssignment.objects.count() == 1
+    assert ReviewAssignment.objects.count() == 1
     assert any("Nothing to import" in m for m in _messages(resp))
 
 
@@ -299,7 +299,7 @@ def test_csv_preview_with_nul_shows_file_error_no_session(client):
     assert resp.status_code in (302, 303)
     assert any("NUL" in m for m in _messages(resp))
     assert _session_key(league) not in client.session
-    assert RescueReviewAssignment.objects.count() == 0
+    assert ReviewAssignment.objects.count() == 0
 
 
 def test_csv_preview_unknown_reviewer_email_shows_error_no_session(client):
@@ -314,7 +314,7 @@ def test_csv_preview_unknown_reviewer_email_shows_error_no_session(client):
     )
     assert any("no granted reviewer" in m for m in _messages(resp))
     assert _session_key(league) not in client.session
-    assert RescueReviewAssignment.objects.count() == 0
+    assert ReviewAssignment.objects.count() == 0
 
 
 def test_csv_preview_unknown_block_title_shows_error_no_session(client):
@@ -619,7 +619,7 @@ def test_form_on_an_archived_tournament_shows_the_saved_review_and_inserts_nothi
     resp = client.get(_form_url(tournament, league, team))
     assert resp.status_code == 200
     assert [row["value"] for row in resp.context["questions"]] == [""]
-    assert RescueDocumentReview.objects.filter(document=document).count() == 1
+    assert DocumentReview.objects.filter(document=document).count() == 1
 
 
 def test_form_on_an_archived_tournament_404s_a_team_without_a_document(client):
@@ -663,7 +663,7 @@ def test_form_post_draft_saves_scores_keyed_by_question_id(client):
         _form_url(tournament, league, team), {"action": "draft", str(question.id): "4"}
     )
     assert resp.status_code in (302, 303)
-    review = RescueDocumentReview.objects.get(document__profile__team=team, reviewer=reviewer_user)
+    review = DocumentReview.objects.get(document__profile__team=team, reviewer=reviewer_user)
     assert review.scores == {str(question.id): 4}
     assert review.submitted_at is None
 
@@ -684,7 +684,7 @@ def test_form_post_submit_action_stamps_submitted_at(client):
         _form_url(tournament, league, team), {"action": "submit", str(question.id): "5"}
     )
     assert resp.status_code in (302, 303)
-    review = RescueDocumentReview.objects.get(document__profile__team=team, reviewer=reviewer_user)
+    review = DocumentReview.objects.get(document__profile__team=team, reviewer=reviewer_user)
     assert review.scores == {str(question.id): 5}
     assert review.submitted_at is not None
 
@@ -707,7 +707,7 @@ def test_form_post_out_of_range_value_returns_400_with_inline_error(client):
     assert resp.status_code == 400
     row = next(r for r in resp.context["questions"] if r["question"] == question)
     assert any("between 1 and 6" in e for e in row["errors"])
-    review = RescueDocumentReview.objects.get(document__profile__team=team, reviewer=reviewer_user)
+    review = DocumentReview.objects.get(document__profile__team=team, reviewer=reviewer_user)
     assert review.scores == {}
 
 
@@ -744,7 +744,7 @@ def test_form_post_required_question_blocks_submit_when_unscored(client):
     resp = client.post(_form_url(tournament, league, team), {"action": "submit"})
     assert resp.status_code == 400
     assert any("Every required question" in e for e in resp.context["form_errors"])
-    review = RescueDocumentReview.objects.get(document__profile__team=team, reviewer=reviewer_user)
+    review = DocumentReview.objects.get(document__profile__team=team, reviewer=reviewer_user)
     assert review.submitted_at is None
 
 
@@ -760,7 +760,7 @@ def test_form_post_draft_allows_gaps_for_required_question(client):
 
     resp = client.post(_form_url(tournament, league, team), {"action": "draft"})
     assert resp.status_code in (302, 303)
-    review = RescueDocumentReview.objects.get(document__profile__team=team, reviewer=reviewer_user)
+    review = DocumentReview.objects.get(document__profile__team=team, reviewer=reviewer_user)
     assert review.scores == {}
     assert review.submitted_at is None
 
@@ -816,7 +816,7 @@ def test_form_first_submit_saves(client):
         _form_url(tournament, league, team), {"action": "submit", str(question.id): "3"}
     )
     assert resp.status_code in (302, 303)
-    review = RescueDocumentReview.objects.get(document__profile__team=team, reviewer=reviewer_user)
+    review = DocumentReview.objects.get(document__profile__team=team, reviewer=reviewer_user)
     assert review.scores == {str(question.id): 3}
     assert review.submitted_at is not None
 
@@ -864,7 +864,7 @@ def test_form_confirmed_resubmit_overwrites_scores_and_stamp(client):
         _form_url(tournament, league, team), {"action": "submit", str(question.id): "6"}
     )
     assert resp.status_code in (302, 303)
-    review = RescueDocumentReview.objects.get(document__profile__team=team, reviewer=reviewer_user)
+    review = DocumentReview.objects.get(document__profile__team=team, reviewer=reviewer_user)
     assert review.scores == {str(question.id): 6}
     assert review.submitted_at > first
 
@@ -917,7 +917,7 @@ def _submission(league, team):
     document = RescueTeamDocumentFactory(
         profile=get_or_create_team_profile(team), answers={"q_text": "<p>Our robot</p>"}
     )
-    return RescueDocumentFile.objects.create(
+    return DocumentFile.objects.create(
         document=document,
         question_id="q_pdf",
         file=SimpleUploadedFile("tdp.pdf", b"%PDF-1.4 tdp"),

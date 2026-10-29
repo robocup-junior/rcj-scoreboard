@@ -10,8 +10,8 @@ from django.urls import reverse
 from core.models import StaffGrant, TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from rescue.documents import (
-    RescueDocumentConfig,
-    RescueTeamDocument,
+    DocumentConfig,
+    TeamDocument,
     _validate_answers,
     validate_blocks_shape,
 )
@@ -65,7 +65,7 @@ def test_templates_and_catalogue_are_valid():
 def test_defaults_follow_the_decisions(league):
     assert ensure_soccer_materials(league) == 4
     assert ensure_soccer_materials(league) == 0  # idempotent
-    configs = {c.kind: c for c in RescueDocumentConfig.objects.filter(league=league)}
+    configs = {c.kind: c for c in DocumentConfig.objects.filter(league=league)}
     assert configs["tdp"].requirement == "required" and configs["tdp"].hand_in == "form"
     assert configs["poster"].requirement == "required" and configs["poster"].hand_in == "file"
     assert configs["video"].requirement == "optional" and configs["video"].hand_in == "link"
@@ -86,8 +86,8 @@ def test_hub_sets_up_defaults_and_lists_the_grid(client, host, tournament, leagu
     page = client.get(_hub(tournament))
     assert page.status_code == 200 and "Not set up" in page.content.decode()
     assert client.post(_hub(tournament)).status_code == 302
-    assert RescueDocumentConfig.objects.filter(league=league).count() == 4
-    assert not RescueDocumentConfig.objects.filter(league__league_type="rescue").exists()
+    assert DocumentConfig.objects.filter(league=league).count() == 4
+    assert not DocumentConfig.objects.filter(league__league_type="rescue").exists()
     page = client.get(_hub(tournament)).content.decode()
     assert "Required" in page and "Not set up" not in page and "Review only" in page
 
@@ -107,7 +107,7 @@ def test_hub_needs_the_documents_capability(client, tournament, league):
 def test_any_material_can_be_switched_off_including_video(client, host, league):
     url = _config_url(league, "video")
     assert client.get(url).status_code == 200
-    config = RescueDocumentConfig.objects.get(league=league, kind="video")
+    config = DocumentConfig.objects.get(league=league, kind="video")
     data = {
         "requirement": "off",
         "hand_in": "link",
@@ -159,12 +159,12 @@ def test_an_archived_first_read_creates_nothing(client, host, tournament, league
     tournament.save()
     response = client.get(_config_url(league, "tdp"))
     assert response.status_code == 200 and response.context["read_only"]
-    assert not RescueDocumentConfig.objects.exists()
+    assert not DocumentConfig.objects.exists()
 
 
 def _answers(config, **post):
     profile = RescueTeamProfileFactory(team=TeamFactory(league=config.league))
-    document = RescueTeamDocument.objects.create(profile=profile, config=config)
+    document = TeamDocument.objects.create(profile=profile, config=config)
     request = RequestFactory().post("/", post)
     return _validate_answers(config, document, request)
 

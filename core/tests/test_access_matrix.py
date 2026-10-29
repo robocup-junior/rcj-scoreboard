@@ -60,7 +60,7 @@ from rescue.constants import (
     RESCUE_STAGE_TYPE_SIMULATION,
     RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE,
 )
-from rescue.documents import RescueDocumentAnswerImage
+from rescue.documents import DocumentAnswerImage
 from rescue.models import RescueRankingConfig
 from rescue.tests.factories import (
     CabinetFileFactory,
@@ -707,11 +707,11 @@ def _event_block(tournament, league):
 
 def _material_file(league, team):
     """An uploaded file of a soccer team's TDP, for the soccer review file route."""
-    from rescue.documents import RescueTeamDocument
+    from rescue.documents import TeamDocument
     from rescue.materials import ensure_material
 
     config, _ = ensure_material(league, "tdp")
-    document = RescueTeamDocument.objects.create(
+    document = TeamDocument.objects.create(
         profile=RescueTeamProfileFactory(team=team), config=config
     )
     return RescueDocumentFileFactory(document=document, question_id="q")
@@ -794,7 +794,7 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
         profile=profile,
         document_file=RescueDocumentFileFactory(document=document),
         material_file=_material_file(so, so_team),
-        answer_image=RescueDocumentAnswerImage.objects.create(
+        answer_image=DocumentAnswerImage.objects.create(
             document=document, question_id="q", file=ContentFile(_PNG, name="answer.png")
         ),
         cabinet_file=CabinetFileFactory(tournament=tournament, team=rl_team),

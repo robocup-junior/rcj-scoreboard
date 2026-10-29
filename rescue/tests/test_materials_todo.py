@@ -10,7 +10,7 @@ from django.utils import timezone
 
 from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
-from rescue.documents import RescueDocumentConfig, RescueTeamDocument
+from rescue.documents import DocumentConfig, TeamDocument
 from rescue.materials import ensure_soccer_materials, materials_todo
 from rescue.portal import get_or_create_team_profile
 
@@ -25,7 +25,7 @@ def league():
 
 
 def _set(league, kind, **fields):
-    config = RescueDocumentConfig.objects.get(league=league, kind=kind)
+    config = DocumentConfig.objects.get(league=league, kind=kind)
     for name, value in fields.items():
         setattr(config, name, value)
     config.save()
@@ -48,8 +48,8 @@ def test_only_required_missing_materials_are_listed_and_grouped_by_urgency(leagu
         "under_24h": [("Alpha", "poster")],
     }
     # Handing in removes it.
-    config = RescueDocumentConfig.objects.get(league=league, kind="tdp")
-    RescueTeamDocument.objects.create(
+    config = DocumentConfig.objects.get(league=league, kind="tdp")
+    TeamDocument.objects.create(
         profile=get_or_create_team_profile(team), config=config, submitted_at=now
     )
     assert _keys(materials_todo(league.tournament, now=now)) == {"under_24h": [("Alpha", "poster")]}
@@ -74,9 +74,9 @@ def test_a_team_deadline_and_an_off_material(league):
     team = TeamFactory(league=league, name="Alpha")
     _set(league, "tdp", default_deadline=now + timedelta(days=30))
     _set(league, "poster", requirement="off", enabled=False)
-    RescueTeamDocument.objects.create(
+    TeamDocument.objects.create(
         profile=get_or_create_team_profile(team),
-        config=RescueDocumentConfig.objects.get(league=league, kind="tdp"),
+        config=DocumentConfig.objects.get(league=league, kind="tdp"),
         deadline=now - timedelta(days=1),
     )
     assert _keys(materials_todo(league.tournament, now=now)) == {"overdue": [("Alpha", "tdp")]}
