@@ -1,0 +1,542 @@
+"""The to-do engine (#386): one test per state, urgency buckets, next step, query counts."""
+
+import datetime
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from core.models import League, TodoDismissal
+from core.scopes import StaffSnapshot
+from core.tests.factories import (
+    FieldFactory,
+    LeagueFactory,
+    StageEntryFactory,
+    StageFactory,
+    TeamFactory,
+    TournamentFactory,
+)
+from core.todo import (
+    NOW_WINDOW,
+    State,
+    TodoContext,
+    Urgency,
+    all_done,
+    group_by_urgency,
+    league_todo,
+    next_step,
+    split_by_state,
+    tournament_todo,
+    visible_items,
+)
+from rescue.tests import factories as rescue_factories
+from soccer.fixtures import generate_single_elim, generate_swiss_round
+from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
+from soccer.tests.factories import (
+    FieldAvailabilityFactory,
+    RefereeAvailabilityFactory,
+    RefereeFactory,
+    ScheduleTemplateFactory,
+    SoccerStageConfigFactory,
+    report_match,
+)
+from tests.audit_guard import unlogged_writes
+
+pytestmark = pytest.mark.django_db
+
+HOST = StaffSnapshot(everything=True)
+UTC = datetime.UTC
+
+
+def _items(league, *, staff=HOST, now=None):
+    tournament = league.tournament
+    ctx = TodoContext.load(tournament, staff=staff, now=now, leagues=[league])
+    return league_todo(league, ctx=ctx)
+
+
+def _by_step(items, step, stage=None):
+    found = [i for i in items if i.step == step and (stage is None or i.stage == stage)]
+    assert len(found) == 1, (step, [i.key for i in items])
+    return found[0]
+
+
+@pytest.fixture
+def soccer(tournament):
+    return LeagueFactory(tournament=tournament, abbrev="SO", name="Soccer", league_type="soccer")
+
+
+def _setup_done(league):
+    """Fields, referees and teams in place; nothing else."""
+    field = FieldFactory(tournament=league.tournament)
+    FieldAvailabilityFactory(field=field)
+    referee = RefereeFactory(tournament=league.tournament)
+    RefereeAvailabilityFactory(referee=referee)
+    TeamFactory(league=league)
+
+
+def _swiss(league, rounds=3, teams=4):
+    stage = StageFactory(league=league, name="Swiss", stage_type=STAGE_TYPE_SWISS)
+    SoccerStageConfigFactory(stage=stage, swiss_rounds=rounds)
+    for _ in range(teams):
+        StageEntryFactory(stage=stage)
+    generate_swiss_round(stage)
+    return stage
+
+
+def _schedule(stage):
+    with unlogged_writes("test data: match times"):
+        stage.matches.update(scheduled_start=datetime.datetime(2099, 1, 1, tzinfo=UTC))
+
+
+def _report_all(stage):
+    for match in stage.matches.filter(is_bye=False, status=Match.Status.SCHEDULED):
+        report_match(match, 1, 0)
+
+
+# --- setup -------------------------------------------------------------------------------
+
+
+def test_nothing_set_up_starts_with_fields(soccer):
+    items = _items(soccer)
+    step = next_step(items, HOST)
+    assert step.step == "fields"
+    assert step.required
+    # Setup falls due at the tournament's start, in its own zone.
+    assert step.due == datetime.datetime.combine(
+        soccer.tournament.start_date, datetime.time.min, tzinfo=ZoneInfo("Europe/London")
+    )
+
+
+def test_each_setup_item_flips_to_done(soccer):
+    items = _items(soccer)
+    assert not any(_by_step(items, s).done for s in ("fields", "referees", "teams", "plan"))
+    _setup_done(soccer)
+    StageFactory(league=soccer, stage_type="round_robin")
+    items = _items(soccer)
+    for step in ("fields", "referees", "teams", "plan"):
+        assert _by_step(items, step).done, step
+
+
+def test_referees_per_match_zero_needs_no_referees(soccer):
+    template = ScheduleTemplateFactory(tournament=soccer.tournament)
+    template.referees_per_match = 0
+    template.save()
+    assert _by_step(_items(soccer), "referees").done
+
+
+def test_inspection_profile_is_optional(soccer):
+    item = _by_step(_items(soccer), "inspection")
+    assert not item.required
+    assert item.need_label == "Optional"
+
+
+def test_no_stages_says_plan_the_stages(soccer):
+    _setup_done(soccer)
+    step = next_step(_items(soccer), HOST)
+    assert (step.step, step.title) == ("plan", "Plan the stages")
+
+
+# --- soccer stages -------------------------------------------------------------------------
+
+
+def test_stage_without_teams_asks_for_teams_then_fixtures(soccer):
+    _setup_done(soccer)
+    stage = StageFactory(league=soccer, stage_type="round_robin")
+    SoccerStageConfigFactory(stage=stage, rr_legs=1)
+    items = _items(soccer)
+    assert next_step(items, HOST).step == "add_teams"
+    assert not _by_step(items, "generate_fixtures", stage).ready
+    StageEntryFactory(stage=stage)
+    StageEntryFactory(stage=stage)
+    items = _items(soccer)
+    assert next_step(items, HOST).step == "generate_fixtures"
+
+
+def test_generated_unscheduled_fixtures_ask_for_auto_place(soccer):
+    _setup_done(soccer)
+    stage = _swiss(soccer)
+    items = _items(soccer)
+    assert _by_step(items, "generate_fixtures", stage).done
+    assert next_step(items, HOST).step == "autoplace"
+    _schedule(stage)
+    assert next_step(_items(soccer), HOST).step == "enter_results"
+
+
+def test_enter_results_falls_due_at_the_oldest_unscored_start(soccer):
+    _setup_done(soccer)
+    stage = _swiss(soccer)
+    first, second = stage.matches.filter(is_bye=False).order_by("sequence")[:2]
+    early = datetime.datetime(2099, 1, 1, 9, 0, tzinfo=UTC)
+    with unlogged_writes("test data: match times"):
+        Match.objects.filter(pk=first.pk).update(scheduled_start=early)
+        Match.objects.filter(pk=second.pk).update(
+            scheduled_start=early + datetime.timedelta(hours=1)
+        )
+    item = _by_step(_items(soccer), "enter_results", stage)
+    assert item.due == early
+
+
+def test_swiss_after_round_1_offers_round_2_of_3(soccer):
+    _setup_done(soccer)
+    stage = _swiss(soccer)
+    _schedule(stage)
+    _report_all(stage)
+    step = next_step(_items(soccer), HOST)
+    assert (step.step, step.title) == ("swiss_round", "Generate round 2 of 3")
+    # Ready and blocking: due now.
+    now = datetime.datetime(2098, 1, 1, tzinfo=UTC)
+    assert _by_step(_items(soccer, now=now), "swiss_round").urgency(now) == Urgency.NOW
+
+
+def test_swiss_round_in_progress_waits_for_results(soccer):
+    _setup_done(soccer)
+    stage = _swiss(soccer)
+    _schedule(stage)
+    _report_all(stage)
+    generate_swiss_round(stage)
+    _schedule(stage)
+    items = _items(soccer)
+    assert not _by_step(items, "swiss_round").ready
+    assert next_step(items, HOST).step == "enter_results"
+
+
+def _finals_after(stage):
+    finals = StageFactory(
+        league=stage.league, name="Finals", order=stage.order + 1, stage_type=STAGE_TYPE_SINGLE_ELIM
+    )
+    SoccerStageConfigFactory(stage=finals, se_bracket_size=4, seed_source_stage=stage)
+    return finals
+
+
+def test_swiss_then_finals_after_round_1_offers_round_2_not_advance(soccer):
+    _setup_done(soccer)
+    stage = _swiss(soccer)
+    _schedule(stage)
+    _report_all(stage)
+    _finals_after(stage)
+    items = _items(soccer)
+    assert next_step(items, HOST).step == "swiss_round"
+    assert not _by_step(items, "advance").ready
+
+
+def test_swiss_then_finals_after_round_3_offers_advance(soccer):
+    _setup_done(soccer)
+    stage = _swiss(soccer)
+    for _ in range(2):
+        _schedule(stage)
+        _report_all(stage)
+        generate_swiss_round(stage)
+    _schedule(stage)
+    _report_all(stage)
+    _finals_after(stage)
+    step = next_step(_items(soccer), HOST)
+    assert (step.step, step.title) == ("advance", "Advance to Finals")
+    assert _by_step(_items(soccer), "swiss_round").done
+
+
+def test_advance_is_done_once_the_target_has_fixtures(soccer):
+    _setup_done(soccer)
+    stage = _swiss(soccer, rounds=1)
+    _schedule(stage)
+    _report_all(stage)
+    finals = _finals_after(stage)
+    for entry in stage.entries.all():
+        StageEntryFactory(stage=finals, team=entry.team)
+    generate_single_elim(finals)
+    assert _by_step(_items(soccer), "advance").done
+
+
+def test_finished_knockout_as_last_stage_offers_final_ranking(soccer):
+    _setup_done(soccer)
+    stage = StageFactory(league=soccer, stage_type=STAGE_TYPE_SINGLE_ELIM)
+    SoccerStageConfigFactory(stage=stage, se_bracket_size=4)
+    for _ in range(4):
+        StageEntryFactory(stage=stage)
+    generate_single_elim(stage)
+    _schedule(stage)
+    for _ in range(3):
+        _report_all(stage)
+    step = next_step(_items(soccer), HOST)
+    assert (step.step, step.title) == ("final_ranking", "Final ranking")
+    # Until #373, it links to the stage's standings.
+    assert step.url.endswith(f"/stages/{stage.pk}/standings/")
+    # Nothing comes after it.
+    assert max(i.phase for i in _items(soccer)) == step.phase
+
+
+def test_unfinished_stage_has_no_final_ranking_step(soccer):
+    _setup_done(soccer)
+    _swiss(soccer)
+    assert _by_step(_items(soccer), "final_ranking").ready is False
+
+
+# --- rescue -------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def rescue(tournament):
+    league = LeagueFactory(tournament=tournament, abbrev="RL", name="Line", league_type="rescue")
+    from rescue.league_provisioning import provision_rescue_league
+
+    provision_rescue_league(league, "line")
+    return league
+
+
+def test_rescue_document_deadline_drives_urgency(rescue):
+    from rescue.documents import RescueDocumentConfig
+
+    item = _by_step(_items(rescue), "documents")
+    assert item.required
+    assert item.due is None
+    assert item.urgency(datetime.datetime.now(UTC)) == Urgency.NO_DATE
+    deadline = datetime.datetime(2099, 3, 1, 12, tzinfo=UTC)
+    rescue_factories.RescueDocumentConfigFactory(league=rescue, default_deadline=deadline)
+    item = _by_step(_items(rescue), "documents")
+    assert item.due == deadline
+    assert not item.done
+    late = _by_step(_items(rescue, now=deadline + datetime.timedelta(days=1)), "documents")
+    assert late.done
+    assert RescueDocumentConfig.objects.filter(league=rescue).count() == 1
+
+
+def test_rescue_setup_items_and_main_stage_map(rescue):
+    items = _items(rescue)
+    stage = rescue.stages.get(name="Main competition")
+    assert not _by_step(items, "map", stage).done
+    assert not _by_step(items, "ranking_settings", stage).required
+    rescue_factories.RescueMapFactory(stage=stage)
+    rescue_factories.RescueFieldFactory(tournament=rescue.tournament)
+    rescue_factories.RescueRoundFactory(tournament=rescue.tournament)
+    TeamFactory(league=rescue)
+    items = _items(rescue)
+    for step in ("map", "fields", "rounds", "teams"):
+        assert _by_step(items, step, stage if step == "map" else None).done, step
+
+
+def test_rescue_run_past_its_start_without_a_score_is_overdue(rescue):
+    stage = rescue.stages.get(name="Main competition")
+    start = datetime.datetime(2099, 1, 1, 9, tzinfo=UTC)
+    rescue_factories.RescueRunFactory(stage=stage, start_time=start)
+    now = start + datetime.timedelta(minutes=30)
+    item = _by_step(_items(rescue, now=now), "enter_results", stage)
+    assert not item.done
+    assert item.due == start
+    assert item.urgency(now) == Urgency.OVERDUE
+    before = _by_step(_items(rescue, now=start - datetime.timedelta(hours=1)), "enter_results")
+    assert before.done
+
+
+# --- urgency ------------------------------------------------------------------------------
+
+
+def test_urgency_buckets_around_a_fixed_now():
+    tournament = TournamentFactory(timezone="Europe/London")
+    league = LeagueFactory(tournament=tournament, league_type="soccer")
+    ctx = TodoContext.load(tournament, staff=HOST, now=datetime.datetime(2099, 6, 1, 8, tzinfo=UTC))
+    now = ctx.now
+
+    def due_in(**delta):
+        return ctx.item(
+            key="k",
+            league=league,
+            stage=None,
+            phase=0,
+            title="t",
+            hint="",
+            url=None,
+            cap=None,
+            required=True,
+            due=now + datetime.timedelta(**delta),
+            done=False,
+        ).urgency(now)
+
+    assert due_in(hours=-1) == Urgency.OVERDUE
+    assert due_in(hours=3) == Urgency.NOW
+    assert due_in(hours=4) == Urgency.NOW
+    # 08:00 UTC is 09:00 in London: 5 hours on is still the same local day.
+    assert due_in(hours=5) == Urgency.TODAY
+    assert due_in(days=1) == Urgency.BEFORE_EVENT
+    assert datetime.timedelta(hours=4) == NOW_WINDOW
+
+
+def test_today_is_the_tournaments_local_day_not_utc():
+    tournament = TournamentFactory(timezone="Pacific/Auckland")
+    league = LeagueFactory(tournament=tournament, league_type="soccer")
+    # 22:00 UTC on 1 June is 10:00 on 2 June in Auckland.
+    now = datetime.datetime(2099, 6, 1, 22, tzinfo=UTC)
+    ctx = TodoContext.load(tournament, staff=HOST, now=now)
+
+    def urgency(due):
+        return ctx.item(
+            key="k",
+            league=league,
+            stage=None,
+            phase=0,
+            title="t",
+            hint="",
+            url=None,
+            cap=None,
+            required=True,
+            due=due,
+            done=False,
+        ).urgency(now)
+
+    # 14:00 Auckland the same day is beyond 4 h but today there; 02:00 UTC is 14:00 NZ.
+    assert urgency(datetime.datetime(2099, 6, 2, 5, tzinfo=UTC)) == Urgency.TODAY
+    assert urgency(datetime.datetime(2099, 6, 2, 12, tzinfo=UTC)) == Urgency.BEFORE_EVENT
+    assert urgency(None) == Urgency.NO_DATE
+
+
+def test_group_by_urgency_orders_buckets_and_skips_empty_ones(soccer):
+    now = datetime.datetime.now(UTC)
+    groups = group_by_urgency(_items(soccer, now=now), now)
+    assert [u for u, _ in groups] == [Urgency.BEFORE_EVENT]
+    assert all(items for _, items in groups)
+
+
+# --- who can act --------------------------------------------------------------------------
+
+
+def test_items_the_user_cannot_act_on_are_never_the_next_step(soccer):
+    _setup_done(soccer)
+    stage = _swiss(soccer)
+    _schedule(stage)
+    _report_all(stage)
+    scorer = StaffSnapshot(grants=frozenset({"soccer.scorekeeper"}))
+    items = _items(soccer, staff=scorer)
+    assert next_step(items, scorer) is None or next_step(items, scorer).step != "swiss_round"
+    swiss_round = _by_step(items, "swiss_round")
+    assert not swiss_round.actionable_by(scorer)
+    assert next_step(items, HOST).step == "swiss_round"
+
+
+def test_a_scorekeeper_sees_only_their_items_and_a_committee_sees_all_muted(soccer):
+    scorer = StaffSnapshot(grants=frozenset({"soccer.scorekeeper"}))
+    committee = StaffSnapshot(grants=frozenset({"soccer.committee"}))
+    _setup_done(soccer)
+    _swiss(soccer)
+    items = _items(soccer)
+    seen = visible_items(items, scorer)
+    assert seen and all(i.actionable_by(scorer) for i in seen)
+    all_seen = visible_items(items, committee)
+    assert any(not i.actionable_by(committee) for i in all_seen) or len(all_seen) == len(items)
+    assert len(all_seen) > len(seen)
+
+
+# --- dismissed, done ----------------------------------------------------------------------
+
+
+def test_dismissed_items_have_their_own_state_and_are_not_the_next_step(soccer):
+    first = next_step(_items(soccer), HOST)
+    TodoDismissal.objects.create(tournament=soccer.tournament, key=first.key)
+    items = _items(soccer)
+    dismissed = next(i for i in items if i.key == first.key)
+    assert dismissed.state == State.DISMISSED
+    assert dismissed.state_label == "Dismissed"
+    assert next_step(items, HOST).key != first.key
+    parts = split_by_state(items)
+    assert dismissed in parts[State.DISMISSED]
+    assert dismissed not in parts[State.OPEN]
+    assert dismissed not in parts[State.DONE]
+
+
+def test_a_done_item_stays_done_even_if_dismissed(soccer):
+    TeamFactory(league=soccer)
+    TodoDismissal.objects.create(tournament=soccer.tournament, key=f"league:{soccer.pk}:teams")
+    assert _by_step(_items(soccer), "teams").state == State.DONE
+
+
+def test_dismissal_is_per_tournament(soccer):
+    other = LeagueFactory(tournament=TournamentFactory(), league_type="soccer")
+    TodoDismissal.objects.create(tournament=other.tournament, key=f"league:{soccer.pk}:teams")
+    assert _by_step(_items(soccer), "teams").state == State.OPEN
+
+
+def test_the_list_is_all_done_only_when_every_item_is_done(soccer):
+    items = _items(soccer)
+    assert not all_done(items)
+    done = [i for i in items if i.done]
+    assert not all_done(done + [i for i in items if not i.done][:1])
+    assert not all_done([])
+
+
+def test_every_state_has_a_text_label_besides_colour(soccer):
+    items = _items(soccer)
+    assert {i.state_label for i in items} <= {"To do", "Done", "Dismissed"}
+    assert {i.need_label for i in items} == {"Needed", "Optional"}
+
+
+# --- tournament ---------------------------------------------------------------------------
+
+
+def test_tournament_todo_groups_by_league_with_shared_items_once(tournament):
+    one = LeagueFactory(tournament=tournament, abbrev="S1", league_type="soccer", order=1)
+    two = LeagueFactory(tournament=tournament, abbrev="S2", league_type="soccer", order=2)
+    grouped = tournament_todo(tournament, staff=HOST)
+    assert list(grouped)[1:] == [one, two]
+    assert grouped[None] and all(i.league is None for i in grouped[None])
+    assert all(i.league is not None for i in grouped[one] + grouped[two])
+    assert [i.step for i in grouped[None]] == ["referees"]
+
+
+# --- query counts ---------------------------------------------------------------------------
+
+
+def _busy_league(tournament, n):
+    league = LeagueFactory(tournament=tournament, abbrev=f"Q{n}", league_type="soccer", order=n)
+    _setup_done(league)
+    stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
+    SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
+    for _ in range(4):
+        StageEntryFactory(stage=stage)
+    generate_swiss_round(stage)
+    return league
+
+
+def _count_queries(tournament, django_assert_max_num_queries, limit):
+    with django_assert_max_num_queries(limit):
+        tournament_todo(tournament, staff=HOST, now=datetime.datetime(2098, 1, 1, tzinfo=UTC))
+
+
+def test_tournament_todo_queries_do_not_grow_with_the_leagues(
+    django_assert_max_num_queries, django_assert_num_queries
+):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    small = TournamentFactory()
+    for n in range(2):
+        _busy_league(small, n)
+    big = TournamentFactory()
+    for n in range(6):
+        _busy_league(big, n)
+    counts = []
+    for tournament in (small, big):
+        with CaptureQueriesContext(connection) as ctx:
+            tournament_todo(tournament, staff=HOST, now=datetime.datetime(2098, 1, 1, tzinfo=UTC))
+        counts.append(len(ctx))
+    assert counts[0] == counts[1], counts
+    assert counts[0] <= 25
+
+
+def test_league_todo_queries_are_constant_in_stages(soccer):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    _setup_done(soccer)
+    counts = []
+    for _ in range(2):
+        stage = StageFactory(league=soccer, stage_type="round_robin")
+        SoccerStageConfigFactory(stage=stage, rr_legs=1)
+        StageEntryFactory(stage=stage)
+        with CaptureQueriesContext(connection) as ctx:
+            _items(soccer)
+        counts.append(len(ctx))
+    assert counts[0] == counts[1], counts
+
+
+def test_rescue_and_soccer_leagues_mix(tournament, soccer, rescue):
+    grouped = tournament_todo(tournament, staff=HOST)
+    assert {league.league_type for league in grouped if league} == {
+        League.Type.SOCCER,
+        League.Type.RESCUE,
+    }

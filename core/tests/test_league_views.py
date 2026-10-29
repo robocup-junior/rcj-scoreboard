@@ -542,9 +542,9 @@ def _next_stage_link(stage):
 
 
 def _flags(response):
-    """``(name, offers Generate next stage)`` per stage row."""
+    """``(name, row links to Final ranking)`` per stage row."""
     return [
-        (s.name, s.next_step is not None and s.next_step.kind == "next_stage")
+        (s.name, s.next_step is not None and s.next_step.step == "final_ranking")
         for s in response.context["stages"]
     ]
 
@@ -582,7 +582,6 @@ def test_generate_next_stage_is_only_for_the_last_stage(host_client, stage):
 def test_generate_next_stage_is_hidden_from_non_hosts(client_for, public_tournament, stage, role):
     report_match(MatchFactory(stage=stage), 1, 0)
     response = client_for(role).get(_league_url("league_detail", stage.league))
-    assert _flags(response) == [(stage.name, False)]
     assert _next_stage_link(stage) not in response.content.decode()
 
 
@@ -607,7 +606,7 @@ def _next_round_link(stage):
 
 def _steps(response):
     return {
-        s.name: (s.next_step.kind, s.next_step.label) if s.next_step else None
+        s.name: (s.next_step.step, s.next_step.title) if s.next_step else None
         for s in response.context["stages"]
     }
 
@@ -668,7 +667,7 @@ def test_swiss_is_complete_once_every_round_is_reported(host_client, swiss_after
         _report_all(stage)
     response = host_client.get(_league_url("league_detail", stage.league))
     body = response.content.decode()
-    assert _steps(response) == {"Swiss": ("next_stage", "Generate next stage")}
+    assert _steps(response) == {"Swiss": ("final_ranking", "Final ranking")}
     assert "● Complete" in body
     assert "6 of 6 matches · round 3 of 3" in body
     assert _next_round_link(stage) not in body
@@ -752,7 +751,7 @@ def test_finished_swiss_before_finals_offers_advance(host_client, swiss_after_ro
     assert "Advance to Finals now" not in response.content.decode()
 
 
-def test_source_without_fixtures_keeps_advance_as_the_primary_step(host_client, fixture_league):
+def test_source_without_fixtures_offers_no_advance_yet(host_client, fixture_league):
     groups = StageFactory(league=fixture_league, name="Groups", order=1)
     for _ in range(4):
         StageEntryFactory(stage=groups)
@@ -761,7 +760,8 @@ def test_source_without_fixtures_keeps_advance_as_the_primary_step(host_client, 
     )
     SoccerStageConfigFactory(stage=finals, se_bracket_size=4, seed_source_stage=groups)
     response = host_client.get(_league_url("league_detail", fixture_league))
-    assert _steps(response) == {"Groups": ("advance", "Advance to Finals"), "Finals": None}
+    # Fixtures come first: Advance waits until the source stage has results (#386).
+    assert _steps(response) == {"Groups": None, "Finals": None}
     assert "Advance to Finals now" not in response.content.decode()
 
 
