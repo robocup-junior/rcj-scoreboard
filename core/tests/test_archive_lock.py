@@ -37,7 +37,6 @@ from core.tests.factories import TeamFactory
 from core.tests.test_access_matrix import (
     CALLERS,
     GLOBAL_ROUTES,
-    PUBLIC,
     TOKEN,
     TOURNAMENT_ROUTES,
     Outcome,
@@ -470,15 +469,14 @@ def set_public(tournament, public: bool):
 def archived_expected(route, caller, method: str, *, public: bool, sport, world):
     """The live tournament's answer, except that a write the caller got through to is 423.
 
-    Public pages lock right after the visibility check, before their in-view role check, so
-    anyone who can see the tournament gets 423 there (they could read the banner anyway).
+    Public pages with a write run the view's own permission check for it before the lock
+    (``PublicOrMemberMixin.check_write_permission``), so a visitor without the role keeps
+    the page's 403/404 and only an authorised writer gets the 423.
     """
     method = method.upper()
     if method == "GET" or route.name in ALLOWED:
         return expected_outcome(route, caller, method, public=public, sport=sport, world=world)
     gate = _gate_outcome(route, caller, method, public=public, sport=sport, world=world)
-    if route.name in PUBLIC:
-        return LOCKED_423 if gate in (Outcome.ALLOW, Outcome.FORBIDDEN) else gate
     return LOCKED_423 if gate is Outcome.ALLOW else gate
 
 
@@ -805,3 +803,34 @@ def test_a_portal_write_is_locked_for_every_credential(name, credential, setting
     set_archived(world.tournament, False)
     response = request(client, "post", url)
     assert response.status_code not in (404, 423), response.status_code
+
+
+# ---------------------------------------------------------------------------
+# Public pages with a write: the view's own permission check comes before the lock
+# ---------------------------------------------------------------------------
+
+_PUBLIC_WRITES = sorted(
+    r.name
+    for r in TOURNAMENT_ROUTES
+    if issubclass(r.view, PublicOrMemberMixin) and unsafe_methods(r.view)
+)
+
+
+@pytest.mark.parametrize("name", _PUBLIC_WRITES)
+@pytest.mark.parametrize("public", [True, False], ids=["public", "private"])
+def test_a_public_write_keeps_its_403_when_archived(name, public, settings, tmp_path):
+    """A visitor (or member) without the role gets the page's 403, archived or not; the
+    authorised writer gets 423 only when archived."""
+    settings.MEDIA_ROOT = tmp_path
+    world = build_world(public)
+    route = next(r for r in TOURNAMENT_ROUTES if r.name == name)
+    url = url_for(route, route_kwargs(route, world, route.sports[0]))
+    visitor = new_client("anon" if public else "viewer", world)
+    writer = new_client("host", world)
+
+    for archived in (False, True):
+        set_archived(world.tournament, archived)
+        snapshot = Snapshot(tmp_path)
+        assert request(visitor, "post", url).status_code == 403
+        assert snapshot.changes() == []
+        assert request(writer, "post", url).status_code == (423 if archived else 302)

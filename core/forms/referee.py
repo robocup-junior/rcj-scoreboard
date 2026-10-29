@@ -5,6 +5,7 @@ from django import forms
 from django.contrib.auth import get_user_model
 from django.utils import timezone as dj_timezone
 
+from core.csv_import import MAX_ROWS
 from core.forms.datetime import TournamentDateTimeField
 from core.models import League, Team
 from soccer.assignments import update_conflicts
@@ -110,8 +111,9 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
         required=False,
         label="Login email",
         help_text=(
-            "Optional. Links this referee to a login account so they can "
-            "see their own schedule. Leave blank to keep them unlinked."
+            "Optional. The referee's login account is linked when they first log in "
+            "with this email, so they can see their own schedule. Leave blank to keep "
+            "them unlinked."
         ),
     )
 
@@ -167,6 +169,8 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
         self.fields["conflict_teams"].initial = sorted(self._conflict_team_ids())
         if self.instance.user_id is not None:
             self.fields["email"].initial = self.instance.user.email
+        elif self.instance.login_email:
+            self.fields["email"].initial = self.instance.login_email
 
     def _eligible_league_ids(self):
         return self.instance.league_eligibilities.values_list("league_id", flat=True)
@@ -193,6 +197,18 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
             if clash:
                 raise forms.ValidationError(
                     "That account is already linked to another referee in this tournament."
+                )
+        if email:
+            other = (
+                Referee.objects.filter(tournament=self._tournament, login_email__iexact=email)
+                .exclude(pk=self.instance.pk or 0)
+                .first()
+            )
+            if other is not None:
+                raise forms.ValidationError(
+                    "That login email is already set on another referee in this "
+                    "tournament (%(name)s). Only one referee can use it.",
+                    params={"name": f"{other.first_name} {other.last_name}"},
                 )
         return email
 
@@ -264,15 +280,15 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
 
     def save(self, commit=True):
         email = self.cleaned_data.get("email", "")
+        self.instance.login_email = email
         if not email:
             self.instance.user = None
         else:
-            # Re-check: the address may have signed up since clean() ran.
-            users = get_user_model().objects
+            # Never create an account here: an existing one is linked now (re-checked, it
+            # may have signed up since clean() ran); otherwise ``link_referees`` links the
+            # referee at their first login.
             self.instance.user = (
-                self._linked_user
-                or users.filter(email__iexact=email).first()
-                or users.create_user(email=email)
+                self._linked_user or get_user_model().objects.filter(email__iexact=email).first()
             )
         return super().save(commit=commit)
 
@@ -416,7 +432,7 @@ class RefereeImportUploadForm(forms.Form):
 
     file = forms.FileField(
         label="CSV or JSON file",
-        help_text="UTF-8 CSV with a header row, or a JSON array. Max 1 MB, 500 rows.",
+        help_text=f"UTF-8 CSV with a header row, or a JSON array. Max 1 MB, {MAX_ROWS} rows.",
     )
 
     def clean_file(self):

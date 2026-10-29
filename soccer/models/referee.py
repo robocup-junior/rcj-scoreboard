@@ -8,6 +8,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxLengthValidator, MinValueValidator
 from django.db import models
+from django.db.models.functions import Lower
 from django.db.models.signals import m2m_changed
 from django.dispatch import receiver
 from django.utils import timezone as dj_timezone
@@ -45,6 +46,14 @@ class Referee(models.Model):
         ),
     )
     created_at = models.DateTimeField(auto_now_add=True)
+    login_email = models.EmailField(
+        blank=True,
+        default="",
+        help_text=(
+            "Email the referee logs in with. The account is linked (``user``) when "
+            "they first log in with it; an existing account is linked at once."
+        ),
+    )
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -53,7 +62,7 @@ class Referee(models.Model):
         related_name="referee_records",
         help_text=(
             "Login account for this referee, used to show them their own "
-            "match schedule. Optional; set by linking an email on the form."
+            "match schedule. Optional; linked from ``login_email`` at first login."
         ),
     )
 
@@ -65,7 +74,15 @@ class Referee(models.Model):
                 fields=["tournament", "user"],
                 condition=models.Q(user__isnull=False),
                 name="referee_one_account_per_tournament",
-            )
+            ),
+            # link_referees links one referee per login and skips the rest, so two
+            # referees in a tournament must not share a login email (any case).
+            models.UniqueConstraint(
+                models.F("tournament"),
+                Lower("login_email"),
+                condition=~models.Q(login_email=""),
+                name="referee_one_login_email_per_tournament",
+            ),
         ]
 
     def __str__(self):

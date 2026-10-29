@@ -49,6 +49,14 @@ def _compose_url(tournament):
     return reverse("tournament:mail_compose", kwargs={"slug": tournament.slug})
 
 
+def _post_confirmed(client, url, data, **kwargs):
+    """POST a compose form, answering the mass-mail confirm page like a host clicking Send."""
+    first = client.post(url, data)
+    if first.status_code == 200 and "recipient_count" in (first.context or {}):
+        data = {**data, "confirm_recipients": first.context["recipient_count"]}
+    return client.post(url, data, **kwargs)
+
+
 def _sent_log_url(tournament):
     return reverse("tournament:mail_sent_log", kwargs={"slug": tournament.slug})
 
@@ -170,7 +178,8 @@ def test_compose_post_sends_to_each_selected_team_with_email(host_client, tourna
     t1 = TeamFactory(league=league, name="Team One", mentor_email="one@example.test")
     t2 = TeamFactory(league=league, name="Team Two", mentor_email="two@example.test")
 
-    resp = host_client.post(
+    resp = _post_confirmed(
+        host_client,
         _compose_url(tournament),
         {
             "teams": [t1.pk, t2.pk],
@@ -194,7 +203,8 @@ def test_compose_post_skips_team_with_no_email_and_reports_count(host_client, to
     has_email = TeamFactory(league=league, mentor_email="has@example.test")
     no_email = TeamFactory(league=league, mentor_email="")
 
-    resp = host_client.post(
+    resp = _post_confirmed(
+        host_client,
         _compose_url(tournament),
         {
             "teams": [has_email.pk, no_email.pk],
@@ -217,7 +227,8 @@ def test_compose_post_substitutes_variables_differently_per_team(client):
     t2 = TeamFactory(league=league, name="Hawks", mentor_email="hawks@example.test")
     client.force_login(make_caller("host", tournament))
 
-    client.post(
+    _post_confirmed(
+        client,
         _compose_url(tournament),
         {
             "teams": [t1.pk, t2.pk],
@@ -297,7 +308,8 @@ def test_compose_post_smtp_failure_for_one_recipient_does_not_abort_others(
 
     monkeypatch.setattr(EmailMultiAlternatives, "send", flaky_send)
 
-    resp = host_client.post(
+    resp = _post_confirmed(
+        host_client,
         _compose_url(tournament),
         {
             "teams": [good_team.pk, bad_team.pk],
@@ -363,7 +375,8 @@ def test_compose_bulk_send_reuses_connection_and_continues_after_failure(
         for i in range(4)
     ]
 
-    host_client.post(
+    _post_confirmed(
+        host_client,
         _compose_url(tournament),
         {"teams": [t.pk for t in teams], "subject": "Hi", "html_body": "<p>Hi</p>"},
     )
@@ -394,7 +407,8 @@ def test_compose_stops_at_batch_deadline_and_reports_unsent_teams(
         for i in range(3)
     ]
 
-    resp = host_client.post(
+    resp = _post_confirmed(
+        host_client,
         _compose_url(tournament),
         {"teams": [t.pk for t in teams], "subject": "Hi", "html_body": "<p>Hi</p>"},
         follow=True,
@@ -798,3 +812,73 @@ def test_mail_sidebar_link_shows_for_committee_not_for_judge(client, two_sports)
 
     client.force_login(_committee(t, "rescue.judge"))
     assert _sent_log_url(t).encode() not in client.get(dashboard).content
+
+
+# ---------------------------------------------------------------------------
+# Mass mail: more than one team's worth of recipients needs a confirm
+# ---------------------------------------------------------------------------
+
+
+def _two_teams(tournament):
+    league = LeagueFactory(tournament=tournament)
+    one = TeamFactory(league=league, name="Falcons", mentor_email="falcons@example.test")
+    two = TeamFactory(league=league, name="Hawks", mentor_email="hawks@example.test")
+    two.contacts.create(email="coach@example.test", kind="member")
+    return one, two
+
+
+def _body(*teams, **extra):
+    return {"teams": [t.pk for t in teams], "subject": "Hi", "html_body": "<p>Hi</p>", **extra}
+
+
+def test_several_teams_show_the_recipient_count_and_send_nothing(host_client, tournament):
+    one, two = _two_teams(tournament)
+    resp = host_client.post(_compose_url(tournament), _body(one, two))
+    assert resp.status_code == 200
+    assert "mail/compose_confirm.html" in [t.name for t in resp.templates]
+    assert resp.context["recipient_count"] == 3
+    assert b"Send to 3 recipients" in resp.content
+    assert b'name="confirm_recipients" value="3"' in resp.content
+    assert b'name="subject" value="Hi"' in resp.content
+    assert mail.outbox == []
+    assert OutboundEmail.objects.count() == 0
+
+
+def test_several_teams_send_once_confirmed(host_client, tournament):
+    one, two = _two_teams(tournament)
+    resp = host_client.post(
+        _compose_url(tournament), _body(one, two, confirm_recipients="3"), follow=True
+    )
+    assert resp.status_code == 200
+    assert len(mail.outbox) == 3
+
+
+@pytest.mark.parametrize("claimed", ["", "0", "2", "4", "all", "on"])
+def test_a_wrong_or_stale_confirmation_is_shown_again_not_sent(host_client, tournament, claimed):
+    one, two = _two_teams(tournament)
+    resp = host_client.post(_compose_url(tournament), _body(one, two, confirm_recipients=claimed))
+    assert resp.status_code == 200
+    assert resp.context["recipient_count"] == 3
+    assert mail.outbox == []
+
+
+def test_a_confirmation_goes_stale_when_a_contact_is_added_meanwhile(host_client, tournament):
+    one, two = _two_teams(tournament)
+    two.contacts.create(email="late@example.test", kind="mentor")
+    resp = host_client.post(_compose_url(tournament), _body(one, two, confirm_recipients="3"))
+    assert resp.context["recipient_count"] == 4
+    assert mail.outbox == []
+
+
+def test_one_team_needs_no_confirm_even_with_several_contacts(host_client, tournament):
+    _one, two = _two_teams(tournament)
+    resp = host_client.post(_compose_url(tournament), _body(two))
+    assert resp.status_code == 302
+    assert len(mail.outbox) == 2
+
+
+def test_the_confirm_page_does_not_hide_the_mentors_only_choice(host_client, tournament):
+    one, two = _two_teams(tournament)
+    resp = host_client.post(_compose_url(tournament), _body(one, two, mentors_only="on"))
+    assert resp.context["recipient_count"] == 2
+    assert b'name="mentors_only" value="on"' in resp.content

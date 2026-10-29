@@ -28,6 +28,7 @@ from django_ratelimit.decorators import ratelimit
 from sesame.utils import get_query_string, get_user
 
 from core.ratelimit import client_ip
+from soccer.referee_link import link_referees
 
 User = get_user_model()
 logger = logging.getLogger(__name__)
@@ -196,6 +197,7 @@ def verify_view(request):
     if user is None:
         return render(request, "accounts/login_invalid.html", status=400)
     login(request, user)
+    link_referees(user)
     return HttpResponseRedirect(settings.LOGIN_REDIRECT_URL)
 
 

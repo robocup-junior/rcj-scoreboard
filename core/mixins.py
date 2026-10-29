@@ -186,12 +186,24 @@ def archive_lock(view, request, tournament, back_url=None):
 class PublicOrMemberMixin(TournamentScopedMixin):
     """Anyone who can see the tournament.
 
-    A write here is gated inside the view, so the archive lock answers 423 right after
-    the visibility check, before that in-view role check.
+    A view that also handles an unsafe method gates it by overriding
+    ``check_write_permission`` (raise ``PermissionDenied``/``Http404``). It runs before the
+    archive lock, so on an archived tournament a visitor without the role gets the page's
+    normal 403/404 and only an authorised writer gets the 423.
     """
+
+    def check_write_permission(self) -> None:
+        """Hook: refuse an unsafe method for a caller who may only read. Default: allow."""
 
     def dispatch(self, request, *args, **kwargs):
         self.ensure_visible(request)
+        method = request.method.lower()
+        if (
+            request.method not in _SAFE_METHODS
+            and method in self.http_method_names
+            and hasattr(self, method)
+        ):
+            self.check_write_permission()
         if locked := archive_lock(self, request, self.tournament):
             return locked
         return super().dispatch(request, *args, **kwargs)

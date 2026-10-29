@@ -469,7 +469,8 @@ COMMANDS = {
     "import_cms": "refused: CommandError (rescue/tests/test_import_cms.py)",
     "seed_demo": "refused: CommandError (soccer/tests/test_seed_demo_command.py)",
     "audit_schedule_templates": (
-        "allowed: --repair only adds the ScheduleTemplate every tournament must have"
+        "refused: --repair skips archived tournaments (reported) unless --force "
+        "(soccer/tests/test_audit_schedule_templates_command.py)"
     ),
 }
 
@@ -479,12 +480,16 @@ def test_every_management_command_has_an_archive_rule():
     assert ours == set(COMMANDS), "classify the command in COMMANDS"
 
 
-def test_schedule_template_repair_reaches_an_archived_tournament(tournament):
+def test_schedule_template_repair_skips_an_archived_tournament_unless_forced(tournament):
     from soccer.models import ScheduleTemplate
 
     _archive(tournament)
     ScheduleTemplate.objects.filter(tournament=tournament).delete()
-    call_command("audit_schedule_templates", repair=True, stdout=io.StringIO())
+    out = io.StringIO()
+    call_command("audit_schedule_templates", repair=True, stdout=out)
+    assert not ScheduleTemplate.objects.filter(tournament=tournament).exists()
+    assert tournament.slug in out.getvalue()
+    call_command("audit_schedule_templates", repair=True, force=True, stdout=io.StringIO())
     assert ScheduleTemplate.objects.filter(tournament=tournament).exists()
 
 

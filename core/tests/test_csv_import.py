@@ -34,7 +34,7 @@ def _parse(league, *rows):
         (b"name,country,seed,start_number,mentor_name,mentor_email\n", "members"),
         ((HEADER + ",extra\n").encode(), "extra"),
         (b"name,name,country,seed,start_number,mentor_name,mentor_email,members\n", "Duplicate"),
-        (_csv(*[f"Team {i},SK,,,,," for i in range(501)]).getvalue(), "500"),
+        (_csv(*[f"Team {i},SK,,,,," for i in range(2001)]).getvalue(), "2000"),
         (_csv("Robo\x00nauts,SK,,,,,").getvalue(), "NUL"),
     ],
 )
@@ -45,8 +45,8 @@ def test_whole_file_errors_short_circuit(league, body, expected):
     assert expected in " ".join(result.file_errors)
 
 
-def test_accepts_500_rows_and_a_utf8_bom(league):
-    assert len(_parse(league, *[f"Team {i:03d},SK,,,,," for i in range(500)]).rows) == 500
+def test_accepts_2000_rows_and_a_utf8_bom(league):
+    assert len(_parse(league, *[f"Team {i:04d},SK,,,,," for i in range(2000)]).rows) == 2000
     result = parse_teams_csv(io.BytesIO(b"\xef\xbb\xbf" + _csv("Alice,SK,,,,,").getvalue()), league)
     assert result.file_errors == []
     assert result.rows[0].data["name"] == "Alice"

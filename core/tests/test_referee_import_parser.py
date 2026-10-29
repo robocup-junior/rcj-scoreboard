@@ -376,9 +376,9 @@ def test_file_level_errors(tournament, raw, expected):
 
 
 def test_too_many_rows_is_file_error(tournament):
-    rows = [f"A{i},B{i},,,,," for i in range(501)]
+    rows = [f"A{i},B{i},,,,," for i in range(2001)]
     result = _parse(tournament, *rows)
-    assert result.file_errors == ["Too many rows (501). Max 500 per import."]
+    assert result.file_errors == ["Too many rows (2001). Max 2000 per import."]
 
 
 def test_extra_cells_and_blank_rows(tournament):

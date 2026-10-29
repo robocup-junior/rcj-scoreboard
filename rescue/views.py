@@ -1297,12 +1297,15 @@ class RescueRankingView(PublicOrMemberMixin, StageScopedMixin, TemplateView):
         )
         return render(request, self.template_name, ctx)
 
-    def post(self, request, *args, **kwargs):
+    def check_write_permission(self):
         stage = _require_run_stage(_require_rescue_stage(self.stage))
         if Cap.LEAGUE_CONFIGURE not in self.staff.caps(stage.league):
             raise PermissionDenied(
                 role_denied_message("Rescue committee and hosts", self.tournament)
             )
+
+    def post(self, request, *args, **kwargs):
+        stage = _require_run_stage(_require_rescue_stage(self.stage))
         config, _created = RescueRankingConfig.objects.get_or_create(stage=stage)
         form = RescueRankingConfigForm(request.POST, instance=config)
         if form.is_valid():
