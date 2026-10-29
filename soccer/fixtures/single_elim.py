@@ -1,10 +1,13 @@
 """Single-elim (seeded bracket) fixture generator."""
 
 import logging
+import zoneinfo
 from typing import NamedTuple
 
 from django.db import transaction
+from django.utils import timezone
 
+from soccer.assignments import unassign_conflicted_referees
 from soccer.fixtures.common import (
     active_entries_by_seed,
     actor_context,
@@ -22,6 +25,7 @@ from soccer.models import (
     STAGE_TYPE_SINGLE_ELIM,
     SUPPORTED_SE_BRACKET_SIZES,
     Match,
+    MatchReferee,
 )
 
 logger = logging.getLogger(__name__)
@@ -52,8 +56,60 @@ def bracket_round_count(labels) -> int:
     return len({round_bucket(label) for label in labels if label != "3RD"})
 
 
-def generate_single_elim(stage, *, actor=None):
-    """Generate the whole bracket for ``stage`` inside one locked transaction."""
+def is_planned_row(match) -> bool:
+    """A bracket row planned ahead: not played, no team in it, not a bye (#378)."""
+    return (
+        match.status == Match.Status.SCHEDULED
+        and not match.is_bye
+        and match.home_team_id is None
+        and match.away_team_id is None
+    )
+
+
+class GeneratedBracket(list):
+    """The matches ``generate_single_elim`` wrote, plus what filling a planned bracket changed.
+
+    ``deleted``: planned rows the teams no longer needed, e.g. ``"QF3 (Sat 10:20, 1 referee)"``;
+    ``changed``: rows whose pairing is not what was planned, e.g.
+    ``"QF1 is now Team D vs Team E (was Seed 1 vs Seed 8)"``.
+    """
+
+    def __init__(self, matches=()):
+        super().__init__(matches)
+        self.deleted: list[str] = []
+        self.changed: list[str] = []
+
+    def notes(self) -> str:
+        """A sentence for the host's flash; empty when the plan was kept as it was."""
+        parts = []
+        if self.deleted:
+            parts.append("Planned matches deleted: " + "; ".join(self.deleted) + ".")
+        if self.changed:
+            parts.append("Planned matches that changed: " + "; ".join(self.changed) + ".")
+        return " ".join(parts)
+
+
+def _seed_label(seed) -> str:
+    return f"Seed {seed}"
+
+
+def _assert_format_size(stage, config):
+    """``se_bracket_size`` must be one the knockout format may store."""
+    bracket_size = config.se_bracket_size
+    supported = _SIZES_BY_FORMAT.get(config.knockout_format, ())
+    if bracket_size not in supported:
+        raise FixtureGenerationError(
+            f"SoccerStageConfig for stage {stage.name!r} has se_bracket_size={bracket_size}, "
+            f"not in {sorted(supported)} for knockout_format={config.knockout_format!r}."
+        )
+
+
+def plan_single_elim(stage, *, actor=None):
+    """Create the whole bracket of ``se_bracket_size`` as pairing-pending rows (no teams yet).
+
+    Times, tables and referees can be set on them before the stage's teams are known;
+    ``generate_single_elim`` later fills the seeds in by label.
+    """
     with transaction.atomic(), actor_context(actor):
         stage, config = lock_stage(
             stage,
@@ -61,16 +117,52 @@ def generate_single_elim(stage, *, actor=None):
             supported=(*SUPPORTED_SE_BRACKET_SIZES, *PAGE_PLAYOFF_SIZES),
             lock_parents=("league",),
         )
-        bracket_size = config.se_bracket_size
-        supported = _SIZES_BY_FORMAT.get(config.knockout_format, ())
-        if bracket_size not in supported:
-            raise FixtureGenerationError(
-                f"SoccerStageConfig for stage {stage.name!r} has se_bracket_size={bracket_size}, "
-                f"not in {sorted(supported)} for knockout_format={config.knockout_format!r}."
-            )
+        _assert_format_size(stage, config)
         assert_no_existing_matches(stage)
+        size = config.se_bracket_size
+        code_prefix = f"{stage.league.abbrev}#{stage.order}:"
+        specs = plan_knockout(
+            config.knockout_format,
+            t=size,
+            bracket_size=size,
+            has_bronze=config.third_place_match,
+            code_prefix=code_prefix,
+        )
+        return [
+            Match.objects.create(
+                stage=stage,
+                sequence=spec.sequence,
+                code=f"{code_prefix}{spec.label}",
+                home_placeholder=spec.home_placeholder or _seed_label(spec.home_seed),
+                away_placeholder=spec.away_placeholder or _seed_label(spec.away_seed),
+            )
+            for spec in specs
+        ]
+
+
+def generate_single_elim(stage, *, actor=None):
+    """Generate the whole bracket for ``stage`` inside one locked transaction.
+
+    A bracket planned ahead (``plan_single_elim``) is filled by label instead: the seeds
+    go into the first-round rows, every row keeps its time, table and referees, labels the
+    teams no longer need are deleted and missing ones are created.
+    """
+    with transaction.atomic(), actor_context(actor):
+        stage, config = lock_stage(
+            stage,
+            STAGE_TYPE_SINGLE_ELIM,
+            supported=(*SUPPORTED_SE_BRACKET_SIZES, *PAGE_PLAYOFF_SIZES),
+            lock_parents=("league",),
+        )
+        _assert_format_size(stage, config)
+        existing = list(
+            Match.objects.select_for_update(of=("self",)).filter(stage=stage).order_by("pk")
+        )
+        if existing and not all(is_planned_row(m) for m in existing):
+            assert_no_existing_matches(stage)
         # Entries are locked too: admin paths that re-point a team do not take the Stage lock.
         entries = list(active_entries_by_seed(stage, for_update=True))
+        bracket_size = config.se_bracket_size
         t = len(entries)
         if t == 0:
             raise FixtureGenerationError(
@@ -98,19 +190,17 @@ def generate_single_elim(stage, *, actor=None):
             has_bronze=has_bronze,
             code_prefix=code_prefix,
         )
-        matches = [
-            Match.objects.create(
-                stage=stage,
-                sequence=spec.sequence,
-                code=f"{code_prefix}{spec.label}",
-                home_team=entries[spec.home_seed - 1].team if spec.home_seed else None,
-                away_team=entries[spec.away_seed - 1].team if spec.away_seed else None,
-                home_placeholder=spec.home_placeholder,
-                away_placeholder=spec.away_placeholder,
-            )
-            for spec in specs
-        ]
+        tz = zoneinfo.ZoneInfo(stage.league.tournament.timezone)
+        matches = _write_bracket(stage, specs, entries, existing, code_prefix, tz)
         freeze_active_entries(stage)
+        if matches.deleted or matches.changed:
+            logger.info(
+                "Planned bracket filled: stage=%s (pk=%s) deleted=%s changed=%s",
+                stage.name,
+                stage.pk,
+                matches.deleted,
+                matches.changed,
+            )
         logger.info(
             "Single-elim fixtures generated: stage=%s (pk=%s) team_count=%d bracket_size=%d "
             "match_count=%d has_third_place_match=%s bronze_emitted=%s actor=%s",
@@ -152,6 +242,62 @@ def plan_knockout(knockout_format, *, t, bracket_size, has_bronze, code_prefix="
     return _bracket_plan(
         t=t, bracket_size=bracket_size, has_bronze=has_bronze, code_prefix=code_prefix
     )
+
+
+def _deleted_note(match, label, tz) -> str:
+    bits = []
+    if match.scheduled_start is not None:
+        bits.append(timezone.localtime(match.scheduled_start, tz).strftime("%a %H:%M"))
+    if referees := MatchReferee.objects.filter(match=match).count():
+        bits.append(f"{referees} referee{'s' if referees != 1 else ''}")
+    return f"{label} ({', '.join(bits)})" if bits else label
+
+
+def _write_bracket(stage, specs, entries, existing, code_prefix, tz):
+    """Create the rows, or fill the planned ones by label (see ``generate_single_elim``)."""
+    by_code = {m.code: m for m in existing}
+    wanted = {f"{code_prefix}{spec.label}" for spec in specs}
+    matches = GeneratedBracket()
+    # One at a time, so each deletion is its own audit entry.
+    for match in existing:
+        if match.code not in wanted:
+            matches.deleted.append(_deleted_note(match, match.code.removeprefix(code_prefix), tz))
+            match.delete()
+    next_seq = max((m.sequence for m in existing), default=0) + 1
+    for spec in specs:
+        code = f"{code_prefix}{spec.label}"
+        home = entries[spec.home_seed - 1].team if spec.home_seed else None
+        away = entries[spec.away_seed - 1].team if spec.away_seed else None
+        match = by_code.get(code)
+        if match is None:
+            match = Match(stage=stage, sequence=next_seq if existing else spec.sequence, code=code)
+            next_seq += 1
+        planned_as = (match.home_placeholder, match.away_placeholder) if match.pk else None
+        match.home_team, match.away_team = home, away
+        match.home_placeholder = spec.home_placeholder
+        match.away_placeholder = spec.away_placeholder
+        if planned_as is not None:
+            now_as = (
+                spec.home_placeholder or _seed_label(spec.home_seed),
+                spec.away_placeholder or _seed_label(spec.away_seed),
+            )
+            if planned_as != now_as:
+                matches.changed.append(
+                    f"{spec.label} is now {_pairing_text(match, now_as)} "
+                    f"(was {planned_as[0]} vs {planned_as[1]})"
+                )
+        if match.pk is not None:
+            # A referee on a planned row may have a conflict against a team just placed there.
+            unassign_conflicted_referees(match, {t.pk for t in (home, away) if t})
+        match.save()
+        matches.append(match)
+    return matches
+
+
+def _pairing_text(match, placeholders) -> str:
+    home = match.home_team.name if match.home_team_id else placeholders[0]
+    away = match.away_team.name if match.away_team_id else placeholders[1]
+    return f"{home} vs {away}"
 
 
 def _round_labels(round_size):

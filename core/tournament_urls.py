@@ -56,6 +56,11 @@ stage_patterns = [
         fixtures.StageGenerateFixturesView.as_view(),
         name="stage_generate_fixtures_confirm",
     ),
+    path(
+        "fixtures/plan/",
+        fixtures.StagePlanFixturesView.as_view(),
+        name="stage_plan_fixtures_confirm",
+    ),
     path("rounds/next/", swiss.StageNextRoundView.as_view(), name="stage_next_round"),
     path(
         "rounds/next/confirm/",

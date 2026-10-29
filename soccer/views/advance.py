@@ -14,6 +14,7 @@ from core.roles import Cap
 from soccer import standings
 from soccer.fixtures import GENERATED_MATCH_COUNT_ATTR, generate_fixtures
 from soccer.fixtures.errors import FixtureGenerationError
+from soccer.fixtures.single_elim import is_planned_row
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.run_state import CutInfo, cut_at
 from soccer.run_state import IneligibilityReason as Reason
@@ -82,7 +83,8 @@ def _advance_state(target: Stage) -> _AdvanceState:
     )
     if following is None or following.pk != target.pk:
         return state.block(Reason.TARGET_SOURCE_INVARIANTS_BROKEN, _NON_ADJACENT_ERROR)
-    if Match.objects.filter(stage=target).exists():
+    # A bracket planned ahead (rows without teams) is filled by Advance.
+    if any(not is_planned_row(m) for m in Match.objects.filter(stage=target)):
         return state.block(
             Reason.TARGET_HAS_MATCHES, "Target already has fixtures. Cannot re-advance."
         )
@@ -199,7 +201,9 @@ class AdvanceConfirmView(
             report.matches = _match_rows(target)
         except FixtureGenerationError as exc:
             return self._fail(report, "generate", str(exc))
-
+        # A bracket planned ahead (#378) says which planned rows it deleted or changed.
+        if notes := getattr(generated, "notes", lambda: "")():
+            messages.warning(request, notes)
         return self._finish(report)
 
     def _fail(self, report, step, message):
