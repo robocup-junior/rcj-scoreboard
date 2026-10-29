@@ -27,13 +27,17 @@ from soccer.inspection import (
 )
 from soccer.inspection_rules import block_message, match_block, match_clearances
 from soccer.models import Match
+from soccer.scoring import result_text, result_warnings, unconfirmed
 from soccer.services.match_writes import (
     SCHEDULED_WITH_TEAMS,
     commit_match_result_cas,
     completion_payload,
+    confirmation_audit,
     current_state,
     invalid_response,
+    parse_confirmed,
     parse_json_body,
+    parse_optional_points,
     parse_score_fields,
     resolve_downstream_placeholders_best_effort,
     result_body,
@@ -60,7 +64,11 @@ def annotate_entry_rows(tournament, rows, tz):
         m.is_submittable = scheduled and bool(m.home_team_id and m.away_team_id)
         m.row_state = "scored" if not scheduled else "enterable" if m.is_submittable else "waiting"
         has_result = m.home_goals is not None and m.away_goals is not None
-        m.result_label = f"{m.home_goals}{SCORE_SEPARATOR}{m.away_goals}" if has_result else ""
+        m.result_label = (
+            result_text(m, m.stage.league.goal_diff_cap, separator=SCORE_SEPARATOR)
+            if has_result
+            else ""
+        )
         m.status_display = m.get_status_display()
         local = m.scheduled_start.astimezone(tz) if m.scheduled_start else None
         m.time_label = local.strftime("%H:%M") if local else "Unscheduled"
@@ -257,13 +265,30 @@ class MatchResultJSONView(MatchMixin, CapabilityRequiredMixin, View):
             return invalid_response({"__all__": ["malformed body"]})
         errors = {}
         home, away, version, comment = parse_score_fields(body, errors)
+        home_points, away_points = parse_optional_points(body, errors)
         if errors:
             return invalid_response(errors)
+
+        # Soft checks (#433): the client shows the messages and resends with ``confirm``.
+        warnings = result_warnings(
+            match.stage.league.scoring(), home, away, home_points, away_points
+        )
+        confirmed = parse_confirmed(body)
+        if pending := unconfirmed(warnings, confirmed):
+            return JsonResponse({"ok": False, "reason": "confirm", "warnings": pending}, status=409)
 
         # Informational only: a score is never refused for an inspection (a team that cannot
         # meet its conditions forfeits instead).
         blocks = match_block(match)
-        payload = completion_payload(match, home, away, comment, request.user)
+        payload = completion_payload(
+            match,
+            home,
+            away,
+            comment,
+            request.user,
+            home_points=home_points,
+            away_points=away_points,
+        )
         model_errors = shadow_validate_match_payload(match, payload)
         if model_errors:
             return invalid_response({f: list(msgs) for f, msgs in model_errors.items()})
@@ -275,6 +300,7 @@ class MatchResultJSONView(MatchMixin, CapabilityRequiredMixin, View):
             submitted_version=version,
             actor=request.user,
             extra_filters=SCHEDULED_WITH_TEAMS,
+            audit_extra=confirmation_audit([w["code"] for w in warnings]),
         ):
             current = Match.objects.get(pk=match.pk)
             return JsonResponse(

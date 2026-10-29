@@ -20,6 +20,7 @@ from soccer.inspection_notices import notices_for_league
 from soccer.inspection_rules import block_message, match_block, match_clearances
 from soccer.models import Match, MatchCapabilityToken, Module, ResultSubmission
 from soccer.scheduling import effective_match_timing
+from soccer.scoring import result_warnings
 from soccer.services.match_writes import (
     SCHEDULED_WITH_TEAMS,
     commit_match_result_cas,
@@ -448,6 +449,14 @@ class MatchResultAPIView(View):
         out = result_body(match, propagation_failed, confirmations=True)
         if warning:
             out["inspection_warning"] = warning
+        # Advisory only (#433): the result is already saved; the app may show these to the referee.
+        out["warnings"] = result_warnings(
+            match.stage.league.scoring(),
+            match.home_goals,
+            match.away_goals,
+            match.home_points,
+            match.away_points,
+        )
         recorded = self._record(token, sub.idem, sub.request_hash, 200, out)
         if recorded is None:
             return None

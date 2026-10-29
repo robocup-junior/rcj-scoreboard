@@ -10,7 +10,7 @@ from django.contrib.auth.hashers import make_password
 from django.contrib.auth.models import AbstractUser
 from django.contrib.auth.models import UserManager as BaseUserManager
 from django.core.exceptions import ValidationError
-from django.core.validators import RegexValidator
+from django.core.validators import MinValueValidator, RegexValidator
 from django.db import IntegrityError, models, transaction
 from django.db.models.functions import Lower, Upper
 from django.db.models.signals import m2m_changed
@@ -552,11 +552,16 @@ class LeagueScoring:
     points_draw: int
     points_loss: int
     bye_home_goals: int
+    #: Largest goal difference a game counts for in the standings; ``None`` = no cap (#433).
+    goal_diff_cap: int | None = None
 
 
 SOCCER_POINTS_WIN_DEFAULT = 3
 SOCCER_POINTS_DRAW_DEFAULT = 1
 SOCCER_POINTS_LOSS_DEFAULT = 0
+# Rules default: a game counts for at most this goal difference (15:3 counts as 13:3). The
+# rules change from year to year, so each league carries its own value (#433).
+SOCCER_GOAL_DIFF_CAP_DEFAULT = 10
 
 
 TABLE_TYPE_CHOICES = [("1v1", "1v1"), ("2v2", "2v2"), ("other", "Other")]
@@ -601,6 +606,16 @@ class League(models.Model):
         ),
     )
     day_ends_at = models.TimeField(null=True, blank=True, help_text="When play ends each day.")
+    goal_diff_cap = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        default=SOCCER_GOAL_DIFF_CAP_DEFAULT,
+        validators=[MinValueValidator(1)],
+        help_text=(
+            "Most goals of difference one game counts for in the standings (15:3 counts as "
+            "13:3 with 10). Results keep the actual score. Empty = no cap."
+        ),
+    )
     table_type = models.CharField(
         max_length=8,
         choices=[("", "None"), *TABLE_TYPE_CHOICES],
@@ -677,6 +692,7 @@ class League(models.Model):
                 self.points_loss if self.points_loss is not None else SOCCER_POINTS_LOSS_DEFAULT
             ),
             bye_home_goals=self.bye_home_goals,
+            goal_diff_cap=self.goal_diff_cap,
         )
 
 

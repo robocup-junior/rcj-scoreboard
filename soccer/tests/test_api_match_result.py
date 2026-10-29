@@ -157,6 +157,7 @@ def test_happy_path_completes_consumes_and_audits(submit, match, token, scorer):
         "away_confirmed": False,
         "version": match.version,
         "propagation_failed": False,
+        "warnings": [],
     }
     assert match.status == Match.Status.COMPLETED
     assert match.reported_by_id == scorer.pk
@@ -849,3 +850,12 @@ class TestRevocationLocks:
         thread.join(timeout=10)
         assert results == [200]
         assert MatchCapabilityToken.objects.filter(match=match).count() == 1
+
+
+def test_score_at_the_goal_cap_saves_with_a_warning(submit, match):
+    # #433: not blocking; the app can ask the referee whether the score was already cut down.
+    resp = submit(home_goals=13, away_goals=3)
+    assert resp.status_code == 200
+    assert [w["code"] for w in resp.json()["warnings"]] == ["at_cap"]
+    match.refresh_from_db()
+    assert (match.home_goals, match.away_goals) == (13, 3)

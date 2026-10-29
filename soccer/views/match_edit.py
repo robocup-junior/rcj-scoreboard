@@ -41,11 +41,13 @@ from soccer.inspection_notices import notices_for_league
 from soccer.inspection_rules import block_message, match_block
 from soccer.models import Match, MatchCapabilityToken, MatchReferee, Referee
 from soccer.permissions import can_edit_match
+from soccer.scoring import result_warnings, unconfirmed
 from soccer.services.match_reopen import reopen_match
 from soccer.services.match_writes import (
     cleared_payload,
     commit_match_result_cas,
     completion_payload,
+    confirmation_audit,
     parse_version,
     resolve_downstream_placeholders_best_effort,
     shadow_validate_match_payload,
@@ -212,10 +214,24 @@ class MatchEditView(MatchEditAccessMixin, View):
         return render(request, "soccer/match_edit_conflict.html", context, status=409)
 
     def _commit(self, request, match, form):
+        cleaned = form.cleaned_data
+        completing = cleaned["status"] == Match.Status.COMPLETED
+        warnings = []
+        if completing:
+            warnings = result_warnings(
+                match.stage.league.scoring(),
+                cleaned["home_goals"],
+                cleaned["away_goals"],
+                cleaned.get("home_points"),
+                cleaned.get("away_points"),
+            )
+        if pending := unconfirmed(warnings, request.POST.getlist("confirm")):
+            # Soft checks (#433): show them with a tick box each; the resend carries the ticks.
+            context = self.get_context_data(match=match, form=form, pending_warnings=pending)
+            return render(request, "soccer/match_edit.html", context)
         # Informational only: scores are never refused for an inspection (forfeits stay possible).
-        completing = form.cleaned_data["status"] == Match.Status.COMPLETED
         blocks = match_block(match) if completing else []
-        payload = self._build_payload(form.cleaned_data, match, request.user)
+        payload = self._build_payload(cleaned, match, request.user)
         model_errors = shadow_validate_match_payload(match, payload)
         if model_errors:
             for field, errors in model_errors.items():
@@ -227,6 +243,7 @@ class MatchEditView(MatchEditAccessMixin, View):
             payload=payload,
             submitted_version=form.cleaned_data["version"],
             actor=request.user,
+            audit_extra=confirmation_audit([w["code"] for w in warnings]),
         ):
             return self._render_conflict(request, match, form.cleaned_data)
         if not resolve_downstream_placeholders_best_effort(
@@ -267,7 +284,15 @@ class MatchEditView(MatchEditAccessMixin, View):
         status = cleaned["status"]
         home, away, comment = cleaned["home_goals"], cleaned["away_goals"], cleaned["comment"]
         if status == Match.Status.COMPLETED:
-            return completion_payload(match, home, away, comment, user)
+            return completion_payload(
+                match,
+                home,
+                away,
+                comment,
+                user,
+                home_points=cleaned.get("home_points"),
+                away_points=cleaned.get("away_points"),
+            )
         payload = cleared_payload(status, home_goals=home, away_goals=away, comment=comment)
         if status == Match.Status.FORFEITED:
             win = match.stage.league.scoring().points_win

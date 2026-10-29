@@ -197,6 +197,9 @@
     return value !== null && typeof value === "object" && !Array.isArray(value);
   }
 
+  // Set by handleResponse when the user confirmed the server's warnings; submitRow resends.
+  var resubmitConfirmed = null;
+
   function handleResponse(row, status, body) {
     if (!isObject(body)) {
       setStatusError(row, "Unexpected response from server.");
@@ -208,6 +211,16 @@
       focusNextRow(row);
     } else if (status === 409 && body.reason === "conflict") {
       lockRow(row, "⚠ Updated elsewhere.", body.edit_url, "Resolve");
+    } else if (status === 409 && body.reason === "confirm" && Array.isArray(body.warnings)) {
+      // Soft checks (#433): points that do not fit the score, a score already cut to the cap.
+      var text = body.warnings.map(function (w) { return w.message; }).join("\n\n");
+      if (window.confirm(text)) {
+        resubmitConfirmed = body.warnings.map(function (w) { return w.code; });
+      } else {
+        setStatus(row, [el("div", "mre-warn", "Not saved. Check the score.")]);
+        var first = row.querySelector('input[type="number"]');
+        if (first) first.focus();
+      }
     } else if (status === 409 && body.reason === "terminal") {
       lockRow(row, "Match is terminal.", body.edit_url, "Open");
     } else if (status === 423 && body.reason === "archived") {
@@ -219,7 +232,7 @@
     }
   }
 
-  function submitRow(row) {
+  function submitRow(row, confirmed) {
     // In-flight guard: a double-click or held Enter must not enqueue two POSTs.
     if (row.dataset.inflight === "1") return;
     row.dataset.inflight = "1";
@@ -249,6 +262,7 @@
         home_goals: field("home_goals"),
         away_goals: field("away_goals"),
         version: field("version"),
+        confirm: confirmed || [],
       }),
     })
       .then(function (res) {
@@ -257,7 +271,14 @@
           .then(function (json) { handleResponse(row, res.status, json); });
       })
       .catch(function () { setStatusError(row, "Network error — try again."); })
-      .finally(release);
+      .finally(function () {
+        release();
+        if (resubmitConfirmed) {
+          var codes = resubmitConfirmed;
+          resubmitConfirmed = null;
+          submitRow(row, codes);
+        }
+      });
   }
 
   function wire() {
