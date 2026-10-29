@@ -223,6 +223,7 @@ CAPABILITIES = {
     "tournament:event_block_delete": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "tournament:team_event_list": CapabilityRule(Cap.SCHEDULE_VIEW, None, post=Cap.SCHEDULE_EDIT),
     "tournament:team_event_create": CapabilityRule(Cap.SCHEDULE_EDIT, None),
+    "tournament:team_event_people": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:team_event_series": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:team_event_publish": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     # An event's own leagues decide who may change it (an event for nobody: hosts only,

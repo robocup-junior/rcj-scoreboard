@@ -272,6 +272,7 @@ EXPECTED_GATES = {
         "tournament:delete",
         "tournament:edit",
         "tournament:schedule_settings",
+        "tournament:team_event_people",
     },
     "LoginRequiredMixin": {
         "core:my_teams",
