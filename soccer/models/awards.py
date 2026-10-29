@@ -5,15 +5,16 @@ from django.db import models
 
 class AwardScore(models.Model):
     """One team's score for one hand-scored award criterion. The criteria are part of the
-    plain sum of the soccer award ranking (``soccer.award_ranking``); the entry screen is a
-    follow-up, until then they are edited in the admin."""
+    plain sum of the soccer award ranking (``soccer.award_ranking``); reviewers and the committee
+    enter them on the league's award scores page."""
 
     class Criterion(models.TextChoices):
         INTERVIEW = "interview", "Interview"
         SPORTSMANSHIP = "sportsmanship", "Sportsmanship"
         COMMUNITY = "community", "Community and documentation"
 
-    #: The published maximum of each criterion (2026 RCJ rubric); a guide, not enforced.
+    #: The published maximum of each criterion (2026 RCJ rubric). Only the default: the live value
+    #: is per tournament (``soccer.award_ranking.maxima_for``), and the score entry page enforces it.
     MAXIMUM = {"interview": 5, "sportsmanship": 3, "community": 5}
 
     team = models.ForeignKey("core.Team", on_delete=models.CASCADE, related_name="award_scores")

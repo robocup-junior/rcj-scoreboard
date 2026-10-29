@@ -316,8 +316,8 @@ class RobotPhotoAdmin(admin.ModelAdmin):
 
 @admin.register(AwardScore)
 class AwardScoreAdmin(admin.ModelAdmin):
-    """Hand-entered interview, sportsmanship and community scores (the entry screen is a
-    follow-up)."""
+    """Hand-entered interview, sportsmanship and community scores (the award scores page is the
+    normal way in; this is for site admins)."""
 
     list_display = ("team", "criterion", "points")
     list_filter = ("criterion", "team__league__tournament")
