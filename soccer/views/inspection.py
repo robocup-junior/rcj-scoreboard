@@ -26,7 +26,7 @@ from soccer.inspection import (
     rollup_status,
     tournament_today,
 )
-from soccer.inspection_criteria import template_for
+from soccer.inspection_criteria import BATTERY, describe_battery, template_for
 from soccer.inspection_forms import (
     LeagueInspectionProfileForm,
     ModuleForm,
@@ -79,7 +79,7 @@ class LeagueInspectionProfileView(
         return super().form_valid(form)
 
     def get_success_url(self):
-        return self.url("soccer:inspection_dashboard")
+        return self.url("tournament:league_detail")
 
 
 class LeagueInspectionDashboardView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateView):
@@ -245,12 +245,11 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
                     "inspected_by": request.user,
                 },
             )
-            for crit in template_for(self.profile.category):
-                values = crit.values(form.cleaned_data.get(f"crit_{crit.key}"))
+            for crit, values, passed, inputs in form.measurement_rows():
                 InspectionMeasurement.objects.update_or_create(
                     inspection=inspection,
                     criterion_key=crit.key,
-                    defaults={**values, "passed": crit.evaluate(**values)},
+                    defaults={**values, "passed": passed, "inputs": inputs},
                 )
             # Adopt photos taken earlier today; per-row save() so auditlog sees it.
             day_start, day_end = day_bounds(today, tournament_tz(self.tournament))
@@ -270,8 +269,19 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
         initial = {"result": inspection.result, "notes": inspection.notes}
         for m in inspection.measurements.all():
             value = m.value_number if m.value_number is not None else m.value_bool
-            if value is not None:
-                initial[f"crit_{m.criterion_key}"] = value
+            if value is None:
+                continue
+            key = f"crit_{m.criterion_key}"
+            mode = m.inputs.get("mode")
+            if mode == "cells":
+                initial[f"{key}_cell_type"] = m.inputs["cell_type"]
+                initial[f"{key}_cells"] = m.inputs["cells"]
+            elif mode == "measured":
+                initial[f"{key}_measured"] = value
+                initial[f"{key}_cell_type"] = m.inputs.get("cell_type", "")
+                initial[f"{key}_tolerance"] = m.inputs.get("tolerance_pct")
+            else:
+                initial[key] = value
         return initial
 
     def _render(self, form, status=200):
@@ -295,7 +305,15 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
         context = self.robot_context(
             inspection=inspection,
             crit_rows=[
-                {"crit": crit, "measurement": measurements.get(crit.key)}
+                {
+                    "crit": crit,
+                    "measurement": measurements.get(crit.key),
+                    "how": describe_battery(
+                        measurements[crit.key].inputs, measurements[crit.key].value_number
+                    )
+                    if crit.kind == BATTERY and crit.key in measurements
+                    else "",
+                }
                 for crit in template_for(self.profile.category)
             ],
             photos=inspection.photos.all() if inspection else [],

@@ -40,8 +40,8 @@
               <tr>
                 <td>{{ row.crit.label }}{% if row.crit.unit %} ({{ row.crit.unit }}){% endif %}</td>
                 <td>
-                  {% if row.crit.kind == "number" %}
-                    {% if row.measurement.value_number is not None %}{{ row.measurement.value_number }}{% else %}<span class="muted">—</span>{% endif %}
+                  {% if row.crit.kind == "number" or row.crit.kind == "battery" %}
+                    {% if row.how %}{{ row.how }}{% elif row.measurement.value_number is not None %}{{ row.measurement.value_number }}{% else %}<span class="muted">—</span>{% endif %}
                   {% else %}
                     {% if row.measurement.value_bool is True %}Yes{% elif row.measurement.value_bool is False %}No{% else %}<span class="muted">—</span>{% endif %}
                   {% endif %}
