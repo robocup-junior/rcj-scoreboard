@@ -278,11 +278,40 @@ class LeagueScoring:
     points_draw: int
     points_loss: int
     bye_home_goals: int
+    #: Criteria after points, in order; a team the list cannot separate shares the place (#432).
+    tiebreak_order: tuple[str, ...] = ("goal_difference", "head_to_head")
 
 
 SOCCER_POINTS_WIN_DEFAULT = 3
 SOCCER_POINTS_DRAW_DEFAULT = 1
 SOCCER_POINTS_LOSS_DEFAULT = 0
+
+# Standings tiebreak criteria, applied after points in the league's order (#432). The last
+# resort (start number, seed, id) is not listed: it only orders teams that must be ordered.
+TIEBREAK_CRITERIA = {
+    "goal_difference": "goal difference",
+    "goals_scored": "goals scored",
+    "head_to_head": "head-to-head",
+}
+TIEBREAK_ORDER_DEFAULT = ["goal_difference", "head_to_head"]
+
+
+def default_tiebreak_order():
+    return list(TIEBREAK_ORDER_DEFAULT)
+
+
+def validate_tiebreak_order(value):
+    """A list of distinct ``TIEBREAK_CRITERIA`` keys (empty is allowed: points only)."""
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        raise ValidationError("The tiebreak order must be a list of criteria.")
+    unknown = [v for v in value if v not in TIEBREAK_CRITERIA]
+    if unknown:
+        raise ValidationError(
+            f"Unknown tiebreak criteria: {', '.join(unknown)}. "
+            f"Choose from: {', '.join(TIEBREAK_CRITERIA)}."
+        )
+    if len(set(value)) != len(value):
+        raise ValidationError("Each tiebreak criterion can be listed only once.")
 
 
 TABLE_TYPE_CHOICES = [("1v1", "1v1"), ("2v2", "2v2"), ("other", "Other")]
@@ -316,6 +345,14 @@ class League(models.Model):
     points_loss = models.PositiveSmallIntegerField(null=True, blank=True)
     bye_home_goals = models.PositiveSmallIntegerField(
         default=10, help_text="Goals credited to the present team in a bye win (away gets 0)."
+    )
+    tiebreak_order = models.JSONField(
+        default=default_tiebreak_order,
+        validators=[validate_tiebreak_order],
+        help_text=(
+            "How the standings separate teams level on points, in order: goal_difference, "
+            "goals_scored, head_to_head. Teams still level share the place."
+        ),
     )
     table_type = models.CharField(
         max_length=8,
@@ -371,6 +408,7 @@ class League(models.Model):
                 self.points_loss if self.points_loss is not None else SOCCER_POINTS_LOSS_DEFAULT
             ),
             bye_home_goals=self.bye_home_goals,
+            tiebreak_order=tuple(self.tiebreak_order),
         )
 
 

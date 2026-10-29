@@ -38,6 +38,7 @@ from core.models import (
     Team,
     Tournament,
     TournamentMembership,
+    default_tiebreak_order,
 )
 from soccer import ranking, standings
 from soccer.catigoal.replay_input import FORMAT
@@ -247,6 +248,8 @@ class Replay:
                 points_draw=1,
                 points_loss=0,
                 bye_home_goals=_bye_goals(spec),
+                # CatiGoal ran leagues with different tiebreaks (#432); a spec may carry its own.
+                tiebreak_order=spec.get("tiebreak_order") or default_tiebreak_order(),
             )
             lg = _League(spec, league)
             self.leagues[spec["abbrev"]] = lg
