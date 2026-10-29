@@ -42,7 +42,10 @@ def _tournament_url(name, tournament, **kwargs):
 @pytest.fixture
 def team(league):
     return TeamFactory(
-        league=league, name="Blue Comets", organizations=[SCHOOL, OTHER_SCHOOL], region="germany"
+        league=league,
+        name="Blue Comets",
+        organizations=[SCHOOL, OTHER_SCHOOL],
+        regions=["germany", "austria"],
     )
 
 
@@ -117,7 +120,7 @@ def test_referee_pages_show_school_and_region_only_to_referee_managers(
         first_name="Mia",
         last_name="Schulz",
         organizations=[SCHOOL, OTHER_SCHOOL],
-        region="slovakia",
+        regions=["slovakia", "japan"],
     )
     for url in (
         _tournament_url("referee_list", public_tournament),
@@ -127,7 +130,7 @@ def test_referee_pages_show_school_and_region_only_to_referee_managers(
         assert "Schulz" in body
         assert (SCHOOL in body) is sees, (role, url)
         assert (OTHER_SCHOOL in body) is sees, (role, url)
-        assert ("Slovakia" in body) is sees, (role, url)
+        assert ("Slovakia, Japan" in body) is sees, (role, url)
 
 
 # --- forms through the views ----------------------------------------------------------------
@@ -140,14 +143,15 @@ def test_host_edits_a_team_affiliation_through_the_form(host_client, league, tea
             "name": "Blue Comets",
             "country": "SK",
             "organizations": f" {SCHOOL} ; New School ;{SCHOOL.lower()}",
-            "region": "usa",
+            "home_region": "usa",
+            "other_regions": ["canada", "usa"],
             **BLANK,
         },
     )
     assert response.status_code == 302
     team.refresh_from_db()
     assert team.organizations == [SCHOOL, "New School"]
-    assert team.region == "usa"
+    assert team.regions == ["usa", "canada"]
     entry = LogEntry.objects.get_for_object(team).filter(action=LogEntry.Action.UPDATE).first()
     assert entry is not None and "organizations" in entry.changes
 
@@ -155,7 +159,9 @@ def test_host_edits_a_team_affiliation_through_the_form(host_client, league, tea
 def test_team_form_shows_the_stored_values(host_client, league, team):
     body = host_client.get(_team_url("team_edit", league, pk=team.pk)).content.decode()
     assert f"{SCHOOL}; {OTHER_SCHOOL}" in body
-    assert re.search(r'<option value="germany"\s+selected>', body)
+    assert re.search(r'<option value="germany"\s+selected>', body)  # the home region
+    assert re.search(r'<option value="austria"\s+selected>', body)  # in "Other regions"
+    assert 'for="id_home_region"' in body and 'for="id_other_regions"' in body
 
 
 def test_host_edits_a_referee_affiliation_through_the_form(host_client, tournament):
@@ -167,13 +173,14 @@ def test_host_edits_a_referee_affiliation_through_the_form(host_client, tourname
             "last_name": "Schulz",
             "active": "on",
             "organizations": f"{SCHOOL}; {OTHER_SCHOOL}",
-            "region": "slovakia",
+            "home_region": "slovakia",
+            "other_regions": ["japan"],
         },
     )
     assert response.status_code == 302, response.content[:300]
     referee.refresh_from_db()
     assert referee.organizations == [SCHOOL, OTHER_SCHOOL]
-    assert referee.region == "slovakia"
+    assert referee.regions == ["slovakia", "japan"]
 
 
 # --- team CSV import ------------------------------------------------------------------------
@@ -192,7 +199,7 @@ def _team_import(client, league, *rows):
     return client.post(_team_url("team_import_confirm", league), follow=True)
 
 
-def test_team_import_creates_with_several_organizations_and_a_region(host_client, league):
+def test_team_import_creates_with_several_organizations_and_regions(host_client, league):
     response = _team_import(
         host_client,
         league,
@@ -200,7 +207,7 @@ def test_team_import_creates_with_several_organizations_and_a_region(host_client
             "name": "Robo Wölfe",
             "country": "DE",
             "organizations": f" {SCHOOL} ;{OTHER_SCHOOL}; {SCHOOL.upper()}",
-            "region": "New Zealand",
+            "regions": "New Zealand; germany; new-zealand",
         },
     )
     assert "Import complete: 1 created, 0 updated." in [
@@ -208,41 +215,52 @@ def test_team_import_creates_with_several_organizations_and_a_region(host_client
     ]
     team = Team.objects.get(league=league, name="Robo Wölfe")
     assert team.organizations == [SCHOOL, OTHER_SCHOOL]
-    assert team.region == "new-zealand"
+    assert team.regions == ["new-zealand", "germany"]  # first is home
 
 
 def test_team_import_update_replaces_and_blank_cells_leave_alone(host_client, league, team):
     _team_import(
         host_client,
         league,
-        {"name": "Blue Comets", "organizations": "Only School", "region": ""},
+        {"name": "Blue Comets", "organizations": "Only School", "regions": ""},
     )
     team.refresh_from_db()
     assert team.organizations == ["Only School"]
-    assert team.region == "germany"  # blank region cell: left alone
+    assert team.regions == ["germany", "austria"]  # blank regions cell: left alone
 
-    _team_import(host_client, league, {"name": "Blue Comets", "region": "japan"})
+    _team_import(host_client, league, {"name": "Blue Comets", "regions": "japan; usa"})
     team.refresh_from_db()
     assert team.organizations == ["Only School"]  # blank organizations cell: left alone
-    assert team.region == "japan"
+    assert team.regions == ["japan", "usa"]
     entries = LogEntry.objects.get_for_object(team).filter(action=LogEntry.Action.UPDATE)
     assert entries.count() == 2
 
 
-def test_team_import_refuses_an_unknown_region(host_client, league):
+@pytest.mark.parametrize("cell", ["Atlantis", "Germany; Atlantis", "usa;;nowhere"])
+def test_team_import_refuses_an_unknown_region(host_client, league, cell):
     response = host_client.post(
         _team_url("team_import", league),
-        {"csv_file": _team_csv({"name": "X", "country": "DE", "region": "Atlantis"})},
+        {"csv_file": _team_csv({"name": "X", "country": "DE", "regions": cell})},
     )
     html = response.content.decode()
     assert "Not an RCJ region" in html
     assert not Team.objects.filter(name="X").exists()
 
 
+def test_team_import_refuses_more_than_five_regions(host_client, league):
+    cell = "; ".join(["germany", "austria", "japan", "usa", "india", "france"])
+    response = host_client.post(
+        _team_url("team_import", league),
+        {"csv_file": _team_csv({"name": "X", "country": "DE", "regions": cell})},
+    )
+    assert "At most 5 regions" in response.content.decode()
+    assert not Team.objects.filter(name="X").exists()
+
+
 def test_team_import_template_carries_the_new_columns_and_uploads_unchanged(host_client, league):
     template = host_client.get(_team_url("team_import_template", league))
     body = template.content
-    assert b"organizations,region" in body
+    assert b"organizations,regions" in body
     response = host_client.post(
         _team_url("team_import", league),
         {"csv_file": SimpleUploadedFile("t.csv", body, content_type="text/csv")},
@@ -261,7 +279,7 @@ def test_team_import_works_without_the_affiliation_columns(host_client, league):
     )
     host_client.post(_team_url("team_import_confirm", league))
     team = Team.objects.get(name="Plain")
-    assert (team.organizations, team.region) == ([], "")
+    assert (team.organizations, team.regions) == ([], [])
 
 
 # --- referee CSV import ---------------------------------------------------------------------
@@ -282,15 +300,15 @@ def _ref_confirm(client, tournament, **data):
     return client.post(_tournament_url("referee_import_confirm", tournament), data, follow=True)
 
 
-def test_referee_import_round_trips_several_organizations_and_a_region(host_client, tournament):
-    header = "first_name,last_name,organizations,region"
-    row = f'Mia,Schulz,"{SCHOOL}; {OTHER_SCHOOL}; {SCHOOL.lower()}",Slovakia'
+def test_referee_import_round_trips_several_organizations_and_regions(host_client, tournament):
+    header = "first_name,last_name,organizations,regions"
+    row = f'Mia,Schulz,"{SCHOOL}; {OTHER_SCHOOL}; {SCHOOL.lower()}","Slovakia; germany"'
     _ref_upload(host_client, tournament, row, "Tim,Roth,,", header=header)
     _ref_confirm(host_client, tournament)
     mia = Referee.objects.get(tournament=tournament, first_name="Mia")
     tim = Referee.objects.get(tournament=tournament, first_name="Tim")
-    assert (mia.organizations, mia.region) == ([SCHOOL, OTHER_SCHOOL], "slovakia")
-    assert (tim.organizations, tim.region) == ([], "")
+    assert (mia.organizations, mia.regions) == ([SCHOOL, OTHER_SCHOOL], ["slovakia", "germany"])
+    assert (tim.organizations, tim.regions) == ([], [])
 
     # Same file again: nothing to import.
     response = _ref_upload(host_client, tournament, row, "Tim,Roth,,", header=header)
@@ -303,22 +321,22 @@ def test_referee_import_update_shows_before_and_after(host_client, tournament):
         first_name="Mia",
         last_name="Schulz",
         organizations=[SCHOOL],
-        region="germany",
+        regions=["germany"],
     )
     response = _ref_upload(
         host_client,
         tournament,
-        f'Mia,Schulz,"{SCHOOL}; {OTHER_SCHOOL}",Japan',
-        header="first_name,last_name,organizations,region",
+        f'Mia,Schulz,"{SCHOOL}; {OTHER_SCHOOL}","Japan; Germany"',
+        header="first_name,last_name,organizations,regions",
     )
     html = response.content.decode()
     assert f"organizations {SCHOOL} → {SCHOOL}; {OTHER_SCHOOL}" in html
-    assert "region Germany → Japan" in html
+    assert "regions Germany → Japan; Germany" in html
     _ref_confirm(host_client, tournament, confirm_overwrite="on")
     mia = Referee.objects.get(tournament=tournament, first_name="Mia")
-    assert (mia.organizations, mia.region) == ([SCHOOL, OTHER_SCHOOL], "japan")
+    assert (mia.organizations, mia.regions) == ([SCHOOL, OTHER_SCHOOL], ["japan", "germany"])
     entry = LogEntry.objects.get_for_object(mia).filter(action=LogEntry.Action.UPDATE).first()
-    assert set(entry.changes) >= {"organizations", "region"}
+    assert set(entry.changes) >= {"organizations", "regions"}
 
 
 def test_referee_import_absent_columns_leave_the_affiliation_alone(host_client, tournament):
@@ -327,17 +345,24 @@ def test_referee_import_absent_columns_leave_the_affiliation_alone(host_client, 
         first_name="Mia",
         last_name="Schulz",
         organizations=[SCHOOL],
-        region="germany",
+        regions=["germany", "austria"],
     )
     _ref_upload(host_client, tournament, "Mia,Schulz,no", header="first_name,last_name,active")
     _ref_confirm(host_client, tournament, confirm_overwrite="on")
     mia.refresh_from_db()
-    assert (mia.active, mia.organizations, mia.region) == (False, [SCHOOL], "germany")
+    assert (mia.active, mia.organizations, mia.regions) == (
+        False,
+        [SCHOOL],
+        ["germany", "austria"],
+    )
 
 
 def test_referee_import_unknown_region_is_a_row_error(host_client, tournament):
     response = _ref_upload(
-        host_client, tournament, "Mia,Schulz,Atlantis", header="first_name,last_name,region"
+        host_client,
+        tournament,
+        "Mia,Schulz,Germany; Atlantis",
+        header="first_name,last_name,regions",
     )
     html = response.content.decode()
     assert "Not an RCJ region" in html
@@ -347,7 +372,7 @@ def test_referee_import_unknown_region_is_a_row_error(host_client, tournament):
 def test_referee_import_template_has_the_columns(host_client, tournament):
     body = host_client.get(_tournament_url("referee_import_template", tournament)).content.decode()
     header = body.splitlines()[0].split(",")
-    assert "organizations" in header and "region" in header
+    assert "organizations" in header and "regions" in header
     response = host_client.post(
         _tournament_url("referee_import", tournament),
         {"file": SimpleUploadedFile("t.csv", body.encode())},
@@ -359,8 +384,8 @@ def test_referee_import_template_has_the_columns(host_client, tournament):
 def test_team_import_preview_shows_the_region_name_not_its_code(host_client, league):
     response = host_client.post(
         _team_url("team_import", league),
-        {"csv_file": _team_csv({"name": "X", "country": "NZ", "region": "new-zealand"})},
+        {"csv_file": _team_csv({"name": "X", "country": "NZ", "regions": "new-zealand; germany"})},
     )
     html = response.content.decode()
-    assert "New Zealand" in html
+    assert "New Zealand, Germany" in html
     assert "new-zealand" not in html

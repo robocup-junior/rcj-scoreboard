@@ -50,7 +50,7 @@ _DIFF_LABELS = {
     "experience": "experience",
     "past_events": "past events",
     "organizations": "organizations",
-    "region": "region",
+    "regions": "regions",
     "eligible_leagues": "leagues",
     "available_windows": "available",
     "cannot_host": "can't referee",
@@ -63,7 +63,7 @@ _ERROR_LABELS = {
     "experience": "Experience",
     "past_events": "Past events",
     "organizations": "Organizations",
-    "region": "Region",
+    "regions": "Regions",
     "eligible_leagues": "Leagues",
     "available_windows": "Available",
     "cannot_host": "Can't referee",
@@ -78,7 +78,7 @@ _COLUMN_OF = {
     "experience": "experience",
     "past_events": "past_events",
     "organizations": "organizations",
-    "region": "region",
+    "regions": "regions",
     "league_ids": "eligible_leagues",
     "windows": "available_windows",
     "conflict_team_ids": "cannot_host",
@@ -127,8 +127,8 @@ def _display_rows(rows, tournament) -> list[dict]:
                 "past_events_change": row.diff.get("past_events", ""),
                 "organizations": data.get("organizations") or [],
                 "organizations_change": row.diff.get("organizations", ""),
-                "region": region_name(data.get("region", "")),
-                "region_change": row.diff.get("region", ""),
+                "regions": [region_name(code) for code in data.get("regions") or []],
+                "regions_change": row.diff.get("regions", ""),
                 "errors": [(_ERROR_LABELS.get(key, key), text) for key, text in row.errors.items()],
                 "warnings": [
                     (_ERROR_LABELS.get(key, key), text) for key, text in row.warnings.items()
@@ -401,7 +401,7 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
             is_new = referee.pk is None
             fields = {"first_name": data["first_name"], "last_name": data["last_name"]}
             # A column the file lacks leaves that field as it is now, not as it was at preview.
-            for field in ("active", "experience", "past_events", "organizations", "region"):
+            for field in ("active", "experience", "past_events", "organizations", "regions"):
                 if is_new or field in columns:
                     fields[field] = data[field]
             if fields.get("experience") is not None:

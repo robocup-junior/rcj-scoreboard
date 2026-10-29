@@ -1,6 +1,11 @@
 from django import forms
 
-from core.affiliation import ORGANIZATIONS_HELP, OrganizationsField
+from core.affiliation import (
+    ORGANIZATIONS_HELP,
+    OrganizationsField,
+    add_regions_fields,
+    clean_regions_fields,
+)
 from core.models import Team, TeamContact
 
 
@@ -39,13 +44,18 @@ class TeamForm(PinnedParentUniqueMixin, forms.ModelForm):
             "start_number",
             "seed",
             "organizations",
-            "region",
         ]
 
     def __init__(self, *args, league=None, **kwargs):
         super().__init__(*args, **kwargs)
         if league is not None:
             self.instance.league = league
+        add_regions_fields(self, self.instance.regions or [])
+
+    def clean(self):
+        cleaned = super().clean()
+        self.instance.regions = clean_regions_fields(self)
+        return cleaned
 
 
 class TeamContactForm(forms.ModelForm):

@@ -12,12 +12,17 @@ from django.core.exceptions import ValidationError
 from django.core.validators import EmailValidator
 from django_countries import Countries
 
-from core.affiliation import parse_region, split_organizations, validate_organizations
+from core.affiliation import (
+    parse_regions,
+    split_organizations,
+    validate_organizations,
+    validate_regions,
+)
 from core.models import League
 from core.team_contacts import MAX_CONTACTS, clean_contact, parse_contact_lines
 
 CONTACT_COLUMNS = ("contact_kind", "contact_name", "contact_email")
-AFFILIATION_COLUMNS = ("organizations", "region")
+AFFILIATION_COLUMNS = ("organizations", "regions")
 # Header order of the example file. Only the contact and affiliation columns are optional.
 COLUMNS = (
     "name",
@@ -186,14 +191,19 @@ def _parse_row(raw: dict, row_number: int) -> ParsedRow:
             errors["organizations"] = exc.messages[0]
         else:
             data["organizations"] = organizations
-    if cell("region"):
+    if cell("regions"):
         try:
-            data["region"] = parse_region(cell("region"))
-        except ValueError:
-            errors["region"] = (
-                f"Not an RCJ region: {cell('region')!r}. Use a region's name or code, "
-                "e.g. Germany or new-zealand."
+            regions = parse_regions(cell("regions"))
+            validate_regions(regions)
+        except ValueError as exc:
+            errors["regions"] = (
+                f"Not an RCJ region: {exc.args[0]!r}. Use region names or codes separated by "
+                '";", e.g. Germany; new-zealand.'
             )
+        except ValidationError as exc:
+            errors["regions"] = exc.messages[0]
+        else:
+            data["regions"] = regions
 
     _optional_non_negative_int(cell("seed"), "seed", errors, data)
     _optional_non_negative_int(cell("start_number"), "start_number", errors, data)

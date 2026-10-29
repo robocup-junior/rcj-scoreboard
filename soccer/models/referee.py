@@ -16,8 +16,7 @@ from django.db.models.signals import m2m_changed
 from django.dispatch import receiver
 from django.utils import timezone as dj_timezone
 
-from core.affiliation import validate_organizations
-from core.regions import region_choices
+from core.affiliation import home_region, validate_organizations, validate_regions
 from soccer.models.match import Match
 
 #: 3.0 and up counts as experienced; the auto-placer and the labels read this one value.
@@ -73,12 +72,14 @@ class Referee(models.Model):
             "never shown publicly."
         ),
     )
-    region = models.CharField(
-        max_length=50,
-        choices=region_choices,
+    regions = models.JSONField(
+        default=list,
         blank=True,
-        default="",
-        help_text="This person's RCJ region. Staff only, never shown publicly.",
+        validators=[validate_regions],
+        help_text=(
+            "This person's RCJ regions, home region first (several allowed). Staff only, "
+            "never shown publicly."
+        ),
     )
     notes = models.TextField(
         blank=True,
@@ -126,6 +127,11 @@ class Referee(models.Model):
 
     def __str__(self):
         return f"{self.last_name}, {self.first_name}"
+
+    @property
+    def home_region(self) -> str:
+        """The first listed region, used for grouping and counting ("" when none)."""
+        return home_region(self.regions)
 
     @property
     def is_experienced(self) -> bool:

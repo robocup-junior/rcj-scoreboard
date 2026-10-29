@@ -38,7 +38,7 @@ _EXAMPLE_ROWS = [
         "seed": "1",
         "start_number": "1",
         "organizations": "Gymnasium Nord; Robo Club Berlin",
-        "region": "Germany",
+        "regions": "Germany; Austria",
         "contact_kind": "mentor",
         "contact_name": "Jürgen Müller",
         "contact_email": "juergen.mueller@example.org",
@@ -59,7 +59,7 @@ _EXAMPLE_ROWS = [
         "seed": "2",
         "start_number": "2",
         "organizations": "Gymnázium Žilina",
-        "region": "Slovakia",
+        "regions": "Slovakia",
     },
     {
         "name": "Sakura Robotics",

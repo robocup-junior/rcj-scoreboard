@@ -15,7 +15,7 @@ from django.dispatch import receiver
 from django.utils.timezone import now
 from django_countries.fields import CountryField
 
-from core.affiliation import validate_organizations
+from core.affiliation import home_region, validate_organizations, validate_regions
 from core.audit import audit_register
 from core.regions import region_choices
 from core.roles import ROLES
@@ -417,12 +417,14 @@ class Team(models.Model):
             "publicly."
         ),
     )
-    region = models.CharField(
-        max_length=50,
-        choices=region_choices,
+    regions = models.JSONField(
+        default=list,
         blank=True,
-        default="",
-        help_text="The team's RCJ region. Staff only, never shown publicly.",
+        validators=[validate_regions],
+        help_text=(
+            "The team's RCJ regions, home region first (several allowed). Staff only, never "
+            "shown publicly."
+        ),
     )
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -439,6 +441,11 @@ class Team(models.Model):
 
     def __str__(self):
         return self.name
+
+    @property
+    def home_region(self) -> str:
+        """The first listed region, used for grouping and counting ("" when none)."""
+        return home_region(self.regions)
 
 
 class TeamContact(models.Model):

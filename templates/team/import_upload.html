@@ -25,7 +25,7 @@
       <tr><td><strong>country</strong></td><td>Required for new teams. Two-letter country code, e.g. <code>DE</code>, <code>SK</code>, <code>JP</code>.</td></tr>
       <tr><td><strong>seed</strong>, <strong>start_number</strong></td><td>Optional whole numbers. Start numbers must be unique in the league.</td></tr>
       <tr><td><strong>organizations</strong></td><td>Optional. Schools or clubs, separated by a semicolon. Blank leaves an existing team's list alone. Staff only, never shown publicly.</td></tr>
-      <tr><td><strong>region</strong></td><td>Optional. An RCJ region by name or code, e.g. <code>Germany</code> or <code>new-zealand</code>. Blank leaves an existing team's region alone.</td></tr>
+      <tr><td><strong>regions</strong></td><td>Optional. RCJ regions by name or code, separated by <code>;</code>, e.g. <code>Germany; new-zealand</code>. The first is the home region. Anything not on the region list is an error. Blank leaves an existing team's regions alone.</td></tr>
       <tr><td><strong>mentor_name</strong>, <strong>mentor_email</strong></td><td>Optional. For a team without contact lines, the email is added as a mentor contact.</td></tr>
       <tr><td><strong>members</strong></td><td>Optional free text, saved for new teams only. For a team without contact lines, email addresses in it are added as member contacts.</td></tr>
       <tr><td><strong>contact_kind</strong></td><td><code>mentor</code> or <code>member</code>.</td></tr>

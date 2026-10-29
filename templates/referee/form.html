@@ -35,7 +35,8 @@
     <legend>Organization and region</legend>
     <p class="setup-intro">Kept for staff only. Used to find conflicts of interest with teams.</p>
     {% include "soccer/_setup_field.html" with field=form.organizations %}
-    {% include "soccer/_setup_field.html" with field=form.region %}
+    {% include "soccer/_setup_field.html" with field=form.home_region %}
+    {% include "soccer/_setup_field.html" with field=form.other_regions %}
   </fieldset>
   <fieldset class="setup-section" aria-describedby="referee-conflicts-help{% if form.conflict_teams.errors %} referee-conflicts-errors{% endif %}">
     <legend>Conflicts of interest</legend>

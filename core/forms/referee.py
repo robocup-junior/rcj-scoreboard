@@ -5,7 +5,7 @@ from django import forms
 from django.contrib.auth import get_user_model
 from django.utils import timezone as dj_timezone
 
-from core.affiliation import OrganizationsField
+from core.affiliation import OrganizationsField, add_regions_fields, clean_regions_fields
 from core.forms.datetime import TournamentDateTimeField
 from core.models import League, Team
 from soccer.assignments import update_conflicts
@@ -139,7 +139,6 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
             "experience_level",
             "past_events",
             "organizations",
-            "region",
             "notes",
         ]
         widgets = {"notes": forms.Textarea(attrs={"rows": 3})}
@@ -148,6 +147,7 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
         super().__init__(*args, **kwargs)
         self._tournament = tournament
         self._linked_user = None
+        add_regions_fields(self, self.instance.regions or [])
         self.fields["leagues"].queryset = tournament.leagues.order_by("order", "abbrev")
         self.fields["leagues"].label_from_instance = lambda league: league.name
         reasons = ()
@@ -210,6 +210,7 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
 
     def clean(self):
         cleaned = super().clean()
+        self.instance.regions = clean_regions_fields(self)
         if self.instance.pk is None:
             if cleaned.get("add_initial_availability"):
                 start, end = cleaned.get("availability_start"), cleaned.get("availability_end")

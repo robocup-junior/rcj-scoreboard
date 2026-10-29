@@ -17,8 +17,8 @@ def render_with_error_aria(field):
 
 
 @register.filter
-def region_name(slug):
-    """The RCJ region's name for a stored slug (blank for none)."""
-    from core.affiliation import region_name as lookup
+def region_names(codes):
+    """A stored region list as names, comma-joined, home region first."""
+    from core.affiliation import regions_text
 
-    return lookup(slug or "")
+    return regions_text(codes)

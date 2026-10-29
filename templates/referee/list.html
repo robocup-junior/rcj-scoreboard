@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load nav_extras %}
+{% load nav_extras %}{% load form_extras %}
 {% block tournament_actions %}
   {% if "referees.manage" in caps %}
     <a class="btn btn-outline-secondary btn-sm"
@@ -38,7 +38,7 @@
           </td>
           <td data-label="Active">{% if referee.active %}<span class="pill ok">Active</span>{% else %}<span class="pill mute">Inactive</span>{% endif %}</td>
           <td data-label="Experience">{% if referee.experience_level is not None %}{{ referee.experience_level }}{% else %}<span class="text-muted">&mdash;</span>{% endif %}</td>
-          {% if "referees.manage" in caps %}<td data-label="Organization / region">{% for org in referee.organizations %}<div>{{ org }}</div>{% endfor %}{% if referee.region %}<small class="text-muted">{{ referee.get_region_display }}</small>{% endif %}{% if not referee.organizations and not referee.region %}<span class="text-muted">&mdash;</span>{% endif %}</td>{% endif %}
+          {% if "referees.manage" in caps %}<td data-label="Organization / region">{% for org in referee.organizations %}<div>{{ org }}</div>{% endfor %}{% if referee.regions %}<small class="text-muted">{{ referee.regions|region_names }}</small>{% endif %}{% if not referee.organizations and not referee.regions %}<span class="text-muted">&mdash;</span>{% endif %}</td>{% endif %}
           <td data-label="Eligible leagues">
             {% for elig in referee.league_eligibilities.all %}<code>{{ elig.league.abbrev }}</code>{% if not forloop.last %} {% endif %}{% empty %}<span class="text-muted">—</span>{% endfor %}
           </td>

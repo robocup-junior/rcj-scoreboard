@@ -56,7 +56,7 @@
           <td>{{ r.data.country }}</td>
           <td class="text-end">{{ r.data.start_number|default:"—" }}</td>
           <td class="text-end">{{ r.data.seed|default:"—" }}</td>
-          <td>{% for org in r.data.organizations %}<div>{{ org }}</div>{% endfor %}{% if r.data.region %}<small class="text-muted">{{ r.data.region|region_name }}</small>{% endif %}{% if not r.data.organizations and not r.data.region %}—{% endif %}</td>
+          <td>{% for org in r.data.organizations %}<div>{{ org }}</div>{% endfor %}{% if r.data.regions %}<small class="text-muted">{{ r.data.regions|region_names }}</small>{% endif %}{% if not r.data.organizations and not r.data.regions %}—{% endif %}</td>
           <td>
             {{ r.data.mentor_name }}
             {% if r.data.mentor_email %}<br><small class="text-muted">{{ r.data.mentor_email }}</small>{% endif %}

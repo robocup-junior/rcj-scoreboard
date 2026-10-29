@@ -69,7 +69,7 @@
         <th scope="col">Experience</th>
         <th scope="col">Past events</th>
         <th scope="col">Organizations</th>
-        <th scope="col">Region</th>
+        <th scope="col">Regions</th>
         <th scope="col">Leagues</th>
         <th scope="col">Available</th>
         <th scope="col">Can't referee</th>
@@ -95,7 +95,7 @@
           <td>{% if row.experience_change %}{{ row.experience_change }}{% elif row.experience %}{{ row.experience }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
           <td>{% if row.past_events_change %}{{ row.past_events_change }}{% elif row.past_events is not None %}{{ row.past_events }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
           <td>{% if row.organizations_change %}<span class="ri-wrap">{{ row.organizations_change }}</span>{% else %}{% for org in row.organizations %}<div class="ri-wrap" title="{{ org }}">{{ org }}</div>{% empty %}<span class="text-muted">—</span>{% endfor %}{% endif %}</td>
-          <td>{% if row.region_change %}{{ row.region_change }}{% elif row.region %}{{ row.region }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
+          <td>{% if row.regions_change %}{{ row.regions_change }}{% elif row.regions %}{{ row.regions|join:", " }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
           <td>{% for code in row.leagues %}<code>{{ code }}</code> {% empty %}<span class="text-muted">—</span>{% endfor %}</td>
           <td>{% for window in row.windows %}<div class="ri-window">{{ window }}</div>{% empty %}<span class="text-muted">—</span>{% endfor %}</td>
           <td>{% for team in row.teams %}<div class="ri-wrap" title="{{ team }}">{{ team }}</div>{% empty %}<span class="text-muted">—</span>{% endfor %}</td>

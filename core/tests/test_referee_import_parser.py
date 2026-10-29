@@ -27,7 +27,7 @@ from soccer.tests.factories import (
 pytestmark = pytest.mark.django_db
 
 # The layout most tests write their rows in; the newer columns have tests of their own.
-LATER_COLUMNS = ("past_events", "organizations", "region")
+LATER_COLUMNS = ("past_events", "organizations", "regions")
 HEADER = ",".join(c for c in COLUMNS if c not in LATER_COLUMNS)
 EMPTY_SUMMARY = {"create": 0, "update": 0, "error": 0}
 
@@ -83,7 +83,7 @@ def test_valid_row_creates(tournament, league, vis):
         "experience": "2.0",
         "past_events": None,
         "organizations": [],
-        "region": "",
+        "regions": [],
         "league_ids": [league.pk, vis.pk],
         "windows": expected_windows,
         "conflict_team_ids": [team.pk],
@@ -1067,7 +1067,7 @@ def test_no_window_warning_without_the_column(tournament):
     assert row.warnings == {}
 
 
-# --- organizations and region (#382) ----------------------------------------------------------
+# --- organizations and regions (#382) ----------------------------------------------------------
 
 
 def test_organizations_cell_is_split_cleaned_and_deduplicated(tournament):
@@ -1094,17 +1094,34 @@ def test_too_many_or_too_long_organizations_are_row_errors(tournament):
 
 @pytest.mark.parametrize(
     "cell, expected",
-    [("Germany", "germany"), ("new-zealand", "new-zealand"), ("USA", "usa"), ("", "")],
+    [
+        ("Germany", ["germany"]),
+        ("new-zealand", ["new-zealand"]),
+        ("USA", ["usa"]),
+        ("Austria; Germany", ["austria", "germany"]),  # the first is home
+        ("Germany; germany; Austria", ["germany", "austria"]),
+        ("", []),
+    ],
 )
-def test_region_is_read_by_name_or_code(tournament, cell, expected):
-    (row,) = _parse(tournament, f"Mia,Schulz,{cell}", header="first_name,last_name,region").rows
-    assert (row.errors, row.data["region"]) == ({}, expected)
+def test_regions_are_read_by_name_or_code_in_order(tournament, cell, expected):
+    header = "first_name,last_name,regions"
+    (row,) = _parse(tournament, f'Mia,Schulz,"{cell}"', header=header).rows
+    assert (row.errors, row.data["regions"]) == ({}, expected)
 
 
-def test_unknown_region_is_a_row_error(tournament):
-    (row,) = _parse(tournament, "Mia,Schulz,Atlantis", header="first_name,last_name,region").rows
+@pytest.mark.parametrize("cell", ["Atlantis", "Germany; Atlantis"])
+def test_unknown_region_is_a_row_error(tournament, cell):
+    header = "first_name,last_name,regions"
+    (row,) = _parse(tournament, f'Mia,Schulz,"{cell}"', header=header).rows
     assert row.action == "error"
-    assert "Not an RCJ region" in row.errors["region"]
+    assert "Not an RCJ region" in row.errors["regions"]
+
+
+def test_more_than_five_regions_is_a_row_error(tournament):
+    cell = "; ".join(["germany", "austria", "japan", "usa", "india", "france"])
+    (row,) = _parse(tournament, f'Mia,Schulz,"{cell}"', header="first_name,last_name,regions").rows
+    assert row.action == "error"
+    assert "At most 5" in row.errors["regions"]
 
 
 def test_diff_shows_organization_and_region_changes(tournament):
@@ -1113,12 +1130,14 @@ def test_diff_shows_organization_and_region_changes(tournament):
         first_name="Mia",
         last_name="Schulz",
         organizations=["A"],
-        region="germany",
+        regions=["germany"],
     )
     (row,) = _parse(
-        tournament, 'Mia,Schulz,"A; B",Japan', header="first_name,last_name,organizations,region"
+        tournament,
+        'Mia,Schulz,"A; B","Japan; Germany"',
+        header="first_name,last_name,organizations,regions",
     ).rows
-    assert row.diff == {"organizations": "A → A; B", "region": "Germany → Japan"}
+    assert row.diff == {"organizations": "A → A; B", "regions": "Germany → Japan; Germany"}
 
 
 def test_an_identical_organization_list_is_unchanged(
