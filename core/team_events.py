@@ -148,39 +148,100 @@ def _blocking(tournament, start, end):
     return qs
 
 
-def team_event_intervals(
+def team_event_spans(
     tournament, team_ids: Iterable[int] | None = None, *, start=None, end=None
-) -> dict[int, list[Span]]:
-    """``{team id: [(start, end), ...]}`` of the scheduled events that keep a team busy.
+) -> dict[int, list[tuple[datetime.datetime, datetime.datetime, str]]]:
+    """``{team id: [(start, end, event name), ...]}``: scheduled events keep a team busy.
 
-    ``team_ids=None`` means every team. Draft events block, cancelled ones do not.
+    ``team_ids=None`` means every team. Draft events block, cancelled ones do not. A fixed
+    number of queries however many events there are.
     """
     wanted = None if team_ids is None else set(team_ids)
     events = list(_blocking(tournament, start, end).prefetch_related("teams", "leagues"))
     members = audiences(events)
-    spans: dict[int, list[Span]] = defaultdict(list)
+    spans: dict[int, list] = defaultdict(list)
     for event in events:
         for team_id in members[event.pk]:
             if wanted is None or team_id in wanted:
-                spans[team_id].append((event.starts_at, event.ends_at))
+                spans[team_id].append((event.starts_at, event.ends_at, event.name))
     for team_spans in spans.values():
         team_spans.sort()
     return dict(spans)
 
 
-def field_event_intervals(
+def staff_event_spans(
+    tournament, referee_ids: Iterable[int] | None = None, *, start=None, end=None
+) -> dict[int, list[tuple[datetime.datetime, datetime.datetime, str]]]:
+    """``{referee id: [(start, end, event name), ...]}``: scheduled events a referee runs.
+
+    A referee runs an event when linked to it directly or through their account. Draft events
+    count, cancelled ones do not. Auto-place keeps a referee off matches during these spans.
+    """
+    from soccer.models import Referee
+
+    wanted = None if referee_ids is None else set(referee_ids)
+    events = list(
+        _blocking(tournament, start, end).prefetch_related("staff_referees", "staff_users")
+    )
+    user_ids = {user.pk for event in events for user in event.staff_users.all()}
+    by_user: dict[int, int] = (
+        dict(
+            Referee.objects.filter(tournament=tournament, user_id__in=user_ids).values_list(
+                "user_id", "pk"
+            )
+        )
+        if user_ids
+        else {}
+    )
+    spans: dict[int, list] = defaultdict(list)
+    for event in events:
+        running = {ref.pk for ref in event.staff_referees.all()}
+        running |= {by_user[user.pk] for user in event.staff_users.all() if user.pk in by_user}
+        for referee_id in running:
+            if wanted is None or referee_id in wanted:
+                spans[referee_id].append((event.starts_at, event.ends_at, event.name))
+    for referee_spans in spans.values():
+        referee_spans.sort()
+    return dict(spans)
+
+
+def field_event_spans(
     tournament, field_ids: Iterable[int] | None = None, *, start=None, end=None
-) -> dict[int, list[Span]]:
-    """``{field id: [(start, end), ...]}``: tables held by a scheduled event."""
+) -> dict[int, list[tuple[datetime.datetime, datetime.datetime, str]]]:
+    """``{field id: [(start, end, event name), ...]}``: tables held by a scheduled event."""
     qs = _blocking(tournament, start, end).filter(field__isnull=False)
     if field_ids is not None:
         qs = qs.filter(field_id__in=list(field_ids))
-    spans: dict[int, list[Span]] = defaultdict(list)
-    for field_id, starts_at, ends_at in qs.values_list("field_id", "starts_at", "ends_at"):
-        spans[field_id].append((starts_at, ends_at))
+    spans: dict[int, list] = defaultdict(list)
+    for field_id, starts_at, ends_at, name in qs.values_list(
+        "field_id", "starts_at", "ends_at", "name"
+    ):
+        spans[field_id].append((starts_at, ends_at, name))
     for field_spans in spans.values():
         field_spans.sort()
     return dict(spans)
+
+
+def team_event_intervals(
+    tournament, team_ids: Iterable[int] | None = None, *, start=None, end=None
+) -> dict[int, list[Span]]:
+    """``team_event_spans`` without the names."""
+    return {
+        team_id: [(s, e) for s, e, _ in spans]
+        for team_id, spans in team_event_spans(tournament, team_ids, start=start, end=end).items()
+    }
+
+
+def field_event_intervals(
+    tournament, field_ids: Iterable[int] | None = None, *, start=None, end=None
+) -> dict[int, list[Span]]:
+    """``field_event_spans`` without the names."""
+    return {
+        field_id: [(s, e) for s, e, _ in spans]
+        for field_id, spans in field_event_spans(
+            tournament, field_ids, start=start, end=end
+        ).items()
+    }
 
 
 def events_overlapping(
