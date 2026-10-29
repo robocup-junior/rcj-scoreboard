@@ -598,6 +598,12 @@ EXCEPTIONS: dict[str, Rule] = {
         '(else a 404 "closed" page for all signed in)',
         denied=Outcome.NOT_FOUND,
     ),
+    "tournament:my_notifications": Rule(
+        # Contacts of a team here pass too; the matrix has no such caller, so only the linked
+        # referees show up as allowed. The view's own tests cover contacts.
+        lambda c, w: c.referee_linked,
+        "the caller is a contact of a team here or a linked referee (403 for everyone else)",
+    ),
     "rescue:my_reviews": Rule(
         lambda c, w: c.reviewer_rows,
         "the caller has a document reviewer row (404 for everyone else, hosts too)",
@@ -625,6 +631,7 @@ GLOBAL = {
     "core:home": G_PUBLIC,
     "core:mail_click": G_PUBLIC,  # tracking link, token in the URL
     "core:mail_open": G_PUBLIC,  # tracking pixel, token in the URL
+    "core:notify_manage": G_PUBLIC,  # notification manage link, token in the URL
     "core:shortlink_redirect": G_PUBLIC,
     "referee_app_link": G_PUBLIC,  # app-store fallback page
     "android_assetlinks": G_PUBLIC,

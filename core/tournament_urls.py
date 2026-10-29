@@ -349,6 +349,11 @@ urlpatterns = [
         name="notification_settings",
     ),
     path(
+        "notifications/me/",
+        notification_views.MyNotificationsView.as_view(),
+        name="my_notifications",
+    ),
+    path(
         "mail/templates/",
         mail_views.MailTemplateListView.as_view(),
         name="mail_template_list",

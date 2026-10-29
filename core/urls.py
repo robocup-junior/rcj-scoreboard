@@ -3,6 +3,7 @@
 from django.urls import path
 
 from core import mail_views, shorturl
+from core.notifications import views as notification_views
 from core.views import catigoal_import, join, my_teams, organizer_request, sport, tournament
 
 app_name = "core"
@@ -57,6 +58,10 @@ urlpatterns = [
         "mail/open/<str:token>/",
         mail_views.MailOpenTrackingView.as_view(),
         name="mail_open",
+    ),
+    # --- Notification manage link (token-gated; also the RFC 8058 one-click unsubscribe) ---
+    path(
+        "notify/<str:token>/", notification_views.NotifyManageView.as_view(), name="notify_manage"
     ),
     # --- Short URL redirect service (superuser-only admin, public redirect) ---
     path("shortlinks/", shorturl.ShortLinkListView.as_view(), name="shortlink_list"),

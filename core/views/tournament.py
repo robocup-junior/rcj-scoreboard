@@ -30,6 +30,7 @@ from core.mixins import (
 )
 from core.models import Team, Tournament, TournamentMembership, VolunteerRequest
 from core.nav import NextUrlMixin
+from core.notifications.archive import purge_for_archive as purge_notifications_for_archive
 from core.roles import Cap
 from core.schedule import partition_assignments, referee_assignments_qs
 from core.scopes import (
@@ -191,7 +192,6 @@ def create_tournament(form: TournamentCreateForm, host) -> Tournament:
                 tournament, template, keep_hours=bool(form.cleaned_data.get("day_starts_at"))
             )
     return tournament
-
 
     def _todo_groups(self):
         """Per league: what is left, what is done and what was dismissed (#386).
@@ -357,7 +357,11 @@ class TournamentArchiveView(CapabilityRequiredMixin, TemplateView):
         if target is None:
             return HttpResponseBadRequest("Missing archive direction.")
         with transaction.atomic():
-            _, purged = archive_tournament(self.tournament.pk, actor=request.user, archived=target)
+            tournament, purged = archive_tournament(
+                self.tournament.pk, actor=request.user, archived=target
+            )
+            if target:
+                purge_notifications_for_archive(tournament)
         if target:
             message = "Tournament archived; it is now read-only."
             if purged:

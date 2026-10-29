@@ -3,7 +3,9 @@
 {% include "_back_link.html" %}
 <h2 class="h4 mb-3">Schedule · {{ schedule_title }}</h2>
 
-<h3 class="h5 mb-2">Upcoming</h3>
+{% include "notifications/_toggle.html" %}
+
+<h3 class="h5 mb-2 mt-3">Upcoming</h3>
 {% if upcoming %}
   {% include "referee/_match_rows.html" with assignments=upcoming %}
 {% else %}

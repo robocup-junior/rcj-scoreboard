@@ -1371,12 +1371,15 @@ from core.models_volunteer import (  # noqa: E402
 )
 from core.notification_models import (  # noqa: E402, F401
     NotificationDelivery,
+    NotificationOptIn,
     NotificationSettings,
     NotifierStatus,
 )
 from core.shorturl import ShortLink  # noqa: E402, F401
 
 audit_register(NotificationSettings, tournament="tournament")
+# Contact and mentor emails stay readable in the log, so "why wasn't I notified" can be traced.
+audit_register(NotificationOptIn, tournament="tournament", exclude_fields=["manage_token"])
 audit_register(VolunteerRole, tournament="tournament")
 audit_register(VolunteerEvent, tournament="tournament")
 audit_register(VolunteerAssignment, tournament="volunteer__tournament")

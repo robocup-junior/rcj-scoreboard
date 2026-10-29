@@ -142,6 +142,7 @@ LOCKED = frozenset(
         "tournament:schedule_settings",
         "tournament:referee_plan_settings",
         "tournament:notification_settings",
+        "tournament:my_notifications",
         "tournament:delete",
         "tournament:catigoal_refresh",
         "tournament:setup_checklist_toggle",
@@ -333,6 +334,10 @@ R_TELEMETRY = (
     "mail tracking: records opens/clicks of mail already sent, also for an archived "
     "tournament (open question, pinned below)"
 )
+R_PRIVACY = (
+    "token link: opting out only removes consent and stays allowed when archived; switching "
+    "on is refused in the view (tests in test_notifications_optin.py)"
+)
 R_DJANGO_ADMIN = "Django admin: deliberately not locked (open product decision in #213)"
 R_DEBUG_MEDIA = "DEBUG-only file serving; reads only"
 
@@ -361,6 +366,7 @@ ROOT = {
     "core:mail_click": R_TELEMETRY,
     "core:join": R_NONE,  # the code entry form; writes nothing
     "core:join_code": R_JOIN,
+    "core:notify_manage": R_PRIVACY,
     "core:my_teams": R_NONE,  # lists the caller's teams; writes nothing
     "core:organizer_request_create": R_NONE,  # a request, not a tournament row
     "core:organizer_request_list": R_NONE,
@@ -672,6 +678,17 @@ def _mail_to_a_mentor(world):
     return {"teams": [team.pk], "subject": "Hello", "html_body": "<p>Hi</p>", "plain_body": ""}
 
 
+def _host_is_a_contact(world):
+    # The route is for a team's contacts and linked referees; make the writing host one.
+    from core.models import TournamentMembership
+
+    for membership in TournamentMembership.objects.filter(tournament=world.tournament, role="host"):
+        world.team["soccer"].contacts.get_or_create(
+            email=membership.user.email, defaults={"kind": "mentor"}
+        )
+    return {"action": "on"}
+
+
 def _team_with_a_contact(world):
     # The team form saves its contact formset (#359) in the same request.
     return {
@@ -767,6 +784,7 @@ VALID_WRITES = {
     "tournament:field_edit": (_field_for_soccer_only, {}),
     "tournament:field_edit_all": (_field_for_soccer_only, {}),
     "tournament:mail_compose": (lambda w: _mail_to_a_mentor(w), {}),
+    "tournament:my_notifications": (lambda w: _host_is_a_contact(w), {}),
     "tournament:notification_settings": (
         lambda w: {"reminders_enabled": "on", "reminder_lead_minutes": "30", "batch_minutes": "10"},
         {},
