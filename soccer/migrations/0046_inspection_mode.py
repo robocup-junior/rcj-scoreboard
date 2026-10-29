@@ -5,6 +5,12 @@ from django.conf import settings
 from django.db import migrations, models
 
 
+def rescue_and_onstage_stay_daily(apps, schema_editor):
+    """Before every game is soccer only: other leagues' profiles keep the once-a-day rule."""
+    Profile = apps.get_model("soccer", "LeagueInspectionProfile")
+    Profile.objects.exclude(league__league_type="soccer").update(mode="daily")
+
+
 class Migration(migrations.Migration):
 
     dependencies = [
@@ -26,7 +32,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='leagueinspectionprofile',
             name='mode',
-            field=models.CharField(choices=[('once', 'Once per event'), ('daily', 'Once a day'), ('every_game', 'Before every game')], default='daily', max_length=12),
+            field=models.CharField(choices=[('once', 'Once per event'), ('daily', 'Once a day'), ('every_game', 'Before every game')], default='every_game', max_length=12),
         ),
         migrations.AddConstraint(
             model_name='inspection',
@@ -36,6 +42,7 @@ class Migration(migrations.Migration):
             model_name='inspection',
             constraint=models.UniqueConstraint(condition=models.Q(('for_match__isnull', False)), fields=('robot', 'for_match'), name='soccer_inspection_robot_match_uniq'),
         ),
+        migrations.RunPython(rescue_and_onstage_stay_daily, migrations.RunPython.noop),
         migrations.AddConstraint(
             model_name='leagueinspectionprofile',
             constraint=models.CheckConstraint(condition=models.Q(('mode__in', ['once', 'daily', 'every_game'])), name='soccer_inspectionprofile_mode_valid'),
