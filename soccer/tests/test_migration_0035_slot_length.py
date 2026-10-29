@@ -111,7 +111,9 @@ def test_total_slot_is_kept(old_apps):
     assert Match.objects.get(pk=m_plain.pk).duration == minutes(25)
     assert Match.objects.get(pk=m_league.pk).duration == minutes(30)
     assert Match.objects.get(pk=m_unset.pk).duration is None
-    assert Match.objects.get(pk=m_imported.pk).duration == minutes(35)
+    assert Match.objects.get(pk=m_imported.pk).duration == minutes(
+        30
+    )  # CatiGoal: full slot already
     for model in (Template, Override):
         assert "break_between_matches" not in [f.name for f in model._meta.get_fields()]
 
