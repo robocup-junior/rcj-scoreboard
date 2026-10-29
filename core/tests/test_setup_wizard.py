@@ -28,7 +28,7 @@ def templated(tournament):
 
 
 def test_access(client_for, tournament):
-    for name in ("", "leagues", "days"):
+    for name in ("", "leagues", "days", "venue"):
         url = _url(name, tournament)
         assert_access(client_for, url, anon=404, viewer=403, scorer=403, host=200, region_admin=200)
     assert_access(
@@ -41,7 +41,7 @@ def test_overview_points_at_the_first_open_step(host_client, templated):
     assert response.context["resume"]["step"].key == "leagues"
     assert b"RoboCupJunior standard" in response.content
     LeagueFactory(tournament=templated)
-    assert host_client.get(_url("", templated)).context["resume"] is None
+    assert host_client.get(_url("", templated)).context["resume"]["step"].key == "days"
 
 
 def test_the_leagues_step_preticks_the_templates_selectable_leagues(host_client, templated):
@@ -314,3 +314,73 @@ def test_an_archived_tournament_refuses_the_days_save(host_client, three_days):
     three_days.is_archived = True
     three_days.save()
     assert _days_post(host_client, three_days, []).status_code == 423
+
+
+# --- the venue step --------------------------------------------------------------
+
+
+def _venue_post(client, tournament, **data):
+    return client.post(_url("venue", tournament), {"prefix": "Table", **data})
+
+
+@pytest.fixture
+def soccer_leagues(host_client, three_days):
+    _post(host_client, three_days, ["soccer_infrared", "soccer_vision", "soccer_entry_infrared"])
+    return three_days
+
+
+def test_tables_are_numbered_in_batches_for_the_leagues_of_their_type(host_client, soccer_leagues):
+    response = _venue_post(host_client, soccer_leagues, tables_2v2=4, tables_1v1=6)
+    assert response.status_code == 302
+    tables = list(soccer_leagues.fields.order_by("id"))
+    assert [t.name for t in tables] == [f"Table {n}" for n in range(1, 11)]
+    assert [t.short_name for t in tables[:2]] == ["T1", "T2"]
+    assert {t.table_type for t in tables[:4]} == {"2v2"}
+    assert {t.table_type for t in tables[4:]} == {"1v1"}
+    assert {lg.abbrev for lg in tables[0].leagues.all()} == {"SIR", "SV"}
+    assert {lg.abbrev for lg in tables[9].leagues.all()} == {"SEIR"}
+
+
+def test_a_second_batch_continues_the_numbering(host_client, soccer_leagues):
+    _venue_post(host_client, soccer_leagues, tables_2v2=2)
+    _venue_post(host_client, soccer_leagues, tables_2v2=1)
+    assert list(soccer_leagues.fields.order_by("id").values_list("name", flat=True)) == [
+        "Table 1",
+        "Table 2",
+        "Table 3",
+    ]
+
+
+def test_the_new_tables_can_get_the_daily_hours_on_every_day(host_client, soccer_leagues):
+    _days_post(host_client, soccer_leagues, [], day_starts_at="09:00", day_ends_at="18:00")
+    _venue_post(host_client, soccer_leagues, tables_2v2=2, fill_hours="on")
+    table = soccer_leagues.fields.first()
+    assert list(
+        table.availability.order_by("date").values_list("date", "starts_at", "ends_at")
+    ) == [(datetime.date(2026, 7, n), datetime.time(9), datetime.time(18)) for n in (1, 2, 3)]
+
+
+def test_no_league_for_a_table_type_is_a_form_error(host_client, soccer_leagues):
+    response = _venue_post(host_client, soccer_leagues, tables_1v1=0, tables_2v2=1)
+    assert response.status_code == 302
+    league_free = soccer_leagues.leagues.filter(table_type="1v1")
+    league_free.delete()
+    response = _venue_post(host_client, soccer_leagues, tables_1v1=2)
+    assert response.status_code == 400
+    assert soccer_leagues.fields.count() == 1
+
+
+@pytest.mark.parametrize("bad", [{"prefix": "Table 7"}, {"prefix": ""}, {"tables_2v2": 99}])
+def test_bad_venue_values_re_render_without_saving(host_client, soccer_leagues, bad):
+    response = host_client.post(
+        _url("venue", soccer_leagues), {"prefix": "Table", "tables_2v2": 1, **bad}
+    )
+    assert response.status_code == 400
+    assert not soccer_leagues.fields.exists()
+
+
+def test_the_venue_save_refuses_an_archived_tournament(host_client, soccer_leagues):
+    soccer_leagues.is_archived = True
+    soccer_leagues.save()
+    assert _venue_post(host_client, soccer_leagues, tables_2v2=1).status_code == 423
+    assert not soccer_leagues.fields.exists()

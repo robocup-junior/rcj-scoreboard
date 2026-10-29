@@ -18,6 +18,7 @@ pytestmark = pytest.mark.django_db
         ("tournament:setup", "dashboard"),
         ("tournament:setup_leagues", "dashboard"),
         ("tournament:setup_days", "dashboard"),
+        ("tournament:setup_venue", "dashboard"),
         ("tournament:league_list", "leagues"),
         ("tournament:league_detail", "leagues"),
         ("tournament:stage_edit", "leagues"),

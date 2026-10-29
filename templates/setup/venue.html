@@ -1,0 +1,39 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block tournament_heading %}Set up {{ tournament.name }}{% endblock %}
+
+{% block tournament_content %}
+{% include "setup/_stepper.html" %}
+<h2 class="h4 mb-3">Venue</h2>
+{% if tables %}
+  <div class="panel mb-3">
+    <div class="panel-head"><div class="panel-title">Tables and fields that exist <span class="muted">· {{ tables|length }}</span></div></div>
+    <div class="panel-body">
+      {% for table in tables %}{{ table.name }} ({{ table.get_table_type_display }}){% if not forloop.last %}, {% endif %}{% endfor %}.
+      Edit them on the <a href="{% url 'tournament:field_list_all' slug=tournament.slug %}">Fields page</a>.
+    </div>
+  </div>
+{% endif %}
+<form method="post" novalidate>
+  {% csrf_token %}
+  {% include "_error_summary.html" %}
+  <div class="panel mb-3">
+    <div class="panel-head"><div class="panel-title">Soccer tables</div></div>
+    <div class="panel-body">
+      <p>Each batch is numbered on from the tables that exist, and is made for the leagues that play on that table type:
+        2v2 {% for lg in form.leagues_by_type.2v2 %}{{ lg.abbrev }}{% if not forloop.last %}, {% endif %}{% empty %}(no league yet){% endfor %};
+        1v1 {% for lg in form.leagues_by_type.1v1 %}{{ lg.abbrev }}{% if not forloop.last %}, {% endif %}{% empty %}(no league yet){% endfor %}.</p>
+      {% include "tournament/_form_field.html" with field=form.prefix %}
+      {% include "tournament/_form_field.html" with field=form.tables_2v2 %}
+      {% include "tournament/_form_field.html" with field=form.tables_1v1 %}
+      {% include "tournament/_form_field.html" with field=form.fill_hours %}
+    </div>
+  </div>
+  <p class="form-text">Rescue arenas and rounds are set up on the Rescue pages for now.</p>
+  <div class="page-actions d-flex gap-2">
+    <a class="btn btn-outline-secondary" href="{% url 'tournament:setup_days' slug=tournament.slug %}">Back</a>
+    <a class="btn btn-outline-secondary" href="{% url 'tournament:setup' slug=tournament.slug %}">Skip</a>
+    <button type="submit" class="btn btn-primary">Save and continue</button>
+  </div>
+</form>
+{% endblock %}

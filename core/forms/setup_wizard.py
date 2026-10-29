@@ -145,3 +145,61 @@ class DaysStepForm(forms.Form):
 
     def chosen_blocks(self):
         return [self.planned[i] for i in self.cleaned_data["blocks"]]
+
+
+class VenueStepForm(forms.Form):
+    """Soccer tables in numbered batches, one batch per table type."""
+
+    prefix = forms.CharField(
+        label="Name",
+        max_length=40,
+        initial="Table",
+        help_text='Tables are called "Table 1", "Table 2" and so on, numbered on from any that exist.',
+    )
+    tables_2v2 = forms.IntegerField(
+        label="2v2 tables", min_value=0, max_value=60, initial=0, required=False
+    )
+    tables_1v1 = forms.IntegerField(
+        label="1v1 tables", min_value=0, max_value=60, initial=0, required=False
+    )
+    fill_hours = forms.BooleanField(
+        label="Give the new tables the daily hours on every day",
+        required=False,
+        help_text="Uses the hours of the leagues each table serves (or the tournament's).",
+    )
+
+    def __init__(self, *args, tournament, template, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.tournament = tournament
+        self.leagues_by_type = {
+            kind: list(tournament.leagues.filter(league_type="soccer", table_type=kind))
+            for kind in ("2v2", "1v1")
+        }
+        if not self.is_bound:
+            prefix = (
+                next((t.prefix for t in template.soccer.tables), "Table") if template else "Table"
+            )
+            self.initial.update(prefix=prefix, fill_hours=self._has_hours())
+        self.existing = tournament.fields.count()
+
+    def _has_hours(self) -> bool:
+        t = self.tournament
+        return t.time_window() is not None or any(lg.time_window() for lg in t.leagues.all())
+
+    def clean_prefix(self):
+        prefix = " ".join(self.cleaned_data["prefix"].split())
+        if not prefix or prefix[-1].isdigit():
+            raise forms.ValidationError("Use a name without a number, like Table.")
+        return prefix
+
+    def clean(self):
+        cleaned = super().clean()
+        for kind in ("2v2", "1v1"):
+            count = cleaned.get(f"tables_{kind}") or 0
+            if count and not self.leagues_by_type[kind]:
+                self.add_error(
+                    f"tables_{kind}",
+                    f"No league of the tournament plays on {kind} tables yet. "
+                    "Add one on the leagues step, or make these tables later on the Fields page.",
+                )
+        return cleaned
