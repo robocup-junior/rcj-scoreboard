@@ -221,6 +221,7 @@ class VolunteerForm(_TournamentPinnedForm):
         self.fields["assigned_roles"].choices = [(o.token, o.label) for o in self.options]
         self.fields["league_type"].choices = [("", "— not set —"), *League.Type.choices]
         self._shown = set()
+        self._unlink = False
 
         volunteer = self.instance
         if volunteer.pk is not None:
@@ -295,6 +296,10 @@ class VolunteerForm(_TournamentPinnedForm):
             self.add_error(
                 "external_id", "Another volunteer in this tournament already has that id."
             )
+        self._clean_link_account(cleaned, email)
+        return cleaned
+
+    def _clean_link_account(self, cleaned, email: str) -> None:
         staff = [
             option.label
             for option in self.options
@@ -307,20 +312,20 @@ class VolunteerForm(_TournamentPinnedForm):
                 f"{'is a staff role' if len(staff) == 1 else 'are staff roles'}, given to a "
                 "login account: keep this ticked, or untick the staff roles.",
             )
-        if cleaned.get("link_account"):
-            if not email:
+        if not cleaned.get("link_account"):
+            return
+        if not email:
+            self.add_error(
+                "link_account", "Add an email address first: the account is keyed on it."
+            )
+        elif self.instance.user_id is None:
+            # Only a first link looks the account up by email; a linked volunteer keeps theirs.
+            account = get_user_model().objects.filter(email__iexact=email).first()
+            if account is not None and self._taken(user=account):
                 self.add_error(
-                    "link_account", "Add an email address first: the account is keyed on it."
+                    "link_account",
+                    "That account is already linked to another volunteer in this tournament.",
                 )
-            elif self.instance.user_id is None:
-                # Only a first link looks the account up by email; a linked volunteer keeps theirs.
-                account = get_user_model().objects.filter(email__iexact=email).first()
-                if account is not None and self._taken(user=account):
-                    self.add_error(
-                        "link_account",
-                        "That account is already linked to another volunteer in this tournament.",
-                    )
-        return cleaned
 
     def save(self, commit=True):
         # Unlinking waits for sync_related: the staff roles shown are revoked from the
@@ -342,7 +347,7 @@ class VolunteerForm(_TournamentPinnedForm):
         newly_granted = assign_roles(
             volunteer, data["assigned_roles"], granted_by=granted_by, shown=self._shown
         )
-        if getattr(self, "_unlink", False) and volunteer.user_id is not None:
+        if self._unlink and volunteer.user_id is not None:
             volunteer.user = None
             volunteer.save(update_fields=["user"])
         return newly_granted

@@ -41,6 +41,7 @@ from core.csv_import_volunteer import (
     needs_staff_confirmation,
     new_role_specs,
     parse_volunteers_csv,
+    spec_key,
 )
 from core.default_roles import default_role_keys_for
 from core.forms.team import CsvUploadForm
@@ -361,28 +362,10 @@ class VolunteerInlineAssignView(_VolunteerAccessMixin, View):
         granted = []
         try:
             with transaction.atomic():
-                for volunteer in volunteers:
-                    if volunteer.league_type != types[volunteer.pk]:
-                        volunteer.league_type = types[volunteer.pk]
-                        volunteer.save(update_fields=["league_type"])
-                    # Absent means "no roles": clearing the last one must actually clear it.
-                    posted = set(request.POST.getlist(f"row_roles_{volunteer.pk}")) & editable
-                    wanted = (held[volunteer.pk] - editable) | posted
-                    # The staff roles this row displayed: only a change against those is
-                    # meant, so a stale page never revokes what another tab granted since.
-                    shown = {
-                        token
-                        for token in request.POST.getlist(f"shown_{volunteer.pk}")
-                        if token in ROLES
-                    }
-                    keys = assign_roles(
-                        volunteer,
-                        wanted,
-                        granted_by=request.user,
-                        shown=shown,
-                        grantable=grantable,
-                    )
-                    granted.append((volunteer, keys))
+                granted = [
+                    self.save_row(v, types[v.pk], editable=editable, held=held, grantable=grantable)
+                    for v in volunteers
+                ]
         except ValidationError as exc:
             return self.respond(request, " ".join(exc.messages), ok=False)
         except IntegrityError:
@@ -405,6 +388,27 @@ class VolunteerInlineAssignView(_VolunteerAccessMixin, View):
         else:
             message = f"Saved {len(volunteers)} row(s)."
         return self.respond(request, message, ok=True)
+
+    def save_row(self, volunteer, league_type: str, *, editable, held, grantable) -> tuple:
+        """Write one row's league type and roles; returns ``(volunteer, newly granted keys)``.
+
+        Only the roles this page shows (``editable``) change; the rest of ``held`` stays.
+        """
+        posted = self.request.POST
+        if volunteer.league_type != league_type:
+            volunteer.league_type = league_type
+            volunteer.save(update_fields=["league_type"])
+        # Absent means "no roles": clearing the last one must actually clear it.
+        wanted = (held[volunteer.pk] - editable) | (
+            set(posted.getlist(f"row_roles_{volunteer.pk}")) & editable
+        )
+        # The staff roles this row displayed: only a change against those is meant, so a
+        # stale page never revokes what another tab granted since.
+        shown = {t for t in posted.getlist(f"shown_{volunteer.pk}") if t in ROLES}
+        keys = assign_roles(
+            volunteer, wanted, granted_by=self.request.user, shown=shown, grantable=grantable
+        )
+        return volunteer, keys
 
     def respond(self, request, message: str, *, ok: bool):
         sport = self.sport
@@ -805,19 +809,17 @@ class VolunteerImportConfirmView(_VolunteerManagerMixin, View):
         ``get_or_create`` because two previews can race on the same new role name.
         """
         pks = {}
-        for spec in new_role_specs(rows):
+        for spec in new_role_specs(row["data"] for row in rows):
             role, created = VolunteerRole.objects.get_or_create(
                 tournament=self.tournament, league_id=spec["league_pk"], name=spec["name"]
             )
             self.created_roles += created
-            pks[(spec["league_pk"], spec["name"].lower())] = role.pk
+            pks[spec_key(spec)] = role.pk
         return pks
 
     def role_token(self, spec) -> str:
         """A built-in role's key, or the custom role's pk as a string."""
-        if spec["builtin"]:
-            return spec["builtin"]
-        return str(spec["pk"] or self.role_pks[(spec["league_pk"], spec["name"].lower())])
+        return spec["builtin"] or str(spec["pk"] or self.role_pks[spec_key(spec)])
 
     def fail(self, message):
         logger.warning(

@@ -44,8 +44,7 @@
     </a>
   {% endif %}
   {% if "tournament.activity.view" in nav_caps %}
-    <a class="side-item{% if view_name == 'tournament:activity' %} active{% endif %}"
-       href="{% url 'tournament:activity' slug=tournament.slug %}">
+    <a class="side-item{% if nav_section_key == 'activity' %} active{% endif %}" href="{% url 'tournament:activity' slug=tournament.slug %}">
       <span class="icon">☰</span><span>Activity</span>
     </a>
   {% endif %}

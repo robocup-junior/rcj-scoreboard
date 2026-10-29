@@ -184,90 +184,105 @@ def _split_list(value: str) -> list[str]:
     return [part.strip() for part in value.split(LIST_SEPARATOR) if part.strip()]
 
 
-def _resolve_list(entries, index, field_name, label, errors, hint) -> list[int]:
-    """Names to pks, preserving order; first failure wins the field's error slot."""
+def _resolve_events(entries, events, errors) -> list[int]:
+    """Event names to pks, preserving order; first failure wins the field's error slot."""
     pks: list[int] = []
     for entry in entries:
-        found = index.get(entry.lower())
+        found = events.get(entry.lower())
         if found is None:
-            errors.setdefault(field_name, f"Unknown {label}: {entry!r}. {hint}")
+            errors.setdefault(
+                "experience", f"Unknown event: {entry!r}. Add it under Volunteers → Setup first."
+            )
         elif found is _AMBIGUOUS:
             errors.setdefault(
-                field_name,
-                f"Ambiguous {label}: {entry!r} matches more than one entry; "
+                "experience",
+                f"Ambiguous event: {entry!r} matches more than one entry; "
                 "qualify it or rename one of them.",
             )
         elif found in pks:
-            errors.setdefault(field_name, f"Repeated {label}: {entry!r}.")
+            errors.setdefault("experience", f"Repeated event: {entry!r}.")
         else:
             pks.append(found)
     return pks
 
 
-def _resolve_roles(entries, catalog, field_name, errors) -> list[dict]:
-    """Roles a file may invent: an unknown name becomes a spec the confirm step creates.
+def spec_key(spec: dict) -> tuple:
+    """What makes two role specs the same role: its league and name."""
+    return spec["league_pk"], spec["name"].lower()
 
-    Leagues are not invented — they are tournament configuration — so an unknown league
-    qualifier is still a row error.
+
+def _resolve_role(entry: str, catalog: _Catalog) -> dict | str:
+    """The role spec for one list entry, or the reason it cannot be used.
+
+    Roles a file may invent: an unknown name becomes a spec (``pk`` None) the confirm step
+    creates. Leagues are not invented — they are tournament configuration — so an unknown
+    league qualifier is still a row error.
     """
-    specs: list[dict] = []
-    for entry in entries:
-        # The app's own roles: unqualified labels only, resolved to their built-in token.
-        own = BUILTIN_BY_LABEL.get(entry.strip().lower())
-        if own is not None:
-            if any(other["builtin"] == own.key for other in specs):
-                errors.setdefault(field_name, f"Repeated role: {entry!r}.")
-            else:
-                specs.append({"pk": None, "builtin": own.key, "league_pk": None, "name": own.label})
-            continue
-        league_name, role_name = _split_role(entry)
-        if not role_name:
-            errors.setdefault(field_name, f"Missing role name in {entry!r}.")
-            continue
-        league_pk = None
-        if league_name:
-            league_pk = catalog.leagues.get(league_name.lower())
-            if league_pk is None:
-                errors.setdefault(
-                    field_name,
-                    f"Unknown league {league_name!r} in {entry!r}. "
-                    "Add the league to the tournament first.",
-                )
-                continue
-            if league_pk is _AMBIGUOUS:
-                errors.setdefault(field_name, f"Ambiguous league {league_name!r} in {entry!r}.")
-                continue
+    # The app's own roles: unqualified labels only, resolved to their built-in token.
+    own = BUILTIN_BY_LABEL.get(entry.strip().lower())
+    if own is not None:
+        return {"pk": None, "builtin": own.key, "league_pk": None, "name": own.label}
+    league_name, role_name = _split_role(entry)
+    if not role_name:
+        return f"Missing role name in {entry!r}."
+    league_pk = None
+    if league_name:
+        league_pk = catalog.leagues.get(league_name.lower())
+        if league_pk is None:
+            return (
+                f"Unknown league {league_name!r} in {entry!r}. "
+                "Add the league to the tournament first."
+            )
+        if league_pk is _AMBIGUOUS:
+            return f"Ambiguous league {league_name!r} in {entry!r}."
 
-        existing = catalog.roles.get(_role_key(league_name, role_name).lower())
-        if existing is None and not league_name:
-            labelled = catalog.role_labels.get(role_name.lower())
-            if labelled is _AMBIGUOUS:
-                existing = _AMBIGUOUS
-            elif labelled is not None:
-                existing, league_pk, role_name = labelled
-        if existing is _AMBIGUOUS:
-            errors.setdefault(
-                field_name,
-                f"Ambiguous role: {entry!r} matches roles in more than one league; "
-                "write it as 'League · Role'.",
-            )
-            continue
-        # Built-in roles exist in every tournament, so this is "League · Rescue judge":
-        # creating that would be a custom role that looks the same and does nothing.
-        builtin = BUILTIN_BY_LABEL.get(role_name.lower()) if existing is None else None
-        if builtin is not None:
-            errors.setdefault(
-                field_name, f"{builtin.label!r} is a built-in role: write it without a league."
-            )
-            continue
-        if any(
-            other["name"].lower() == role_name.lower() and other["league_pk"] == league_pk
-            for other in specs
-        ):
-            errors.setdefault(field_name, f"Repeated role: {entry!r}.")
-            continue
-        specs.append({"pk": existing, "builtin": "", "league_pk": league_pk, "name": role_name})
+    existing = catalog.roles.get(_role_key(league_name, role_name).lower())
+    if existing is None and not league_name:
+        labelled = catalog.role_labels.get(role_name.lower())
+        if labelled is _AMBIGUOUS:
+            existing = _AMBIGUOUS
+        elif labelled is not None:
+            existing, league_pk, role_name = labelled
+    if existing is _AMBIGUOUS:
+        return (
+            f"Ambiguous role: {entry!r} matches roles in more than one league; "
+            "write it as 'League · Role'."
+        )
+    # Built-in roles exist in every tournament, so this is "League · Rescue judge":
+    # creating that would be a custom role that looks the same and does nothing.
+    builtin = BUILTIN_BY_LABEL.get(role_name.lower()) if existing is None else None
+    if builtin is not None:
+        return f"{builtin.label!r} is a built-in role: write it without a league."
+    return {"pk": existing, "builtin": "", "league_pk": league_pk, "name": role_name}
+
+
+def _resolve_roles(entries, catalog, errors) -> list[dict]:
+    specs: list[dict] = []
+    seen: set[tuple] = set()
+    for entry in entries:
+        spec = _resolve_role(entry, catalog)
+        if isinstance(spec, str):
+            errors.setdefault("assigned_roles", spec)
+        elif spec_key(spec) in seen:
+            errors.setdefault("assigned_roles", f"Repeated role: {entry!r}.")
+        else:
+            seen.add(spec_key(spec))
+            specs.append(spec)
     return specs
+
+
+def _parse_age(value: str, errors: dict) -> int | None:
+    if not value:
+        return None
+    try:
+        age = int(value)
+    except ValueError:
+        errors["age"] = f"Not a whole number: {value!r}"
+        return None
+    if not 10 <= age <= 120:
+        errors["age"] = "Age must be between 10 and 120."
+        return None
+    return age
 
 
 def _parse_row(raw: dict, row_number: int, catalog: _Catalog) -> ParsedRow:
@@ -295,16 +310,7 @@ def _parse_row(raw: dict, row_number: int, catalog: _Catalog) -> ParsedRow:
         except ValidationError:
             errors["email"] = f"Not a valid email: {email!r}"
 
-    age = None
-    if cell("age"):
-        try:
-            age = int(cell("age"))
-        except ValueError:
-            errors["age"] = f"Not a whole number: {cell('age')!r}"
-        else:
-            if not 10 <= age <= 120:
-                errors["age"] = "Age must be between 10 and 120."
-                age = None
+    age = _parse_age(cell("age"), errors)
 
     country = cell("country").upper()
     if country and country not in _COUNTRY_CODES:
@@ -329,17 +335,8 @@ def _parse_row(raw: dict, row_number: int, catalog: _Catalog) -> ParsedRow:
         ),
         "notes": notes,
         "preferences": preferences,
-        "experience_pks": _resolve_list(
-            _split_list(cell("experience")),
-            catalog.events,
-            "experience",
-            "event",
-            errors,
-            hint="Add it under Volunteers → Setup first.",
-        ),
-        "assigned_role_specs": _resolve_roles(
-            _split_list(cell("assigned_roles")), catalog, "assigned_roles", errors
-        ),
+        "experience_pks": _resolve_events(_split_list(cell("experience")), catalog.events, errors),
+        "assigned_role_specs": _resolve_roles(_split_list(cell("assigned_roles")), catalog, errors),
     }
 
     row = ParsedRow(
@@ -349,20 +346,27 @@ def _parse_row(raw: dict, row_number: int, catalog: _Catalog) -> ParsedRow:
         errors=errors,
     )
     _classify(row, catalog)
-    # Only new volunteers get assignments from a file (see the confirm view).
-    staff_keys = [spec["builtin"] for spec in data["assigned_role_specs"] if spec["builtin"]]
-    if row.action == "create" and staff_keys:
-        refused = set(staff_keys) - catalog.grantable if catalog.grantable is not None else set()
-        if refused:
-            problem = refused_message(refused)
-        elif not data["email"]:
-            problem = "Staff roles are given to a login account, which needs an email address."
-        else:
-            problem = catalog.staff_account_problem(data["email"], staff_keys)
-        if problem:
-            row.action = "error"
-            row.errors["assigned_roles"] = problem
+    _check_staff_account(row, catalog)
     return row
+
+
+def _check_staff_account(row: ParsedRow, catalog: _Catalog) -> None:
+    """A new volunteer's staff roles need a login account they can actually be given."""
+    # Only new volunteers get assignments from a file (see the confirm view).
+    staff_keys = [spec["builtin"] for spec in row.data["assigned_role_specs"] if spec["builtin"]]
+    if row.action != "create" or not staff_keys:
+        return
+    email = row.data["email"]
+    refused = set(staff_keys) - catalog.grantable if catalog.grantable is not None else set()
+    if refused:
+        problem = refused_message(refused)
+    elif not email:
+        problem = "Staff roles are given to a login account, which needs an email address."
+    else:
+        problem = catalog.staff_account_problem(email, staff_keys)
+    if problem:
+        row.action = "error"
+        row.errors["assigned_roles"] = problem
 
 
 def _classify(row: ParsedRow, catalog: _Catalog) -> None:
@@ -465,7 +469,7 @@ def parse_volunteers_csv(
     rows = [_parse_row(raw, idx, catalog) for idx, raw in enumerate(data_rows, start=2)]
     _flag_file_duplicates(rows)
     summary = summarize(rows)
-    summary["new_roles"] = len(new_role_specs(rows))
+    summary["new_roles"] = len(new_role_specs(row.data for row in rows if row.action != "error"))
     summary.update(_staff_effects(rows, catalog, default_keys))
     return ParsedImport(rows=rows, file_errors=[], summary=summary)
 
@@ -494,21 +498,13 @@ def needs_staff_confirmation(summary: dict) -> bool:
     return bool(summary.get("staff_grants") or summary.get("new_accounts") or summary.get("emails"))
 
 
-def new_role_specs(rows) -> list[dict]:
-    """Distinct roles the committable rows mention but the tournament does not have yet.
-
-    ``rows`` accepts both ``ParsedRow`` objects (preview) and the plain dicts stashed in
-    the session (confirm).
-    """
+def new_role_specs(rows_data) -> list[dict]:
+    """Distinct roles that rows' ``data`` mention but the tournament does not have yet."""
     seen: dict[tuple, dict] = {}
-    for row in rows:
-        action = row.action if isinstance(row, ParsedRow) else row["action"]
-        data = row.data if isinstance(row, ParsedRow) else row["data"]
-        if action == "error":
-            continue
+    for data in rows_data:
         for spec in data["assigned_role_specs"]:
             if spec["pk"] is None and not spec["builtin"]:
-                seen.setdefault((spec["league_pk"], spec["name"].lower()), spec)
+                seen.setdefault(spec_key(spec), spec)
     return list(seen.values())
 
 
