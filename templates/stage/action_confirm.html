@@ -57,13 +57,13 @@
   {% block after_preconditions %}{% endblock %}
 
   {# The submit button lives in the sticky bar below and points at this form. #}
-  <form id="action-form" method="post" action="{{ post_url }}">{% csrf_token %}</form>
+  <form id="action-confirm-form" method="post" action="{{ post_url }}">{% csrf_token %}</form>
   {% block after_actions %}{% endblock %}
 {% endblock %}
 
 {% block page_actions %}
   {% if plan.can_run %}
-    {% include "_page_actions.html" with back_url=cancel_url primary_label=submit_label form_id="action-form" %}
+    {% include "_page_actions.html" with back_url=cancel_url primary_label=submit_label form_id="action-confirm-form" %}
   {% else %}
     {% include "_page_actions.html" with back_url=cancel_url primary_label=submit_label primary_disabled=True status=plan.blocked_reason status_id="form-actions-help" %}
   {% endif %}

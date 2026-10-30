@@ -136,10 +136,20 @@ class TodoContext:
     team_counts: dict[int, int]
     dismissed: frozenset[str]
     tz: tzinfo
+    #: False: stage steps only (Progress's Next), so the setup rows are not even read.
+    setup: bool = True
     data: dict[str, object] = field(default_factory=dict)
 
     @classmethod
-    def load(cls, tournament, *, staff, now=None, leagues: Iterable[League] | None = None):
+    def load(
+        cls,
+        tournament,
+        *,
+        staff,
+        now=None,
+        leagues: Iterable[League] | None = None,
+        setup: bool = True,
+    ):
         now = now or timezone.now()
         leagues = list(
             leagues if leagues is not None else tournament.leagues.order_by("order", "name")
@@ -152,11 +162,15 @@ class TodoContext:
             .order_by("league_id", "order")
         ):
             stages_by_league[stage.league_id].append(stage)
-        team_counts = dict(
-            Team.objects.filter(league_id__in=league_ids)
-            .values_list("league_id")
-            .annotate(n=Count("pk"))
-            .order_by()
+        team_counts = (
+            dict(
+                Team.objects.filter(league_id__in=league_ids)
+                .values_list("league_id")
+                .annotate(n=Count("pk"))
+                .order_by()
+            )
+            if setup
+            else {}
         )
         ctx = cls(
             tournament=tournament,
@@ -169,6 +183,7 @@ class TodoContext:
                 TodoDismissal.objects.filter(tournament=tournament).values_list("key", flat=True)
             ),
             tz=_zone(tournament),
+            setup=setup,
         )
         for league_type in {league.league_type for league in leagues}:
             sport = sport_for(league_type)
@@ -247,6 +262,20 @@ def next_step(items: Iterable[TodoItem], staff) -> TodoItem | None:
     return min(candidates, key=lambda item: item.phase, default=None)
 
 
+def tournament_next_step(
+    grouped: dict, staff, now: datetime, *, skip: Iterable[str] = ()
+) -> TodoItem | None:
+    """The most urgent next step across leagues (ties go to the earlier phase)."""
+    skip = set(skip)
+    candidates = [
+        item
+        for items in grouped.values()
+        for item in items
+        if item.step not in skip and next_step([item], staff) is not None
+    ]
+    return min(candidates, key=lambda item: (item.urgency(now), item.phase), default=None)
+
+
 def stage_step(items: Iterable[TodoItem], stage: Stage, staff) -> TodoItem | None:
     """The progression step (next round, Advance, Final ranking) a stage's row links to."""
     mine = [
@@ -289,3 +318,91 @@ def all_done(items: Iterable[TodoItem]) -> bool:
     dashboard (in its own section, so it can be undone)."""
     items = list(items)
     return bool(items) and all(item.state == State.DONE for item in items)
+
+
+# --- What the panels show ---------------------------------------------------------------
+
+
+def can_dismiss(staff, item: TodoItem) -> bool:
+    """Hosts dismiss anywhere; a committee member only in leagues of their own sport.
+
+    Items no league owns (referees, rescue fields and rounds) stay host-only. The check is
+    the league's ``league.configure`` capability, which a committee holds per sport.
+    """
+    if item.league is None:
+        return Cap.TOURNAMENT_SETTINGS in staff.caps()
+    return Cap.LEAGUE_CONFIGURE in staff.caps(item.league)
+
+
+@dataclass(frozen=True)
+class TodoRow:
+    """One line of a panel: the item, whether this user can do it, and its due text."""
+
+    item: TodoItem
+    actionable: bool
+    due_text: str
+    can_dismiss: bool = False
+
+
+@dataclass
+class TodoPanel:
+    """An item list split by state: open ones grouped by urgency, then done, then dismissed."""
+
+    groups: list[tuple[Urgency, str, list[TodoRow]]]
+    done: list[TodoRow]
+    dismissed: list[TodoRow]
+    open_count: int
+    #: The event has begun: "Before the event" reads "Later".
+    started: bool = False
+
+    @property
+    def all_done(self) -> bool:
+        return not self.open_count and not self.dismissed and bool(self.done)
+
+    @property
+    def empty(self) -> bool:
+        return not (self.open_count or self.done or self.dismissed)
+
+
+def _due_text(item: TodoItem, now: datetime) -> str:
+    if item.due is None:
+        return ""
+    local, today = item.due.astimezone(item.tz), now.astimezone(item.tz).date()
+    if local.date() == today:
+        return f"due today {local:%H:%M}"
+    if local.time() == time.min:
+        return f"due {local:%a %-d %b}"
+    return f"due {local:%a %-d %b %H:%M}"
+
+
+def build_panel(
+    items: Iterable[TodoItem],
+    *,
+    staff,
+    now: datetime,
+    started: bool = False,
+    read_only: bool = False,
+) -> TodoPanel:
+    """The panel for what ``staff`` may see (:func:`visible_items`)."""
+    shown = visible_items(items, staff)
+
+    def row(item):
+        return TodoRow(
+            item,
+            item.actionable_by(staff),
+            _due_text(item, now),
+            can_dismiss=not read_only and can_dismiss(staff, item),
+        )
+
+    parts = split_by_state(shown)
+    groups = [
+        (urgency, URGENCY_LABELS[urgency], [row(i) for i in rows])
+        for urgency, rows in group_by_urgency(parts[State.OPEN], now)
+    ]
+    return TodoPanel(
+        groups=groups,
+        done=[row(i) for i in parts[State.DONE]],
+        dismissed=[row(i) for i in parts[State.DISMISSED]],
+        open_count=len(parts[State.OPEN]),
+        started=started,
+    )

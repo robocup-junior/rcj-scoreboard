@@ -68,7 +68,7 @@ def test_action_confirm_pages_use_the_bar(host_client, swiss_stage, name):
     actions = _assert_flow_bar(response)
     assert len(actions) == 2  # Cancel + the primary (possibly disabled)
     html = response.content.decode()
-    assert 'id="action-form"' in html
+    assert 'id="action-confirm-form"' in html
     assert 'class="form-actions"' not in html
 
 

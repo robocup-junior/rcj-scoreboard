@@ -140,6 +140,8 @@ LOCKED = frozenset(
         "tournament:catigoal_refresh",
         "tournament:league_create",
         "tournament:league_reorder",
+        "tournament:todo_dismiss",
+        "tournament:todo_restore",
         "tournament:league_edit",
         "tournament:league_delete",
         "tournament:stage_create",

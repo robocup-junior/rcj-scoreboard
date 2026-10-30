@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load tz %}
+{% load tz static %}
 
 {% block tournament_actions %}
   <a class="btn" href="{% url 'tournament:field_list_all' slug=tournament.slug %}">Fields</a>
@@ -50,6 +50,31 @@
       Enter results →
     </a>
   </div>
+{% endif %}
+
+{% if todo_groups %}
+<div class="panel" id="todo-dashboard" data-todo-tournament="{{ tournament.slug }}">
+  <div class="panel-head">
+    <div class="panel-title">To do <span class="muted">· from setup to winners</span></div>
+    {% if tournament.is_archived %}<span class="pill mute">Archived: read-only</span>{% endif %}
+  </div>
+  {% for group in todo_groups %}
+    <section class="todo-league" data-todo-league="{{ group.key }}">
+      <h2 class="todo-league-head panel-title" style="padding:10px 12px 0;font-size:14px">
+        <button type="button" class="btn btn-sm btn-link todo-toggle" aria-expanded="true"
+                aria-controls="todo-body-{{ group.key }}">
+          {{ group.label }}
+          <span class="muted">· {{ group.panel.open_count }} open</span>
+        </button>
+        {% if group.abbrev %}<a class="btn btn-sm" href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=group.abbrev %}">Open league</a>{% endif %}
+      </h2>
+      <div class="todo-body" id="todo-body-{{ group.key }}">
+        {% include "todo/_list.html" with panel=group.panel next_url=request.path %}
+      </div>
+    </section>
+  {% endfor %}
+</div>
+<script src="{% static 'js/todo_panel.js' %}" defer></script>
 {% endif %}
 
 <div class="panel">

@@ -137,3 +137,9 @@
 </div>
 
 {% endblock %}
+
+{% block page_actions %}
+  {% if todo_next %}
+    {% include "_page_actions.html" with status=todo_next.hint primary_label=todo_next.title primary_url=todo_next.url %}
+  {% endif %}
+{% endblock %}
