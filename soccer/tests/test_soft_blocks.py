@@ -135,6 +135,7 @@ def test_a_dry_run_reports_the_same_warning(tournament, league, stage):
 def test_the_report_panel_lists_matches_in_a_soft_block(tournament, league, stage):
     from django.template.loader import render_to_string
 
+    from soccer.importance import ImportanceContext
     from soccer.views.autoplace import _AutoplaceReport, _proposed_row
 
     open_field(tournament, end=T(10, 30))
@@ -144,7 +145,10 @@ def test_the_report_panel_lists_matches_in_a_soft_block(tournament, league, stag
     result = predict_autoplace(stage, n_referees_per_match=0)
     report = _AutoplaceReport(
         placed_count=result.placed_count,
-        placed=[_proposed_row(p, tournament.timezone)._asdict() for p in result.placed],
+        placed=[
+            _proposed_row(p, tournament.timezone, ImportanceContext())._asdict()
+            for p in result.placed
+        ],
     )
     html = render_to_string("stage/autoplace_report.html", {"report": report, "caps": []})
     assert "Placed in a soft block" in html

@@ -119,14 +119,20 @@ def _outside_window(tournament, matches) -> list[Problem]:
             continue
         windows = [
             (
-                datetime.datetime.combine(w.date, w.starts_at, tzinfo=zoneinfo.ZoneInfo(tournament.timezone)),
-                datetime.datetime.combine(w.date, w.ends_at, tzinfo=zoneinfo.ZoneInfo(tournament.timezone)),
+                datetime.datetime.combine(
+                    w.date, w.starts_at, tzinfo=zoneinfo.ZoneInfo(tournament.timezone)
+                ),
+                datetime.datetime.combine(
+                    w.date, w.ends_at, tzinfo=zoneinfo.ZoneInfo(tournament.timezone)
+                ),
             )
             for w in match.field.availability.all()
         ]
         start, end = _span(match)
         if windows and not any(ws <= start and end <= we for ws, we in windows):
-            found.append(Problem(OUTSIDE_WINDOW, match, None, "not inside a field availability window"))
+            found.append(
+                Problem(OUTSIDE_WINDOW, match, None, "not inside a field availability window")
+            )
     return found
 
 
@@ -135,7 +141,9 @@ def detect_for_blocks(tournament, block_ids) -> list[Problem]:
     block_ids = list(block_ids)
     if not block_ids:
         return []
-    days = {block.date for block in EventBlock.objects.filter(pk__in=block_ids, tournament=tournament)}
+    days = {
+        block.date for block in EventBlock.objects.filter(pk__in=block_ids, tournament=tournament)
+    }
     tz = zoneinfo.ZoneInfo(tournament.timezone)
     low = datetime.datetime.combine(min(days), datetime.time.min, tzinfo=tz)
     high = datetime.datetime.combine(
