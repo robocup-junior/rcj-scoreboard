@@ -130,9 +130,14 @@ def activity_queryset(tournament: Tournament, flt: ActivityFilter) -> QuerySet[L
 def who_label(entry: LogEntry) -> str:
     """The actor's email; if the account is gone, the email auditlog stored with the entry."""
     email = entry.actor.email if entry.actor is not None else entry.actor_email
+    data = entry.additional_data or {}
+    if portal := data.get("via_portal"):
+        # A private link has no actor; an account-mode contact is named as well.
+        team = portal.get("name") or f"team {portal.get('team')}"
+        return f"{email} (team portal of {team})" if email else f"Team portal ({team})"
     if not email:
         return "System"
-    via = (entry.additional_data or {}).get("via_token")
+    via = data.get("via_token")
     if via:
         return f"Referee app link for {via['match']} (issued by {email})"
     return email
@@ -194,6 +199,7 @@ def _change_rows(
     # Link (m2m) changes are stored as {"type", "operation", "objects"}, not as an old/new
     # pair, and changes_display_dict flattens that dict into its keys; read them raw.
     links = {label: values for _, label, values in _labelled_fields(entry) if _is_link(values)}
+    raw = {label: values for _, label, values in _labelled_fields(entry)}
     # PostgreSQL's jsonb does not keep key order, so sort by model field order (fields the
     # model no longer has go last, by name) to show the same order on every database.
     model = entry.content_type.model_class()
@@ -212,8 +218,22 @@ def _change_rows(
             rows.append((label, BLANK, f"{verb} {', '.join(link.get('objects', []))}"))
         else:
             old, new = values
-            rows.append((label, _blank(old), _blank(new)))
+            stored = raw.get(label)
+            rows.append(
+                (label, _blank(_untruncated(old, stored, 0)), _blank(_untruncated(new, stored, 1)))
+            )
     return rows
+
+
+def _untruncated(shown: str, stored, side: int) -> str:
+    """The stored text when auditlog cut ``shown`` for display (a long team answer): the old
+    full text must stay readable, especially after a deadline. The Activity page folds long
+    values (``activity/list.html``)."""
+    if isinstance(shown, str) and shown.endswith("...") and isinstance(stored, list | tuple):
+        full = stored[side] if len(stored) == 2 else None
+        if isinstance(full, str) and full.startswith(shown[:-3]):
+            return full
+    return shown
 
 
 def _is_link(values) -> bool:
