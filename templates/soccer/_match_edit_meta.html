@@ -8,7 +8,7 @@
   {% if match.field %}<span class="ms-3">Field: {{ match.field.short_name|default:match.field.name }}</span>{% endif %}
 </div>
 <div class="meta-row mb-3">
-  <span class="fw-semibold">{{ match.home_team.name|default:match.home_placeholder }}</span>
+  <span class="fw-semibold">{{ match.home_label }}</span>
   <span class="mx-2 text-muted">vs</span>
-  <span class="fw-semibold">{{ match.away_team.name|default:match.away_placeholder }}</span>
+  <span class="fw-semibold">{{ match.away_label }}</span>
 </div>

@@ -303,7 +303,7 @@ class StageGenerateFixturesView(StageActionView):
         self.flash_autoplace_link(
             f"Generated {match_count(generated_match_count(result))}."
             + (f" {notes}" if notes else ""),
-            "Auto-place the schedule.",
+            "Schedule these matches.",
             fixtures_url=fixtures_url,
         )
         return redirect(fixtures_url)
