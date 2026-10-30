@@ -1,0 +1,133 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block tournament_heading %}{{ feed.name }}{% endblock %}
+
+{% block tournament_actions %}
+  <a class="btn" href="{% url 'tournament:calendar_feeds' slug=tournament.slug %}">All calendars</a>
+  <a class="btn" href="{% url 'tournament:calendar_feed_edit' slug=tournament.slug pk=feed.pk %}">Edit</a>
+  <form method="post" action="{% url 'tournament:calendar_feed_sync' slug=tournament.slug pk=feed.pk %}" class="d-inline">{% csrf_token %}<button type="submit" class="btn btn-primary">Sync now</button></form>
+{% endblock %}
+
+{% block tournament_content %}
+<p class="text-muted">
+  {{ host }} &middot; entries are <strong>{{ feed.get_default_kind_display }}</strong> unless a rule or a choice below says otherwise
+  &middot; {% if leagues %}{% for lg in leagues %}{{ lg.abbrev }}{% if not forloop.last %}, {% endif %}{% endfor %}{% else %}every league{% endif %}
+  &middot; checked every {{ feed.interval_minutes }} min{% if not feed.enabled %} (paused){% endif %}
+  &middot; entries are {% if feed.show_public %}public{% else %}staff-only{% endif %} unless you choose otherwise below.
+</p>
+
+{% if not runner_alive %}<div class="alert alert-secondary" role="status">Automatic sync is not running on this server. Use <em>Sync now</em>.</div>{% endif %}
+{% if failing %}<div class="alert alert-danger" role="alert">The last {{ feed.consecutive_failures }} attempts failed: {{ feed.last_error }}. The blocks already imported are untouched.</div>{% elif feed.last_error %}<div class="alert alert-warning" role="status">The last attempt failed: {{ feed.last_error }}. The blocks already imported are untouched.</div>{% endif %}
+{% if stale and not failing %}<div class="alert alert-warning" role="status">This calendar has not synced successfully for more than twice its interval.</div>{% endif %}
+
+{% if held %}
+  <div class="alert alert-warning" role="alert" id="held-sync">
+    <strong>This sync is held for your review.</strong>
+    It would remove {{ held.held_detail.remove }} of the calendar's {{ held.held_detail.total }} imported entries, which looks like an emptied or replaced calendar. Nothing has been changed.
+    {% if held_fresh %}<div class="small">Fetched {{ held.held_plan.fetched_at|slice:":16"|cut:"T" }}. Applying uses exactly this plan, for up to {{ held_minutes }} minutes after that.</div>
+    {% else %}<div class="small">This plan is more than {{ held_minutes }} minutes old. The button fetches the calendar again and shows you the new plan; nothing is removed yet.</div>{% endif %}
+    <form method="post" action="{% url 'tournament:calendar_feed_sync' slug=tournament.slug pk=feed.pk %}" class="mt-2">{% csrf_token %}<input type="hidden" name="apply" value="1">{% if held_fresh %}<button type="submit" class="btn btn-sm btn-outline-danger">Apply anyway: remove {{ held.held_detail.remove }} entries</button>{% else %}<button type="submit" class="btn btn-sm btn-outline-secondary">Fetch again and review</button>{% endif %}</form>
+  </div>
+{% endif %}
+
+{% if flagged %}
+  <div class="panel mb-3">
+    <div class="panel-head"><div class="panel-title">Blocks you edited, with a change from the calendar ({{ flagged|length }})</div></div>
+    <div class="table-wrap"><table class="table table-sm table-borderless stack" aria-label="Flagged blocks">
+      <thead><tr><th>When</th><th>Name</th><th>Note</th><th></th></tr></thead><tbody>
+      {% for block in flagged %}
+        <tr>
+          <td>{{ block.date|date:"D j M" }} {{ block.starts_at|time:"H:i" }}&ndash;{{ block.ends_at|time:"H:i" }}</td>
+          <td class="stack-title">{{ block.name }}</td>
+          <td>{% if block.source_note %}{{ block.source_note|capfirst }}{% else %}Edited here, no longer follows the calendar{% endif %}</td>
+          <td class="stack-actions" style="text-align:right"><form method="post" action="{% url 'tournament:calendar_feed_block_resync' slug=tournament.slug pk=feed.pk block_pk=block.pk %}">{% csrf_token %}<button type="submit" class="btn btn-sm btn-outline-secondary">Re-sync this block</button></form></td>
+        </tr>
+      {% endfor %}</tbody></table></div>
+  </div>
+{% endif %}
+
+{% if hidden_by_hand %}
+  <div class="panel mb-3" id="hidden-by-hand">
+    <div class="panel-head"><div class="panel-title">Hidden by hand ({{ hidden_by_hand|length }})</div></div>
+    <p class="text-muted px-3">These imported blocks were deleted here, so syncs leave them out. Restore one to follow the calendar again.</p>
+    <div class="table-wrap"><table class="table table-sm table-borderless stack" aria-label="Blocks hidden by hand">
+      <thead><tr><th>When</th><th>Name</th><th>Applies to</th><th>Deleted</th><th></th></tr></thead><tbody>
+      {% for marker in hidden_by_hand %}
+        <tr>
+          <td>{{ marker.date|date:"D j M" }} {{ marker.starts_at|time:"H:i" }}&ndash;{{ marker.ends_at|time:"H:i" }}</td>
+          <td class="stack-title">{{ marker.name }}</td>
+          <td>{% if marker.league %}{{ marker.league.abbrev }}{% else %}Every league{% endif %}</td>
+          <td>{{ marker.deleted_at|date:"j M H:i" }}{% if marker.deleted_by %} by {{ marker.deleted_by.get_username }}{% endif %}</td>
+          <td class="stack-actions" style="text-align:right"><form method="post" action="{% url 'tournament:calendar_feed_restore_block' slug=tournament.slug pk=feed.pk marker_pk=marker.pk %}">{% csrf_token %}<button type="submit" class="btn btn-sm btn-outline-secondary">Restore</button></form></td>
+        </tr>
+      {% endfor %}</tbody></table></div>
+  </div>
+{% endif %}
+
+{% if clashes %}
+  <div class="panel mb-3">
+    <div class="panel-head"><div class="panel-title">Matches that clash with imported time ({{ clashes|length }})</div></div>
+    <p class="text-muted px-3">Nothing was moved. Open a match to change its time.</p>
+    <div class="table-wrap"><table class="table table-sm table-borderless stack" aria-label="Clashing matches">
+      <thead><tr><th>Match</th><th>Teams</th><th>When</th><th>Clashes with</th><th></th></tr></thead><tbody>
+      {% for clash in clashes %}
+        <tr>
+          <td class="mono">{{ clash.match_code }}</td><td>{{ clash.teams }}</td><td>{{ clash.when }}</td>
+          <td>{{ clash.block }} <span class="pill {% if 'soft' in clash.problem %}warn{% else %}danger{% endif %}">{{ clash.problem }}</span></td>
+          <td><a href="{% url 'soccer:match_schedule' slug=tournament.slug code=clash.match_code %}">Open match</a></td>
+        </tr>
+      {% endfor %}</tbody></table></div>
+  </div>
+{% endif %}
+
+<div class="panel mb-3">
+  <div class="panel-head"><div class="panel-title">Entries ({{ event_total }})</div></div>
+  <div class="table-wrap"><table class="table table-sm table-borderless stack" aria-label="Imported entries">
+    <thead><tr><th>When</th><th>Title</th><th>Place</th><th>Kind</th><th>Public</th></tr></thead><tbody>
+    {% for event in events %}
+      <tr>
+        <td>{{ event.starts_at|date:"D j M H:i" }}{% if event.all_day %} (all day){% endif %}</td>
+        <td class="stack-title">{{ event.summary|default:"(no title)" }}</td>
+        <td>{{ event.location }}</td>
+        <td>
+          <form method="post" action="{% url 'tournament:calendar_feed_event_kind' slug=tournament.slug pk=feed.pk event_pk=event.pk %}" class="d-flex gap-1">{% csrf_token %}
+            <select name="kind" class="form-select form-select-sm" aria-label="Kind of {{ event.summary }}">
+              <option value="">Automatic ({{ event.kind }})</option>
+              {% for value, label in kinds %}<option value="{{ value }}"{% if event.kind_override == value %} selected{% endif %}>{{ value|capfirst }}</option>{% endfor %}
+            </select>
+            <button type="submit" class="btn btn-sm btn-outline-secondary">Set</button>
+          </form>
+        </td>
+        <td>
+          <form method="post" action="{% url 'tournament:calendar_feed_event_public' slug=tournament.slug pk=feed.pk event_pk=event.pk %}" class="d-flex gap-1">{% csrf_token %}
+            <select name="public" class="form-select form-select-sm" aria-label="Public or not: {{ event.summary }}">
+              <option value="">Follow the calendar ({% if feed.show_public %}public{% else %}not public{% endif %})</option>
+              <option value="public"{% if event.public_override is True %} selected{% endif %}>Public</option>
+              <option value="private"{% if event.public_override is False %} selected{% endif %}>Not public</option>
+            </select>
+            <button type="submit" class="btn btn-sm btn-outline-secondary">Set</button>
+          </form>
+        </td>
+      </tr>
+    {% empty %}<tr><td colspan="5" class="text-muted">Nothing imported yet. Press Sync now.</td></tr>{% endfor %}
+  </tbody></table></div>
+</div>
+
+<div class="panel mb-3">
+  <div class="panel-head"><div class="panel-title">Recent syncs</div></div>
+  <div class="table-wrap"><table class="table table-sm table-borderless stack" aria-label="Sync history">
+    <thead><tr><th>When</th><th>How</th><th>Result</th><th>Added</th><th>Changed</th><th>Removed</th><th>Flagged</th><th>Outside dates</th></tr></thead><tbody>
+    {% for run in runs %}
+      <tr>
+        <td>{{ run.started_at|date:"j M H:i" }}</td><td>{{ run.get_trigger_display }}</td>
+        <td><span class="pill {% if run.status == 'error' %}danger{% elif run.status == 'held' %}warn{% else %}mute{% endif %}">{{ run.get_status_display }}</span>{% if run.error %} <span class="small text-muted">{{ run.error }}</span>{% endif %}</td>
+        <td>{{ run.added }}</td><td>{{ run.updated }}</td><td>{{ run.removed }}</td><td>{{ run.flagged }}</td><td>{{ run.outside_dates }}</td>
+      </tr>
+    {% empty %}<tr><td colspan="8" class="text-muted">No syncs yet.</td></tr>{% endfor %}
+  </tbody></table></div>
+</div>
+
+{% if rules %}
+  <p class="text-muted small">Rules: {% for rule in rules %}{{ rule.get_field_display|lower }} contains &ldquo;{{ rule.contains }}&rdquo; &rarr; {{ rule.kind }}{% if not forloop.last %}; {% endif %}{% endfor %}.</p>
+{% endif %}
+{% endblock %}
