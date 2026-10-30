@@ -171,6 +171,10 @@ STORAGES = {
     },
 }
 
+# The referee planner (#382) needs OR-Tools. Set to 0 to hide it on a host that cannot or
+# should not run the solver (it also hides itself, with a reason, if OR-Tools fails to import).
+REFEREE_SOLVER_ENABLED = env.bool("REFEREE_SOLVER_ENABLED", default=True)
+
 LOG_JSON = env.bool("LOG_JSON", default=not DEBUG)
 LOG_LEVEL = env("DJANGO_LOG_LEVEL", default="INFO")
 LOGGING = {
