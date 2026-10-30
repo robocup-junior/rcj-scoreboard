@@ -279,6 +279,7 @@ LOCKED = frozenset(
         "tournament:team_event_edit",
         "tournament:team_event_cancel",
         "tournament:team_event_delete",
+        "tournament:team_event_people",
         "tournament:team_event_series",
         "tournament:team_event_publish",
         "soccer:match_schedule",

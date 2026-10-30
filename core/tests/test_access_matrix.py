@@ -526,10 +526,11 @@ EXCEPTIONS: dict[str, Rule] = {
         get_only=True,
     ),
     "tournament:my_notifications": Rule(
-        # Contacts of a team here pass too; the matrix has no such caller, so only the linked
-        # referees show up as allowed. The view's own tests cover contacts.
-        lambda c, w: c.referee_linked,
-        "the caller is a contact of a team here or a linked referee (403 for everyone else)",
+        # Hosts, staff and volunteers can run team events and manage their own event-email
+        # opt-in. Contacts of teams and linked referees also pass; only linked referees appear
+        # as separate callers in this matrix.
+        lambda c, w: c.referee_linked or c.kind == "host" or bool(c.roles),
+        "the caller is a team contact, linked referee, or a host/staff account eligible to run an event",
     ),
     "rescue:my_reviews": Rule(
         lambda c, w: c.reviewer_rows,
