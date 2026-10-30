@@ -14,6 +14,7 @@ from core.archive import TournamentArchived
 from core.audit import created_changes, log_bulk, log_change
 from core.models import Field
 from soccer.fixtures.common import actor_context
+from soccer.grid import is_five_minute_mark
 from soccer.models import Match, MatchReferee, Referee
 from soccer.models.referee import conflict_of_interest_label
 from soccer.schedule_problems import (
@@ -350,7 +351,9 @@ def _apply_changes(
     if check_five_minutes:
         for placement in placements:
             local = placement.start.astimezone(tz)
-            if placement.start != placement.match.scheduled_start and not is_five_minute_mark(local):
+            if placement.start != placement.match.scheduled_start and not is_five_minute_mark(
+                local
+            ):
                 grid_confirmed.setdefault(
                     placement.match.pk, f"{local:%H:%M:%S} is not on the 5-minute grid"
                 )
