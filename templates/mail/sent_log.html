@@ -4,7 +4,7 @@
 
 {% block tournament_actions %}
   <a class="btn btn-outline-secondary" href="{% url 'tournament:notification_log' slug=tournament.slug %}">Notification log</a>
-  <a class="btn btn-outline-secondary" href="{% url 'tournament:notification_settings' slug=tournament.slug %}">Notifications</a>
+  {% if "tournament.settings" in nav_caps %}<a class="btn btn-outline-secondary" href="{% url 'tournament:notification_settings' slug=tournament.slug %}">Notifications</a>{% endif %}
   <a class="btn btn-outline-secondary" href="{% url 'tournament:mail_template_list' slug=tournament.slug %}">Templates</a>
   <a class="btn btn-primary" href="{% url 'tournament:mail_compose' slug=tournament.slug %}">Compose</a>
 {% endblock %}
