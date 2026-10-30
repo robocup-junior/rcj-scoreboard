@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from itertools import combinations
 
 from core.models import EventBlock
+from core.team_events import field_event_spans, team_event_spans
 from soccer.models import Match
 from soccer.scheduling import (
     RUNNERUP_PREFIX,
@@ -30,6 +31,8 @@ REFEREE_OVERLAP = "referee_overlap"
 BLOCKED_PERIOD = "blocked_period"
 BEFORE_FEEDERS = "before_feeders"
 OUTSIDE_WINDOW = "outside_window"
+TEAM_EVENT_OVERLAP = "team_event_overlap"
+FIELD_EVENT_OVERLAP = "field_event_overlap"
 
 
 @dataclass(frozen=True)
@@ -91,34 +94,45 @@ def detect(tournament) -> list[Problem]:
         if refs and _overlap(first, second):
             problems.append(Problem(REFEREE_OVERLAP, first, second, "a referee is on both at once"))
     problems += _outside_window(tournament, matches)
+    problems += _event_overlaps(tournament, matches)
     problems += _blocked(tournament, matches)
     problems += _before_feeders(matches)
     return problems
 
 
 def _outside_window(tournament, matches) -> list[Problem]:
-    """A match on a field that has availability windows but not one that holds the whole slot.
-
-    A field with no windows at all is "unconfigured" and allowed (hand-scheduled), as in
-    ``placement_conflicts``.
-    """
+    """A match on a field that has availability windows but not one that holds the whole slot."""
     tz = zoneinfo.ZoneInfo(tournament.timezone)
     found = []
     for match in matches:
         if match.field is None:
             continue
         windows = [
-            (
-                datetime.datetime.combine(w.date, w.starts_at, tzinfo=tz),
-                datetime.datetime.combine(w.date, w.ends_at, tzinfo=tz),
-            )
+            (datetime.datetime.combine(w.date, w.starts_at, tzinfo=tz),
+             datetime.datetime.combine(w.date, w.ends_at, tzinfo=tz))
             for w in match.field.availability.all()
         ]
         start, end = _span(match)
         if windows and not any(ws <= start and end <= we for ws, we in windows):
-            found.append(
-                Problem(OUTSIDE_WINDOW, match, None, "not inside a field availability window")
-            )
+            found.append(Problem(OUTSIDE_WINDOW, match, None, "not inside a field availability window"))
+    return found
+
+
+def _event_overlaps(tournament, matches) -> list[Problem]:
+    """Find matches overlapping an event for one of their teams or their table."""
+    team_spans = team_event_spans(tournament)
+    field_spans = field_event_spans(tournament)
+    found = []
+    for match in matches:
+        start, end = _span(match)
+        for team_id in (match.home_team_id, match.away_team_id):
+            for e_start, e_end, name in team_spans.get(team_id, []):
+                if start < e_end and e_start < end:
+                    found.append(Problem(TEAM_EVENT_OVERLAP, match, None, name))
+        for e_start, e_end, name in field_spans.get(match.field_id, []):
+            if start < e_end and e_start < end:
+                found.append(Problem(FIELD_EVENT_OVERLAP, match, None, name))
+    return found
     return found
 
 

@@ -288,9 +288,27 @@ def off_grid_label(placement, state) -> str | None:
         return None
     anchor = grid.anchor.astimezone(tz)
     minutes = int(grid.step.total_seconds() // 60)
-    return (
-        f"{local:%H:%M} is not on the {league.abbrev} grid ({anchor:%H:%M} + {minutes} min steps)"
-    )
+    return f"{local:%H:%M} is not on the {league.abbrev} grid ({anchor:%H:%M} + {minutes} min steps)"
+
+
+def team_event_overlaps(placement, state, tz) -> list[str]:
+    """Team events in the way of a proposed slot; a warning that hosts may confirm."""
+    match = placement.match
+    start = placement.start
+    end = start + effective_match_duration(match)
+    found = []
+    for label, team_id in (("Home", match.home_team_id), ("Away", match.away_team_id)):
+        for e_start, e_end, name in state.team_events.get(team_id, []):
+            if start < e_end and e_start < end:
+                found.append(f"the {label.lower()} team is in {name} ({e_start.astimezone(tz):%H:%M}-{e_end.astimezone(tz):%H:%M})")
+    for e_start, e_end, name in state.field_events.get(placement.field.pk, []):
+        if start < e_end and e_start < end:
+            found.append(f"{placement.field.name} is held by {name} ({e_start.astimezone(tz):%H:%M}-{e_end.astimezone(tz):%H:%M})")
+    for ref, _role in placement.assignments:
+        for e_start, e_end, name in state.ref_events.get(ref.pk, []):
+            if start < e_end and e_start < end:
+                found.append(f"{ref} runs {name} ({e_start.astimezone(tz):%H:%M}-{e_end.astimezone(tz):%H:%M})")
+    return found
 
 
 def _block_label(block, tz):
@@ -337,7 +355,10 @@ def _apply_changes(
     confirmed = {}
     rest_confirmed = {}
     grid_confirmed = {}
+    event_confirmed = {}
     for placement in placements:
+        if event_overlaps := team_event_overlaps(placement, state, tz):
+            event_confirmed[placement.match.pk] = "; ".join(event_overlaps)
         # Like the rest question: only asked when the match moves, changes slot length or is placed.
         overlaps = blocked_overlaps(placement, state) if slot_changes(placement) else []
         if overlaps:
@@ -368,7 +389,7 @@ def _apply_changes(
     }
     open_rest = {pk: who for pk, who in rest_confirmed.items() if not _accepted(TEAM_REST, pk)}
     open_grid = {} if confirm_grid or confirm_blocked else dict(grid_confirmed)
-    if open_blocked or open_rest or open_grid:
+    if open_blocked or open_rest or open_grid or (event_confirmed and not confirm_blocked):
         by_pk = {p.match.pk: p.match for p in placements}
         warnings = (
             [
@@ -384,6 +405,10 @@ def _apply_changes(
             + [
                 f"{by_pk[pk].code}: {label}. Confirm to place it there anyway."
                 for pk, label in open_grid.items()
+            ]
+            + [
+                f"{by_pk[pk].code}: this overlaps a team event: {what}. Confirm to place it there anyway."
+                for pk, what in event_confirmed.items()
             ]
         )
         raise ScheduleChangeError(warnings, needs_confirm=True)
@@ -425,6 +450,8 @@ def _apply_changes(
                 slot_change["confirmed_blocked_period"] = ["", confirmed[match.pk]]
             if match.pk in rest_confirmed:
                 slot_change["confirmed_team_rest"] = ["", rest_confirmed[match.pk]]
+            if match.pk in event_confirmed:
+                slot_change["confirmed_team_event"] = ["", event_confirmed[match.pk]]
             if match.pk in grid_confirmed:
                 slot_change["confirmed_off_grid"] = ["", grid_confirmed[match.pk]]
             if match.pk in flagged:
