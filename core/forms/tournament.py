@@ -23,6 +23,7 @@ from core.models import (
 )
 from core.regions import timezone_aliases, timezone_regions
 from core.roles import ROLES
+from core.scopes import tournaments_editable_by
 from rescue.models import RescueLeagueConfig
 from soccer.models import _SOCCER_TYPE_FIELD as _STAGE_TYPE_CONFIG_FIELD
 from soccer.models import (
@@ -81,8 +82,23 @@ class TournamentCreateForm(RegionPickerMixin, forms.ModelForm):
         ),
     )
 
+    copy_from = forms.ChoiceField(
+        label="Copy the setup of",
+        required=False,
+        help_text=(
+            "Leagues, tables, event blocks, stage plans and checklists of an earlier tournament "
+            "you run, shifted onto the new dates. Teams, referees, people and results are never "
+            "copied. This replaces the template above."
+        ),
+    )
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        sources = tournaments_editable_by(self._user).order_by("-start_date", "name")
+        self.fields["copy_from"].choices = [
+            ("", "No, start fresh"),
+            *[(t.slug, f"{t.name} ({t.start_date:%Y-%m-%d})") for t in sources],
+        ]
         templates = setup_templates.available()
         self.fields["start_from"].choices = [
             ("", "Nothing (an empty tournament)"),

@@ -31,8 +31,14 @@ from core.models import Team, Tournament, TournamentMembership, VolunteerRequest
 from core.nav import NextUrlMixin
 from core.roles import Cap
 from core.schedule import partition_assignments, referee_assignments_qs
-from core.scopes import can_create_tournaments, reviewable_requests, tournaments_visible_to
+from core.scopes import (
+    can_create_tournaments,
+    reviewable_requests,
+    tournaments_editable_by,
+    tournaments_visible_to,
+)
 from core.setup_apply import apply_template
+from core.setup_copy import copy_setup
 from core.team_contacts import linked_teams
 from core.views.join import join_link
 from core.views.setup_wizard import next_open_step
@@ -171,8 +177,13 @@ def create_tournament(form: TournamentCreateForm, host) -> Tournament:
                 user=host, tournament=tournament, role=TournamentMembership.Role.HOST
             )
         # The "Start from" template (#310): its tournament-level defaults, then the wizard.
+        source_slug = form.cleaned_data.get("copy_from", "")
         template = setup_templates.load(form.cleaned_data.get("start_from", ""))
-        if template is not None:
+        if source_slug:
+            # Copy the setup of an earlier tournament instead (#310 W7): never the people.
+            source = tournaments_editable_by(form._user).get(slug=source_slug)
+            form.copy_report = copy_setup(source, tournament)
+        elif template is not None:
             apply_template(
                 tournament, template, keep_hours=bool(form.cleaned_data.get("day_starts_at"))
             )
@@ -203,6 +214,10 @@ class TournamentCreateView(RegionAdminRequiredMixin, FailedSaveStatusMixin, Form
         except IntegrityError:
             form.add_error("slug", SLUG_RACE_MESSAGE)
             return self.form_invalid(form)
+        report = getattr(form, "copy_report", None)
+        if report is not None:
+            messages.info(self.request, report.summary())
+            return redirect("tournament:setup", slug=tournament.slug)
         if tournament.setup_template:
             # Started from a template: on to the setup wizard (#310).
             return redirect("tournament:setup_leagues", slug=tournament.slug)
