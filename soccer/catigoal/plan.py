@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 
 # Per-row Plan lists counted by Plan.summary() (and shown as preview table rows).
-SUMMARY_ROWS = ("leagues", "stages", "teams", "fields", "matches", "referees")
+SUMMARY_ROWS = ("leagues", "stages", "teams", "fields", "matches", "events", "referees")
 
 
 class Action(StrEnum):
@@ -99,6 +99,21 @@ class PlannedMatch:
 
 
 @dataclass
+class PlannedEvent:
+    """A non-game entry (an interview slot): becomes a draft ``core.TeamEvent`` (#435)."""
+
+    action: Action
+    number: int
+    league_abbrev: str | None
+    name: str
+    starts_at: str
+    duration: str | None
+    place: str
+    last_published: str
+    team_cids: tuple = ()
+
+
+@dataclass
 class PlannedReferee:
     action: Action
     first_name: str
@@ -132,6 +147,7 @@ class Plan:
     fields: list = field(default_factory=list)
     stage_entries: list = field(default_factory=list)
     matches: list = field(default_factory=list)
+    events: list = field(default_factory=list)
     referees: list = field(default_factory=list)
     warnings: list = field(default_factory=list)
 
