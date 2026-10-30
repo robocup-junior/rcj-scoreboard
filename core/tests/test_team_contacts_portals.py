@@ -19,7 +19,7 @@ from core.csv_import import parse_teams_csv
 from core.models import OutboundEmail, StaffGrant, TeamContact
 from core.team_contacts import legacy_contacts, linked_teams, parse_contact_lines
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, UserFactory
-from rescue.documents import RescueDocumentConfig, RescueTeamDocument
+from rescue.documents import DocumentConfig, TeamDocument
 from rescue.portal import get_or_create_team_profile
 from rescue.tests.factories import (
     CabinetFileFactory,
@@ -324,13 +324,13 @@ def test_account_access_scoped_to_team_and_tournament(client, user, contact_team
 
 def test_contact_has_no_staff_rights_or_deadline_bypass(client, user, contact_team):
     client.force_login(user)
-    config = RescueDocumentConfig.objects.create(
+    config = DocumentConfig.objects.create(
         tournament=contact_team.league.tournament,
         league=contact_team.league,
         blocks=[{"block_id": "b1", "title": "General", "questions": [REQUIRED_TEXT_QUESTION]}],
         enabled=True,
     )
-    document = RescueTeamDocument.objects.create(
+    document = TeamDocument.objects.create(
         profile=get_or_create_team_profile(contact_team),
         config=config,
         enabled=True,
@@ -352,13 +352,13 @@ def test_account_services_keep_account_links_and_recheck_contacts(
     settings.MEDIA_ROOT = tmp_path
     team = contact_team
     profile = get_or_create_team_profile(team)
-    config = RescueDocumentConfig.objects.create(
+    config = DocumentConfig.objects.create(
         tournament=team.league.tournament,
         league=team.league,
         blocks=[{"block_id": "b1", "title": "General", "questions": [REQUIRED_TEXT_QUESTION]}],
         enabled=True,
     )
-    RescueTeamDocument.objects.create(
+    TeamDocument.objects.create(
         profile=profile, config=config, enabled=True, deadline=timezone.now() + timedelta(days=1)
     )
     file = CabinetFileFactory(tournament=team.league.tournament, team=team)
@@ -625,13 +625,13 @@ def test_account_upload_and_survey_reservation_redirects_never_reveal_token(
     settings.MEDIA_ROOT = tmp_path
     team = contact_team
     profile = get_or_create_team_profile(team)
-    config = RescueDocumentConfig.objects.create(
+    config = DocumentConfig.objects.create(
         tournament=team.league.tournament,
         league=team.league,
         enabled=True,
         blocks=[{"block_id": "b", "title": "Robot", "questions": [REQUIRED_TEXT_QUESTION]}],
     )
-    RescueTeamDocument.objects.create(
+    TeamDocument.objects.create(
         profile=profile, config=config, enabled=True, deadline=timezone.now() + timedelta(days=1)
     )
     survey = SurveyFactory(tournament=team.league.tournament)
@@ -658,10 +658,8 @@ def test_account_upload_and_survey_reservation_redirects_never_reveal_token(
 def test_rotation_keeps_documents_and_revokes_every_service(host_client, contact_team):
     team = contact_team
     profile = get_or_create_team_profile(team)
-    config = RescueDocumentConfig.objects.create(
-        tournament=team.league.tournament, league=team.league
-    )
-    document = RescueTeamDocument.objects.create(
+    config = DocumentConfig.objects.create(tournament=team.league.tournament, league=team.league)
+    document = TeamDocument.objects.create(
         profile=profile, config=config, answers={"q_text": "keep me"}
     )
     old_token = profile.access_token

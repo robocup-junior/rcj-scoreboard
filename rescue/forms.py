@@ -24,9 +24,9 @@ from rescue.constants import (
 )
 from rescue.documents import (
     DOCUMENT_FILE_QUESTION_TYPES,
-    RescueDocumentConfig,
-    RescueDocumentReviewer,
-    RescueTeamDocument,
+    DocumentConfig,
+    DocumentReviewer,
+    TeamDocument,
     validate_blocks_shape,
 )
 from rescue.models import (
@@ -38,7 +38,7 @@ from rescue.models import (
     RescueRound,
     RescueRun,
 )
-from rescue.review import RescueReviewBlock, current_kind
+from rescue.review import ReviewBlock, current_kind
 from rescue.schedule_generator import SCHEDULE_MODE_FIXED_MAP, SCHEDULE_MODE_SCRAMBLED
 from rescue.surveys import Survey, validate_questions_shape
 from rescue.workflow import (
@@ -931,15 +931,15 @@ class RescueCsvImportForm(forms.Form):
 class RescueReviewAssignmentForm(forms.Form):
     """Add one (block, reviewer, optional team) grant on
     ``rescue.review.RescueReviewAssignmentView``. ``team`` left blank
-    means "every team in the league" (``RescueReviewAssignment.team``
+    means "every team in the league" (``ReviewAssignment.team``
     nullable)."""
 
     review_block = forms.ModelChoiceField(
-        queryset=RescueReviewBlock.objects.none(),
+        queryset=ReviewBlock.objects.none(),
         widget=forms.Select(attrs={"class": "form-select"}),
     )
     reviewer = forms.ModelChoiceField(
-        queryset=RescueDocumentReviewer.objects.none(),
+        queryset=DocumentReviewer.objects.none(),
         widget=forms.Select(attrs={"class": "form-select"}),
     )
     team = forms.ModelChoiceField(
@@ -951,10 +951,10 @@ class RescueReviewAssignmentForm(forms.Form):
 
     def __init__(self, *args, league, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["review_block"].queryset = RescueReviewBlock.objects.filter(
+        self.fields["review_block"].queryset = ReviewBlock.objects.filter(
             league=league, config__kind=current_kind()
         )
-        self.fields["reviewer"].queryset = RescueDocumentReviewer.objects.filter(
+        self.fields["reviewer"].queryset = DocumentReviewer.objects.filter(
             league=league
         ).select_related("user")
         self.fields["team"].queryset = league.teams.order_by("name")
@@ -1029,7 +1029,7 @@ class RescueDocumentConfigForm(forms.ModelForm):
     )
 
     class Meta:
-        model = RescueDocumentConfig
+        model = DocumentConfig
         fields = ["enabled", "default_deadline", "max_length"]
 
     def __init__(self, *args, tournament, **kwargs):
@@ -1060,7 +1060,7 @@ class RescueTeamDocumentForm(forms.ModelForm):
     (``rescue/documents.py``'s ``RescueTeamDocumentListView``)."""
 
     class Meta:
-        model = RescueTeamDocument
+        model = TeamDocument
         fields = ["enabled", "public", "deadline", "penalty_percent"]
 
     def __init__(self, *args, tournament, **kwargs):

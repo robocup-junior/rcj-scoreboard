@@ -25,7 +25,7 @@ def at_before():
     _migrate(AFTER_LEAF)
 
 
-AFTER_LEAF = [("rescue", "0005_document_config_required")]
+AFTER_LEAF = [("rescue", "0007_rename_document_models")]
 
 
 @pytest.mark.django_db(transaction=True)

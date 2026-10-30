@@ -86,7 +86,7 @@ class RescueTeamProfileFactory(factory.django.DjangoModelFactory):
 
 class RescueDocumentConfigFactory(factory.django.DjangoModelFactory):
     class Meta:
-        model = "rescue.RescueDocumentConfig"
+        model = "rescue.DocumentConfig"
         django_get_or_create = ("league", "kind")
 
     league = factory.SubFactory("core.tests.factories.LeagueFactory")
@@ -98,7 +98,7 @@ class RescueDocumentConfigFactory(factory.django.DjangoModelFactory):
 
 class RescueTeamDocumentFactory(factory.django.DjangoModelFactory):
     class Meta:
-        model = "rescue.RescueTeamDocument"
+        model = "rescue.TeamDocument"
 
     profile = factory.SubFactory(RescueTeamProfileFactory)
     config = factory.LazyAttribute(
@@ -108,7 +108,7 @@ class RescueTeamDocumentFactory(factory.django.DjangoModelFactory):
 
 class RescueDocumentFileFactory(factory.django.DjangoModelFactory):
     class Meta:
-        model = "rescue.RescueDocumentFile"
+        model = "rescue.DocumentFile"
 
     document = factory.SubFactory(RescueTeamDocumentFactory)
     question_id = factory.Sequence(lambda n: f"q{n}")
@@ -118,7 +118,7 @@ class RescueDocumentFileFactory(factory.django.DjangoModelFactory):
 
 class RescueDocumentReviewerFactory(factory.django.DjangoModelFactory):
     class Meta:
-        model = "rescue.RescueDocumentReviewer"
+        model = "rescue.DocumentReviewer"
 
     user = factory.SubFactory("core.tests.factories.UserFactory")
     league = factory.SubFactory("core.tests.factories.LeagueFactory")
@@ -126,7 +126,7 @@ class RescueDocumentReviewerFactory(factory.django.DjangoModelFactory):
 
 class RescueDocumentReviewFactory(factory.django.DjangoModelFactory):
     class Meta:
-        model = "rescue.RescueDocumentReview"
+        model = "rescue.DocumentReview"
 
     document = factory.SubFactory(RescueTeamDocumentFactory)
     reviewer = factory.SubFactory("core.tests.factories.UserFactory")
@@ -135,7 +135,7 @@ class RescueDocumentReviewFactory(factory.django.DjangoModelFactory):
 
 class RescueReviewBlockFactory(factory.django.DjangoModelFactory):
     class Meta:
-        model = "rescue.RescueReviewBlock"
+        model = "rescue.ReviewBlock"
 
     league = factory.SubFactory("core.tests.factories.LeagueFactory")
     config = factory.LazyAttribute(lambda o: RescueDocumentConfigFactory(league=o.league))
@@ -145,7 +145,7 @@ class RescueReviewBlockFactory(factory.django.DjangoModelFactory):
 
 class RescueReviewQuestionFactory(factory.django.DjangoModelFactory):
     class Meta:
-        model = "rescue.RescueReviewQuestion"
+        model = "rescue.ReviewQuestion"
 
     review_block = factory.SubFactory(RescueReviewBlockFactory)
     client_key = factory.Sequence(lambda n: f"question-{n}")
@@ -157,7 +157,7 @@ class RescueReviewAssignmentFactory(factory.django.DjangoModelFactory):
     league" -- pass ``team=`` explicitly for a team-scoped grant."""
 
     class Meta:
-        model = "rescue.RescueReviewAssignment"
+        model = "rescue.ReviewAssignment"
 
     review_block = factory.SubFactory(RescueReviewBlockFactory)
     reviewer = factory.SubFactory(RescueDocumentReviewerFactory)

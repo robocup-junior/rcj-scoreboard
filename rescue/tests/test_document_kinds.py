@@ -6,8 +6,8 @@ from django.db import IntegrityError, transaction
 
 from core.tests.factories import LeagueFactory, TeamFactory
 from rescue.documents import (
-    RescueDocumentConfig,
-    RescueTeamDocument,
+    DocumentConfig,
+    TeamDocument,
     document_config_for,
     get_or_create_document_config,
 )
@@ -37,7 +37,7 @@ def test_one_config_per_league_and_kind():
     assert document_config_for(league, "tdp") == tdp
     assert document_config_for(league, "poster") is None
     with pytest.raises(IntegrityError), transaction.atomic():
-        RescueDocumentConfig.objects.create(tournament=league.tournament, league=league, kind="tdp")
+        DocumentConfig.objects.create(tournament=league.tournament, league=league, kind="tdp")
 
 
 def test_profile_can_hold_one_document_per_config():
@@ -48,7 +48,7 @@ def test_profile_can_hold_one_document_per_config():
     RescueTeamDocumentFactory(profile=profile, config=doc)
     RescueTeamDocumentFactory(profile=profile, config=poster)
     with pytest.raises(IntegrityError), transaction.atomic():
-        RescueTeamDocument.objects.create(profile=profile, config=doc)
+        TeamDocument.objects.create(profile=profile, config=doc)
 
 
 def test_block_config_must_belong_to_its_league():

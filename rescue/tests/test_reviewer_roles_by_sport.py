@@ -7,7 +7,7 @@ from core.models import League, StaffGrant
 from core.roles import Cap
 from core.scopes import can, staff_snapshot
 from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
-from rescue.documents import RescueDocumentReviewer, sync_reviewer_rows
+from rescue.documents import DocumentReviewer, sync_reviewer_rows
 
 pytestmark = pytest.mark.django_db
 
@@ -25,9 +25,9 @@ def test_soccer_reviewer_grant_covers_only_soccer_leagues(world):
     user = UserFactory()
     StaffGrant.objects.create(user=user, tournament=tournament, role="soccer.reviewer")
     sync_reviewer_rows(tournament)
-    assert set(
-        RescueDocumentReviewer.objects.filter(user=user).values_list("league", flat=True)
-    ) == {soccer.pk}
+    assert set(DocumentReviewer.objects.filter(user=user).values_list("league", flat=True)) == {
+        soccer.pk
+    }
     assert can(user, tournament, Cap.DOCS_REVIEW, league=soccer)
     assert not can(user, tournament, Cap.DOCS_REVIEW, league=rescue)
     assert not can(user, tournament, Cap.DOCS_CONFIGURE, league=soccer)
@@ -42,7 +42,7 @@ def test_rescue_reviewer_grant_does_not_reach_soccer(world):
     user = UserFactory()
     StaffGrant.objects.create(user=user, tournament=tournament, role="rescue.reviewer")
     sync_reviewer_rows(tournament)
-    assert not RescueDocumentReviewer.objects.filter(user=user, league=soccer).exists()
+    assert not DocumentReviewer.objects.filter(user=user, league=soccer).exists()
     assert can(user, tournament, Cap.DOCS_REVIEW, league=rescue)
     assert not can(user, tournament, Cap.DOCS_REVIEW, league=soccer)
 
@@ -56,9 +56,9 @@ def test_revoking_one_sport_keeps_the_other(world):
     grant = StaffGrant.objects.get(user=user, role="soccer.reviewer")
     grant.delete()
     sync_reviewer_rows(tournament, revoked=grant)
-    assert set(
-        RescueDocumentReviewer.objects.filter(user=user).values_list("league", flat=True)
-    ) == {rescue.pk}
+    assert set(DocumentReviewer.objects.filter(user=user).values_list("league", flat=True)) == {
+        rescue.pk
+    }
 
 
 def test_new_soccer_league_gets_reviewer_rows(client, world):
@@ -84,4 +84,4 @@ def test_new_soccer_league_gets_reviewer_rows(client, world):
     )
     assert response.status_code == 302, response.content[:500]
     created = League.objects.get(tournament=tournament, abbrev="OPN")
-    assert RescueDocumentReviewer.objects.filter(user=reviewer, league=created).exists()
+    assert DocumentReviewer.objects.filter(user=reviewer, league=created).exists()
