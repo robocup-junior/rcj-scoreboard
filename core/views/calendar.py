@@ -12,17 +12,37 @@ import zoneinfo
 from functools import cached_property
 from urllib.parse import urlencode
 
+from django.contrib import messages
+from django.core.exceptions import PermissionDenied
+from django.http import Http404
+from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.utils import timezone
+from django.views import View
 from django.views.generic import TemplateView
 
+from core.archive_views import TournamentLockedPostMixin
+from core.availability import diff, digest, paint
 from core.calendar import CalendarContext, build_calendar
+from core.forms.calendar import CalendarPaintForm
 from core.mixins import CapabilityRequiredMixin
-from core.models import Stage
+from core.models import Field, Stage
+from core.nav import safe_next_url
 from core.roles import Cap
 from core.saved_filters import FilterSpec, league_cleaner, resolve_filters
 
 VIEWS = {"week": "Week", "day": "Day", "list": "List"}
 WEEK_DAYS = 7
+
+
+def may_write_field(staff, field, tournament) -> bool:
+    """Whoever may change this table's times: hosts, or the fields capability in every league
+    the table serves (a table with no league serves all of them). The Fields pages' rule."""
+    if staff.everything:
+        return True
+    served = {league.pk for league in field.leagues.all()}
+    leagues = [lg for lg in tournament.leagues.all() if not served or lg.pk in served]
+    return bool(leagues) and all(Cap.TOURNAMENT_FIELDS_MANAGE in staff.caps(lg) for lg in leagues)
 
 
 def view_cleaner(raw: str) -> str | None:
@@ -79,7 +99,25 @@ class CalendarView(CapabilityRequiredMixin, TemplateView):
         return wanted if days[0] <= wanted <= days[-1] else days[0]
 
     @cached_property
+    def paint(self):
+        """The table whose playing times are being painted (``?paint=field:<pk>``), if the
+        caller may change them."""
+        kind, _, pk = self.request.GET.get("paint", "").partition(":")
+        if kind != "field" or not pk.isdigit() or self.tournament.is_archived:
+            return None
+        field = (
+            Field.objects.filter(tournament=self.tournament, pk=int(pk))
+            .prefetch_related("availability", "leagues")
+            .first()
+        )
+        if field is None or not may_write_field(self.staff, field, self.tournament):
+            return None
+        return field
+
+    @cached_property
     def view_name(self) -> str:
+        if self.paint is not None:
+            return "day"  # painting is a one-day, one-table job
         return self.filter_state.values.get("view", "week")
 
     @cached_property
@@ -156,6 +194,7 @@ class CalendarView(CapabilityRequiredMixin, TemplateView):
             "view": self.view_name,
             "date": self.day.isoformat(),
             **({"pick": self.pick.code} if self.pick is not None else {}),
+            **({"paint": f"field:{self.paint.pk}"} if self.paint is not None else {}),
             **({"league": values["league"].pk} if "league" in values else {}),
             **({"stage": values["stage"].pk} if "stage" in values else {}),
             **overrides,
@@ -193,6 +232,7 @@ class CalendarView(CapabilityRequiredMixin, TemplateView):
             leagues=leagues,
             league_filter=league,
             stage=stage,
+            paint=self.paint,
             pick=self.pick,
             after_place=self.request.path + self.query(pick=None),
             return_to=self.request.get_full_path(),
@@ -216,6 +256,11 @@ class CalendarView(CapabilityRequiredMixin, TemplateView):
             if slot.state != "conflict"
         ]
         ctx.update(
+            paint=self.paint,
+            paint_missing=bool(self.request.GET.get("paint")) and self.paint is None,
+            paint_digest=digest(self.paint.availability.all()) if self.paint else "",
+            paint_cancel_url=self.query(paint=None),
+            paint_days=[(d.isoformat(), d, d == self.day) for d in days],
             pick=self.pick,
             pick_missing=bool(self.request.GET.get("pick")) and self.pick is None,
             pick_cancel_url=self.query(pick=None),
@@ -278,3 +323,112 @@ def _slots_by_day(ctx, slots):
         rows = [(slot, place_url(ctx, ctx.pick, slot)) for slot in slots if slot.day == day]
         days.append((day, sorted(rows, key=lambda r: (r[0].start, r[0].field.name))))
     return days
+
+
+class _PaintWriter(View):
+    """Apply one painted range to one table's playing times, row by row so the audit log
+    gets every change, under the tournament lock."""
+
+    http_method_names = ["post", "options"]
+
+    def post(self, request, *args, **kwargs):
+        from soccer.models import FieldAvailability
+
+        form = CalendarPaintForm(request.POST, tournament=self.tournament)
+        back = safe_next_url(request) or reverse(
+            "tournament:calendar", kwargs={"slug": self.tournament.slug}
+        )
+        if not form.is_valid():
+            errors = [f"{name}: {e}" for name, errs in form.errors.items() for e in errs]
+            return self._refuse(request, back, errors, 400)
+        data = form.cleaned_data
+        field = (
+            Field.objects.filter(tournament=self.tournament, pk=data["field"])
+            .prefetch_related("leagues")
+            .first()
+        )
+        if field is None:
+            raise Http404
+        if not may_write_field(self.staff, field, self.tournament):
+            raise PermissionDenied("You may not change this table's times.")
+        rows = list(FieldAvailability.objects.filter(field=field))
+        if digest(rows) != data["digest"]:
+            return self._refuse(
+                request,
+                back,
+                ["These times changed since you loaded the page. Nothing was saved."],
+                409,
+            )
+        for day in data["dates"]:
+            day_rows = [row for row in rows if row.date == day]
+            new = paint(
+                [(row.starts_at, row.ends_at) for row in day_rows],
+                start=data["start"],
+                end=data["end"],
+                mode=data["mode"],
+            )
+            change = diff(day_rows, new)
+            for row, (starts_at, ends_at) in change.update:
+                row.starts_at, row.ends_at = starts_at, ends_at
+                row.save()
+            for starts_at, ends_at in change.create:
+                FieldAvailability(
+                    field=field, date=day, starts_at=starts_at, ends_at=ends_at
+                ).save()
+            for row in change.delete:
+                row.delete()
+        verb = "available" if data["mode"] == "available" else "not available"
+        messages.success(
+            request,
+            f"{field.name}: {data['start']:%H:%M} to {data['end']:%H:%M} is now {verb} on "
+            f"{len(data['dates'])} day{'s' if len(data['dates']) != 1 else ''}.",
+        )
+        if data["mode"] == "unavailable" and (n := self._stranded(field)):
+            messages.warning(
+                request,
+                f"{n} match{'es' if n != 1 else ''} on {field.name} now sit outside its playing "
+                "times. They stay where they are; move them or add the time back.",
+            )
+        return redirect(back)
+
+    def _stranded(self, field) -> int:
+        """Scheduled matches on the table that no longer fit one of its windows."""
+        import datetime as dt
+        import zoneinfo
+
+        from soccer.models import FieldAvailability, Match
+        from soccer.scheduling import effective_match_duration
+
+        tz = zoneinfo.ZoneInfo(self.tournament.timezone)
+        windows = [
+            (
+                dt.datetime.combine(w.date, w.starts_at, tzinfo=tz),
+                dt.datetime.combine(w.date, w.ends_at, tzinfo=tz),
+            )
+            for w in FieldAvailability.objects.filter(field=field)
+        ]
+        matches = Match.objects.filter(
+            field=field, scheduled_start__isnull=False, status=Match.Status.SCHEDULED
+        ).select_related(
+            "stage__league__tournament__schedule_template", "stage__league__schedule_overrides"
+        )
+        count = 0
+        for match in matches:
+            end = match.scheduled_start + effective_match_duration(match)
+            if not any(ws <= match.scheduled_start and end <= we for ws, we in windows):
+                count += 1
+        return count
+
+    def _refuse(self, request, back, errors, status):
+        return render(
+            request,
+            "calendar/paint_refused.html",
+            {"errors": errors, "back": back, "tournament": self.tournament},
+            status=status,
+        )
+
+
+class CalendarPaintView(TournamentLockedPostMixin, CapabilityRequiredMixin, _PaintWriter):
+    """POST only. The fields capability, and per table the Fields pages' rule."""
+
+    required_caps = Cap.TOURNAMENT_FIELDS_MANAGE

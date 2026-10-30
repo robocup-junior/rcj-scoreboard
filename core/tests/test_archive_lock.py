@@ -265,6 +265,7 @@ LOCKED = frozenset(
         "tournament:volunteer_event_create",
         "tournament:volunteer_event_edit",
         "tournament:volunteer_event_delete",
+        "tournament:calendar_paint",
         "tournament:event_block_create",
         "tournament:event_block_edit",
         "tournament:event_block_delete",
@@ -680,7 +681,21 @@ def _seed_one_entry(world):
 
 
 # route -> (body for the world, built before the snapshot; extra client kwargs)
+def _a_painted_range(world):
+    from core.availability import digest
+
+    return {
+        "field": world.field.pk,
+        "mode": "available",
+        "dates": [world.tournament.start_date.isoformat()],
+        "start": "20:00",
+        "end": "21:00",
+        "digest": digest(world.field.availability.all()),
+    }
+
+
 VALID_WRITES = {
+    "tournament:calendar_paint": (_a_painted_range, {}),
     "tournament:entry_bulk_update": (_seed_one_entry, {}),
     "tournament:stage_autoplace_confirm": (_referees_needed, {}),
     "tournament:team_create": (_team_with_a_contact, {}),

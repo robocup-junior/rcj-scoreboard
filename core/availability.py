@@ -1,0 +1,88 @@
+"""Painting playing times (#370): pure interval helpers for one table on one day.
+
+A window is a ``(starts_at, ends_at)`` pair of naive wall-clock ``datetime.time`` values in
+the tournament's time zone, like ``FieldAvailability``. Nothing here touches the database.
+"""
+
+from __future__ import annotations
+
+import datetime
+import hashlib
+from dataclasses import dataclass, field
+
+AVAILABLE = "available"
+UNAVAILABLE = "unavailable"
+MODES = (AVAILABLE, UNAVAILABLE)
+
+Window = tuple[datetime.time, datetime.time]
+
+
+def merge(windows) -> list[Window]:
+    """Sorted windows with overlapping or touching ones joined."""
+    merged: list[Window] = []
+    for start, end in sorted(windows):
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    return merged
+
+
+def paint(windows, *, start: datetime.time, end: datetime.time, mode: str) -> list[Window]:
+    """``windows`` after painting ``[start, end)`` available (join) or unavailable (cut out)."""
+    if mode not in MODES:
+        raise ValueError(mode)
+    if end <= start:
+        raise ValueError("end must be after start")
+    if mode == AVAILABLE:
+        return merge([*windows, (start, end)])
+    result: list[Window] = []
+    for w_start, w_end in merge(windows):
+        if w_end <= start or w_start >= end:
+            result.append((w_start, w_end))
+            continue
+        if w_start < start:
+            result.append((w_start, start))
+        if w_end > end:
+            result.append((end, w_end))
+    return result
+
+
+@dataclass
+class Diff:
+    create: list[Window] = field(default_factory=list)
+    update: list[tuple[object, Window]] = field(default_factory=list)  # (row, new window)
+    delete: list[object] = field(default_factory=list)
+
+    def __bool__(self) -> bool:
+        return bool(self.create or self.update or self.delete)
+
+
+def diff(rows, new: list[Window]) -> Diff:
+    """What turns ``rows`` (objects with ``starts_at``/``ends_at``) into ``new``.
+
+    A row that already holds a wanted window stays untouched; the rest are reused in time
+    order (so a stretched window is an update, not a delete and a create).
+    """
+    wanted = list(new)
+    left = []
+    for row in sorted(rows, key=lambda r: (r.starts_at, r.ends_at)):
+        window = (row.starts_at, row.ends_at)
+        if window in wanted:
+            wanted.remove(window)
+        else:
+            left.append(row)
+    result = Diff()
+    for row, window in zip(left, wanted, strict=False):
+        result.update.append((row, window))
+    result.create = wanted[len(left) :]
+    result.delete = left[len(wanted) :]
+    return result
+
+
+def digest(rows) -> str:
+    """A stable hash of a table's windows (date, start, end), whatever order they come in."""
+    parts = sorted(
+        f"{r.date.isoformat()}|{r.starts_at:%H:%M:%S}|{r.ends_at:%H:%M:%S}" for r in rows
+    )
+    return hashlib.sha1("\n".join(parts).encode(), usedforsecurity=False).hexdigest()[:16]
