@@ -4,5 +4,5 @@
     {% if next %}<span class="team-next-label">Next appointment</span>{% endif %}
     {% if row.when %}{% timezone tournament.timezone %}<time datetime="{{ row.when|date:'c' }}"><strong>{{ row.when|date:"H:i" }}</strong><span>{{ row.when|date:"D j M" }}</span></time>{% endtimezone %}{% else %}<strong class="team-time-tbc">Time not set</strong>{% endif %}
   </div>
-  <div class="team-appointment-content"><h3>{{ row.title }}</h3><p class="team-appointment-venue">{{ row.venue }}</p><p class="team-appointment-context">{{ row.stage }}{% if row.round %} · {{ row.round }}{% endif %}{% if row.status %} · {{ row.status }}{% endif %}</p>{% if row.result %}<span class="team-result">Result {{ row.result }}</span>{% endif %}</div>
+  <div class="team-appointment-content"><h3>{% if row.kind == "event" %}<span class="pill accent">{{ row.stage }}</span> {% endif %}{{ row.title }}</h3><p class="team-appointment-venue">{{ row.venue }}</p><p class="team-appointment-context">{% if row.kind != "event" %}{{ row.stage }}{% endif %}{% if row.round %} · {{ row.round }}{% endif %}{% if row.status %}{% if row.kind != "event" %} · {% endif %}{{ row.status }}{% endif %}</p>{% if row.result %}<span class="team-result">Result {{ row.result }}</span>{% endif %}</div>
 </div>
