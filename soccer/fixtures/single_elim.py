@@ -25,9 +25,8 @@ from soccer.models import (
     STAGE_TYPE_SINGLE_ELIM,
     SUPPORTED_SE_BRACKET_SIZES,
     Match,
+    MatchReferee,
 )
-
-from soccer.models import STAGE_TYPE_SINGLE_ELIM, SUPPORTED_SE_BRACKET_SIZES, Match, MatchReferee
 
 logger = logging.getLogger(__name__)
 
@@ -143,7 +142,7 @@ def generate_single_elim(stage, *, actor=None):
         stage, config = lock_stage(
             stage,
             STAGE_TYPE_SINGLE_ELIM,
-            supported=SUPPORTED_SE_BRACKET_SIZES,
+            supported=(*SUPPORTED_SE_BRACKET_SIZES, *PAGE_PLAYOFF_SIZES),
             lock_parents=("league",),
         )
         existing = list(
@@ -154,6 +153,7 @@ def generate_single_elim(stage, *, actor=None):
         # Entries are locked too: admin paths that re-point a team do not take the Stage lock.
         entries = list(active_entries_by_seed(stage, for_update=True))
         t = len(entries)
+        bracket_size = config.se_bracket_size
         if t == 0:
             raise FixtureGenerationError(
                 "Stage has no active StageEntry rows; add participants first."
@@ -232,6 +232,7 @@ def plan_knockout(knockout_format, *, t, bracket_size, has_bronze, code_prefix="
     return _bracket_plan(
         t=t, bracket_size=bracket_size, has_bronze=has_bronze, code_prefix=code_prefix
     )
+
 
 def _deleted_note(match, label, tz) -> str:
     bits = []

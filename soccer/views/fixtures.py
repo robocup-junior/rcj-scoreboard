@@ -25,13 +25,12 @@ from soccer.fixtures import (
     predict_single_elim_specs,
 )
 from soccer.fixtures.common import group_sort_key
-from soccer.fixtures.single_elim import bracket_round_count, team_count_problem
-
 from soccer.fixtures.single_elim import (
     GeneratedBracket,
     bracket_round_count,
     is_planned_row,
     plan_single_elim,
+    team_count_problem,
 )
 from soccer.models import (
     FINAL_THIRD_SIZE,
@@ -324,7 +323,7 @@ def build_plan_ahead(stage) -> FixturePlan:
     checks.check(
         size in SUPPORTED_SE_BRACKET_SIZES,
         "Bracket size",
-        bracket_size_label(size) if size else "",
+        knockout_label(config.knockout_format, size) if size and config else "",
         f"Set what the knockout starts with on the stage: {_size_options()}.",
         **edit_stage_fix(stage, "tournament:stage_plan_fixtures_confirm"),
     )

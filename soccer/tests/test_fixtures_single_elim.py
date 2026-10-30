@@ -305,6 +305,7 @@ class TestGenerateOtherFormats:
             generate_single_elim(stage)
         assert not stage.matches.exists()
 
+
 @pytest.mark.django_db
 def test_generating_over_a_planned_bracket_fills_by_label_and_deletes_unneeded_rows():
     from auditlog.models import LogEntry
