@@ -12,13 +12,13 @@ from soccer.inspection_criteria import (
     resolve_battery,
     template_for,
 )
+from soccer.inspection_custom import checklist_for
 from soccer.inspection_photos import (
     ROBOT_PHOTO_MAX_BYTES,
     make_thumbnail,
     strip_metadata,
     validate_original,
 )
-from soccer.inspection_custom import checklist_for
 from soccer.models import (
     Inspection,
     InspectionCustomItem,

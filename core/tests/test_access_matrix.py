@@ -432,7 +432,6 @@ PUBLIC_POST = {"rescue:stage_ranking": Cap.LEAGUE_CONFIGURE}
 EMPTY_POST_404 = frozenset(
     {
         "soccer:robot_module_attach",  # module_pk
-        "soccer:inspection_standard_item",  # key
         "rescue:document_config_teams",  # team_pk
         "rescue:stage_schedule",  # action
         "rescue:document_review_assignments",  # block / reviewer

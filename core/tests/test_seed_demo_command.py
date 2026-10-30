@@ -11,7 +11,7 @@ pytestmark = pytest.mark.django_db
 
 def _seed():
     out = StringIO()
-    call_command("seed_demo", stdout=out)
+    call_command("seed_onboarding_demo", stdout=out)
     return out.getvalue()
 
 
