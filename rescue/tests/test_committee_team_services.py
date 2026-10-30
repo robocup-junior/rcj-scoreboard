@@ -56,11 +56,16 @@ def _committee(world, role="rescue.committee"):
     return _staff(world["tournament"], role)
 
 
-@pytest.mark.parametrize("role", ["rescue.judge", "soccer.committee"])
 @pytest.mark.parametrize("name", ["cabinet_browse", "reservation_list", "survey_list"])
-def test_roles_without_team_services_are_refused(client, world, role, name):
-    client.force_login(_staff(world["tournament"], role))
+def test_roles_without_team_services_are_refused(client, world, name):
+    client.force_login(_staff(world["tournament"], "rescue.judge"))
     assert client.get(reverse(f"rescue:{name}", kwargs=_kw(world))).status_code == 403
+
+
+def test_soccer_committee_has_no_reservations(client, world):
+    """Reservations stay Rescue's; the Cabinet and surveys are open to soccer (#402)."""
+    client.force_login(_staff(world["tournament"], "soccer.committee"))
+    assert client.get(reverse("rescue:reservation_list", kwargs=_kw(world))).status_code == 403
 
 
 # ---------------------------------------------------------------------------
@@ -373,10 +378,15 @@ def test_landing_and_league_pages_link_the_three_areas_for_the_committee_only(cl
     assert all(link in html for link in links)
     assert links[2] in client.get(league).content.decode()
 
-    for role in ("rescue.judge", "soccer.committee"):
-        client.force_login(_staff(world["tournament"], role))
-        html = client.get(landing).content.decode()
-        assert not any(link in html for link in links), role
+    client.force_login(_staff(world["tournament"], "rescue.judge"))
+    html = client.get(landing).content.decode()
+    assert not any(link in html for link in links)
+
+    # The soccer committee gets the Cabinet and surveys as soccer tools, not reservations.
+    client.force_login(_staff(world["tournament"], "soccer.committee"))
+    html = client.get(landing).content.decode()
+    assert links[0] in html and links[2] in html
+    assert links[1] not in html
 
     client.force_login(_staff(world["tournament"], "soccer.committee"))
     html = client.get(landing).content.decode()

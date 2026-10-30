@@ -16,8 +16,8 @@ the filesystem live.
 Two folder kinds share one flat namespace: per-**league** ("bulk
 distribution", every team in that league can read it) and per-**team**
 ("individual distribution", only that team can read it). Staff views manage
-both (``CapabilityRequiredMixin`` with ``Cap.RESCUE_TEAM_SERVICES``: hosts and the
-rescue committee, the latter only in rescue leagues; the source gates cabinet at
+both (``CapabilityRequiredMixin`` with ``Cap.TEAM_RESOURCES``: hosts and the
+committee of each sport, the latter only in the leagues of their sport; the source gates cabinet at
 ``ACCESSLEVELS.ADMIN`` only); the team portal gets a
 read-only merged view of "my league's folder + my own team's folder".
 
@@ -42,7 +42,7 @@ from django.views.generic import TemplateView, View
 
 from core.models import League, Team
 from core.storage import delete_storage_file_on_commit
-from rescue.portal import TeamPortalMixin, TeamServicesRequiredMixin
+from rescue.portal import TeamPortalMixin, TeamResourcesRequiredMixin
 
 
 def cabinet_file_path(instance, filename):
@@ -167,11 +167,11 @@ from rescue.forms import CabinetFileUploadForm  # noqa: E402, I001
 # ---------------------------------------------------------------------------
 
 
-class CabinetCapabilityMixin(TeamServicesRequiredMixin):
+class CabinetCapabilityMixin(TeamResourcesRequiredMixin):
     """Staff guard for every Cabinet view.
 
-    The class-level check passes for anyone holding ``Cap.RESCUE_TEAM_SERVICES`` in some
-    rescue league; ``require_folder_access`` then narrows it to the league a folder
+    The class-level check passes for anyone holding ``Cap.TEAM_RESOURCES`` in some
+    league; ``require_folder_access`` then narrows it to the league a folder
     belongs to, so a non-host never reaches another sport's folder.
     """
 
