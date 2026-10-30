@@ -6,7 +6,7 @@
   {% if link_url %}<p style="margin: 1rem 0;"><a href="{{ link_url }}">{{ link_label }}</a></p>{% endif %}
   <hr style="border: 0; border-top: 1px solid #ddd; margin: 1.5rem 0 .75rem;">
   <p style="font-size: .85rem; color: #666; margin: 0 0 .25rem;">
-    You get this because your address was signed up for schedule emails for {{ tournament.name }}.
+    You get this because {{ why }} ({{ tournament.name }}).
     {% if manage_url %}<a href="{{ manage_url }}">Change what you get, or stop these emails.</a>{% endif %}
   </p>
   <p style="font-size: .85rem; color: #666; margin: 0;">

@@ -49,6 +49,15 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   deliveries with `referees.manage` in soccer). The lookup shows the address's roles, consent
   record (source, who recorded it, when) and the last 20 messages. Addresses of visitors who
   follow a team are for hosts only.
+- **Following a team by email** ([#184](https://github.com/robocup-junior/rcj-scoreboard/issues/184)).
+  Decided 2026-10-29: visitors may follow a team once a host switches it on (off by default).
+  The address is confirmed by a link (opened with a button, so mail scanners cannot confirm),
+  every mail has a stop link, and followers get public schedule data only (no draft stages, no
+  results). The form answers the same whether or not the address is known or a limit was hit;
+  limits are 10 per hour per client, 3 per day per address and `FOLLOW_EMAILS_PER_HOUR` site
+  wide. Follow records are not audit-logged (a stranger's address, like volunteers; they carry
+  their own events trail), only hosts see follower addresses, and they are deleted when the
+  tournament is archived. Follow mails are tracked like all notification mail.
 - **Sport committees see volunteers' age, gender and preferences** on their sport's volunteer
   page. Decided 2026-10-29, intended: they plan the volunteers.
 
