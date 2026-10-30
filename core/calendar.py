@@ -86,6 +86,8 @@ class CalendarContext:
     staff: object
     leagues: list  # leagues the caller may see the schedule of, after the league filter
     league_filter: object | None = None
+    pick: object | None = None  # a match being placed: providers offer slots for it
+    after_place: str = ""  # the page to come back to after a slot is chosen
     return_to: str = ""  # this page's own URL, for links that come back to it
     stage: object | None = None
     cache: dict = field(default_factory=dict)
@@ -151,6 +153,7 @@ class Placed:
     row_span: int
     start_label: str
     end_label: str
+    lane_label: str = ""
 
 
 @dataclass(frozen=True)
@@ -324,11 +327,13 @@ def build_calendar(ctx: CalendarContext, *, only=None) -> CalGrid:
                 continue
             if item.lane == ALL_LANES:
                 col, span = day_cols[0].index + 2, len(day_cols)
+                lane_label = ""
             else:
                 column = by_day_lane.get((day, item.lane))
                 if column is None:
                     continue
                 col, span = column.index + 2, 1
+                lane_label = column.lane.label
             placed.append(
                 Placed(
                     item,
@@ -338,6 +343,7 @@ def build_calendar(ctx: CalendarContext, *, only=None) -> CalGrid:
                     end_row - row,
                     f"{start:%H:%M}",
                     f"{end:%H:%M}" if end_minutes < 24 * 60 else "24:00",
+                    lane_label,
                 )
             )
     ticks = []

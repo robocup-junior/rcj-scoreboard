@@ -304,6 +304,7 @@ def _apply_changes(
     confirm_blocked=False,
     confirm_grid=False,
     check_grid=False,
+    check_five_minutes=False,
     accepted_problems=frozenset(),
 ):
     placements = _fresh_changes(changes)
@@ -346,6 +347,13 @@ def _apply_changes(
         for placement in placements:
             if label := off_grid_label(placement, state):
                 grid_confirmed[placement.match.pk] = label
+    if check_five_minutes:
+        for placement in placements:
+            local = placement.start.astimezone(tz)
+            if placement.start != placement.match.scheduled_start and not is_five_minute_mark(local):
+                grid_confirmed.setdefault(
+                    placement.match.pk, f"{local:%H:%M:%S} is not on the 5-minute grid"
+                )
 
     # ``confirm_blocked`` accepts every warning; ``accepted_problems`` only the named
     # ``(match pk, kind)`` pairs, so a confirmed rest clash does not also wave a blocked period.
@@ -469,6 +477,7 @@ def change_schedule(
     confirm_blocked=False,
     confirm_grid=False,
     check_grid=False,
+    check_five_minutes=False,
     accepted_problems=frozenset(),
     expected_versions=None,
 ):
@@ -480,11 +489,13 @@ def change_schedule(
     the host confirmed: those pass, any other warning still stops the change.
     ``expected_versions`` (``{match pk: version}``) names other matches the change was checked
     against (a ripple's flagged ones); one that moved since is refused as stale.
+    ``check_five_minutes`` warns about a changed start outside the 5-minute clock grid.
     """
     kwargs = {
         "confirm_blocked": confirm_blocked,
         "confirm_grid": confirm_grid,
         "check_grid": check_grid,
+        "check_five_minutes": check_five_minutes,
         "accepted_problems": frozenset(accepted_problems),
     }
     if not persist:
