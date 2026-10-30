@@ -398,8 +398,78 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
   font-size: 11px;
 }
 .side-item.nested { padding-left: 30px; font-size: 12.5px; }
-.side-item.nested-2 { padding-left: 48px; font-size: 12px; color: var(--mute); }
+.side-item.nested-2 { padding-left: 52px; font-size: 12px; color: var(--mute); }
 .side-sep { height: 1px; background: var(--line); margin: 8px 12px; }
+
+/* Sidebar Leagues tree (core/sports.py, templates/_sidebar.html): sport groups fold, and leagues fold to stages.
+   nav.js drives the toggles; without it the toggles stay hidden and the server's state shows. */
+.side-group {
+  margin: 2px 8px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.side-group-head { display: flex; align-items: center; gap: 4px; padding: 5px 10px 5px 4px; }
+.side-group-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  padding: 3px 6px;
+  border-radius: 6px;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+a.side-group-link:hover { background: var(--surface-2); color: var(--ink); text-decoration: none; }
+.side-group-link.active { background: var(--accent-soft); }
+.side-group-link .icon {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 5px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11px;
+}
+.side-group-head .count { color: var(--mute); font-size: 11px; white-space: nowrap; }
+.side-grip { flex: 0 0 auto; padding: 2px 0 2px 4px; font-size: 12px; letter-spacing: -1px; user-select: none; touch-action: none; }
+.side-group.sortable-ghost { opacity: .4; }
+.side-group-body { border-top: 1px solid var(--line); padding: 4px 0 6px; }
+.side-tools { display: flex; flex-wrap: wrap; gap: 2px 10px; padding: 4px 12px 6px 34px; font-size: 12px; }
+.side-tool {
+  color: var(--ink-2);
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 3px;
+}
+.side-tool:hover { color: var(--accent); text-decoration-color: var(--accent); }
+.side-tool.active { color: var(--accent); font-weight: 500; text-decoration-color: var(--accent); }
+.side-toggle {
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--mute);
+  cursor: pointer;
+  display: inline-grid;
+  place-items: center;
+}
+.side-toggle::before { content: "▾"; font-size: 11px; transition: transform 0.15s; }
+.side-toggle[aria-expanded="false"]::before { transform: rotate(-90deg); }
+.side-toggle:hover { background: var(--surface-2); color: var(--ink); }
+.app:not(.nav-ready) .side-toggle { visibility: hidden; }
+.side-toggle-spacer { flex: 0 0 20px; }
+.side-league-head { display: flex; align-items: center; padding-left: 12px; }
+.side-league-head .side-item.nested { flex: 1; min-width: 0; padding-left: 6px; }
 
 /* Page head */
 .main-head {
@@ -1674,10 +1744,7 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   color: var(--mute); font-size: clamp(1.2rem, 2vw, 2rem);
 }
 
-/* ═══ Rescue operations dashboard (card grid) ═══
- * CMS migration plan Phase 3a-A: Common (Teams/Rounds/Fields) +
- * Leagues (hero cards) grid on the tournament-level Rescue landing page.
- */
+/* ═══ Card grid: tool cards on the sport overview, the rescue stage page and the portal ═══ */
 .rescue-section-label {
   display: flex;
   align-items: center;
@@ -1706,6 +1773,7 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   transition: border-color .15s ease, transform .15s ease;
 }
 .rescue-common-card:hover {
+  text-decoration: none;
   border-color: var(--accent);
   transform: translateY(-1px);
 }
@@ -1731,78 +1799,43 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   font-size: 12px;
   line-height: 1.4;
 }
-.rescue-league-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 16px;
-  margin-bottom: 6px;
-}
-.rescue-league-hero {
-  position: relative;
-  border-radius: 12px;
-  overflow: hidden;
-  background: linear-gradient(160deg, var(--emphasis) 0%, #1c0a10 100%);
-  color: #fff;
-  min-height: 190px;
+/* Sport overview (templates/sport/overview.html): one row per league with its stages. */
+.sport-league {
   display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  padding: 16px;
-}
-.rescue-league-hero::before {
-  content: "";
-  position: absolute;
-  top: 0; left: 0; right: 0;
-  height: 5px;
-  background: var(--accent);
-}
-.rescue-league-hero-title {
-  display: block;
-  font-size: 20px;
-  font-weight: 700;
-  color: #fff;
-  text-decoration: none;
-  margin-bottom: 12px;
-  line-height: 1.15;
-}
-.rescue-league-hero-title:hover {
-  text-decoration: underline;
-}
-.rescue-league-hero-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.rescue-pill-btn {
-  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 7px 14px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 600;
-  text-decoration: none;
-  border: 1px solid rgba(255,255,255,.25);
-  background: rgba(0,0,0,.35);
-  color: #fff;
+  gap: 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px 16px;
+  margin-bottom: 10px;
 }
-.rescue-pill-btn:hover { background: rgba(0,0,0,.5); color: #fff; }
-.rescue-pill-btn.accent {
-  background: var(--accent);
-  border-color: var(--accent);
+.sport-league-badge {
+  flex: 0 0 auto;
+  min-width: 42px;
+  height: 42px;
+  padding: 0 6px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-family: 'Geist Mono', monospace;
+  font-weight: 700;
+  font-size: 13px;
 }
-.rescue-pill-btn.accent:hover { background: var(--accent-h); }
-.rescue-league-empty {
-  color: rgba(255,255,255,.7);
-  font-size: 12px;
-}
+.sport-league-body { flex: 1; min-width: 0; }
+.sport-league-name { font-weight: 600; color: var(--ink); text-decoration: none; }
+.sport-league-name:hover { color: var(--accent); }
+.sport-league-stages { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.sport-league-stages a.pill { text-decoration: none; }
+.sport-league-stages a.pill:hover { border-color: var(--accent); color: var(--accent); }
 
 /* ═══ Rescue document admin (card grid, one card per league —
  * CMS migration plan follow-up: "very technical," cramped small
  * buttons weren't taking advantage of the page's available width;
- * mirrors the Common/Leagues card language already established on
- * the Rescue landing page, ``.rescue-common-card``/``.rescue-league-
- * hero`` above) ═══ */
+ * mirrors the card language of ``.rescue-common-card`` on the sport
+ * overview page above) ═══ */
 .rescue-doc-card-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(440px, 1fr));
@@ -2362,3 +2395,4 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .chip:hover .x { color: var(--accent); }
 .side-item .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-left: auto; flex: none; }
 .side-item .count + .dot { margin-left: 0; }
+.side-tool .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-left: 4px; vertical-align: middle; }

@@ -2,9 +2,7 @@
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
-  <a href="{% url 'rescue:document_admin' slug=tournament.slug %}">Documents</a>
-  <span class="sep">/</span>
-  <span class="cur">Review status &middot; {{ league.abbrev }}</span>
+  <span class="cur">Review status</span>
 {% endblock %}
 
 {% block tournament_heading %}Review status &middot; {{ league.abbrev }}{% endblock %}

@@ -22,6 +22,7 @@ _REFEREES = Section("referees", "Referees", "tournament:referee_list")
 _MY_MATCHES = Section("my_matches", "My matches", "tournament:my_matches")
 _VOLUNTEERS = Section("volunteers", "Volunteers", "tournament:volunteer_list")
 _RESCUE = Section("rescue", "Rescue", "rescue:landing")
+_SOCCER = Section("soccer", "Soccer", "soccer:landing")
 _MY_REVIEWS = Section("my_reviews", "My reviews", "rescue:my_reviews")
 _STAFF = Section("staff", "Users & roles", "tournament:staff_roles")
 _MAIL = Section("mail", "Mail", "tournament:mail_sent_log")
@@ -30,9 +31,6 @@ _FIELDS = Section("fields", "Fields", None)
 _INSPECTION = Section("inspection", "Inspection", None)
 _RESULTS = Section("results", "Enter results", "soccer:results_entry")
 _SETTINGS = Section("settings", "Settings", "tournament:edit")
-# Same crumb as their parent, but a nested sidebar item (league, stage) is the active one.
-_LEAGUE_PAGE = Section("league_page", "Leagues", "tournament:league_list")
-_RESCUE_STAGE = Section("rescue_stage", "Rescue", "rescue:landing")
 
 # Exact names that their prefix would file under the wrong section.
 _EXACT: dict[str, Section] = {
@@ -45,12 +43,10 @@ _EXACT: dict[str, Section] = {
     "tournament:staff_roles": _STAFF,
     "tournament:activity": _ACTIVITY,
     "rescue:my_reviews": _MY_REVIEWS,
-    "tournament:league_detail": _LEAGUE_PAGE,
-    "soccer:stage_progress": _LEAGUE_PAGE,
-    "soccer:stage_standings": _LEAGUE_PAGE,
-    "rescue:stage": _RESCUE_STAGE,
     "soccer:results_entry": _RESULTS,
     "soccer:dashboard_jump_to_match": _RESULTS,
+    "soccer:landing": _SOCCER,
+    "soccer:volunteers": _SOCCER,
 }
 
 # No prefix here is a prefix of another, so order does not matter.
@@ -71,7 +67,8 @@ _PREFIXES: tuple[tuple[str, Section], ...] = (
     ("soccer:stage_", _LEAGUES),
     ("soccer:league_", _LEAGUES),
     ("soccer:advance_", _LEAGUES),
-    ("soccer:match_", _LEAGUES),
+    # A match page is the results desk's form for one match.
+    ("soccer:match_", _RESULTS),
     ("soccer:next_matches", _LEAGUES),
 )
 

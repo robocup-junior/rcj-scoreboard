@@ -1,17 +1,13 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load nav_extras static %}
 
-{% block topbar_crumbs_extra %}
-  <span class="sep">/</span>
-  <span class="cur">Modules</span>
-{% endblock %}
-
 {% block tournament_heading %}
   Modules <span class="muted">· {{ modules|length }}</span>
 {% endblock %}
 
 {% block tournament_content %}
 {% include "_error_summary.html" %}
+{% if "soccer.modules.manage" in caps %}
 <div class="panel mb-3">
   <div class="panel-head">
     <div class="panel-title">Register a module</div>
@@ -24,6 +20,9 @@
     <button type="submit" class="btn btn-primary btn-sm">Add / save module</button>
   </form>
 </div>
+{% else %}
+<p class="muted">The soccer committee registers modules; assign them to robots from a robot's inspection page.</p>
+{% endif %}
 
 <div class="panel" id="module-registry">
   <div class="panel-head">
@@ -42,7 +41,7 @@
   <div class="table-wrap">
   <table class="table table-sm align-middle mb-0">
     <thead>
-      <tr><th scope="col">MAC</th><th scope="col">Type</th><th scope="col">Label</th><th scope="col">Robot</th><th scope="col" class="text-end">Actions</th></tr>
+      <tr><th scope="col">MAC</th><th scope="col">Type</th><th scope="col">Label</th><th scope="col">Robot</th>{% if "soccer.modules.manage" in caps %}<th scope="col" class="text-end">Actions</th>{% endif %}</tr>
     </thead>
     <tbody>
       {% for module in modules %}
@@ -58,6 +57,7 @@
               <span class="muted">unassigned</span>
             {% endif %}
           </td>
+          {% if "soccer.modules.manage" in caps %}
           <td class="text-end">
             <span class="row-actions">
               <a class="btn btn-outline-secondary btn-sm"
@@ -69,6 +69,7 @@
               </form>
             </span>
           </td>
+          {% endif %}
         </tr>
       {% empty %}
         <tr>

@@ -284,7 +284,7 @@ CAPABILITIES = {
     "soccer:inspection_profile": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "soccer:inspection_scan_robot": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
     "soccer:robot_inspection": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
-    "soccer:robot_module_register": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
+    "soccer:robot_module_register": CapabilityRule(Cap.SOCCER_MODULES_MANAGE, "league"),
     "soccer:robot_module_attach": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
     "soccer:robot_module_detach": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
     "soccer:robot_photo_upload": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
@@ -294,9 +294,13 @@ CAPABILITIES = {
     "soccer:advance_confirm": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "soccer:advance_preview": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "soccer:advance_report": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
-    "soccer:inspection_modules": CapabilityRule(Cap.SOCCER_INSPECT, SOCCER),
-    "soccer:inspection_module_edit": CapabilityRule(Cap.SOCCER_INSPECT, SOCCER),
-    "soccer:inspection_module_delete": CapabilityRule(Cap.SOCCER_INSPECT, SOCCER),
+    "soccer:inspection_modules": CapabilityRule(
+        Cap.SOCCER_INSPECT, SOCCER, post=Cap.SOCCER_MODULES_MANAGE
+    ),
+    "soccer:inspection_module_edit": CapabilityRule(Cap.SOCCER_MODULES_MANAGE, SOCCER),
+    "soccer:inspection_module_delete": CapabilityRule(Cap.SOCCER_MODULES_MANAGE, SOCCER),
+    "soccer:volunteers": CapabilityRule(Cap.VOLUNTEERS_MANAGE, SOCCER),
+    "rescue:volunteers": CapabilityRule(Cap.VOLUNTEERS_MANAGE, RESCUE),
     "rescue:rounds": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:round_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:fields": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
@@ -358,6 +362,7 @@ PUBLIC = frozenset(
         "soccer:league_standings",
         "soccer:stage_standings",
         "rescue:landing",
+        "soccer:landing",
         "rescue:league",
         "rescue:stage",
         "rescue:stage_ranking",
@@ -464,6 +469,7 @@ G_PUBLIC = "public"  # no gate
 G_LOGOUT = "logout"  # POST signs out and goes to the login page; GET is a 405
 G_REGION_ADMIN = "region admin"  # admin of some region, or a site admin
 G_SITE_ADMIN = "site admin"  # superuser
+G_SIGNED_IN = "signed in"  # any account; a visitor goes to the login page
 G_DJANGO_ADMIN = "django admin"  # is_staff, framework-owned
 G_API_TOKEN = "api token"  # Authorization: Bearer, never the session
 G_DEBUG_MEDIA = "debug media"  # only mounted under DEBUG
@@ -481,6 +487,7 @@ GLOBAL = {
     "accounts:login_sent": G_PUBLIC,
     "accounts:verify": G_PUBLIC,
     "accounts:logout": G_LOGOUT,
+    "core:sport_order": G_SIGNED_IN,  # the user's own sidebar order, any tournament
     "core:tournament_create": G_REGION_ADMIN,
     "core:catigoal_import": G_REGION_ADMIN,
     "core:catigoal_import_confirm": G_REGION_ADMIN,
@@ -1284,6 +1291,8 @@ def _global_expected(kind: str, caller: Caller, route: Route, method: str) -> Ou
         return Outcome.LOGIN if method == "post" else Outcome.ALLOW
     if caller.anonymous:
         return Outcome.LOGIN
+    if kind == G_SIGNED_IN:
+        return Outcome.ALLOW
     if kind == G_REGION_ADMIN:
         return Outcome.ALLOW if caller.any_region_admin else Outcome.FORBIDDEN
     assert kind == G_SITE_ADMIN, kind

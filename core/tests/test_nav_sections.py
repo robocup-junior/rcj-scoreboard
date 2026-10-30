@@ -1,7 +1,10 @@
+import re
+
 import pytest
 from django.urls import reverse
 
 from core.nav_sections import _EXACT, _PREFIXES, resolve_section
+from core.tests.factories import LeagueFactory, StageFactory
 from soccer.tests.factories import RefereeFactory
 
 pytestmark = pytest.mark.django_db
@@ -12,9 +15,14 @@ pytestmark = pytest.mark.django_db
     [
         # Exact names a plain prefix would file under the wrong section.
         ("tournament:catigoal_refresh", "dashboard"),
-        ("tournament:league_detail", "league_page"),
-        ("soccer:stage_progress", "league_page"),
-        ("soccer:stage_standings", "league_page"),
+        ("tournament:league_detail", "leagues"),
+        ("soccer:stage_progress", "leagues"),
+        ("soccer:stage_standings", "leagues"),
+        ("soccer:match_edit", "results"),
+        ("rescue:landing", "rescue"),
+        ("rescue:volunteers", "rescue"),
+        ("soccer:landing", "soccer"),
+        ("soccer:volunteers", "soccer"),
         ("soccer:results_entry", "results"),
         ("tournament:edit", "settings"),
         ("tournament:schedule_settings", "settings"),
@@ -54,14 +62,16 @@ def _crumbs(response) -> str:
     return body[start : body.index("</nav>", start)]
 
 
-def test_a_nested_page_shows_its_section_and_highlights_the_sidebar(host_client, tournament):
+def test_a_nested_page_shows_its_section_and_highlights_the_sidebar(
+    host_client, tournament, league
+):
     referee = RefereeFactory(tournament=tournament)
     url = reverse("tournament:referee_detail", kwargs={"slug": tournament.slug, "pk": referee.pk})
     response = host_client.get(url)
     landing = reverse("tournament:referee_list", kwargs={"slug": tournament.slug})
 
     assert landing in _crumbs(response)
-    assert f'side-item active" href="{landing}"' in response.content.decode()
+    assert f'side-tool active" href="{landing}"' in response.content.decode()
 
 
 def test_a_section_landing_page_shows_its_name_unlinked(host_client, tournament):
@@ -69,6 +79,37 @@ def test_a_section_landing_page_shows_its_name_unlinked(host_client, tournament)
     crumbs = _crumbs(host_client.get(url))
     assert "Volunteers" in crumbs
     assert f'href="{url}"' not in crumbs
+
+
+def _trail(client, url) -> list[str]:
+    """The crumb labels after "Home / <tournament>"."""
+    labels = re.findall(r">([^<>]+)</(?:a|span)>", _crumbs(client.get(url)))
+    return [label.strip() for label in labels if label.strip() != "/"][2:]
+
+
+@pytest.mark.parametrize(
+    ("view_name", "stage_page", "expected"),
+    [
+        ("soccer:results_entry", False, ["Soccer", "Enter results"]),
+        ("rescue:stage_runs", True, ["Rescue", "RL", "Main", "Runs"]),
+    ],
+)
+def test_a_sport_page_trail_follows_the_sidebar(
+    host_client, tournament, view_name, stage_page, expected
+):
+    league = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
+    stage = StageFactory(league=league, name="Main", league_app="rescue", stage_type="line")
+    kwargs = {"slug": tournament.slug}
+    if stage_page:
+        kwargs |= {"abbrev": "RL", "pk": stage.pk}
+    assert _trail(host_client, reverse(view_name, kwargs=kwargs)) == expected
+
+
+@pytest.mark.parametrize(("sport", "shown"), [("rescue", False), ("soccer", True)])
+def test_the_results_desk_button_stays_off_rescue_pages(host_client, tournament, sport, shown):
+    LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
+    page = host_client.get(reverse(f"{sport}:landing", kwargs={"slug": tournament.slug}))
+    assert ("topbar-enter-results" in page.content.decode()) is shown
 
 
 @pytest.mark.parametrize(

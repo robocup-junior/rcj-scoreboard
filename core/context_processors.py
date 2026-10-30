@@ -8,21 +8,23 @@ from functools import lru_cache
 
 from django.contrib import messages
 from django.contrib.messages import constants as message_constants
-from django.db.models import Prefetch
+from django.db.models import Count
 from django.urls import reverse
 from django.utils import timezone
 
+from core import crumbs
 from core.models import (
     League,
     PendingToast,
     RegionAdmin,
-    Stage,
     Team,
     TournamentMembership,
     UserPreference,
 )
 from core.nav_sections import resolve_section
+from core.roles import Cap
 from core.scopes import staff_snapshot, tournaments_visible_to
+from core.sports import STAGES_PREFETCH, page_sport, sport_tree
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +37,10 @@ _EMPTY_NAV = {
     "display_name": None,
     "role_label": None,
     "nav_tournament_leagues": [],
+    # The Leagues tree: one core.sports.NavSport per sport the tournament has.
+    "nav_sports": [],
+    # The current page sits in one of nav_sports' branches, which marks it there.
+    "nav_in_sport_tree": False,
     "nav_tournament_team_count": 0,
     "nav_caps": frozenset(),
     "nav_soccer_caps": frozenset(),
@@ -43,9 +49,10 @@ _EMPTY_NAV = {
     "nav_my_reviews_url": None,
     # Which sidebar section the current page belongs to (core.nav_sections).
     "nav_section_key": None,
-    "nav_section_label": None,
-    "nav_section_url": None,
-    "nav_section_is_landing": False,
+    # The topbar trail after the tournament (core.crumbs.Crumb).
+    "nav_crumbs": [],
+    # The soccer results desk in the topbar: never on a rescue page.
+    "nav_show_results_desk": False,
 }
 
 
@@ -68,7 +75,8 @@ def _account_context(user, is_region_admin):
     }
 
 
-def _tournament_context(user, slug, is_region_admin):
+def _tournament_context(user, slug, is_region_admin, match, section_key):
+    """Signed-in tournament context, plus the page's league (reused by the breadcrumb trail)."""
     from rescue.models import RescueDocumentReviewer
     from soccer.models import Referee
 
@@ -81,12 +89,10 @@ def _tournament_context(user, slug, is_region_admin):
         League.objects.filter(tournament__slug=slug)
         .order_by("order", "name")
         .select_related("inspection_profile")
-        .prefetch_related(
-            Prefetch("stages", queryset=Stage.objects.order_by("order"), to_attr="nav_stages")
-        )
+        .annotate(nav_team_count=Count("teams"))
+        .prefetch_related(STAGES_PREFETCH)
     )
-    for league in leagues:
-        league.nav_inspectable = getattr(league, "inspection_profile", None) is not None
+    current_league = crumbs.find_league(match, leagues)
 
     # Derived from rows already fetched; only a region admin costs an extra query.
     # Mirrors the site/region-admin branch of ``core.scopes.staff_snapshot``.
@@ -106,6 +112,11 @@ def _tournament_context(user, slug, is_region_admin):
     )
     for league in leagues:
         league.nav_caps = snapshot.caps(league)
+        # The league's Inspection link: inspectors of a league with a profile.
+        league.nav_has_inspection = (
+            getattr(league, "inspection_profile", None) is not None
+            and Cap.SOCCER_INSPECT in league.nav_caps
+        )
 
     # Rows are deleted when emptied, but check the value so a stray empty row never badges.
     filtered_lists = {
@@ -126,6 +137,16 @@ def _tournament_context(user, slug, is_region_admin):
 
     ctx = {
         "nav_tournament_leagues": leagues,
+        "nav_sports": sport_tree(
+            leagues,
+            slug=slug,
+            view_name=getattr(match, "view_name", None),
+            section_key=section_key,
+            current_league=current_league,
+            stage_pk=match.kwargs.get("pk"),
+            caps_for=lambda sport: snapshot.caps(sport=sport),
+            order=user.nav_sport_order,
+        ),
         "nav_tournament_team_count": Team.objects.filter(league__tournament__slug=slug).count(),
         # Tournament-wide caps for the shell (sidebar, topbar): ``"mail.send" in nav_caps``.
         "nav_caps": snapshot.caps(),
@@ -139,11 +160,12 @@ def _tournament_context(user, slug, is_region_admin):
             reverse("rescue:my_reviews", kwargs={"slug": slug}) if is_reviewer else None
         ),
     }
+    ctx["nav_in_sport_tree"] = any(group.current for group in ctx["nav_sports"])
     if membership_role is not None:
         ctx["role_label"] = membership_role  # tournament role outranks site/region labels
     elif labels := snapshot.role_labels():
         ctx["role_label"] = ", ".join(labels)
-    return ctx
+    return ctx, current_league
 
 
 def nav(request):
@@ -156,15 +178,23 @@ def nav(request):
     section = resolve_section(getattr(match, "view_name", None))
     if section is not None:
         ctx["nav_section_key"] = section.key
-        ctx["nav_section_label"] = section.label
-        ctx["nav_section_url"] = section.landing
-        ctx["nav_section_is_landing"] = match.view_name == section.landing
-    if user is None or not user.is_authenticated:
-        return ctx
-    is_region_admin = RegionAdmin.objects.filter(user=user).exists()
-    ctx.update(_account_context(user, is_region_admin))
+    league = None
+    if user is not None and user.is_authenticated:
+        is_region_admin = RegionAdmin.objects.filter(user=user).exists()
+        ctx.update(_account_context(user, is_region_admin))
+        if slug is not None:
+            tournament_ctx, league = _tournament_context(
+                user, slug, is_region_admin, match, ctx["nav_section_key"]
+            )
+            ctx.update(tournament_ctx)
+    elif slug is not None:
+        league = crumbs.find_league(match)
     if slug is not None:
-        ctx.update(_tournament_context(user, slug, is_region_admin))
+        ctx["nav_crumbs"] = crumbs.trail(match, section, request.path, league)
+        ctx["nav_show_results_desk"] = (
+            Cap.RESULTS_ENTER in ctx["nav_soccer_caps"]
+            and page_sport(league, ctx["nav_section_key"]) != League.Type.RESCUE
+        )
     return ctx
 
 

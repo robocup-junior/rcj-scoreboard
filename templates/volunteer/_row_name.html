@@ -3,4 +3,5 @@
 {# shown_<pk>: the staff roles this row shows ticked; a save only changes against these (volunteer.js keeps them current). #}
 <input type="hidden" name="row" value="{{ volunteer.pk }}">
 {% for key in volunteer.shown_staff %}<input type="hidden" name="shown_{{ volunteer.pk }}" value="{{ key }}" data-shown-staff>{% endfor %}
-<a href="{% url_back_here 'tournament:volunteer_detail' slug=tournament.slug pk=volunteer.pk %}">{{ volunteer.first_name }} {{ volunteer.last_name }}</a>
+{# Only hosts may open a volunteer's page; a sport's committee sees the name. #}
+{% if is_host %}<a href="{% url_back_here 'tournament:volunteer_detail' slug=tournament.slug pk=volunteer.pk %}">{{ volunteer.first_name }} {{ volunteer.last_name }}</a>{% else %}{{ volunteer.first_name }} {{ volunteer.last_name }}{% endif %}

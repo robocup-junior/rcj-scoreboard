@@ -6,6 +6,9 @@ Mounted under ``/t/<slug:slug>/`` beside ``core.tournament_urls`` and
 
 from django.urls import path
 
+from core.models import League
+from core.views.sport import SportOverviewView
+from core.views.volunteer import RescueVolunteerListView
 from rescue import (
     cabinet,
     documents,
@@ -23,8 +26,13 @@ from rescue import (
 app_name = "rescue"
 
 urlpatterns = [
-    path("rescue/", views.RescueTournamentLandingView.as_view(), name="landing"),
+    path("rescue/", SportOverviewView.as_view(sport=League.Type.RESCUE), name="landing"),
     path("rescue/rounds/", views.RescueRoundListView.as_view(), name="rounds"),
+    path(
+        "rescue/volunteers/",
+        RescueVolunteerListView.as_view(),
+        name="volunteers",
+    ),
     path(
         "rescue/rounds/<int:pk>/delete/",
         views.RescueRoundDeleteView.as_view(),

@@ -155,15 +155,25 @@ EXPECTED_GATES = {
         "soccer:robot_inspection",
         "soccer:robot_module_attach",
         "soccer:robot_module_detach",
-        "soccer:robot_module_register",
         "soccer:robot_photo_delete",
         "soccer:robot_photo_image",
         "soccer:robot_photo_upload",
     },
-    "CapabilityRequiredMixin(SOCCER_INSPECT; sport=soccer)": {
+    "CapabilityRequiredMixin(SOCCER_MODULES_MANAGE)": {
+        "soccer:robot_module_register",
+    },
+    "CapabilityRequiredMixin(SOCCER_MODULES_MANAGE; sport=soccer)": {
         "soccer:inspection_module_delete",
         "soccer:inspection_module_edit",
+    },
+    "CapabilityRequiredMixin(GET=SOCCER_INSPECT, POST=SOCCER_MODULES_MANAGE; sport=soccer)": {
         "soccer:inspection_modules",
+    },
+    "CapabilityRequiredMixin(VOLUNTEERS_MANAGE; sport=rescue)": {
+        "rescue:volunteers",
+    },
+    "CapabilityRequiredMixin(VOLUNTEERS_MANAGE; sport=soccer)": {
+        "soccer:volunteers",
     },
     "CapabilityRequiredMixin(STAFF_GRANT)": {
         "tournament:staff_roles",
@@ -225,6 +235,9 @@ EXPECTED_GATES = {
         "tournament:edit",
         "tournament:schedule_settings",
     },
+    "LoginRequiredMixin": {
+        "core:sport_order",
+    },
     "LoginRequiredVisibleMixin": {
         "tournament:my_matches",
     },
@@ -239,6 +252,7 @@ EXPECTED_GATES = {
     },
     "PublicOrMemberMixin": {
         "rescue:landing",
+        "soccer:landing",
         "rescue:league",
         "rescue:stage",
         "rescue:stage_ranking",
