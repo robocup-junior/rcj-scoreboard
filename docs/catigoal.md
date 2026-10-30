@@ -92,6 +92,23 @@ row CatiGoal re-published, and the committed result reports the rows
 that turned out unchanged as skipped. The bookkeeping-only write leaves
 no audit entry and does not touch `updated_at`.
 
+## Goal cap: actual vs counted scores (#433)
+
+A league's `goal_diff_cap` (default 10) decides what a game counts for in the standings;
+results store the actual goals. An imported or replayed score is stored exactly as the feed
+gives it and is treated as the **actual** score, so:
+
+- If CatiGoal published scores it had **already cut** to the cap (a 15:3 shown as 13:3), they
+  are stored as 13:3. They sit at the cap, so the standings count them unchanged, and the
+  original actual goals are lost. The replay's standings comparison is then correct, but the
+  match pages show 13:3 as the actual result.
+- If the feed carries the real scores, the standings count the capped score and can differ
+  from CatiGoal's own table when CatiGoal did not cap. The replay report shows such a team's
+  goals as a difference, which is the signal to check the league's cap.
+- The "points do not fit the score" and "score exactly at the cap" confirmations are for
+  hand entry (grid, match form, Ctrl+K popup, referee app warning). Import and replay do not
+  prompt; they write what the feed says.
+
 ## Replaying a past event (end-to-end check, #385)
 
 Two commands run a finished CatiGoal event through the scoreboard and report where the

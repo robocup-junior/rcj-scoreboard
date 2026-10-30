@@ -9,6 +9,7 @@ from django.utils import timezone
 from core.models import Stage
 from rescue.models import RescueRun
 from soccer.models import Match
+from soccer.scoring import match_counted_goals
 
 
 @dataclass(frozen=True)
@@ -27,7 +28,7 @@ def team_schedule(team, *, include_results=False, public=False):
     rows = []
     matches = Match.objects.filter(
         Q(home_team=team) | Q(away_team=team), stage__league=team.league, is_bye=False
-    ).select_related("stage", "field", "home_team", "away_team")
+    ).select_related("stage__league", "field", "home_team", "away_team")
     if public:
         matches = matches.exclude(stage__status=Stage.Status.DRAFT).exclude(
             status=Match.Status.CANCELLED
@@ -49,6 +50,10 @@ def team_schedule(team, *, include_results=False, public=False):
                 else (match.away_goals, match.home_goals)
             )
             result = f"{own_goals} : {opponent_goals}"
+            counted = match_counted_goals(match, match.stage.league.goal_diff_cap)
+            if counted is not None and counted != (match.home_goals, match.away_goals):
+                own_c, opp_c = counted if match.home_team_id == team.pk else counted[::-1]
+                result += f" (counts as {own_c} : {opp_c})"
         rows.append(
             TeamAppointment(
                 when=match.scheduled_start,
