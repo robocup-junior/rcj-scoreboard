@@ -68,6 +68,15 @@ class ScheduleTemplate(models.Model):
         verbose_name="Minimum referees per match",
         help_text="Referees auto-place assigns to each match (0-5). Zero allows scheduling without referees.",
     )
+    rest_free_slots = models.PositiveSmallIntegerField(
+        default=1,
+        validators=[MaxValueValidator(5)],
+        verbose_name="Rest between matches (slots)",
+        help_text=(
+            "Free slots a team gets between two of its matches. Auto-place keeps to it and "
+            "asking to break it by hand needs a confirmation. 0 turns the rule off."
+        ),
+    )
     referees_per_match_max = models.PositiveSmallIntegerField(
         null=True,
         blank=True,
@@ -99,8 +108,6 @@ class ScheduleTemplate(models.Model):
         help_text=(
             "A referee and a team that share any RCJ region conflict. Turn off for a "
             "regional event, where everyone is from the same region."
-        ),
-    )
     autoplace_enabled = models.BooleanField(
         default=True,
         help_text=(

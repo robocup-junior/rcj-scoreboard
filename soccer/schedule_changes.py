@@ -28,6 +28,7 @@ from soccer.scheduling import (
     effective_match_duration,
     field_slot_blockers,
     referees_per_match_for,
+    rest_gap,
 )
 
 
@@ -205,6 +206,47 @@ def blocked_overlaps(placement, state) -> list:
     ]
 
 
+def slot_changes(placement) -> bool:
+    """Whether the placement moves the match or changes its slot length (or places it first).
+
+    A re-fielded or re-staffed match keeps its rest as it was, so it is not asked about again.
+    """
+    match = placement.match
+    if match.scheduled_start is None or match.scheduled_start != placement.start:
+        return True
+    return getattr(match, "previous_duration", match.duration) != match.duration
+
+
+def rest_shortfalls(placement, state) -> list[str]:
+    """Teams of the match that would get less than the league's rest around the proposed slot.
+
+    Overlaps are hard errors elsewhere; this is the softer "too close" case, which a host may
+    confirm. Names the team and the match it is too close to is not needed: the gap is enough.
+    """
+    match = placement.match
+    gap = rest_gap(match.stage.league)
+    if gap <= datetime.timedelta(0):
+        return []
+    start = placement.start
+    end = start + effective_match_duration(match)
+    short = []
+    for label, team_id in (("Home", match.home_team_id), ("Away", match.away_team_id)):
+        if team_id is None:
+            continue
+        for other_start, other_end in state.team_occupancy.get(team_id, []):
+            overlaps = not (end <= other_start or start >= other_end)
+            too_close = other_end <= start < other_end + gap or end <= other_start < end + gap
+            if not overlaps and too_close:
+                short.append(label)
+                break
+    return short
+
+
+def rest_slots_label(match) -> str:
+    slots = match.stage.league.tournament.schedule_template.rest_free_slots
+    return f"{slots} free slot{'s' if slots != 1 else ''}"
+
+
 def _block_label(block, tz):
     start, end = block.start.astimezone(tz), block.end.astimezone(tz)
     return f"{block.name} ({start:%H:%M}-{end:%H:%M})"
@@ -218,31 +260,42 @@ def _apply_changes(changes, *, persist, confirm_blocked=False):
         include_all_fields=True,
     )
     errors = []
+    rest_short = {}
     for placement in placements:
         errors.extend(
             f"{placement.match.code}: {error}"
             for error in placement_conflicts(placement, state, allow_unconfigured_field=True)
         )
+        if slot_changes(placement) and (short := rest_shortfalls(placement, state)):
+            rest_short[placement.match.pk] = " and ".join(short).lower() + (
+                " teams" if len(short) > 1 else " team"
+            )
         state.add_placement(placement)
     if errors:
         raise ScheduleChangeError(errors)
     # Blocked time warns and allows: the host confirms, and the confirmation is logged.
     tz = zoneinfo.ZoneInfo(placements[0].match.stage.league.tournament.timezone)
     confirmed = {}
+    rest_confirmed = {}
     for placement in placements:
-        overlaps = blocked_overlaps(placement, state)
+        # Like the rest question: only asked when the match moves, changes slot length or is placed.
+        overlaps = blocked_overlaps(placement, state) if slot_changes(placement) else []
         if overlaps:
             confirmed[placement.match.pk] = ", ".join(_block_label(b, tz) for b in overlaps)
-    if confirmed and not confirm_blocked:
+    for pk, who in rest_short.items():
+        rest_confirmed[pk] = who
+    if (confirmed or rest_confirmed) and not confirm_blocked:
         by_pk = {p.match.pk: p.match for p in placements}
-        raise ScheduleChangeError(
-            [
-                f"{by_pk[pk].code}: this is during a blocked period: {label}. "
-                "Confirm to place it there anyway."
-                for pk, label in confirmed.items()
-            ],
-            needs_confirm=True,
-        )
+        warnings = [
+            f"{by_pk[pk].code}: this is during a blocked period: {label}. "
+            "Confirm to place it there anyway."
+            for pk, label in confirmed.items()
+        ] + [
+            f"{by_pk[pk].code}: the {who} would get less rest than the {rest_slots_label(by_pk[pk])} "
+            "between matches. Confirm to place it there anyway."
+            for pk, who in rest_confirmed.items()
+        ]
+        raise ScheduleChangeError(warnings, needs_confirm=True)
     if persist:
         for placement in placements:
             match = placement.match
@@ -279,6 +332,8 @@ def _apply_changes(changes, *, persist, confirm_blocked=False):
             slot_change = {}
             if match.pk in confirmed:
                 slot_change["confirmed_blocked_period"] = ["", confirmed[match.pk]]
+            if match.pk in rest_confirmed:
+                slot_change["confirmed_team_rest"] = ["", rest_confirmed[match.pk]]
             previous = getattr(match, "previous_duration", match.duration)
             if previous != match.duration:
                 slot_change["duration"] = [str(previous), str(match.duration)]

@@ -728,6 +728,7 @@ class ScheduleTemplateForm(forms.ModelForm):
         "grid_anchor",
         "apply_grid_anchor_to_leagues",
         "referees_per_match",
+        "rest_free_slots",
         "referees_per_match_max",
         "conflict_rule_recorded",
         "conflict_rule_organization",
@@ -741,6 +742,7 @@ class ScheduleTemplateForm(forms.ModelForm):
         fields = [
             "grid_anchor",
             "referees_per_match",
+            "rest_free_slots",
             "referees_per_match_max",
             "conflict_rule_recorded",
             "conflict_rule_organization",
@@ -771,6 +773,9 @@ class ScheduleTemplateForm(forms.ModelForm):
             self.data = self.data.copy()
             if self.instance.referees_per_match_max is not None:
                 self.data["referees_per_match_max"] = self.instance.referees_per_match_max
+        if self.is_bound and "rest_free_slots" not in self.data:
+            self.data = self.data.copy()
+            self.data["rest_free_slots"] = self.instance.rest_free_slots
         for attr, name in self.DURATION_FIELDS.items():
             self.fields[name].initial = self._stored_minutes(attr)
 

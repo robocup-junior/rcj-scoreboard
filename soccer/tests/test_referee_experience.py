@@ -77,10 +77,11 @@ def test_greedy_prefers_fewer_matches_then_higher_experience(tournament, league,
     unrated = eligible_referee(league)
     first, second, third = (pending_match(stage) for _ in range(3))
     scheduling.autoplace_stage(stage, n_referees_per_match=1)
-    # Equal workload: the most experienced goes first. Then those with fewer matches.
+    # Equal workload on ordinary matches: the least experienced goes first, so the
+    # experienced stay free for knockout matches. Then those with fewer matches.
     assert [_assigned(m) for m in (first, second, third)] == [
-        [senior.pk],
         [junior.pk],
+        [senior.pk],
         [unrated.pk],
     ]
 
@@ -107,9 +108,9 @@ def test_main_goes_to_the_experienced_one_even_when_a_fresh_referee_is_picked_fi
     newcomer_b = eligible_referee(league, experience_level=Decimal("1.5"))
     first, second = pending_match(stage), pending_match(stage)
     scheduling.autoplace_stage(stage, n_referees_per_match=1)
-    assert _assigned(first) == [busy_expert.pk]
+    assert _assigned(first) == [newcomer_a.pk]
     assert _assigned(second) == [newcomer_b.pk]
-    del newcomer_a
+    del busy_expert
 
 
 def test_priority_is_gone_from_the_model():

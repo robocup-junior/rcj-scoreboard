@@ -137,10 +137,25 @@ def test_a_global_block_applies_to_every_league(tournament, league, stage):
     assert starts(second) == [at(tournament, 9, 45)]  # second table, same restart
 
 
-@pytest.mark.parametrize("kind", ["lunch", "info"])
-def test_lunch_and_info_blocks_do_not_stop_placement(tournament, league, stage, kind):
+def test_an_info_block_does_not_stop_placement(tournament, league, stage):
     open_field(tournament)
-    block(tournament, T(9), T(10), kind=kind)
+    block(tournament, T(9), T(10), kind="info")
+    (match,) = place(stage, 1)
+    assert starts(match) == [at(tournament, 9)]
+
+
+def test_a_lunch_block_steers_placement_but_never_stops_it(tournament, league, stage):
+    # Lunch 09:00-10:00 and a 40-minute slot: playing at 09:00 would leave 20 free minutes, so
+    # the match goes to 09:40 and the team keeps 09:00-09:40 for lunch.
+    open_field(tournament)
+    block(tournament, T(9), T(10), kind="lunch")
+    (match,) = place(stage, 1)
+    assert starts(match) == [at(tournament, 9, 40)]
+
+
+def test_a_lunch_block_does_not_move_a_match_that_cannot_avoid_it(tournament, league, stage):
+    open_field(tournament, start=T(9), end=T(9, 40))
+    block(tournament, T(9), T(9, 40), kind="lunch")
     (match,) = place(stage, 1)
     assert starts(match) == [at(tournament, 9)]
 
@@ -192,6 +207,43 @@ def test_manual_move_into_a_blocked_period_needs_confirmation(stage):
     assert "Ceremony (09:00-09:45)" in error.value.errors[0]
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 12)
+
+
+def test_restaffing_a_match_already_in_a_blocked_period_needs_no_confirmation(stage):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = scheduled_match(stage, field=field, start=at(tournament, 9, 30))
+    block(tournament, T(9), T(9, 45))  # the match was placed there before the block existed
+
+    change_schedule([_move(match, field, 9, 30)])  # same start, same length
+
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 9, 30)
+
+
+def test_a_changed_slot_length_in_a_blocked_period_still_asks(stage):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = scheduled_match(stage, field=field, start=at(tournament, 9, 30))
+    block(tournament, T(9), T(9, 45))
+    change = ScheduleChange(match, match.version, at(tournament, 9, 30), field, None, 20 * MIN)
+
+    with pytest.raises(ScheduleChangeError) as error:
+        change_schedule([change])
+
+    assert error.value.needs_confirm and "Ceremony" in error.value.errors[0]
+
+
+def test_placing_a_pending_match_into_a_blocked_period_still_asks(stage):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = pending_match(stage)
+    block(tournament, T(9), T(9, 45))
+
+    with pytest.raises(ScheduleChangeError) as error:
+        change_schedule([_move(match, field, 9, 30)])
+
+    assert error.value.needs_confirm
 
 
 def test_confirmed_move_is_saved_and_logged(stage, host):
@@ -247,7 +299,7 @@ def test_match_editor_asks_then_confirms(host_client, stage):
     response = host_client.post(url, data)
     assert response.status_code == 400
     assert b"during a blocked period" in response.content
-    assert b"Confirm: place it in the blocked period anyway" in response.content
+    assert b"Confirm: place it there anyway" in response.content
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 12)
 
@@ -269,7 +321,7 @@ def test_batch_shift_asks_then_confirms(host_client, stage):
     data = {"matches": [match.pk], f"version_{match.pk}": match.version, "minutes": "-30"}
     response = host_client.post(url, data)
     assert response.status_code == 400
-    assert b"Confirm: shift into the blocked period anyway" in response.content
+    assert b"Confirm: shift them there anyway" in response.content
     assert host_client.post(url, {**data, "confirm_blocked": "1"}).status_code == 302
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 9, 30)
