@@ -29,6 +29,8 @@ from soccer.scheduling import (
     Unplaced,
     _attempt_match,
     _build_preload,
+    _day_blocks,
+    _grid_for,
     _lock_tournament_rows,
     _overlaps,
     _ref_eligible_for_slot,
@@ -271,12 +273,39 @@ def rest_slots_label(match) -> str:
     return f"{slots} free slot{'s' if slots != 1 else ''}"
 
 
+def off_grid_label(placement, state) -> str | None:
+    """Describe an off-grid start, while allowing existing off-grid times to remain."""
+    match = placement.match
+    if placement.start == match.scheduled_start:
+        return None
+    league = match.stage.league
+    tz = zoneinfo.ZoneInfo(league.tournament.timezone)
+    local = placement.start.astimezone(tz)
+    day_start = datetime.datetime.combine(local.date(), datetime.time(), tzinfo=tz)
+    grid = _grid_for(league, day_start, state, _day_blocks(league, local.date(), state))
+    if grid is None or grid.snap_up(placement.start) == placement.start:
+        return None
+    anchor = grid.anchor.astimezone(tz)
+    minutes = int(grid.step.total_seconds() // 60)
+    return (
+        f"{local:%H:%M} is not on the {league.abbrev} grid ({anchor:%H:%M} + {minutes} min steps)"
+    )
+
+
 def _block_label(block, tz):
     start, end = block.start.astimezone(tz), block.end.astimezone(tz)
     return f"{block.name} ({start:%H:%M}-{end:%H:%M})"
 
 
-def _apply_changes(changes, *, persist, confirm_blocked=False, accepted_problems=frozenset()):
+def _apply_changes(
+    changes,
+    *,
+    persist,
+    confirm_blocked=False,
+    confirm_grid=False,
+    check_grid=False,
+    accepted_problems=frozenset(),
+):
     placements = _fresh_changes(changes)
     state = _build_preload(
         placements[0].match.stage,
@@ -305,6 +334,7 @@ def _apply_changes(changes, *, persist, confirm_blocked=False, accepted_problems
     tz = zoneinfo.ZoneInfo(placements[0].match.stage.league.tournament.timezone)
     confirmed = {}
     rest_confirmed = {}
+    grid_confirmed = {}
     for placement in placements:
         # Like the rest question: only asked when the match moves, changes slot length or is placed.
         overlaps = blocked_overlaps(placement, state) if slot_changes(placement) else []
@@ -312,6 +342,10 @@ def _apply_changes(changes, *, persist, confirm_blocked=False, accepted_problems
             confirmed[placement.match.pk] = ", ".join(_block_label(b, tz) for b in overlaps)
     for pk, who in rest_short.items():
         rest_confirmed[pk] = who
+    if check_grid:
+        for placement in placements:
+            if label := off_grid_label(placement, state):
+                grid_confirmed[placement.match.pk] = label
 
     # ``confirm_blocked`` accepts every warning; ``accepted_problems`` only the named
     # ``(match pk, kind)`` pairs, so a confirmed rest clash does not also wave a blocked period.
@@ -322,17 +356,25 @@ def _apply_changes(changes, *, persist, confirm_blocked=False, accepted_problems
         pk: label for pk, label in confirmed.items() if not _accepted(BLOCKED_PERIOD, pk)
     }
     open_rest = {pk: who for pk, who in rest_confirmed.items() if not _accepted(TEAM_REST, pk)}
-    if open_blocked or open_rest:
+    open_grid = {} if confirm_grid or confirm_blocked else dict(grid_confirmed)
+    if open_blocked or open_rest or open_grid:
         by_pk = {p.match.pk: p.match for p in placements}
-        warnings = [
-            f"{by_pk[pk].code}: this is during a blocked period: {label}. "
-            "Confirm to place it there anyway."
-            for pk, label in open_blocked.items()
-        ] + [
-            f"{by_pk[pk].code}: the {who} would get less rest than the {rest_slots_label(by_pk[pk])} "
-            "between matches. Confirm to place it there anyway."
-            for pk, who in open_rest.items()
-        ]
+        warnings = (
+            [
+                f"{by_pk[pk].code}: this is during a blocked period: {label}. "
+                "Confirm to place it there anyway."
+                for pk, label in open_blocked.items()
+            ]
+            + [
+                f"{by_pk[pk].code}: the {who} would get less rest than the {rest_slots_label(by_pk[pk])} "
+                "between matches. Confirm to place it there anyway."
+                for pk, who in open_rest.items()
+            ]
+            + [
+                f"{by_pk[pk].code}: {label}. Confirm to place it there anyway."
+                for pk, label in open_grid.items()
+            ]
+        )
         raise ScheduleChangeError(warnings, needs_confirm=True)
     if persist:
         for placement in placements:
@@ -372,6 +414,8 @@ def _apply_changes(changes, *, persist, confirm_blocked=False, accepted_problems
                 slot_change["confirmed_blocked_period"] = ["", confirmed[match.pk]]
             if match.pk in rest_confirmed:
                 slot_change["confirmed_team_rest"] = ["", rest_confirmed[match.pk]]
+            if match.pk in grid_confirmed:
+                slot_change["confirmed_off_grid"] = ["", grid_confirmed[match.pk]]
             if match.pk in flagged:
                 slot_change["accepted_problems"] = ["", ", ".join(sorted(set(flagged[match.pk])))]
             previous = getattr(match, "previous_duration", match.duration)
@@ -423,6 +467,8 @@ def change_schedule(
     actor=None,
     persist=True,
     confirm_blocked=False,
+    confirm_grid=False,
+    check_grid=False,
     accepted_problems=frozenset(),
     expected_versions=None,
 ):
@@ -435,7 +481,12 @@ def change_schedule(
     ``expected_versions`` (``{match pk: version}``) names other matches the change was checked
     against (a ripple's flagged ones); one that moved since is refused as stale.
     """
-    kwargs = {"confirm_blocked": confirm_blocked, "accepted_problems": frozenset(accepted_problems)}
+    kwargs = {
+        "confirm_blocked": confirm_blocked,
+        "confirm_grid": confirm_grid,
+        "check_grid": check_grid,
+        "accepted_problems": frozenset(accepted_problems),
+    }
     if not persist:
         return _apply_changes(changes, persist=False, **kwargs)
     if not changes:

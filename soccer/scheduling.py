@@ -18,8 +18,8 @@ from core.archive import TournamentArchived, lock_tournament
 from core.audit import created_changes, log_bulk, updated_changes
 from core.models import EventBlock, Field, Stage, User
 from core.numbering import natural_name_key
-from soccer.conflicts import conflicts_for_tournament
 from soccer.breaks import assess, keeps_lunch
+from soccer.conflicts import conflicts_for_tournament
 from soccer.fixtures.common import actor_context
 from soccer.fixtures.single_elim import RUNNERUP_PREFIX, WINNER_PREFIX
 from soccer.grid import Block, Grid, resolve_anchor

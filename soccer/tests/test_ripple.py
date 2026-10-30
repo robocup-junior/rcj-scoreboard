@@ -32,8 +32,9 @@ def chain(tournament, stage):
     """Three back-to-back matches on one field, 09:00, 09:25, 09:50 (no rest rule)."""
     slot_25(tournament)
     template = tournament.schedule_template
+    template.grid_anchor = datetime.time(9)
     template.rest_free_slots = 0
-    template.save()
+    template.save(update_fields=["grid_anchor", "rest_free_slots"])
     field = open_field(tournament, start=datetime.time(9), end=datetime.time(13))
     return [
         scheduled_match(stage, sequence=i + 1, start=at(tournament, 9, 25 * i), field=field)
@@ -171,15 +172,27 @@ def test_the_preview_page_lists_moves_and_collisions_and_changes_nothing(host_cl
     assert added.content.count(b"data-move=") == 2
 
 
-def test_an_off_grid_shift_is_refused(host_client, stage, chain):
+def test_an_off_grid_shift_is_previewed_and_confirmed_when_applied(host_client, stage, chain):
     body = {
         "action": "preview",
         "minutes": "7",
         "matches": [chain[0].pk],
         f"version_{chain[0].pk}": chain[0].version,
     }
+    result = ripple.preview(stage, _select(chain[:1]), 7)
+    assert result.has_off_grid
     response = host_client.post(_url(stage), body)
-    assert response.status_code == 302
+    assert response.status_code == 200
+    assert b"Off-grid start" in response.content
+    assert b"Confirmed when you apply" in response.content
+    applied = host_client.post(_url(stage), {"action": "apply", "token": result.token})
+    assert applied.status_code == 302
+    chain[0].refresh_from_db()
+    assert chain[0].scheduled_start == at(stage.league.tournament, 9, 7)
+    entry = LogEntry.objects.filter(
+        object_pk=str(chain[0].pk), action=LogEntry.Action.UPDATE
+    ).latest("pk")
+    assert "confirmed_off_grid" in entry.changes
 
 
 def test_a_team_that_would_overlap_is_a_collision(tournament, stage, chain):

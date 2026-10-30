@@ -25,6 +25,7 @@ from soccer.schedule_changes import (
     ScheduleChangeError,
     _fresh_changes,
     blocked_overlaps,
+    off_grid_label,
     placement_problems,
     rest_shortfalls,
 )
@@ -33,6 +34,7 @@ from soccer.scheduling import _build_preload, effective_match_duration, rest_gap
 TOKEN_SALT = "soccer.ripple"
 TOKEN_MAX_AGE = 60 * 60
 MAX_ROUNDS = 100
+OFF_GRID = "off_grid"
 
 
 @dataclass(frozen=True)
@@ -56,6 +58,10 @@ class Ripple:
     collisions: list[Collision] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
     token: str = ""
+
+    @property
+    def has_off_grid(self) -> bool:
+        return any(c.kind == OFF_GRID for c in self.collisions)
 
     @property
     def pullable(self) -> list[Match]:
@@ -122,7 +128,7 @@ def _colliders(placement, others):
 
 
 def _dump(ripple, tournament_pk):
-    accepted = sorted({(c.match.pk, c.kind) for c in ripple.collisions})
+    accepted = sorted({(c.match.pk, c.kind) for c in ripple.collisions if c.kind != OFF_GRID})
     watched = {c.other.pk: c.other.version for c in ripple.collisions if c.other is not None}
     return signing.dumps(
         {
@@ -132,6 +138,7 @@ def _dump(ripple, tournament_pk):
                 for m in ripple.moves
             ],
             "accepted": accepted,
+            "confirm_grid": ripple.has_off_grid,
             "watched": sorted(watched.items()),
         },
         salt=TOKEN_SALT,
@@ -188,6 +195,8 @@ def preview(stage, selection: dict[int, int], minutes: int) -> Ripple:
         for kind in sorted(problems | set(by_kind)):
             for other in by_kind.get(kind) or [None]:
                 ripple.collisions.append(Collision(match, kind, _label(kind, other), other))
+        if label := off_grid_label(placement, state):
+            ripple.collisions.append(Collision(match, OFF_GRID, label))
         state.add_placement(placement)
     if not ripple.errors:
         ripple.token = _dump(ripple, tournament.pk)
@@ -201,6 +210,7 @@ _LABELS = {
     kinds.REFEREE_OVERLAP: "has a referee who is on",
     kinds.BLOCKED_PERIOD: "lands in a blocked period",
     kinds.OUTSIDE_WINDOW: "ends outside the field's availability",
+    OFF_GRID: "lands off the schedule grid",
 }
 
 

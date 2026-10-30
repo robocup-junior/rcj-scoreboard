@@ -26,6 +26,7 @@ from soccer.views.schedule import stage_schedule_url
 PROBLEM_LABELS = {
     **PROBLEM_LABELS,
     "outside_window": "Outside the field's availability",
+    ripple.OFF_GRID: "Off-grid start",
 }
 
 
@@ -137,6 +138,8 @@ class StageRippleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixi
                 actor=request.user,
                 accepted_problems={(pk, kind) for pk, kind in data["accepted"]},
                 expected_versions=dict(data["watched"]),
+                check_grid=True,
+                confirm_grid=data.get("confirm_grid", False),
             )
         except ScheduleChangeError as exc:
             messages.error(request, " ".join(exc.errors))
