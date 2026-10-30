@@ -804,6 +804,47 @@ def test_the_report_names_people_who_miss_lunch(tournament, league):
     assert any("Busy Bees" in line for line in report.lunch_missed)
 
 
+def test_a_referee_who_would_lose_their_lunch_gap_is_passed_over_for_one_who_keeps_it(
+    tournament, league
+):
+    """Lunch keeping outranks the even-workload tie-break when picking referees (#388)."""
+    from core.models import EventBlock
+
+    slot_25(tournament)
+    with_rest(tournament, 0)
+    lunch_field = open_field(tournament, start=datetime.time(9, 50), end=datetime.time(11, 5))
+    morning_field = open_field(tournament, start=datetime.time(9), end=datetime.time(10, 15))
+    EventBlock.objects.create(
+        tournament=tournament,
+        name="Lunch",
+        date=tournament.start_date,
+        starts_at=datetime.time(10),
+        ends_at=datetime.time(11, 5),
+        kind=EventBlock.Kind.LUNCH,
+    )
+    stage = StageFactory(league=league)
+    busy_morning = eligible_referee(league, first_name="Early", last_name="Bird")
+    would_lose = eligible_referee(league, first_name="Lunchless", last_name="Larry")
+    # ``busy_morning`` has three matches, ``would_lose`` two (09:50 and 10:40): by workload alone
+    # ``would_lose`` is next, but the match at 10:15 would leave them no free slot in the window.
+    for start in (at(tournament, 9), at(tournament, 9, 25), at(tournament, 9, 50)):
+        match = scheduled_match(stage, start=start, field=morning_field)
+        MatchRefereeFactory(match=match, referee=busy_morning)
+    for start in (at(tournament, 9, 50), at(tournament, 10, 40)):
+        match = scheduled_match(stage, start=start, field=lunch_field)
+        MatchRefereeFactory(match=match, referee=would_lose)
+    target = pending_match(stage, sequence=9)
+
+    report = scheduling.autoplace_stage(stage, n_referees_per_match=1)
+
+    target.refresh_from_db()
+    assert report.unplaced == [], report.unplaced
+    assert target.scheduled_start == at(tournament, 10, 15)
+    assert list(MatchReferee.objects.filter(match=target).values_list("referee", flat=True)) == [
+        busy_morning.pk
+    ]
+
+
 def test_a_lunch_block_shorter_than_a_slot_is_judged_by_its_own_length(tournament, league):
     from core.models import EventBlock
 
