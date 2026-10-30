@@ -16,7 +16,11 @@
 .soccer-needs-time { display: inline-block; margin-left: 12px; color: var(--schedule-action); }
 .soccer-text-button { display: inline-flex; align-items: center; justify-content: center; padding: 6px 4px; border: 0; background: transparent; font: inherit; cursor: pointer; text-decoration: none; }
 .soccer-text-button:hover { text-decoration: underline; text-underline-offset: 3px; }
-.soccer-batch { position: sticky; top: 60px; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; padding: 16px 20px 12px; background: var(--surface); border: 1px solid var(--line-2); border-radius: 8px; box-shadow: 0 3px 10px rgb(44 26 16 / 4%); margin-bottom: 24px; }
+/* The batch form is the schedule page's sticky bottom bar (.page-actions, #386). */
+.soccer-batch { --schedule-action: #c24814; --schedule-action-hover: #a53b0e; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; padding-top: 10px; }
+.soccer-batch .btn-primary { background: var(--schedule-action); border-color: var(--schedule-action); color: white; }
+.soccer-batch .btn-primary:hover, .soccer-batch .btn-primary:focus { background: var(--schedule-action-hover); border-color: var(--schedule-action-hover); }
+.soccer-batch a:not(.btn), .soccer-batch .soccer-text-button { color: var(--schedule-action); }
 .soccer-batch-selection, .soccer-batch-shift { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .soccer-select-all { display: inline-flex; align-items: center; gap: 9px; min-height: 36px; cursor: pointer; }
 .soccer-selection-count { font-weight: 600; white-space: nowrap; }
@@ -128,15 +132,6 @@ a.soccer-status[data-status="unscheduled"]:hover { text-decoration-thickness: 2p
 @container soccer-scheduling (max-width: 650px) {
   .soccer-context { display: block; margin-bottom: 20px; }
   .soccer-context .soccer-timezone { margin-top: 10px; }
-  .soccer-batch { position: static; top: 56px; padding: 12px; gap: 12px; margin-bottom: 20px; }
-  .soccer-batch[data-has-selection="true"] { position: sticky; }
-  .soccer-batch-selection { gap: 12px; width: 100%; }
-  .soccer-batch-shift { margin: 0; gap: 8px; width: 100%; }
-  .soccer-batch-shift label { font-size: 12px; }
-  .soccer-batch-shift input { width: 62px; min-height: 42px; }
-  .soccer-batch-shift > span { font-size: 12px; }
-  .soccer-batch-shift .btn { flex: 1; }
-  .soccer-batch-hint { line-height: 1.6; }
   .soccer-timetable-head { display: none; }
   .soccer-day { padding: 12px; }
   .soccer-fixture-row { grid-template-columns: 32px minmax(0, 1fr) auto; gap: 8px 10px; padding: 16px 12px; }
@@ -174,3 +169,14 @@ a.soccer-status[data-status="unscheduled"]:hover { text-decoration-thickness: 2p
 .soccer-referee-choices .form-check:focus-within label { outline: 3px solid var(--schedule-action); outline-offset: 2px; }
 
 .soccer-scheduling input[type="checkbox"] { border-color: var(--ink-2); }
+
+@media (max-width: 760px) {
+  .soccer-batch { padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); gap: 8px; }
+  .soccer-batch-selection { gap: 12px; width: 100%; }
+  .soccer-batch-shift { margin: 0; gap: 8px; width: 100%; }
+  .soccer-batch-shift label { font-size: 12px; }
+  .soccer-batch-shift input { width: 62px; min-height: 42px; }
+  .soccer-batch-shift > span { font-size: 12px; }
+  .soccer-batch-shift .btn { flex: 1; }
+  .soccer-batch-hint { display: none; }
+}

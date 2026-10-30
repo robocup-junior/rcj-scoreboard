@@ -67,7 +67,7 @@
     {% elif report.placed %}
       <strong>Next:</strong>
       {% if "results.enter" in caps %}
-        <a class="btn btn-sm btn-primary" href="{% url 'soccer:results_entry' slug=tournament.slug %}">Enter results</a>
+        <a class="btn btn-sm" href="{% url 'soccer:results_entry' slug=tournament.slug %}">Enter results</a>
         <span class="muted">as the matches are played. Change a time on the
           <a href="{% url 'soccer:stage_schedule' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">stage schedule</a>.</span>
       {% else %}
