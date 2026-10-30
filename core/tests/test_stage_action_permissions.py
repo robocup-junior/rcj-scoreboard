@@ -9,6 +9,7 @@ from tests.helpers import assert_access
 pytestmark = pytest.mark.django_db
 
 GET_URLS = [
+    "tournament:stage_plan_fixtures_confirm",
     "tournament:stage_generate_fixtures_confirm",
     "tournament:stage_next_round_confirm",
     "tournament:stage_next_round",
@@ -18,6 +19,7 @@ GET_URLS = [
     "tournament:stage_create_next",
 ]
 POST_URLS = [
+    "tournament:stage_plan_fixtures_confirm",
     "tournament:stage_generate_fixtures_confirm",
     "tournament:stage_next_round",
     "tournament:stage_autoplace_confirm",

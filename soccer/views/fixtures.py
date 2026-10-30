@@ -26,6 +26,13 @@ from soccer.fixtures import (
 )
 from soccer.fixtures.common import group_sort_key
 from soccer.fixtures.single_elim import bracket_round_count, team_count_problem
+
+from soccer.fixtures.single_elim import (
+    GeneratedBracket,
+    bracket_round_count,
+    is_planned_row,
+    plan_single_elim,
+)
 from soccer.models import (
     FINAL_THIRD_SIZE,
     KNOCKOUT_BRACKET,
@@ -244,7 +251,8 @@ def build_plan(stage) -> FixturePlan:
         stage.entries.filter(status=StageEntry.Status.ACTIVE).values_list("group", flat=True)
     )
     matches, rounds = planner(stage, getattr(stage, "soccer_config", None), group_sizes, checks)
-    existing = Match.objects.filter(stage=stage).count()
+    # A knockout planned ahead is filled in by Generate, so its rows are not "existing".
+    existing = sum(not is_planned_row(m) for m in Match.objects.filter(stage=stage))
     detail = _EXISTING_MATCHES_DETAIL.get(
         stage.stage_type, "{n} match(es) already exist; unfreeze to regenerate."
     )
@@ -292,9 +300,79 @@ class StageGenerateFixturesView(StageActionView):
         except FixtureGenerationError as exc:
             return self.render_error(first_message_of(exc))
         fixtures_url = f"{self.url('tournament:entry_list')}#fixtures"
+        notes = result.notes() if isinstance(result, GeneratedBracket) else ""
         self.flash_autoplace_link(
-            f"Generated {match_count(generated_match_count(result))}.",
+            f"Generated {match_count(generated_match_count(result))}."
+            + (f" {notes}" if notes else ""),
             "Auto-place the schedule.",
             fixtures_url=fixtures_url,
         )
         return redirect(fixtures_url)
+
+
+def build_plan_ahead(stage) -> FixturePlan:
+    """Pure read: can the knockout bracket be planned before its teams are known?"""
+    config = getattr(stage, "soccer_config", None)
+    checks = Checklist()
+    checks.check(
+        stage.stage_type == STAGE_TYPE_SINGLE_ELIM,
+        "Knockout stage",
+        fail_detail="Only knockout stages are planned ahead; a Swiss stage plans its later "
+        "rounds when round 1 is generated.",
+    )
+    size = config.se_bracket_size if config else None
+    checks.check(
+        size in SUPPORTED_SE_BRACKET_SIZES,
+        "Bracket size",
+        bracket_size_label(size) if size else "",
+        f"Set what the knockout starts with on the stage: {_size_options()}.",
+        **edit_stage_fix(stage, "tournament:stage_plan_fixtures_confirm"),
+    )
+    existing = Match.objects.filter(stage=stage).count()
+    checks.check(
+        existing == 0,
+        "No existing matches",
+        fail_detail=f"{existing} match(es) already exist.",
+    )
+    predicted = 0
+    if size in SUPPORTED_SE_BRACKET_SIZES:
+        predicted = len(
+            predict_single_elim_specs(
+                t=size, bracket_size=size, has_bronze=bool(config and config.third_place_match)
+            )
+        )
+    return FixturePlan(
+        stage_type_display=stage_type_label(stage),
+        generator_name="plan_single_elim",
+        predicted_match_count=predicted,
+        active_entry_count=1,
+        preconditions=checks,
+    )
+
+
+class StagePlanFixturesView(StageActionView):
+    """Create the knockout bracket as pairing-pending rows, so it can be scheduled early."""
+
+    template_name = "stage/generate_fixtures_confirm.html"
+    title = "Plan the bracket"
+    error_title = "Planning failed."
+    submit_label = "Plan the bracket"
+    post_url_name = "tournament:stage_plan_fixtures_confirm"
+
+    def build_plan(self):
+        return build_plan_ahead(self.stage)
+
+    def post(self, request, *args, **kwargs):
+        plan = self.build_plan()
+        if not plan.can_run:
+            return self.render_error("Submission blocked: see the failing precondition below.")
+        try:
+            rows = plan_single_elim(self.stage, actor=request.user)
+        except FixtureGenerationError as exc:
+            return self.render_error(first_message_of(exc))
+        self.flash_autoplace_link(
+            f"Planned {match_count(len(rows))} with no teams yet.",
+            "Auto-place the schedule.",
+            fixtures_url=f"{self.url('tournament:entry_list')}#fixtures",
+        )
+        return redirect(f"{self.url('tournament:entry_list')}#fixtures")

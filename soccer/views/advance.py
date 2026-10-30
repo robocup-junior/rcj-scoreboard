@@ -13,7 +13,7 @@ from core.models import Stage, StageEntry
 from core.roles import Cap
 from soccer import standings
 from soccer.fixtures.errors import FixtureGenerationError
-from soccer.fixtures.single_elim import generate_single_elim
+from soccer.fixtures.single_elim import generate_single_elim, is_planned_row
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.run_state import CutInfo, cut_at
 from soccer.run_state import IneligibilityReason as Reason
@@ -80,7 +80,8 @@ def _advance_state(target: Stage) -> _AdvanceState:
     )
     if following is None or following.pk != target.pk:
         return state.block(Reason.TARGET_SOURCE_INVARIANTS_BROKEN, _NON_ADJACENT_ERROR)
-    if Match.objects.filter(stage=target).exists():
+    # A bracket planned ahead (rows without teams) is filled by Advance.
+    if any(not is_planned_row(m) for m in Match.objects.filter(stage=target)):
         return state.block(
             Reason.TARGET_HAS_MATCHES, "Target already has fixtures. Cannot re-advance."
         )
@@ -179,10 +180,18 @@ class AdvanceConfirmView(
         report.tied_at_cut_names = [team.name for team in seeded.tied_at_cut]
 
         try:
-            report.generated_count = len(generate_single_elim(target, actor=request.user))
+            generated = generate_single_elim(target, actor=request.user)
         except FixtureGenerationError as exc:
             return self._fail(report, "generate", str(exc))
+        report.generated_count = len(generated)
+        if notes := generated.notes():
+            messages.warning(request, notes)
 
+        # A bracket planned ahead already has its times: Advance only fills in the teams.
+        if not Match.objects.filter(
+            stage=target, scheduled_start__isnull=True, is_bye=False
+        ).exists():
+            return self._finish(report)
         # ValueError is autoplace's config rejection (disabled, bad timezone); other
         # exceptions are bugs and should still 500.
         try:

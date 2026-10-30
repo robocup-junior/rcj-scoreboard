@@ -625,7 +625,6 @@ def test_field_restricted_to_other_leagues_after_the_form_is_refused(stage, host
     assert match.scheduled_start is None
 
 
-<<<<<<< HEAD
 def test_importance_is_set_kept_and_cleared_from_the_match_editor(stage, host_client):
     field = FieldFactory(tournament=stage.league.tournament)
     match = pending_match(stage)
@@ -650,7 +649,8 @@ def test_importance_is_set_kept_and_cleared_from_the_match_editor(stage, host_cl
     host_client.post(url(match), data(match, field, importance=""))
     match.refresh_from_db()
     assert match.importance_override is None
-=======
+
+
 def test_a_pairing_pending_match_can_be_scheduled_and_given_a_referee(stage):
     tournament = stage.league.tournament
     field = open_field(tournament)
@@ -666,4 +666,3 @@ def test_a_pairing_pending_match_can_be_scheduled_and_given_a_referee(stage):
     row = MatchReferee.objects.get(match=match)
     row.full_clean()  # the conflict check skips the sides that are not known yet
     assert row.referee == ref
->>>>>>> refs/worker/c459
