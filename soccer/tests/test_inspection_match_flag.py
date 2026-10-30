@@ -51,7 +51,7 @@ def test_results_entry_marks_uninspected_team(
     _uninspected_match(stage, day)
     resp = scorer_client.get(_results_url(stage), {"date": day.isoformat()})
     assert resp.status_code == 200
-    assert (b"inspection-missing" in resp.content) is flagged
+    assert (b"inspection-blocked" in resp.content) is flagged
 
 
 def test_results_entry_inspection_queries_do_not_grow_with_grid(scorer_client, stage):

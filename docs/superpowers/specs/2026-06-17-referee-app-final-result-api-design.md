@@ -190,6 +190,12 @@ auto-configure its screen.
     `pregame_inspected` (`null` outside `every_game`). All of it is computed for the
     **match's** date, not today. `*_inspection_status` can also be `"pregame"`.
 
+  - From #403 the pre-kick-off gate (`blocked`, `block_message`, `*_inspection_conditions`)
+    comes from the same resolver: a robot is also blocked by a missing, stale (daily mode) or
+    failed inspection, or by no inspection recorded for this match (every-game mode); the
+    reason per robot is in `needs`. Only conditions can be confirmed through
+    `match/conditions/`; the others are fixed at the inspection desk.
+
 ### 4.1a `POST /api/v1/soccer/match/conditions/`
 
 Body: `{"conditions": [id, ...]}`, ids from `*_inspection_conditions`. Marks those

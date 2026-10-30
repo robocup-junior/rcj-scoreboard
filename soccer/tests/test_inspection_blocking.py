@@ -8,11 +8,12 @@ import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
 
-from core.models import StaffGrant
+from core.models import StaffGrant, Team
 from core.roles import ROLES, Cap
 from core.tests.factories import TeamFactory, UserFactory
-from soccer.inspection import match_inspection_block, tournament_today
-from soccer.models import Inspection, Match
+from soccer.inspection import tournament_today
+from soccer.inspection_rules import match_block
+from soccer.models import Inspection, LeagueInspectionProfile, Match
 from soccer.tests.factories import (
     InspectionFactory,
     LeagueInspectionProfileFactory,
@@ -35,14 +36,17 @@ def setup(stage):
         home_team=TeamFactory(league=stage.league, name="Alpha"),
         away_team=TeamFactory(league=stage.league, name="Beta"),
     )
+    today = tournament_today(stage.league.tournament)
     for team in (match.home_team, match.away_team):
         for number in (1, 2):
-            RobotFactory(team=team, number=number)
+            # Every robot passed today, so only what a test adds can block.
+            InspectionFactory(robot=RobotFactory(team=team, number=number), inspection_date=today)
     return match
 
 
 def conditional(team, number=1, texts=("Tape the handle",), day=None):
     robot = team.robots.get(number=number)
+    robot.inspections.all().delete()
     day = day or tournament_today(team.league.tournament)
     inspection = InspectionFactory(robot=robot, inspection_date=day, result=COND)
     return inspection, [
@@ -53,45 +57,45 @@ def conditional(team, number=1, texts=("Tape the handle",), day=None):
 class TestBlock:
     def test_one_blocked_robot_does_not_block_the_team(self, setup):
         conditional(setup.home_team, 1)
-        (block,) = match_inspection_block(setup)
-        assert [r.number for r in block.robots] == [1]
+        (block,) = match_block(setup)
+        assert [r.number for r in block.cant_play] == [1]
         assert not block.blocked
         assert "robot 1" in block.message and "may not play" in block.message
 
     def test_every_robot_blocked_blocks_the_team(self, setup):
         conditional(setup.home_team, 1)
         conditional(setup.home_team, 2)
-        (block,) = match_inspection_block(setup)
+        (block,) = match_block(setup)
         assert block.blocked and "cannot play" in block.message
 
     def test_open_condition_carries_over_to_a_later_day(self, setup):
         yesterday = tournament_today(setup.stage.league.tournament) - dt.timedelta(days=1)
         conditional(setup.home_team, 1, day=yesterday)
-        assert match_inspection_block(setup)
+        assert match_block(setup)
 
     def test_a_newer_inspection_supersedes_it(self, setup):
         yesterday = tournament_today(setup.stage.league.tournament) - dt.timedelta(days=1)
         conditional(setup.home_team, 1, day=yesterday)
-        InspectionFactory(robot=setup.home_team.robots.get(number=1))  # a Pass today
-        assert match_inspection_block(setup) == []
+        InspectionFactory(robot=setup.home_team.robots.get(number=1))  # a newer Pass today
+        assert match_block(setup) == []
 
     def test_cleared_does_not_block(self, setup):
         inspection, _ = conditional(setup.home_team)
         inspection.cleared_at = dt.datetime.now(dt.UTC)
         inspection.cleared_how = "committee"
         inspection.save()
-        assert match_inspection_block(setup) == []
+        assert match_block(setup) == []
 
     def test_robots_above_the_profile_and_other_teams_are_ignored(self, setup):
         extra = RobotFactory(team=setup.home_team, number=3)
         InspectionFactory(robot=extra, result=COND).conditions.create(text="x")
-        assert match_inspection_block(setup) == []
+        assert match_block(setup) == []
 
     @pytest.mark.parametrize("status", [Match.Status.COMPLETED, Match.Status.FORFEITED])
     def test_a_match_that_is_not_scheduled_has_no_block(self, setup, status):
         conditional(setup.home_team)
         setup.status = status
-        assert match_inspection_block(setup) == []
+        assert match_block(setup) == []
 
 
 class TestPayloadAndApi:
@@ -383,3 +387,110 @@ class TestCommitteeClear:
 def test_only_the_committee_holds_the_override_cap():
     assert Cap.SOCCER_INSPECTION_OVERRIDE in ROLES["soccer.committee"].caps
     assert Cap.SOCCER_INSPECTION_OVERRIDE not in ROLES["soccer.inspector"].caps
+
+
+class TestModeGate:
+    """Missing inspections gate by mode, before kick-off; scores and forfeits are never refused."""
+
+    @pytest.fixture
+    def bare(self, stage):
+        """A match whose robots have no inspection at all, in a profile of the chosen mode."""
+
+        def make(mode):
+            if not LeagueInspectionProfile.objects.filter(league=stage.league).exists():
+                LeagueInspectionProfileFactory(league=stage.league, mode=mode, robots_per_team=2)
+            match = MatchFactory(
+                stage=stage,
+                home_team=TeamFactory(league=stage.league, name=f"Alpha{Team.objects.count()}"),
+                away_team=TeamFactory(league=stage.league, name=f"Beta{Team.objects.count()}"),
+            )
+            for team in (match.home_team, match.away_team):
+                for number in (1, 2):
+                    RobotFactory(team=team, number=number)
+            return match
+
+        return make
+
+    @pytest.mark.parametrize(
+        "mode, need",
+        [
+            ("once", "inspection"),
+            ("daily", "inspection_today"),
+            ("every_game", "pregame_inspection"),
+        ],
+    )
+    def test_payload_and_panel_show_the_reason_per_mode(
+        self, client, scorer_client, bare, mode, need
+    ):
+        match = bare(mode)
+        _t, raw, _ = mint_scorer_token(match)
+        body = client.get(
+            reverse("soccer_api:match_detail"), HTTP_AUTHORIZATION=f"Bearer {raw}"
+        ).json()
+        assert body["blocked"] is True and body["inspection_mode"] == mode
+        assert body["home_can_play"] is False
+        assert body["home_inspection_robots"][0]["needs"] == [need]
+        assert "cannot play" in body["block_message"]
+        page = scorer_client.get(edit_url(match)).content.decode()
+        assert "Before kick-off" in page and "Robot 1 may not play" in page
+
+    def test_a_default_profile_blocks_every_robot_not_inspected_for_the_match(
+        self, client, scorer_client, bare
+    ):
+        """No mode chosen: the default is before every game, so robots show blocked (#403)."""
+        match = bare("daily")
+        LeagueInspectionProfile.objects.filter(league=match.stage.league).delete()
+        profile = LeagueInspectionProfile.objects.create(
+            league=match.stage.league, category="infrared", robots_per_team=2
+        )
+        assert profile.mode == "every_game"
+        _t, raw, _ = mint_scorer_token(match)
+        body = client.get(
+            reverse("soccer_api:match_detail"), HTTP_AUTHORIZATION=f"Bearer {raw}"
+        ).json()
+        assert body["blocked"] is True and body["inspection_mode"] == "every_game"
+        assert body["home_inspection_robots"][0]["needs"] == ["pregame_inspection"]
+        assert "Robot 1 may not play" in scorer_client.get(edit_url(match)).content.decode()
+        url = reverse("soccer:results_entry", kwargs={"slug": match.stage.league.tournament.slug})
+        assert "Needs inspection before this match" in scorer_client.get(url).content.decode()
+
+    def test_one_inspected_robot_lets_the_team_play(self, client, bare):
+        match = bare("daily")
+        InspectionFactory(robot=match.home_team.robots.get(number=2))
+        _t, raw, _ = mint_scorer_token(match)
+        body = client.get(
+            reverse("soccer_api:match_detail"), HTTP_AUTHORIZATION=f"Bearer {raw}"
+        ).json()
+        assert body["home_can_play"] is True
+        assert body["away_can_play"] is False
+        assert "robot 1" in body["block_message"]
+
+    def test_a_score_and_a_forfeit_are_never_refused(self, scorer_client, bare):
+        match = bare("every_game")
+        resp = scorer_client.post(
+            edit_url(match, "soccer:match_result_json"),
+            data=json.dumps({"home_goals": 1, "away_goals": 0, "version": match.version}),
+            content_type="application/json",
+        )
+        assert resp.status_code == 200 and "inspection_warning" in resp.json()
+        other = bare("every_game")
+        resp = scorer_client.post(
+            edit_url(other),
+            {
+                "version": other.version,
+                "status": "forfeited",
+                "forfeit_side": "home",
+                "home_goals": "0",
+                "away_goals": "0",
+                "comment": "",
+            },
+        )
+        assert resp.status_code == 302
+        other.refresh_from_db()
+        assert other.status == Match.Status.FORFEITED
+
+    def test_the_results_grid_marks_it_with_the_reason(self, scorer_client, bare):
+        match = bare("every_game")
+        url = reverse("soccer:results_entry", kwargs={"slug": match.stage.league.tournament.slug})
+        page = scorer_client.get(url).content.decode()
+        assert "Needs inspection before this match" in page
