@@ -22,6 +22,16 @@
 
   {% if match.status == "scheduled" %}{% include "soccer/_match_inspection_panel.html" %}{% endif %}
 
+  {% if inspection_notices %}
+    <div class="panel mb-3" id="inspection-notices">
+      <div class="panel-head"><div class="panel-title">Inspection notices</div></div>
+      <div class="panel-body">
+        <p class="muted mb-2">Added by the hosts for this league.</p>
+        <ul class="mb-0">{% for notice in inspection_notices %}<li>{{ notice }}</li>{% endfor %}</ul>
+      </div>
+    </div>
+  {% endif %}
+
   {% if match.status == "scheduled" %}
     <form method="post" class="mb-3" action="{% url 'soccer:match_referee_app' slug=tournament.slug code=match.code %}">
       {% csrf_token %}

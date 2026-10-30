@@ -107,6 +107,7 @@ def test_full_payload_without_inspection_profile(stage, get_detail):
         "home_can_play": True,
         "away_can_play": True,
         "inspection_mode": None,
+        "inspection_notices": [],
         "home_inspection_conditions": [],
         "away_inspection_conditions": [],
         "blocked": False,

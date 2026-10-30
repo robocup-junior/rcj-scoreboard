@@ -36,6 +36,7 @@ from soccer.assignments import (
 )
 from soccer.forms import MatchResultForm
 from soccer.inspection import confirm_conditions
+from soccer.inspection_notices import notices_for_league
 from soccer.inspection_rules import block_message, match_block
 from soccer.models import Match, MatchCapabilityToken, MatchReferee, Referee
 from soccer.permissions import can_edit_match
@@ -115,6 +116,9 @@ class MatchEditView(MatchEditAccessMixin, View):
             ).exists()
         )
         context["inspection_blocks"] = match_block(match)
+        context["inspection_notices"] = (
+            notices_for_league(match.stage.league) if match.status == Match.Status.SCHEDULED else []
+        )
         context["can_inspect"] = Cap.SOCCER_INSPECT in context["caps"]
         context["can_clear_conditions"] = Cap.SOCCER_INSPECTION_OVERRIDE in context["caps"]
         if Cap.REFEREES_MANAGE in context["caps"] and match.is_assignable:
