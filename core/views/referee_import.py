@@ -504,6 +504,14 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
             if data.get("notify_consent") and (is_new or "notify_consent" in columns):
                 self.record_notify_consent(referee)
 
+        # Assigned referees the new organizations or regions put in conflict with a team are
+        # unassigned (audited with the derived reason), only on the preview's tick.
+        settle_affiliation_conflicts(
+            before,
+            tournament_id=tournament.pk,
+            confirm_all=self.request.POST.get("confirm_unassign") == "on",
+        )
+
     def record_notify_consent(self, referee):
         """The file's "yes": the referee agreed to schedule emails (recorded as a CSV import)."""
         email = referee_email(referee)
@@ -515,14 +523,6 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
             notify=True,
             recorded_by=self.request.user,
             note="Agreed to receive schedule emails (notify_consent column of the referee CSV)",
-        )
-
-        # Assigned referees the new organizations or regions put in conflict with a team are
-        # unassigned (audited with the derived reason), only on the preview's tick.
-        settle_affiliation_conflicts(
-            before,
-            tournament_id=tournament.pk,
-            confirm_all=self.request.POST.get("confirm_unassign") == "on",
         )
 
     @staticmethod

@@ -108,13 +108,17 @@ def _outside_window(tournament, matches) -> list[Problem]:
         if match.field is None:
             continue
         windows = [
-            (datetime.datetime.combine(w.date, w.starts_at, tzinfo=tz),
-             datetime.datetime.combine(w.date, w.ends_at, tzinfo=tz))
+            (
+                datetime.datetime.combine(w.date, w.starts_at, tzinfo=tz),
+                datetime.datetime.combine(w.date, w.ends_at, tzinfo=tz),
+            )
             for w in match.field.availability.all()
         ]
         start, end = _span(match)
         if windows and not any(ws <= start and end <= we for ws, we in windows):
-            found.append(Problem(OUTSIDE_WINDOW, match, None, "not inside a field availability window"))
+            found.append(
+                Problem(OUTSIDE_WINDOW, match, None, "not inside a field availability window")
+            )
     return found
 
 
@@ -132,7 +136,6 @@ def _event_overlaps(tournament, matches) -> list[Problem]:
         for e_start, e_end, name in field_spans.get(match.field_id, []):
             if start < e_end and e_start < end:
                 found.append(Problem(FIELD_EVENT_OVERLAP, match, None, name))
-    return found
     return found
 
 

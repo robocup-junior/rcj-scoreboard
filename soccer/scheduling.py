@@ -182,9 +182,15 @@ class SchedulingState:
     # Referee id -> {team id: kinds} of the conflicts the tournament's rules enforce (#382).
     ref_team_conflicts: dict[int, dict[int, frozenset[str]]]
     # Team events (#435): overlaps warn on hand edits and constrain automatic placement.
-    team_events: dict[int, list[tuple[datetime.datetime, datetime.datetime, str]]] = field(default_factory=dict)
-    field_events: dict[int, list[tuple[datetime.datetime, datetime.datetime, str]]] = field(default_factory=dict)
-    ref_events: dict[int, list[tuple[datetime.datetime, datetime.datetime, str]]] = field(default_factory=dict)
+    team_events: dict[int, list[tuple[datetime.datetime, datetime.datetime, str]]] = field(
+        default_factory=dict
+    )
+    field_events: dict[int, list[tuple[datetime.datetime, datetime.datetime, str]]] = field(
+        default_factory=dict
+    )
+    ref_events: dict[int, list[tuple[datetime.datetime, datetime.datetime, str]]] = field(
+        default_factory=dict
+    )
     # Blocked periods of the tournament (all leagues; filter with ``Block.applies_to``).
     blocks: list[Block] = field(default_factory=list)
     # Lunch windows: ``(league_id or None, start, end)``; soft, they only steer placement.

@@ -901,6 +901,8 @@ def public_events(tournament):
         .prefetch_related("leagues", "teams")
         .order_by("starts_at", "pk")
     )
+
+
 # --- The CatiGoal import ---------------------------------------------------------------
 
 
@@ -965,6 +967,8 @@ def write_imported_event(
     existing.external_ref = new_ref
     existing.save()
     return "updated"
+
+
 def publish_notice(tournament, events, target: str) -> dict | None:
     """What publishing tells people, or ``None`` (notifications off, or not installed)."""
     try:

@@ -44,7 +44,7 @@ from soccer.scheduling import (
 
 
 class ScheduleChangeError(Exception):
-    """``needs_confirm``: only blocked-period warnings stand in the way; a host may confirm."""
+    """Warnings that need host confirmation are reported with ``needs_confirm=True``."""
 
     def __init__(self, errors, *, stale=False, needs_confirm=False):
         self.errors = errors
@@ -288,7 +288,9 @@ def off_grid_label(placement, state) -> str | None:
         return None
     anchor = grid.anchor.astimezone(tz)
     minutes = int(grid.step.total_seconds() // 60)
-    return f"{local:%H:%M} is not on the {league.abbrev} grid ({anchor:%H:%M} + {minutes} min steps)"
+    return (
+        f"{local:%H:%M} is not on the {league.abbrev} grid ({anchor:%H:%M} + {minutes} min steps)"
+    )
 
 
 def team_event_overlaps(placement, state, tz) -> list[str]:
@@ -300,14 +302,20 @@ def team_event_overlaps(placement, state, tz) -> list[str]:
     for label, team_id in (("Home", match.home_team_id), ("Away", match.away_team_id)):
         for e_start, e_end, name in state.team_events.get(team_id, []):
             if start < e_end and e_start < end:
-                found.append(f"the {label.lower()} team is in {name} ({e_start.astimezone(tz):%H:%M}-{e_end.astimezone(tz):%H:%M})")
+                found.append(
+                    f"the {label.lower()} team is in {name} ({e_start.astimezone(tz):%H:%M}-{e_end.astimezone(tz):%H:%M})"
+                )
     for e_start, e_end, name in state.field_events.get(placement.field.pk, []):
         if start < e_end and e_start < end:
-            found.append(f"{placement.field.name} is held by {name} ({e_start.astimezone(tz):%H:%M}-{e_end.astimezone(tz):%H:%M})")
+            found.append(
+                f"{placement.field.name} is held by {name} ({e_start.astimezone(tz):%H:%M}-{e_end.astimezone(tz):%H:%M})"
+            )
     for ref, _role in placement.assignments:
         for e_start, e_end, name in state.ref_events.get(ref.pk, []):
             if start < e_end and e_start < end:
-                found.append(f"{ref} runs {name} ({e_start.astimezone(tz):%H:%M}-{e_end.astimezone(tz):%H:%M})")
+                found.append(
+                    f"{ref} runs {name} ({e_start.astimezone(tz):%H:%M}-{e_end.astimezone(tz):%H:%M})"
+                )
     return found
 
 
@@ -409,6 +417,7 @@ def _apply_changes(
             + [
                 f"{by_pk[pk].code}: this overlaps a team event: {what}. Confirm to place it there anyway."
                 for pk, what in event_confirmed.items()
+                if not confirm_blocked
             ]
         )
         raise ScheduleChangeError(warnings, needs_confirm=True)
