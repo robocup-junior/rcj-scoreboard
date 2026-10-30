@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from core.models import League, TodoDismissal
+from core.roles import Cap
 from core.scopes import StaffSnapshot
 from core.tests.factories import (
     FieldFactory,
@@ -315,6 +316,7 @@ def test_rescue_document_deadline_drives_urgency(rescue):
 
     item = _by_step(_items(rescue), "documents")
     assert item.required
+    assert item.cap == Cap.DOCS_CONFIGURE
     assert item.due is None
     assert item.urgency(datetime.datetime.now(UTC)) == Urgency.NO_DATE
     deadline = datetime.datetime(2099, 3, 1, 12, tzinfo=UTC)
