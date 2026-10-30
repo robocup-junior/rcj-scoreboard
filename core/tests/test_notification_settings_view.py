@@ -44,7 +44,9 @@ def test_a_recent_pass_shows_as_running(host_client):
 
 @override_settings(PUBLIC_BASE_URL="https://x.example.test")
 def test_enabling_records_who_and_is_audited(host_client):
-    response = host_client.post(host_client.url, {**VALID, "enabled": "on"})
+    first = host_client.post(host_client.url, {**VALID, "enabled": "on"})
+    assert first.status_code == 200  # the confirm page with counts comes first
+    response = host_client.post(host_client.url, {**VALID, "enabled": "on", "confirm_enable": "0"})
     assert response.status_code == 302
     conf = NotificationSettings.objects.get(tournament=host_client.tournament)
     assert conf.enabled and conf.enabled_at and conf.enabled_by is not None

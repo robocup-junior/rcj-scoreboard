@@ -34,6 +34,16 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   block them, and a missing open proves nothing. No "delivered" signal exists without a
   provider callback; none is wired up. Open and click data of mails sent for an archived
   tournament keep being recorded, as for composed mail (see above).
+- **Schedule-email consent** ([#184](https://github.com/robocup-junior/rcj-scoreboard/issues/184)).
+  Decided 2026-10-29: a host may opt a team contact in on their behalf, minors included. The
+  team form needs a second tick ("the contact, or their guardian for a minor, agreed"), and
+  the record keeps the source, who recorded it, a note and the time. Each such address gets
+  one welcome mail with a one-click opt-out when notifications are switched on. People can
+  also opt in or out themselves (My teams, My matches) and through the link in every mail.
+  The opt-in is keyed by address and survives a contact re-import. Its secret manage token is
+  never written to the audit log; opt-outs through the link are logged without an actor and
+  marked `via: manage_link`. Withdrawing consent works on archived tournaments; switching it
+  on again there is refused.
 - **Sport committees see volunteers' age, gender and preferences** on their sport's volunteer
   page. Decided 2026-10-29, intended: they plan the volunteers.
 

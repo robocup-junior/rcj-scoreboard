@@ -271,6 +271,9 @@ EXPECTED_GATES = {
     "LoginRequiredVisibleMixin": {
         "tournament:my_matches",
     },
+    "LoginRequiredVisibleMixin(has_required_role=MyNotificationsView)": {
+        "tournament:my_notifications",
+    },
     "MatchEditAccessMixin": {
         "soccer:match_edit",
         "soccer:match_referee_app",
@@ -343,6 +346,7 @@ EXPECTED_GATES = {
         "core:home",
         "core:mail_click",
         "core:mail_open",
+        "core:notify_manage",
         "core:shortlink_redirect",
         "healthz",
         "referee_app_link",
