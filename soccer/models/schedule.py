@@ -65,7 +65,18 @@ class ScheduleTemplate(models.Model):
     referees_per_match = models.PositiveSmallIntegerField(
         default=1,
         validators=[MaxValueValidator(5)],
+        verbose_name="Minimum referees per match",
         help_text="Referees auto-place assigns to each match (0-5). Zero allows scheduling without referees.",
+    )
+    referees_per_match_max = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        validators=[MaxValueValidator(5)],
+        verbose_name="Maximum referees per match",
+        help_text=(
+            "The referee planner never gives a match more than this many (at most 5). "
+            "Blank: one more than the minimum."
+        ),
     )
     # Which conflicts of interest between a referee and a team are enforced (#382, #393):
     # auto-place never places such a pair, and a manual assignment asks for a confirmation.
@@ -106,6 +117,14 @@ class ScheduleTemplate(models.Model):
                 condition=models.Q(referees_per_match__lte=5), name="soccer_template_referees_max5"
             ),
             models.CheckConstraint(
+                condition=models.Q(referees_per_match_max__isnull=True)
+                | (
+                    models.Q(referees_per_match_max__lte=5)
+                    & models.Q(referees_per_match_max__gte=models.F("referees_per_match"))
+                ),
+                name="soccer_template_referees_max_range",
+            ),
+            models.CheckConstraint(
                 condition=models.Q(default_match_duration__gt=datetime.timedelta(0)),
                 name="soccer_scheduletemplate_match_duration_positive",
             ),
@@ -133,6 +152,14 @@ class ScheduleTemplate(models.Model):
 
     def clean(self):
         super().clean()
+        if (
+            self.referees_per_match_max is not None
+            and self.referees_per_match is not None
+            and self.referees_per_match_max < self.referees_per_match
+        ):
+            raise ValidationError(
+                {"referees_per_match_max": "The maximum cannot be below the minimum."}
+            )
         durations = (
             self.default_match_duration,
             self.default_period_duration,

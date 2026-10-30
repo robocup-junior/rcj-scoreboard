@@ -58,7 +58,7 @@
       </div>
       <div class="table-wrap">
         <table class="table table-sm">
-          <thead><tr><th>Match</th><th>Time</th><th>Field</th><th>Referees</th></tr></thead>
+          <thead><tr><th>Match</th><th>Time</th><th>Field</th><th>Referees</th><th>Importance</th></tr></thead>
           <tbody>
             {% for row in plan.proposed_placed %}
               <tr>
@@ -66,6 +66,7 @@
                 <td class="mono"><time datetime="{{ row.start_iso }}">{{ row.time_label }}</time></td>
                 <td>{{ row.field_name }}</td>
                 <td class="muted">{{ row.referee_names }}{% if row.staffing_label %} <span class="pill warn">{{ row.staffing_label }}</span>{% endif %}</td>
+                <td class="mono" data-importance title="{{ row.importance_why }}">{{ row.importance }}<span class="muted"> {{ row.importance_why }}</span></td>
               </tr>
             {% endfor %}
           </tbody>

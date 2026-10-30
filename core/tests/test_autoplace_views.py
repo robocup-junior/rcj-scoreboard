@@ -119,10 +119,12 @@ class TestConfirmPage:
         [row] = plan.proposed_placed
         assert row.match_code == Match.objects.get(stage=ready_stage).code
         assert row.field_name == "Field 1"
+        assert (row.importance, row.importance_why) == ("0.20", "Round-robin match")
         assert Referee.objects.get().last_name in row.referee_names
         assert row.start_iso.startswith(f"{ready_stage.league.tournament.start_date}T")
         body = resp.content.decode()
         assert "1 window, 3.0 h total" in body
+        assert "<th>Importance</th>" in body and "Round-robin match" in body
         assert "Will place — 1 match" in body
         assert f'action="{_url(ready_stage)}"' in body
         assert "disabled" not in body
@@ -294,12 +296,14 @@ class TestPost:
         referee = Referee.objects.get()
         assert placed["match_code"] == match.code
         assert placed["field_name"] == "Field 1"
+        assert (placed["importance"], placed["importance_why"]) == ("0.20", "Round-robin match")
         assert placed["referee_names"] == f"{referee.first_name} {referee.last_name}"
         # Progress, not a flash, tells the host what happened.
         assert list(get_messages(resp.wsgi_request)) == []
 
         body = host_client.get(resp.url).content.decode()
         assert "Auto-place:" in body and "1 match placed" in body
+        assert "Importance" in body and "Round-robin match" in body
         assert placed["time_label"] in body  # e.g. "Fri 1 May 09:00", in the tournament's zone
         assert placed["time_label"].endswith("09:00")
         assert f"{referee.first_name} {referee.last_name}" in body

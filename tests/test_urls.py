@@ -100,6 +100,7 @@ EXPECTED_GATES = {
         "tournament:referee_import",
         "tournament:referee_import_confirm",
         "tournament:referee_import_template",
+        "tournament:referee_plan_settings",
     },
     "CapabilityRequiredMixin(RESCUE_DOCS_CONFIGURE)": {
         "rescue:document_config",
@@ -278,6 +279,7 @@ EXPECTED_GATES = {
     "MatchEditAccessMixin(has_required_role=_RefereeAssignmentView)": {
         "soccer:match_referee_assign",
         "soccer:match_referee_remove",
+        "soccer:match_referee_pin",
     },
     "PublicOrMemberMixin": {
         "tournament:team_schedule",

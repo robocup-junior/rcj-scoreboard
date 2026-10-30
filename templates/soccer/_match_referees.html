@@ -15,6 +15,16 @@
             {% for warning in item.warnings %}
               <span class="text-warning small">⚠ {{ warning }}</span>
             {% endfor %}
+            <form method="post" class="d-inline" action="{% url 'soccer:match_referee_pin' slug=tournament.slug code=match.code mr_pk=item.mr.pk %}">
+              {% csrf_token %}
+              {% if item.mr.pinned %}
+                <span class="badge text-bg-secondary" title="The referee planner keeps this assignment, even when it re-plans.">Pinned</span>
+                <button type="submit" class="btn btn-sm btn-outline-secondary">Unpin</button>
+              {% else %}
+                <input type="hidden" name="pinned" value="on">
+                <button type="submit" class="btn btn-sm btn-outline-secondary" title="Keep this assignment when the referee planner re-plans.">Pin</button>
+              {% endif %}
+            </form>
             <form method="post" class="d-inline" action="{% url 'soccer:match_referee_remove' slug=tournament.slug code=match.code mr_pk=item.mr.pk %}">
               {% csrf_token %}
               <button type="submit" class="btn btn-sm btn-outline-danger">Remove</button>
