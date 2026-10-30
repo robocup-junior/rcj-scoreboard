@@ -479,6 +479,10 @@ COMMANDS = {
     "strip_robot_photo_metadata": (
         "allowed: sanitises stored originals losslessly, no DB rows change (test below)"
     ),
+    "sync_calendar_feeds": (
+        "allowed: skips archived tournaments itself and records nothing for them "
+        "(core/tests/test_ical_runner.py)"
+    ),
     "audit_schedule_templates": (
         "refused: --repair skips archived tournaments (reported) unless --force "
         "(soccer/tests/test_audit_schedule_templates_command.py)"
