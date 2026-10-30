@@ -229,6 +229,23 @@ REFEREE_APP_ANDROID_SHA256_FINGERPRINTS = env.list(
 REFEREE_APP_IOS_APP_IDS = env.list("REFEREE_APP_IOS_APP_IDS", default=[])
 REFEREE_APP_DEEPLINK_SCHEME = env("REFEREE_APP_DEEPLINK_SCHEME", default="rcjrefmate")
 
+# Absolute site URL without a trailing slash (also read by #184's mails). iCal export UIDs use
+# its host, and an import feed that points at this site is rejected as a loop.
+PUBLIC_BASE_URL = env("PUBLIC_BASE_URL", default="").rstrip("/")
+
+# iCal import and export (#411). The server fetches host-supplied URLs, so every cap is bounded.
+ICAL_MAX_BYTES = env.int("ICAL_MAX_BYTES", default=5 * 1024 * 1024)
+ICAL_MAX_EVENTS = env.int("ICAL_MAX_EVENTS", default=5000)
+ICAL_EXPORT_MAX_EVENTS = env.int("ICAL_EXPORT_MAX_EVENTS", default=5000)
+ICAL_FEEDS_PER_TOURNAMENT = env.int("ICAL_FEEDS_PER_TOURNAMENT", default=10)
+ICAL_CONNECT_TIMEOUT = env.int("ICAL_CONNECT_TIMEOUT", default=5)
+ICAL_READ_TIMEOUT = env.int("ICAL_READ_TIMEOUT", default=10)
+# Wall-clock budget for one whole fetch, redirects included.
+ICAL_FETCH_TIMEOUT = env.int("ICAL_FETCH_TIMEOUT", default=15)
+ICAL_MAX_REDIRECTS = 3
+# https is 443 unless a deployment lists more ports (e.g. a self-hosted Nextcloud on 8443).
+ICAL_ALLOWED_PORTS = tuple(env.list("ICAL_ALLOWED_PORTS", cast=int, default=[443]))
+
 # Production-safety tripwires: refuse to boot with DEBUG=False on dev config.
 if not DEBUG:
     if SECRET_KEY == _DEV_SECRET_KEY:
@@ -269,6 +286,17 @@ if not DEBUG:
         )
     if LOGIN_EMAILS_PER_HOUR < 1:
         raise ImproperlyConfigured("LOGIN_EMAILS_PER_HOUR must be at least 1.")
+    for _ical_name in (
+        "ICAL_MAX_BYTES",
+        "ICAL_MAX_EVENTS",
+        "ICAL_EXPORT_MAX_EVENTS",
+        "ICAL_FEEDS_PER_TOURNAMENT",
+        "ICAL_CONNECT_TIMEOUT",
+        "ICAL_READ_TIMEOUT",
+        "ICAL_FETCH_TIMEOUT",
+    ):
+        if globals()[_ical_name] < 1:
+            raise ImproperlyConfigured(f"{_ical_name} must be at least 1.")
     SESSION_COOKIE_SECURE = env.bool("SESSION_COOKIE_SECURE", default=True)
     CSRF_COOKIE_SECURE = env.bool("CSRF_COOKIE_SECURE", default=True)
     # Default on only behind a trusted proxy; otherwise is_secure() is always False and
