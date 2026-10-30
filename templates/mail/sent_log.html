@@ -3,6 +3,8 @@
 {% block tournament_heading %}Mail &middot; sent log{% endblock %}
 
 {% block tournament_actions %}
+  <a class="btn btn-outline-secondary" href="{% url 'tournament:notification_log' slug=tournament.slug %}">Notification log</a>
+  {% if "tournament.settings" in nav_caps %}<a class="btn btn-outline-secondary" href="{% url 'tournament:notification_settings' slug=tournament.slug %}">Notifications</a>{% endif %}
   <a class="btn btn-outline-secondary" href="{% url 'tournament:mail_template_list' slug=tournament.slug %}">Templates</a>
   <a class="btn btn-primary" href="{% url 'tournament:mail_compose' slug=tournament.slug %}">Compose</a>
 {% endblock %}
@@ -16,6 +18,15 @@
         <option value="">All teams</option>
         {% for t in teams %}
           <option value="{{ t.pk }}" {% if selected_team == t.pk|stringformat:"s" %}selected{% endif %}>{{ t.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="form-label" for="filter-kind">Kind</label>
+      <select id="filter-kind" name="kind" class="form-select">
+        <option value="">All mail</option>
+        {% for value, label in kinds %}
+          <option value="{{ value }}" {% if selected_kind == value %}selected{% endif %}>{{ label }}</option>
         {% endfor %}
       </select>
     </div>
@@ -49,7 +60,7 @@
             <tr>
               <td class="stack-title">{{ email.to_email }}</td>
               <td>{{ email.team.name|default:"—" }}</td>
-              <td>{{ email.subject }}</td>
+              <td>{{ email.subject }}{% if email.kind == "notification" %} <span class="pill mute">notification</span>{% endif %}</td>
               <td><span class="pill {{ email.pill_class }}">{{ email.get_status_display }}</span></td>
               <td>{{ email.created_at|date:"Y-m-d H:i" }}</td>
               <td style="text-align:right">

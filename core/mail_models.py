@@ -51,9 +51,14 @@ class OutboundEmail(models.Model):
         CLICKED = "clicked", "Clicked"
         ERROR = "error", "Error"
 
+    class Kind(models.TextChoices):
+        COMPOSE = "compose", "Composed by a host"
+        NOTIFICATION = "notification", "Notification"
+
     tournament = models.ForeignKey(
         "core.Tournament", on_delete=models.CASCADE, related_name="outbound_emails"
     )
+    kind = models.CharField(max_length=12, choices=Kind.choices, default=Kind.COMPOSE)
     team = models.ForeignKey(
         "core.Team", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )

@@ -52,6 +52,13 @@ UNAUDITED = {
     "core.UserPreference": "personal UI state",
     "core.OutboundEmail": "the send log is its own record",
     "core.MailTemplate": "not yet decided: mail wording",
+    "core.NotificationDelivery": "the notification outbox is itself the log of what was sent",
+    "core.NotificationRecipientState": "planner bookkeeping: who was baselined",
+    "core.NotifiedItemState": "planner bookkeeping: what each person was last told",
+    "core.TeamFollow": (
+        "a visitor's address, like Volunteer; its own events trail records what happened"
+    ),
+    "core.NotifierStatus": "worker heartbeat singleton",
     "core.ShortLink": "redirect rule plus a click counter",
     "soccer.MatchCapabilityToken": (
         "scoped but not registered: revokes are logged by hand and the secret hash must "

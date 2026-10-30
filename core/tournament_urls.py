@@ -3,6 +3,7 @@
 from django.urls import include, path
 
 from core import mail_views
+from core.notifications import views as notification_views
 from core.views import (
     activity,
     calendar,
@@ -133,6 +134,11 @@ league_patterns = [
     path("stages/<int:pk>/", include(stage_patterns)),
     path("teams/", team.TeamListView.as_view(), name="team_list"),
     path("teams/<int:team_pk>/schedule/", team.TeamScheduleView.as_view(), name="team_schedule"),
+    path(
+        "teams/<int:team_pk>/follow/",
+        notification_views.TeamFollowView.as_view(),
+        name="team_follow",
+    ),
     path("teams/new/", team.TeamCreateView.as_view(), name="team_create"),
     path("teams/<int:pk>/edit/", team.TeamUpdateView.as_view(), name="team_edit"),
     path("teams/<int:pk>/delete/", team.TeamDeleteView.as_view(), name="team_delete"),
@@ -314,6 +320,26 @@ urlpatterns = [
         "mail/sent/<int:pk>/",
         mail_views.MailDetailView.as_view(),
         name="mail_detail",
+    ),
+    path(
+        "notifications/settings/",
+        notification_views.NotificationSettingsView.as_view(),
+        name="notification_settings",
+    ),
+    path(
+        "notifications/",
+        notification_views.NotificationLogView.as_view(),
+        name="notification_log",
+    ),
+    path(
+        "notifications/lookup/",
+        notification_views.NotificationLookupView.as_view(),
+        name="notification_lookup",
+    ),
+    path(
+        "notifications/me/",
+        notification_views.MyNotificationsView.as_view(),
+        name="my_notifications",
     ),
     path(
         "mail/templates/",

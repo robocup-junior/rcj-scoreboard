@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Stop following · RCJ Scoreboard{% endblock %}
+{% block content %}
+<div class="container" style="max-width: 36rem;">
+  <h1 class="h3 mt-4">Following a team</h1>
+  {% if limited %}<p>Too many requests from your network. Please try again later.</p>
+  {% elif not follow %}<p>This link is not valid any more.</p>
+  {% elif done %}<div class="alert alert-success" role="status">You no longer follow {{ follow.team.name }}.</div>
+  {% elif follow.unsubscribed_at %}<p>You do not follow {{ follow.team.name }}.</p>
+  {% else %}
+    <p>You follow <strong>{{ follow.team.name }}</strong> at {{ follow.tournament.name }}.</p>
+    <form method="post"><button class="btn btn-outline-danger" type="submit">Stop following</button></form>
+  {% endif %}
+</div>
+{% endblock %}

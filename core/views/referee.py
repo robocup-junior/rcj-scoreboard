@@ -34,6 +34,7 @@ from core.mixins import (
 )
 from core.models import Team
 from core.nav import NextUrlMixin, safe_next_url
+from core.notifications.optin import own_toggle
 from core.roles import Cap, Sport
 from core.saved_filters import (
     FilterSpec,
@@ -260,6 +261,11 @@ class MyMatchesView(_ScheduleMixin, LoginRequiredVisibleMixin, TemplateView):
             raise Http404("You are not a referee in this tournament.")
         return referee
 
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["notify"] = own_toggle(self.request.user, self.tournament)
+        return ctx
+
 
 # Referee and conflict writes re-check the archive on the locked tournament row (#213).
 class _RefereeFormMixin(
@@ -271,7 +277,11 @@ class _RefereeFormMixin(
     capability_sport = Sport.SOCCER
 
     def get_form_kwargs(self):
-        return {**super().get_form_kwargs(), "tournament": self.tournament}
+        return {
+            **super().get_form_kwargs(),
+            "tournament": self.tournament,
+            "recorded_by": self.request.user,
+        }
 
     def form_valid(self, form):
         before = form.instance.user_id
@@ -285,6 +295,7 @@ class _RefereeFormMixin(
                 form.sync_conflicts(self.object)
                 form.sync_affiliation(self.object)
                 form.save_initial_availability(self.object)
+                form.record_notification_choice(self.object)
                 if self.object.user_id not in (None, before):
                     # An existing account was linked just now: it gets the default roles the
                     # person saving may grant, as on the other add forms. After the conflict

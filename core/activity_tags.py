@@ -180,6 +180,8 @@ TAGS: dict[str, Tags] = {
         on_update=frozenset({"leagues__id"}),
         links={"leagues": "league_ids"},
     ),
+    "core.NotificationOptIn": _none(SETUP, "consent is keyed by address, not by team"),
+    "core.NotificationSettings": _none(SETUP, "notification switches are tournament-wide"),
     "core.StaffGrant": _none(ACCESS, "a role over the whole tournament"),
     "core.TournamentMembership": _none(ACCESS, "a host of the whole tournament"),
     "core.Volunteer": _none(SETUP, "volunteers are tournament-wide"),

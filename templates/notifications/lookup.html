@@ -1,0 +1,36 @@
+{% extends "tournament/_base_tournament.html" %}
+{% block tournament_heading %}Notifications &middot; why wasn't I notified?{% endblock %}
+{% block tournament_content %}
+<form method="get" class="d-flex gap-2 mb-3">
+  <input class="form-control" type="email" name="email" value="{{ email }}" placeholder="Address to check" aria-label="Address to check">
+  <button class="btn btn-primary" type="submit">Check</button>
+</form>
+{% if notifier_stale %}<div class="alert alert-warning">The notifier is not running, so nothing is being sent. Queued mail waits.</div>{% endif %}
+{% if email %}
+  <div class="panel mb-3"><div class="panel-body">
+    <p class="mb-1"><strong>Roles:</strong>
+      {% for t in teams %}contact of {{ t.name }}{% if not forloop.last %}, {% endif %}{% endfor %}
+      {% for r in referees %}referee {{ r.first_name }} {{ r.last_name }}{% endfor %}
+      {% if not teams and not referees %}none found{% endif %}</p>
+    <p class="mb-1"><strong>Consent:</strong>
+      {% if optin %}{% if optin.active %}opted in{% else %}opted out{% endif %} ({{ optin.get_source_display }}{% if optin.recorded_by %}, recorded by {{ optin.recorded_by.email }}{% endif %}, {{ optin.opted_in_at|date:"Y-m-d H:i" }}){% if optin.consent_note %}: {{ optin.consent_note }}{% endif %}{% else %}no record{% endif %}</p>
+    {% if optin %}<p class="mb-0"><strong>Wants:</strong> reminders {{ optin.reminders|yesno:"yes,no" }}, change notices {{ optin.changes|yesno:"yes,no" }}</p>{% endif %}
+  </div></div>
+  {% for reason in reasons %}<div class="alert alert-warning">{{ reason }}</div>{% endfor %}
+  {% if held %}<div class="alert alert-info">Pending changes are held: {{ held }}.</div>{% endif %}
+  {% if rows %}
+  <div class="panel mb-3"><div class="table-wrap"><table class="table table-sm stack" aria-label="Tracked items">
+    <thead><tr><th>Item</th><th>Last told</th><th>Now</th><th>Pending since</th><th>Next</th></tr></thead>
+    <tbody>{% for r in rows %}<tr>
+      <td class="stack-title">{{ r.title }}</td>
+      <td>{% if r.told %}{{ r.told.start|default:"no time" }}, {{ r.told.field|default:"no field" }}{% else %}nothing yet{% endif %}</td>
+      <td>{% if r.now %}{{ r.now.start|default:"no time" }}, {{ r.now.field|default:"no field" }}{% else %}gone{% endif %}</td>
+      <td>{{ r.pending|date:"Y-m-d H:i"|default:"" }}</td>
+      <td>{{ r.note }}</td></tr>{% endfor %}</tbody></table></div></div>
+  {% endif %}
+  <div class="panel"><div class="panel-head"><div class="panel-title">Last notifications</div></div>
+    {% if deliveries %}<ul class="list-unstyled p-3 mb-0">{% for d in deliveries %}
+      <li>{{ d.created_at|date:"Y-m-d H:i" }}: {{ d.get_kind_display }}, {{ d.get_status_display }}{% if d.reason %} ({{ d.reason }}){% endif %}: {{ d.subject }}</li>{% endfor %}</ul>
+    {% else %}<div class="panel-empty">None.</div>{% endif %}</div>
+{% endif %}
+{% endblock %}

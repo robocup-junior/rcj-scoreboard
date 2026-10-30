@@ -1,0 +1,224 @@
+"""Public follow by email: double opt-in, abuse limits, public data only (#184, PR 5)."""
+
+import datetime as dt
+
+import pytest
+from django.core import mail
+from django.core.cache import cache
+from django.test import Client, override_settings
+from django.urls import reverse
+
+from core.models import NotificationDelivery, NotificationSettings, TeamFollow
+from core.notifications import outbox
+from core.notifications.audience import audience
+from core.notifications.planner import plan_tournament
+from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, TournamentFactory
+from soccer.tests.factories import MatchFactory
+from tests.helpers import make_caller
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture(autouse=True)
+def _clean():
+    cache.clear()
+    with override_settings(PUBLIC_BASE_URL="https://x.example.test"):
+        yield
+
+
+@pytest.fixture
+def world():
+    tournament = TournamentFactory(
+        timezone="UTC",
+        start_date=dt.date(2030, 3, 14),
+        end_date=dt.date(2030, 3, 16),
+        is_public=True,
+    )
+    NotificationSettings.objects.create(
+        tournament=tournament, enabled=True, public_follow_enabled=True
+    )
+    league = LeagueFactory(tournament=tournament)
+    team = TeamFactory(league=league)
+
+    class W:
+        pass
+
+    w = W()
+    w.tournament, w.league, w.team = tournament, league, team
+    w.url = reverse(
+        "tournament:team_follow",
+        kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "team_pk": team.pk},
+    )
+    return w
+
+
+def set_follow(on):
+    conf = NotificationSettings.objects.get()
+    conf.public_follow_enabled = on
+    conf.save()
+
+
+def follow(client, w, email="v@example.test", **extra):
+    return client.post(w.url, {"email": email}, **extra)
+
+
+def test_follow_queues_one_confirmation_and_says_nothing_specific(client, world):
+    response = follow(client, world, follow=True)
+    assert b"If this address can receive mail" in response.content
+    f = TeamFollow.objects.get()
+    assert f.confirmed_at is None and not f.active
+    d = NotificationDelivery.objects.get()
+    assert d.kind == "follow_confirm" and d.payload["link_path"] == f"/notify/confirm/{f.token}/"
+    assert list(d.teams.all()) == [world.team]
+
+
+def test_the_answer_is_the_same_for_an_address_already_following(client, world):
+    first = follow(client, world, follow=True).content
+    f = TeamFollow.objects.get()
+    f.confirmed_at = f.created_at
+    f.save()
+    second = follow(client, world, follow=True).content
+    assert b"If this address can receive mail" in second
+    assert NotificationDelivery.objects.count() == 1  # nothing more sent
+    assert first and second
+
+
+def test_confirm_needs_a_post_so_prefetching_scanners_cannot_confirm(client, world):
+    follow(client, world)
+    f = TeamFollow.objects.get()
+    url = reverse("core:notify_confirm", args=[f.token])
+    assert client.get(url).status_code == 200
+    f.refresh_from_db()
+    assert f.confirmed_at is None
+    assert client.post(url).status_code == 200
+    f.refresh_from_db()
+    assert f.active and [e["event"] for e in f.events] == ["requested", "confirmed"]
+
+
+def test_unknown_confirm_and_follow_tokens_get_neutral_pages(client):
+    for name in ("core:notify_confirm", "core:notify_follow"):
+        for method in (client.get, client.post):
+            r = method(reverse(name, args=["nope"]))
+            assert r.status_code == 200 and b"not valid any more" in r.content
+
+
+def test_one_click_unfollow_needs_no_csrf_and_works_on_archived(world):
+    f = TeamFollow.objects.create(
+        tournament=world.tournament,
+        team=world.team,
+        email="v@example.test",
+        confirmed_at=dt.datetime.now(dt.UTC),
+    )
+    world.tournament.is_archived = True
+    world.tournament.save()
+    strict = Client(enforce_csrf_checks=True)
+    r = strict.post(
+        reverse("core:notify_follow", args=[f.token]), {"List-Unsubscribe": "One-Click"}
+    )
+    assert r.status_code == 200
+    f.refresh_from_db()
+    assert f.unsubscribed_at is not None
+
+
+def test_followers_are_in_the_audience_only_when_confirmed_and_the_feature_is_on(world):
+    f = TeamFollow.objects.create(
+        tournament=world.tournament, team=world.team, email="v@example.test"
+    )
+    assert audience(world.tournament) == {}
+    f.confirmed_at = dt.datetime.now(dt.UTC)
+    f.save()
+    assert set(audience(world.tournament)) == {"v@example.test"}
+    set_follow(False)
+    assert audience(world.tournament) == {}
+
+
+def test_followers_get_public_matches_and_never_draft_stage_matches(world):
+    TeamFollow.objects.create(
+        tournament=world.tournament,
+        team=world.team,
+        email="v@example.test",
+        confirmed_at=dt.datetime.now(dt.UTC),
+    )
+    open_stage = StageFactory(league=world.league, status="open")
+    draft = StageFactory(league=world.league, status="draft")
+    for stage, name in ((open_stage, "PublicRival"), (draft, "DraftRival")):
+        MatchFactory(
+            stage=stage,
+            home_team=world.team,
+            away_team=TeamFactory(league=world.league, name=name),
+            scheduled_start=dt.datetime(2030, 3, 14, 14, tzinfo=dt.UTC),
+        )
+    plan_tournament(world.tournament, dt.datetime(2030, 3, 14, 8, tzinfo=dt.UTC))
+    plan_tournament(world.tournament, dt.datetime(2030, 3, 14, 13, 40, tzinfo=dt.UTC))
+    d = NotificationDelivery.objects.get(kind="reminder")
+    assert "PublicRival" in str(d.payload) and "DraftRival" not in str(d.payload)
+    assert d.payload["manage_path"].startswith("/notify/follow/")
+
+
+def test_the_confirmation_mail_is_sent_through_the_outbox(client, world):
+    follow(client, world)
+    assert outbox.drain().sent == 1
+    body = mail.outbox[0].body
+    assert "Confirm following" in body and "this address was entered" in body
+
+
+def test_limits_per_address_per_ip_and_site_wide_give_the_same_answer_and_no_mail(client, world):
+    for _ in range(4):
+        follow(client, world, "same@example.test")
+    assert NotificationDelivery.objects.filter(email="same@example.test").count() == 3
+    cache.clear()
+    for i in range(12):
+        follow(client, world, f"p{i}@example.test")
+    assert NotificationDelivery.objects.filter(email__startswith="p").count() == 10
+    cache.clear()
+    with override_settings(FOLLOW_EMAILS_PER_HOUR=1):
+        r = follow(client, world, "late@example.test", follow=True)
+        assert b"If this address can receive mail" in r.content
+    assert not NotificationDelivery.objects.filter(email="late@example.test").exists()
+
+
+def test_off_by_default_and_archived_tournaments_refuse(client, world):
+    set_follow(False)
+    assert follow(client, world).status_code == 302
+    assert not TeamFollow.objects.exists()
+    set_follow(True)
+    world.tournament.is_archived = True
+    world.tournament.save()
+    assert follow(client, world).status_code == 423
+    assert not TeamFollow.objects.exists()
+
+
+def test_the_follow_form_shows_only_when_enabled(client, world):
+    world.tournament.is_public = True
+    world.tournament.save()
+    page = reverse(
+        "tournament:team_schedule",
+        kwargs={
+            "slug": world.tournament.slug,
+            "abbrev": world.league.abbrev,
+            "team_pk": world.team.pk,
+        },
+    )
+    assert b"Follow this team by email" in client.get(page).content
+    set_follow(False)
+    assert b"Follow this team by email" not in client.get(page).content
+
+
+def test_archiving_deletes_follows_and_item_state(world):
+    from core.notifications.archive import purge_for_archive
+
+    TeamFollow.objects.create(tournament=world.tournament, team=world.team, email="v@example.test")
+    purge_for_archive(world.tournament)
+    assert not TeamFollow.objects.exists()
+
+
+def test_only_hosts_see_follower_addresses_in_the_log(client, world):
+    d = NotificationDelivery.objects.create(
+        tournament=world.tournament, email="v@example.test", kind="follow_confirm", subject="c"
+    )
+    d.teams.add(world.team)
+    log = reverse("tournament:notification_log", kwargs={"slug": world.tournament.slug})
+    client.force_login(make_caller("soccer.committee", world.tournament))
+    assert b"v@example.test" not in client.get(log).content
+    client.force_login(make_caller("host", world.tournament))
+    assert b"v@example.test" in client.get(log).content

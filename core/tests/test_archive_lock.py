@@ -83,6 +83,8 @@ READ_ONLY = frozenset(
         "tournament:my_matches",
         "tournament:mail_sent_log",
         "tournament:mail_detail",
+        "tournament:notification_log",
+        "tournament:notification_lookup",
         "tournament:mail_template_list",
         "soccer:next_matches",
         "soccer:league_next_matches",
@@ -134,6 +136,9 @@ LOCKED = frozenset(
         "tournament:edit",
         "tournament:schedule_settings",
         "tournament:referee_plan_settings",
+        "tournament:notification_settings",
+        "tournament:my_notifications",
+        "tournament:team_follow",
         "tournament:delete",
         "tournament:catigoal_refresh",
         "tournament:league_create",
@@ -291,6 +296,10 @@ R_TELEMETRY = (
     "mail tracking: records opens/clicks of mail already sent, also for an archived "
     "tournament (open question, pinned below)"
 )
+R_PRIVACY = (
+    "token link: opting out only removes consent and stays allowed when archived; switching "
+    "on is refused in the view (tests in test_notifications_optin.py)"
+)
 R_DJANGO_ADMIN = "Django admin: deliberately not locked (open product decision in #213)"
 R_DEBUG_MEDIA = "DEBUG-only file serving; reads only"
 
@@ -316,6 +325,9 @@ ROOT = {
     "soccer_api:match_result": R_API,
     "core:mail_open": R_TELEMETRY,
     "core:mail_click": R_TELEMETRY,
+    "core:notify_manage": R_PRIVACY,
+    "core:notify_confirm": R_PRIVACY,
+    "core:notify_follow": R_PRIVACY,
     "core:my_teams": R_NONE,  # lists the caller's teams; writes nothing
     "core:sport_order": R_NONE,  # the user's own sidebar order, not tournament rows
 }
@@ -621,6 +633,27 @@ def _mail_to_a_mentor(world):
     return {"teams": [team.pk], "subject": "Hello", "html_body": "<p>Hi</p>", "plain_body": ""}
 
 
+def _host_is_a_contact(world):
+    # The route is for a team's contacts and linked referees; make the writing host one.
+    from core.models import TournamentMembership
+
+    for membership in TournamentMembership.objects.filter(tournament=world.tournament, role="host"):
+        world.team["soccer"].contacts.get_or_create(
+            email=membership.user.email, defaults={"kind": "mentor"}
+        )
+    return {"action": "on"}
+
+
+def _follow_a_team(world):
+    from core.models import NotificationSettings
+
+    NotificationSettings.objects.update_or_create(
+        tournament=world.tournament,
+        defaults={"enabled": True, "public_follow_enabled": True},
+    )
+    return {"email": "visitor@example.test"}
+
+
 def _team_with_a_contact(world):
     # The team form saves its contact formset (#359) in the same request.
     return {
@@ -702,6 +735,12 @@ VALID_WRITES = {
     "tournament:field_edit": (_field_for_soccer_only, {}),
     "tournament:field_edit_all": (_field_for_soccer_only, {}),
     "tournament:mail_compose": (lambda w: _mail_to_a_mentor(w), {}),
+    "tournament:team_follow": (_follow_a_team, {}),
+    "tournament:my_notifications": (lambda w: _host_is_a_contact(w), {}),
+    "tournament:notification_settings": (
+        lambda w: {"reminders_enabled": "on", "reminder_lead_minutes": "30", "batch_minutes": "10"},
+        {},
+    ),
     "soccer:match_result_json": (
         lambda w: {"home_goals": 1, "away_goals": 0, "version": w.match.version},
         {"content_type": "application/json"},
@@ -872,10 +911,16 @@ def test_a_portal_write_is_locked_for_every_credential(name, credential, setting
 # Public pages with a write: the view's own permission check comes before the lock
 # ---------------------------------------------------------------------------
 
+# Writes open to every visitor on purpose: following a team is the feature. Their archived
+# answer (423, nothing written) is tested in test_notifications_follow.py.
+_OPEN_TO_VISITORS = {"tournament:team_follow"}
+
 _PUBLIC_WRITES = sorted(
     r.name
     for r in TOURNAMENT_ROUTES
-    if issubclass(r.view, PublicOrMemberMixin) and unsafe_methods(r.view)
+    if issubclass(r.view, PublicOrMemberMixin)
+    and unsafe_methods(r.view)
+    and r.name not in _OPEN_TO_VISITORS
 )
 
 
