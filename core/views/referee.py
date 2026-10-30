@@ -7,10 +7,12 @@ Mutations need ``referees.manage``; a conflict's ``reason`` is host-only
 import zoneinfo
 from functools import cached_property
 
+from django.contrib import messages
 from django.db import transaction
 from django.db.models import Count, F, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
+from django.views import View
 from django.views.generic import FormView, ListView, TemplateView
 from django.views.generic.edit import CreateView, UpdateView
 
@@ -42,6 +44,7 @@ from core.saved_filters import (
 from core.schedule import partition_assignments, referee_assignments_qs
 from soccer.assignments import UnassignNeedsConfirmation
 from soccer.models import Referee, RefereePlanSettings
+from soccer.past_events import counts_for
 
 
 def _full_name(referee) -> str:
@@ -154,6 +157,15 @@ class RefereeDetailView(NextUrlMixin, PublicOrMemberMixin, _RefereeScopedMixin, 
         if ctx["can_see_availability"]:
             ctx["availability"] = referee.availability.order_by("starts_at")
         if manages:
+            ctx["past_events"] = counts = counts_for(referee)
+            # A stored number that differs from our records: ask which to take, never replace.
+            ctx["past_events_choices"] = (
+                [counts.suggested]
+                if referee.past_events is not None
+                and counts.suggested is not None
+                and counts.suggested != referee.past_events
+                else []
+            )
             # Inline "add window" form; errors re-render the dedicated create page.
             ctx["availability_form"] = RefereeAvailabilityForm(referee=referee)
             ctx["can_see_reasons"] = can_see_reasons = self.staff_sees_reasons()
@@ -164,6 +176,25 @@ class RefereeDetailView(NextUrlMixin, PublicOrMemberMixin, _RefereeScopedMixin, 
                 referee=referee, can_see_reasons=can_see_reasons
             )
         return ctx
+
+
+class RefereePastEventsView(
+    TournamentLockedPostMixin, CapabilityRequiredMixin, _RefereeScopedMixin, View
+):
+    """Set the number of past events to one the host chose (never decided for them)."""
+
+    required_caps = Cap.REFEREES_MANAGE
+
+    def post(self, request, *args, **kwargs):
+        referee = self.referee
+        raw = (request.POST.get("past_events") or "").strip()
+        if raw.isdigit() and int(raw) <= 32767:
+            referee.past_events = int(raw)
+            referee.save(update_fields=["past_events"])
+            messages.success(request, f"Past events set to {raw}.")
+        else:
+            messages.error(request, "Choose a whole number of past events.")
+        return redirect(self.referee_detail_url())
 
 
 class _ScheduleMixin:
