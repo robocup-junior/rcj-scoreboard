@@ -692,6 +692,7 @@ def _attempt_match(
                 "start_iso": without_rest[0].isoformat(),
                 "field_id": without_rest[1].pk,
                 "field_name": without_rest[1].name,
+                "not_before_iso": not_before.isoformat() if not_before else "",
                 "message": f"only fits by giving a team less than the rest between matches "
                 f"({without_rest[0]:%H:%M} on {without_rest[1].name})",
             },

@@ -733,6 +733,9 @@ class ScheduleTemplateForm(forms.ModelForm):
         "conflict_rule_recorded",
         "conflict_rule_organization",
         "conflict_rule_region",
+        "rest_suggest_candidates",
+        "rest_spread_evenly",
+        "rest_prefer_low_stakes",
         "autoplace_enabled",
         "conflict_rules_shown",
     ]
@@ -747,6 +750,9 @@ class ScheduleTemplateForm(forms.ModelForm):
             "conflict_rule_recorded",
             "conflict_rule_organization",
             "conflict_rule_region",
+            "rest_suggest_candidates",
+            "rest_spread_evenly",
+            "rest_prefer_low_stakes",
             "autoplace_enabled",
         ]
         help_texts = {

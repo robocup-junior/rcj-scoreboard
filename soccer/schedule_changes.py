@@ -16,6 +16,7 @@ from core.models import Field
 from soccer.fixtures.common import actor_context
 from soccer.models import Match, MatchReferee, Referee
 from soccer.models.referee import conflict_of_interest_label
+from soccer.schedule_problems import BLOCKED_PERIOD, TEAM_REST
 from soccer.scheduling import (
     PlannedPlacement,
     Unplaced,
@@ -252,7 +253,7 @@ def _block_label(block, tz):
     return f"{block.name} ({start:%H:%M}-{end:%H:%M})"
 
 
-def _apply_changes(changes, *, persist, confirm_blocked=False):
+def _apply_changes(changes, *, persist, confirm_blocked=False, accepted_problems=frozenset()):
     placements = _fresh_changes(changes)
     state = _build_preload(
         placements[0].match.stage,
@@ -284,16 +285,26 @@ def _apply_changes(changes, *, persist, confirm_blocked=False):
             confirmed[placement.match.pk] = ", ".join(_block_label(b, tz) for b in overlaps)
     for pk, who in rest_short.items():
         rest_confirmed[pk] = who
-    if (confirmed or rest_confirmed) and not confirm_blocked:
+
+    # ``confirm_blocked`` accepts every warning; ``accepted_problems`` only the named
+    # ``(match pk, kind)`` pairs, so a confirmed rest clash does not also wave a blocked period.
+    def _accepted(kind, pk):
+        return confirm_blocked or (pk, kind) in accepted_problems
+
+    open_blocked = {
+        pk: label for pk, label in confirmed.items() if not _accepted(BLOCKED_PERIOD, pk)
+    }
+    open_rest = {pk: who for pk, who in rest_confirmed.items() if not _accepted(TEAM_REST, pk)}
+    if open_blocked or open_rest:
         by_pk = {p.match.pk: p.match for p in placements}
         warnings = [
             f"{by_pk[pk].code}: this is during a blocked period: {label}. "
             "Confirm to place it there anyway."
-            for pk, label in confirmed.items()
+            for pk, label in open_blocked.items()
         ] + [
             f"{by_pk[pk].code}: the {who} would get less rest than the {rest_slots_label(by_pk[pk])} "
             "between matches. Confirm to place it there anyway."
-            for pk, who in rest_confirmed.items()
+            for pk, who in open_rest.items()
         ]
         raise ScheduleChangeError(warnings, needs_confirm=True)
     if persist:
@@ -363,19 +374,24 @@ def _lock_schedule(stage):
         raise ScheduleChangeError([str(exc)]) from exc
 
 
-def change_schedule(changes, *, actor=None, persist=True, confirm_blocked=False):
+def change_schedule(
+    changes, *, actor=None, persist=True, confirm_blocked=False, accepted_problems=frozenset()
+):
     """All selected rows change together, or none do. Preview follows the same checks.
 
     A slot that overlaps a blocked period is refused (``needs_confirm``) unless
-    ``confirm_blocked``; a confirmed placement is logged on the match.
+    ``confirm_blocked``; a confirmed placement is logged on the match. ``accepted_problems`` is
+    a set of ``(match pk, kind)`` pairs (``schedule_problems.TEAM_REST`` or ``BLOCKED_PERIOD``)
+    the host confirmed: those pass, any other warning still stops the change.
     """
+    kwargs = {"confirm_blocked": confirm_blocked, "accepted_problems": frozenset(accepted_problems)}
     if not persist:
-        return _apply_changes(changes, persist=False, confirm_blocked=confirm_blocked)
+        return _apply_changes(changes, persist=False, **kwargs)
     if not changes:
         raise ScheduleChangeError(["Select at least one match."])
     with transaction.atomic(), actor_context(actor):
         _lock_schedule(changes[0].match.stage)
-        return _apply_changes(changes, persist=True, confirm_blocked=confirm_blocked)
+        return _apply_changes(changes, persist=True, **kwargs)
 
 
 def resolve_match(match, *, version, actor=None):

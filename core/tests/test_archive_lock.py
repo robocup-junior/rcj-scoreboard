@@ -269,6 +269,7 @@ LOCKED = frozenset(
         "tournament:event_block_delete",
         "soccer:match_schedule",
         "soccer:stage_schedule",
+        "soccer:stage_rest_clashes",
     }
 )
 
