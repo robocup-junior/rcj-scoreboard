@@ -76,7 +76,7 @@ SPORTS: tuple[Sport, ...] = (
                 "Document submissions, reviewers and review status per league.",
                 "rescue:document_admin",
                 ("rescue:document_",),
-                Cap.RESCUE_DOCS_CONFIGURE,
+                Cap.DOCS_CONFIGURE,
             ),
             Tool(
                 "Cabinet",

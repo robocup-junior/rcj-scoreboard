@@ -404,7 +404,7 @@ class RescueReviewConfigView(CapabilityRequiredMixin, LeagueScopedMixin, Templat
     ``rescue_document_builder.js``, posting one whole-tree JSON payload
     that :func:`sync_review_blocks` diffs against the existing rows."""
 
-    required_caps = Cap.RESCUE_DOCS_CONFIGURE
+    required_caps = Cap.DOCS_CONFIGURE
 
     template_name = "rescue/document_review_config.html"
 
@@ -493,7 +493,7 @@ class RescueReviewAssignmentView(CapabilityRequiredMixin, LeagueScopedMixin, Tem
     is a preview-then-confirm two-step, mirroring
     ``rescue.views.RescueScheduleView``'s CSV tab."""
 
-    required_caps = Cap.RESCUE_DOCS_CONFIGURE
+    required_caps = Cap.DOCS_CONFIGURE
 
     template_name = "rescue/document_review_assignments.html"
 
@@ -676,7 +676,7 @@ class RescueReviewStatusView(CapabilityRequiredMixin, LeagueScopedMixin, View):
     reviewers are left out of the reminder body entirely, and a reviewer
     with zero pending work has no reminder to send at all."""
 
-    required_caps = Cap.RESCUE_DOCS_CONFIGURE
+    required_caps = Cap.DOCS_CONFIGURE
 
     template_name = "rescue/document_review_status.html"
 
@@ -799,7 +799,7 @@ class _ReviewerOrHostRequiredMixin(RoleRequiredMixin):
     ``RescueDocumentReviewer`` for this league. Source: ``auth.
     authCompetitionRole(req.user, competitionId, "INTERVIEW")`` is checked
     standalone on the reviewer endpoints -- hosts and the rescue committee
-    additionally always pass here via ``Cap.RESCUE_DOCS_CONFIGURE``.
+    additionally always pass here via ``Cap.DOCS_CONFIGURE``.
 
     Must combine with ``LeagueScopedMixin`` ahead of this class in the
     bases list -- MRO resolves ``self.league`` from there
@@ -809,12 +809,10 @@ class _ReviewerOrHostRequiredMixin(RoleRequiredMixin):
 
     def can_configure_docs(self) -> bool:
         """Whether the caller may configure this league's documents (sees every block)."""
-        return Cap.RESCUE_DOCS_CONFIGURE in self.staff.caps(self.league)
+        return Cap.DOCS_CONFIGURE in self.staff.caps(self.league)
 
     def has_required_role(self, user, tournament) -> bool:
-        return bool(
-            self.staff.caps(self.league) & {Cap.RESCUE_DOCS_CONFIGURE, Cap.RESCUE_DOCS_REVIEW}
-        )
+        return bool(self.staff.caps(self.league) & {Cap.DOCS_CONFIGURE, Cap.DOCS_REVIEW})
 
 
 # ---------------------------------------------------------------------------

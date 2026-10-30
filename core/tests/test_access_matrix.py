@@ -334,8 +334,8 @@ CAPABILITIES = {
     "rescue:rounds": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:round_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:fields": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
-    "rescue:document_admin": CapabilityRule(Cap.RESCUE_DOCS_CONFIGURE, RESCUE),
-    "rescue:document_config_teams": CapabilityRule(Cap.RESCUE_DOCS_CONFIGURE, RESCUE),
+    "rescue:document_admin": CapabilityRule(Cap.DOCS_CONFIGURE, RESCUE),
+    "rescue:document_config_teams": CapabilityRule(Cap.DOCS_CONFIGURE, RESCUE),
     "rescue:field_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:stage_create": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_maps": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
@@ -352,7 +352,7 @@ CAPABILITIES = {
     "rescue:cabinet_team": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
     "rescue:team_portal_create": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
     "rescue:cabinet_file": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
-    "rescue:document_config": CapabilityRule(Cap.RESCUE_DOCS_CONFIGURE, "league"),
+    "rescue:document_config": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "rescue:survey_list": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
     "rescue:survey_edit": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
     "rescue:survey_answers": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
@@ -362,9 +362,9 @@ CAPABILITIES = {
     "rescue:reservation_slots": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
     "rescue:reservation_slot_delete": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
     "rescue:reservation_bookings": CapabilityRule(Cap.RESCUE_TEAM_SERVICES, RESCUE),
-    "rescue:document_review_config": CapabilityRule(Cap.RESCUE_DOCS_CONFIGURE, "league"),
-    "rescue:document_review_assignments": CapabilityRule(Cap.RESCUE_DOCS_CONFIGURE, "league"),
-    "rescue:document_review_status": CapabilityRule(Cap.RESCUE_DOCS_CONFIGURE, "league"),
+    "rescue:document_review_config": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
+    "rescue:document_review_assignments": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
+    "rescue:document_review_status": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "rescue:stage_map_save_as": CapabilityRule(Cap.TOURNAMENT_MAPS_COPY, "league"),
     "rescue:stage_maps_pdf": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "rescue:stage_run_judge_line": CapabilityRule(Cap.RESULTS_ENTER, "league"),
@@ -461,7 +461,7 @@ def _can_edit_match(caller, world):
 
 
 def _reviews_or_configures_docs(caller, world):
-    return bool(caller.caps(RESCUE) & {Cap.RESCUE_DOCS_CONFIGURE, Cap.RESCUE_DOCS_REVIEW})
+    return bool(caller.caps(RESCUE) & {Cap.DOCS_CONFIGURE, Cap.DOCS_REVIEW})
 
 
 _REFEREE_ASSIGN = Rule(
@@ -473,7 +473,7 @@ _MATCH_EDIT = Rule(
 )
 _DOCS = Rule(
     _reviews_or_configures_docs,
-    "rescue.documents.configure or rescue.documents.review in the league",
+    "documents.configure or documents.review in the league",
 )
 
 EXCEPTIONS: dict[str, Rule] = {
@@ -1132,7 +1132,7 @@ def _wrong_abbrev_expected(route, caller, method, *, public, sport):
         return Outcome.NOT_FOUND
     if route.name in EXCEPTIONS:
         assert route.name.startswith("rescue:document_review_")
-        if not caller.caps(sport) & {Cap.RESCUE_DOCS_CONFIGURE, Cap.RESCUE_DOCS_REVIEW}:
+        if not caller.caps(sport) & {Cap.DOCS_CONFIGURE, Cap.DOCS_REVIEW}:
             return Outcome.FORBIDDEN
     else:
         policy = CAPABILITIES[route.name]
