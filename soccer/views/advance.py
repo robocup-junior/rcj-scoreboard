@@ -93,9 +93,12 @@ def _advance_state(target: Stage) -> _AdvanceState:
     if target.entries.filter(frozen_at__isnull=False).exists():
         return state.block(Reason.TARGET_FROZEN, "Target has frozen entries. Unfreeze first.")
 
-    state.blocking_count = Match.objects.filter(
-        stage=source, is_bye=False, status=Match.Status.SCHEDULED
-    ).count()
+    # Swiss rounds planned ahead and never paired are not outstanding: advancing drops them.
+    state.blocking_count = (
+        Match.objects.filter(stage=source, is_bye=False, status=Match.Status.SCHEDULED)
+        .exclude(stage_round__isnull=False, stage_round__paired_at__isnull=True)
+        .count()
+    )
     if state.blocking_count:
         return state.block(
             Reason.SOURCE_INCOMPLETE,

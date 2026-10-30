@@ -7,9 +7,12 @@ import logging
 from dataclasses import dataclass
 
 from django.db import transaction
+from django.utils import timezone
 
 from core.models import StageEntry, StageRound
+from core.numbering import natural_name_key
 from soccer import standings
+from soccer.assignments import unassign_conflicted_referees
 from soccer.fixtures.common import actor_context, freeze_active_entries, lock_stage
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.models import STAGE_TYPE_SWISS, Match
@@ -19,6 +22,14 @@ logger = logging.getLogger(__name__)
 #: Attribute on the returned StageRound carrying the created-match count, so views can
 #: report it without a post-commit re-query.
 GENERATED_MATCH_COUNT_ATTR = "_created_match_count"
+#: Attribute on the returned StageRound: pairings that had no planned row left and so
+#: have no time yet ("N pairings need a slot").
+NEEDS_SLOT_COUNT_ATTR = "_needs_slot_count"
+#: Attribute on the returned StageRound: planned rows deleted because fewer pairings were needed.
+DELETED_ROW_COUNT_ATTR = "_deleted_row_count"
+#: Attribute on the returned StageRound: referees taken off planned rows because of a
+#: conflict of interest with a team just paired into the row.
+UNASSIGNED_REFEREE_COUNT_ATTR = "_unassigned_referee_count"
 
 # Bounds the DFS on pathological (hand-mutated) played-pairs sets.
 _DFS_PAIR_CALL_LIMIT = 100_000
@@ -69,25 +80,168 @@ def generate_swiss_round(stage, *, actor=None) -> StageRound:
                 f"stage early, add teams, or reduce swiss_rounds."
             )
 
-        round_ = StageRound.objects.create(stage=stage, index=next_index)
-        last = Match.objects.filter(stage=stage).order_by("-sequence").first()
-        next_seq = (last.sequence if last else 0) + 1
-        rows = [(bye_team, None, True)] if bye_team is not None else []
-        for pair_index, (a, b) in enumerate(pairing):
-            home, away = (a, b) if pair_index % 2 == 0 else (b, a)
-            rows.append((home, away, False))
-        for offset, (home, away, is_bye) in enumerate(rows):
+        round_, planned = _round_to_pair(stage, next_index)
+        if planned:
+            created, needs_slot, deleted, unassigned = _fill_planned_round(
+                stage, round_, bye_team, pairing, next_index
+            )
+        else:
+            created = _create_round_rows(stage, round_, bye_team, pairing)
+            needs_slot = deleted = unassigned = 0
+        round_.paired_at = timezone.now()
+        round_.save(update_fields=["paired_at"])
+        if next_index == 1 and not planned:
+            _plan_later_rounds(stage, config, len(pairing))
+        freeze_active_entries(stage)
+        setattr(round_, GENERATED_MATCH_COUNT_ATTR, created)
+        setattr(round_, NEEDS_SLOT_COUNT_ATTR, needs_slot)
+        setattr(round_, DELETED_ROW_COUNT_ATTR, deleted)
+        setattr(round_, UNASSIGNED_REFEREE_COUNT_ATTR, unassigned)
+    return round_
+
+
+def _round_to_pair(stage, index):
+    """``(round, planned)``: the planned round row for ``index`` (locked), or a new one."""
+    planned = StageRound.objects.select_for_update().filter(stage=stage, index=index).first()
+    if planned is not None:
+        return planned, True
+    return StageRound.objects.create(stage=stage, index=index), False
+
+
+def _next_sequence(stage) -> int:
+    last = Match.objects.filter(stage=stage).order_by("-sequence").first()
+    return (last.sequence if last else 0) + 1
+
+
+def _home_away(pairing):
+    for pair_index, (a, b) in enumerate(pairing):
+        yield (a, b) if pair_index % 2 == 0 else (b, a)
+
+
+def _create_round_rows(stage, round_, bye_team, pairing) -> int:
+    """A round paired right away (round 1, or a stage planned before rounds were pre-created)."""
+    next_seq = _next_sequence(stage)
+    rows = [(bye_team, None, True)] if bye_team is not None else []
+    rows += [(home, away, False) for home, away in _home_away(pairing)]
+    for offset, (home, away, is_bye) in enumerate(rows):
+        Match.objects.create(
+            stage=stage,
+            stage_round=round_,
+            sequence=next_seq + offset,
+            home_team=home,
+            away_team=away,
+            is_bye=is_bye,
+        )
+    return len(rows)
+
+
+def _plan_later_rounds(stage, config, per_round) -> None:
+    """Round 1 is paired: plan rounds 2..R as pairing-pending rows (#378)."""
+    rounds = config.swiss_rounds or 0
+    if per_round < 1:
+        return
+    next_seq = _next_sequence(stage)
+    for index in range(2, rounds + 1):
+        round_ = StageRound.objects.create(stage=stage, index=index, paired_at=None)
+        for _ in range(per_round):
             Match.objects.create(
                 stage=stage,
                 stage_round=round_,
-                sequence=next_seq + offset,
-                home_team=home,
-                away_team=away,
-                is_bye=is_bye,
+                sequence=next_seq,
+                home_placeholder=planned_label(index),
+                away_placeholder=planned_label(index),
             )
-        freeze_active_entries(stage)
-        setattr(round_, GENERATED_MATCH_COUNT_ATTR, len(rows))
-    return round_
+            next_seq += 1
+
+
+def planned_label(index) -> str:
+    return f"Round {index} pairing"
+
+
+def _slot_order(match):
+    """Planned rows by time, then table order; rows without a time last."""
+    return (
+        match.scheduled_start is None,
+        match.scheduled_start,
+        natural_name_key(match.field) if match.field_id else (),
+        match.sequence,
+    )
+
+
+def _slots_for_pairings(rows, count):
+    """The planned rows the pairings fill, in pairing (rank) order.
+
+    The top pairing takes the first slot, or the first slot on a feature table when one of
+    the rows is on such a table; the others follow in slot order.
+    """
+    ordered = sorted(rows, key=_slot_order)
+    feature = next((row for row in ordered if row.field_id and row.field.feature_table), None)
+    if feature is not None:
+        ordered.remove(feature)
+        ordered.insert(0, feature)
+    return ordered[:count], ordered[count:]
+
+
+def _fill_planned_round(stage, round_, bye_team, pairing, index):
+    """Write the pairings into the round's planned rows; keep their times, fields and referees.
+
+    Returns ``(rows written, pairings left without a row, planned rows deleted, referees
+    unassigned for a conflict of interest)``.
+    """
+    # The tournament lock is held (lock_stage); take the stage's match rows in pk order, the
+    # order every schedule writer uses.
+    list(Match.objects.select_for_update(of=("self",)).filter(stage=stage).order_by("pk"))
+    rows = list(
+        Match.objects.filter(stage_round=round_, is_bye=False, status=Match.Status.SCHEDULED)
+        .select_related("field", "stage__league")
+        .order_by("sequence")
+    )
+    slots, surplus = _slots_for_pairings(rows, len(pairing))
+    unassigned = 0
+    for match, (home, away) in zip(slots, _home_away(pairing), strict=False):
+        match.home_team, match.away_team = home, away
+        match.home_placeholder = match.away_placeholder = ""
+        # A referee already on the row that has a conflict against a team just placed there.
+        unassigned += len(unassign_conflicted_referees(match, {home.pk, away.pk}))
+        match.save()
+    # One at a time, so each deletion is its own audit entry.
+    for match in surplus:
+        match.delete()
+    missing = len(pairing) - len(slots)
+    next_seq = _next_sequence(stage)
+    if bye_team is not None:
+        Match.objects.create(
+            stage=stage, stage_round=round_, sequence=next_seq, home_team=bye_team, is_bye=True
+        )
+        next_seq += 1
+    for home, away in list(_home_away(pairing))[len(slots) :]:
+        Match.objects.create(
+            stage=stage,
+            stage_round=round_,
+            sequence=next_seq,
+            home_team=home,
+            away_team=away,
+        )
+        next_seq += 1
+    created = len(slots) + missing + (1 if bye_team is not None else 0)
+    return created, missing, len(surplus), unassigned
+
+
+def discard_unpaired_rounds(stage, *, above=None) -> int:
+    """Delete the planned rows and round rows of rounds that will not be played (stage ended
+    early, or ``swiss_rounds`` lowered: ``above`` keeps rounds up to that index). One audit
+    entry each; returns the number of matches deleted."""
+    unpaired = StageRound.objects.filter(stage=stage, paired_at__isnull=True)
+    if above is not None:
+        unpaired = unpaired.filter(index__gt=above)
+    unpaired = list(unpaired.order_by("index"))
+    deleted = 0
+    for round_ in unpaired:
+        for match in Match.objects.filter(stage_round=round_).order_by("pk"):
+            match.delete()
+            deleted += 1
+        round_.delete()
+    return deleted
 
 
 def _active_ranked(stage):
@@ -133,7 +287,9 @@ def previous_round_status(stage, target_round_index: int) -> PreviousRoundStatus
     if target_round_index <= 1:
         return PreviousRoundStatus("none", None, 0)
     previous_index = target_round_index - 1
-    prev = StageRound.objects.filter(stage=stage, index=previous_index).first()
+    prev = StageRound.objects.filter(
+        stage=stage, index=previous_index, paired_at__isnull=False
+    ).first()
     if prev is None:
         return PreviousRoundStatus("none", previous_index, 0)
     if not prev.matches.exists():
@@ -151,6 +307,18 @@ def _played_pairs(stage):
 
 
 def _next_round_index(stage, config):
+    """The first round not paired yet (a planned one, or the one after the last)."""
+    unpaired = (
+        StageRound.objects.filter(stage=stage, paired_at__isnull=True).order_by("index").first()
+    )
+    if unpaired is not None:
+        if unpaired.index > config.swiss_rounds:
+            # Planned before ``swiss_rounds`` was lowered; the cap wins.
+            raise FixtureGenerationError(
+                f"Stage {stage.name!r} already has {config.swiss_rounds} "
+                f"round(s) generated (the configured maximum)."
+            )
+        return unpaired.index
     last = StageRound.objects.filter(stage=stage).order_by("-index").first()
     next_index = (last.index if last else 0) + 1
     if next_index > config.swiss_rounds:
