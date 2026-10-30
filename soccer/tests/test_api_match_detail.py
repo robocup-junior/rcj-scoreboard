@@ -159,7 +159,7 @@ def test_module_macs_are_indexed_by_fielded_robot_number(stage, get_detail):
 @pytest.mark.parametrize(
     "home_results, expected",
     [
-        ([PASS, CONDITIONAL], "ok"),
+        ([PASS, CONDITIONAL], "conditional"),
         ([PASS, FAIL], "failed"),
         ([PASS, None], "missing"),
     ],
@@ -183,7 +183,7 @@ def test_inspection_notes_and_robots_per_fielded_robot(stage, get_detail):
         {"robot": 2, "note": "battery below spec"},
     ]
     assert body["home_inspection_robots"] == [
-        {"robot": 1, "status": "ok", "note": "battery low"},
+        {"robot": 1, "status": "conditional", "note": "battery low"},
         {"robot": 2, "status": "failed", "note": "battery below spec"},
         {"robot": 3, "status": "ok", "note": ""},
         {"robot": 4, "status": "missing", "note": ""},

@@ -10,6 +10,7 @@ from auditlog.models import LogEntry
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.html import escape
 
 from core.models import League, StaffGrant
@@ -224,14 +225,15 @@ class TestDashboard:
         assert re.search(r"Robot 3\s*</a>", page)
         assert "pill danger" not in page  # robot 3 is still missing, so the team pill is pending
 
-    def test_conditional_result_gets_the_ok_mark(self, inspector_client, profile, team):
+    def test_open_conditional_gets_its_own_mark(self, inspector_client, profile, team):
         url = league_url("soccer:inspection_dashboard", profile.league)
         inspector_client.get(url)
         today = tournament_today(profile.league.tournament)
         InspectionFactory(robot=team.robots.get(), inspection_date=today, result=CONDITIONAL)
         page = html(inspector_client.get(url))
-        assert re.search(r'Robot 1\s*<span class="inspection-marker inspection-ok"', page)
-        assert "✓ Cleared" in page
+        assert re.search(r'Robot 1\s*<span class="inspection-marker inspection-conditional"', page)
+        assert "Conditional (open)" in page
+        assert "✓ Cleared" not in page
 
     def test_robot_queries_do_not_grow_with_team_count(self, inspector_client, profile):
         profile.robots_per_team = 2
@@ -430,7 +432,7 @@ FULL_PASS = {
     "crit_voltage_v": "12",
     "crit_top_marker": "true",
     "crit_handle": "true",
-    "crit_kicker_compliant": "true",
+    "crit_kicker_compliant": "yes",
     "crit_colors_ok": "true",
     "result": PASS,
     "notes": "",
@@ -449,7 +451,10 @@ class TestRecording:
         dims = inspection.measurements.get(criterion_key="dimensions_ok")
         assert (dims.value_bool, dims.passed) == (True, True)
 
-        inspector_client.post(robot_url(team), {"crit_weight_g": "1300", "result": CONDITIONAL})
+        inspector_client.post(
+            robot_url(team),
+            {"crit_weight_g": "1300", "result": CONDITIONAL, "conditions": "Tape the handle"},
+        )
         inspection = Inspection.objects.get(robot__team=team)  # same record, edited
         assert inspection.result == CONDITIONAL
         assert float(inspection.measurements.get(criterion_key="weight_g").value_number) == 1300
@@ -467,7 +472,10 @@ class TestRecording:
     def test_failing_measurement_needs_fail_or_conditional(
         self, inspector_client, profile, team, crit, value, result, saved
     ):
-        resp = inspector_client.post(robot_url(team), {f"crit_{crit}": value, "result": result})
+        resp = inspector_client.post(
+            robot_url(team),
+            {f"crit_{crit}": value, "result": result, "conditions": "Fix it before play"},
+        )
         inspection = Inspection.objects.filter(robot__team=team).first()
         if saved:
             assert resp.status_code == 302
@@ -576,6 +584,96 @@ class TestRecording:
         # The breadcrumb's bare <a href>; the sidebar's dashboard link carries a class.
         dashboard = league_url("soccer:inspection_dashboard", profile.league)
         assert f'<a href="{dashboard}">Robots</a>' in page
+
+
+class TestConditionsAndKicker:
+    COND = {**FULL_PASS, "result": CONDITIONAL}
+
+    def post(self, client, team, **extra):
+        return client.post(robot_url(team), {**self.COND, **extra})
+
+    def test_conditional_without_conditions_is_refused(self, inspector_client, profile, team):
+        resp = self.post(inspector_client, team, conditions="  \n ")
+        assert resp.status_code == 400
+        assert "needs at least one condition" in html(resp)
+        assert not Inspection.objects.exists()
+
+    def test_conditional_without_a_note_is_saved_open(self, inspector_client, profile, team):
+        resp = self.post(
+            inspector_client, team, conditions="Tape the handle\nCover the gears\n", notes=""
+        )
+        assert resp.status_code == 302
+        inspection = Inspection.objects.get()
+        assert inspection.is_open_conditional
+        assert [c.text for c in inspection.conditions.all()] == [
+            "Tape the handle",
+            "Cover the gears",
+        ]
+        page = html(inspector_client.get(robot_url(team), follow=True))
+        assert "Checklist saved for robot 1 (Conditional, 2 conditions open)" in page
+
+    def test_resaving_keeps_the_met_state_of_unchanged_conditions(
+        self, inspector_client, profile, team
+    ):
+        self.post(inspector_client, team, conditions="Tape the handle\nCover the gears")
+        inspection = Inspection.objects.get()
+        tape = inspection.conditions.get(text="Tape the handle")
+        tape.met_at = timezone.now()
+        tape.save()
+        self.post(inspector_client, team, conditions="tape the handle\nCover the gears\nNew one")
+        assert [(c.text, c.is_met) for c in inspection.conditions.all()] == [
+            ("Tape the handle", True),
+            ("Cover the gears", False),
+            ("New one", False),
+        ]
+        self.post(inspector_client, team, conditions="Tape the handle")
+        assert inspection.conditions.count() == 1
+        inspection.refresh_from_db()
+        assert not inspection.is_open_conditional  # every remaining condition is met
+
+    def test_recording_pass_afterwards_no_longer_counts_the_conditions(
+        self, inspector_client, profile, team
+    ):
+        self.post(inspector_client, team, conditions="Tape the handle")
+        inspector_client.post(robot_url(team), FULL_PASS)
+        inspection = Inspection.objects.get()
+        assert inspection.result == PASS and not inspection.is_open_conditional
+        assert inspection.conditions.count() == 1  # kept, but not counted
+
+    def test_edit_page_shows_the_saved_conditions(self, inspector_client, profile, team):
+        self.post(inspector_client, team, conditions="Tape the handle")
+        assert "Tape the handle" in html(inspector_client.get(robot_url(team)))
+
+    def test_no_kicker_passes_and_pass_is_allowed(self, inspector_client, profile, team):
+        resp = inspector_client.post(
+            robot_url(team), {**FULL_PASS, "crit_kicker_compliant": "none"}
+        )
+        assert resp.status_code == 302
+        kicker = InspectionMeasurement.objects.get(criterion_key="kicker_compliant")
+        assert (kicker.value_choice, kicker.passed) == ("none", True)
+        page = html(inspector_client.get(robot_url(team)))
+        assert "No kicker" in page and 'value="none" selected' in page
+
+    def test_a_failing_kicker_contradicts_pass(self, inspector_client, profile, team):
+        resp = inspector_client.post(robot_url(team), {**FULL_PASS, "crit_kicker_compliant": "no"})
+        assert resp.status_code == 400
+        assert "contradicts the failing measurement" in html(resp)
+
+    def test_readonly_history_shows_conditions_and_kicker(self, inspector_client, profile, team):
+        yesterday = tournament_today(profile.league.tournament) - datetime.timedelta(days=1)
+        inspection = InspectionFactory(
+            robot=RobotFactory(team=team, number=1), inspection_date=yesterday, result=CONDITIONAL
+        )
+        inspection.conditions.create(text="Tape the handle")
+        InspectionMeasurement.objects.create(
+            inspection=inspection,
+            criterion_key="kicker_compliant",
+            value_choice="none",
+            passed=True,
+        )
+        page = html(inspector_client.get(robot_url(team) + f"?date={yesterday}"))
+        assert "Tape the handle" in page and "No kicker" in page
+        assert "Conditional (open)" in page
 
 
 class TestModules:

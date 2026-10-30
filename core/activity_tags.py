@@ -255,6 +255,15 @@ TAGS: dict[str, Tags] = {
             "robot": ("soccer.Robot", {"team_ids": "team_id", "league_ids": "team__league_id"})
         },
     ),
+<<<<<<< HEAD
+=======
+    "soccer.InspectionCondition": Tags(
+        GAMEPLAY,
+        leagues=("inspection__robot__team__league_id",),
+        teams=("inspection__robot__team_id",),
+    ),
+    "soccer.Module": _none(SETUP, "tournament-wide hardware registry"),
+>>>>>>> snapshot/pr453-20261030
     "rescue.RescueRound": _none(SETUP, "tournament-wide Rescue round names"),
     "rescue.RescueField": _none(SETUP, "a Rescue field, not a core Field (plan Q6)"),
     "rescue.RescueMap": Tags(SETUP, leagues=("stage__league_id",)),

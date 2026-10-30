@@ -85,6 +85,7 @@
               <td data-label="Status">
                 {% if row.status == "ok" %}<span class="pill ok">✓ Cleared</span>
                 {% elif row.status == "failed" %}<span class="pill danger">✕ Failed</span>
+                {% elif row.status == "conditional" %}<span class="pill warn">Conditional (open)</span>
                 {% else %}<span class="pill mute">• Pending</span>{% endif %}
               </td>
               <td data-label="Robots">
@@ -96,7 +97,8 @@
                     <a href="{% url 'soccer:robot_inspection' slug=tournament.slug abbrev=league.abbrev team_pk=row.team.pk number=robot.robot %}{% if is_past %}?date={{ view_date|date:'Y-m-d' }}{% endif %}">Robot {{ robot.robot }}
                       {# Hidden text rather than aria-label: a link's name is built from its content. #}
                       {% if robot.status == "ok" %}<span class="inspection-marker inspection-ok" title="Passed">✔<span class="visually-hidden"> passed</span></span>
-                      {% elif robot.status == "failed" %}<span class="inspection-marker inspection-failed" title="Failed">✕<span class="visually-hidden"> failed</span></span>{% endif %}</a>
+                      {% elif robot.status == "failed" %}<span class="inspection-marker inspection-failed" title="Failed">✕<span class="visually-hidden"> failed</span></span>
+                      {% elif robot.status == "conditional" %}<span class="inspection-marker inspection-conditional" title="Conditional (open)">!<span class="visually-hidden"> conditional, open</span></span>{% endif %}</a>
                   {% endif %}
                   {% if not forloop.last %}<span class="sep">·</span>{% endif %}
                 {% endfor %}

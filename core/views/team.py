@@ -44,6 +44,7 @@ class TeamListView(PublicOrMemberMixin, LeagueScopedMixin, ListView):
 INSPECTION_LABELS = {
     "ok": "Passed",
     "failed": "Failed",
+    "conditional": "Conditional (open)",
     "missing": "Not inspected yet",
     "not_ok": "Not passed today",
 }
@@ -137,7 +138,7 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
             statuses = {team_id: status for (team_id, _), status in raw.items()}
             wanted = values.get("inspection")
             if wanted:
-                accepted = {"not_ok": {"failed", "missing"}}.get(wanted, {wanted})
+                accepted = {"not_ok": {"failed", "missing", "conditional"}}.get(wanted, {wanted})
                 teams = [t for t in teams if statuses[t.pk] in accepted]
             for team in teams:
                 team.inspection_status = statuses[team.pk]

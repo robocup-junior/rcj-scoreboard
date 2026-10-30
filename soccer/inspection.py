@@ -76,20 +76,36 @@ def first_match_starts(team_ids, date, tz) -> dict:
     return starts
 
 
-def _status(result) -> str:
+def _status(result, cleared_at=None) -> str:
+    """``"missing"`` (no record), ``"failed"``, ``"conditional"`` (open) or ``"ok"``.
+
+    A Conditional whose conditions were all met, or that the committee cleared, counts as ok.
+    """
     from soccer.models import Inspection
 
     if result is None:
         return "missing"
+    if result == Inspection.Result.CONDITIONAL:
+        return "ok" if cleared_at is not None else "conditional"
     return "ok" if result in Inspection.OK_RESULTS else "failed"
 
 
-def team_inspection_statuses(pairs, profile_by_team) -> dict:
-    """Batch ``(team_id, date) -> "ok" | "failed" | "missing"`` in two queries.
+# Worst first: the team's status is its worst robot's.
+_STATUS_RANK = ("missing", "failed", "conditional", "ok")
 
-    A team is "ok" when every fielded robot (``number <= robots_per_team``) has a
-    PASS/CONDITIONAL record on the day, "failed" when all are recorded but one failed,
-    and "missing" otherwise (no profile, an unminted robot, or a robot without a record).
+
+def _worst(statuses) -> str:
+    present = set(statuses)
+    return next((status for status in _STATUS_RANK if status in present), "ok")
+
+
+def team_inspection_statuses(pairs, profile_by_team) -> dict:
+    """Batch ``(team_id, date) -> "ok" | "conditional" | "failed" | "missing"`` in two queries.
+
+    A team is "ok" when every fielded robot (``number <= robots_per_team``) has a Pass (or a
+    cleared Conditional) on the day, "conditional" when all are recorded and one has an open
+    Conditional, "failed" when all are recorded but one failed (worse than conditional), and
+    "missing" otherwise (no profile, an unminted robot, or a robot without a record).
     """
     from soccer.models import Inspection, Robot
 
@@ -103,10 +119,10 @@ def team_inspection_statuses(pairs, profile_by_team) -> dict:
         robots_by_team.setdefault(team_id, []).append((robot_id, number))
     robot_ids = [rid for robots in robots_by_team.values() for rid, _ in robots]
     results = {
-        (robot_id, date): result
-        for robot_id, date, result in Inspection.objects.filter(
+        (robot_id, date): (result, cleared_at)
+        for robot_id, date, result, cleared_at in Inspection.objects.filter(
             robot_id__in=robot_ids, inspection_date__in=dates
-        ).values_list("robot_id", "inspection_date", "result")
+        ).values_list("robot_id", "inspection_date", "result", "cleared_at")
     }
 
     statuses = {}
@@ -114,11 +130,11 @@ def team_inspection_statuses(pairs, profile_by_team) -> dict:
         profile = profile_by_team.get(team_id)
         needed = profile.robots_per_team if profile else 0
         fielded = [rid for rid, number in robots_by_team.get(team_id, []) if number <= needed]
-        day = [_status(results.get((rid, date))) for rid in fielded]
+        day = [_status(*results.get((rid, date), (None, None))) for rid in fielded]
         if profile is None or len(fielded) < needed or "missing" in day:
             statuses[(team_id, date)] = "missing"
         else:
-            statuses[(team_id, date)] = "failed" if "failed" in day else "ok"
+            statuses[(team_id, date)] = _worst(day)
     return statuses
 
 
@@ -140,17 +156,27 @@ def league_inspection_robots(teams, profile, date) -> dict:
     if profile is None:
         return {team.pk: [] for team in teams}
     records = {
-        (team_id, number): (result, notes)
-        for team_id, number, result, notes in Inspection.objects.filter(
+        (inspection.robot.team_id, inspection.robot.number): inspection
+        for inspection in Inspection.objects.filter(
             robot__team__in=teams, robot__number__lte=profile.robots_per_team, inspection_date=date
-        ).values_list("robot__team_id", "robot__number", "result", "notes")
+        ).select_related("robot")
     }
     by_team = {}
     for team in teams:
         robots = by_team[team.pk] = []
         for number in range(1, profile.robots_per_team + 1):
-            result, notes = records.get((team.pk, number), (None, ""))
-            robots.append({"robot": number, "status": _status(result), "note": notes or ""})
+            inspection = records.get((team.pk, number))
+            status = _status(
+                inspection.result if inspection else None,
+                inspection.cleared_at if inspection else None,
+            )
+            robots.append(
+                {
+                    "robot": number,
+                    "status": status,
+                    "note": (inspection.notes if inspection else "") or "",
+                }
+            )
     return by_team
 
 
@@ -159,7 +185,7 @@ def rollup_status(robots) -> str:
     statuses = {row["status"] for row in robots}
     if not robots or "missing" in statuses:
         return "missing"
-    return "failed" if "failed" in statuses else "ok"
+    return _worst(statuses)
 
 
 def team_inspection_notes(team, date) -> list:
@@ -169,3 +195,40 @@ def team_inspection_notes(team, date) -> list:
         for row in team_inspection_robots(team, date)
         if row["note"]
     ]
+
+
+def sync_conditions(inspection, lines) -> bool:
+    """Make ``inspection``'s conditions ``lines``, keeping the met state of unchanged texts.
+
+    Removed conditions are deleted and new ones added, each row on its own so the audit log
+    sees them. Returns True when a condition was added.
+    """
+    existing = {c.text.casefold(): c for c in inspection.conditions.all()}
+    wanted = {line.casefold() for line in lines}
+    for key, condition in existing.items():
+        if key not in wanted:
+            condition.delete()
+    added = False
+    for position, line in enumerate(lines):
+        condition = existing.get(line.casefold())
+        if condition is None:
+            inspection.conditions.create(text=line, position=position)
+            added = True
+        elif condition.position != position:
+            condition.position = position
+            condition.save(update_fields=["position"])
+    return added
+
+
+def clear_if_all_met(inspection, *, user=None, now=None) -> bool:
+    """Auto-clear an open Conditional once every condition is met; True when it was cleared."""
+    if not inspection.is_open_conditional:
+        return False
+    conditions = list(inspection.conditions.all())
+    if not conditions or any(not c.is_met for c in conditions):
+        return False
+    inspection.cleared_at = now or timezone.now()
+    inspection.cleared_by = user
+    inspection.cleared_how = "conditions_met"
+    inspection.save(update_fields=["cleared_at", "cleared_by", "cleared_how", "updated_at"])
+    return True
