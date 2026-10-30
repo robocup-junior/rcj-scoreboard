@@ -50,6 +50,7 @@ _EXACT: dict[str, Section] = {
 
 # No prefix here is a prefix of another, so order does not matter.
 _PREFIXES: tuple[tuple[str, Section], ...] = (
+    ("tournament:setup", _DASHBOARD),
     ("tournament:league_", _LEAGUES),
     ("tournament:stage_", _LEAGUES),
     ("tournament:entry_", _LEAGUES),

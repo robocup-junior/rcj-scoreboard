@@ -65,6 +65,7 @@ READ_ONLY = frozenset(
     {
         "soccer:match_entry_row",
         "tournament:dashboard",
+        "tournament:setup",
         "tournament:league_list",
         "tournament:league_detail",
         "tournament:entry_list",
@@ -134,6 +135,7 @@ LOCKED = frozenset(
         "tournament:delete",
         "tournament:catigoal_refresh",
         "tournament:setup_checklist_toggle",
+        "tournament:setup_leagues",
         "tournament:referee_join_code",
         "tournament:volunteer_request_decide",
         "tournament:league_create",

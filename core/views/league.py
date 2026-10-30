@@ -22,6 +22,7 @@ from core.archive_views import TournamentLockedPostMixin
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.tournament import LeagueForm
 from core.league_catalog import CATALOG, CatalogLeague, catalog_entry_by_name
+from core.league_setup import create_catalog_leagues
 from core.mixins import (
     CapabilityRequiredMixin,
     LeagueScopedMixin,
@@ -30,12 +31,11 @@ from core.mixins import (
 )
 from core.models import League, StageEntry, StageRound
 from core.roles import Cap
-from core.views.ordering import AppendOrderMixin, ReorderMixin, _max_order
+from core.views.ordering import AppendOrderMixin, ReorderMixin
 from rescue.league_provisioning import provision_rescue_league
 from soccer import ranking, standings
 from soccer.fixtures.single_elim import bracket_round_count
 from soccer.format_suggestions import format_minutes, suggest_formats
-from soccer.league_provisioning import provision_catalog_league
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
@@ -675,17 +675,5 @@ class LeagueSelectView(CapabilityRequiredMixin, TemplateView):
     def _create_ticked(self, rows, ticked) -> list[str]:
         """Append newly ticked leagues after the existing ones, in catalog order."""
         new = [row.entry for row in rows if row.league is None and row.entry.abbrev in ticked]
-        start = _max_order(self.tournament.leagues.all()) + 1
-        for order, entry in enumerate(new, start=start):
-            league = League.objects.create(
-                tournament=self.tournament,
-                name=entry.name,
-                abbrev=entry.abbrev,
-                order=order,
-                league_type=entry.league_type,
-                catalog_key=entry.key,
-                table_type=entry.table_type,
-            )
-            # The standard checklist of the league's category, pre-selected (#379).
-            provision_catalog_league(league, entry)
+        create_catalog_leagues(self.tournament, new)
         return [entry.abbrev for entry in new]
