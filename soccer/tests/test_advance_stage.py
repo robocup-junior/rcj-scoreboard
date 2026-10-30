@@ -165,12 +165,17 @@ class TestConfirm:
         _report(host_client, _advance(host_client, target, confirmed_cut_token=token))
         assert target.entries.count() == 2
 
-    def test_under_supply_stops_at_seed(self, host_client, advanceable):
+    def test_a_plain_post_under_supply_seeds_the_pre_ticked_teams(self, host_client, advanceable):
         target = advanceable(n=4, size=8)
         report = _report(host_client, _advance(host_client, target))
-        assert "<strong>seed</strong>" in report
-        assert "N=8" in report and "A=4" in report
-        assert not target.entries.exists()
+        assert "4 entries seeded." in report
+        assert _seeded(target) == ["Team1", "Team2", "Team3", "Team4"]
+
+    def test_a_plain_post_skips_a_withdrawn_qualifier(self, host_client, advanceable):
+        target = advanceable(n=6, size=4)
+        _withdraw(target, "Team2")
+        _report(host_client, _advance(host_client, target))
+        assert _seeded(target) == ["Team1", "Team3", "Team4"]
 
     def test_target_with_matches_stops_at_seed(self, host_client, advanceable):
         target = advanceable()
@@ -516,14 +521,18 @@ class TestPlannedBracket:
         final = Match.objects.get(stage=target, code__endswith=":F")
         assert final.is_pairing_pending
 
-    def test_under_supply_keeps_the_planned_rows(self, host_client, advanceable, tournament):
+    def test_a_short_supply_fills_what_it_can_of_the_planned_rows(
+        self, host_client, advanceable, tournament
+    ):
         target = advanceable(n=3, size=4)
         host_client.post(_url(target, "tournament:stage_plan_fixtures_confirm"))
-        assert target.matches.count() == 3
+        planned = {m.pk for m in target.matches.all()}
+        assert len(planned) == 3
 
-        _advance(host_client, target)  # under-supply: refused, nothing changes
-        assert target.matches.count() == 3
-        assert not target.entries.exists()
+        _advance(host_client, target)
+
+        assert _seeded(target) == ["Team1", "Team2", "Team3"]
+        assert target.matches.count() == 2 and {m.pk for m in target.matches.all()} <= planned
 
     def test_a_host_selection_below_supply_fills_the_planned_rows(
         self, host_client, advanceable, tournament

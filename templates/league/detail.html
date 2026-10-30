@@ -145,6 +145,7 @@
                      href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Standings</a>
                   {% if stage.next_step %}
                     <a class="btn btn-sm btn-primary" href="{{ stage.next_step.url }}">{{ stage.next_step.label }}</a>
+                    {% if stage.next_step.hint %}<span class="muted" data-next-step-hint>{{ stage.next_step.hint }}</span>{% endif %}
                   {% endif %}
                 {% endif %}
               </span>

@@ -418,14 +418,22 @@ class StageForm(forms.ModelForm):
         label="Teams come from",
         help_text="An earlier stage whose standings seed this one. Advance takes its top teams.",
     )
+    source_first_place = forms.IntegerField(
+        min_value=1,
+        max_value=2_147_483_647,
+        required=False,
+        label="Takes from place",
+        help_text="The first place of that stage's standings this stage takes (default 1).",
+    )
     source_top_n = forms.IntegerField(
         min_value=1,
         max_value=2_147_483_647,
         required=False,
-        label="How many teams it takes",
+        label="Takes up to place",
         help_text=(
-            "The top of that stage's standings. Only this stage sets it; "
-            "the earlier stage shows the number read-only."
+            "The last place of that stage's standings this stage takes, e.g. 4 for places 1 to "
+            "4, or 5 to 8 with 'from place 5'. Only this stage sets it; several stages can "
+            "take different places from one source. Empty takes every team."
         ),
     )
 
@@ -491,7 +499,9 @@ class StageForm(forms.ModelForm):
             Stage.objects.filter(soccer_config__seed_source_stage=self.instance).order_by("order")
         )
         config = getattr(self.instance, "soccer_config", None)
-        self.cut = config.num_qualifiers if config is not None else None
+        from soccer.intake import cut_for
+
+        self.cut = cut_for(self.instance) if config is not None else None
 
     def _set_up_source(self, league):
         """ "Teams come from [earlier stage], top N": only when the league has an earlier stage."""
@@ -503,25 +513,28 @@ class StageForm(forms.ModelForm):
                 candidates = candidates.filter(order__lt=self.instance.order)
         if not candidates.exists():
             del self.fields["seed_source_stage"], self.fields["source_top_n"]
+            del self.fields["source_first_place"]
             return
         self.fields["seed_source_stage"].queryset = candidates
         config = getattr(self.instance, "soccer_config", None)
         source = config.seed_source_stage if config is not None else None
         if source is not None:
             self.initial.setdefault("seed_source_stage", source.pk)
-            source_config = getattr(source, "soccer_config", None)
-            if source_config is not None:
-                self.initial.setdefault("source_top_n", source_config.num_qualifiers)
+            self.initial.setdefault("source_top_n", config.takes_to_place)
+            self.initial.setdefault("source_first_place", config.takes_from_place)
         if self.instance.pk is not None and self.instance.matches.exists():
             # Seeded from this source already: changing it needs an unfreeze.
-            for name in ("seed_source_stage", "source_top_n"):
+            for name in ("seed_source_stage", "source_top_n", "source_first_place"):
                 self.fields[name].disabled = True
             self.fields["seed_source_stage"].help_text = "Fixtures exist; unfreeze to change."
 
     def clean(self):
         cleaned = super().clean()
-        if cleaned.get("source_top_n") and not self._effective_source(cleaned):
+        first, last = cleaned.get("source_first_place"), cleaned.get("source_top_n")
+        if (first or last) and not self._effective_source(cleaned):
             self.add_error("source_top_n", "Choose the stage the teams come from first.")
+        elif first and last and last < first:
+            self.add_error("source_top_n", "The last place cannot be before the first place.")
         if (
             self.instance.pk is None
             and not cleaned.get("name")
@@ -603,8 +616,15 @@ class StageForm(forms.ModelForm):
         if self._posted("seed_source_stage") and not self.fields["seed_source_stage"].disabled:
             # An unposted field keeps the stored source; an empty one clears it.
             defaults["seed_source_stage"] = self.cleaned_data.get("seed_source_stage")
-        config, _ = SoccerStageConfig.objects.update_or_create(stage=stage, defaults=defaults)
-        self._save_source_cut(config)
+        # The places this stage takes live on this (receiving) stage.
+        if self._posted("source_top_n") and not self.fields["source_top_n"].disabled:
+            defaults["takes_to_place"] = self.cleaned_data.get("source_top_n")
+        if self._posted("source_first_place") and not self.fields["source_first_place"].disabled:
+            defaults["takes_from_place"] = self.cleaned_data.get("source_first_place") or 1
+        if "seed_source_stage" in defaults and defaults["seed_source_stage"] is None:
+            defaults.setdefault("takes_to_place", None)
+            defaults.setdefault("takes_from_place", 1)
+        SoccerStageConfig.objects.update_or_create(stage=stage, defaults=defaults)
 
     def _effective_source(self, cleaned):
         """The chosen source, or the stored one when the field was not posted."""
@@ -617,19 +637,6 @@ class StageForm(forms.ModelForm):
 
     def _posted(self, name) -> bool:
         return name in self.fields and self.add_prefix(name) in self.data
-
-    def _save_source_cut(self, config):
-        """The top-N lives on the source stage's config; write it there through ``save``."""
-        if "source_top_n" not in self.fields or self.fields["source_top_n"].disabled:
-            return
-        top_n = self.cleaned_data.get("source_top_n")
-        source = config.seed_source_stage
-        if top_n is None or source is None:
-            return
-        source_config = SoccerStageConfig.objects.select_for_update().filter(stage=source).first()
-        if source_config is not None and source_config.num_qualifiers != top_n:
-            source_config.num_qualifiers = top_n
-            source_config.save(update_fields=["num_qualifiers"])
 
 
 class StageEntryForm(PinnedParentUniqueMixin, forms.ModelForm):
