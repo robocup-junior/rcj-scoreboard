@@ -110,8 +110,11 @@ class TournamentContext:
 def _recipient_items(ctx: TournamentContext, aud: Audience) -> dict[str, Item]:
     found: dict[str, Item] = {}
     for team_id in aud.all_team_ids:
+        # A follower who is not also a contact of the team only gets its public items.
+        contact = team_id in aud.team_ids
         for item in ctx.items.get(("team", team_id), []):
-            found[item.key] = item
+            if contact or item.public:
+                found[item.key] = item
     for referee_id in aud.referee_ids:
         for item in ctx.items.get(("referee", referee_id), []):
             found[item.key] = item
@@ -127,6 +130,7 @@ def _describe_change(state: NotifiedItemState, tz: ZoneInfo) -> str:
         return f"No longer on your schedule: {title} (was {fmt_when(old.get('start'), tz)})."
     when = fmt_when(new.get("start"), tz)
     place = f", {new['field']}" if new.get("field") else ""
+    word = "place" if state.item_key.startswith("event:") else "field"
     if old is None:
         return f"New: {title}, {when}{place}."
     if new.get("status") == "cancelled" and old.get("status") != "cancelled":
@@ -136,7 +140,8 @@ def _describe_change(state: NotifiedItemState, tz: ZoneInfo) -> str:
         parts.append(f"moved from {fmt_when(old.get('start'), tz)} to {when}")
     if new.get("field") != old.get("field"):
         parts.append(
-            f"field changed from {old.get('field') or 'none yet'} to {new.get('field') or 'none yet'}"
+            f"{word} changed from {old.get('field') or 'none yet'} to "
+            f"{new.get('field') or 'none yet'}"
         )
     if "opponent" in new and new.get("opponent") != old.get("opponent"):
         if new.get("opponent_known") and not old.get("opponent_known"):
@@ -262,25 +267,32 @@ def plan_recipient(
         if not want_reminders:
             plan.notes[key] = "no reminder: reminders are off"
             continue
-        remind_at = item.start - lead
+        item_lead = (
+            datetime.timedelta(minutes=item.lead_minutes) if item.lead_minutes is not None else lead
+        )
+        remind_at = item.start - item_lead
         if st.reminded_for == item.start:
             plan.notes[key] = f"reminder already sent for {fmt_when(item.start, tz)}"
             continue
         if now < remind_at:
             plan.notes[key] = f"reminder due at {fmt_when(remind_at, tz)}"
             continue
-        lines = [
-            f"{item.title}, {fmt_when(item.start, tz)}"
-            + (f", {item.fp['field']}" if item.fp.get("field") else "")
-            + "."
-        ]
+        place = f", {item.fp['field']}" if item.fp.get("field") else ""
+        if item.extra.get("kind_label"):
+            # "Interview in 15 minutes, Room B": a non-game event reads by its kind.
+            minutes = max(int((item.start - now).total_seconds() // 60), 0)
+            lines = [f"{item.extra['kind_label']} in {minutes} minutes{place}."]
+            subject = f"Reminder: {item.extra['kind_label']} in {minutes} minutes{place}"
+        else:
+            lines = [f"{item.title}, {fmt_when(item.start, tz)}{place}."]
+            subject = f"Reminder: {item.title} at {fmt_when(item.start, tz)}"
         if st.pending_since:
             lines.append("Changed since your last notice: " + _describe_change(st, tz))
             st.notified_fp, st.pending_since = st.current_fp, None
         make(
             Kind.REMINDER,
             f"rem:{ctx.tournament.pk}:{aud.email}:{key}:{item.start.isoformat()}",
-            f"Reminder: {item.title} at {fmt_when(item.start, tz)}",
+            subject,
             lines,
             f"Coming up at {fmt_when(item.start, tz)}",
             expires=item.start,
