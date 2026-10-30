@@ -183,6 +183,13 @@ auto-configure its screen.
     server never refuses a score because of it; a team that cannot meet its conditions
     forfeits. A result response may carry `inspection_warning` (same text).
 
+  - Inspection modes (#403): the per-league profile's "Inspection required" setting is
+    `once`, `daily` (default) or `every_game`. The payload carries `inspection_mode`
+    (`null` without a profile), `{side}_can_play`, and per robot `can_play`, `needs`
+    (`inspection`, `inspection_today`, `failed`, `conditions`, `pregame_inspection`) and
+    `pregame_inspected` (`null` outside `every_game`). All of it is computed for the
+    **match's** date, not today. `*_inspection_status` can also be `"pregame"`.
+
 ### 4.1a `POST /api/v1/soccer/match/conditions/`
 
 Body: `{"conditions": [id, ...]}`, ids from `*_inspection_conditions`. Marks those

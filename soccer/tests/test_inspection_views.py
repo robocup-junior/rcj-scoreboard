@@ -156,6 +156,55 @@ class TestProfile:
             assert profile.category == LeagueInspectionProfile.Category.INFRARED
 
 
+class TestModeSetting:
+    def post_profile(self, host_client, league, **extra):
+        return host_client.post(
+            league_url("soccer:inspection_profile", league),
+            {"category": "infrared", "robots_per_team": 2, **extra},
+        )
+
+    def test_mode_is_saved_logged_and_shown_on_the_dashboard(self, host_client, league):
+        resp = self.post_profile(host_client, league, mode="every_game")
+        assert resp.status_code == 302
+        profile = LeagueInspectionProfile.objects.get(league=league)
+        assert profile.mode == "every_game"
+        assert LogEntry.objects.filter(object_pk=str(profile.pk), changes__has_key="mode").exists()
+        page = html(host_client.get(league_url("soccer:inspection_dashboard", league)))
+        assert "before every game" in page
+
+    def test_leaving_the_mode_out_keeps_it(self, host_client, league):
+        self.post_profile(host_client, league, mode="once")
+        self.post_profile(host_client, league)
+        assert LeagueInspectionProfile.objects.get(league=league).mode == "once"
+
+    def test_default_is_every_game_and_the_form_offers_three_radios(self, host_client, league):
+        page = html(host_client.get(league_url("soccer:inspection_profile", league)))
+        for value in ("once", "daily", "every_game"):
+            assert f'value="{value}"' in page
+        assert re.search(r'value="every_game"[^>]*checked', page)
+        self.post_profile(host_client, league)
+        assert LeagueInspectionProfile.objects.get(league=league).mode == "every_game"
+
+    @pytest.mark.parametrize("league_type", [League.Type.RESCUE, League.Type.ONSTAGE])
+    def test_non_soccer_leagues_default_to_daily(self, host_client, tournament, league_type):
+        league = LeagueFactory(tournament=tournament, abbrev="ND", league_type=league_type)
+        url = league_url("soccer:inspection_profile", league)
+        assert re.search(r'value="daily"[^>]*checked', html(host_client.get(url)))
+        assert host_client.post(url, {}).status_code == 302
+        assert LeagueInspectionProfile.objects.get(league=league).mode == "daily"
+
+    @pytest.mark.parametrize("league_type", [League.Type.RESCUE, League.Type.ONSTAGE])
+    def test_non_soccer_leagues_are_not_offered_every_game(
+        self, host_client, tournament, league_type
+    ):
+        league = LeagueFactory(tournament=tournament, abbrev="NS", league_type=league_type)
+        url = league_url("soccer:inspection_profile", league)
+        assert 'value="every_game"' not in html(host_client.get(url))
+        resp = host_client.post(url, {"mode": "every_game"})
+        assert resp.status_code == 400
+        assert not LeagueInspectionProfile.objects.filter(league=league).exists()
+
+
 class TestDashboard:
     def test_access(self, client_for, inspector_client, public_tournament, profile):
         url = league_url("soccer:inspection_dashboard", profile.league)
