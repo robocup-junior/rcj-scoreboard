@@ -410,7 +410,7 @@ class StageForm(forms.ModelForm):
         label="Maximum referees per match",
         help_text="The referee planner gives a match no more than this many (at most 5). "
         "Blank uses the tournament's setting.",
-
+    )
     seed_source_stage = forms.ModelChoiceField(
         queryset=Stage.objects.none(),
         required=False,
