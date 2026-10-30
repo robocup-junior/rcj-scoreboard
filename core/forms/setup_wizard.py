@@ -6,6 +6,7 @@ import datetime
 from django import forms
 
 from core.league_catalog import BY_KEY, CATALOG, catalog_entry_by_name
+from core.models import _day_window_errors
 from soccer.models import ScheduleTemplate
 
 
@@ -129,3 +130,50 @@ def existing_catalog_leagues(leagues) -> dict:
         if key is not None:
             found.setdefault(key, league)
     return found
+
+
+class DaysStepForm(forms.Form):
+    """The daily playing hours and which of the template's event blocks to place."""
+
+    day_starts_at = forms.TimeField(
+        label="Day starts at",
+        required=False,
+        widget=forms.TimeInput(format="%H:%M", attrs={"type": "time"}),
+    )
+    day_ends_at = forms.TimeField(
+        label="Day ends at",
+        required=False,
+        widget=forms.TimeInput(format="%H:%M", attrs={"type": "time"}),
+        help_text="Both times or neither. Leagues can have hours of their own on their edit page.",
+    )
+    blocks = forms.MultipleChoiceField(
+        label="Event blocks to add",
+        required=False,
+        widget=forms.CheckboxSelectMultiple,
+        help_text=(
+            "Blocked periods stop auto-place; lunch is a soft window. Edit or remove them on "
+            "the Event blocks page."
+        ),
+    )
+
+    def __init__(self, *args, tournament, planned, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.planned = {p.id: p for p in planned}
+        todo = [p for p in planned if not p.exists]
+        self.fields["blocks"].choices = [(p.id, p.label) for p in todo]
+        if not self.is_bound:
+            self.initial.update(
+                day_starts_at=tournament.day_starts_at,
+                day_ends_at=tournament.day_ends_at,
+                blocks=[p.id for p in todo],
+            )
+
+    def clean(self):
+        cleaned = super().clean()
+        errors = _day_window_errors(cleaned.get("day_starts_at"), cleaned.get("day_ends_at"))
+        for name, message in errors.items():
+            self.add_error(name, message)
+        return cleaned
+
+    def chosen_blocks(self):
+        return [self.planned[i] for i in self.cleaned_data["blocks"]]
