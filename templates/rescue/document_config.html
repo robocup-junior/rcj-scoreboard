@@ -6,11 +6,11 @@
   <span class="cur">Document config</span>
 {% endblock %}
 
-{% block tournament_heading %}Document submission &middot; {{ league.abbrev }}{% endblock %}
+{% block tournament_heading %}{% if material %}{{ material_label }}{% else %}Document submission{% endif %} &middot; {{ league.abbrev }}{% endblock %}
 
 {% block tournament_actions %}
-  <a class="btn btn-outline-secondary" href="{% url 'rescue:document_config_teams' slug=tournament.slug %}?league={{ league.abbrev }}">Per-team access &amp; links</a>
-  <a class="btn btn-outline-secondary" href="{% url 'rescue:document_admin' slug=tournament.slug %}">Documents hub</a>
+  {% if teams_url %}<a class="btn btn-outline-secondary" href="{{ teams_url }}">Per-team access &amp; links</a>{% endif %}
+  <a class="btn btn-outline-secondary" href="{{ hub_url }}">{% if material %}Materials hub{% else %}Documents hub{% endif %}</a>
 {% endblock %}
 
 {% block tournament_content %}
@@ -25,9 +25,13 @@
   <div class="panel-body">
     <form method="post" id="document-config-form" novalidate>
       {% csrf_token %}
+      {% if material %}
+        {% for field in material_fields %}{% include "tournament/_form_field.html" with field=field %}{% endfor %}
+      {% else %}
       {% include "tournament/_form_field.html" with field=form.enabled %}
       {% include "tournament/_form_field.html" with field=form.default_deadline %}
       {% include "tournament/_form_field.html" with field=form.max_length %}
+      {% endif %}
 
       {# raw_blocks_json: a failed save the builder cannot load reopens as raw JSON. #}
       {# Set on submit by rescue_document_builder.js: "json" when saved from the raw editor. #}
@@ -48,7 +52,7 @@
 {% if raw_blocks_json is not None %}{{ raw_blocks_json }}{% endif %}</textarea>
             <div class="form-text">
               A JSON array of blocks: [{"block_id": "...", "title": "...", "questions": [{"question_id": "...",
-              "type": "input|select|scale|picture|movie|pdf|zip|explanationOnly", "title": "...", "required": true, ...}]}].
+              "type": "input|select|scale|picture|movie|pdf|zip|file|url|explanationOnly", "title": "...", "required": true, ...}]}].
             </div>
           </div>
         </div>
@@ -72,6 +76,8 @@
           <option value="movie">Video upload</option>
           <option value="pdf">PDF upload</option>
           <option value="zip">Archive (zip) upload</option>
+          <option value="file">File upload (formats and size from the settings)</option>
+          <option value="url">Link (http or https)</option>
           <option value="explanationOnly">Instructional text only (no answer)</option>
         </select>
       </div>

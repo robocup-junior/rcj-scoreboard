@@ -47,7 +47,7 @@ from uuid import uuid4
 from auditlog.models import LogEntry
 from django.contrib import messages
 from django.core.exceptions import ValidationError
-from django.core.validators import MaxValueValidator
+from django.core.validators import MaxValueValidator, URLValidator
 from django.db import models, transaction
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
@@ -71,9 +71,11 @@ from rescue.portal import TeamPortalMixin, get_or_create_team_profile, team_port
 #: JSON declaring a ``run`` question is rejected by ``validate_blocks_shape``
 #: just like any other unknown type.
 DOCUMENT_QUESTION_TYPES = frozenset(
-    {"explanationOnly", "input", "select", "scale", "picture", "movie", "pdf", "zip"}
+    {"explanationOnly", "input", "select", "scale", "picture", "movie", "pdf", "zip", "file", "url"}
 )
-DOCUMENT_FILE_QUESTION_TYPES = frozenset({"picture", "movie", "pdf", "zip"})
+#: ``file`` takes the formats and size the material's config allows (soccer materials);
+#: the others keep their fixed per-type rules (Rescue).
+DOCUMENT_FILE_QUESTION_TYPES = frozenset({"picture", "movie", "pdf", "zip", "file"})
 
 #: Below this many reviewers who scored a given question, compute_document_scores
 #: falls back to a plain average; at or above it, the single highest and single
@@ -766,32 +768,39 @@ class RescueDocumentConfigView(CapabilityRequiredMixin, LeagueScopedMixin, Templ
         config = get_or_create_document_config(league, self.tournament)
         return league, config
 
-    def get(self, request, *args, **kwargs):
+    def _existing_config(self):
+        """The saved config, or unsaved defaults when there is none (an archived first read)."""
+        league = _require_rescue_league(self.league)
+        config = document_config_for(league) or (
+            RescueDocumentConfig(league=league, tournament=self.tournament)
+        )
+        return league, config
+
+    def _form_class(self):
         from rescue.forms import RescueDocumentConfigForm
 
+        return getattr(self, "form_class", None) or RescueDocumentConfigForm
+
+    def _redirect(self, league):
+        return redirect("rescue:document_config", slug=self.tournament.slug, abbrev=league.abbrev)
+
+    def get(self, request, *args, **kwargs):
         if self.tournament.is_archived:
             # An archived tournament takes no writes, so the first visit must not create the
             # row: show the saved config, or the defaults when there is none, read-only.
-            league = _require_rescue_league(self.league)
-            config = document_config_for(league) or (
-                RescueDocumentConfig(league=league, tournament=self.tournament)
-            )
+            league, config = self._existing_config()
         else:
             league, config = self._get_or_create_config()
-        form = RescueDocumentConfigForm(instance=config, tournament=self.tournament)
+        form = self._form_class()(instance=config, tournament=self.tournament)
         return render(request, self.template_name, self._context(league, config, form))
 
     def post(self, request, *args, **kwargs):
-        from rescue.forms import RescueDocumentConfigForm
-
         league, config = self._get_or_create_config()
-        form = RescueDocumentConfigForm(request.POST, instance=config, tournament=self.tournament)
+        form = self._form_class()(request.POST, instance=config, tournament=self.tournament)
         if form.is_valid():
             form.save()
             messages.success(request, "Document config saved.")
-            return redirect(
-                "rescue:document_config", slug=self.tournament.slug, abbrev=league.abbrev
-            )
+            return self._redirect(league)
         return render(request, self.template_name, self._context(league, config, form), status=400)
 
     def _context(self, league, config, form):
@@ -827,6 +836,11 @@ class RescueDocumentConfigView(CapabilityRequiredMixin, LeagueScopedMixin, Templ
             "builder_blocks": builder_blocks,
             "read_only": self.tournament.is_archived,
             "raw_blocks_json": raw_blocks_json,
+            "hub_url": reverse("rescue:document_admin", kwargs={"slug": self.tournament.slug}),
+            "teams_url": reverse(
+                "rescue:document_config_teams", kwargs={"slug": self.tournament.slug}
+            )
+            + f"?league={league.abbrev}",
         }
 
 
@@ -1031,7 +1045,10 @@ def _validate_answers(config, document, request):
                 upload = request.FILES.get(qid)
                 if upload is not None:
                     file_form = RescueDocumentFileUploadForm(
-                        files={"file": upload}, question_type=qtype
+                        files={"file": upload},
+                        question_type=qtype,
+                        formats=config.file_formats,
+                        max_mb=config.max_file_mb,
                     )
                     if file_form.is_valid():
                         file_uploads[qid] = file_form.cleaned_data["file"]
@@ -1065,6 +1082,12 @@ def _validate_answers(config, document, request):
                 errors[qid] = [f"Maximum length is {max_len} characters."]
                 continue
 
+            if qtype == "url":
+                try:
+                    URLValidator(schemes=["http", "https"])(raw)
+                except ValidationError:
+                    errors[qid] = ["Enter a full link starting with http:// or https://."]
+                continue
             if qtype == "scale":
                 scale = question.get("scale") or {}
                 least, most = scale.get("least"), scale.get("most")

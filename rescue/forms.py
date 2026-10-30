@@ -1102,18 +1102,56 @@ class RescueDocumentFileUploadForm(forms.Form):
         ),
     }
 
+    #: ``file`` questions: extension -> content-type predicate. The config's formats pick the
+    #: extensions; each keeps its content-type check.
+    _FORMAT_RULES = {
+        "pdf": (".pdf", lambda ct: ct == "application/pdf"),
+        "png": (".png", lambda ct: ct == "image/png"),
+        "jpg": (".jpg", lambda ct: ct == "image/jpeg"),
+        "jpeg": (".jpeg", lambda ct: ct == "image/jpeg"),
+        "webp": (".webp", lambda ct: ct == "image/webp"),
+        "mp4": (".mp4", lambda ct: ct == "video/mp4"),
+        "zip": (
+            ".zip",
+            lambda ct: ct in ("application/zip", "application/x-zip-compressed"),
+        ),
+    }
+    MAX_FILE_BYTES = 20 * 1024 * 1024  # a ``file`` question without a configured size
+
     file = forms.FileField()
 
-    def __init__(self, *args, question_type, **kwargs):
+    def __init__(self, *args, question_type, formats=None, max_mb=None, **kwargs):
         if question_type not in DOCUMENT_FILE_QUESTION_TYPES:
             raise ValueError(f"Not a file question type: {question_type!r}")
         super().__init__(*args, **kwargs)
         self.question_type = question_type
+        self.formats = [f.lower().lstrip(".") for f in (formats or [])] or ["pdf"]
+        self.max_mb = max_mb
+
+    def _rules(self):
+        if self.question_type != "file":
+            attr, extensions, content_type_ok = self._RULES[self.question_type]
+            return getattr(self, attr), extensions, content_type_ok
+        known = [self._FORMAT_RULES[f] for f in self.formats if f in self._FORMAT_RULES]
+        # jpg and jpeg are one format to a team.
+        if any(ext in (".jpg", ".jpeg") for ext, _ in known):
+            known += [self._FORMAT_RULES["jpg"], self._FORMAT_RULES["jpeg"]]
+        extensions = {ext for ext, _ in known}
+        max_bytes = (self.max_mb * 1024 * 1024) if self.max_mb else self.MAX_FILE_BYTES
+
+        def content_type_ok(ct):
+            # The type must fit the extension the name carries, not just any allowed format.
+            name = (self._name or "").lower()
+            return any(ok(ct) for ext, ok in known if name.endswith(ext))
+
+        return max_bytes, extensions, content_type_ok
+
+    _name = ""
 
     def clean_file(self):
         upload = self.cleaned_data["file"]
-        max_bytes_attr, extensions, content_type_ok = self._RULES[self.question_type]
-        max_bytes = getattr(self, max_bytes_attr)
+        self._name = upload.name
+        max_bytes, extensions, content_type_ok = self._rules()
         if upload.size > max_bytes:
             raise forms.ValidationError(f"File is too large (max {max_bytes // (1024 * 1024)} MB).")
         name = (upload.name or "").lower()

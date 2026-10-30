@@ -182,6 +182,8 @@ SOCCER_ONLY = frozenset(
         "tournament:stage_edit",
         "tournament:stage_delete",
         "tournament:stage_create_next",
+        "materials:hub",
+        "materials:config",
     }
 )
 
@@ -334,6 +336,8 @@ CAPABILITIES = {
     "rescue:rounds": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:round_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "rescue:fields": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
+    "materials:hub": CapabilityRule(Cap.DOCS_CONFIGURE, SOCCER),
+    "materials:config": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "rescue:document_admin": CapabilityRule(Cap.DOCS_CONFIGURE, RESCUE),
     "rescue:document_config_teams": CapabilityRule(Cap.DOCS_CONFIGURE, RESCUE),
     "rescue:field_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
@@ -815,6 +819,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
 
     values = {
         "slug": world.tournament.slug,
+        "kind": "tdp",
         "abbrev": world.league[sport].abbrev,
         "eid": world.entry[sport].pk,
         "aid": (world.field_availability if "/fields/" in path else world.referee_availability).pk,

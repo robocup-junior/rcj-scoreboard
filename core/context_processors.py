@@ -31,7 +31,7 @@ from core.sports import sport_tree
 logger = logging.getLogger(__name__)
 
 # URL namespaces mounted under /t/<slug>/ whose `slug` kwarg names a tournament.
-_TOURNAMENT_SCOPED_NAMESPACES = frozenset({"tournament", "soccer", "rescue"})
+_TOURNAMENT_SCOPED_NAMESPACES = frozenset({"tournament", "soccer", "rescue", "materials"})
 
 _EMPTY_NAV = {
     "nav_tournaments": [],

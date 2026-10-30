@@ -101,7 +101,11 @@ EXPECTED_GATES = {
         "tournament:referee_import_confirm",
         "tournament:referee_import_template",
     },
+    "CapabilityRequiredMixin(DOCS_CONFIGURE; sport=soccer)": {
+        "materials:hub",
+    },
     "CapabilityRequiredMixin(DOCS_CONFIGURE)": {
+        "materials:config",
         "rescue:document_config",
         "rescue:document_review_assignments",
         "rescue:document_review_config",
