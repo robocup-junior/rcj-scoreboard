@@ -246,11 +246,12 @@ def discard_unpaired_rounds(stage, *, above=None) -> int:
 
 def _active_ranked(stage):
     """Active teams ordered by standings; entries are row-locked against admin edits."""
-    active_team_ids = set(
+    active = dict(
         stage.entries.select_for_update()
         .filter(status=StageEntry.Status.ACTIVE)
-        .values_list("team_id", flat=True)
+        .values_list("team_id", "seed")
     )
+    active_team_ids = set(active)
     ranked = [row.team for row in standings.compute(stage) if row.team.pk in active_team_ids]
     ranked_ids = {team.pk for team in ranked}
     if len(ranked_ids) != len(ranked):
@@ -264,6 +265,10 @@ def _active_ranked(stage):
             f"standings (missing={sorted(active_team_ids - ranked_ids)}, "
             f"extra={sorted(ranked_ids - active_team_ids)}); aborting round generation."
         )
+    if not StageRound.objects.filter(stage=stage).exists():
+        # Round 1: every team is level, so the entries' seeds (nulls last) decide; the
+        # standings order (start number, team seed) breaks seed ties. Stable sort.
+        ranked.sort(key=lambda team: (active[team.pk] is None, active[team.pk] or 0))
     return ranked
 
 

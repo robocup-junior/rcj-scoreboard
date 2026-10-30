@@ -27,7 +27,7 @@ POST_URLS = [
     "tournament:entry_populate_from_source",
     "tournament:stage_create_next",
 ]
-POST_ONLY_URLS = ["soccer:advance_confirm", "tournament:entry_populate_from_source"]
+POST_ONLY_URLS = ["soccer:advance_confirm"]
 # The old auto-place report redirects to Progress (#376), behind the same gate.
 REDIRECT_URLS = ["tournament:stage_autoplace_report"]
 

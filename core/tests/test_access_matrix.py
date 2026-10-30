@@ -228,7 +228,6 @@ CAPABILITIES = {
     "tournament:stage_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:stage_create_next": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:entry_create": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
-    "tournament:entry_copy_from_league": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:entry_populate_from_source": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:entry_bulk_update": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:entry_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),

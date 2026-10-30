@@ -8,7 +8,13 @@ from django.urls import reverse
 
 from core.mixins import StageScopedMixin
 from core.models import Stage
-from core.tests.factories import LeagueFactory, StageEntryFactory, StageFactory, TeamFactory
+from core.tests.factories import (
+    LeagueFactory,
+    StageEntryFactory,
+    StageFactory,
+    StageRoundFactory,
+    TeamFactory,
+)
 from soccer.fixtures import generate_swiss_round
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
@@ -219,15 +225,85 @@ def test_next_stage_single_elim_is_seeded_from_the_source_and_opens_advance(host
         "soccer:advance_preview",
         kwargs={"slug": new.league.tournament.slug, "abbrev": new.league.abbrev, "pk": new.pk},
     )
-    assert not list(response.wsgi_request._messages)
+    # The source has fewer than 4 teams: the stage stays empty and points at Reset to source.
+    assert [m.message for m in response.wsgi_request._messages] == [
+        "Finals could not be filled from Round 1 automatically. "
+        "Review on Fixtures \u2192 Reset to source."
+    ]
+    assert not new.entries.exists()
 
 
-def test_next_stage_round_robin_is_an_unseeded_draft(host_client, played):
+def test_next_stage_round_robin_is_seeded_from_the_source(host_client, played):
+    for match in played.matches.all():
+        StageEntryFactory(stage=played, team=match.home_team)
+        StageEntryFactory(stage=played, team=match.away_team)
     response = host_client.post(_next_url(played), ROUND_ROBIN, follow=True)
-    config = played.league.stages.get(name="Round 2").soccer_config
-    assert (config.rr_legs, config.seed_source_stage) == (1, None)
-    assert response.redirect_chain[-1][0] == _url("league_detail", played.league)
-    assert any("draft" in m.message for m in response.context["messages"])
+    new = played.league.stages.get(name="Round 2")
+    assert new.soccer_config.seed_source_stage == played
+    assert sorted(new.entries.values_list("seed", flat=True)) == [1, 2]
+    assert any("seeded by their ranking" in m.message for m in response.context["messages"])
+
+
+SWISS = {"name": "Swiss 2", "stage_type": STAGE_TYPE_SWISS, "swiss_rounds": 2}
+
+
+@pytest.fixture
+def swiss_source(league):
+    """A one-round Swiss stage over four teams, all matches reported: T0 > T2 > T1 > T3."""
+    stage = StageFactory(league=league, name="Swiss 1", stage_type=STAGE_TYPE_SWISS, order=1)
+    SoccerStageConfigFactory(stage=stage, swiss_rounds=1)
+    teams = [TeamFactory(league=league, name=f"T{i}", start_number=i + 1) for i in range(4)]
+    for team in teams:
+        StageEntryFactory(stage=stage, team=team)
+    round_ = StageRoundFactory(stage=stage, index=1)
+    for home, away in [(teams[0], teams[1]), (teams[2], teams[3])]:
+        report_match(
+            MatchFactory(stage=stage, stage_round=round_, home_team=home, away_team=away), 2, 1
+        )
+    return stage
+
+
+def test_a_swiss_stage_created_after_the_first_finishes_starts_with_its_teams_by_ranking(
+    host_client, swiss_source
+):
+    host_client.post(_url("stage_create", swiss_source.league), SWISS)
+    new = swiss_source.league.stages.get(name="Swiss 2")
+    assert new.soccer_config.seed_source_stage == swiss_source
+    assert list(new.entries.order_by("seed").values_list("team__name", "seed")) == [
+        ("T0", 1),
+        ("T2", 2),
+        ("T1", 3),
+        ("T3", 4),
+    ]
+
+
+def test_a_swiss_stage_created_before_the_first_finishes_is_empty_and_says_why(
+    host_client, swiss_source
+):
+    with unlogged_writes("test data: reopen the source's matches"):
+        swiss_source.matches.update(status=Match.Status.SCHEDULED)
+    host_client.post(_url("stage_create", swiss_source.league), SWISS)
+    new = swiss_source.league.stages.get(name="Swiss 2")
+    assert new.soccer_config.seed_source_stage == swiss_source
+    assert not new.entries.exists()
+    body = host_client.get(_url("entry_list", new.league, new)).content.decode()
+    assert "Teams come from Swiss 1 once it" in body
+
+
+def test_swiss_rounds_are_checked_against_the_teams_a_later_stage_takes(host_client, swiss_source):
+    response = host_client.post(
+        _url("stage_create", swiss_source.league), {**SWISS, "swiss_rounds": 4}
+    )
+    assert response.status_code == 400
+    assert swiss_source.league.stages.count() == 1
+
+
+def test_notice_counts_the_source_teams_missing_from_the_entries(host_client, swiss_source):
+    host_client.post(_url("stage_create", swiss_source.league), SWISS)
+    new = swiss_source.league.stages.get(name="Swiss 2")
+    new.entries.filter(team__name="T3").delete()
+    body = host_client.get(_url("entry_list", new.league, new)).content.decode()
+    assert "3 of 4 teams from Swiss 1 are entered." in body
 
 
 def test_next_stage_invalid_form_re_renders_without_creating(host_client, played):

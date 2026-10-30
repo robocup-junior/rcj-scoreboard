@@ -62,7 +62,6 @@ EXPECTED_GATES = {
         "rescue:stage_maps_pdf",
         "soccer:inspection_profile",
         "tournament:entry_activate",
-        "tournament:entry_copy_from_league",
         "tournament:entry_create",
         "tournament:entry_delete",
         "tournament:entry_populate_from_source",

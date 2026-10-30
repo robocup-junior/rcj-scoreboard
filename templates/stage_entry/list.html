@@ -65,33 +65,22 @@
   </div>
 {% endif %}
 
-{% if populate_unavailable_reason %}
-  <div class="alert alert-info" role="status" style="margin:0 28px 14px">
-    <strong>Populate from source unavailable:</strong> {{ populate_unavailable_reason }}
-  </div>
+{% if source_status and "league.configure" in caps %}
+  {% if source_status.notice %}
+    <div class="alert alert-info" role="status" id="source-notice" style="margin:0 28px 14px">
+      {{ source_status.notice }}
+    </div>
+  {% endif %}
 {% endif %}
 
 <div class="meta-row">
-  {% if source_stage %}
-    <form method="post"
-          action="{% url 'tournament:entry_populate_from_source' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}"
-          style="margin:0">
-      {% csrf_token %}
-      <button type="submit" class="btn"
-              {% if has_matches %}disabled aria-disabled="true" aria-describedby="populate-help"{% endif %}>Populate from {{ source_stage.name }} standings</button>
-      {% if has_matches %}
-        <span id="populate-help" class="form-actions-help">Fixtures already exist for this stage, so its entries can no longer be repopulated.</span>
-      {% endif %}
-    </form>
-  {% endif %}
-  {% if "league.configure" in caps %}
-    <form method="post"
-          action="{% url 'tournament:entry_copy_from_league' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}"
-          style="margin:0">
-      {% csrf_token %}
-      <button type="submit" class="btn"
-              {% if is_frozen %}disabled aria-disabled="true" aria-describedby="frozen-help"{% endif %}>Copy all teams from {{ league.abbrev }}</button>
-    </form>
+  {% if source_status and "league.configure" in caps %}
+    {% if source_status.can_reset %}
+      <a class="btn"
+         href="{% url 'tournament:entry_populate_from_source' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Reset to source…</a>
+    {% else %}
+      <span class="btn disabled" aria-disabled="true" aria-describedby="source-notice">Reset to source…</span>
+    {% endif %}
   {% endif %}
   <span class="pill mute">{{ entries|length }} teams</span>
   <span style="flex:1"></span>
