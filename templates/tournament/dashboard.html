@@ -7,6 +7,13 @@
     <a class="btn" href="{% url 'tournament:edit' slug=tournament.slug %}">Edit</a>
     <a class="btn" href="{% url 'tournament:schedule_settings' slug=tournament.slug %}">Schedule</a>
     <a class="btn" href="{% url 'tournament:event_block_list' slug=tournament.slug %}">Event blocks</a>
+    {% if setup_incomplete and not setup_steps %}
+      <form method="post" action="{% url 'tournament:setup_checklist_toggle' slug=tournament.slug %}"
+            class="d-inline">
+        {% csrf_token %}
+        <button type="submit" class="btn">Setup checklist</button>
+      </form>
+    {% endif %}
   {% endif %}
   {% if is_catigoal_import and "tournament.catigoal.refresh" in caps %}
     <form method="post" action="{% url 'tournament:catigoal_refresh' slug=tournament.slug %}"
@@ -28,6 +35,37 @@
 {% endblock %}
 
 {% block tournament_content %}
+{% if setup_steps %}
+  <div class="panel" aria-labelledby="setup-title">
+    <div class="panel-head">
+      <div class="panel-title" id="setup-title">
+        Get set up <span class="muted">· {{ setup_done }} of {{ setup_steps|length }} done</span>
+      </div>
+      <form method="post" action="{% url 'tournament:setup_checklist_toggle' slug=tournament.slug %}">
+        {% csrf_token %}
+        <input type="hidden" name="hidden" value="1">
+        <button type="submit" class="btn btn-sm">Hide</button>
+      </form>
+    </div>
+    <ol class="setup-steps">
+      {% for step in setup_steps %}
+        <li class="setup-step{% if step.done %} done{% endif %}">
+          <span class="setup-step-mark" aria-hidden="true">{% if step.done %}✓{% else %}{{ forloop.counter }}{% endif %}</span>
+          <div class="setup-step-body">
+            <div class="setup-step-title">
+              {% if step.url %}<a href="{{ step.url }}">{{ step.title }}</a>{% else %}{{ step.title }}{% endif %}
+              {% if not step.required %}<span class="pill mute">optional</span>{% endif %}
+              {% if step.done %}<span class="visually-hidden">(done)</span>{% endif %}
+            </div>
+            <div class="setup-step-hint">{% if step.blocked_by %}<strong>{{ step.blocked_by }}</strong> {% endif %}{{ step.hint }}</div>
+          </div>
+          <span class="setup-step-count mono">{{ step.count }}</span>
+        </li>
+      {% endfor %}
+    </ol>
+  </div>
+{% endif %}
+
 {% if schedule_teams %}
 <div class="panel">
   <div class="panel-head"><div class="panel-title">Find your team's schedule</div></div>

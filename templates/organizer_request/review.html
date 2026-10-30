@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+
+{% block title %}Review {{ organizer_request.name }} · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  <a href="/">Home</a><span class="sep">/</span>
+  <a href="{% url 'core:organizer_request_list' %}">Tournament requests</a><span class="sep">/</span>
+  <span class="cur">{{ organizer_request.name }}</span>
+{% endblock %}
+
+{% block content %}
+<div class="main-head">
+  <div>
+    <div class="eyebrow">review request</div>
+    <h1>{{ organizer_request.name }}</h1>
+    <div class="sub">
+      Requested by <span style="color:var(--ink-2)">{{ organizer_request.requester.email }}</span>
+      on {{ organizer_request.created_at|date:"Y-m-d" }}
+    </div>
+  </div>
+</div>
+
+{% if organizer_request.message %}
+  <div class="panel">
+    <div class="panel-head"><div class="panel-title">Message</div></div>
+    <div class="panel-body">{{ organizer_request.message|linebreaksbr }}</div>
+  </div>
+{% endif %}
+
+<div class="page" style="max-width:720px">
+  <p class="text-muted">
+    Adjust anything that needs fixing, then approve: the tournament is created
+    and {{ organizer_request.requester.email }} becomes its host.
+  </p>
+  <form method="post" novalidate>
+    {% csrf_token %}
+
+    {% if form.non_field_errors %}
+      <div class="alert alert-danger" role="alert">{{ form.non_field_errors }}</div>
+    {% endif %}
+
+    {% for field in form %}
+      {% include "tournament/_form_field.html" with field=field %}
+    {% endfor %}
+
+    <div class="d-flex gap-2">
+      <button type="submit" name="approve" class="btn btn-primary">Approve and create</button>
+      <button type="submit" name="decline" class="btn btn-outline-danger" formnovalidate>Decline</button>
+      <a href="{% url 'core:organizer_request_list' %}" class="btn btn-outline-secondary">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

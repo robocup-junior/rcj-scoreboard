@@ -8,6 +8,7 @@ from core.forms.tournament import clean_league_type_scoring, rescue_subleague_fi
 from core.models import (
     Field,
     League,
+    OrganizerRequest,
     RegionAdmin,
     Stage,
     StageEntry,
@@ -55,6 +56,16 @@ class RegionAdminModelAdmin(admin.ModelAdmin):
     search_fields = ("user__email", "region")
     autocomplete_fields = ("user",)
     readonly_fields = ("granted_at",)
+
+
+@admin.register(OrganizerRequest)
+class OrganizerRequestModelAdmin(admin.ModelAdmin):
+    list_display = ("name", "region", "requester", "status", "created_at")
+    list_filter = ("status", "region")
+    list_select_related = ("requester",)
+    search_fields = ("name", "slug", "requester__email")
+    autocomplete_fields = ("requester", "decided_by", "tournament")
+    readonly_fields = ("created_at",)
 
 
 @admin.register(Tournament)

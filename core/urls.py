@@ -3,7 +3,7 @@
 from django.urls import path
 
 from core import mail_views, shorturl
-from core.views import catigoal_import, my_teams, sport, tournament
+from core.views import catigoal_import, my_teams, organizer_request, sport, tournament
 
 app_name = "core"
 
@@ -14,6 +14,21 @@ urlpatterns = [
         "tournaments/new/",
         tournament.TournamentCreateView.as_view(),
         name="tournament_create",
+    ),
+    path(
+        "tournaments/request/",
+        organizer_request.OrganizerRequestCreateView.as_view(),
+        name="organizer_request_create",
+    ),
+    path(
+        "tournaments/requests/",
+        organizer_request.OrganizerRequestListView.as_view(),
+        name="organizer_request_list",
+    ),
+    path(
+        "tournaments/requests/<int:pk>/",
+        organizer_request.OrganizerRequestReviewView.as_view(),
+        name="organizer_request_review",
     ),
     path(
         "tournaments/import-catigoal/",

@@ -84,7 +84,9 @@
           </div>
         {% else %}
           <div class="topbar-actions">
-            <a class="btn btn-sm btn-outline-primary" href="{% url 'accounts:login' %}">Log in</a>
+            {# ``next`` only from tournament pages: other paths (e.g. /r/<token>/) may carry secrets. #}
+            <a class="btn btn-sm btn-outline-primary"
+               href="{% url 'accounts:login' %}{% if request.resolver_match.namespace == 'tournament' or request.resolver_match.namespace == 'soccer' %}?next={{ request.get_full_path|urlencode }}{% endif %}">Log in</a>
           </div>
         {% endif %}
       </header>

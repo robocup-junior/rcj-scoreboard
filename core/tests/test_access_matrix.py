@@ -217,6 +217,7 @@ CAPABILITIES = {
     "tournament:delete": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "rescue:team_portal_regenerate": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:archive": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:setup_checklist_toggle": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:catigoal_refresh": CapabilityRule(Cap.TOURNAMENT_CATIGOAL_REFRESH, None),
     "tournament:league_create": CapabilityRule(Cap.TOURNAMENT_LEAGUES_MANAGE, None),
     "tournament:league_reorder": CapabilityRule(Cap.TOURNAMENT_LEAGUES_MANAGE, None),
@@ -511,6 +512,9 @@ G_SITE_ADMIN = "site admin"  # superuser
 G_DJANGO_ADMIN = "django admin"  # is_staff, framework-owned
 G_API_TOKEN = "api token"  # Authorization: Bearer, never the session
 G_DEBUG_MEDIA = "debug media"  # only mounted under DEBUG
+# 404 unless the caller may decide that request; the world holds none, so signed-in is 404.
+# The decide flow is tested in test_organizer_request_views.py.
+G_REQUEST_DECIDER = "request decider"
 
 GLOBAL = {
     "healthz": G_PUBLIC,
@@ -527,7 +531,11 @@ GLOBAL = {
     "accounts:logout": G_LOGOUT,
     "core:my_teams": G_SIGNED_IN,  # the teams the user is a contact of
     "core:sport_order": G_SIGNED_IN,  # the user's own sidebar order, any tournament
-    "core:tournament_create": G_REGION_ADMIN,
+    "core:organizer_request_create": G_SIGNED_IN,  # region admins are sent on to the create form
+    "core:organizer_request_list": G_SIGNED_IN,  # your own requests, plus those you may decide
+    "core:organizer_request_review": G_REQUEST_DECIDER,
+    # Region admins get the form; any other account is redirected to the organizer request form.
+    "core:tournament_create": G_SIGNED_IN,
     "core:catigoal_import": G_REGION_ADMIN,
     "core:catigoal_import_confirm": G_REGION_ADMIN,
     "core:shortlink_list": G_SITE_ADMIN,
@@ -1363,6 +1371,8 @@ def _global_expected(kind: str, caller: Caller, route: Route, method: str) -> Ou
         return Outcome.LOGIN
     if kind == G_SIGNED_IN:
         return Outcome.ALLOW
+    if kind == G_REQUEST_DECIDER:
+        return Outcome.NOT_FOUND
     if kind == G_REGION_ADMIN:
         return Outcome.ALLOW if caller.any_region_admin else Outcome.FORBIDDEN
     assert kind == G_SITE_ADMIN, kind

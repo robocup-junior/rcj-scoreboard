@@ -133,6 +133,7 @@ LOCKED = frozenset(
         "tournament:schedule_settings",
         "tournament:delete",
         "tournament:catigoal_refresh",
+        "tournament:setup_checklist_toggle",
         "tournament:league_create",
         "tournament:league_reorder",
         "tournament:league_edit",
@@ -309,6 +310,9 @@ ROOT = {
     "core:mail_open": R_TELEMETRY,
     "core:mail_click": R_TELEMETRY,
     "core:my_teams": R_NONE,  # lists the caller's teams; writes nothing
+    "core:organizer_request_create": R_NONE,  # a request, not a tournament row
+    "core:organizer_request_list": R_NONE,
+    "core:organizer_request_review": R_NEW,  # approving creates a new tournament
     "core:sport_order": R_NONE,  # the user's own sidebar order, not tournament rows
 }
 
