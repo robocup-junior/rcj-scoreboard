@@ -112,6 +112,18 @@ class CalendarView(CapabilityRequiredMixin, TemplateView):
         }
         return "?" + urlencode({k: v for k, v in params.items() if v is not None})
 
+    def block_add_url(self) -> str | None:
+        """Where a tick on the time ruler starts a new block (day view; anyone who can add one)."""
+        if self.view_name == "week" or self.tournament.is_archived:
+            return None
+        editable = Cap.TOURNAMENT_SETTINGS in self.staff.caps() or any(
+            Cap.SCHEDULE_EDIT in self.staff.caps(league) for league in self.visible_leagues
+        )
+        if not editable:
+            return None
+        params = {"date": self.day.isoformat(), "next": self.request.get_full_path()}
+        return self.url("tournament:event_block_create") + "?" + urlencode(params)
+
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         values = self.filter_state.values
@@ -131,6 +143,7 @@ class CalendarView(CapabilityRequiredMixin, TemplateView):
             leagues=leagues,
             league_filter=league,
             stage=stage,
+            return_to=self.request.get_full_path(),
         )
         grid = build_calendar(calendar_ctx)
         days = self.event_days
@@ -166,6 +179,7 @@ class CalendarView(CapabilityRequiredMixin, TemplateView):
             day_links=[(d, self.query(view="day", date=d.isoformat())) for d in days],
             filter_state=self.filter_state,
             agenda=_agenda(grid, by_lane),
+            block_add_url=self.block_add_url(),
         )
         return ctx
 
