@@ -271,6 +271,7 @@ LOCKED = frozenset(
         "tournament:ical_link_create",
         "tournament:ical_link_rotate",
         "tournament:ical_link_revoke",
+        "tournament:my_matches_calendar",
         "soccer:match_schedule",
         "soccer:stage_schedule",
         "soccer:stage_rest_clashes",
@@ -320,6 +321,10 @@ ROOT = {
     "core:mail_open": R_TELEMETRY,
     "core:mail_click": R_TELEMETRY,
     "core:my_teams": R_NONE,  # lists the caller's teams; writes nothing
+    "core:my_team_calendar": (
+        "locks the team's tournament row and answers 423 when archived "
+        "(core/tests/test_ical_team_referee.py)"
+    ),
     "core:sport_order": R_NONE,  # the user's own sidebar order, not tournament rows
 }
 

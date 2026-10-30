@@ -519,10 +519,5 @@ def test_scope_target_check_constraint(world):
         )
 
 
-def test_team_and_referee_scopes_are_not_served_yet(world):
-    team = TeamFactory(league=world["league"])
-    link = CalendarExportLink.objects.create(
-        tournament=world["tournament"], scope="team", team=team
-    )
-    assert fetch(link).status_code == 404
+def test_etag_ignores_the_build_time():
     assert etag_for(b"x\r\nDTSTAMP:1\r\ny") == etag_for(b"x\r\nDTSTAMP:2\r\ny")

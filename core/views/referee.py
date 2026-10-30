@@ -26,6 +26,7 @@ from core.forms.referee import (
     RefereeForm,
     RefereePlanSettingsForm,
 )
+from core.ical.views import referee_calendar
 from core.mixins import (
     CapabilityRequiredMixin,
     LoginRequiredVisibleMixin,
@@ -259,6 +260,12 @@ class MyMatchesView(_ScheduleMixin, LoginRequiredVisibleMixin, TemplateView):
         if referee is None:
             raise Http404("You are not a referee in this tournament.")
         return referee
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["calendar"] = referee_calendar(self.request, ctx["referee"])
+        ctx["calendar_action_url"] = self.url("tournament:my_matches_calendar")
+        return ctx
 
 
 # Referee and conflict writes re-check the archive on the locked tournament row (#213).
