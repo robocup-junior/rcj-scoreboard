@@ -1,0 +1,440 @@
+"""Team events: the host list, the editor, the series generator, publish, who may edit what (#435)."""
+
+import datetime
+import zoneinfo
+
+import pytest
+from auditlog.models import LogEntry
+from django.urls import reverse
+
+from core.models import TeamEvent
+from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory
+from soccer.tests.factories import RefereeFactory
+
+pytestmark = pytest.mark.django_db
+
+
+def url(name, tournament, **kwargs):
+    return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kwargs})
+
+
+def stamp(tournament, hour, minute=0):
+    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    return datetime.datetime.combine(tournament.start_date, datetime.time(hour, minute), tzinfo=tz)
+
+
+def local(tournament, hour, minute=0):
+    return f"{tournament.start_date.isoformat()}T{hour:02d}:{minute:02d}"
+
+
+def payload(tournament, **extra):
+    return {
+        "name": "Interview",
+        "kind": "interview",
+        "starts_at": local(tournament, 10),
+        "ends_at": local(tournament, 10, 15),
+        "place": "Room B",
+        "field": "",
+        "staff": "",
+        "visibility": "draft",
+        "status": "scheduled",
+        "reminder_lead_minutes": "",
+        **extra,
+    }
+
+
+def event(tournament, *, teams=(), leagues=(), **fields):
+    defaults = {
+        "name": "Interview",
+        "starts_at": stamp(tournament, 10),
+        "ends_at": stamp(tournament, 10, 15),
+        "place": "Room B",
+    }
+    row = TeamEvent.objects.create(tournament=tournament, **{**defaults, **fields})
+    row.teams.set(teams)
+    row.leagues.set(leagues)
+    return row
+
+
+@pytest.fixture
+def team(league):
+    return TeamFactory(league=league, name="Alpha")
+
+
+@pytest.fixture
+def soccer_league(tournament):
+    return LeagueFactory(tournament=tournament, league_type="soccer", abbrev="SOC")
+
+
+@pytest.fixture
+def rescue_league(tournament):
+    return LeagueFactory(tournament=tournament, league_type="rescue", abbrev="RES")
+
+
+# --- host flow -------------------------------------------------------------------------
+
+
+def test_host_creates_edits_cancels_reinstates_and_deletes(host_client, tournament, league, team):
+    response = host_client.post(
+        url("team_event_create", tournament),
+        payload(tournament, leagues=[league.pk], teams=[team.pk]),
+    )
+    assert response.status_code == 302
+    created = TeamEvent.objects.get()
+    assert created.visibility == "draft" and created.place == "Room B"
+    assert list(created.leagues.all()) == [league] and list(created.teams.all()) == [team]
+
+    edit = url("team_event_edit", tournament, pk=created.pk)
+    assert host_client.get(edit).status_code == 200
+    response = host_client.post(edit, payload(tournament, name="Jury talk", leagues=[league.pk]))
+    assert response.status_code == 302
+    created.refresh_from_db()
+    assert created.name == "Jury talk" and not created.teams.exists()
+
+    assert host_client.get(url("team_event_cancel", tournament, pk=created.pk)).status_code == 200
+    host_client.post(url("team_event_cancel", tournament, pk=created.pk))
+    created.refresh_from_db()
+    assert created.status == "cancelled"
+    host_client.post(edit, payload(tournament, leagues=[league.pk], status="scheduled"))
+    created.refresh_from_db()
+    assert created.status == "scheduled"
+
+    assert host_client.post(url("team_event_delete", tournament, pk=created.pk)).status_code == 302
+    assert not TeamEvent.objects.exists()
+    actions = set(
+        LogEntry.objects.filter(
+            content_type__model="teamevent", object_pk=str(created.pk)
+        ).values_list("action", flat=True)
+    )
+    assert actions == {LogEntry.Action.CREATE, LogEntry.Action.UPDATE, LogEntry.Action.DELETE}
+
+
+def test_form_errors_return_400_and_save_nothing(host_client, tournament, team):
+    bad = payload(tournament, ends_at=local(tournament, 9), teams=[team.pk])
+    response = host_client.post(url("team_event_create", tournament), bad)
+    assert response.status_code == 400 and b"must end after it starts" in response.content
+    assert not TeamEvent.objects.exists()
+
+
+def test_overlap_asks_for_confirmation_then_saves(host_client, tournament, team):
+    event(tournament, teams=[team], name="Presentation")
+    create = url("team_event_create", tournament)
+    response = host_client.post(create, payload(tournament, teams=[team.pk]))
+    assert response.status_code == 400
+    assert b"This overlaps something" in response.content and b"Presentation" in response.content
+    assert TeamEvent.objects.count() == 1
+    response = host_client.post(create, payload(tournament, teams=[team.pk], confirm_overlaps="1"))
+    assert response.status_code == 302 and TeamEvent.objects.count() == 2
+
+
+def test_publishing_through_the_form_needs_an_audience_and_a_place(host_client, tournament, team):
+    create = url("team_event_create", tournament)
+    nobody = host_client.post(create, payload(tournament, visibility="teams"))
+    assert nobody.status_code == 400 and b"appear nowhere" in nobody.content
+    nowhere = host_client.post(
+        create, payload(tournament, visibility="teams", teams=[team.pk], place="")
+    )
+    assert nowhere.status_code == 400
+    ok = host_client.post(create, payload(tournament, visibility="teams", teams=[team.pk]))
+    assert ok.status_code == 302 and TeamEvent.objects.get().visibility == "teams"
+
+
+def test_linked_staff_are_saved(host_client, tournament, team):
+    referee = RefereeFactory(tournament=tournament)
+    host_client.post(
+        url("team_event_create", tournament),
+        payload(tournament, teams=[team.pk], staff_referees=[referee.pk], staff="Jury 2"),
+    )
+    saved = TeamEvent.objects.get()
+    assert list(saved.staff_referees.all()) == [referee] and saved.staff == "Jury 2"
+
+
+def test_staff_referee_of_another_tournament_is_not_a_choice(host_client, tournament, team):
+    foreign = RefereeFactory()
+    response = host_client.post(
+        url("team_event_create", tournament),
+        payload(tournament, teams=[team.pk], staff_referees=[foreign.pk]),
+    )
+    assert response.status_code == 400 and not TeamEvent.objects.exists()
+
+
+def test_a_table_event_holds_its_table(host_client, tournament, team):
+    table = FieldFactory(tournament=tournament)
+    host_client.post(
+        url("team_event_create", tournament),
+        payload(tournament, teams=[team.pk], field=table.pk, place=""),
+    )
+    saved = TeamEvent.objects.get()
+    assert saved.field == table and saved.place_label == table.name
+
+
+# --- list ------------------------------------------------------------------------------
+
+
+def test_list_groups_series_and_filters(host_client, tournament, league, team):
+    other_league = LeagueFactory(tournament=tournament, abbrev="OTH")
+    other_team = TeamFactory(league=other_league)
+    event(tournament, teams=[team], name="One", series="s1")
+    event(
+        tournament,
+        teams=[other_team],
+        name="Two",
+        series="s1",
+        starts_at=stamp(tournament, 11),
+        ends_at=stamp(tournament, 11, 15),
+    )
+    event(tournament, leagues=[other_league], name="Ceremony", kind="award", visibility="teams")
+    html = host_client.get(url("team_event_list", tournament)).content.decode()
+    assert "Series of 2" in html and "Ceremony" in html
+    html = host_client.get(
+        url("team_event_list", tournament) + f"?league={league.pk}"
+    ).content.decode()
+    assert "One" in html and "Two" not in html and "Ceremony" not in html
+    html = host_client.get(url("team_event_list", tournament) + "?kind=award").content.decode()
+    assert "Ceremony" in html and "One" not in html
+    html = host_client.get(
+        url("team_event_list", tournament) + "?visibility=draft"
+    ).content.decode()
+    assert "Ceremony" not in html and "One" in html
+    html = host_client.get(
+        url("team_event_list", tournament) + "?day=nonsense&team=x"
+    ).content.decode()
+    assert "One" in html
+
+
+def test_list_shows_the_conflicts_column(host_client, tournament, team):
+    event(tournament, teams=[team], name="A")
+    event(tournament, teams=[team], name="B")
+    html = host_client.get(url("team_event_list", tournament)).content.decode()
+    assert 'class="pill warn"' in html
+
+
+def test_list_query_count_is_flat(host_client, tournament, league, django_assert_max_num_queries):
+    teams = [TeamFactory(league=league) for _ in range(3)]
+    for index in range(3):
+        event(tournament, teams=teams, name=f"E{index}")
+    host_client.get(url("team_event_list", tournament))  # warm caches
+    with django_assert_max_num_queries(40):
+        host_client.get(url("team_event_list", tournament))
+    for index in range(20):
+        event(tournament, teams=teams, name=f"F{index}")
+    with django_assert_max_num_queries(40):
+        host_client.get(url("team_event_list", tournament))
+
+
+# --- series and publish ----------------------------------------------------------------
+
+
+def series_payload(tournament, **extra):
+    return {
+        "name": "Interview",
+        "kind": "interview",
+        "start": local(tournament, 10),
+        "slot_minutes": 15,
+        "gap_minutes": 0,
+        "place": "Room B",
+        "field": "",
+        "staff": "",
+        "reminder_lead_minutes": "",
+        **extra,
+    }
+
+
+def test_series_previews_then_creates_drafts(host_client, tournament, league):
+    teams = [TeamFactory(league=league) for _ in range(12)]
+    series = url("team_event_series", tournament)
+    response = host_client.post(series, series_payload(tournament, leagues=[league.pk]))
+    assert response.status_code == 200
+    assert b"Preview: 12 slots" in response.content and not TeamEvent.objects.exists()
+    response = host_client.post(series, series_payload(tournament, leagues=[league.pk], create="1"))
+    assert response.status_code == 302
+    rows = list(TeamEvent.objects.order_by("starts_at"))
+    assert len(rows) == 12 and {r.visibility for r in rows} == {"draft"}
+    assert len({r.series for r in rows}) == 1
+    assert {t.pk for r in rows for t in r.teams.all()} == {t.pk for t in teams}
+
+
+def test_series_with_a_clash_shows_warnings_and_confirms(host_client, tournament, league, team):
+    event(tournament, teams=[team], name="Presentation")
+    series = url("team_event_series", tournament)
+    response = host_client.post(series, series_payload(tournament, teams=[team.pk]))
+    assert b"This overlaps something" in response.content
+    assert b"Create 1 draft" not in response.content
+    response = host_client.post(
+        series, series_payload(tournament, teams=[team.pk], confirm_overlaps="1")
+    )
+    assert response.status_code == 302 and TeamEvent.objects.count() == 2
+
+
+def test_series_needs_teams(host_client, tournament):
+    response = host_client.post(url("team_event_series", tournament), series_payload(tournament))
+    assert response.status_code == 400
+
+
+def test_publish_shows_counts_then_publishes_only_the_ready_ones(
+    host_client, tournament, league, team
+):
+    second = TeamFactory(league=league)
+    event(tournament, teams=[team], name="Ready 1")
+    event(tournament, teams=[second], name="Ready 2")
+    event(tournament, name="Nobody")
+    page = url("team_event_publish", tournament)
+    html = host_client.get(page).content.decode()
+    assert "Publishing 2 events for 2 teams" in html and "1 cannot be published" in html
+    assert host_client.post(page, {"visibility": "teams"}).status_code == 302
+    assert dict(TeamEvent.objects.values_list("name", "visibility")) == {
+        "Ready 1": "teams",
+        "Ready 2": "teams",
+        "Nobody": "draft",
+    }
+
+
+def test_publish_scopes_to_a_series(host_client, tournament, team):
+    event(tournament, teams=[team], name="In series", series="s1")
+    event(tournament, teams=[team], name="Alone")
+    host_client.post(
+        url("team_event_publish", tournament), {"series": "s1", "visibility": "public"}
+    )
+    assert dict(TeamEvent.objects.values_list("name", "visibility")) == {
+        "In series": "public",
+        "Alone": "draft",
+    }
+
+
+# --- who may edit what -----------------------------------------------------------------
+
+
+def test_committee_edits_events_of_its_leagues_only(
+    client_for, tournament, soccer_league, rescue_league
+):
+    mine = event(tournament, leagues=[soccer_league], name="Mine")
+    theirs = event(tournament, leagues=[rescue_league], name="Rescue's")
+    both = event(tournament, leagues=[soccer_league, rescue_league], name="Both")
+    nobody = event(tournament, name="Nobody")
+    committee = client_for("soccer.committee")
+
+    assert committee.get(url("team_event_list", tournament)).status_code == 200
+    assert committee.get(url("team_event_edit", tournament, pk=mine.pk)).status_code == 200
+    assert committee.get(url("team_event_edit", tournament, pk=both.pk)).status_code == 200
+    for blocked in (theirs, nobody):
+        assert committee.get(url("team_event_edit", tournament, pk=blocked.pk)).status_code == 403
+        assert (
+            committee.post(url("team_event_delete", tournament, pk=blocked.pk)).status_code == 403
+        )
+        assert (
+            committee.post(url("team_event_cancel", tournament, pk=blocked.pk)).status_code == 403
+        )
+    assert committee.post(url("team_event_delete", tournament, pk=mine.pk)).status_code == 302
+    assert set(TeamEvent.objects.values_list("name", flat=True)) == {"Rescue's", "Both", "Nobody"}
+
+
+def test_committee_cannot_create_for_other_leagues_or_for_nobody(
+    client_for, tournament, soccer_league, rescue_league
+):
+    rescue_team = TeamFactory(league=rescue_league)
+    committee = client_for("soccer.committee")
+    create = url("team_event_create", tournament)
+    assert committee.post(create, payload(tournament)).status_code == 400
+    assert (
+        committee.post(create, payload(tournament, leagues=[rescue_league.pk])).status_code == 400
+    )
+    assert committee.post(create, payload(tournament, teams=[rescue_team.pk])).status_code == 400
+    assert not TeamEvent.objects.exists()
+    assert (
+        committee.post(create, payload(tournament, leagues=[soccer_league.pk])).status_code == 302
+    )
+
+
+def test_any_committee_involved_edits_a_mixed_sport_event_and_keeps_the_other_sports_part(
+    client_for, tournament, soccer_league, rescue_league
+):
+    rescue_team = TeamFactory(league=rescue_league)
+    mixed = event(tournament, leagues=[soccer_league], teams=[rescue_team])
+    edit = url("team_event_edit", tournament, pk=mixed.pk)
+    soccer = client_for("soccer.committee")
+    page = soccer.get(edit)
+    assert page.status_code == 200
+    # The rescue team stays offered, so saving does not drop it.
+    assert rescue_team in page.context["form"].fields["teams"].queryset
+    data = payload(tournament, leagues=[soccer_league.pk], teams=[rescue_team.pk], name="Renamed")
+    assert soccer.post(edit, data).status_code == 302
+    mixed.refresh_from_db()
+    assert mixed.name == "Renamed" and list(mixed.teams.all()) == [rescue_team]
+    assert client_for("rescue.committee").get(edit).status_code == 200
+    assert client_for("host").get(edit).status_code == 200
+
+
+def test_a_committee_not_involved_cannot_touch_the_event(
+    client_for, tournament, soccer_league, rescue_league
+):
+    only_rescue = event(tournament, leagues=[rescue_league])
+    assert (
+        client_for("soccer.committee")
+        .get(url("team_event_edit", tournament, pk=only_rescue.pk))
+        .status_code
+        == 403
+    )
+
+
+def test_a_committee_publish_only_touches_its_own_drafts(
+    client_for, tournament, soccer_league, rescue_league
+):
+    mine = event(tournament, leagues=[soccer_league], name="Mine")
+    theirs = event(tournament, leagues=[rescue_league], name="Theirs")
+    committee = client_for("soccer.committee")
+    committee.post(url("team_event_publish", tournament), {"visibility": "teams"})
+    mine.refresh_from_db()
+    theirs.refresh_from_db()
+    assert (mine.visibility, theirs.visibility) == ("teams", "draft")
+
+
+def test_anonymous_and_scorer_are_kept_out(client_for, tournament, team):
+    row = event(tournament, teams=[team])
+    assert client_for("anon").get(url("team_event_list", tournament)).status_code == 404  # private
+    scorer = client_for("scorer")
+    assert scorer.post(url("team_event_create", tournament), payload(tournament)).status_code == 403
+    assert scorer.post(url("team_event_delete", tournament, pk=row.pk)).status_code == 403
+
+
+def test_an_event_of_another_tournament_is_a_404(host_client, tournament, team):
+    from core.tests.factories import TournamentFactory
+
+    foreign = TournamentFactory()
+    row = event(foreign)
+    assert host_client.get(url("team_event_edit", tournament, pk=row.pk)).status_code == 404
+
+
+def test_archived_tournament_answers_423(host_client, tournament, team):
+    row = event(tournament, teams=[team])
+    tournament.is_archived = True
+    tournament.save(update_fields=["is_archived"])
+    for name in ("team_event_create", "team_event_series", "team_event_publish"):
+        assert host_client.post(url(name, tournament), payload(tournament)).status_code == 423
+    for name in ("team_event_edit", "team_event_cancel", "team_event_delete"):
+        assert (
+            host_client.post(url(name, tournament, pk=row.pk), payload(tournament)).status_code
+            == 423
+        )
+    row.refresh_from_db()
+    assert row.status == "scheduled" and TeamEvent.objects.count() == 1
+
+
+def test_writes_leave_no_unlogged_row(host_client, tournament, league, team):
+    # ``tests.audit_guard`` fails the test itself if a write to an audited model is unlogged.
+    host_client.post(
+        url("team_event_series", tournament),
+        series_payload(tournament, teams=[team.pk], create="1"),
+    )
+    row = TeamEvent.objects.get()
+    host_client.post(url("team_event_publish", tournament), {"visibility": "teams"})
+    host_client.post(url("team_event_cancel", tournament, pk=row.pk))
+
+
+def test_a_volunteers_account_can_be_chosen_to_run_an_event(tournament):
+    from core.forms.team_event import staff_users_for
+    from core.models import Volunteer
+    from core.tests.factories import UserFactory
+
+    user = UserFactory()
+    Volunteer.objects.create(tournament=tournament, user=user, first_name="V", last_name="Olunteer")
+    assert user in staff_users_for(tournament)

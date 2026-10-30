@@ -25,6 +25,9 @@
     <div class="flex-grow-1">
       {% include "tournament/_form_field.html" with field=form.name %}
     </div>
+    <div>
+      {% include "tournament/_form_field.html" with field=form.slot_minutes %}
+    </div>
     <button type="submit" class="btn btn-primary">Add round</button>
   </form>
 </div>
@@ -36,11 +39,12 @@
   {% if rounds %}
     <div class="table-wrap">
       <table class="table table-sm table-borderless stack" aria-label="Rounds">
-        <thead><tr><th>Name</th><th style="text-align:right">Operation</th></tr></thead>
+        <thead><tr><th>Name</th><th>Run length</th><th style="text-align:right">Operation</th></tr></thead>
         <tbody>
           {% for round in rounds %}
             <tr>
               <td class="stack-title">{{ round.name }}</td>
+              <td data-label="Run length">{{ round.slot_minutes }} min</td>
               <td class="stack-actions" style="text-align:right">
                 <form method="post" action="{% url 'rescue:round_delete' slug=tournament.slug pk=round.pk %}" onsubmit="return confirm('Delete round {{ round.name }}?');">
                   {% csrf_token %}

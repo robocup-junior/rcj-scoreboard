@@ -32,6 +32,7 @@ _RESULTS = Section("results", "Enter results", "soccer:results_entry")
 _SETTINGS = Section("settings", "Settings", "tournament:edit")
 _CALENDAR = Section("calendar", "Calendar", "tournament:calendar")
 _EVENT_BLOCKS = Section("event_blocks", "Event blocks", "tournament:event_block_list")
+_TEAM_EVENTS = Section("team_events", "Team events", "tournament:team_event_list")
 
 # Exact names that their prefix would file under the wrong section.
 _EXACT: dict[str, Section] = {
@@ -49,11 +50,12 @@ _EXACT: dict[str, Section] = {
     "soccer:volunteers": _SOCCER,
 }
 
-# No prefix here is a prefix of another, so order does not matter.
+# The longest matching prefix wins (``tournament:team_event_`` over ``tournament:team_``).
 _PREFIXES: tuple[tuple[str, Section], ...] = (
     ("tournament:league_", _LEAGUES),
     ("tournament:stage_", _LEAGUES),
     ("tournament:entry_", _LEAGUES),
+    ("tournament:team_event_", _TEAM_EVENTS),
     ("tournament:team_", _TEAMS),
     ("tournament:referee_", _REFEREES),
     ("tournament:volunteer_", _VOLUNTEERS),
@@ -81,7 +83,5 @@ def resolve_section(view_name: str | None) -> Section | None:
         return None
     if view_name in _EXACT:
         return _EXACT[view_name]
-    for prefix, section in _PREFIXES:
-        if view_name.startswith(prefix):
-            return section
-    return None
+    matching = [(p, s) for p, s in _PREFIXES if view_name.startswith(p)]
+    return max(matching, key=lambda pair: len(pair[0]))[1] if matching else None

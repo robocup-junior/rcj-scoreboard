@@ -123,6 +123,14 @@ class RescueRound(models.Model):
         "core.Tournament", on_delete=models.CASCADE, related_name="rescue_rounds"
     )
     name = models.CharField(max_length=80)
+    slot_minutes = models.PositiveSmallIntegerField(
+        default=12,
+        validators=[MinValueValidator(1), MaxValueValidator(480)],
+        help_text=(
+            "How long a run of this round takes on the schedule, in minutes. The schedule "
+            "generator sets it; team events use it to see whether they overlap a run."
+        ),
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
