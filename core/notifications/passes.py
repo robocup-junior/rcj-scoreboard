@@ -36,6 +36,8 @@ class PassResult:
 
 
 def run_pass(now=None, *, dry_run: bool = False) -> PassResult:
+    from core.notifications import planner  # registers plan_all
+
     now = now or timezone.now()
     started = time.monotonic()
     error = ""
