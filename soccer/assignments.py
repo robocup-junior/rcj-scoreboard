@@ -15,6 +15,7 @@ from django.db.models import F, Q
 
 from core.archive import TournamentArchived, lock_tournament
 from core.audit import audit_context, created_changes, log_bulk
+from soccer.conflicts import conflict_map
 from soccer.models import (
     Match,
     MatchReferee,
@@ -136,14 +137,15 @@ def conflict_label(referee, match) -> str | None:
 
 
 def conflict_labels(match, referee_ids) -> dict[int, str]:
-    """Referee id -> :func:`conflict_label` for every conflicted referee, in one query."""
+    """Referee id -> :func:`conflict_label` for every conflicted referee.
+
+    Covers the rules the tournament has switched on: a recorded conflict, the same
+    organization and the same region (see :mod:`soccer.conflicts`).
+    """
     team_ids = {match.home_team_id, match.away_team_id} - {None}
-    if not team_ids:
+    if not team_ids or not referee_ids:
         return {}
-    found: dict[int, set[int]] = {}
-    rows = RefereeTeamConflict.objects.filter(team_id__in=team_ids, referee_id__in=referee_ids)
-    for referee_id, team_id in rows.values_list("referee_id", "team_id"):
-        found.setdefault(referee_id, set()).add(team_id)
+    found = conflict_map(referee_ids, team_ids, tournament_id=match.stage.league.tournament_id)
     return {
         referee_id: conflict_of_interest_label(match, conflicted)
         for referee_id, conflicted in found.items()
@@ -177,14 +179,17 @@ def scheduled_assignments_against(referee, team_ids, *, lock=False) -> list[Matc
     return list(matches)
 
 
-def _unassign(rows, match, team_ids) -> None:
-    """Delete ``rows`` one at a time so auditlog logs each, marked with the conflict."""
-    marker = {
-        "event": CONFLICT_UNASSIGN_EVENT,
-        "conflict": conflict_of_interest_label(match, team_ids),
-    }
-    with audit_context(additional_data=marker):
-        for row in rows:
+def _unassign(rows, match, conflicts_of) -> None:
+    """Delete ``rows`` one at a time so auditlog logs each, marked with its conflict.
+
+    ``conflicts_of`` maps a referee id to the conflicted teams (ids, or ``{id: kinds}``).
+    """
+    for row in rows:
+        marker = {
+            "event": CONFLICT_UNASSIGN_EVENT,
+            "conflict": conflict_of_interest_label(match, conflicts_of[row.referee_id]),
+        }
+        with audit_context(additional_data=marker):
             row.delete()
 
 
@@ -194,17 +199,22 @@ def unassign_conflicted_referees(match, team_ids) -> list[MatchReferee]:
     For a bracket slot that just filled: the caller holds the tournament lock and the
     match row, and saves the match afterwards (which bumps its version). Conflicts with a
     team already in the match are left alone: those were confirmed on assignment.
+    Recorded, same-organization and same-region conflicts count, as the tournament
+    switched them on.
     """
     team_ids = set(team_ids) - {None}
     if not team_ids:
         return []
-    rows = list(
-        MatchReferee.objects.filter(match=match, referee__conflicts__team_id__in=team_ids)
-        .select_related("referee")
-        .distinct()
-        .order_by("pk")
+    assigned = list(
+        MatchReferee.objects.filter(match=match).select_related("referee").order_by("pk")
     )
-    _unassign(rows, match, team_ids)
+    found = conflict_map(
+        [row.referee_id for row in assigned],
+        team_ids,
+        tournament_id=match.stage.league.tournament_id,
+    )
+    rows = [row for row in assigned if row.referee_id in found]
+    _unassign(rows, match, found)
     return rows
 
 
@@ -264,7 +274,7 @@ def update_conflicts(referee, *, add=(), remove=(), reason: str = "", unassign=(
             raise UnassignNeedsConfirmation(referee, matches)
         for match in matches:
             rows = MatchReferee.objects.filter(match=match, referee=referee)
-            _unassign(list(rows), match, add)
+            _unassign(list(rows), match, {referee.pk: add})
         if matches:
             Match.objects.filter(pk__in=[match.pk for match in matches]).update(
                 version=F("version") + 1
