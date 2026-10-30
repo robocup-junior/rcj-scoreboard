@@ -57,6 +57,7 @@ UNAUDITED = {
         "scoped but not registered: revokes are logged by hand and the secret hash must "
         "never reach the log"
     ),
+    "soccer.RefereePlanDraft": "a proposal of the referee planner, not tournament data",
     "soccer.ResultSubmission": "idempotency record; the match write it guards is logged",
     "rescue.RescueLeagueConfig": "not yet decided: per-league Rescue settings",
     "rescue.RescueRankingConfig": "not yet decided: per-stage ranking settings",

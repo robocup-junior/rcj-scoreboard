@@ -151,7 +151,11 @@ House style matches `rcj-slot-manager`.
   `ortools` wheel (about 170 MB in the image with numpy and pandas) has CPython 3.14
   builds for linux x86_64 and aarch64, so the `python:3.14-slim` image needs no
   compiler. `REFEREE_SOLVER_ENABLED=0` hides the planner; it also hides itself, with
-  the reason, if the library fails to import.
+  the reason, if the library fails to import. A run plans one day or one stage (at most
+  200 matches) and is capped by the plan setting's time limit, model build included, so it
+  ends well inside gunicorn's 30 s worker timeout. Under load the same input can return a
+  different, equally good plan, because the search stops on the clock. Whole-event planning
+  waits for the background worker (#184).
 - **Uploaded files** (robot photos, Rescue cabinet, document and survey
   uploads) live in the `media_data` volume mounted at `/data/media`
   (`MEDIA_ROOT`). They are private tournament content served through

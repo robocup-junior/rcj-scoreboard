@@ -89,3 +89,37 @@ class RefereePlanSettings(models.Model):
         """The tournament's settings, created with the defaults on first use."""
         settings, _ = cls.objects.get_or_create(tournament=tournament)
         return settings
+
+
+class RefereePlanDraft(models.Model):
+    """A proposal of the referee planner: not tournament data, so not audited.
+
+    ``result`` holds the proposed rows, the score breakdown, per-referee stats and the
+    understaffed list. ``input_fingerprint`` is the hash of the snapshot it was solved from.
+    The last few drafts per tournament are kept.
+    """
+
+    class Mode(models.TextChoices):
+        FILL = "fill", "Fill gaps"
+        REPLAN = "replan", "Re-plan unpinned"
+
+    KEEP = 5
+
+    tournament = models.ForeignKey(
+        Tournament, on_delete=models.CASCADE, related_name="referee_plan_drafts"
+    )
+    created_by = models.ForeignKey(
+        "core.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    scope = models.JSONField(default=dict)
+    mode = models.CharField(max_length=8, choices=Mode.choices, default=Mode.FILL)
+    input_fingerprint = models.CharField(max_length=64)
+    result = models.JSONField(default=dict)
+    solver_status = models.CharField(max_length=16, blank=True, default="")
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self):
+        return f"Referee plan draft {self.pk} ({self.tournament})"
