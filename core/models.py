@@ -1,5 +1,7 @@
 import datetime
 import logging
+import re
+import secrets
 from dataclasses import dataclass
 from typing import ClassVar
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -9,7 +11,7 @@ from django.contrib.auth.models import AbstractUser
 from django.contrib.auth.models import UserManager as BaseUserManager
 from django.core.exceptions import ValidationError
 from django.core.validators import RegexValidator
-from django.db import models
+from django.db import IntegrityError, models, transaction
 from django.db.models.functions import Lower, Upper
 from django.db.models.signals import m2m_changed
 from django.dispatch import receiver
@@ -184,6 +186,23 @@ class RegionAdmin(models.Model):
         return f"{self.user} — {self.get_region_display()}"
 
 
+# No 0/O, 1/I/L: the code is read off a screen or a printed QR caption and typed in.
+JOIN_CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
+JOIN_CODE_LENGTH = 8
+_JOIN_CODE_RE = re.compile(rf"[{JOIN_CODE_ALPHABET}]{{{JOIN_CODE_LENGTH}}}")
+_JOIN_CODE_ATTEMPTS = 5
+
+
+def generate_join_code() -> str:
+    return "".join(secrets.choice(JOIN_CODE_ALPHABET) for _ in range(JOIN_CODE_LENGTH))
+
+
+def normalize_join_code(raw) -> str | None:
+    """Uppercase ``raw`` and drop spaces and dashes; None unless it is then a well-formed code."""
+    code = re.sub(r"[\s-]", "", raw or "").upper()
+    return code if _JOIN_CODE_RE.fullmatch(code) else None
+
+
 class Tournament(models.Model):
     name = models.CharField(max_length=200)
     slug = models.SlugField(max_length=200, unique=True)
@@ -224,6 +243,40 @@ class Tournament(models.Model):
     )
     day_ends_at = models.TimeField(
         null=True, blank=True, help_text="When play ends each day. Set both times or neither."
+    )
+    join_code = models.CharField(
+        max_length=JOIN_CODE_LENGTH,
+        unique=True,
+        null=True,
+        blank=True,
+        editable=False,
+        help_text="Referee self-join code for /join/<code>/. Empty means joining is off.",
+    )
+    show_join_link_to_members = models.BooleanField(
+        "Show the referee join link to members",
+        default=True,
+        help_text=(
+            "Hosts, staff and referees of this tournament see the join link and "
+            "QR code on its main page, so they can invite other referees. Hosts "
+            "always see it on the Referees page."
+        ),
+    )
+    accept_volunteer_requests = models.BooleanField(
+        "Accept volunteer requests",
+        default=True,
+        help_text=(
+            "While the tournament is public, its main page shows everyone a link and "
+            "QR code to ask to volunteer as a referee. You approve or deny each "
+            "request on the Referees page."
+        ),
+    )
+    volunteers_may_decide_requests = models.BooleanField(
+        "Volunteers may decide volunteer requests",
+        default=True,
+        help_text=(
+            "Besides hosts and the committees of the requested leagues' sports, the "
+            "tournament's other volunteers may accept or decline a volunteer request."
+        ),
     )
     external_ref = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -274,6 +327,28 @@ class Tournament(models.Model):
             self.archived_at = now()
         elif not self.is_archived and self.archived_at:
             self.archived_at = None
+
+    def rotate_join_code(self) -> str:
+        """Turn joining on with a fresh code; any earlier code stops working."""
+        for _ in range(_JOIN_CODE_ATTEMPTS):
+            self.join_code = generate_join_code()
+            try:
+                # Savepoint: a clash must not break a caller's surrounding transaction.
+                with transaction.atomic():
+                    self.save(update_fields=["join_code", "updated_at"])
+            except IntegrityError:
+                continue
+            return self.join_code
+        raise IntegrityError("Could not draw an unused join code.")
+
+    def disable_join(self) -> None:
+        self.join_code = None
+        self.save(update_fields=["join_code", "updated_at"])
+
+    @property
+    def accepts_volunteer_requests(self) -> bool:
+        """New volunteer requests are open: the public page offers them and the hosts allow it."""
+        return self.accept_volunteer_requests and self.is_public and not self.is_archived
 
 
 class TournamentMembership(models.Model):
@@ -400,6 +475,63 @@ class OrganizerRequest(models.Model):
         super().clean()
         if self.start_date and self.end_date and self.end_date < self.start_date:
             raise ValidationError({"end_date": "End date cannot be before start date."})
+
+
+class VolunteerRequest(models.Model):
+    """A user's request to volunteer at a tournament, decided by one of its hosts.
+
+    Refereeing is the only volunteer role so far, so approval makes the user a
+    referee with the name and leagues given here. Other roles are future work (#189).
+    """
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        APPROVED = "approved", "Approved"
+        DENIED = "denied", "Denied"
+
+    tournament = models.ForeignKey(
+        Tournament, on_delete=models.CASCADE, related_name="volunteer_requests"
+    )
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="volunteer_requests")
+    first_name = models.CharField(max_length=100)
+    last_name = models.CharField(max_length=100)
+    leagues = models.ManyToManyField(
+        "League", blank=True, related_name="volunteer_requests", help_text="Preferred leagues."
+    )
+    referee = models.BooleanField(
+        default=True,
+        help_text="They can referee: accepting the request also makes them a referee.",
+    )
+    note = models.TextField(
+        blank=True, default="", max_length=1000, help_text="Free text from the volunteer."
+    )
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    decided_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    decided_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tournament", "user"],
+                condition=models.Q(status="pending"),
+                name="core_volunteerrequest_one_pending",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(status__in=["pending", "approved", "denied"]),
+                name="core_volunteerrequest_status_valid",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.user} at {self.tournament} ({self.get_status_display()})"
+
+    @property
+    def full_name(self) -> str:
+        return f"{self.first_name} {self.last_name}"
 
 
 @dataclass(frozen=True)
@@ -1029,6 +1161,7 @@ for _model, _path in (
 ):
     audit_register(_model, tournament=_path)
 audit_register(Field, tournament="tournament", m2m_fields={"leagues"})
+audit_register(VolunteerRequest, tournament="tournament", m2m_fields={"leagues"})
 # Above any tournament: their entries are site-scoped (core.audit.SITE_MODELS). The password
 # hash never reaches the log, a login is not a change to the account, and the sidebar's
 # sport order is personal UI state.

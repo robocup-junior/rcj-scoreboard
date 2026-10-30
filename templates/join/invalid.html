@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+
+{% block title %}Join a tournament · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  <a href="/">Home</a><span class="sep">/</span><span class="cur">Join a tournament</span>
+{% endblock %}
+
+{% block content %}
+<div class="main-head">
+  <div>
+    <div class="eyebrow">referee</div>
+    {% if rate_limited %}
+      <h1>Too many attempts</h1>
+      <div class="sub">
+        Too many join codes from your network did not match a tournament.
+        Please wait an hour and try again, or ask your organizer for the link.
+      </div>
+    {% else %}
+      <h1>This join link isn't valid</h1>
+      <div class="sub">
+        The code may be mistyped, or the organizer may have turned joining off
+        or replaced the link. Ask them for the current link or QR code.
+      </div>
+    {% endif %}
+  </div>
+</div>
+
+<div class="page">
+  <div class="d-flex gap-2">
+    {% if not rate_limited %}
+      <a class="btn btn-primary" href="{% url 'core:join' %}">Enter a code</a>
+    {% endif %}
+    <a class="btn btn-outline-secondary" href="/">Home</a>
+  </div>
+</div>
+{% endblock %}

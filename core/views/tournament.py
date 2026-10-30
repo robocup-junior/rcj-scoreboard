@@ -27,12 +27,15 @@ from core.mixins import (
     RegionAdminRequiredMixin,
     archived_response,
 )
-from core.models import Team, Tournament, TournamentMembership
+from core.models import Team, Tournament, TournamentMembership, VolunteerRequest
 from core.nav import NextUrlMixin
 from core.roles import Cap
 from core.schedule import partition_assignments, referee_assignments_qs
 from core.scopes import can_create_tournaments, reviewable_requests, tournaments_visible_to
 from core.team_contacts import linked_teams
+from core.views.join import join_link
+from core.views.volunteer_request import volunteer_link
+from core.volunteer_requests import decidable_requests
 
 
 class HomeView(TemplateView):
@@ -102,7 +105,30 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
                 if not self.tournament.setup_checklist_hidden:
                     ctx["setup_steps"] = steps
                     ctx["setup_done"] = sum(step.done for step in steps)
+            ctx["pending_volunteer_requests"] = self.tournament.volunteer_requests.filter(
+                status=VolunteerRequest.Status.PENDING
+            ).count()
+        elif self.request.user.is_authenticated:
+            # Committees and other volunteers who may decide requests see them here.
+            ctx["decidable_requests"] = decidable_requests(
+                self.request.user, self.tournament, self.staff
+            )
+        ctx["join_link"] = self._member_join_link()
+        ctx["volunteer_link"] = volunteer_link(self.request, self.tournament)
         return ctx
+
+    def _member_join_link(self):
+        """Any staff member or referee may recruit referees, if the hosts allow it; never public."""
+        tournament, user = self.tournament, self.request.user
+        if (
+            not tournament.show_join_link_to_members
+            or tournament.is_archived
+            or not tournament.join_code
+            or not user.is_authenticated
+            or not self.has_staff_role
+        ):
+            return None
+        return join_link(self.request, tournament)
 
 
 class SetupChecklistToggleView(CapabilityRequiredMixin, View):

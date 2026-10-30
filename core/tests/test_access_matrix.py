@@ -51,6 +51,7 @@ from core.tests.factories import (
     TournamentFactory,
     VolunteerEventFactory,
     VolunteerFactory,
+    VolunteerRequestFactory,
     VolunteerRoleFactory,
 )
 from rescue.constants import (
@@ -219,6 +220,7 @@ CAPABILITIES = {
     "rescue:team_portal_regenerate": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:archive": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:setup_checklist_toggle": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:referee_join_code": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:catigoal_refresh": CapabilityRule(Cap.TOURNAMENT_CATIGOAL_REFRESH, None),
     "tournament:league_create": CapabilityRule(Cap.TOURNAMENT_LEAGUES_MANAGE, None),
     "tournament:league_select": CapabilityRule(Cap.TOURNAMENT_LEAGUES_MANAGE, None),
@@ -501,6 +503,20 @@ EXCEPTIONS: dict[str, Rule] = {
         denied=Outcome.NOT_FOUND,
         get_only=True,
     ),
+    "tournament:volunteer_request_decide": Rule(
+        lambda c, w: any(
+            {Cap.TOURNAMENT_SETTINGS, Cap.VOLUNTEERS_MANAGE} & c.caps(sport)
+            for sport in (SOCCER, RESCUE)
+        ),
+        "hosts, or a committee (the world's request names no league); other volunteers are "
+        "tested in test_volunteer_request_views.py",
+    ),
+    "tournament:volunteer_request": Rule(
+        lambda c, w: (w.tournament.is_public and not w.tournament.is_archived) or c.referee_linked,
+        "the tournament is public and not archived, or the caller already is its referee "
+        '(else a 404 "closed" page for all signed in)',
+        denied=Outcome.NOT_FOUND,
+    ),
     "rescue:my_reviews": Rule(
         lambda c, w: c.reviewer_rows,
         "the caller has a document reviewer row (404 for everyone else, hosts too)",
@@ -520,6 +536,8 @@ G_DEBUG_MEDIA = "debug media"  # only mounted under DEBUG
 # 404 unless the caller may decide that request; the world holds none, so signed-in is 404.
 # The decide flow is tested in test_organizer_request_views.py.
 G_REQUEST_DECIDER = "request decider"
+# /join/<code>/ with the world's code: the form for any signed-in caller (a visitor signs in first).
+G_JOIN_CODE = "join code"
 
 GLOBAL = {
     "healthz": G_PUBLIC,
@@ -539,6 +557,8 @@ GLOBAL = {
     "core:organizer_request_create": G_SIGNED_IN,  # region admins are sent on to the create form
     "core:organizer_request_list": G_SIGNED_IN,  # your own requests, plus those you may decide
     "core:organizer_request_review": G_REQUEST_DECIDER,
+    "core:join": G_PUBLIC,  # the code entry form
+    "core:join_code": G_JOIN_CODE,
     # Region admins get the form; any other account is redirected to the organizer request form.
     "core:tournament_create": G_SIGNED_IN,
     "core:catigoal_import": G_REGION_ADMIN,
@@ -662,6 +682,7 @@ class World:
     volunteer: object
     volunteer_role: object
     volunteer_event: object
+    volunteer_request: object
     event_block: dict  # sport -> a block scoped to that sport's league
 
 
@@ -679,6 +700,7 @@ def _event_block(tournament, league):
 
 def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
     tournament = TournamentFactory(is_public=public)
+    tournament.rotate_join_code()  # for the root-mounted /join/<code>/ route
     so = LeagueFactory(tournament=tournament, abbrev="SO", league_type=League.Type.SOCCER)
     rl = LeagueFactory(tournament=tournament, abbrev="RL", league_type=League.Type.RESCUE)
 
@@ -766,6 +788,7 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
         volunteer=VolunteerFactory(tournament=tournament),
         volunteer_role=VolunteerRoleFactory(tournament=tournament),
         volunteer_event=VolunteerEventFactory(tournament=tournament),
+        volunteer_request=VolunteerRequestFactory(tournament=tournament),
         event_block={
             SOCCER: _event_block(tournament, so),
             RESCUE: _event_block(tournament, rl),
@@ -776,6 +799,7 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
 # What a ``pk`` kwarg means, by where it sits in the pattern (first match wins).
 _PK_KINDS = [
     ("/blocks/<int:pk>/", "event_block"),
+    ("/referees/requests/<int:pk>/", "volunteer_request"),
     ("/volunteers/setup/roles/<int:pk>/", "volunteer_role"),
     ("/volunteers/setup/events/<int:pk>/", "volunteer_event"),
     ("/volunteers/<int:pk>/", "volunteer"),
@@ -824,6 +848,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "volunteer": world.volunteer,
             "volunteer_role": world.volunteer_role,
             "volunteer_event": world.volunteer_event,
+            "volunteer_request": world.volunteer_request,
             "event_block": world.event_block[sport],
         }[kind].pk
 
@@ -1343,7 +1368,7 @@ def test_a_survey_for_every_team_is_host_only(kind, settings, tmp_path):
 def _global_kwargs(route: Route, world: World) -> dict:
     values = {
         "pk": world.shortlink.pk,
-        "code": world.shortlink.code,
+        "code": world.tournament.join_code if "join" in route.pattern else world.shortlink.code,
         "token": world.email.tracking_token,
         "link_key": "none",
         "object_id": 1,
@@ -1378,6 +1403,8 @@ def _global_expected(kind: str, caller: Caller, route: Route, method: str) -> Ou
         return Outcome.ALLOW
     if kind == G_REQUEST_DECIDER:
         return Outcome.NOT_FOUND
+    if kind == G_JOIN_CODE:
+        return Outcome.ALLOW  # the world's own code: the form, or a redirect for a referee
     if kind == G_REGION_ADMIN:
         return Outcome.ALLOW if caller.any_region_admin else Outcome.FORBIDDEN
     assert kind == G_SITE_ADMIN, kind

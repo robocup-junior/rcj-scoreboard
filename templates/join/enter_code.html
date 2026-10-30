@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+
+{% block title %}Join a tournament · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  <a href="/">Home</a><span class="sep">/</span><span class="cur">Join a tournament</span>
+{% endblock %}
+
+{% block content %}
+<div class="main-head">
+  <div>
+    <div class="eyebrow">referee</div>
+    <h1>Join a tournament</h1>
+    <div class="sub">
+      Enter the join code your organizer shared. You will sign in, then add
+      your name and the leagues you can referee.
+    </div>
+  </div>
+</div>
+
+<div class="page" style="max-width:520px">
+  <form method="get" action="{% url 'core:join' %}" novalidate>
+    {% include "tournament/_form_field.html" with field=form.code %}
+    <div class="d-flex gap-2">
+      <button type="submit" class="btn btn-primary">Continue</button>
+      <a href="/" class="btn btn-outline-secondary">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

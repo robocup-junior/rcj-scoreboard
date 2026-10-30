@@ -132,6 +132,34 @@ Each slice is its own PR, in this order (5 is independent).
   no stages. **Apply** creates the suggested stages (with their
   `SoccerStageConfig`) in one transaction.
 
+### 6. Volunteer requests
+
+Unlike the join link (members only, joins at once), this is a public sign-up
+that a host decides. Refereeing is the only volunteer role so far; other roles
+are #189.
+
+- `VolunteerRequest`: tournament, user, first/last name, preferred leagues,
+  note, status (pending / approved / denied), `decided_by`, `decided_at`. At
+  most one pending request per user and tournament (partial unique constraint).
+- `Tournament.accept_volunteer_requests` (default on, in the edit form).
+  Requests are open while it is on and the tournament is public and not
+  archived; the dashboard then shows everyone a "Volunteer as a referee" panel
+  with the link, a copy button and the QR code (shared `qr_svg`).
+- `/t/<slug>/volunteer/`: login required (the tournament `next` round trip);
+  a private tournament 404s like everywhere else. While requests are closed a
+  signed-out visitor sees that before signing in (a printed QR code outlives
+  the setting), with a sign-in link to check an earlier request. The form asks
+  for the name, preferred leagues (required when the tournament has leagues)
+  and a note, and toasts the hosts. The page doubles as the status page:
+  pending, or approved with a link to `my-matches/`; after a denial the form
+  comes back. Linked referees are sent to `my-matches/`. Submissions are rate
+  limited per user (10/h).
+- Referee list (hosts): "Pending volunteer requests" with Approve / Deny; the
+  dashboard shows hosts the pending count. Approve runs under a row lock and
+  enlists the user exactly like the join link (`enlist_referee`), or only
+  marks the request approved if they already referee. Deny creates nothing.
+  Either way the requester gets a toast and a best-effort email.
+
 ## Non-goals
 
 Qualifier links between tournaments, team self-registration, and the
