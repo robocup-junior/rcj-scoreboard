@@ -141,3 +141,16 @@ def test_explicit_result_marker_survives_an_active_context():
         "event": "match_reopen",
         "tournament_id": match.stage.league.tournament_id,
     }
+
+
+def test_result_entries_read_like_signal_written_ones():
+    match = MatchFactory(home_goals=None, away_goals=None)
+    reporter = UserFactory()
+    before = snapshot(match)
+    match.home_goals = 2
+    match.reported_by = reporter
+    log_result_change(match, before, None)
+    changes = _latest_entry().changes_dict
+    assert changes["home_goals"] == ["None", "2"]
+    assert changes["reported_by"] == ["None", str(reporter.pk)]
+    assert "reported_by_id" not in changes
