@@ -7,8 +7,8 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0036_league_catalog_key'),
-        ('soccer', '0043_referees_per_match_max_5'),
+        ('core', '0038_league_catalog_key'),
+        ('soccer', '0044_soccerstageconfig_knockout_format'),
     ]
 
     operations = [

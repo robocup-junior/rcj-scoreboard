@@ -6,6 +6,7 @@ from django.urls import reverse
 
 from core.league_catalog import (
     CATALOG,
+    SOCCER_LEAGUES,
     catalog_entry_by_name,
     catalog_entry_for,
     is_retired_name,
@@ -18,23 +19,26 @@ from soccer.models import LeagueInspectionProfile
 
 
 def test_the_catalog_has_the_four_soccer_leagues():
-    assert [e.name for e in CATALOG] == [
+    assert [e.name for e in SOCCER_LEAGUES] == [
         "Soccer Infrared",
         "Soccer Vision",
         "Soccer Entry Standard Kit",
         "Soccer Entry Infrared",
     ]
-    assert len({e.key for e in CATALOG}) == len({e.name for e in CATALOG}) == 4
+    assert len({e.key for e in SOCCER_LEAGUES}) == len({e.name for e in SOCCER_LEAGUES}) == 4
     categories = {c for c, _ in LeagueInspectionProfile.Category.choices}
-    for entry in CATALOG:
+    for entry in SOCCER_LEAGUES:
         assert entry.table_type in {"1v1", "2v2"}
         assert entry.inspection_category in categories
         assert entry.league_type == "soccer"
 
 
-def test_the_catalog_carries_no_league_codes():
-    # Codes are undecided (#379): nothing here may fix one.
-    assert not any(hasattr(entry, "abbrev") for entry in CATALOG)
+def test_soccer_codes_are_placeholders_that_are_valid_and_unique():
+    # The agreed codes are undecided (#379, #308): these must at least be usable as codes.
+    codes = [entry.abbrev for entry in CATALOG]
+    assert len(codes) == len(set(codes))
+    for entry in CATALOG:
+        League(name=entry.name, abbrev=entry.abbrev).clean_fields(exclude=["tournament", "order"])
 
 
 def test_aliases_are_unique_across_the_catalog():

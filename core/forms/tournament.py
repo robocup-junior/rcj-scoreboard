@@ -39,16 +39,34 @@ from soccer.models import (
     parse_knockout_choice,
 )
 
+_DAY_WINDOW_WIDGETS = {
+    "day_starts_at": forms.TimeInput(format="%H:%M", attrs={"type": "time"}),
+    "day_ends_at": forms.TimeInput(format="%H:%M", attrs={"type": "time"}),
+}
+_DAY_WINDOW_LABELS = {"day_starts_at": "Day starts at", "day_ends_at": "Day ends at"}
+
 
 class TournamentCreateForm(RegionPickerMixin, forms.ModelForm):
     """``user`` scopes the region picker; ``clean_region`` re-checks a tampered choice."""
 
     class Meta:
         model = Tournament
-        fields = ["name", "slug", "region", "start_date", "end_date", "timezone", "description"]
+        fields = [
+            "name",
+            "slug",
+            "region",
+            "start_date",
+            "end_date",
+            "day_starts_at",
+            "day_ends_at",
+            "timezone",
+            "description",
+        ]
+        labels = _DAY_WINDOW_LABELS
         widgets = {
             "start_date": forms.DateInput(attrs={"type": "date"}),
             "end_date": forms.DateInput(attrs={"type": "date"}),
+            **_DAY_WINDOW_WIDGETS,
             "description": forms.Textarea(attrs={"rows": 3}),
         }
 
@@ -122,6 +140,8 @@ class TournamentUpdateForm(forms.ModelForm):
             "slug",
             "start_date",
             "end_date",
+            "day_starts_at",
+            "day_ends_at",
             "timezone",
             "has_third_place_match",
             "is_public",
@@ -131,9 +151,11 @@ class TournamentUpdateForm(forms.ModelForm):
         widgets = {
             "start_date": forms.DateInput(attrs={"type": "date"}),
             "end_date": forms.DateInput(attrs={"type": "date"}),
+            **_DAY_WINDOW_WIDGETS,
             "description": forms.Textarea(attrs={"rows": 3}),
         }
         labels = {
+            **_DAY_WINDOW_LABELS,
             "default_roles_for_self_added": (
                 "Also apply to people who added themselves or were added by another volunteer"
             ),
@@ -313,10 +335,14 @@ class LeagueForm(forms.ModelForm):
             "points_draw",
             "points_loss",
             "bye_home_goals",
+            "day_starts_at",
+            "day_ends_at",
             "table_type",
         ]
+        labels = _DAY_WINDOW_LABELS
+        widgets = _DAY_WINDOW_WIDGETS
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, tournament=None, **kwargs):
         super().__init__(*args, **kwargs)
         value = getattr(getattr(self.instance, "schedule_overrides", None), "match_duration", None)
         self.initial.setdefault("match_duration_minutes", self._override_minutes(value))
@@ -333,6 +359,11 @@ class LeagueForm(forms.ModelForm):
                 for field_name, default in _SOCCER_SCORING_DEFAULTS.items():
                     if getattr(self.instance, field_name) is None:
                         self.initial.setdefault(field_name, default)
+        if tournament is not None:
+            # "...leave both blank to use the tournament's (09:00-17:00)."
+            field = self.fields["day_starts_at"]
+            window = tournament.time_window() or "not set"
+            field.help_text = f"{field.help_text.removesuffix('.')} ({window})."
 
     def clean(self):
         cleaned = clean_league_type_scoring(

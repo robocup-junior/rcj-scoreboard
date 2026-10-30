@@ -74,6 +74,11 @@ stage_patterns = [
 field_patterns = [
     path("", field.FieldListView.as_view(), name="field_list"),
     path("new/", field.FieldCreateView.as_view(), name="field_create"),
+    path(
+        "fill-availability/",
+        field.FieldFillAvailabilityView.as_view(),
+        name="field_fill_availability",
+    ),
     path("<int:pk>/", field.FieldDetailView.as_view(), name="field_detail"),
     path("<int:pk>/edit/", field.FieldUpdateView.as_view(), name="field_edit"),
     path("<int:pk>/delete/", field.FieldDeleteView.as_view(), name="field_delete"),
@@ -267,6 +272,7 @@ urlpatterns = [
     ),
     path("leagues/", league.LeagueListView.as_view(), name="league_list"),
     path("leagues/new/", league.LeagueCreateView.as_view(), name="league_create"),
+    path("leagues/select/", league.LeagueSelectView.as_view(), name="league_select"),
     path("leagues/reorder/", league.LeagueReorderView.as_view(), name="league_reorder"),
     path("leagues/<str:abbrev>/", include(league_patterns)),
     path("blocks/", event_block.EventBlockListView.as_view(), name="event_block_list"),

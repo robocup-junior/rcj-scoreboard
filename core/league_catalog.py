@@ -1,9 +1,18 @@
-"""The standard leagues a tournament knows by name (#379).
+"""The standard RoboCupJunior leagues a tournament knows by name: one catalog (#221, #379).
 
-Only the four soccer leagues exist so far. A catalog league carries what the rest of the
-app derives from "which league is this": the table type (1v1 or 2v2, for field sharing)
-and the robot-inspection checklist. It deliberately carries NO league code: codes appear
-in URLs and match codes, never change once set, and are still being decided (#379).
+A catalog league carries what the rest of the app derives from "which league is this": the
+suggested league code the picker creates it with, the table type (1v1 or 2v2, for field
+sharing) and the robot-inspection category that picks its checklist. The league picker
+(``/t/<slug>/leagues/select/``) creates a league from a row, and the inspection setup, the
+tables and the retired-name rename command read the same rows.
+
+Only leagues whose type is in ``SELECTABLE_TYPES`` can be picked; the other rows are listed
+so hosts see what is coming, until their league app can be set up from the catalog.
+
+The league codes are PLACEHOLDERS for the soccer rows (``SIR``, ``SV``, ``SESK``, ``SEIR``):
+codes are part of URLs and match codes and never change once a league has one, and the agreed
+codes are still being decided (#379, #308). Change them here before they ship; nothing else
+refers to them.
 
 A league is matched to its catalog row by ``League.catalog_key`` first, then by name, so a
 hand-made league called "Soccer Entry Lightweight" is still recognised. Retired names
@@ -14,22 +23,31 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+#: League types a host can create from the catalog today.
+SELECTABLE_TYPES = frozenset({"soccer"})
+
 
 @dataclass(frozen=True)
 class CatalogLeague:
     key: str  # stored on League.catalog_key
     name: str
+    abbrev: str  # the league code a new league gets
     league_type: str  # a League.Type value
     table_type: str = ""  # "1v1" / "2v2" (soccer)
     inspection_category: str = ""  # a LeagueInspectionProfile.Category value
     robots_per_team: int | None = None
     aliases: tuple[str, ...] = ()  # retired names that are still recognised
 
+    @property
+    def selectable(self) -> bool:
+        return self.league_type in SELECTABLE_TYPES
+
 
 SOCCER_LEAGUES = (
     CatalogLeague(
         key="soccer_infrared",
         name="Soccer Infrared",
+        abbrev="SIR",
         league_type="soccer",
         table_type="2v2",
         inspection_category="infrared",
@@ -39,6 +57,7 @@ SOCCER_LEAGUES = (
     CatalogLeague(
         key="soccer_vision",
         name="Soccer Vision",
+        abbrev="SV",
         league_type="soccer",
         table_type="2v2",
         inspection_category="vision",
@@ -48,6 +67,7 @@ SOCCER_LEAGUES = (
     CatalogLeague(
         key="soccer_entry_standard_kit",
         name="Soccer Entry Standard Kit",
+        abbrev="SESK",
         league_type="soccer",
         table_type="1v1",
         inspection_category="entry_sk",
@@ -57,6 +77,7 @@ SOCCER_LEAGUES = (
     CatalogLeague(
         key="soccer_entry_infrared",
         name="Soccer Entry Infrared",
+        abbrev="SEIR",
         league_type="soccer",
         table_type="1v1",
         inspection_category="entry_ir",
@@ -70,8 +91,20 @@ SOCCER_LEAGUES = (
     ),
 )
 
-CATALOG = SOCCER_LEAGUES
+#: Listed on the picker but not yet creatable from it.
+OTHER_LEAGUES = (
+    CatalogLeague("rescue_line", "Rescue Line", "LINE", "rescue"),
+    CatalogLeague("rescue_line_entry", "Rescue Line Entry", "LINEE", "rescue"),
+    CatalogLeague("rescue_maze", "Rescue Maze", "MAZE", "rescue"),
+    CatalogLeague("rescue_maze_entry", "Rescue Maze Entry", "MAZEE", "rescue"),
+    CatalogLeague("rescue_simulation", "Rescue Simulation", "SIM", "rescue"),
+    CatalogLeague("onstage", "OnStage", "ONSTAGE", "onstage"),
+    CatalogLeague("onstage_entry", "OnStage Entry", "ONSTAGEE", "onstage"),
+)
+
+CATALOG = SOCCER_LEAGUES + OTHER_LEAGUES
 BY_KEY = {entry.key: entry for entry in CATALOG}
+BY_ABBREV = {entry.abbrev: entry for entry in CATALOG}
 
 
 def _fold(name: str) -> str:
