@@ -105,6 +105,9 @@ EXPECTED_GATES = {
         "materials:hub",
         "materials:team_portal_create",
     },
+    "CapabilityRequiredMixin(DOCS_REVIEW)": {
+        "soccer:award_scores",
+    },
     "CapabilityRequiredMixin(DOCS_CONFIGURE)": {
         "materials:review_assignments",
         "soccer:award_ranking_settings",

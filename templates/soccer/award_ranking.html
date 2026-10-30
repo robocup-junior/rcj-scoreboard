@@ -7,6 +7,10 @@
 
 {% block tournament_heading %}<span class="lg-code">{{ league.abbrev }}</span> Award ranking{% endblock %}
 
+{% block tournament_actions %}
+  {% if can_enter_scores %}<a class="btn" href="{% url 'soccer:award_scores' slug=tournament.slug abbrev=league.abbrev %}">Enter interview, sportsmanship and community scores</a>{% endif %}
+{% endblock %}
+
 {% block tournament_content %}
 {% if not ranking.scoring.disclosed %}<p class="muted"><span class="pill mute">Not disclosed</span> Only staff can see this page until it is disclosed.</p>{% endif %}
 {% if not ranking.has_gameplay %}<p class="muted">No stage is finished yet, so no gameplay points are counted.</p>{% endif %}
@@ -47,6 +51,11 @@
   <div class="panel-body">
     <label class="d-block">Points of the first places, in order <input type="text" name="top_points" value="{{ top_points_text }}"></label>
     <label class="d-block">Later places score this number minus the place <input type="number" step="any" name="base" value="{{ ranking.scoring.base|floatformat:'-2' }}"></label>
+    <div class="d-block">Highest score of each hand-entered criterion:
+      <label>Interview <input type="number" step="any" min="0" name="max_interview" value="{{ ranking.scoring.maxima.interview|floatformat:'-2' }}"></label>
+      <label>Sportsmanship <input type="number" step="any" min="0" name="max_sportsmanship" value="{{ ranking.scoring.maxima.sportsmanship|floatformat:'-2' }}"></label>
+      <label>Community <input type="number" step="any" min="0" name="max_community" value="{{ ranking.scoring.maxima.community|floatformat:'-2' }}"></label>
+    </div>
     <label class="d-block"><input type="checkbox" name="disclosed"{% if ranking.scoring.disclosed %} checked{% endif %}> Disclosed (visible to everyone)</label>
     <button type="submit" class="btn btn-primary mt-2">Save</button>
   </div>
