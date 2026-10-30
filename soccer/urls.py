@@ -14,6 +14,7 @@ from soccer.views import (
     refplan,
     rest_clashes,
     results_entry,
+    ripple,
     schedule,
     standings,
 )
@@ -81,6 +82,7 @@ robot_patterns = [
 
 league_patterns = [
     path("stages/<int:pk>/schedule/", schedule.StageScheduleView.as_view(), name="stage_schedule"),
+    path("stages/<int:pk>/ripple/", ripple.StageRippleView.as_view(), name="stage_ripple"),
     path(
         "stages/<int:pk>/rest-clashes/",
         rest_clashes.StageRestClashesView.as_view(),
