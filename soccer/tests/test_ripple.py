@@ -175,11 +175,11 @@ def test_the_preview_page_lists_moves_and_collisions_and_changes_nothing(host_cl
 def test_an_off_grid_shift_is_previewed_and_confirmed_when_applied(host_client, stage, chain):
     body = {
         "action": "preview",
-        "minutes": "7",
+        "minutes": "5",
         "matches": [chain[0].pk],
         f"version_{chain[0].pk}": chain[0].version,
     }
-    result = ripple.preview(stage, _select(chain[:1]), 7)
+    result = ripple.preview(stage, _select(chain[:1]), 5)
     assert result.has_off_grid
     response = host_client.post(_url(stage), body)
     assert response.status_code == 200
@@ -188,7 +188,7 @@ def test_an_off_grid_shift_is_previewed_and_confirmed_when_applied(host_client, 
     applied = host_client.post(_url(stage), {"action": "apply", "token": result.token})
     assert applied.status_code == 302
     chain[0].refresh_from_db()
-    assert chain[0].scheduled_start == at(stage.league.tournament, 9, 7)
+    assert chain[0].scheduled_start == at(stage.league.tournament, 9, 5)
     entry = LogEntry.objects.filter(
         object_pk=str(chain[0].pk), action=LogEntry.Action.UPDATE
     ).latest("pk")
