@@ -1,0 +1,127 @@
+"""The league catalog (#379): four soccer rows, matching by key and by retired name."""
+
+import pytest
+from django.db import IntegrityError, transaction
+from django.urls import reverse
+
+from core.league_catalog import (
+    CATALOG,
+    catalog_entry_by_name,
+    catalog_entry_for,
+    is_retired_name,
+    table_type_for,
+)
+from core.models import League
+from core.tests.factories import LeagueFactory, TournamentFactory
+from soccer.inspection_forms import LeagueInspectionProfileForm
+from soccer.models import LeagueInspectionProfile
+
+
+def test_the_catalog_has_the_four_soccer_leagues():
+    assert [e.name for e in CATALOG] == [
+        "Soccer Infrared",
+        "Soccer Vision",
+        "Soccer Entry Standard Kit",
+        "Soccer Entry Infrared",
+    ]
+    assert len({e.key for e in CATALOG}) == len({e.name for e in CATALOG}) == 4
+    categories = {c for c, _ in LeagueInspectionProfile.Category.choices}
+    for entry in CATALOG:
+        assert entry.table_type in {"1v1", "2v2"}
+        assert entry.inspection_category in categories
+        assert entry.league_type == "soccer"
+
+
+def test_the_catalog_carries_no_league_codes():
+    # Codes are undecided (#379): nothing here may fix one.
+    assert not any(hasattr(entry, "abbrev") for entry in CATALOG)
+
+
+def test_aliases_are_unique_across_the_catalog():
+    names = [n.casefold() for e in CATALOG for n in (e.name, *e.aliases)]
+    assert len(names) == len(set(names))
+
+
+@pytest.mark.parametrize(
+    "name, key",
+    [
+        ("Soccer Entry Lightweight", "soccer_entry_infrared"),
+        ("soccer  entry   lightweight", "soccer_entry_infrared"),
+        ("Soccer Lightweight", "soccer_infrared"),
+        ("Soccer Open", "soccer_vision"),
+        ("Soccer Entry Standard Kit", "soccer_entry_standard_kit"),
+    ],
+)
+def test_names_and_retired_names_match(name, key):
+    assert catalog_entry_by_name(name).key == key
+
+
+def test_matching_is_exact_not_fuzzy():
+    assert catalog_entry_by_name("Soccer Entry") is None
+    assert catalog_entry_by_name("Soccer Lightweight 2") is None
+
+
+def test_retired_names():
+    assert is_retired_name("Soccer Entry Lightweight")
+    assert not is_retired_name("Soccer Entry Infrared")
+    assert not is_retired_name("Something else")
+
+
+@pytest.mark.django_db
+class TestLeagueMatching:
+    def test_a_catalog_key_wins_over_the_name(self):
+        league = LeagueFactory(name="Our little league", catalog_key="soccer_entry_infrared")
+        assert catalog_entry_for(league).key == "soccer_entry_infrared"
+        assert table_type_for(league) == "1v1"
+
+    def test_a_retired_name_matches_without_a_key(self):
+        league = LeagueFactory(name="Soccer Entry Lightweight")
+        assert catalog_entry_for(league).key == "soccer_entry_infrared"
+        assert table_type_for(league) == "1v1"
+
+    def test_an_unknown_league_has_no_table_type(self):
+        assert table_type_for(LeagueFactory(name="Something else")) is None
+
+    def test_a_rescue_league_with_a_soccer_name_is_not_matched(self):
+        league = LeagueFactory(name="Soccer Open", league_type="rescue")
+        assert catalog_entry_for(league) is None
+
+    def test_catalog_key_is_unique_per_tournament_only_when_set(self):
+        tournament = TournamentFactory()
+        LeagueFactory(tournament=tournament, catalog_key="soccer_vision")
+        LeagueFactory(tournament=tournament)
+        LeagueFactory(tournament=tournament)
+        LeagueFactory(catalog_key="soccer_vision")  # another tournament
+        with pytest.raises(IntegrityError), transaction.atomic():
+            LeagueFactory(tournament=tournament, catalog_key="soccer_vision")
+        assert League.objects.filter(tournament=tournament).count() == 3
+
+
+@pytest.mark.django_db
+class TestProfilePreselect:
+    def test_a_retired_entry_name_preselects_entry_infrared(self):
+        form = LeagueInspectionProfileForm(league=LeagueFactory(name="Soccer Entry Lightweight"))
+        assert form.initial["category"] == "entry_ir"
+        assert form.initial["robots_per_team"] == 1
+
+    def test_the_preselection_can_be_changed(self):
+        league = LeagueFactory(name="Soccer Entry Infrared")
+        form = LeagueInspectionProfileForm(
+            {"category": "entry_sk", "robots_per_team": 1}, league=league
+        )
+        assert form.is_valid(), form.errors
+        assert form.cleaned_data["category"] == "entry_sk"
+
+    def test_an_unknown_league_preselects_nothing(self):
+        form = LeagueInspectionProfileForm(league=LeagueFactory(name="Something else"))
+        assert "category" not in form.initial
+
+    def test_the_page_shows_the_preselected_category(self, host_client, tournament):
+        league = LeagueFactory(tournament=tournament, name="Soccer Entry Lightweight", abbrev="XL")
+        page = host_client.get(
+            reverse(
+                "soccer:inspection_profile",
+                kwargs={"slug": tournament.slug, "abbrev": league.abbrev},
+            )
+        ).content.decode()
+        assert '<option value="entry_ir" selected>' in page
