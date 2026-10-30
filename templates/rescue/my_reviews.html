@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load document_tags %}
 
 {% block tournament_heading %}My reviews{% endblock %}
 
@@ -7,7 +8,7 @@
   <div class="panel">
     <div class="panel-head">
       <div class="panel-title">{{ group.league.abbrev }} &middot; {{ group.league.name }} <span class="muted">&middot; {{ group.rows|length }}</span></div>
-      <a class="btn btn-sm" href="{% url 'rescue:document_review_queue' slug=tournament.slug abbrev=group.league.abbrev %}">Review queue</a>
+      <a class="btn btn-sm" href="{% review_url 'queue' group.league %}">Review queue</a>
     </div>
     {% if group.rows %}
       <div class="table-wrap">
@@ -29,7 +30,7 @@
                   {% else %}<span class="pill mute">Not started</span>{% endif %}
                 </td>
                 <td style="text-align:right">
-                  <a class="btn btn-sm" href="{% url 'rescue:document_review_team' slug=tournament.slug abbrev=group.league.abbrev team_pk=row.team.pk %}">Review</a>
+                  <a class="btn btn-sm" href="{% review_url 'team' group.league team_pk=row.team.pk %}">Review</a>
                 </td>
               </tr>
             {% endfor %}
