@@ -1,3 +1,4 @@
+import datetime as dt
 import re
 
 import pytest
@@ -8,6 +9,7 @@ from django.utils import timezone
 
 from core.models import StageEntry, Team
 from core.tests.factories import (
+    FieldFactory,
     LeagueFactory,
     StageEntryFactory,
     StageFactory,
@@ -22,7 +24,11 @@ from soccer.models import (
     Match,
 )
 from soccer.tests.factories import (
+    FieldAvailabilityFactory,
     MatchFactory,
+    RefereeAvailabilityFactory,
+    RefereeFactory,
+    RefereeLeagueEligibilityFactory,
     SoccerStageConfigFactory,
 )
 from soccer.views.advance import _advance_state
@@ -184,7 +190,7 @@ class TestConfirm:
         assert not Match.objects.filter(stage=target).exists()
 
     def test_generator_failure_keeps_seeded_entries(self, host_client, advanceable, monkeypatch):
-        def boom(stage, *, actor=None):
+        def boom(stage, *, actor=None, fingerprint=None):
             raise FixtureGenerationError("synthetic generator failure")
 
         monkeypatch.setattr("soccer.views.advance.generate_fixtures", boom)
@@ -518,6 +524,21 @@ class TestPlannedBracket:
         _advance(host_client, target)  # under-supply: refused, nothing changes
         assert target.matches.count() == 3
         assert not target.entries.exists()
+
+    def test_a_host_selection_below_supply_fills_the_planned_rows(
+        self, host_client, advanceable, tournament
+    ):
+        target = advanceable(n=3, size=4)
+        host_client.post(_url(target, "tournament:stage_plan_fixtures_confirm"))
+        planned = {m.code: m.pk for m in target.matches.all()}
+        assert len(planned) == 3
+
+        _report(host_client, _pick(host_client, target, "Team1", "Team2", "Team3"))
+
+        assert _seeded(target) == ["Team1", "Team2", "Team3"]
+        kept = {m.code: m.pk for m in target.matches.all() if m.pk in planned.values()}
+        assert kept and set(kept.values()) <= set(planned.values())
+        assert not target.matches.filter(home_placeholder__startswith="Seed ").exists()
 
     def test_planned_rows_do_not_block_advance(self, host_client, advanceable, tournament):
         target = self._setup(host_client, advanceable, tournament)

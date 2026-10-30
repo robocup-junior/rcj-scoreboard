@@ -9,6 +9,12 @@ from core.models import Field, Stage, Team
 from soccer.models.config import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS
 
 
+def match_code(abbrev: str, order: int, sequence: int, is_bye: bool = False) -> str:
+    """The code a stage match gets by default: ``IR#2:07`` (``:BYE`` for a bye)."""
+    base = f"{abbrev}#{order}:{sequence:02d}"
+    return f"{base}:BYE" if is_bye else base
+
+
 class Match(models.Model):
     """A fixture that carries its own result; byes are ``is_bye=True`` rows.
 
@@ -298,8 +304,8 @@ class Match(models.Model):
         return team.name if team else humanize_placeholder(getattr(self, f"{side}_placeholder"))
 
     def _generate_code(self):
-        base = f"{self.stage.league.abbrev}#{self.stage.order}:{self.sequence:02d}"
-        return f"{base}:BYE" if self.is_bye else base
+        stage = self.stage
+        return match_code(stage.league.abbrev, stage.order, self.sequence, self.is_bye)
 
     def _apply_auto_fills(self):
         """Idempotent: bye canonical shape, or auto points for a completed row."""

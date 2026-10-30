@@ -520,7 +520,7 @@ def test_unfreeze_clears_frozen_at_with_one_audit_row_per_entry(host_client, hos
 
 def test_unfreeze_deletes_matches_and_rounds(host_client, league):
     stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
-    SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
+    SoccerStageConfigFactory(stage=stage, swiss_rounds=1)
     for _ in range(4):
         StageEntryFactory(stage=stage)
     generate_swiss_round(stage)
@@ -618,7 +618,7 @@ def test_generate_fixtures_button(
 @pytest.fixture
 def swiss_stage(public_tournament, league):
     stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
-    SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
+    SoccerStageConfigFactory(stage=stage, swiss_rounds=1)
     for _ in range(4):
         StageEntryFactory(stage=stage)
     generate_swiss_round(stage)

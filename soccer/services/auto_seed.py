@@ -139,6 +139,7 @@ def _build_plan(target: Stage, source: Stage, config: SoccerStageConfig) -> Seed
     """Validate and rank; the caller holds the locks when it matters (``auto_seed_from_source``)."""
     _assert_source_invariants(target, source)
     _assert_target_empty(target)
+    # Rounds planned ahead and not paired yet will be discarded, so they are not "open".
     n_open = (
         Match.objects.filter(stage=source, status=Match.Status.SCHEDULED)
         .exclude(stage_round__isnull=False, stage_round__paired_at__isnull=True)
@@ -434,7 +435,11 @@ def _seed_selection(target, source, config, selected_team_ids, actor):
 
 
 def _assert_source_settled(source):
-    n_open = Match.objects.filter(stage=source, status=Match.Status.SCHEDULED).count()
+    n_open = (
+        Match.objects.filter(stage=source, status=Match.Status.SCHEDULED)
+        .exclude(stage_round__isnull=False, stage_round__paired_at__isnull=True)
+        .count()
+    )
     if n_open:
         raise AutoSeedError(
             f"Source stage {source.name!r} has {n_open} scheduled match(es); "

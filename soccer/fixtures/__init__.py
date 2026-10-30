@@ -1,9 +1,20 @@
 """Fixture generators: ``generate_fixtures`` dispatches on ``stage.stage_type``."""
 
 from soccer.fixtures.errors import FixtureGenerationError
+from soccer.fixtures.proposal import (
+    FixtureProposal,
+    StaleProposal,
+    check_fingerprint,
+    load_roster,
+)
 from soccer.fixtures.resolve import resolve_downstream_placeholders
-from soccer.fixtures.round_robin import generate_round_robin
-from soccer.fixtures.single_elim import generate_single_elim, plan_knockout
+from soccer.fixtures.round_robin import generate_round_robin, plan_round_robin
+from soccer.fixtures.single_elim import (
+    generate_single_elim,
+    plan_knockout,
+    plan_single_elim,
+    propose_single_elim,
+)
 from soccer.fixtures.swiss import (
     DELETED_ROW_COUNT_ATTR,
     GENERATED_MATCH_COUNT_ATTR,
@@ -12,6 +23,7 @@ from soccer.fixtures.swiss import (
     PreviousRoundStatus,
     discard_unpaired_rounds,
     generate_swiss_round,
+    plan_swiss_round,
     previous_round_status,
     prior_bye_team_ids,
     select_bye,
@@ -29,20 +41,45 @@ def predict_single_elim_specs(*, t, bracket_size, has_bronze, knockout_format=KN
     return plan_knockout(knockout_format, t=t, bracket_size=bracket_size, has_bronze=has_bronze)
 
 
-def generate_fixtures(stage, *, actor=None):
-    """Returns ``list[Match]`` for RR / SE and a ``StageRound`` for Swiss."""
-    generators = {
-        STAGE_TYPE_ROUND_ROBIN: generate_round_robin,
-        STAGE_TYPE_SWISS: generate_swiss_round,
-        STAGE_TYPE_SINGLE_ELIM: generate_single_elim,
-    }
+_GENERATORS = {
+    STAGE_TYPE_ROUND_ROBIN: generate_round_robin,
+    STAGE_TYPE_SWISS: generate_swiss_round,
+    STAGE_TYPE_SINGLE_ELIM: generate_single_elim,
+}
+_PLANNERS = {
+    STAGE_TYPE_ROUND_ROBIN: plan_round_robin,
+    STAGE_TYPE_SWISS: plan_swiss_round,
+    STAGE_TYPE_SINGLE_ELIM: propose_single_elim,
+}
+
+
+def _for_type(table, stage):
     try:
-        generator = generators[stage.stage_type]
+        return table[stage.stage_type]
     except KeyError:
         raise FixtureGenerationError(
             f"Stage {stage.name!r} has unsupported stage_type={stage.stage_type!r}."
         ) from None
-    return generator(stage, actor=actor)
+
+
+def plan_fixtures(stage, roster=None) -> FixtureProposal:
+    """What generating ``stage`` (or its next Swiss round) would create; writes nothing."""
+    config = getattr(stage, "soccer_config", None)
+    if config is None:
+        raise FixtureGenerationError(f"Stage {stage.name!r} has no SoccerStageConfig.")
+    return _for_type(_PLANNERS, stage)(stage, config, roster)
+
+
+def generate_fixtures(stage, *, actor=None, fingerprint=None):
+    """Returns ``list[Match]`` for RR / SE and a ``StageRound`` for Swiss.
+
+    ``fingerprint`` (from a shown preview) makes the commit refuse with ``StaleProposal``
+    when the stage changed since; ``None`` commits whatever the stage plans now.
+    """
+    return _for_type(_GENERATORS, stage)(stage, actor=actor, fingerprint=fingerprint)
+
+
+commit_proposal = generate_fixtures
 
 
 def first_message_of(exc):
@@ -56,16 +93,26 @@ __all__ = [
     "NEEDS_SLOT_COUNT_ATTR",
     "UNASSIGNED_REFEREE_COUNT_ATTR",
     "FixtureGenerationError",
+    "FixtureProposal",
     "PreviousRoundStatus",
+    "StaleProposal",
+    "check_fingerprint",
+    "commit_proposal",
     "discard_unpaired_rounds",
     "first_message_of",
     "generate_fixtures",
     "generate_round_robin",
     "generate_single_elim",
     "generate_swiss_round",
+    "load_roster",
+    "plan_fixtures",
+    "plan_round_robin",
+    "plan_single_elim",
+    "plan_swiss_round",
     "predict_single_elim_specs",
     "previous_round_status",
     "prior_bye_team_ids",
+    "propose_single_elim",
     "resolve_downstream_placeholders",
     "select_bye",
 ]

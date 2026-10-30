@@ -1,0 +1,55 @@
+{# The pairings Generate would create, as a read-only table (#375). Needs ``plan.proposal``. #}
+{% if plan.proposal %}
+  <input type="hidden" name="fingerprint" value="{{ plan.fingerprint }}" form="action-confirm-form">
+  <div class="panel" id="fixture-preview">
+    <div class="panel-head">
+      <div class="panel-title">Pairings · {{ plan.proposal.match_count }} match{{ plan.proposal.match_count|pluralize:"es" }}</div>
+    </div>
+    <div class="table-wrap">
+      <table class="table table-sm align-middle">
+        <thead>
+          <tr>
+            <th scope="col">Match</th>
+            <th scope="col">Section</th>
+            <th scope="col">Home</th>
+            <th scope="col">Away</th>
+            {% if plan.proposal.fills_count %}<th scope="col">Planned slot</th>{% endif %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in plan.proposal.rows %}
+            <tr{% if row.is_bye %} class="muted"{% endif %}>
+              <td class="mono">{{ row.code }}</td>
+              <td>{{ row.section }}{% if row.group %} · group {{ row.group }}{% endif %}</td>
+              <td>{{ row.home }}</td>
+              <td>{% if row.is_bye %}<span class="pill mute">bye</span>{% else %}{{ row.away }}{% endif %}</td>
+              {% if plan.proposal.fills_count %}
+                <td>
+                  {% if row.fills %}{{ row.keeps|default:"planned, no time yet" }}
+                  {% elif not row.is_bye %}<span class="muted">new, no time yet</span>{% endif %}
+                </td>
+              {% endif %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if plan.proposal.fills_count %}
+      <p class="muted">
+        {{ plan.proposal.fills_count }} planned row{{ plan.proposal.fills_count|pluralize }}
+        {{ plan.proposal.fills_count|pluralize:"is,are" }} filled with these pairings and keep their time, table and referees.
+      </p>
+    {% endif %}
+    {% if plan.proposal.dropped %}
+      <p class="muted" id="fixture-preview-dropped">
+        Planned rows not needed, deleted on Generate: {{ plan.proposal.dropped_notes|join:"; " }}.
+      </p>
+    {% endif %}
+    {% if plan.proposal.later_rounds %}
+      <p class="muted">
+        {{ plan.proposal.later_rounds }} later round{{ plan.proposal.later_rounds|pluralize }}
+        will be planned ahead as pairing-pending rows, ready to schedule.
+      </p>
+    {% endif %}
+  </div>
+{% endif %}

@@ -56,7 +56,7 @@
 
   {% block after_preconditions %}{% endblock %}
 
-  <form method="post" action="{{ post_url }}" class="form-actions" style="margin:0 0 14px">
+  <form method="post" action="{{ post_url }}" id="action-confirm-form" class="form-actions" style="margin:0 0 14px">
     {% csrf_token %}
     <button type="submit" class="btn btn-primary"
             {% if not plan.can_run %}disabled aria-disabled="true" aria-describedby="form-actions-help"{% endif %}>{{ submit_label }}</button>
