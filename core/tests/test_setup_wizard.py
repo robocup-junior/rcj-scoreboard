@@ -28,7 +28,7 @@ def templated(tournament):
 
 
 def test_access(client_for, tournament):
-    for name in ("", "leagues", "days", "venue", "plans"):
+    for name in ("", "leagues", "days", "venue", "plans", "people", "review"):
         url = _url(name, tournament)
         assert_access(client_for, url, anon=404, viewer=403, scorer=403, host=200, region_admin=200)
     assert_access(
@@ -492,3 +492,50 @@ def test_the_plans_save_refuses_an_archived_tournament(host_client, soccer_leagu
     soccer_leagues.save()
     assert _plans_post(host_client, soccer_leagues, [(sir, 3)]).status_code == 423
     assert not sir.stages.exists()
+
+
+# --- people, review and finishing ------------------------------------------------
+
+
+def test_the_people_step_links_and_counts(host_client, soccer_leagues):
+    from core.tests.factories import TeamFactory
+    from soccer.tests.factories import RefereeFactory
+
+    TeamFactory(league=soccer_leagues.leagues.first())
+    RefereeFactory.create_batch(2, tournament=soccer_leagues)
+    response = host_client.get(_url("people", soccer_leagues))
+    assert response.context["counts"]["teams"] == 1
+    assert response.context["counts"]["referees"] == 2
+    assert (
+        reverse("tournament:staff_roles", kwargs={"slug": soccer_leagues.slug}).encode()
+        in response.content
+    )
+
+
+def test_the_review_lists_what_was_made_and_finishes_on_the_dashboard(host_client, soccer_leagues):
+    _days_post(host_client, soccer_leagues, [])
+    page = host_client.get(_url("review", soccer_leagues))
+    assert [lg.abbrev for lg in page.context["leagues"]] == ["SIR", "SV", "SEIR"]
+    assert page.context["open_step"].key == "venue"
+    dashboard = reverse("tournament:dashboard", kwargs={"slug": soccer_leagues.slug})
+    assert dashboard.encode() in page.content
+
+
+def test_the_dashboard_offers_to_continue_setup_until_it_is_done(host_client, three_days):
+    dashboard = reverse("tournament:dashboard", kwargs={"slug": three_days.slug})
+    page = host_client.get(dashboard)
+    assert page.context["continue_setup"].key == "leagues"
+    assert b"Continue setup" in page.content
+    _post(host_client, three_days, ["soccer_vision"])
+    _days_post(host_client, three_days, [])
+    assert host_client.get(dashboard).context["continue_setup"].key == "venue"
+    _venue_post(host_client, three_days, tables_2v2=1)
+    sv = three_days.leagues.get()
+    _plans_post(host_client, three_days, [(sv, 3)])
+    assert host_client.get(dashboard).context["continue_setup"] is None
+
+
+def test_a_tournament_started_from_nothing_never_asks_to_continue(host_client, tournament):
+    page = host_client.get(reverse("tournament:dashboard", kwargs={"slug": tournament.slug}))
+    assert page.context["continue_setup"] is None
+    assert b"Continue setup" not in page.content

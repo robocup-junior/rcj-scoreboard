@@ -32,7 +32,7 @@ from core.forms.tournament import set_league_overrides
 from core.league_catalog import BY_KEY
 from core.league_setup import create_catalog_leagues
 from core.mixins import CapabilityRequiredMixin
-from core.models import League
+from core.models import League, Stage, Team
 from core.roles import Cap
 from core.views.league import _in_use, _with_usage
 from soccer.models import LeagueScheduleOverrides
@@ -55,7 +55,36 @@ STEPS = (
         "Stage plans",
         "How each soccer league is played, from the first stage to the final.",
     ),
+    Step("people", "People", "Committee members, referees and teams."),
+    Step("review", "Review", "What was set up, and on to the dashboard."),
 )
+
+
+def step_done(tournament, key: str) -> bool:
+    """Whether a step has anything to show for it. The people and review steps write nothing,
+    so they are never "done" by themselves; the to-do engine of #386 replaces this later."""
+    if key == "leagues":
+        return tournament.leagues.exists()
+    if key == "days":
+        return tournament.event_blocks.exists() or tournament.time_window() is not None
+    if key == "venue":
+        return tournament.fields.exists()
+    if key == "plans":
+        soccer = tournament.leagues.filter(league_type="soccer")
+        return soccer.exists() and not soccer.filter(stages__isnull=True).exists()
+    return False
+
+
+def next_open_step(tournament) -> Step | None:
+    """The first step with nothing done yet, among the ones that write something."""
+    return next(
+        (
+            s
+            for s in STEPS
+            if s.key not in ("people", "review") and not step_done(tournament, s.key)
+        ),
+        None,
+    )
 
 
 class _SetupMixin(CapabilityRequiredMixin):
@@ -84,18 +113,7 @@ class _SetupMixin(CapabilityRequiredMixin):
         return ctx
 
     def is_done(self, key: str) -> bool:
-        if key == "leagues":
-            return self.tournament.leagues.exists()
-        if key == "days":
-            return (
-                self.tournament.event_blocks.exists() or self.tournament.time_window() is not None
-            )
-        if key == "venue":
-            return self.tournament.fields.exists()
-        if key == "plans":
-            soccer = self.tournament.leagues.filter(league_type="soccer")
-            return soccer.exists() and not soccer.filter(stages__isnull=True).exists()
-        return False
+        return step_done(self.tournament, key)
 
 
 class SetupOverviewView(_SetupMixin, TemplateView):
@@ -105,7 +123,14 @@ class SetupOverviewView(_SetupMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        todo = next((s for s in ctx["steps"] if not s["done"]), None)
+        todo = next(
+            (
+                s
+                for s in ctx["steps"]
+                if not s["done"] and s["step"].key not in ("people", "review")
+            ),
+            None,
+        )
         ctx["resume"] = todo
         return ctx
 
@@ -364,3 +389,38 @@ class SetupPlansView(TournamentLockedPostMixin, _SetupMixin, FailedSaveStatusMix
         if made:
             messages.success(self.request, f"Planned the stages of {', '.join(made)}.")
         return redirect(self.next_step_url("plans"))
+
+
+class SetupPeopleView(_SetupMixin, TemplateView):
+    """``setup/people/``: where committee members, referees and teams are added (links and counts)."""
+
+    template_name = "setup/people.html"
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        t = self.tournament
+        ctx["current"] = "people"
+        ctx["counts"] = {
+            "staff": t.staff_grants.values("user").distinct().count() + t.memberships.count(),
+            "referees": t.referees.count(),
+            "teams": Team.objects.filter(league__tournament=t).count(),
+            "join_code": bool(t.join_code),
+        }
+        return ctx
+
+
+class SetupReviewView(_SetupMixin, TemplateView):
+    """``setup/review/``: what was made, with a link to edit each, and Finish."""
+
+    template_name = "setup/review.html"
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        t = self.tournament
+        ctx["current"] = "review"
+        ctx["leagues"] = list(t.leagues.order_by("order", "name"))
+        ctx["tables"] = list(t.fields.order_by("name"))
+        ctx["blocks"] = t.event_blocks.count()
+        ctx["stages"] = Stage.objects.filter(league__tournament=t).count()
+        ctx["open_step"] = next_open_step(t)
+        return ctx
