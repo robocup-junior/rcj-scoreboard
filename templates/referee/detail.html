@@ -153,6 +153,15 @@
 {% else %}
   <p class="text-muted">No conflicts recorded.</p>
 {% endif %}
+<h4 class="h6 mt-3" id="derived-conflicts">From organization or region</h4>
+{% if derived_conflicts %}
+  <p class="text-muted small">Not recorded: worked out from the organizations and regions of this referee and the teams, so they change when either is edited.</p>
+  <ul data-derived-conflicts>
+    {% for row in derived_conflicts %}<li>{{ row.team.name }} <code>{{ row.team.league.abbrev }}</code>: {{ row.why }}</li>{% endfor %}
+  </ul>
+{% else %}
+  <p class="text-muted">None.</p>
+{% endif %}
 {% if conflict_form.teams.field.choices %}
   <div class="card mt-3">
     <div class="card-body">

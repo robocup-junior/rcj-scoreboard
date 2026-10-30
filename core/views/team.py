@@ -10,6 +10,7 @@ from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, UpdateView
 from django_countries import countries
 
+from core.archive import lock_tournament
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.team import TeamContactFormSet, TeamForm
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
@@ -21,6 +22,11 @@ from core.saved_filters import (
     filter_bar_context,
     league_cleaner,
     resolve_filters,
+)
+from soccer.assignments import (
+    AffiliationNeedsConfirmation,
+    conflicted_assignments,
+    settle_affiliation_conflicts,
 )
 from soccer.inspection import team_inspection_statuses
 from soccer.models import Match
@@ -247,6 +253,25 @@ class TeamCreateView(_TeamFormMixin, CreateView):
 
 
 class TeamUpdateView(_TeamFormMixin, UpdateView):
+    def form_valid(self, form):
+        """Saving a new organization or region may make assigned referees conflict: ask first.
+
+        Under the tournament lock; the savepoint undoes the save when it has to ask.
+        """
+        try:
+            with transaction.atomic():
+                lock_tournament(self.league.tournament_id)
+                before = conflicted_assignments(team=self.object, lock=True)
+                response = super().form_valid(form)
+                if response.status_code == 302:
+                    settle_affiliation_conflicts(
+                        before, team=self.object, confirmed=form.confirmed_matches()
+                    )
+                return response
+        except AffiliationNeedsConfirmation as exc:
+            form.ask_affiliation(exc)
+            return self.render_to_response(self.get_context_data(form=form))
+
     def get_form_title(self):
         return f"Edit team: {self.object.name}"
 
