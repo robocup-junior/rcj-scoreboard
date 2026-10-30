@@ -45,7 +45,7 @@ _UNPLACED_REASON_LABELS = {
     UnplacedReason.TEAMS_NOT_RESOLVED.value: "Teams not yet resolved",
     UnplacedReason.NO_VALID_SLOT.value: "No valid field + time slot",
     UnplacedReason.INSUFFICIENT_REFEREES.value: "Not enough eligible referees",
-    UnplacedReason.WAITS_FOR_SCHEDULE.value: "Waits for earlier matches",
+    UnplacedReason.WAITS_FOR_SCHEDULE.value: "Waits for earlier matches to get a time",
 }
 
 
@@ -217,7 +217,9 @@ class _AutoplaceReport:
     def all_waiting_for_teams(self) -> bool:
         """Every unplaced match waits for earlier results; none can be scheduled by hand yet."""
         return bool(self.unplaced) and all(
-            row.get("reason") == UnplacedReason.TEAMS_NOT_RESOLVED.value for row in self.unplaced
+            row.get("reason")
+            in (UnplacedReason.WAITS_FOR_SCHEDULE.value, UnplacedReason.TEAMS_NOT_RESOLVED.value)
+            for row in self.unplaced
         )
 
 

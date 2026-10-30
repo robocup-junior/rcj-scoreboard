@@ -150,7 +150,9 @@ def test_dry_run_matches_real_run_and_writes_nothing(stage, field, ref):
     assert len(real.unplaced) == len(dry.unplaced)
 
 
-def test_unresolved_teams_are_reported_then_placed_once_resolved(league, stage, field, ref):
+def test_pairing_pending_match_is_placed_and_keeps_its_slot_when_teams_are_resolved(
+    league, stage, field, ref
+):
     resolved = pending_match(stage)
     placeholder = pending_match(
         stage, home_team=TeamFactory(league=league), away_team=None, away_placeholder="Winner QF1"
@@ -158,23 +160,23 @@ def test_unresolved_teams_are_reported_then_placed_once_resolved(league, stage, 
 
     report = scheduling.autoplace_stage(stage)
 
-    assert [p.match for p in report.placed] == [resolved]
-    [unplaced] = report.unplaced
-    assert unplaced.match == placeholder
-    assert unplaced.reason == UnplacedReason.TEAMS_NOT_RESOLVED
-    assert unplaced.detail == {}
+    assert sorted(p.match.pk for p in report.placed) == sorted([resolved.pk, placeholder.pk])
+    assert report.unplaced == []
+    placeholder.refresh_from_db()
+    assert placeholder.is_pairing_pending
+    assert placeholder.status_label == "Pairing pending"
+    # Referees can already be assigned to a row whose opponent is not known yet.
+    assert MatchReferee.objects.filter(match=placeholder).count() == 1
+    slot = (placeholder.scheduled_start, placeholder.field_id)
 
-    resolved.refresh_from_db()
-    first_slot = (resolved.scheduled_start, resolved.field_id)
     placeholder.away_team = TeamFactory(league=league)
     placeholder.away_placeholder = ""
     placeholder.save()
 
-    assert scheduling.autoplace_stage(stage, mode="fill").placed_count == 1
+    assert scheduling.autoplace_stage(stage, mode="fill").placed_count == 0
     placeholder.refresh_from_db()
-    resolved.refresh_from_db()
-    assert placeholder.scheduled_start is not None
-    assert (resolved.scheduled_start, resolved.field_id) == first_slot
+    assert (placeholder.scheduled_start, placeholder.field_id) == slot
+    assert not placeholder.is_pairing_pending
 
 
 def _short_window(tournament, league):
@@ -541,8 +543,15 @@ def test_swiss_round_waits_while_an_earlier_round_is_unscheduled(tournament, lea
     stage = StageFactory(league=league, stage_type="swiss")
     a, b = TeamFactory(league=league), TeamFactory(league=league)
     first, second = _rounds(stage, 2)
-    # Round 1 has a match whose teams are not resolved, so it cannot get a time this run.
-    pending_match(stage, sequence=1, home_team=a, away_team=None, stage_round=first)
+    # Round 1 has a match too long for any window, so it cannot get a time this run.
+    pending_match(
+        stage,
+        sequence=1,
+        home_team=a,
+        away_team=None,
+        stage_round=first,
+        duration=datetime.timedelta(hours=5),
+    )
     later = pending_match(
         stage, sequence=2, home_team=b, away_team=TeamFactory(league=league), stage_round=second
     )
@@ -558,7 +567,9 @@ def test_swiss_round_waits_while_an_earlier_round_is_unscheduled(tournament, lea
 def test_knockout_match_waits_for_its_unscheduled_feeder(tournament, league, field, ref):
     stage = StageFactory(league=league, stage_type="single_elim")
     team, other = TeamFactory(league=league), TeamFactory(league=league)
-    feeder = pending_match(stage, sequence=1, home_team=team, away_team=None)
+    feeder = pending_match(
+        stage, sequence=1, home_team=team, away_team=None, duration=datetime.timedelta(hours=5)
+    )
     final = pending_match(stage, sequence=2, home_team=team, away_team=other)
 
     report = scheduling.autoplace_stage(stage)
@@ -618,3 +629,51 @@ def test_played_source_match_without_a_time_does_not_block_the_seeded_stage(
     assert scheduling.autoplace_stage(final).placed_count == 1
     match.refresh_from_db()
     assert match.scheduled_start is not None
+
+
+def test_pending_final_is_placed_after_its_semi_finals(tournament, league, field, ref):
+    slot_25(tournament)
+    stage = StageFactory(league=league, stage_type="single_elim")
+    sf1 = pending_match(stage, sequence=1, code=f"{league.abbrev}#1:SF1")
+    sf2 = pending_match(stage, sequence=2, code=f"{league.abbrev}#1:SF2")
+    final = pending_match(
+        stage,
+        sequence=3,
+        home_team=None,
+        away_team=None,
+        home_placeholder=f"Winner of {sf1.code}",
+        away_placeholder=f"Winner of {sf2.code}",
+    )
+
+    for run in (scheduling.predict_autoplace, scheduling.autoplace_stage):
+        report = run(stage)
+        assert report.placed_count == 3 and report.unplaced == []
+    for match in (sf1, sf2, final):
+        match.refresh_from_db()
+    assert final.scheduled_start >= max(m.scheduled_start for m in (sf1, sf2)) + MIN25
+    assert final.is_pairing_pending
+
+
+def test_pending_final_waits_while_a_feeder_has_no_time(tournament, league, field, ref):
+    stage = StageFactory(league=league, stage_type="single_elim")
+    feeder = pending_match(
+        stage,
+        sequence=1,
+        code=f"{league.abbrev}#1:SF1",
+        duration=datetime.timedelta(hours=5),
+    )
+    final = pending_match(
+        stage,
+        sequence=2,
+        home_team=None,
+        away_team=None,
+        home_placeholder=f"Winner of {feeder.code}",
+        away_placeholder="",
+    )
+
+    report = scheduling.autoplace_stage(stage)
+
+    assert (
+        _waits(report)[final.pk].detail["message"]
+        == f"waits for match {feeder.code} to be scheduled"
+    )
