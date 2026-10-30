@@ -3,6 +3,7 @@
 from django.urls import include, path
 
 from core import mail_views
+from core.ical import views as ical_views
 from core.views import (
     activity,
     catigoal_import,
@@ -288,6 +289,18 @@ urlpatterns = [
         "blocks/<int:pk>/delete/",
         event_block.EventBlockDeleteView.as_view(),
         name="event_block_delete",
+    ),
+    path("calendar/links/", ical_views.ICalLinksView.as_view(), name="ical_links"),
+    path("calendar/links/new/", ical_views.ICalLinkCreateView.as_view(), name="ical_link_create"),
+    path(
+        "calendar/links/<int:pk>/rotate/",
+        ical_views.ICalLinkRotateView.as_view(),
+        name="ical_link_rotate",
+    ),
+    path(
+        "calendar/links/<int:pk>/revoke/",
+        ical_views.ICalLinkRevokeView.as_view(),
+        name="ical_link_revoke",
     ),
     path("teams/", team.TournamentTeamListView.as_view(), name="team_list_all"),
     path("fields/", include(tournament_field_patterns)),

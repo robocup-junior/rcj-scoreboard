@@ -36,6 +36,7 @@ from django.test import Client
 from django.urls import URLPattern, URLResolver, get_resolver, reverse
 from PIL import Image
 
+from core.ical.links import get_or_create_link
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
 from core.models import EventBlock, League
 from core.roles import REVIEWER_ROLE, ROLES, Cap, Sport
@@ -188,7 +189,15 @@ SOCCER_ONLY = frozenset(
 
 
 # Routes whose league is the one the object (an event block) belongs to, not one in the URL.
-BLOCK_OWNER_ROUTES = frozenset({"tournament:event_block_edit", "tournament:event_block_delete"})
+BLOCK_OWNER_ROUTES = frozenset(
+    {
+        "tournament:event_block_edit",
+        "tournament:event_block_delete",
+        # A calendar link is owned by its league the same way.
+        "tournament:ical_link_rotate",
+        "tournament:ical_link_revoke",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -210,6 +219,11 @@ CAPABILITIES = {
     "tournament:schedule_settings": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:event_block_list": CapabilityRule(Cap.SCHEDULE_VIEW, None, post=Cap.SCHEDULE_EDIT),
     "tournament:event_block_create": CapabilityRule(Cap.SCHEDULE_EDIT, None),
+    "tournament:ical_links": CapabilityRule(Cap.SCHEDULE_VIEW, None),
+    "tournament:ical_link_create": CapabilityRule(Cap.SCHEDULE_VIEW, None),
+    # A link's own league decides (the whole-event link: hosts only, tested in test_ical_export.py).
+    "tournament:ical_link_rotate": CapabilityRule(Cap.SCHEDULE_VIEW, "league"),
+    "tournament:ical_link_revoke": CapabilityRule(Cap.SCHEDULE_VIEW, "league"),
     # A block's own league decides who may change it (a block for every league: hosts only,
     # tested in test_event_blocks.py); the matrix world's blocks are one per league.
     "tournament:event_block_edit": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
@@ -521,6 +535,7 @@ G_DEBUG_MEDIA = "debug media"  # only mounted under DEBUG
 GLOBAL = {
     "healthz": G_PUBLIC,
     "core:home": G_PUBLIC,
+    "core:ical_feed": G_PUBLIC,  # the export token in the URL is the credential
     "core:mail_click": G_PUBLIC,  # tracking link, token in the URL
     "core:mail_open": G_PUBLIC,  # tracking pixel, token in the URL
     "core:shortlink_redirect": G_PUBLIC,
@@ -656,6 +671,7 @@ class World:
     volunteer_role: object
     volunteer_event: object
     event_block: dict  # sport -> a block scoped to that sport's league
+    export_link: dict  # sport -> an active calendar link of that sport's league
 
 
 def _event_block(tournament, league):
@@ -763,12 +779,17 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
             SOCCER: _event_block(tournament, so),
             RESCUE: _event_block(tournament, rl),
         },
+        export_link={
+            SOCCER: get_or_create_link(tournament, "league", league=so)[0],
+            RESCUE: get_or_create_link(tournament, "league", league=rl)[0],
+        },
     )
 
 
 # What a ``pk`` kwarg means, by where it sits in the pattern (first match wins).
 _PK_KINDS = [
     ("/blocks/<int:pk>/", "event_block"),
+    ("/calendar/links/<int:pk>/", "export_link"),
     ("/volunteers/setup/roles/<int:pk>/", "volunteer_role"),
     ("/volunteers/setup/events/<int:pk>/", "volunteer_event"),
     ("/volunteers/<int:pk>/", "volunteer"),
@@ -816,6 +837,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "volunteer_role": world.volunteer_role,
             "volunteer_event": world.volunteer_event,
             "event_block": world.event_block[sport],
+            "export_link": world.export_link[sport],
         }[kind].pk
 
     def file_pk():
@@ -1342,6 +1364,8 @@ def _global_kwargs(route: Route, world: World) -> dict:
         "app_label": "core",
         "url": "nothing-here/",
     }
+    if route.name == "core:ical_feed":
+        values["token"] = world.export_link[SOCCER].token
     return {name: values[name] for name in route.kwarg_names}
 
 
