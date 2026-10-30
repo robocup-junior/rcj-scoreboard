@@ -1,10 +1,23 @@
-{# The pairings Generate would create, as a read-only table (#375). Needs ``plan.proposal``. #}
-{% if plan.proposal %}
+{# The pairings Generate would create, with hand edits (#375). Needs ``plan.preview``. #}
+{# Every control carries form="action-confirm-form": Generate posts the same fields that #}
+{# "Update preview" sends as a GET. Without JavaScript each seat is a select. #}
+{% if plan.preview %}{% with preview=plan.preview %}
   <input type="hidden" name="fingerprint" value="{{ plan.fingerprint }}" form="action-confirm-form">
-  <div class="panel" id="fixture-preview">
+  <input type="hidden" name="rendered-roster" form="action-confirm-form"
+         value="{% for team in preview.roster_teams %}{{ team.pk }}{% if not forloop.last %},{% endif %}{% endfor %}">
+
+  {% for text in preview.review.notices %}
+    <div class="alert alert-info" role="status" style="margin:0 0 10px">{{ text }}</div>
+  {% endfor %}
+
+  <div class="panel" id="fixture-preview" data-fixture-preview>
     <div class="panel-head">
-      <div class="panel-title">Pairings · {{ plan.proposal.match_count }} match{{ plan.proposal.match_count|pluralize:"es" }}</div>
+      <div class="panel-title">Pairings · {{ preview.proposal.match_count }} match{{ preview.proposal.match_count|pluralize:"es" }}</div>
     </div>
+    <p class="form-actions-help" style="padding:0 18px">
+      Swap teams between pairings, bench a team or bring one in from {{ league.abbrev }}, then
+      <strong>Update preview</strong>. Nothing is saved until you generate.
+    </p>
     <div class="table-wrap">
       <table class="table table-sm align-middle">
         <thead>
@@ -13,17 +26,30 @@
             <th scope="col">Section</th>
             <th scope="col">Home</th>
             <th scope="col">Away</th>
-            {% if plan.proposal.fills_count %}<th scope="col">Planned slot</th>{% endif %}
+            {% if preview.proposal.fills_count %}<th scope="col">Planned slot</th>{% endif %}
           </tr>
         </thead>
         <tbody>
-          {% for row in plan.proposal.rows %}
+          {% for row in preview.rows %}
             <tr{% if row.is_bye %} class="muted"{% endif %}>
               <td class="mono">{{ row.code }}</td>
               <td>{{ row.section }}{% if row.group %} · group {{ row.group }}{% endif %}</td>
-              <td>{{ row.home }}</td>
-              <td>{% if row.is_bye %}<span class="pill mute">bye</span>{% else %}{{ row.away }}{% endif %}</td>
-              {% if plan.proposal.fills_count %}
+              <td>
+                {% if row.home_seat %}
+                  {% include "stage/_seat_select.html" with seat=row.home_seat current=row.home_id preview=preview side="home" %}
+                {% else %}{{ row.home }}{% endif %}
+                {% if row.is_bye %}<span class="pill mute">bye</span>{% endif %}
+              </td>
+              <td>
+                {% if row.is_bye %}—
+                {% elif row.away_seat %}
+                  {% include "stage/_seat_select.html" with seat=row.away_seat current=row.away_id preview=preview side="away" %}
+                {% else %}{{ row.away }}{% endif %}
+                {% for text in row.warnings %}
+                  <span class="pill warn" title="{{ text }}">⚠ {{ text }}</span>
+                {% endfor %}
+              </td>
+              {% if preview.proposal.fills_count %}
                 <td>
                   {% if row.fills %}{{ row.keeps|default:"planned, no time yet" }}
                   {% elif not row.is_bye %}<span class="muted">new, no time yet</span>{% endif %}
@@ -34,22 +60,57 @@
         </tbody>
       </table>
     </div>
-    {% if plan.proposal.fills_count %}
+    <div class="form-actions" style="padding:0 18px 14px">
+      <button type="submit" class="btn" formmethod="get" formaction="{{ page_url }}"
+              form="action-confirm-form" id="update-preview">Update preview</button>
+      <a class="btn btn-outline-secondary" href="{{ page_url }}">Reset pairings</a>
+      <span id="fixture-preview-status" class="form-actions-help" role="status" aria-live="polite"></span>
+    </div>
+    {% if preview.proposal.fills_count %}
       <p class="muted">
-        {{ plan.proposal.fills_count }} planned row{{ plan.proposal.fills_count|pluralize }}
-        {{ plan.proposal.fills_count|pluralize:"is,are" }} filled with these pairings and keep their time, table and referees.
+        {{ preview.proposal.fills_count }} planned row{{ preview.proposal.fills_count|pluralize }}
+        {{ preview.proposal.fills_count|pluralize:"is,are" }} filled with these pairings and keep their time, table and referees.
       </p>
     {% endif %}
-    {% if plan.proposal.dropped %}
+    {% if preview.proposal.dropped %}
       <p class="muted" id="fixture-preview-dropped">
-        Planned rows not needed, deleted on Generate: {{ plan.proposal.dropped_notes|join:"; " }}.
+        Planned rows not needed, deleted on Generate: {{ preview.proposal.dropped_notes|join:"; " }}.
       </p>
     {% endif %}
-    {% if plan.proposal.later_rounds %}
+    {% if preview.proposal.later_rounds %}
       <p class="muted">
-        {{ plan.proposal.later_rounds }} later round{{ plan.proposal.later_rounds|pluralize }}
+        {{ preview.proposal.later_rounds }} later round{{ preview.proposal.later_rounds|pluralize }}
         will be planned ahead as pairing-pending rows, ready to schedule.
       </p>
     {% endif %}
   </div>
-{% endif %}
+
+  <div class="panel" id="fixture-roster">
+    <div class="panel-head"><div class="panel-title">Teams in this {% if stage.stage_type == "swiss" %}round{% else %}stage{% endif %}</div></div>
+    <div style="padding:0 18px 14px">
+      <fieldset>
+        <legend class="form-actions-help">Bench (tick to leave a team out)</legend>
+        {% for team, benched in preview.bench_rows %}
+          <label style="display:inline-block;margin:0 14px 4px 0">
+            <input type="checkbox" name="bench" value="{{ team.pk }}" form="action-confirm-form"
+                   {% if benched %}checked{% endif %}> {{ team.name }}
+          </label>
+        {% endfor %}
+      </fieldset>
+      {% if preview.bring_candidates %}
+        <label for="bring-select" class="form-actions-help" style="display:block;margin-top:10px">
+          Bring in from {{ league.abbrev }} (hold Ctrl or Cmd to pick several)
+        </label>
+        <select id="bring-select" name="bring" multiple size="6"
+                form="action-confirm-form" style="min-width:16em;max-height:11em">
+          {% for team in preview.bring_candidates %}
+            <option value="{{ team.pk }}" {% if team in preview.review.brought %}selected{% endif %}>{{ team.name }}</option>
+          {% endfor %}
+        </select>
+      {% endif %}
+      {% if stage.stage_type == "swiss" and plan.current_round_index %}
+        <p class="form-actions-help">Benching a team in a running Swiss stage withdraws it; a team brought in starts from zero points.</p>
+      {% endif %}
+    </div>
+  </div>
+{% endwith %}{% endif %}

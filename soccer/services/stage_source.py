@@ -144,3 +144,18 @@ def stage_reset_diff(stage: Stage, plan) -> ResetDiff:
         reseeded,
         clears_groups=any(e.group for e in entries.values()),
     )
+
+
+def expected_team_ids(stage: Stage):
+    """Ids of the teams that qualified for ``stage`` from its source, or ``None`` when unknown
+    (no source, or the source is not complete)."""
+    source = default_source(stage)
+    if source is None or not source_is_complete(source):
+        return None
+    rows = standings.compute(source)
+    candidates = candidate_rows(stage.stage_type, source, rows)
+    config = getattr(stage, "soccer_config", None)
+    capacity = capacity_for(
+        stage.stage_type, config.se_bracket_size if config else None, source, candidates
+    )
+    return {row.team.pk for row in candidates[:capacity]}, source

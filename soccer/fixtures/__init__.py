@@ -1,5 +1,6 @@
 """Fixture generators: ``generate_fixtures`` dispatches on ``stage.stage_type``."""
 
+from soccer.fixtures.edits import EditReview, FixtureEdits, review
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.fixtures.proposal import (
     FixtureProposal,
@@ -70,13 +71,22 @@ def plan_fixtures(stage, roster=None) -> FixtureProposal:
     return _for_type(_PLANNERS, stage)(stage, config, roster)
 
 
-def generate_fixtures(stage, *, actor=None, fingerprint=None):
+def review_fixtures(stage, edits=None):
+    """The plan with ``edits`` applied (``EditReview``); writes nothing."""
+    config = getattr(stage, "soccer_config", None)
+    if config is None:
+        raise FixtureGenerationError(f"Stage {stage.name!r} has no SoccerStageConfig.")
+    return review(stage, config, _for_type(_PLANNERS, stage), load_roster(stage), edits)
+
+
+def generate_fixtures(stage, *, actor=None, fingerprint=None, edits=None):
     """Returns ``list[Match]`` for RR / SE and a ``StageRound`` for Swiss.
 
     ``fingerprint`` (from a shown preview) makes the commit refuse with ``StaleProposal``
     when the stage changed since; ``None`` commits whatever the stage plans now.
     """
-    return _for_type(_GENERATORS, stage)(stage, actor=actor, fingerprint=fingerprint)
+    generator = _for_type(_GENERATORS, stage)
+    return generator(stage, actor=actor, fingerprint=fingerprint, edits=edits)
 
 
 commit_proposal = generate_fixtures
@@ -92,6 +102,8 @@ __all__ = [
     "GENERATED_MATCH_COUNT_ATTR",
     "NEEDS_SLOT_COUNT_ATTR",
     "UNASSIGNED_REFEREE_COUNT_ATTR",
+    "EditReview",
+    "FixtureEdits",
     "FixtureGenerationError",
     "FixtureProposal",
     "PreviousRoundStatus",
@@ -114,5 +126,6 @@ __all__ = [
     "prior_bye_team_ids",
     "propose_single_elim",
     "resolve_downstream_placeholders",
+    "review_fixtures",
     "select_bye",
 ]

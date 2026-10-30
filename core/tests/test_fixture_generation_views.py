@@ -343,7 +343,7 @@ class TestPost:
             assert StageRound.objects.filter(stage=stage, index=1).exists()
 
     def test_generation_error_rerenders_inline(self, host_client, make_stage, monkeypatch):
-        def boom(stage, *, actor=None, fingerprint=None):
+        def boom(stage, *, actor=None, fingerprint=None, edits=None):
             raise FixtureGenerationError("boom: simulated failure")
 
         monkeypatch.setattr("soccer.views.fixtures.generate_fixtures", boom)

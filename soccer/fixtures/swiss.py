@@ -13,18 +13,17 @@ from django.utils import timezone
 from core.models import StageRound
 from core.numbering import natural_name_key
 from soccer import standings
-from soccer.fixtures.common import actor_context, freeze_active_entries, lock_stage
+from soccer.fixtures.common import actor_context, lock_stage
+from soccer.fixtures.edits import commit_review, review
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.fixtures.proposal import (
     FixtureProposal,
     PlannedRow,
     ProposedMatch,
     Seat,
-    check_fingerprint,
     describe_planned,
     load_roster,
     match_code,
-    write_matches,
 )
 from soccer.models import STAGE_TYPE_SWISS, Match
 
@@ -181,7 +180,7 @@ def plan_swiss_round(stage, config, roster=None) -> FixtureProposal:
     )
 
 
-def generate_swiss_round(stage, *, actor=None, fingerprint=None) -> StageRound:
+def generate_swiss_round(stage, *, actor=None, fingerprint=None, edits=None) -> StageRound:
     """Generate the next Swiss round for ``stage`` inside one locked transaction.
 
     A round planned ahead (#378) is filled instead of created: its pending rows take the
@@ -189,15 +188,14 @@ def generate_swiss_round(stage, *, actor=None, fingerprint=None) -> StageRound:
     """
     with transaction.atomic(), actor_context(actor):
         stage, config = lock_stage(stage, STAGE_TYPE_SWISS, lock_parents=("league",))
-        proposal = plan_swiss_round(stage, config, load_roster(stage, for_update=True))
-        check_fingerprint(proposal, fingerprint)
-        written = write_matches(stage, proposal)
+        result = review(stage, config, plan_swiss_round, load_roster(stage, for_update=True), edits)
+        written = commit_review(stage, result, edits, fingerprint)
+        proposal = result.proposal
         round_ = proposal.written_round
         round_.paired_at = timezone.now()
         round_.save(update_fields=["paired_at"])
         if proposal.later_rounds:
             _plan_later_rounds(stage, config, sum(not m.is_bye for m in proposal.matches))
-        freeze_active_entries(stage)
         setattr(round_, GENERATED_MATCH_COUNT_ATTR, len(written))
         setattr(round_, NEEDS_SLOT_COUNT_ATTR, written.needs_slot)
         setattr(round_, DELETED_ROW_COUNT_ATTR, len(written.deleted))

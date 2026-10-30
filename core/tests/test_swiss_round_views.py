@@ -323,7 +323,7 @@ class TestPostRefusesFailingPreconditions:
 
 class TestPostGeneratorErrors:
     def _boom(self, monkeypatch, exc):
-        def boom(stage, *, actor=None, fingerprint=None):
+        def boom(stage, *, actor=None, fingerprint=None, edits=None):
             raise exc
 
         monkeypatch.setattr("soccer.views.swiss.generate_swiss_round", boom)
@@ -377,7 +377,7 @@ class TestRoundPreview:
         body = resp.content.decode()
         assert 'id="fixture-preview"' in body
         assert "Round 2" in body
-        proposal = resp.context["plan"].proposal
+        proposal = resp.context["plan"].preview.proposal
         pairs = {
             frozenset({proposal.team_at(m.home_seat).pk, proposal.team_at(m.away_seat).pk})
             for m in proposal.matches
