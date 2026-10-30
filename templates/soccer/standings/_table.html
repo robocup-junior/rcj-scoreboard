@@ -16,9 +16,9 @@
         {% elif row.team.id in cut.qualifying_team_ids %}<tr data-qualifies="true">
         {% elif row.rank == cut.capacity|add:"1" %}<tr data-qualifies="false" data-cut="true">
         {% else %}<tr data-qualifies="false">{% endif %}
-          <td class="mono st-rank">{{ row.rank }}</td>
+          <td class="mono st-rank">{{ row.place }}{% if row.shared %}<span title="Level with another team on every tiebreak criterion: they share this place" aria-label="shared place">=</span>{% endif %}</td>
           <td class="st-team">{{ row.team.name }}{% if row.resolved_by_fallback %}
-            <span class="pill mute" title="Ranked by fallback (start number / seed / id)">tie broken by start number</span>
+            <span class="pill mute" title="Level on every tiebreak criterion, so the place is shared; listed by start number / seed / id">tie broken by start number</span>
           {% endif %}</td>
           <td class="num st-stat">{{ row.played }}</td>
           <td class="num st-stat">{{ row.won }}</td>
@@ -34,6 +34,7 @@
     </tbody>
   </table>
   </div>
+  {% if cut and cut.decided_by %}<p class="st-footnote text-muted small" id="st-cut-note" style="margin:0;padding:.5rem 1rem">Qualification line decided by {{ cut.decided_by }}.</p>{% endif %}
 {% else %}
   <div class="panel-empty">No standings to show.</div>
 {% endif %}

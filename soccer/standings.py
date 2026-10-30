@@ -1,5 +1,7 @@
-"""Standings: points -> goal difference -> head-to-head (recursive) -> deterministic fallback."""
+"""Standings: points, then the league's tiebreak order (goal difference, goals scored,
+head-to-head; recursive), then a forced order that only decides where an order is needed."""
 
+from collections import Counter
 from dataclasses import dataclass
 from itertools import groupby
 
@@ -10,7 +12,7 @@ from soccer.scoring import counted_goals
 
 @dataclass(slots=True)
 class Row:
-    """``h2h_*`` are filled only for rows that were tied on (points, GD) at the top level."""
+    """``h2h_*`` are filled for rows that were tied when head-to-head was first applied."""
 
     team: Team
     played: int = 0
@@ -26,6 +28,13 @@ class Row:
     rank: int = 0
     qualifies: bool = False
     resolved_by_fallback: bool = False
+    #: The criterion that put this row above the next one: ``points``, a tiebreak key, or
+    #: ``seed`` when only the forced order did (the two share a place, #432).
+    separated_by: str = ""
+    #: Shared place: equal to the row above's when ``resolved_by_fallback``. ``rank`` stays
+    #: the forced total order that the cut and Swiss pairing need.
+    place: int = 0
+    shared: bool = False
 
 
 def compute(stage: Stage, group: int | None = None) -> list[Row]:
@@ -44,12 +53,19 @@ def compute(stage: Stage, group: int | None = None) -> list[Row]:
     matches = list(matches)
     _annotate_effective_points(matches, stage.league.scoring())
     _fold_match_stats(rows, matches)
-    ranked = _rank_partition(list(rows.values()), _index_h2h(matches))
+    ranked = _rank_partition(
+        list(rows.values()), _index_h2h(matches), list(stage.league.scoring().tiebreak_order)
+    )
 
     num_q = _num_qualifiers(stage)
     for i, row in enumerate(ranked, start=1):
         row.rank = i
         row.qualifies = num_q is not None and i <= num_q
+        # The fallback marks a row that was level with the row above on every criterion.
+        row.place = ranked[i - 2].place if row.resolved_by_fallback and i > 1 else i
+    counts = Counter(row.place for row in ranked)
+    for row in ranked:
+        row.shared = counts[row.place] > 1
     return ranked
 
 
@@ -146,26 +162,62 @@ def _index_h2h(matches):
     return idx
 
 
-def _rank_partition(subset, matches_by_pair):
+def _rank_partition(subset, matches_by_pair, criteria):
+    """Order by points, then split each level group by ``criteria`` in the league's order."""
     if len(subset) <= 1:
         return list(subset)
     result: list[Row] = []
-    by_pg = sorted(subset, key=lambda r: (-r.points, -r.goal_diff))
-    for g in _group_consecutive(by_pg, key=lambda r: (r.points, r.goal_diff)):
-        result.extend(g if len(g) == 1 else _resolve_h2h(g, matches_by_pair))
+    by_points = sorted(subset, key=lambda r: -r.points)
+    groups = _group_consecutive(by_points, key=lambda r: r.points)
+    for i, g in enumerate(groups):
+        if i:
+            result[-1].separated_by = "points"
+        result.extend(g if len(g) == 1 else _resolve(g, matches_by_pair, criteria, set()))
     return result
 
 
-def _resolve_h2h(tied, matches_by_pair, *, write_row_stats=True):
-    """Order a (points, GD)-tied subset by H2H among themselves, recursing on sub-ties.
+def _resolve(tied, matches_by_pair, criteria, written):
+    """Order a group level on everything so far by the remaining ``criteria``.
 
-    Only the top-level call writes ``Row.h2h_*`` so every exposed value is computed over
-    the same subset. A subgroup that does not shrink falls through to the fallback.
+    A criterion that splits the group hands each part on with the same list (head-to-head
+    restarts among the smaller group, as the rules say); one that does not split it moves to
+    the next criterion. Out of criteria, the forced order decides and marks the rows as such.
+    ``written`` holds the rows whose ``h2h_*`` are already set: the first group a row is
+    tied in decides what it shows, so every exposed value covers the same subset.
     """
+    if not criteria:
+        return _apply_fallback(tied)
+    criterion, rest = criteria[0], criteria[1:]
+    if criterion == "head_to_head":
+        parts = _h2h_parts(tied, matches_by_pair, written)
+        if parts is None:  # no games among them: nothing to compare
+            return _resolve(tied, matches_by_pair, rest, written)
+    else:
+        parts = _stat_parts(tied, criterion)
+    if len(parts) == 1:
+        return _resolve(tied, matches_by_pair, rest, written)
+    result: list[Row] = []
+    for i, part in enumerate(parts):
+        if i:
+            result[-1].separated_by = criterion
+        if len(part) == 1:
+            result.extend(part)
+        else:
+            again = criteria if criterion == "head_to_head" else rest
+            result.extend(_resolve(part, matches_by_pair, again, written))
+    return result
+
+
+def _stat_parts(tied, criterion):
+    key = (lambda r: r.goal_diff) if criterion == "goal_difference" else (lambda r: r.goals_for)
+    return _group_consecutive(sorted(tied, key=lambda r: -key(r)), key=key)
+
+
+def _h2h_parts(tied, matches_by_pair, written):
+    """The head-to-head groups of ``tied`` (best first), or ``None`` without a game among them."""
     tied_ids = {r.team.id for r in tied}
     if not any(key.issubset(tied_ids) for key in matches_by_pair):
-        return _apply_fallback(tied)
-
+        return None
     h2h_points = dict.fromkeys(tied_ids, 0)
     h2h_gd = dict.fromkeys(tied_ids, 0)
     for r in tied:
@@ -176,24 +228,17 @@ def _resolve_h2h(tied, matches_by_pair, *, write_row_stats=True):
                 h2h_points[tid] += m._eff_home_points if home else m._eff_away_points
                 gd = m._eff_home_goals - m._eff_away_goals
                 h2h_gd[tid] += gd if home else -gd
-    if write_row_stats:
-        for r in tied:
+    for r in tied:
+        if r.team.id not in written:
+            written.add(r.team.id)
             r.h2h_points = h2h_points[r.team.id]
             r.h2h_goal_diff = h2h_gd[r.team.id]
 
     def h2h_key(r):
         return (h2h_points[r.team.id], h2h_gd[r.team.id])
 
-    result: list[Row] = []
     by_h2h = sorted(tied, key=lambda r: tuple(-v for v in h2h_key(r)))
-    for sg in _group_consecutive(by_h2h, key=h2h_key):
-        if len(sg) == 1:
-            result.extend(sg)
-        elif len(sg) < len(tied):
-            result.extend(_resolve_h2h(sg, matches_by_pair, write_row_stats=False))
-        else:
-            result.extend(_apply_fallback(sg))
-    return result
+    return _group_consecutive(by_h2h, key=h2h_key)
 
 
 def _apply_fallback(tied):
@@ -201,6 +246,8 @@ def _apply_fallback(tied):
     ordered = sorted(tied, key=_fallback_key)
     for row in ordered[1:]:
         row.resolved_by_fallback = True
+    for row in ordered[:-1]:
+        row.separated_by = "seed"
     return ordered
 
 

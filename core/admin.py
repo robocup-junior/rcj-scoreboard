@@ -4,7 +4,11 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
 from core.archive import lock_tournament
-from core.forms.tournament import clean_league_type_scoring, rescue_subleague_field
+from core.forms.tournament import (
+    TiebreakOrderField,
+    clean_league_type_scoring,
+    rescue_subleague_field,
+)
 from core.models import (
     Field,
     League,
@@ -89,6 +93,10 @@ class TournamentMembershipModelAdmin(admin.ModelAdmin):
 
 class _LeagueAdminForm(forms.ModelForm):
     rescue_subleague = rescue_subleague_field()
+    tiebreak_order = TiebreakOrderField(
+        required=False,
+        help_text="goal_difference, goals_scored, head_to_head (in order); empty = default.",
+    )
 
     class Meta:
         model = League
@@ -102,6 +110,7 @@ class _LeagueAdminForm(forms.ModelForm):
             "points_draw",
             "points_loss",
             "bye_home_goals",
+            "tiebreak_order",
             "goal_diff_cap",
         )
 
@@ -133,6 +142,7 @@ class LeagueModelAdmin(admin.ModelAdmin):
                     "points_draw",
                     "points_loss",
                     "bye_home_goals",
+                    "tiebreak_order",
                     "goal_diff_cap",
                 )
             },
