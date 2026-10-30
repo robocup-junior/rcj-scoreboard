@@ -180,6 +180,7 @@ GLOBAL_ROUTES = [r for r in ROUTES if not r.tournament_scoped]
 SOCCER_ONLY = frozenset(
     {
         "tournament:stage_create",
+        "tournament:stage_apply_suggestion",
         "tournament:stage_edit",
         "tournament:stage_delete",
         "tournament:stage_create_next",
@@ -225,6 +226,7 @@ CAPABILITIES = {
     "tournament:league_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:league_delete": CapabilityRule(Cap.TOURNAMENT_LEAGUES_MANAGE, "league"),
     "tournament:stage_create": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "tournament:stage_apply_suggestion": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:stage_reorder": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:stage_edit": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:stage_delete": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
@@ -1149,7 +1151,7 @@ def _wrong_abbrev_expected(route, caller, method, *, public, sport):
     if caller.anonymous:
         return Outcome.LOGIN
     # Stage creation resolves a soccer-only league while checking the capability.
-    if route.name == "tournament:stage_create":
+    if route.name in ("tournament:stage_create", "tournament:stage_apply_suggestion"):
         return Outcome.NOT_FOUND
     if route.name in EXCEPTIONS:
         assert route.name.startswith("rescue:document_review_")

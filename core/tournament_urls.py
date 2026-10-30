@@ -129,6 +129,11 @@ league_patterns = [
     path("delete/", league.LeagueDeleteView.as_view(), name="league_delete"),
     path("stages/new/", stage.StageCreateView.as_view(), name="stage_create"),
     path("stages/reorder/", stage.StageReorderView.as_view(), name="stage_reorder"),
+    path(
+        "stages/suggested/apply/",
+        stage.StageApplySuggestionView.as_view(),
+        name="stage_apply_suggestion",
+    ),
     path("stages/<int:pk>/", include(stage_patterns)),
     path("teams/", team.TeamListView.as_view(), name="team_list"),
     path("teams/<int:team_pk>/schedule/", team.TeamScheduleView.as_view(), name="team_schedule"),
