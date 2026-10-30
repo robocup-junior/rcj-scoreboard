@@ -160,6 +160,7 @@ class MaterialsHubView(CapabilityRequiredMixin, TemplateView):
                     (key, text, key not in (self.tournament.materials_conflicts_off or []))
                     for key, text in RULES.items()
                 ],
+                "todo": materials_todo(self.tournament),
                 "missing": any(cell["config"] is None for row in rows for cell in row["cells"]),
             }
         )
@@ -399,3 +400,89 @@ class MaterialsMyReviewsView(TournamentScopedMixin, TemplateView):
             {"league": league, "configs": by_league.get(league.pk, [])} for league in leagues
         ]
         return ctx
+
+
+TODO_GROUPS = (
+    ("overdue", "Overdue"),
+    ("under_24h", "Due within 24 hours"),
+    ("under_7d", "Due within 7 days"),
+    ("later", "Later"),
+    ("no_deadline", "No deadline"),
+)
+
+
+def materials_todo(tournament, *, now=None) -> list[dict]:
+    """Required materials a team has not handed in, grouped by how soon they are due.
+
+    One entry per (team, material) with ``absolutely needed`` semantics: only materials set to
+    required count, optional ones never appear. Returns ``[{"key", "label", "items"}]`` for the
+    non-empty groups in urgency order; an item is ``{"team", "league", "config", "deadline",
+    "closed"}`` (``closed``: past the deadline and the host closed it, so it can no longer be
+    handed in). A fixed number of queries; the Materials hub shows it and the to-do list
+    (#309, #386) reads the same function.
+    """
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    now = now or timezone.now()
+    configs = list(
+        RescueDocumentConfig.objects.filter(
+            tournament=tournament,
+            enabled=True,
+            requirement=RescueDocumentConfig.Requirement.REQUIRED,
+            league__league_type=League.Type.SOCCER,
+        )
+        .exclude(kind=RescueDocumentConfig.Kind.DOCUMENT)
+        .select_related("league")
+        .order_by("league__order", "order", "id")
+    )
+    if not configs:
+        return []
+    documents = {
+        (d.config_id, d.profile.team_id): d
+        for d in RescueTeamDocument.objects.filter(config__in=configs).select_related("profile")
+    }
+    teams_by_league = {}
+    for team in tournament_teams(configs):
+        teams_by_league.setdefault(team.league_id, []).append(team)
+    buckets = {key: [] for key, _ in TODO_GROUPS}
+    for config in configs:
+        for team in teams_by_league.get(config.league_id, []):
+            document = documents.get((config.pk, team.pk))
+            if document is not None and (document.submitted_at or not document.enabled):
+                continue
+            deadline = (document.deadline if document else None) or config.default_deadline
+            if deadline is None:
+                key = "no_deadline"
+            elif deadline < now:
+                key = "overdue"
+            elif deadline < now + timedelta(hours=24):
+                key = "under_24h"
+            elif deadline < now + timedelta(days=7):
+                key = "under_7d"
+            else:
+                key = "later"
+            buckets[key].append(
+                {
+                    "team": team,
+                    "league": config.league,
+                    "config": config,
+                    "deadline": deadline,
+                    "closed": key == "overdue"
+                    and config.late_policy == RescueDocumentConfig.LatePolicy.CLOSED,
+                }
+            )
+    for items in buckets.values():
+        items.sort(key=lambda i: (i["deadline"] is None, i["deadline"], i["team"].name))
+    return [
+        {"key": key, "label": label, "items": buckets[key]}
+        for key, label in TODO_GROUPS
+        if buckets[key]
+    ]
+
+
+def tournament_teams(configs):
+    from core.models import Team
+
+    return Team.objects.filter(league_id__in={c.league_id for c in configs}).order_by("name")
