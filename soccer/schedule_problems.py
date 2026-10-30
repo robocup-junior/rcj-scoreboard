@@ -1,7 +1,7 @@
 """Read-only scan of a tournament's stored schedule for conflicts (#388).
 
 ``detect`` lists what is wrong right now: overlaps on a field, for a team or for a referee,
-a team with less than its rest between matches, a match in a blocked period, a pending
+a team with less than its rest between matches, a match in a blocked period (an error) or a soft one (a warning), a pending
 match before its feeders. Hand edits (confirmed warnings) and "leave flagged" ripple
 choices can leave such rows in a schedule, so the displays use this rather than assuming
 a clean schedule.
@@ -30,6 +30,10 @@ REFEREE_OVERLAP = "referee_overlap"
 BLOCKED_PERIOD = "blocked_period"
 BEFORE_FEEDERS = "before_feeders"
 OUTSIDE_WINDOW = "outside_window"
+SOFT_BLOCK = "soft_block"
+
+#: Problems a host may live with; everything else is an error.
+WARNING_KINDS = frozenset({SOFT_BLOCK})
 
 
 @dataclass(frozen=True)
@@ -38,6 +42,11 @@ class Problem:
     match: Match
     other: Match | None
     detail: str
+
+    @property
+    def severity(self) -> str:
+        """``"warning"`` for a soft block (avoided, allowed), else ``"error"``."""
+        return "warning" if self.kind in WARNING_KINDS else "error"
 
 
 def _span(match):
@@ -124,7 +133,11 @@ def _outside_window(tournament, matches) -> list[Problem]:
 
 def _blocked(tournament, matches) -> list[Problem]:
     tz = zoneinfo.ZoneInfo(tournament.timezone)
-    blocks = list(EventBlock.objects.filter(tournament=tournament, kind=EventBlock.Kind.BLOCKED))
+    blocks = list(
+        EventBlock.objects.filter(
+            tournament=tournament, kind__in=[EventBlock.Kind.BLOCKED, EventBlock.Kind.SOFT]
+        )
+    )
     found = []
     for match in matches:
         start, end = _span(match)
@@ -134,7 +147,8 @@ def _blocked(tournament, matches) -> list[Problem]:
             b_start = datetime.datetime.combine(block.date, block.starts_at, tzinfo=tz)
             b_end = datetime.datetime.combine(block.date, block.ends_at, tzinfo=tz)
             if start < b_end and b_start < end:
-                found.append(Problem(BLOCKED_PERIOD, match, None, block.name))
+                kind = SOFT_BLOCK if block.kind == EventBlock.Kind.SOFT else BLOCKED_PERIOD
+                found.append(Problem(kind, match, None, block.name))
     return found
 
 

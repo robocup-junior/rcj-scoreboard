@@ -14,7 +14,7 @@
         <tbody>
           {% for row in report.placed %}
             <tr>
-              <td class="mono">{{ row.match_code }}</td>
+              <td class="mono">{{ row.match_code }}{% if row.warning_label %} <span class="pill warn" title="{{ row.warning_label }}">soft block</span>{% endif %}</td>
               <td class="mono progress-nowrap"><time datetime="{{ row.start_iso }}">{{ row.time_label }}</time></td>
               <td class="mono">{{ row.field_name }}</td>
               <td>{{ row.referee_names|default:"No referees" }}{% if row.staffing_label %} <span class="pill warn">{{ row.staffing_label }}</span>{% endif %}</td>
@@ -46,6 +46,14 @@
         </tbody>
       </table>
     </div>
+  {% endif %}
+
+  {% if report.soft_placed %}
+    <div class="panel-subhead">Placed in a soft block · {{ report.soft_placed|length }} match{{ report.soft_placed|length|pluralize:"es" }}</div>
+    <p class="muted" style="padding:0 18px 4px">Nothing else fit, so these use time a calendar entry asked to keep free. Move them by hand if that is not acceptable.</p>
+    <ul style="padding:0 18px 12px 34px">
+      {% for row in report.soft_placed %}<li><span class="mono">{{ row.match_code }}</span>: {{ row.warning_label }}</li>{% endfor %}
+    </ul>
   {% endif %}
 
   {% if report.referee_loads %}

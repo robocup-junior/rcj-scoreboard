@@ -243,6 +243,13 @@ def slot_changes(placement) -> bool:
     return getattr(match, "previous_duration", match.duration) != match.duration
 
 
+def soft_blocked_overlaps(placement, state) -> list:
+    """The soft blocks (imported "avoid this time" entries) that overlap the proposed slot."""
+    from soccer.scheduling import soft_overlaps
+
+    return soft_overlaps(placement.match, placement.start, state)
+
+
 def rest_shortfalls(placement, state) -> list[str]:
     """Teams of the match that would get less than the league's rest around the proposed slot.
 
@@ -335,11 +342,14 @@ def _apply_changes(
     confirmed = {}
     rest_confirmed = {}
     grid_confirmed = {}
+    soft_confirmed = {}
     for placement in placements:
         # Like the rest question: only asked when the match moves, changes slot length or is placed.
         overlaps = blocked_overlaps(placement, state) if slot_changes(placement) else []
         if overlaps:
             confirmed[placement.match.pk] = ", ".join(_block_label(b, tz) for b in overlaps)
+        if soft := soft_blocked_overlaps(placement, state):
+            soft_confirmed[placement.match.pk] = ", ".join(_block_label(b, tz) for b in soft)
     for pk, who in rest_short.items():
         rest_confirmed[pk] = who
     if check_grid:
@@ -357,13 +367,19 @@ def _apply_changes(
     }
     open_rest = {pk: who for pk, who in rest_confirmed.items() if not _accepted(TEAM_REST, pk)}
     open_grid = {} if confirm_grid or confirm_blocked else dict(grid_confirmed)
-    if open_blocked or open_rest or open_grid:
+    open_soft = {} if confirm_blocked else dict(soft_confirmed)
+    if open_blocked or open_rest or open_grid or open_soft:
         by_pk = {p.match.pk: p.match for p in placements}
         warnings = (
             [
                 f"{by_pk[pk].code}: this is during a blocked period: {label}. "
                 "Confirm to place it there anyway."
                 for pk, label in open_blocked.items()
+            ]
+            + [
+                f"{by_pk[pk].code}: this is during a soft block (time a calendar entry asked to keep "
+                f"free): {label}. Confirm to place it there anyway."
+                for pk, label in open_soft.items()
             ]
             + [
                 f"{by_pk[pk].code}: the {who} would get less rest than the {rest_slots_label(by_pk[pk])} "
@@ -412,6 +428,8 @@ def _apply_changes(
             slot_change = {}
             if match.pk in confirmed:
                 slot_change["confirmed_blocked_period"] = ["", confirmed[match.pk]]
+            if match.pk in soft_confirmed:
+                slot_change["confirmed_soft_block"] = ["", soft_confirmed[match.pk]]
             if match.pk in rest_confirmed:
                 slot_change["confirmed_team_rest"] = ["", rest_confirmed[match.pk]]
             if match.pk in grid_confirmed:
