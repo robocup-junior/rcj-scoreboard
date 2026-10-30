@@ -12,6 +12,7 @@ from core.models import League
 from core.roles import Cap
 from core.scopes import can
 from rescue.models import RescueTeamProfile
+from rescue.portal import portal_home_path
 
 register = template.Library()
 
@@ -41,12 +42,14 @@ def team_portal_actions(context, team):
     request = context["request"]
     league = team.league
     tournament = league.tournament
-    if league.league_type != League.Type.RESCUE:
+    rescue = league.league_type == League.Type.RESCUE
+    if league.league_type not in (League.Type.RESCUE, League.Type.SOCCER):
         return {}
+    cap = Cap.RESCUE_TEAM_SERVICES if rescue else Cap.DOCS_CONFIGURE
     if not _cached(
         request,
         ("services", league.pk),
-        lambda: can(request.user, tournament, Cap.RESCUE_TEAM_SERVICES, league=league),
+        lambda: can(request.user, tournament, cap, league=league),
     ):
         return {}
     token = _tokens(request, tournament).get(team.pk)
@@ -56,12 +59,7 @@ def team_portal_actions(context, team):
     slug = tournament.slug
     private_portal_url = None
     if token is not None:
-        private_portal_url = request.build_absolute_uri(
-            reverse(
-                "rescue:team_portal_home",
-                kwargs={"slug": slug, "team_pk": team.pk, "token": token},
-            )
-        )
+        private_portal_url = request.build_absolute_uri(portal_home_path(team, token))
     is_host = _cached(
         request,
         ("settings", tournament.pk),
@@ -71,9 +69,10 @@ def team_portal_actions(context, team):
         "team": team,
         "tournament": tournament,
         "private_portal_url": private_portal_url,
-        "account_portal_url": reverse(
-            "rescue:team_portal_home",
-            kwargs={"slug": slug, "team_pk": team.pk, "token": "account"},
+        "account_portal_url": portal_home_path(team, "account"),
+        "create_url": reverse(
+            "rescue:team_portal_create" if rescue else "materials:team_portal_create",
+            kwargs={"slug": slug, "team_pk": team.pk},
         ),
         "can_regenerate": is_host,
         "can_create": not tournament.is_archived,

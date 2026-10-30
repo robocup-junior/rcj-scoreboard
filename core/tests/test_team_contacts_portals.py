@@ -307,9 +307,12 @@ def test_account_access_scoped_to_team_and_tournament(client, user, contact_team
     client.force_login(user)
     other = TeamFactory(league=contact_team.league)
     assert client.get(portal_url(other)).status_code == 404
+    # The portal is open to every team (#402): a soccer team's contact gets in, but only to
+    # their own team and tournament.
     soccer = TeamFactory()
-    soccer.contacts.create(email=user.email)
     assert client.get(portal_url(soccer)).status_code == 404
+    soccer.contacts.create(email=user.email)
+    assert client.get(portal_url(soccer)).status_code == 200
     wrong_slug = portal_url(contact_team).replace(
         contact_team.league.tournament.slug, soccer.league.tournament.slug
     )

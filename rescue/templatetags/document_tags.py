@@ -14,3 +14,55 @@ register = template.Library()
 def document_config(league):
     """The league's Rescue ``document`` config, or None."""
     return document_config_for(league)
+
+
+@register.filter(name="team_materials")
+def team_materials(team, portal_token):
+    """The soccer materials of the team's league that are on (required or optional), each
+    with the team's hand-in state, for the portal home."""
+    from django.urls import reverse
+    from django.utils import timezone
+
+    from rescue.documents import RescueDocumentConfig, RescueTeamDocument
+
+    configs = list(
+        RescueDocumentConfig.objects.filter(league=team.league, enabled=True)
+        .exclude(kind=RescueDocumentConfig.Kind.DOCUMENT)
+        .exclude(requirement=RescueDocumentConfig.Requirement.OFF)
+    )
+    if not configs:
+        return []
+    documents = {
+        d.config_id: d
+        for d in RescueTeamDocument.objects.filter(profile__team=team, config__in=configs).exclude(
+            submitted_at=None
+        )
+    }
+    now = timezone.now()
+    rows = []
+    for config in configs:
+        document = documents.get(config.pk)
+        deadline = (document.deadline if document else None) or config.default_deadline
+        state = ("late" if document.late else "submitted") if document else "missing"
+        rows.append(
+            {
+                "config": config,
+                "document": document,
+                "state": state,
+                "deadline": deadline,
+                "overdue": bool(deadline) and deadline < now,
+                "closed": bool(deadline)
+                and deadline < now
+                and config.late_policy == RescueDocumentConfig.LatePolicy.CLOSED,
+                "url": reverse(
+                    "materials:team_material",
+                    kwargs={
+                        "slug": team.league.tournament.slug,
+                        "team_pk": team.pk,
+                        "token": portal_token,
+                        "kind": config.kind,
+                    },
+                ),
+            }
+        )
+    return rows
