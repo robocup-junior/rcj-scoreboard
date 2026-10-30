@@ -242,23 +242,93 @@ def rescue_document_file_path(instance, filename):
 
 
 class RescueDocumentConfig(models.Model):
-    """One row per (tournament, league) -- confirmed flat in source, no
-    stage concept. ``blocks`` is the question tree; see
-    ``validate_blocks_shape`` for its required shape."""
+    """One row per (league, material kind). Rescue has exactly one, ``kind="document"``
+    (confirmed flat in source, no stage concept); soccer leagues get one per material
+    (TDP, poster, video, engineering journal, #402). ``blocks`` is the question tree; see
+    ``validate_blocks_shape`` for its required shape.
+
+    The class and table names keep their ``Rescue`` prefix on purpose: renaming the tables
+    would change every Rescue import, migration state and content-type for no behavioural
+    gain (open question on #402). Soccer data sits under the same names, labelled
+    "materials" in the UI.
+
+    Every new field defaults to what Rescue already does (``late_policy=closed``,
+    ``score_mode=normalized``, not counted toward a ranking), so an existing row keeps its
+    behaviour after the migration; the soccer catalogue creates its rows with explicit
+    values."""
+
+    class Kind(models.TextChoices):
+        DOCUMENT = "document", "Document (Rescue)"
+        TDP = "tdp", "Team description paper"
+        POSTER = "poster", "Poster"
+        VIDEO = "video", "Video"
+        JOURNAL = "journal", "Engineering journal"
+
+    class Requirement(models.TextChoices):
+        REQUIRED = "required", "Required"
+        OPTIONAL = "optional", "Optional"
+        OFF = "off", "Off"
+
+    class HandIn(models.TextChoices):
+        FILE = "file", "File upload"
+        LINK = "link", "Link"
+        FORM = "form", "Online form"
+
+    class LatePolicy(models.TextChoices):
+        CLOSED = "closed", "Closed at the deadline"
+        ACCEPT_LATE = "accept_late", "Accept late, marked late"
+
+    class ScoreMode(models.TextChoices):
+        NORMALIZED = "normalized", "Normalized against the league's best"
+        ABSOLUTE = "absolute", "Absolute points"
 
     tournament = models.ForeignKey(
         "core.Tournament", on_delete=models.CASCADE, related_name="rescue_document_configs"
     )
-    league = models.OneToOneField(
-        "core.League", on_delete=models.CASCADE, related_name="rescue_document_config"
+    league = models.ForeignKey(
+        "core.League", on_delete=models.CASCADE, related_name="document_configs"
     )
+    kind = models.CharField(max_length=16, choices=Kind.choices, default=Kind.DOCUMENT)
     enabled = models.BooleanField(default=False)
+    #: Rescue gates on ``enabled``; the soccer materials read ``requirement`` (off, optional,
+    #: required). Both are kept so Rescue is unchanged.
+    requirement = models.CharField(
+        max_length=10, choices=Requirement.choices, default=Requirement.OPTIONAL
+    )
+    hand_in = models.CharField(max_length=8, choices=HandIn.choices, default=HandIn.FORM)
+    file_formats = models.JSONField(default=list, blank=True)
+    max_file_mb = models.PositiveIntegerField(null=True, blank=True)
     default_deadline = models.DateTimeField(null=True, blank=True)
+    late_policy = models.CharField(
+        max_length=12, choices=LatePolicy.choices, default=LatePolicy.CLOSED
+    )
+    late_penalty_percent = models.PositiveSmallIntegerField(
+        default=0, validators=[MaxValueValidator(100)]
+    )
+    counts_toward_ranking = models.BooleanField(default=False)
+    ranking_points = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True)
+    score_mode = models.CharField(
+        max_length=10, choices=ScoreMode.choices, default=ScoreMode.NORMALIZED
+    )
+    #: Per-tournament scoring settings for ``absolute`` mode (maximum points, rubric level
+    #: values, bonus points). Empty means the catalogue defaults for ``kind``.
+    scoring = models.JSONField(default=dict, blank=True)
+    order = models.PositiveIntegerField(default=0)
     max_length = models.PositiveIntegerField(null=True, blank=True)
     blocks = models.JSONField(default=list)
 
+    class Meta:
+        ordering = ["order", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["league", "kind"], name="rescuedocumentconfig_one_per_kind"
+            ),
+        ]
+
     def __str__(self):
-        return f"{self.league} document config"
+        if self.kind == self.Kind.DOCUMENT:
+            return f"{self.league} document config"
+        return f"{self.league} {self.get_kind_display().lower()} config"
 
     def save(self, *args, **kwargs):
         # Skips validation on Django's raw save() path; run the invariants
@@ -282,14 +352,32 @@ class RescueDocumentConfig(models.Model):
             raise ValidationError({"blocks": errors})
 
 
-class RescueTeamDocument(models.Model):
-    """One-to-one with RescueTeamProfile -- per-team document submission
-    state. ``enabled``/``deadline`` gate team-portal editability;
-    ``public``/``penalty_percent`` are consumed by the (deferred) reviewer
-    scoring sub-slice, not read anywhere in this module."""
+def document_config_for(league, kind=RescueDocumentConfig.Kind.DOCUMENT):
+    """The league's config of ``kind``, or None. Replaces ``league.rescue_document_config``."""
+    return RescueDocumentConfig.objects.filter(league=league, kind=kind).first()
 
-    profile = models.OneToOneField(
-        "rescue.RescueTeamProfile", on_delete=models.CASCADE, related_name="document"
+
+def get_or_create_document_config(league, tournament=None, kind=RescueDocumentConfig.Kind.DOCUMENT):
+    """The league's config of ``kind``, created disabled with the Rescue-compatible defaults."""
+    config, _created = RescueDocumentConfig.objects.get_or_create(
+        league=league, kind=kind, defaults={"tournament": tournament or league.tournament}
+    )
+    return config
+
+
+class RescueTeamDocument(models.Model):
+    """Per-team, per-material submission state: one row per (team profile, config). Rescue
+    teams have one (the ``document`` config); soccer teams one per material.
+    ``enabled``/``deadline`` gate team-portal editability;
+    ``public``/``penalty_percent`` are consumed by the (deferred) reviewer
+    scoring sub-slice, not read anywhere in this module. ``submitted_at`` and ``late``
+    are set by the soccer hand-in rule (late hand-ins accepted and marked, #402)."""
+
+    profile = models.ForeignKey(
+        "rescue.RescueTeamProfile", on_delete=models.CASCADE, related_name="documents"
+    )
+    config = models.ForeignKey(
+        RescueDocumentConfig, on_delete=models.CASCADE, related_name="team_documents"
     )
     enabled = models.BooleanField(default=True)
     public = models.BooleanField(default=False)
@@ -298,6 +386,15 @@ class RescueTeamDocument(models.Model):
         default=0, validators=[MaxValueValidator(100)]
     )
     answers = models.JSONField(default=dict)
+    submitted_at = models.DateTimeField(null=True, blank=True)
+    late = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["profile", "config"], name="rescueteamdocument_one_per_config"
+            ),
+        ]
 
     def __str__(self):
         return f"{self.profile.team} document"
@@ -579,7 +676,10 @@ class RescueDocumentAdminHubView(CapabilityRequiredMixin, TemplateView):
             self.tournament.leagues.filter(league_type=League.Type.RESCUE).order_by("order", "name")
         )
         configs_by_league = {
-            c.league_id: c for c in RescueDocumentConfig.objects.filter(league__in=leagues)
+            c.league_id: c
+            for c in RescueDocumentConfig.objects.filter(
+                league__in=leagues, kind=RescueDocumentConfig.Kind.DOCUMENT
+            )
         }
         rows = []
         for league in leagues:
@@ -597,7 +697,8 @@ class RescueDocumentAdminHubView(CapabilityRequiredMixin, TemplateView):
                     "config": configs_by_league.get(league.id),
                     "team_count": league.teams.count(),
                     "submitted_count": RescueTeamDocument.objects.filter(
-                        profile__team__league=league
+                        profile__team__league=league,
+                        config__kind=RescueDocumentConfig.Kind.DOCUMENT,
                     )
                     .exclude(answers={})
                     .count(),
@@ -642,9 +743,7 @@ class RescueDocumentConfigView(CapabilityRequiredMixin, LeagueScopedMixin, Templ
 
     def _get_or_create_config(self):
         league = _require_rescue_league(self.league)
-        config, _created = RescueDocumentConfig.objects.get_or_create(
-            league=league, defaults={"tournament": self.tournament}
-        )
+        config = get_or_create_document_config(league, self.tournament)
         return league, config
 
     def get(self, request, *args, **kwargs):
@@ -654,7 +753,7 @@ class RescueDocumentConfigView(CapabilityRequiredMixin, LeagueScopedMixin, Templ
             # An archived tournament takes no writes, so the first visit must not create the
             # row: show the saved config, or the defaults when there is none, read-only.
             league = _require_rescue_league(self.league)
-            config = RescueDocumentConfig.objects.filter(league=league).first() or (
+            config = document_config_for(league) or (
                 RescueDocumentConfig(league=league, tournament=self.tournament)
             )
         else:
@@ -758,7 +857,10 @@ class RescueTeamDocumentListView(CapabilityRequiredMixin, TemplateView):
         # Lazily create the profile the first time a host touches this
         # team's document access -- do not require pre-created profiles.
         profile = get_or_create_team_profile(team)
-        document, _created = RescueTeamDocument.objects.get_or_create(profile=profile)
+        config = get_or_create_document_config(team.league, self.tournament)
+        document, _created = RescueTeamDocument.objects.get_or_create(
+            profile=profile, config=config
+        )
         form = self._row_form(team, document, data=request.POST)
         if form.is_valid():
             form.save()
@@ -813,7 +915,7 @@ class RescueTeamDocumentListView(CapabilityRequiredMixin, TemplateView):
         documents_by_team = {
             d.profile.team_id: d
             for d in RescueTeamDocument.objects.filter(
-                profile__team__league__in=leagues
+                profile__team__league__in=leagues, config__kind=RescueDocumentConfig.Kind.DOCUMENT
             ).select_related("profile")
         }
         # Archived: link only existing portals; minting a profile here would write.
@@ -979,22 +1081,31 @@ class RescueDocumentFormView(TeamPortalMixin, View):
     template_name = "rescue/document_portal.html"
 
     def _config(self):
-        return get_object_or_404(RescueDocumentConfig, league=self.team.league, enabled=True)
+        return get_object_or_404(
+            RescueDocumentConfig,
+            league=self.team.league,
+            kind=RescueDocumentConfig.Kind.DOCUMENT,
+            enabled=True,
+        )
 
-    def _document(self):
+    def _document(self, config):
         # Lazily create the RescueTeamDocument row itself (not just the
         # RescueTeamProfile, already guaranteed by TeamPortalMixin) the
         # first time this team's portal document page is visited.
         if self.request.method != "POST" and self.tournament.is_archived:
             # Archived: no writes, so no row. An unsaved default stands in (nothing submitted).
-            existing = RescueTeamDocument.objects.filter(profile=self.profile).first()
-            return existing or RescueTeamDocument(profile=self.profile)
-        document, _created = RescueTeamDocument.objects.get_or_create(profile=self.profile)
+            existing = RescueTeamDocument.objects.filter(
+                profile=self.profile, config=config
+            ).first()
+            return existing or RescueTeamDocument(profile=self.profile, config=config)
+        document, _created = RescueTeamDocument.objects.get_or_create(
+            profile=self.profile, config=config
+        )
         return document
 
     def get(self, request, *args, **kwargs):
         config = self._config()
-        document = self._document()
+        document = self._document(config)
         editable = not self.tournament.is_archived and (
             self.staff_can(Cap.RESCUE_DOCS_CONFIGURE) or document.is_editable(config)
         )
@@ -1002,7 +1113,7 @@ class RescueDocumentFormView(TeamPortalMixin, View):
 
     def post(self, request, *args, **kwargs):
         config = self._config()
-        document = self._document()
+        document = self._document(config)
         if not self.staff_can(Cap.RESCUE_DOCS_CONFIGURE) and not document.is_editable(config):
             return HttpResponseForbidden("This document submission is not currently editable.")
 
@@ -1072,10 +1183,14 @@ class RescueDocumentAnswerImageUploadView(TeamPortalMixin, View):
     def post(self, request, *args, **kwargs):
         from rescue.forms import RescueDocumentAnswerImageUploadForm
 
-        config = RescueDocumentConfig.objects.filter(league=self.team.league, enabled=True).first()
+        config = RescueDocumentConfig.objects.filter(
+            league=self.team.league, kind=RescueDocumentConfig.Kind.DOCUMENT, enabled=True
+        ).first()
         if config is None:
             return JsonResponse({"error": "Document submission is not enabled."}, status=404)
-        document, _created = RescueTeamDocument.objects.get_or_create(profile=self.profile)
+        document, _created = RescueTeamDocument.objects.get_or_create(
+            profile=self.profile, config=config
+        )
         if not self.staff_can(Cap.RESCUE_DOCS_CONFIGURE) and not document.is_editable(config):
             return JsonResponse(
                 {"error": "This document submission is not currently editable."}, status=403

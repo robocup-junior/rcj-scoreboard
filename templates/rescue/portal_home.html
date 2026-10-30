@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load static survey_tags reservation_tags %}
+{% load static survey_tags reservation_tags document_tags %}
 {% block title %}{{ team.name }} · Team Portal{% endblock %}
 {% block content %}
 <link rel="stylesheet" href="{% static 'css/team-workspace.css' %}">
@@ -9,8 +9,8 @@
   <div class="team-portal-columns">
     <div>{% include "team/_schedule.html" %}</div>
     <section class="team-task-section" aria-labelledby="team-tasks-title"><div class="team-schedule-heading"><h2 id="team-tasks-title">Team tasks</h2><span>For {{ team.name }}</span></div>
-      {% with surveys=team|targeted_surveys:portal_token reservations=team|targeted_reservations:portal_token %}
-        {% if team.league.rescue_document_config.enabled or surveys or reservations %}<div class="team-task-list">{% include "rescue/_portal_document_card.html" %}{% include "rescue/_portal_survey_card.html" %}{% include "rescue/_portal_reservation_card.html" %}</div>{% else %}<div class="team-schedule-empty"><h3>No forms available right now</h3><p>The host will make documents, surveys and reservations available here when they are ready.</p></div>{% endif %}
+      {% with surveys=team|targeted_surveys:portal_token reservations=team|targeted_reservations:portal_token document_config=team.league|document_config %}
+        {% if document_config.enabled or surveys or reservations %}<div class="team-task-list">{% include "rescue/_portal_document_card.html" %}{% include "rescue/_portal_survey_card.html" %}{% include "rescue/_portal_reservation_card.html" %}</div>{% else %}<div class="team-schedule-empty"><h3>No forms available right now</h3><p>The host will make documents, surveys and reservations available here when they are ready.</p></div>{% endif %}
       {% endwith %}
       {% include "rescue/_portal_cabinet_card.html" %}
     </section>
