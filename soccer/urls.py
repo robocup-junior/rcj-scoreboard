@@ -64,6 +64,12 @@ robot_patterns = [
         inspection.RobotModuleDetachView.as_view(),
         name="robot_module_detach",
     ),
+    path("rename/", inspection.RobotRenameView.as_view(), name="robot_rename"),
+    path(
+        "inspection/delete/",
+        inspection.RobotInspectionDeleteView.as_view(),
+        name="robot_inspection_delete",
+    ),
     path(
         "inspection/clear/",
         inspection.RobotInspectionClearView.as_view(),
@@ -93,6 +99,11 @@ league_patterns = [
         "inspection/profile/",
         inspection.LeagueInspectionProfileView.as_view(),
         name="inspection_profile",
+    ),
+    path(
+        "inspection/surplus-robots/",
+        inspection.InspectionSurplusRobotsView.as_view(),
+        name="inspection_surplus_robots",
     ),
     path(
         "inspection/scan/",
