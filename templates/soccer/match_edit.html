@@ -20,6 +20,8 @@
     </div>
   {% endif %}
 
+  {% if match.status == "scheduled" %}{% include "soccer/_match_inspection_panel.html" %}{% endif %}
+
   {% if match.status == "scheduled" %}
     <form method="post" class="mb-3" action="{% url 'soccer:match_referee_app' slug=tournament.slug code=match.code %}">
       {% csrf_token %}

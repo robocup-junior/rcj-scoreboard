@@ -11,6 +11,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.generic import FormView, TemplateView, View
 
+from core.archive_views import TournamentLockedPostMixin
 from core.crud import FormPageMixin
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
 from core.models import Team, tournament_tz
@@ -19,11 +20,13 @@ from core.roles import Cap, Sport
 from soccer.inspection import (
     MAC_PATTERN,
     clear_if_all_met,
+    clear_open_conditional,
     day_bounds,
     first_match_starts,
     league_inspection_robots,
     mint_robots,
     normalize_mac,
+    open_conditionals,
     rollup_status,
     sync_conditions,
     tournament_today,
@@ -215,6 +218,12 @@ class _RobotScopedMixin(CapabilityRequiredMixin, LeagueScopedMixin):
             url += f"#{anchor}"
         return redirect(url)
 
+    def open_conditional(self):
+        """The robot's open Conditional (from any day), as a ``RobotBlock``, or None."""
+        return (
+            open_conditionals([self.robot.team]).get(self.robot.team_id, {}).get(self.robot.number)
+        )
+
     def robot_context(self, **kwargs):
         numbers = range(1, self.profile.robots_per_team + 1)
         if self.tournament.is_archived:  # only rows that exist; the rest would 404
@@ -222,7 +231,12 @@ class _RobotScopedMixin(CapabilityRequiredMixin, LeagueScopedMixin):
             numbers = [n for n in numbers if (self.robot.team_id, n) in existing]
         others = [n for n in numbers if n != self.robot.number]
         return self.get_context_data(
-            robot=self.robot, team=self.robot.team, other_robots=others, **kwargs
+            robot=self.robot,
+            team=self.robot.team,
+            other_robots=others,
+            open_block=self.open_conditional(),
+            can_clear_conditions=self.holds(Cap.SOCCER_INSPECTION_OVERRIDE),
+            **kwargs,
         )
 
 
@@ -245,7 +259,7 @@ def photo_context(robot, day):
     }
 
 
-class RobotInspectionView(_RobotScopedMixin, TemplateView):
+class RobotInspectionView(TournamentLockedPostMixin, _RobotScopedMixin, TemplateView):
     """Record today's inspection for one robot; ``?date=`` shows another day read-only."""
 
     template_name = "soccer/inspection/robot.html"
@@ -258,7 +272,7 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
         form_class = build_inspection_form_class(self.profile.category)
         return self._render(form_class(initial=self._initial_for(today)))
 
-    def post(self, request, *args, **kwargs):
+    def locked_post(self, request, *args, **kwargs):
         form = build_inspection_form_class(self.profile.category)(request.POST)
         if not form.is_valid():
             return self._render(form, status=400)
@@ -395,6 +409,25 @@ class RobotInspectionView(_RobotScopedMixin, TemplateView):
             is_past=view_date < today,
         )
         return render(self.request, "soccer/inspection/robot_readonly.html", context)
+
+
+class RobotInspectionClearView(TournamentLockedPostMixin, _RobotScopedMixin, View):
+    """The soccer committee clears a robot's open Conditional; the note says why."""
+
+    required_caps = Cap.SOCCER_INSPECTION_OVERRIDE
+
+    def locked_post(self, request, *args, **kwargs):
+        note = (request.POST.get("clear_note") or "").strip()[:500]
+        block = self.open_conditional()
+        if block is None:
+            messages.info(request, f"Robot {self.robot.number} has no open conditions.")
+        elif not note:
+            messages.error(request, "Write a note saying why the conditions are cleared.")
+        else:
+            clear_open_conditional(block.inspection, user=request.user, note=note)
+            messages.success(request, f"Cleared the open conditions of robot {self.robot.number}.")
+        next_url = safe_next_url(request)
+        return redirect(next_url) if next_url else self.redirect_to_robot()
 
 
 class RobotPhotoUploadView(_RobotScopedMixin, View):

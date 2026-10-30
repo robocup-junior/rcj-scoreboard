@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from urllib.parse import quote
 
 from auditlog.models import LogEntry
@@ -18,6 +19,7 @@ from django.utils.functional import SimpleLazyObject
 from django.views.generic import View
 
 from core.archive import lock_tournament
+from core.archive_views import TournamentLockedPostMixin
 from core.audit import log_change
 from core.mixins import CapabilityRequiredMixin, RoleRequiredMixin
 from core.models import League
@@ -33,6 +35,7 @@ from soccer.assignments import (
     required_referees,
 )
 from soccer.forms import MatchResultForm
+from soccer.inspection import block_message, confirm_conditions, match_inspection_block
 from soccer.models import Match, MatchCapabilityToken, MatchReferee, Referee
 from soccer.permissions import can_edit_match
 from soccer.services.match_reopen import reopen_match
@@ -110,6 +113,8 @@ class MatchEditView(MatchEditAccessMixin, View):
                 revoked_at__isnull=True, expires_at__gt=timezone.now()
             ).exists()
         )
+        context["inspection_blocks"] = match_inspection_block(match)
+        context["can_clear_conditions"] = Cap.SOCCER_INSPECTION_OVERRIDE in context["caps"]
         if Cap.REFEREES_MANAGE in context["caps"] and match.is_assignable:
             assignees = list(
                 match.match_referees.select_related("referee").order_by(
@@ -200,6 +205,9 @@ class MatchEditView(MatchEditAccessMixin, View):
         return render(request, "soccer/match_edit_conflict.html", context, status=409)
 
     def _commit(self, request, match, form):
+        # Informational only: scores are never refused for an inspection (forfeits stay possible).
+        completing = form.cleaned_data["status"] == Match.Status.COMPLETED
+        blocks = match_inspection_block(match) if completing else []
         payload = self._build_payload(form.cleaned_data, match, request.user)
         model_errors = shadow_validate_match_payload(match, payload)
         if model_errors:
@@ -225,6 +233,8 @@ class MatchEditView(MatchEditAccessMixin, View):
                 f"bracket after {match.code} was not updated. Ask the host to unarchive it."
             )
         messages.success(request, f"Result saved for {match.code}.")
+        if blocks:
+            messages.warning(request, f"Inspection: {block_message(blocks)}")
         return self.dashboard()
 
     @staticmethod
@@ -297,7 +307,7 @@ class MatchRefereeAssignView(_RefereeAssignmentView):
     def change(self, request, match):
         raw_id = (request.POST.get("referee") or "").strip()
         referee = None
-        if raw_id.isdigit():
+        if re.fullmatch("[0-9]+", raw_id):
             referee = Referee.objects.filter(pk=int(raw_id), tournament=self.tournament).first()
         if referee is None:
             messages.error(request, "Choose a referee to assign.")
@@ -495,4 +505,21 @@ class MatchCapabilityTokenRevokeView(MatchEditAccessMixin, View):
             messages.success(request, f"Revoked {len(tokens)} referee app {noun}.")
         else:
             messages.info(request, "No live referee app links to revoke.")
+        return redirect(self.edit_url(match))
+
+
+class MatchInspectionConfirmView(TournamentLockedPostMixin, MatchEditAccessMixin, View):
+    """POST: the match's referee ticks off open inspection conditions before kick-off."""
+
+    def locked_post(self, request, *args, **kwargs):
+        match = self.get_match()
+        ids = [pk for pk in request.POST.getlist("condition") if re.fullmatch("[0-9]+", pk)]
+        if match.status != Match.Status.SCHEDULED:
+            messages.error(request, "Conditions can only be confirmed before the match is played.")
+        elif not ids:
+            messages.error(request, "Tick the conditions that have been met.")
+        else:
+            confirmed = confirm_conditions(match, ids, user=request.user, via="web")
+            noun = "condition" if confirmed == 1 else "conditions"
+            messages.success(request, f"Confirmed {confirmed} {noun}.")
         return redirect(self.edit_url(match))

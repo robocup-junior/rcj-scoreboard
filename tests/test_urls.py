@@ -179,6 +179,9 @@ EXPECTED_GATES = {
     "CapabilityRequiredMixin(SOCCER_MODULES_MANAGE)": {
         "soccer:robot_module_register",
     },
+    "CapabilityRequiredMixin(SOCCER_INSPECTION_OVERRIDE)": {
+        "soccer:robot_inspection_clear",
+    },
     "CapabilityRequiredMixin(SOCCER_MODULES_MANAGE; sport=soccer)": {
         "soccer:inspection_module_delete",
         "soccer:inspection_module_edit",
@@ -274,6 +277,7 @@ EXPECTED_GATES = {
         "soccer:match_edit",
         "soccer:match_referee_app",
         "soccer:match_referee_app_revoke",
+        "soccer:match_inspection_confirm",
     },
     "MatchEditAccessMixin(has_required_role=_RefereeAssignmentView)": {
         "soccer:match_referee_assign",
@@ -349,6 +353,7 @@ EXPECTED_GATES = {
         "rescue:my_reviews",
         "soccer_api:match_detail",
         "soccer_api:match_result",
+        "soccer_api:match_conditions",
     },
 }
 
