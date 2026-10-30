@@ -86,7 +86,21 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         ctx["is_catigoal_import"] = bool(
             (self.tournament.external_ref or {}).get("catigoal", {}).get("slug")
         )
+        ctx["notify"] = self.staff_notify_toggle()
         return ctx
+
+    def staff_notify_toggle(self):
+        """The own schedule-email switch for a staff or volunteer account that can run team
+        events (#435); ``None`` for everyone else, and where #184 is not part of the build."""
+        user = self.request.user
+        if not user.is_authenticated:
+            return None
+        try:
+            from core.notifications.audience import has_extra_role
+            from core.notifications.optin import own_toggle
+        except ImportError:
+            return None
+        return own_toggle(user, self.tournament) if has_extra_role(user, self.tournament) else None
 
 
 class TournamentCreateView(RegionAdminRequiredMixin, FailedSaveStatusMixin, FormView):

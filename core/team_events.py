@@ -965,3 +965,10 @@ def write_imported_event(
     existing.external_ref = new_ref
     existing.save()
     return "updated"
+def publish_notice(tournament, events, target: str) -> dict | None:
+    """What publishing tells people, or ``None`` (notifications off, or not installed)."""
+    try:
+        from core.team_events_notify import affected_recipients
+    except ImportError:  # the notification system (#184) is not part of this build
+        return None
+    return affected_recipients(tournament, events, target)

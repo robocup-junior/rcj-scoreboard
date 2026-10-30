@@ -284,6 +284,7 @@ EXPECTED_GATES = {
         "tournament:edit",
         "tournament:schedule_settings",
         "tournament:notification_settings",
+        "tournament:team_event_people",
     },
     "LoginRequiredMixin": {
         "core:my_teams",

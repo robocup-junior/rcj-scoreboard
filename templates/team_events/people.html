@@ -1,0 +1,26 @@
+{% extends "tournament/_base_tournament.html" %}
+{% block tournament_heading %}People running events{% endblock %}
+
+{% block tournament_content %}
+{% include "_back_link.html" %}
+<p class="text-muted">Accounts that can run team events. Tick "Schedule emails" and that they agreed to record their consent; they get one welcome mail with a login hint and a one-click stop link, and can switch it off themselves.</p>
+{% for error in errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
+<form method="post">
+  {% csrf_token %}
+  <table class="table table-sm" aria-label="People running events">
+    <thead><tr><th>Account</th><th>Schedule emails</th><th>Agreed</th></tr></thead>
+    <tbody>
+      {% for row in rows %}
+        <tr>
+          <td>{{ row.user.email }}</td>
+          <td><input type="checkbox" name="notify_{{ row.user.pk }}" aria-label="Schedule emails for {{ row.user.email }}"{% if row.on %} checked{% endif %}></td>
+          <td>{% if not row.on %}<input type="checkbox" name="consent_{{ row.user.pk }}" aria-label="{{ row.user.email }} agreed">{% else %}recorded{% endif %}</td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="3" class="text-muted">No staff or volunteer accounts yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <button class="btn btn-primary" type="submit">Save</button>
+</form>
+{% endblock %}
