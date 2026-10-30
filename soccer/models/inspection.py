@@ -287,6 +287,20 @@ class Inspection(models.Model):
     def __str__(self):
         return f"{self.robot} on {self.inspection_date}: {self.result}"
 
+    def clean(self):
+        if self.for_match_id is None:
+            return
+        from soccer.inspection_rules import pregame_match_error
+
+        profile = getattr(self.robot.team.league, "inspection_profile", None)
+        error = (
+            pregame_match_error(self.robot, profile, self.for_match)
+            if profile is not None
+            else "This league has no inspection profile."
+        )
+        if error:
+            raise ValidationError({"for_match": error})
+
     @property
     def is_open_conditional(self) -> bool:
         """A Conditional whose conditions are neither all met nor cleared by the committee."""

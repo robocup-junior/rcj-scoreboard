@@ -259,6 +259,8 @@ TAGS: dict[str, Tags] = {
         GAMEPLAY,
         leagues=("inspection__robot__team__league_id",),
         teams=("inspection__robot__team_id",),
+        contextual=True,
+        write_context="soccer.activity_context:condition_context",
     ),
     "rescue.RescueRound": _none(SETUP, "tournament-wide Rescue round names"),
     "rescue.RescueField": _none(SETUP, "a Rescue field, not a core Field (plan Q6)"),
