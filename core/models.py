@@ -168,6 +168,10 @@ class Tournament(models.Model):
     # Reviewer conflict-of-interest rules switched OFF for the team materials (#402), by key
     # (``rescue.conflicts.RULES``); stored as exclusions so a new rule is on by default.
     materials_conflicts_off = models.JSONField(default=list, blank=True)
+    # The soccer award ranking's own settings (#402): ``top_points`` (30, 27, 25 for the first
+    # places), ``base`` (a later place scores ``base - place``) and ``disclosed``. Empty means
+    # the published RCJ defaults and not disclosed (``soccer.award_ranking.scoring_for``).
+    award_scoring = models.JSONField(default=dict, blank=True)
     is_archived = models.BooleanField(default=False)
     archived_at = models.DateTimeField(null=True, blank=True)
     external_ref = models.JSONField(default=dict, blank=True)
