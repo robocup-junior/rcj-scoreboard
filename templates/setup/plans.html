@@ -6,6 +6,8 @@
 {% include "setup/_stepper.html" %}
 <h2 class="h4 mb-3">Stage plans</h2>
 {% if plan %}
+  <p class="mb-1"><strong>Recommended: Swiss rounds, then Finals</strong></p>
+  <p class="form-text">You can change the format of each stage later in the <a href="{% url 'tournament:league_list' slug=tournament.slug %}">stage settings</a> on each league's page.</p>
   <p>The plan from the template, for each soccer league:
     {% for stage in plan %}<strong>{{ stage.name }}</strong>{% if stage.type == "swiss" %} (Swiss){% elif stage.format %} ({{ stage.format }}, top {{ stage.qualifiers }}){% endif %}{% if not forloop.last %} → {% endif %}{% endfor %}.
     Only the stages are made now; the teams are added, and the Swiss rounds paired, on the league page.</p>

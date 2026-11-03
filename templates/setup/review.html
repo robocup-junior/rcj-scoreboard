@@ -8,6 +8,8 @@
 <div class="panel mb-3">
   <ul class="list-group list-group-flush">
     <li class="list-group-item"><a href="{% url 'tournament:league_list' slug=tournament.slug %}">Leagues</a> <span class="muted">· {{ leagues|length }}</span>{% for league in leagues %}{% if forloop.first %}: {% endif %}{{ league.abbrev }}{% if not forloop.last %}, {% endif %}{% endfor %}</li>
+    <li class="list-group-item"><a href="{% url 'tournament:setup_people' slug=tournament.slug %}">Teams</a> <span class="muted">· {{ teams }}</span></li>
+    <li class="list-group-item"><a href="{% url 'tournament:setup_people' slug=tournament.slug %}">Referees</a> <span class="muted">· {{ referees }}</span></li>
     <li class="list-group-item"><a href="{% url 'tournament:edit' slug=tournament.slug %}">Daily hours</a>: {% if tournament.time_window %}{{ tournament.time_window }}{% else %}not set{% endif %}</li>
     <li class="list-group-item"><a href="{% url 'tournament:event_block_list' slug=tournament.slug %}">Event blocks</a> <span class="muted">· {{ blocks }}</span></li>
     <li class="list-group-item"><a href="{% url 'tournament:field_list_all' slug=tournament.slug %}">Tables and fields</a> <span class="muted">· {{ tables|length }}</span></li>
