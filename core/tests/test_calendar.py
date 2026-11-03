@@ -1,9 +1,11 @@
 """The event calendar: the row and source layer, the soccer and rescue providers, the page (#370)."""
 
 import datetime
+import pathlib
 import zoneinfo
 
 import pytest
+from django.conf import settings
 from django.urls import reverse
 
 from core.calendar import (
@@ -283,6 +285,40 @@ def test_the_list_view_is_an_agenda(host_client, tournament, soccer_day):
     ).content.decode()
     assert "cal-agenda" in html
     assert soccer_day[0].code in html
+
+
+def test_the_list_view_runs_in_time_order_then_by_field(host_client, tournament, league, stage):
+    """#R44: one chronological list per day, not one block per field."""
+    first = open_field(tournament, name="Table 1")
+    second = open_field(tournament, name="Table 2")
+    late = scheduled_match(stage, start=at(tournament, 10), field=first)
+    nine_second = scheduled_match(stage, start=at(tournament, 9), field=second)
+    nine_first = scheduled_match(stage, start=at(tournament, 9), field=first)
+    EventBlock.objects.create(
+        tournament=tournament,
+        name="Early break",
+        date=tournament.start_date,
+        starts_at=T(9),
+        ends_at=T(9, 15),
+        kind="lunch",
+    )
+    html = host_client.get(
+        url(tournament, view="list", date=tournament.start_date)
+    ).content.decode()
+    order = [
+        html.index(text) for text in ("Early break", nine_first.code, nine_second.code, late.code)
+    ]
+    assert order == sorted(order)
+
+
+def test_the_lunch_window_is_drawn_as_an_inset_block_with_its_time(
+    host_client, tournament, soccer_day
+):
+    """#R42: the lunch block is not a full-bleed band with its label at the bottom."""
+    html = host_client.get(url(tournament, view="day", date=tournament.start_date)).content.decode()
+    assert "cal-lunch cal-overlay" in html
+    css = pathlib.Path(settings.BASE_DIR, "static/css/calendar.css").read_text(encoding="utf-8")
+    assert ".cal-lunch.cal-overlay .cal-item-time { display: block; }" in css
 
 
 def test_rescue_runs_are_read_only_cards_linking_to_the_run_overview(host_client, tournament):
