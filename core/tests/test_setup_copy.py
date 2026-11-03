@@ -69,9 +69,15 @@ def source():
         league=sir, match_duration=datetime.timedelta(minutes=30), grid_anchor=datetime.time(11)
     )
     swiss = StageFactory(league=sir, name="Swiss", order=1, stage_type="swiss")
-    SoccerStageConfigFactory(stage=swiss, rr_legs=None, swiss_rounds=4, num_qualifiers=4)
+    SoccerStageConfigFactory(stage=swiss, rr_legs=None, swiss_rounds=4)
     finals = StageFactory(league=sir, name="Finals", order=2, stage_type="single_elim")
-    SoccerStageConfigFactory(stage=finals, rr_legs=None, se_bracket_size=4, seed_source_stage=swiss)
+    SoccerStageConfigFactory(
+        stage=finals,
+        rr_legs=None,
+        se_bracket_size=4,
+        seed_source_stage=swiss,
+        takes_to_place=4,
+    )
     table = FieldFactory(tournament=t, name="Table 1", short_name="T1", table_type="2v2")
     table.leagues.set([sir])
     for day in (1, 2, 3):
@@ -144,8 +150,9 @@ def test_the_setup_is_copied_and_remapped(source):
         datetime.time(11),
     )
     swiss, finals = (s.soccer_config for s in sir.stages.order_by("order"))
-    assert (swiss.swiss_rounds, swiss.num_qualifiers) == (4, 4)
+    assert (swiss.swiss_rounds, swiss.takes_to_place) == (4, None)
     assert finals.seed_source_stage == swiss.stage  # remapped to the copy, not the source
+    assert finals.takes_to_place == 4
     assert finals.seed_source_stage.league == sir
     table = target.fields.get()
     assert (table.name, table.short_name, table.table_type) == ("Table 1", "T1", "2v2")

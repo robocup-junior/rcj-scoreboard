@@ -128,10 +128,11 @@ class TestScheduleFinder:
         from django.db import connection
         from django.test.utils import CaptureQueriesContext
 
+        referee_client = client_for("referee")
         with CaptureQueriesContext(connection) as ctx:
-            client_for("referee").get(f"/t/{public_tournament.slug}/")
+            referee_client.get(f"/t/{public_tournament.slug}/")
         referee_queries = [
-            q for q in ctx if 'FROM "soccer_referee"' in q["sql"] and "LIMIT 1" in q["sql"]
+            q for q in ctx if q["sql"].lstrip().startswith('SELECT 1 AS "a" FROM "soccer_referee"')
         ]
         assert len(referee_queries) == 1
 

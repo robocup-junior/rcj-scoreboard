@@ -102,7 +102,8 @@ def create_stage_plan(league, specs) -> list[Stage]:
             se_bracket_size=spec.se_bracket_size,
             knockout_format=getattr(spec, "knockout_format", KNOCKOUT_BRACKET),
             third_place_match=getattr(spec, "third_place_match", True),
-            num_qualifiers=spec.num_qualifiers,
+            takes_from_place=1,
+            takes_to_place=(specs[order - 2].num_qualifiers if order > 1 else None),
             seed_source_stage=stages[-1] if stages else None,
         )
         stages.append(stage)

@@ -33,7 +33,7 @@
     <span class="icon">▦</span><span>Fields</span>
   </a>
 
-  {% if "tournament.volunteers.manage" in nav_caps %}
+  {% if nav_is_host %}
     <a class="side-item{% if nav_section_key == 'volunteers' %} active{% endif %}" href="{% url 'tournament:volunteer_list' slug=tournament.slug %}">
       <span class="icon">☺</span><span>Volunteers</span>
     </a>
