@@ -275,6 +275,24 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
             done=summary is not None and not summary.unscheduled_count,
             ready=summary is not None,
         )
+        unpublished = summary.unpublished_count if summary else 0
+        add(
+            "publish",
+            3,
+            title=(
+                f"{unpublished} match{'es' if unpublished != 1 else ''} in {stage.name} "
+                f"{'is' if unpublished == 1 else 'are'} not published yet"
+                if unpublished
+                else f"All matches in {stage.name} are published"
+            ),
+            hint="Teams and the public cannot see internal matches. Optional: publish when ready.",
+            url=reverse("soccer:stage_publish", kwargs=kw),
+            cap=Cap.SCHEDULE_EDIT,
+            required=False,
+            due=early_due,
+            done=summary is None or not unpublished,
+            ready=summary is not None,
+        )
         outstanding = summary.outstanding_count if summary else 0
         add(
             "enter_results",

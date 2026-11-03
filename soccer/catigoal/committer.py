@@ -28,6 +28,7 @@ from core.models import (
     TournamentMembership,
 )
 from core.team_events import write_imported_event
+from core.visibility import Visibility
 from soccer.models import Match, MatchReferee, Referee, SoccerStageConfig
 
 from .dto import parse_duration
@@ -431,6 +432,9 @@ def commit_plan(plan, params, *, actor):
                 is_bye=pm.is_bye,
                 version=0,
                 external_ref=ext,
+                # CatiGoal's feed is published: imported matches arrive published.
+                visibility=Visibility.PUBLISHED,
+                published_at=djtz.now(),
                 **fixture,
                 **result,
             )

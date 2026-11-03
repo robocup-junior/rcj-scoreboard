@@ -563,8 +563,8 @@ def _check(tournament, data, *, event=None) -> list[str]:
         if row.tournament_id != tournament.pk:
             errors.append("A referee outside this tournament cannot be added.")
             break
-    visibility = data.get("visibility", TeamEvent.Visibility.DRAFT)
-    if visibility != TeamEvent.Visibility.DRAFT:
+    visibility = data.get("visibility", TeamEvent.Visibility.INTERNAL)
+    if visibility != TeamEvent.Visibility.INTERNAL:
         if not data.get("leagues") and not data.get("teams"):
             errors.append(
                 "Name the teams or leagues before showing the event to teams: "
@@ -664,6 +664,10 @@ def save_team_event(
         event.full_clean(exclude=["series", "external_ref"])
         event.save()
         _set_links(event, data, creating=creating)
+        if event.visibility == TeamEvent.Visibility.PUBLISHED:
+            from core.notifications.optin import after_publish
+
+            after_publish(tournament)
         if warnings:
             log_change(
                 event,
@@ -709,7 +713,7 @@ def set_visibility(tournament, events: Iterable[TeamEvent], visibility: str) -> 
             .order_by("pk")
         )
         errors = []
-        if visibility != TeamEvent.Visibility.DRAFT:
+        if visibility != TeamEvent.Visibility.INTERNAL:
             for row in rows:
                 if not row.leagues.all() and not row.teams.all():
                     errors.append(f"{row.name}: no teams or leagues yet.")
@@ -721,6 +725,11 @@ def set_visibility(tournament, events: Iterable[TeamEvent], visibility: str) -> 
             if row.visibility != visibility:
                 row.visibility = visibility
                 row.save(update_fields=["visibility", "updated_at"])
+        if visibility == TeamEvent.Visibility.PUBLISHED and rows:
+            # The first publish in a tournament sends the contacts' welcome mail (Q6a).
+            from core.notifications.optin import after_publish
+
+            after_publish(tournament)
         return rows
 
 
@@ -858,13 +867,11 @@ def create_series(
 
 
 def events_for_team(team, *, public: bool):
-    """The events a team may see: public ones for the public page, else teams and public.
+    """The events a team may see: the published ones (the public page and the portal alike).
 
-    Draft events never. Cancelled events are returned (the team is told) unless ``public``.
+    Internal events never. Cancelled events are returned (the team is told) unless ``public``.
     """
-    levels = [TeamEvent.Visibility.PUBLIC]
-    if not public:
-        levels.append(TeamEvent.Visibility.TEAMS)
+    levels = [TeamEvent.Visibility.PUBLISHED]
     rows = TeamEvent.objects.filter(
         Q(teams=team) | Q(leagues=team.league_id),
         tournament_id=team.league.tournament_id,
@@ -885,7 +892,7 @@ def events_for_staff(tournament, *, referee_ids=(), user=None, include_draft: bo
         who |= Q(staff_users=user)
     rows = TeamEvent.objects.filter(who, tournament=tournament).select_related("field")
     if not include_draft:
-        rows = rows.exclude(visibility=TeamEvent.Visibility.DRAFT)
+        rows = rows.exclude(visibility=TeamEvent.Visibility.INTERNAL)
     return rows.prefetch_related("leagues", "teams").distinct().order_by("starts_at", "pk")
 
 
@@ -894,7 +901,7 @@ def public_events(tournament):
     return (
         TeamEvent.objects.filter(
             tournament=tournament,
-            visibility=TeamEvent.Visibility.PUBLIC,
+            visibility=TeamEvent.Visibility.PUBLISHED,
             status=TeamEvent.Status.SCHEDULED,
         )
         .select_related("field")
@@ -969,10 +976,10 @@ def write_imported_event(
     return "updated"
 
 
-def publish_notice(tournament, events, target: str) -> dict | None:
+def publish_notice(tournament, events) -> dict | None:
     """What publishing tells people, or ``None`` (notifications off, or not installed)."""
     try:
         from core.team_events_notify import affected_recipients
     except ImportError:  # the notification system (#184) is not part of this build
         return None
-    return affected_recipients(tournament, events, target)
+    return affected_recipients(tournament, events)

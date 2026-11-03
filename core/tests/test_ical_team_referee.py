@@ -123,7 +123,7 @@ def test_team_feed_leaks_no_referees_results_contacts_or_notes(world):
     assert "Soccer vs Rival" in text
 
 
-def test_team_feed_excludes_cancelled_draft_and_other_teams(world):
+def test_team_feed_excludes_cancelled_internal_and_other_teams(world):
     stage = world["stage"]
     MatchFactory(
         stage=stage,
@@ -132,12 +132,12 @@ def test_team_feed_excludes_cancelled_draft_and_other_teams(world):
         away_team=world["rival"],
         status=Match.Status.CANCELLED,
     )
-    draft = StageFactory(league=world["league"], status=Stage.Status.DRAFT)
     MatchFactory(
-        stage=draft,
+        stage=stage,
         scheduled_start=world["start"] + dt.timedelta(hours=3),
         home_team=world["mine"],
         away_team=world["rival"],
+        visibility="internal",
     )
     _, events = feed(team_link(world))
     assert len(events) == 1
@@ -198,14 +198,15 @@ def test_referee_feed_has_own_assignments_without_co_referees(world):
     assert "Colleague" not in text and "Private" not in text and "STAFF NOTE" not in text
 
 
-def test_referee_feed_skips_cancelled_and_draft(world):
+def test_referee_feed_skips_cancelled_and_internal(world):
     me = RefereeFactory(tournament=world["t"])
     cancelled = MatchFactory(
         stage=world["stage"], scheduled_start=world["start"], status=Match.Status.CANCELLED
     )
     draft = MatchFactory(
-        stage=StageFactory(league=world["league"], status=Stage.Status.DRAFT),
+        stage=StageFactory(league=world["league"]),
         scheduled_start=world["start"],
+        visibility="internal",
     )
     for match in (cancelled, draft):
         MatchRefereeFactory(match=match, referee=me)
@@ -402,7 +403,7 @@ def test_team_feed_shows_info_blocks_only_when_public(world):
 # --- team events in personal feeds (U011) ---------------------------------------------------
 
 
-def _team_event(world, name, visibility="teams", *, teams=(), leagues=(), referees=(), **extra):
+def _team_event(world, name, visibility="published", *, teams=(), leagues=(), referees=(), **extra):
     from core.models import TeamEvent
 
     start = dt.datetime.combine(world["t"].start_date, dt.time(15), tzinfo=LONDON)
@@ -423,8 +424,10 @@ def _team_event(world, name, visibility="teams", *, teams=(), leagues=(), refere
 
 
 def test_team_feed_has_its_team_visible_and_public_events_with_a_real_end(world):
-    mine = _team_event(world, "Interview", "teams", teams=[world["mine"]], staff="Jury 2 SECRET")
-    _team_event(world, "Awards", "public", leagues=[world["league"]])
+    mine = _team_event(
+        world, "Interview", "published", teams=[world["mine"]], staff="Jury 2 SECRET"
+    )
+    _team_event(world, "Awards", "published", leagues=[world["league"]])
     _, events = feed(team_link(world))
     by_name = {str(e["SUMMARY"]): e for e in events}
     assert {"Interview", "Awards"} <= set(by_name)
@@ -440,11 +443,11 @@ def test_team_feed_has_its_team_visible_and_public_events_with_a_real_end(world)
 
 
 def test_team_feed_leaves_out_draft_cancelled_and_other_teams_events(world):
-    _team_event(world, "Draft", "draft", teams=[world["mine"]])
-    _team_event(world, "Called off", "teams", teams=[world["mine"]], status="cancelled")
-    _team_event(world, "Theirs", "teams", teams=[world["other"]])
+    _team_event(world, "Draft", "internal", teams=[world["mine"]])
+    _team_event(world, "Called off", "published", teams=[world["mine"]], status="cancelled")
+    _team_event(world, "Theirs", "published", teams=[world["other"]])
     other_league = LeagueFactory(tournament=world["t"], abbrev="OTH")
-    _team_event(world, "Other league", "public", leagues=[other_league])
+    _team_event(world, "Other league", "published", leagues=[other_league])
     names = {str(e["SUMMARY"]) for _, evs in [feed(team_link(world))] for e in evs}
     assert names.isdisjoint({"Draft", "Called off", "Theirs", "Other league"})
     assert len(names) == 1  # only the match
@@ -452,10 +455,10 @@ def test_team_feed_leaves_out_draft_cancelled_and_other_teams_events(world):
 
 def test_referee_feed_has_the_events_they_staff(world):
     me = RefereeFactory(tournament=world["t"])
-    mine = _team_event(world, "Jury", "teams", teams=[world["mine"]], referees=[me])
-    _team_event(world, "Not mine", "teams", teams=[world["mine"]])
-    _team_event(world, "Draft jury", "draft", referees=[me])
-    _team_event(world, "Cancelled jury", "teams", referees=[me], status="cancelled")
+    mine = _team_event(world, "Jury", "published", teams=[world["mine"]], referees=[me])
+    _team_event(world, "Not mine", "published", teams=[world["mine"]])
+    _team_event(world, "Draft jury", "internal", referees=[me])
+    _team_event(world, "Cancelled jury", "published", referees=[me], status="cancelled")
     link = links.get_or_create_link(world["t"], "referee", referee=me)[0]
     _, events = feed(link)
     assert [str(e["SUMMARY"]) for e in events] == ["Jury"]

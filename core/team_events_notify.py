@@ -96,7 +96,7 @@ def team_event_items(tournament) -> list[Item]:
     events = list(
         TeamEvent.objects.filter(
             tournament=tournament,
-            visibility__in=[TeamEvent.Visibility.TEAMS, TeamEvent.Visibility.PUBLIC],
+            visibility=TeamEvent.Visibility.PUBLISHED,
         )
         .select_related("field")
         .prefetch_related("teams", "leagues", "staff_referees", "staff_users")
@@ -131,14 +131,13 @@ def team_event_items(tournament) -> list[Item]:
                     cancelled=event.is_cancelled,
                     extra={"kind_label": event.get_kind_display()},
                     lead_minutes=event.reminder_lead_minutes,
-                    public=event.visibility == TeamEvent.Visibility.PUBLIC,
                 )
             )
     return items
 
 
-def affected_recipients(tournament, events, target: str) -> dict | None:
-    """What publishing ``events`` to ``target`` (``teams`` or ``public``) will tell people.
+def affected_recipients(tournament, events) -> dict | None:
+    """What publishing ``events`` will tell people.
 
     ``None`` when notifications are not switched on for the tournament: nobody is told.
     """
@@ -153,9 +152,7 @@ def affected_recipients(tournament, events, target: str) -> dict | None:
     staff_scopes = {("user", u.pk) for e in events for u in e.staff_users.all()}
     addresses, staff_addresses = set(), set()
     for email, aud in audience(tournament).items():
-        if aud.team_ids & team_ids or (
-            target == TeamEvent.Visibility.PUBLIC and aud.follow_team_ids & team_ids
-        ):
+        if aud.team_ids & team_ids or aud.follow_team_ids & team_ids:
             addresses.add(email)
         if aud.referee_ids & staff_ids or aud.extra_scopes & staff_scopes:
             addresses.add(email)

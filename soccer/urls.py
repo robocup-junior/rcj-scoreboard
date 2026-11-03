@@ -12,6 +12,7 @@ from soccer.views import (
     inspection,
     match_edit,
     progress,
+    publish,
     refplan,
     rest_clashes,
     results_entry,
@@ -158,6 +159,7 @@ league_patterns = [
         name="award_ranking_settings",
     ),
     path("stages/<int:pk>/progress/", progress.StageProgressView.as_view(), name="stage_progress"),
+    path("stages/<int:pk>/publish/", publish.StagePublishView.as_view(), name="stage_publish"),
     path("stages/<int:pk>/advance/", advance.AdvanceConfirmView.as_view(), name="advance_confirm"),
     path(
         "stages/<int:pk>/advance/preview/",

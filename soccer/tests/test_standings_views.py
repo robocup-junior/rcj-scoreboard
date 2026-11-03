@@ -2,7 +2,7 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import League, Stage
+from core.models import League
 from core.tests.factories import (
     LeagueFactory,
     StageEntryFactory,
@@ -151,23 +151,20 @@ def test_multi_group_stage_renders_each_group_and_overall(client, public_tournam
 
 
 def test_selectable_stages_rule(league):
-    seeding = StageFactory(league=league, order=0, status=Stage.Status.OPEN)
-    empty_draft = StageFactory(league=league, order=1, status=Stage.Status.DRAFT)
-    draft_with_match = StageFactory(league=league, order=2, status=Stage.Status.DRAFT)
-    open_empty = StageFactory(league=league, order=3, status=Stage.Status.OPEN)
-    MatchFactory(stage=draft_with_match)
-    assert _selectable_stages(league) == [seeding, draft_with_match, open_empty]
-    assert _selectable_stages(league, empty_draft) == [
-        seeding,
-        empty_draft,
-        draft_with_match,
-        open_empty,
-    ]
+    """Standings are public: a stage is selectable once it has a match, whatever its
+    visibility; the page's own stage is always kept."""
+    empty = StageFactory(league=league, order=1)
+    internal = StageFactory(league=league, order=2)
+    published = StageFactory(league=league, order=3)
+    MatchFactory(stage=internal, visibility="internal")
+    MatchFactory(stage=published)
+    assert _selectable_stages(league) == [internal, published]
+    assert _selectable_stages(league, empty) == [empty, internal, published]
 
 
 def test_selector_lists_stages_and_marks_current(client, public_tournament, league):
-    seeding = StageFactory(league=league, order=0, name="Seeding", status=Stage.Status.OPEN)
-    StageFactory(league=league, order=1, name="Playoffs", status=Stage.Status.DRAFT)
+    seeding = StageFactory(league=league, order=0, name="Seeding")
+    StageFactory(league=league, order=1, name="Playoffs")
     html = body(client, seeding)
     assert f'data-href="{stage_url(seeding)}"' in html
     assert "selected" in html

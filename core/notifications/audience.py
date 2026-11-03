@@ -119,6 +119,8 @@ def follows_on(tournament) -> bool:
 
 def enable_counts(tournament) -> dict:
     """What switching notifications on will reach, for the confirm page."""
+    from core.notifications.optin import has_published_anything
+
     reach = audience(tournament)
     teams = {tid for aud in reach.values() for tid in aud.team_ids}
     return {
@@ -130,4 +132,6 @@ def enable_counts(tournament) -> dict:
             tournament=tournament, confirmed_at__isnull=False, unsubscribed_at__isnull=True
         ).count(),
         "welcomes": sum(1 for a in reach.values() if a.optin.source != "self"),
+        # The welcome mails go out at the first publish; once something is published, now.
+        "published": has_published_anything(tournament.pk),
     }

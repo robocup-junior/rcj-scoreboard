@@ -1,0 +1,23 @@
+{% comment %}
+  The "Publish this one too?" question (V2). Context: prompts (matches waiting), tournament,
+  league, stage. There is no confirm() in the viewer, so it is part of the page: a dialog
+  that stays until the host answers. The match stays internal if the answer is no.
+{% endcomment %}
+{% if prompts %}
+<div class="publish-prompt" role="alertdialog" aria-modal="true" aria-labelledby="publish-prompt-title" id="publish-prompt">
+  <div class="publish-prompt-box">
+    <h2 class="h5" id="publish-prompt-title">Publish {{ prompts|length|yesno:"this one,these" }} too?</h2>
+    <p>Everything else in this round is published. {% if prompts|length == 1 %}Publish this one too?{% else %}Publish these {{ prompts|length }} too?{% endif %}</p>
+    <ul>{% for m in prompts|slice:":8" %}<li>{{ m.home_label }} vs {{ m.away_label }}</li>{% endfor %}{% if prompts|length > 8 %}<li>and {{ prompts|length|add:"-8" }} more</li>{% endif %}</ul>
+    <form method="post" action="{% url 'soccer:stage_publish' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}" class="d-flex gap-2">
+      {% csrf_token %}
+      <button type="submit" name="action" value="prompt_yes" class="btn btn-primary">Yes, publish</button>
+      <button type="submit" name="action" value="prompt_no" class="btn btn-outline-secondary">No, keep internal</button>
+    </form>
+  </div>
+</div>
+<style>
+  .publish-prompt { position: fixed; inset: 0; z-index: 1050; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .45); }
+  .publish-prompt-box { background: var(--bs-body-bg, #fff); color: var(--bs-body-color, inherit); padding: 1.25rem 1.5rem; border-radius: .5rem; max-width: 32rem; width: calc(100% - 2rem); box-shadow: 0 .5rem 2rem rgba(0, 0, 0, .3); }
+</style>
+{% endif %}

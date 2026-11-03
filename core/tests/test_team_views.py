@@ -273,7 +273,7 @@ def test_delete_blocked_message_names_the_blockers(
     assert not any(text in error for text in absent)
 
 
-SCHEDULE_BUTTON = b">Schedule</a>"
+SCHEDULE_BUTTON = b">Public team schedule</a>"
 
 
 def _links_volunteer(client, tournament):
@@ -302,7 +302,7 @@ def test_lists_link_every_team_row_to_its_schedule_for_staff(
     assert body.count(SCHEDULE_BUTTON.decode()) == 2
     for row_team in (team, other):
         schedule = _url("team_schedule", league, team_pk=row_team.pk)
-        assert f'href="{schedule}">Schedule</a>' in " ".join(body.split())
+        assert f'href="{schedule}">Public team schedule</a>' in " ".join(body.split())
 
 
 @pytest.mark.parametrize("role", ["anon", "viewer"])
@@ -321,7 +321,7 @@ def test_lists_keep_visitors_on_the_team_name_link(
 def test_team_page_links_to_the_team_schedule(host_client, league, team):
     body = host_client.get(_url("team_edit", league, pk=team.pk)).content.decode()
     schedule = _url("team_schedule", league, team_pk=team.pk)
-    assert f'href="{schedule}">Schedule</a>' in body
+    assert f'href="{schedule}">Public team schedule</a>' in body
     assert host_client.get(schedule).status_code == 200
 
 

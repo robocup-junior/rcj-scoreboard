@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from core.models import Stage
+from core.visibility import Visibility
 
 PROVIDERS: list[Callable] = []
 
@@ -60,16 +61,22 @@ def opponent_of(match, team_id) -> tuple[str, bool]:
     placeholder = match.away_placeholder if home else match.home_placeholder
     if other is not None:
         return other.name, True
-    return placeholder or "to be decided", False
+    if match.hide_placeholders or not placeholder:
+        return "to be decided", False
+    from soccer.fixtures.labels import humanize_placeholder
+
+    return humanize_placeholder(placeholder), False
 
 
 @provider
 def soccer_team_items(tournament) -> list[Item]:
     from soccer.models import Match
 
+    # Notifications only ever concern published matches (2026-11-03): unpublishing makes an
+    # item "gone", which the planner already tells a person about once.
     matches = (
-        Match.objects.filter(stage__league__tournament=tournament, is_bye=False)
-        .exclude(stage__status=Stage.Status.DRAFT)
+        Match.objects.published()
+        .filter(stage__league__tournament=tournament, is_bye=False)
         .select_related("field", "home_team", "away_team")
     )
     items = []
@@ -108,7 +115,7 @@ def soccer_referee_items(tournament) -> list[Item]:
             referee__active=True,
         )
         .exclude(referee__user__isnull=True, referee__login_email="")
-        .exclude(match__stage__status=Stage.Status.DRAFT)
+        .filter(match__visibility=Visibility.PUBLISHED)
         .select_related("match__field", "match__home_team", "match__away_team")
     )
     items = []
@@ -141,6 +148,7 @@ def soccer_referee_items(tournament) -> list[Item]:
 def rescue_run_items(tournament) -> list[Item]:
     from rescue.models import RescueRun
 
+    # Rescue keeps ``Stage.status`` (V6, 2026-11-03): its runs are still gated by it.
     runs = (
         RescueRun.objects.filter(stage__league__tournament=tournament, team__isnull=False)
         .exclude(stage__status=Stage.Status.DRAFT)

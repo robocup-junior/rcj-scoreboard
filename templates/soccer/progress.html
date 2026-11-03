@@ -13,11 +13,13 @@
 
 {% block tournament_actions %}
   {% if "schedule.edit" in caps %}<a class="btn" href="{% url 'soccer:stage_schedule' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Schedule</a>{% endif %}
+  {% if "schedule.edit" in caps %}<a class="btn" href="{% url 'soccer:stage_publish' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Publish</a>{% endif %}
   <a class="btn" href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Standings</a>
   <a class="btn" href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Refresh</a>
 {% endblock %}
 
 {% block tournament_content %}
+  {% include "soccer/_publish_prompt.html" %}
   {% if autoplace_report %}
     {% include "stage/autoplace_report.html" with report=autoplace_report %}
   {% elif unscheduled_count and "schedule.edit" in caps %}

@@ -4,7 +4,8 @@
 <link rel="stylesheet" href="{% static 'css/team-workspace.css' %}">
 <div class="team-ui team-workspace team-editor">
   {% include "crud/_breadcrumbs.html" %}{% include "_back_link.html" %}
-  <header class="team-section-heading"><div><h1>{{ form_title }}</h1><p>Keep the team details and contact list up to date.</p></div>{% if object %}<div class="team-editor-primary-actions"><a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:team_schedule' slug=object.league.tournament.slug abbrev=object.league.abbrev team_pk=object.pk %}">Schedule</a>{% team_portal_actions object %}</div>{% endif %}</header>
+  <header class="team-section-heading"><div><h1>{{ form_title }}</h1><p>Keep the team details and contact list up to date.</p></div>{% if object %}<div class="team-editor-primary-actions"><a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:team_schedule' slug=object.league.tournament.slug abbrev=object.league.abbrev team_pk=object.pk %}">Public team schedule</a>{% team_portal_actions object %}</div>{% endif %}</header>
+  {% if object %}{% team_publication_note object %}{% endif %}
   <form method="post" novalidate id="team-edit-form">
     {% csrf_token %}{% include "_next_field.html" %}{% include "_error_summary.html" %}
     {% if contact_formset.total_error_count %}

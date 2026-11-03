@@ -116,6 +116,51 @@ def _safe_next(request, fallback: str) -> str:
     return target if target and ok else fallback
 
 
+class WelcomeEmailView(TournamentLockedPostMixin, CapabilityRequiredMixin, TemplateView):
+    """The host's manual "Send welcome email": one contact (``?optin=``) or everyone not yet
+    sent. The page lists the recipients and asks for a confirmation in the page itself."""
+
+    required_caps = Cap.TOURNAMENT_SETTINGS
+    template_name = "notifications/welcome.html"
+
+    def _chosen(self):
+        raw = self.request.POST.get("optin") or self.request.GET.get("optin") or ""
+        return {int(raw)} if raw.isdigit() else None
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        chosen = self._chosen()
+        rows = optins.welcome_candidates(self.tournament)
+        conf = NotificationSettings.objects.filter(tournament=self.tournament).first()
+        todo = [o for o, sent in rows if not sent and (chosen is None or o.pk in chosen)]
+        ctx.update(
+            rows=rows,
+            todo=todo,
+            optin=next(iter(chosen)) if chosen else "",
+            enabled=bool(conf and conf.enabled),
+            published=optins.has_published_anything(self.tournament.pk),
+        )
+        return ctx
+
+    def post(self, request, *args, **kwargs):
+        conf = NotificationSettings.objects.filter(tournament=self.tournament, enabled=True)
+        if not conf.exists():
+            messages.error(request, "Switch notifications on first: nobody is mailed while off.")
+            return redirect(self.url("tournament:notification_welcome"))
+        if request.POST.get("confirm") != "1":
+            # First step: show who gets it, then ask (every mass mail is confirmed).
+            return render(
+                request,
+                self.template_name,
+                {**self.get_context_data(**kwargs), "confirming": True},
+            )
+        chosen = self._chosen()
+        with audit_context(actor=request.user):
+            count = optins.send_welcomes(self.tournament, chosen)
+        messages.success(request, f"Queued {count} welcome email{'s' if count != 1 else ''}.")
+        return redirect(self.url("tournament:notification_welcome"))
+
+
 class MyNotificationsView(TournamentLockedPostMixin, LoginRequiredVisibleMixin, View):
     """POST only: the caller switches their own schedule emails on or off.
 

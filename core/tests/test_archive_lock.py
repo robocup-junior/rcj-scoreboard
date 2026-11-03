@@ -149,6 +149,7 @@ LOCKED = frozenset(
         "tournament:schedule_settings",
         "tournament:referee_plan_settings",
         "tournament:notification_settings",
+        "tournament:notification_welcome",
         "tournament:my_notifications",
         "tournament:team_follow",
         "tournament:delete",
@@ -335,6 +336,7 @@ LOCKED = frozenset(
         "soccer:stage_schedule",
         "soccer:stage_rest_clashes",
         "soccer:stage_ripple",
+        "soccer:stage_publish",
     }
 )
 

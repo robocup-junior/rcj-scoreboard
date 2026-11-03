@@ -235,6 +235,7 @@ CAPABILITIES = {
     "tournament:edit": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:schedule_settings": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:notification_settings": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:notification_welcome": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:notification_log": CapabilityRule(Cap.MAIL_SEND, None),
     "tournament:notification_lookup": CapabilityRule(Cap.MAIL_SEND, None),
     "tournament:event_block_list": CapabilityRule(Cap.SCHEDULE_VIEW, None, post=Cap.SCHEDULE_EDIT),
@@ -404,6 +405,7 @@ CAPABILITIES = {
     "soccer:stage_schedule": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "soccer:stage_rest_clashes": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "soccer:stage_ripple": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
+    "soccer:stage_publish": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "soccer:inspection_modules": CapabilityRule(
         Cap.SOCCER_INSPECT, SOCCER, post=Cap.SOCCER_MODULES_MANAGE
     ),

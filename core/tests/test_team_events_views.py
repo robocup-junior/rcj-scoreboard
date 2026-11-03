@@ -36,7 +36,7 @@ def payload(tournament, **extra):
         "place": "Room B",
         "field": "",
         "staff": "",
-        "visibility": "draft",
+        "visibility": "internal",
         "status": "scheduled",
         "reminder_lead_minutes": "",
         **extra,
@@ -81,7 +81,7 @@ def test_host_creates_edits_cancels_reinstates_and_deletes(host_client, tourname
     )
     assert response.status_code == 302
     created = TeamEvent.objects.get()
-    assert created.visibility == "draft" and created.place == "Room B"
+    assert created.visibility == "internal" and created.place == "Room B"
     assert list(created.leagues.all()) == [league] and list(created.teams.all()) == [team]
 
     edit = url("team_event_edit", tournament, pk=created.pk)
@@ -129,14 +129,14 @@ def test_overlap_asks_for_confirmation_then_saves(host_client, tournament, team)
 
 def test_publishing_through_the_form_needs_an_audience_and_a_place(host_client, tournament, team):
     create = url("team_event_create", tournament)
-    nobody = host_client.post(create, payload(tournament, visibility="teams"))
+    nobody = host_client.post(create, payload(tournament, visibility="published"))
     assert nobody.status_code == 400 and b"appear nowhere" in nobody.content
     nowhere = host_client.post(
-        create, payload(tournament, visibility="teams", teams=[team.pk], place="")
+        create, payload(tournament, visibility="published", teams=[team.pk], place="")
     )
     assert nowhere.status_code == 400
-    ok = host_client.post(create, payload(tournament, visibility="teams", teams=[team.pk]))
-    assert ok.status_code == 302 and TeamEvent.objects.get().visibility == "teams"
+    ok = host_client.post(create, payload(tournament, visibility="published", teams=[team.pk]))
+    assert ok.status_code == 302 and TeamEvent.objects.get().visibility == "published"
 
 
 def test_linked_staff_are_saved(host_client, tournament, team):
@@ -183,7 +183,7 @@ def test_list_groups_series_and_filters(host_client, tournament, league, team):
         starts_at=stamp(tournament, 11),
         ends_at=stamp(tournament, 11, 15),
     )
-    event(tournament, leagues=[other_league], name="Ceremony", kind="award", visibility="teams")
+    event(tournament, leagues=[other_league], name="Ceremony", kind="award", visibility="published")
     html = host_client.get(url("team_event_list", tournament)).content.decode()
     assert "Series of 2" in html and "Ceremony" in html
     html = host_client.get(
@@ -193,7 +193,7 @@ def test_list_groups_series_and_filters(host_client, tournament, league, team):
     html = host_client.get(url("team_event_list", tournament) + "?kind=award").content.decode()
     assert "Ceremony" in html and "One" not in html
     html = host_client.get(
-        url("team_event_list", tournament) + "?visibility=draft"
+        url("team_event_list", tournament) + "?visibility=internal"
     ).content.decode()
     assert "Ceremony" not in html and "One" in html
     html = host_client.get(
@@ -249,7 +249,7 @@ def test_series_previews_then_creates_drafts(host_client, tournament, league):
     response = host_client.post(series, series_payload(tournament, leagues=[league.pk], create="1"))
     assert response.status_code == 302
     rows = list(TeamEvent.objects.order_by("starts_at"))
-    assert len(rows) == 12 and {r.visibility for r in rows} == {"draft"}
+    assert len(rows) == 12 and {r.visibility for r in rows} == {"internal"}
     assert len({r.series for r in rows}) == 1
     assert {t.pk for r in rows for t in r.teams.all()} == {t.pk for t in teams}
 
@@ -281,11 +281,11 @@ def test_publish_shows_counts_then_publishes_only_the_ready_ones(
     page = url("team_event_publish", tournament)
     html = host_client.get(page).content.decode()
     assert "Publishing 2 events for 2 teams" in html and "1 cannot be published" in html
-    assert host_client.post(page, {"visibility": "teams"}).status_code == 302
+    assert host_client.post(page, {"visibility": "published"}).status_code == 302
     assert dict(TeamEvent.objects.values_list("name", "visibility")) == {
-        "Ready 1": "teams",
-        "Ready 2": "teams",
-        "Nobody": "draft",
+        "Ready 1": "published",
+        "Ready 2": "published",
+        "Nobody": "internal",
     }
 
 
@@ -293,11 +293,11 @@ def test_publish_scopes_to_a_series(host_client, tournament, team):
     event(tournament, teams=[team], name="In series", series="s1")
     event(tournament, teams=[team], name="Alone")
     host_client.post(
-        url("team_event_publish", tournament), {"series": "s1", "visibility": "public"}
+        url("team_event_publish", tournament), {"series": "s1", "visibility": "published"}
     )
     assert dict(TeamEvent.objects.values_list("name", "visibility")) == {
-        "In series": "public",
-        "Alone": "draft",
+        "In series": "published",
+        "Alone": "internal",
     }
 
 
@@ -382,10 +382,10 @@ def test_a_committee_publish_only_touches_its_own_drafts(
     mine = event(tournament, leagues=[soccer_league], name="Mine")
     theirs = event(tournament, leagues=[rescue_league], name="Theirs")
     committee = client_for("soccer.committee")
-    committee.post(url("team_event_publish", tournament), {"visibility": "teams"})
+    committee.post(url("team_event_publish", tournament), {"visibility": "published"})
     mine.refresh_from_db()
     theirs.refresh_from_db()
-    assert (mine.visibility, theirs.visibility) == ("teams", "draft")
+    assert (mine.visibility, theirs.visibility) == ("published", "internal")
 
 
 def test_anonymous_and_scorer_are_kept_out(client_for, tournament, team):
@@ -426,7 +426,7 @@ def test_writes_leave_no_unlogged_row(host_client, tournament, league, team):
         series_payload(tournament, teams=[team.pk], create="1"),
     )
     row = TeamEvent.objects.get()
-    host_client.post(url("team_event_publish", tournament), {"visibility": "teams"})
+    host_client.post(url("team_event_publish", tournament), {"visibility": "published"})
     host_client.post(url("team_event_cancel", tournament, pk=row.pk))
 
 

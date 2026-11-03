@@ -234,19 +234,24 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
             else:
                 ctx["featured_standings_rows"] = standings.compute(featured)
 
+        queue = Match.objects.filter(
+            stage__league=self.league, status=Match.Status.SCHEDULED, is_bye=False
+        )
+        if Cap.SCHEDULE_VIEW not in self.staff.caps(self.league):
+            # The page is public: only staff see internal matches in "Up next".
+            queue = queue.published()
         upcoming = list(
-            Match.objects.filter(
-                stage__league=self.league, status=Match.Status.SCHEDULED, is_bye=False
-            )
-            .select_related("home_team", "away_team", "field", "stage")
-            .order_by(F("scheduled_start").asc(nulls_last=True), "stage__order", "sequence")[
-                :UPCOMING_MATCHES_LIMIT
-            ]
+            queue.select_related("home_team", "away_team", "field", "stage").order_by(
+                F("scheduled_start").asc(nulls_last=True), "stage__order", "sequence"
+            )[:UPCOMING_MATCHES_LIMIT]
         )
         ctx["upcoming_matches"] = upcoming
         # Stage tags on each row are noise unless the queue spans several stages.
         ctx["upcoming_multistage"] = len({m.stage_id for m in upcoming}) > 1
-        ctx["upcoming_total"] = sum(s.outstanding_count for s in summaries.values())
+        if Cap.SCHEDULE_VIEW in self.staff.caps(self.league):
+            ctx["upcoming_total"] = sum(s.outstanding_count for s in summaries.values())
+        else:
+            ctx["upcoming_total"] = queue.count()
         return ctx
 
     def _format_suggestions_context(self) -> dict:

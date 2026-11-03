@@ -34,6 +34,8 @@ class FixtureSummary:
     # Timing, for the to-do list (#386): non-bye scheduled matches without a start time,
     # the earliest start of any match, and the earliest start among those not yet scored.
     unscheduled_count: int = 0
+    # Publication (2026-11-03): non-bye, non-cancelled matches still internal (staff only).
+    unpublished_count: int = 0
     first_start: datetime | None = None
     oldest_unscored_start: datetime | None = None
 
@@ -142,6 +144,10 @@ def _summarise(stage, rows, round_ids, planned_round_ids=frozenset()) -> Fixture
             row["status"] == Match.Status.SCHEDULED and row["scheduled_start"] is None
             for row in played
         ),
+        unpublished_count=sum(
+            row["visibility"] != "published" and row["status"] != Match.Status.CANCELLED
+            for row in played
+        ),
         first_start=min(
             (row["scheduled_start"] for row in played if row["scheduled_start"]), default=None
         ),
@@ -176,6 +182,7 @@ def fixture_summaries(stages) -> dict[int, FixtureSummary]:
         "status",
         "is_bye",
         "scheduled_start",
+        "visibility",
     ):
         rows_by_stage[row["stage_id"]].append(row)
     round_ids_by_stage = defaultdict(list)

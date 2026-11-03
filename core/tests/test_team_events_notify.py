@@ -47,7 +47,7 @@ def world():
     return w
 
 
-def make(w, *, visibility="teams", lead=None, hour=14, **fields):
+def make(w, *, visibility="published", lead=None, hour=14, **fields):
     row = TeamEvent.objects.create(
         tournament=w.tournament,
         name="Interview",
@@ -74,7 +74,7 @@ def deliveries(kind=None):
 
 
 def test_draft_events_notify_nobody_and_are_not_items(world):
-    make(world, visibility="draft")
+    make(world, visibility="internal")
     assert team_event_items(world.tournament) == []
     plan(world, at(8))
     plan(world, at(13, 50))
@@ -119,7 +119,7 @@ def test_publishing_150_slots_is_one_message_per_contact(world):
             starts_at=at(15) + dt.timedelta(minutes=index),
             ends_at=at(15) + dt.timedelta(minutes=index + 1),
             place="Room B",
-            visibility="teams",
+            visibility="published",
         )
         row.teams.set([world.team])
     plan(world, at(9))
@@ -157,21 +157,21 @@ def test_cancelling_gives_one_cancellation_line_and_no_reminder(world):
     assert not deliveries("reminder")
 
 
-def test_other_teams_and_followers_of_a_teams_only_event(world):
+def test_other_teams_do_not_hear_of_a_published_event_that_is_not_theirs(world):
     other = TeamFactory(league=LeagueFactory(tournament=world.tournament), name="Beta")
     other.contacts.create(email="b@example.test", kind="mentor")
     optins.record_optin(world.tournament, "b@example.test", source="host")
     make(world)
     items = team_event_items(world.tournament)
     assert {i.scope for i in items} == {("team", world.team.pk)}
-    assert all(not i.public for i in items)
+    assert all(i.public for i in items)  # published is the only level: followers hear too
     plan(world, at(8))
     plan(world, at(13, 30))
     assert {d.to_email for d in deliveries("reminder")} == {"a@example.test"}
 
 
 def test_public_events_are_flagged_public_for_followers(world):
-    make(world, visibility="public")
+    make(world, visibility="published")
     assert all(i.public for i in team_event_items(world.tournament))
 
 
@@ -180,7 +180,7 @@ def test_publish_counts_and_the_confirm_page(client, world):
 
     client.force_login(make_caller("host", world.tournament))
     host_client = client
-    first = make(world, visibility="draft")
+    first = make(world, visibility="internal")
     other = TeamFactory(league=world.league, name="Gamma")
     other.contacts.create(email="g@example.test", kind="mentor")
     optins.record_optin(world.tournament, "g@example.test", source="host")
@@ -188,13 +188,13 @@ def test_publish_counts_and_the_confirm_page(client, world):
         tournament=world.tournament, name="Talk", starts_at=at(16), ends_at=at(16, 15), place="R"
     )
     second.teams.set([other])
-    counts = affected_recipients(world.tournament, [first, second], "teams")
+    counts = affected_recipients(world.tournament, [first, second])
     assert counts["addresses"] == 2 and counts["teams"] == 2 and counts["batch_minutes"] == 10
     page = reverse("tournament:team_event_publish", kwargs={"slug": world.tournament.slug})
     html = host_client.get(page).content.decode()
     assert "notifies about 2 addresses" in html
-    host_client.post(page, {"visibility": "teams"})
-    assert set(TeamEvent.objects.values_list("visibility", flat=True)) == {"teams"}
+    host_client.post(page, {"visibility": "published"})
+    assert set(TeamEvent.objects.values_list("visibility", flat=True)) == {"published"}
 
 
 def test_publish_page_says_so_when_notifications_are_off(host_client, tournament, league):
@@ -207,7 +207,7 @@ def test_publish_page_says_so_when_notifications_are_off(host_client, tournament
         place="R",
     )
     row.teams.set([team])
-    assert affected_recipients(tournament, [row], "teams") is None
+    assert affected_recipients(tournament, [row]) is None
     page = reverse("tournament:team_event_publish", kwargs={"slug": tournament.slug})
     assert "Notifications are off" in host_client.get(page).content.decode()
 
@@ -313,10 +313,10 @@ def test_staff_who_switched_reminders_off_still_get_change_notices(world):
 
 def test_a_draft_or_cancelled_event_tells_staff_what_it_tells_teams(world):
     referee = staff_referee(world)
-    draft = make(world, visibility="draft")
+    draft = make(world, visibility="internal")
     draft.staff_referees.add(referee)
     assert team_event_items(world.tournament) == []
-    draft.visibility = "teams"
+    draft.visibility = "published"
     draft.save()
     plan(world, at(8))
     set_cancelled(world.tournament, draft, cancelled=True)
@@ -329,9 +329,9 @@ def test_a_draft_or_cancelled_event_tells_staff_what_it_tells_teams(world):
 
 def test_publish_counts_include_the_staff_addresses_once(world):
     referee = staff_referee(world)
-    row = make(world, visibility="draft")
+    row = make(world, visibility="internal")
     row.staff_referees.add(referee)
-    counts = affected_recipients(world.tournament, [row], "teams")
+    counts = affected_recipients(world.tournament, [row])
     assert counts["addresses"] == 2 and counts["staff"] == 1
 
 
@@ -386,6 +386,7 @@ def test_a_host_records_an_accounts_consent_and_it_welcomes_at_once(client, worl
     from tests.helpers import make_caller
 
     user = staff_account(world, optin=False)
+    make(world)  # something published: the welcome mail waits for the first publish
     client.force_login(make_caller("host", world.tournament))
     url = reverse("tournament:team_event_people", kwargs={"slug": world.tournament.slug})
     assert client.post(url, {f"notify_{user.pk}": "on"}).status_code == 400
