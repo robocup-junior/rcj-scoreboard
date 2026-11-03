@@ -332,7 +332,7 @@ def test_rescue_setup_items_and_main_stage_map(rescue):
     stage = rescue.stages.get(name="Main competition")
     assert not _by_step(items, "map", stage).done
     assert not _by_step(items, "ranking_settings", stage).required
-    rescue_factories.RescueMapFactory(stage=stage)
+    rescue_factories.RescueMapFactory(stage=stage, is_finished=True)
     rescue_factories.RescueFieldFactory(tournament=rescue.tournament)
     rescue_factories.RescueRoundFactory(tournament=rescue.tournament)
     TeamFactory(league=rescue)
