@@ -10,6 +10,7 @@ from django.views.generic.edit import FormView, UpdateView
 from core import setup_checklist, setup_templates
 from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
+from core.contact_retention import archive_tournament, contacts_to_purge
 from core.crud import (
     ConfirmDeleteView,
     FailedSaveStatusMixin,
@@ -105,10 +106,10 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             .select_related("league")
             .order_by("league__order", "name")
         )
+        ctx["todo_groups"] = self._todo_groups() if self.has_staff_role else []
         from core.team_events import public_events
 
         ctx["other_events"] = list(public_events(self.tournament))
-        ctx["todo_groups"] = self._todo_groups() if self.has_staff_role else []
         ctx["is_catigoal_import"] = bool(
             (self.tournament.external_ref or {}).get("catigoal", {}).get("slug")
         )
@@ -363,21 +364,26 @@ class TournamentArchiveView(CapabilityRequiredMixin, TemplateView):
     template_name = "tournament/archive_confirm.html"
     allow_when_archived = True  # the unarchive switch must stay reachable
 
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["purge_count"] = contacts_to_purge(self.tournament).count()
+        return ctx
+
     def post(self, request, *args, **kwargs):
         target = {"1": True, "0": False}.get(request.POST.get("archive"))
         if target is None:
             return HttpResponseBadRequest("Missing archive direction.")
         with transaction.atomic():
-            tournament = Tournament.objects.select_for_update().get(pk=self.tournament.pk)
-            if tournament.is_archived != target:
-                tournament.is_archived = target
-                tournament.save(update_fields=["is_archived", "updated_at"])
-                if target:
-                    purge_notifications_for_archive(tournament)
-        messages.success(
-            request,
-            "Tournament archived; it is now read-only."
-            if target
-            else "Tournament unarchived; editing is enabled again.",
-        )
+            tournament, purged = archive_tournament(
+                self.tournament.pk, actor=request.user, archived=target
+            )
+            if target:
+                purge_notifications_for_archive(tournament)
+        if target:
+            message = "Tournament archived; it is now read-only."
+            if purged:
+                message += f" Deleted the Discord handles and phone numbers of {purged} contacts."
+        else:
+            message = "Tournament unarchived; editing is enabled again."
+        messages.success(request, message)
         return redirect(self.url("tournament:dashboard"))

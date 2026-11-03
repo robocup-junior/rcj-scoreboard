@@ -4,6 +4,8 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
 from core.archive import lock_tournament
+from core.contact_retention import purge_unconsented_messaging
+from core.forms.team import TeamContactForm
 from core.forms.tournament import (
     TiebreakOrderField,
     clean_league_type_scoring,
@@ -92,6 +94,15 @@ class TournamentModelAdmin(admin.ModelAdmin):
         ("Timestamps", {"fields": ("created_at", "updated_at")}),
     )
 
+    def save_model(self, request, obj, form, change):
+        # Archiving from here purges contacts' Discord/phone like the Archive page does
+        # (#384), under the same tournament lock; the admin changeform is one transaction.
+        if change and "is_archived" in form.changed_data and obj.is_archived:
+            locked = lock_tournament(obj.pk, refuse_archived=False)
+            if not locked.is_archived:
+                purge_unconsented_messaging(locked, request.user)
+        super().save_model(request, obj, form, change)
+
 
 @admin.register(TournamentMembership)
 class TournamentMembershipModelAdmin(admin.ModelAdmin):
@@ -122,8 +133,8 @@ class _LeagueAdminForm(forms.ModelForm):
             "points_draw",
             "points_loss",
             "bye_home_goals",
-            "tiebreak_order",
             "goal_diff_cap",
+            "tiebreak_order",
         )
 
     def clean(self):
@@ -164,8 +175,8 @@ class LeagueModelAdmin(admin.ModelAdmin):
                     "points_draw",
                     "points_loss",
                     "bye_home_goals",
-                    "tiebreak_order",
                     "goal_diff_cap",
+                    "tiebreak_order",
                 )
             },
         ),
@@ -207,7 +218,30 @@ class StageModelAdmin(admin.ModelAdmin):
 
 class TeamContactInline(admin.TabularInline):
     model = TeamContact
+    form = TeamContactForm
     extra = 1
+    fields = (
+        "email",
+        "name",
+        "kind",
+        "discord_handle",
+        "phone",
+        "consent",
+        "keep_after_archive",
+        "consent_at",
+        "consent_by",
+        "consent_source",
+    )
+    readonly_fields = ("consent_at", "consent_by", "consent_source")
+
+    def get_formset(self, request, obj=None, **kwargs):
+        formset = super().get_formset(request, obj, **kwargs)
+
+        class UserFormSet(formset):
+            def get_form_kwargs(self, index):
+                return {**super().get_form_kwargs(index), "user": request.user}
+
+        return UserFormSet
 
 
 @admin.register(Team)

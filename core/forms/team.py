@@ -1,4 +1,5 @@
 from django import forms
+from django.utils.timezone import now
 
 from core.affiliation import (
     ORGANIZATIONS_HELP,
@@ -7,7 +8,7 @@ from core.affiliation import (
     clean_regions_fields,
 )
 from core.csv_import import MAX_ROWS
-from core.models import Team, TeamContact
+from core.models import Team, TeamContact, normalize_discord, normalize_phone
 
 
 class PinnedParentUniqueMixin:
@@ -76,9 +77,16 @@ class TeamForm(PinnedParentUniqueMixin, forms.ModelForm):
 
 
 class TeamContactForm(forms.ModelForm):
-    """The contact row. "Schedule emails" records the contact's consent to notifications
-    (#184); ticking it needs the second box, which says who agreed (a guardian, for a minor)."""
+    """One contact row. Discord/phone need ``consent``, recorded once by ``user`` (#384).
 
+    "Schedule emails" records the contact's consent to notifications (#184); ticking it needs
+    the second box, which says who agreed (a guardian, for a minor)."""
+
+    consent = forms.BooleanField(
+        required=False,
+        label="Consent to store",
+        help_text="The contact agreed that staff may store this Discord handle and phone.",
+    )
     notify = forms.BooleanField(required=False, label="Schedule emails")
     notify_consent = forms.BooleanField(
         required=False,
@@ -87,10 +95,23 @@ class TeamContactForm(forms.ModelForm):
 
     class Meta:
         model = TeamContact
-        fields = ["kind", "name", "email"]
+        fields = ["kind", "name", "email", "discord_handle", "phone", "keep_after_archive"]
+        labels = {
+            "discord_handle": "Discord handle (optional)",
+            "phone": "Phone / WhatsApp (optional)",
+            "keep_after_archive": "Keep after the tournament is archived",
+        }
+        widgets = {
+            "phone": forms.TextInput(
+                attrs={"type": "tel", "autocomplete": "tel", "inputmode": "tel"}
+            ),
+            "discord_handle": forms.TextInput(attrs={"autocomplete": "off", "spellcheck": "false"}),
+        }
 
-    def __init__(self, *args, recorded_by=None, **kwargs):
+    def __init__(self, *args, user=None, recorded_by=None, **kwargs):
         super().__init__(*args, **kwargs)
+        self.user = user
+        self.fields["consent"].initial = bool(self.instance.consent_at)
         self.recorded_by = recorded_by
         self._had_optin = False
         if self.instance.pk:
@@ -102,15 +123,6 @@ class TeamContactForm(forms.ModelForm):
                 opted_out_at__isnull=True,
             ).exists()
             self.initial["notify"] = self._had_optin
-
-    def clean(self):
-        cleaned = super().clean()
-        if cleaned.get("notify") and not self._had_optin and not cleaned.get("notify_consent"):
-            self.add_error(
-                "notify_consent",
-                "Tick that the contact agreed before switching schedule emails on.",
-            )
-        return cleaned
 
     def save(self, commit=True):
         contact = super().save(commit=commit)
@@ -145,6 +157,51 @@ class TeamContactForm(forms.ModelForm):
 
     def clean_email(self):
         return self.cleaned_data["email"].strip().lower()
+
+    def clean_discord_handle(self):
+        return normalize_discord(self.cleaned_data["discord_handle"], strict=True)
+
+    def clean_phone(self):
+        return normalize_phone(self.cleaned_data["phone"], strict=True)
+
+    def clean(self):
+        cleaned = super().clean()
+        instance = self.instance
+        consent = cleaned.get("consent")
+        has_values = bool(cleaned.get("discord_handle") or cleaned.get("phone"))
+        if consent and not instance.consent_at:
+            instance.consent_at = now()
+            instance.consent_by = self.user
+            instance.consent_source = TeamContact.ConsentSource.REGISTRATION
+        elif not consent and instance.consent_at:
+            if has_values:
+                self.add_error(
+                    "consent",
+                    "Remove the Discord handle and phone before withdrawing consent.",
+                )
+            else:
+                instance.consent_at = None
+                instance.consent_by = None
+                instance.consent_source = ""
+        if cleaned.get("keep_after_archive") and not consent:
+            self.add_error("keep_after_archive", "Keeping needs the contact's consent to store.")
+        if cleaned.get("notify") and not self._had_optin and not cleaned.get("notify_consent"):
+            self.add_error(
+                "notify_consent",
+                "Tick that the contact agreed before switching schedule emails on.",
+            )
+        return cleaned
+
+    def _update_errors(self, errors):
+        # The model's consent rule is on ``consent_at``; the form shows it on the checkbox.
+        if hasattr(errors, "error_dict") and "consent_at" in errors.error_dict:
+            errors = forms.ValidationError(
+                {
+                    ("consent" if key == "consent_at" else key): value
+                    for key, value in errors.error_dict.items()
+                }
+            )
+        super()._update_errors(errors)
 
     def validate_constraints(self):
         # The formset checks the final addresses after excluding deleted rows.

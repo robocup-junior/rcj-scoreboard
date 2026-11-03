@@ -21,7 +21,7 @@ from core.forms.team import CsvUploadForm
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
 from core.models import League, Team
 from core.roles import Cap
-from core.team_contacts import legacy_contacts
+from core.team_contacts import contact_fields, legacy_contacts
 from soccer.assignments import (
     ImportNeedsConfirmation,
     affiliation_conflicts_if,
@@ -51,6 +51,10 @@ _EXAMPLE_ROWS = [
         "contact_kind": "mentor",
         "contact_name": "Jürgen Müller",
         "contact_email": "juergen.mueller@example.org",
+        "contact_discord": "juergen.m",
+        "contact_phone": "+49 151 2345678",
+        "contact_consent": "yes",
+        "contact_keep": "no",
     },
     {
         "contact_kind": "member",
@@ -262,7 +266,21 @@ class TeamImportConfirmView(CapabilityRequiredMixin, LeagueScopedMixin, View):
                     setattr(team, field_name, value)
         team.full_clean()
         team.save()
+        carried = {}
         if contacts is not None:
+            # Blank messaging/consent cells keep what a contact already had (#384).
+            carried = {
+                c["email"]: c
+                for c in team.contacts.values(
+                    "email",
+                    "discord_handle",
+                    "phone",
+                    "consent_at",
+                    "consent_by_id",
+                    "consent_source",
+                    "keep_after_archive",
+                )
+            }
             team.contacts.all().delete()
         else:
             contacts = legacy_contacts(
@@ -272,7 +290,10 @@ class TeamImportConfirmView(CapabilityRequiredMixin, LeagueScopedMixin, View):
             email = contact["email"]
             # Legacy columns add addresses without overwriting contact details
             # that a host already edited in the structured form.
-            team.contacts.get_or_create(email=email, defaults=contact)
+            team.contacts.get_or_create(
+                email=email,
+                defaults=contact_fields(contact, carried.get(email), self.request.user),
+            )
 
     def fail(self, message):
         logger.warning(

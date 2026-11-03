@@ -729,8 +729,8 @@ class League(models.Model):
                 self.points_loss if self.points_loss is not None else SOCCER_POINTS_LOSS_DEFAULT
             ),
             bye_home_goals=self.bye_home_goals,
-            tiebreak_order=tuple(self.tiebreak_order),
             goal_diff_cap=self.goal_diff_cap,
+            tiebreak_order=tuple(self.tiebreak_order),
         )
 
 
@@ -825,6 +825,30 @@ class Team(models.Model):
         return home_region(self.regions)
 
 
+_DISCORD_RE = re.compile(r"^(?:[a-z0-9_.]{2,32}|[a-z0-9_.]{2,32}#\d{4})$")
+_PHONE_RE = re.compile(r"^\+[1-9]\d{6,14}$")
+
+
+def normalize_discord(value: str, *, strict: bool = False) -> str:
+    """Strip, drop a leading ``@``, lowercase; ``strict`` also validates (ValidationError)."""
+    value = (value or "").strip().removeprefix("@").lower()
+    if strict and value and not _DISCORD_RE.fullmatch(value):
+        raise ValidationError(
+            "Enter a Discord username: 2 to 32 letters, digits, underscores or dots."
+        )
+    return value
+
+
+def normalize_phone(value: str, *, strict: bool = False) -> str:
+    """Drop spaces, dashes, dots and brackets; a leading ``00`` becomes ``+``."""
+    value = re.sub(r"[\s\-.()\[\]]", "", value or "")
+    if value.startswith("00"):
+        value = "+" + value[2:]
+    if strict and value and not _PHONE_RE.fullmatch(value):
+        raise ValidationError("Enter the number with its country code, e.g. +49 151 2345678.")
+    return value
+
+
 class TeamContact(models.Model):
     """Private roster addresses. Contacts grant team access, never staff rights."""
 
@@ -832,15 +856,47 @@ class TeamContact(models.Model):
         MENTOR = "mentor", "Mentor"
         MEMBER = "member", "Member"
 
+    class ConsentSource(models.TextChoices):
+        REGISTRATION = "registration", "Registration"
+        CSV_IMPORT = "csv_import", "CSV import"
+        IN_PERSON = "in_person", "In person"
+
     team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name="contacts")
     email = models.EmailField()
     name = models.CharField(max_length=200, blank=True)
     kind = models.CharField(max_length=12, choices=Kind.choices, default=Kind.MEMBER)
+    # Staff-only messaging details (#384), stored only with the contact's consent. Masked
+    # in the audit log; purged on archive unless ``keep_after_archive``.
+    discord_handle = models.CharField(max_length=40, blank=True, default="")
+    phone = models.CharField(
+        "Phone / WhatsApp", max_length=20, blank=True, default="", help_text="With country code."
+    )
+    consent_at = models.DateTimeField(null=True, blank=True)
+    consent_by = models.ForeignKey(
+        "core.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    consent_source = models.CharField(
+        max_length=12, choices=ConsentSource.choices, blank=True, default=""
+    )
+    keep_after_archive = models.BooleanField(
+        default=False,
+        help_text="Keep the Discord handle and phone after the tournament is archived.",
+    )
 
     class Meta:
         ordering = ["kind", "name", "email", "pk"]
         constraints = [
             models.UniqueConstraint("team", Lower("email"), name="core_teamcontact_email_ci_uniq"),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(discord_handle="", phone="") | models.Q(consent_at__isnull=False)
+                ),
+                name="core_teamcontact_messaging_needs_consent",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(keep_after_archive=False) | models.Q(consent_at__isnull=False),
+                name="core_teamcontact_keep_needs_consent",
+            ),
             models.CheckConstraint(
                 condition=models.Q(kind__in=["mentor", "member"]),
                 name="core_teamcontact_kind_valid",
@@ -852,11 +908,29 @@ class TeamContact(models.Model):
 
     def save(self, *args, **kwargs):
         self.email = self.email.strip().lower()
+        self.discord_handle = normalize_discord(self.discord_handle)
+        self.phone = normalize_phone(self.phone)
         super().save(*args, **kwargs)
 
     def clean(self):
         super().clean()
         self.email = self.email.strip().lower()
+        errors = {}
+        for name, normalize in (("discord_handle", normalize_discord), ("phone", normalize_phone)):
+            try:
+                setattr(self, name, normalize(getattr(self, name), strict=True))
+            except ValidationError as exc:
+                errors[name] = exc
+        if errors:
+            raise ValidationError(errors)
+        if self.has_messaging and not self.consent_at:
+            raise ValidationError(
+                {"consent_at": "Tick the consent box to store a Discord handle or phone."}
+            )
+
+    @property
+    def has_messaging(self) -> bool:
+        return bool(self.discord_handle or self.phone)
 
 
 def _names_outside(rows, tournament_id) -> str:
@@ -1295,7 +1369,6 @@ for _model, _path in (
     (League, "tournament"),
     (Stage, "league__tournament"),
     (Team, "league__tournament"),
-    (TeamContact, "team__league__tournament"),
     (StageEntry, "stage__league__tournament"),
     (StageRound, "stage__league__tournament"),
     (StaffGrant, "tournament"),
@@ -1303,6 +1376,14 @@ for _model, _path in (
     (TodoDismissal, "tournament"),
 ):
     audit_register(_model, tournament=_path)
+# A contact's Discord handle and phone are masked: the trail says they were set, changed or
+# cleared, never what they were (#384). The email stays readable, for tracing.
+audit_register(
+    TeamContact,
+    tournament="team__league__tournament",
+    mask_fields=["discord_handle", "phone"],
+    mask_callable="core.audit.redact_for_audit",
+)
 # ``source_event`` is plumbing: deleting a feed's staged events clears it by SET_NULL.
 audit_register(EventBlock, tournament="tournament", exclude_fields=["source_event"])
 audit_register(Field, tournament="tournament", m2m_fields={"leagues"})
@@ -1346,6 +1427,11 @@ from core.team_event_models import TeamEvent  # noqa: E402
 audit_register(NotificationSettings, tournament="tournament")
 # Contact and mentor emails stay readable in the log, so "why wasn't I notified" can be traced.
 audit_register(NotificationOptIn, tournament="tournament", exclude_fields=["manage_token"])
+audit_register(
+    TeamEvent,
+    tournament="tournament",
+    m2m_fields={"leagues", "teams", "staff_referees", "staff_users"},
+)
 # The token is a bearer secret and a poll is not a change: neither reaches the log. Creating,
 # rotating (``rotated_at``) and revoking are logged.
 audit_register(
@@ -1360,11 +1446,6 @@ audit_register(
 )
 audit_register(CalendarFeedRule, tournament="feed__tournament")
 audit_register(HandDeletedBlock, tournament="feed__tournament", exclude_fields=["source_event"])
-audit_register(
-    TeamEvent,
-    tournament="tournament",
-    m2m_fields={"leagues", "teams", "staff_referees", "staff_users"},
-)
 audit_register(VolunteerRole, tournament="tournament")
 audit_register(VolunteerEvent, tournament="tournament")
 audit_register(VolunteerAssignment, tournament="volunteer__tournament")

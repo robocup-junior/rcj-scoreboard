@@ -11,6 +11,7 @@ from django.views.generic.edit import CreateView, UpdateView
 from django_countries import countries
 
 from core.archive import lock_tournament
+from core.archive_views import TournamentLockedPostMixin
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.team import TeamContactFormSet, TeamForm
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
@@ -222,7 +223,7 @@ class _TeamFormMixin(UniqueRaceMixin, FormPageMixin, _TeamMixin):
                 data=data,
                 instance=self.object,
                 prefix="contacts",
-                form_kwargs={"recorded_by": self.request.user},
+                form_kwargs={"user": self.request.user, "recorded_by": self.request.user},
             )
         return self.contact_formset
 
@@ -250,14 +251,14 @@ class _TeamFormMixin(UniqueRaceMixin, FormPageMixin, _TeamMixin):
         return response
 
 
-class TeamCreateView(_TeamFormMixin, CreateView):
+class TeamCreateView(TournamentLockedPostMixin, _TeamFormMixin, CreateView):
     submit_label = "Create"
 
     def get_form_title(self):
         return f"New team in {self.league.abbrev}"
 
 
-class TeamUpdateView(_TeamFormMixin, UpdateView):
+class TeamUpdateView(TournamentLockedPostMixin, _TeamFormMixin, UpdateView):
     def form_valid(self, form):
         """Saving a new organization or region may make assigned referees conflict: ask first.
 
