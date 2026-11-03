@@ -25,8 +25,16 @@ into the app's ``models.py`` purely so Django's migration autodetector
 sees them — see the import block at the bottom of ``core/models.py``).
 """
 
+import secrets
+
 from django.db import models
 from django.utils import timezone
+
+from core.notification_models import CHANNEL_CHOICES, CHANNEL_EMAIL
+
+
+def new_tracking_token() -> str:
+    return secrets.token_urlsafe(32)
 
 
 class OutboundEmail(models.Model):
@@ -42,6 +50,15 @@ class OutboundEmail(models.Model):
     a short per-link token (NOT ``tracking_token`` — a second, per-link
     key, see ``core.mail_views.MailClickTrackingView``) to the original
     URL it stands in for.
+
+    The same row is the notification outbox and log (``kind`` other than ``compose``): a
+    notification is queued with its ``payload`` and no body, rendered at send time, retried
+    with ``attempts`` and ``send_after``, and ends ``sent``, ``error`` or ``dropped``. The
+    notification columns are NULL or empty on composed mail. ``core.notifications.outbox``
+    drains it.
+
+    ``sport`` and ``team_name`` are copies taken when the mail is created, so the sent log
+    keeps scoping and naming the mail after its team is deleted.
     """
 
     class Status(models.TextChoices):
@@ -50,33 +67,103 @@ class OutboundEmail(models.Model):
         OPENED = "opened", "Opened"
         CLICKED = "clicked", "Clicked"
         ERROR = "error", "Error"
+        SENDING = "sending", "Sending"
+        DROPPED = "dropped", "Dropped"
 
     class Kind(models.TextChoices):
         COMPOSE = "compose", "Composed by a host"
-        NOTIFICATION = "notification", "Notification"
+        WELCOME = "welcome", "Welcome"
+        REMINDER = "reminder", "Reminder"
+        CHANGE = "change", "Change notice"
+        FOLLOW_CONFIRM = "follow_confirm", "Follow confirmation"
+
+    #: Kinds the notifier queues and sends (everything but composed mail).
+    NOTIFICATION_KINDS = (Kind.WELCOME, Kind.REMINDER, Kind.CHANGE, Kind.FOLLOW_CONFIRM)
+    #: Kinds the runaway fuse (``NOTIFY_EMAILS_PER_HOUR``) counts. Welcome mail follows a
+    #: host's recorded consent and follow confirmations have their own limit.
+    FUSED_KINDS = (Kind.REMINDER, Kind.CHANGE)
 
     tournament = models.ForeignKey(
         "core.Tournament", on_delete=models.CASCADE, related_name="outbound_emails"
     )
-    kind = models.CharField(max_length=12, choices=Kind.choices, default=Kind.COMPOSE)
+    kind = models.CharField(max_length=20, choices=Kind.choices, default=Kind.COMPOSE)
     team = models.ForeignKey(
         "core.Team", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
-    tracking_token = models.CharField(max_length=43, unique=True, db_index=True)
+    #: Copies taken at send time (``stamp_from_teams``), kept when the team is deleted.
+    #: ``sport`` is a ``League.Type`` value, empty when unknown or when a notification
+    #: covers teams of several sports.
+    sport = models.CharField(max_length=16, blank=True, db_index=True)
+    team_name = models.CharField(max_length=200, blank=True)
+    tracking_token = models.CharField(
+        max_length=43, unique=True, db_index=True, default=new_tracking_token
+    )
     to_email = models.EmailField()
     subject = models.CharField(max_length=255)
-    html_body = models.TextField()
-    plain_body = models.TextField()
+    html_body = models.TextField(blank=True)
+    plain_body = models.TextField(blank=True)
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.QUEUED)
     click_map = models.JSONField(default=dict, blank=True)
     events = models.JSONField(default=list, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
+    # Notification columns: empty on composed mail.
+    channel = models.CharField(max_length=10, choices=CHANNEL_CHOICES, default=CHANNEL_EMAIL)
+    #: Teams a notification is about, for scoping who may read it in the log.
+    teams = models.ManyToManyField("core.Team", blank=True, related_name="notification_mails")
+    #: True when the message is about the address's referee assignments.
+    for_referee = models.BooleanField(default=False)
+    #: What the message says: ``heading``, ``lines``, ``link_path``, ``manage_path`` and, for
+    #: changes, the items with before and after. Rendered by ``core.notifications.render``.
+    payload = models.JSONField(default=dict, blank=True)
+    #: Why a notification waits, was dropped or failed, in words for the log.
+    reason = models.TextField(blank=True)
+    send_after = models.DateTimeField(null=True, blank=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    dedupe_key = models.CharField(max_length=255, unique=True, null=True, blank=True)
+    claimed_at = models.DateTimeField(null=True, blank=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+
     class Meta:
         ordering = ["-created_at", "-id"]
+        indexes = [
+            models.Index(fields=["status", "send_after"], name="core_outmail_status_due"),
+            models.Index(fields=["tournament", "to_email"], name="core_outmail_tourn_email"),
+        ]
 
     def __str__(self):
         return f"{self.subject} -> {self.to_email}"
+
+    def save(self, *args, **kwargs):
+        if self._state.adding:
+            self.stamp_from_team()
+        super().save(*args, **kwargs)
+
+    @staticmethod
+    def sport_and_name(teams, *, for_referee: bool = False) -> tuple[str, str]:
+        """``(sport, team_name)`` to store for mail about ``teams``: the sport when they all
+        share one, the name when there is exactly one team. Referee mail is soccer."""
+        teams = list(teams)
+        sports = {t.league.league_type for t in teams if t.league_id}
+        if for_referee and not sports:
+            sports = {"soccer"}
+        sport = sports.pop() if len(sports) == 1 else ""
+        return sport, (teams[0].name if len(teams) == 1 else "")
+
+    def stamp_from_team(self) -> None:
+        """Copy the sport and name of ``team`` onto the row (if not set already)."""
+        if self.team_id is None:
+            return
+        team = self.team
+        if not self.sport and team.league_id:
+            self.sport = team.league.league_type
+        if not self.team_name:
+            self.team_name = team.name
+
+    @property
+    def team_label(self) -> str:
+        """The team's name now, else the name stored when the mail was sent."""
+        return self.team.name if self.team_id else self.team_name
 
     def record_event(self, event: str, *, status: str | None = None) -> None:
         """Append a timestamped event and, if given and forward-moving,
@@ -100,6 +187,8 @@ class OutboundEmail(models.Model):
             self.Status.OPENED: "accent",
             self.Status.CLICKED: "accent",
             self.Status.ERROR: "danger",
+            self.Status.SENDING: "mute",
+            self.Status.DROPPED: "mute",
         }[self.status]
 
 

@@ -2,9 +2,9 @@
         <input type="hidden" name="selection" value="1">
         <div class="panel-subhead">Who advances</div>
         <p class="form-actions-help" style="padding:0 18px">
-          You choose who advances. The teams that qualified are ticked; untick any of them
-          (a withdrawal or disqualification, say) and tick any other team instead. Seeds follow the
-          standings.
+          You choose who goes through. The teams that qualified are ticked. Untick any of them
+          (a team that dropped out, say) and tick any other team of {{ league.abbrev }} instead.
+          Seeds follow the ranking, and you can change them in the next step.
         </p>
         {% if plan.note %}
           <div class="alert alert-warning" role="status" id="advance-note">{{ plan.note }}</div>
@@ -20,7 +20,7 @@
               </tr>
             </thead>
             <tbody>
-              {% for choice in plan.choices %}
+              {% for choice in choices|default:plan.choices %}
                 <tr>
                   <td>
                     <input type="checkbox" name="advance" value="{{ choice.team.pk }}"

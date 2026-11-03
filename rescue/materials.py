@@ -179,6 +179,17 @@ class MaterialsHubView(CapabilityRequiredMixin, TemplateView):
             .values_list("config")
             .annotate(n=Count("pk"))
         )
+        late = dict(
+            TeamDocument.objects.filter(config__in=configs.values(), late=True)
+            .values_list("config")
+            .annotate(n=Count("pk"))
+        )
+        kept_on_time = dict(
+            TeamDocument.objects.filter(config__in=configs.values(), late=True)
+            .exclude(on_time_snapshot=None)
+            .values_list("config")
+            .annotate(n=Count("pk"))
+        )
         teams = dict(
             League.objects.filter(pk__in=[lg.pk for lg in leagues])
             .annotate(n=Count("teams"))
@@ -195,6 +206,8 @@ class MaterialsHubView(CapabilityRequiredMixin, TemplateView):
                         "label": CATALOGUE[kind].label,
                         "config": config,
                         "handed_in": handed_in.get(config.pk, 0) if config else 0,
+                        "late": late.get(config.pk, 0) if config else 0,
+                        "on_time_kept": kept_on_time.get(config.pk, 0) if config else 0,
                     }
                 )
             rows.append({"league": league, "cells": cells, "team_count": teams.get(league.pk, 0)})

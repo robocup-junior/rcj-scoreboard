@@ -11,7 +11,6 @@ from django.contrib import messages
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Exists, F, OuterRef, Q
 from django.shortcuts import redirect
-from django.template.defaultfilters import pluralize
 from django.urls import reverse
 from django.views import View
 from django.views.generic import ListView, TemplateView
@@ -43,7 +42,7 @@ from soccer.models import (
     Match,
     ScheduleTemplate,
 )
-from soccer.views.advance import _advance_state
+from soccer.services.advance import advance_state
 
 #: How many upcoming matches the league-detail "Up next" panel shows.
 UPCOMING_MATCHES_LIMIT = 6
@@ -204,7 +203,7 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
             for stage, nxt in pairwise(stages):
                 if stage.league_app != "soccer" or nxt.league_app != "soccer":
                     continue
-                stage.advance_state = _advance_state(nxt)
+                stage.advance_state = advance_state(nxt)
                 stage.advance_target_pk = nxt.pk
                 stage.advance_target_name = nxt.name
         # Only the last stage can end early into a new stage; earlier ones use Advance.
@@ -369,21 +368,35 @@ class _PickerRow:
 
 
 def _in_use(league) -> str:
-    """Why unticking ``league`` must not delete it ("" when nothing hangs off it)."""
+    """Why unticking ``league`` must not delete it ("" when nothing hangs off it).
+
+    Only data counts: teams, stage entries, matches played or set up, Rescue runs. Stages
+    that were provisioned or planned but hold none of those do not, and go with the league.
+    """
     counts = [
-        (league.team_count, "team"),
-        (league.stage_count, "stage"),
-        (league.field_count, "field"),
+        (league.team_count, "team", "teams"),
+        (league.entry_count, "stage entry", "stage entries"),
+        (league.match_count, "match", "matches"),
+        (league.run_count, "Rescue run", "Rescue runs"),
     ]
-    parts = [f"{n} {noun}{pluralize(n)}" for n, noun in counts if n]
+    parts = [f"{n} {one if n == 1 else many}" for n, one, many in counts if n]
     return f"In use: {', '.join(parts)}." if parts else ""
 
 
 def _with_usage(leagues):
+    """Annotate what makes a league "in use" (see ``_in_use``)."""
+    # A bracket planned ahead has match rows with no team in them: not data yet.
+    planned = Q(
+        stages__matches__status=Match.Status.SCHEDULED,
+        stages__matches__is_bye=False,
+        stages__matches__home_team__isnull=True,
+        stages__matches__away_team__isnull=True,
+    )
     return leagues.annotate(
         team_count=Count("teams", distinct=True),
-        stage_count=Count("stages", distinct=True),
-        field_count=Count("fields", distinct=True),
+        entry_count=Count("stages__entries", distinct=True),
+        match_count=Count("stages__matches", distinct=True, filter=~planned),
+        run_count=Count("stages__rescue_runs", distinct=True),
     )
 
 

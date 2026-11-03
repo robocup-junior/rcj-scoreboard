@@ -7,11 +7,10 @@ or the previous stage when no source was linked). Read-only: nothing here writes
 
 from dataclasses import dataclass
 
-from core.models import Stage, StageEntry, StageRound
-from soccer import standings
+from core.models import League, Stage, StageEntry, StageRound
 from soccer.intake import take
 from soccer.models import STAGE_TYPE_SWISS, Match
-from soccer.services.auto_seed import candidate_rows, capacity_for
+from soccer.services.auto_seed import candidate_rows, capacity_for, source_ranking
 
 
 @dataclass(frozen=True)
@@ -29,10 +28,13 @@ def previous_stage(stage: Stage) -> Stage | None:
 
 
 def default_source(stage: Stage) -> Stage | None:
-    """The stage seeding ``stage``: its linked source, else the stage before it."""
+    """The stage seeding ``stage``: its linked source, else the stage before it. A Rescue
+    stage has no implied source: its teams come from the league."""
     config = getattr(stage, "soccer_config", None)
     if config is not None and config.seed_source_stage_id is not None:
         return config.seed_source_stage
+    if stage.league.league_type == League.Type.RESCUE:
+        return None
     return previous_stage(stage)
 
 
@@ -74,7 +76,7 @@ def source_status(stage: Stage) -> SourceStatus | None:
         notice = f"Teams come from {source.name} once it's complete (Advance fills this list)."
         return SourceStatus(source.name, notice, can_reset, False)
 
-    rows = standings.compute(source)
+    rows = source_ranking(source)
     candidates = candidate_rows(stage.stage_type, source, rows)
     config = getattr(stage, "soccer_config", None)
     capacity = capacity_for(
@@ -155,7 +157,7 @@ def expected_team_ids(stage: Stage):
     source = default_source(stage)
     if source is None or not source_is_complete(source):
         return None
-    rows = standings.compute(source)
+    rows = source_ranking(source)
     candidates = candidate_rows(stage.stage_type, source, rows)
     config = getattr(stage, "soccer_config", None)
     capacity = capacity_for(

@@ -68,6 +68,8 @@ qualifying full submission *unless* ``allow_reedit``, at which point the
 lock is permanently a no-op and every future submission stays writable.
 """
 
+import json
+
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import models, transaction
@@ -81,7 +83,11 @@ from django.views.generic import TemplateView, View
 from core.models import League, Team
 from core.roles import Cap
 from core.storage import delete_storage_file_on_commit
-from rescue.documents import QUESTION_ID_MAX_LENGTH, UPLOAD_PATH_QUESTION_ID_CHARS
+from rescue.documents import (
+    QUESTION_ID_MAX_LENGTH,
+    UPLOAD_PATH_QUESTION_ID_CHARS,
+    format_deadline,
+)
 from rescue.portal import TeamPortalMixin, TeamResourcesRequiredMixin
 
 #: Mirrors ``models/survey.js``'s ``QUESTION_TYPES``.
@@ -410,9 +416,16 @@ class RescueSurveyListView(RescueSurveyStaffMixin, TemplateView):
 # ---------------------------------------------------------------------------
 
 
+def _questions_builder_can_load(questions):
+    """Whether the visual builder can seed from a flat survey question list (the survey
+    counterpart of ``rescue.documents._builder_can_load``)."""
+    return isinstance(questions, list) and all(isinstance(q, dict) for q in questions)
+
+
 class RescueSurveyBuilderView(RescueSurveyStaffMixin, View):
-    """See this module's docstring for the "raw JSON textarea, not
-    drag-and-drop" simplification note (same as RescueDocumentConfigView)."""
+    """Survey settings and questions. The questions use the hand-in form's visual builder
+    (``templates/rescue/_block_builder.html`` + ``static/js/rescue_document_builder.js``) over
+    the flat question list, with its raw-JSON editor as the fallback."""
 
     template_name = "rescue/survey_builder.html"
 
@@ -447,7 +460,34 @@ class RescueSurveyBuilderView(RescueSurveyStaffMixin, View):
         return render(request, self.template_name, self._context(survey, form), status=400)
 
     def _context(self, survey, form):
-        return {"tournament": self.tournament, "survey": survey, "form": form}
+        # Seeds the shared visual builder (``rescue_document_builder.js`` in ``data-flat``
+        # mode) like ``RescueDocumentConfigView._context``: from the submitted questions on
+        # a failed save, or, when the builder cannot load them (or the raw editor wrote
+        # them), the raw text reopens in the JSON editor.
+        builder_questions = survey.questions
+        raw_questions_json = None
+        if form.is_bound:
+            raw = form.data.get("questions_json") or ""
+            try:
+                submitted = json.loads(raw.strip() or "[]")
+            except json.JSONDecodeError:
+                submitted = None
+            from_raw_editor = form.data.get("questions_editor") == "json"
+            if not from_raw_editor and _questions_builder_can_load(submitted):
+                builder_questions = submitted
+            else:
+                raw_questions_json = raw
+        return {
+            "tournament": self.tournament,
+            "survey": survey,
+            "form": form,
+            "builder_blocks": builder_questions,
+            "raw_blocks_json": raw_questions_json,
+            "league_options": [
+                {"id": league.pk, "label": league.abbrev}
+                for league in self.tournament.leagues.order_by("abbrev")
+            ],
+        }
 
 
 # ---------------------------------------------------------------------------
@@ -745,7 +785,13 @@ class RescueSurveyFormView(TeamPortalMixin, View):
             answer.fixed = True
         answer.save(update_fields=["answers", "submitted_at", "fixed"])
 
-        messages.success(request, "Your answers were saved.")
+        if answer.fixed:
+            message = "Saved \u2013 the survey is now locked."
+        elif survey.deadline and survey.deadline > timezone.now():
+            message = f"Saved \u2013 changes can be made until {format_deadline(self.tournament, survey.deadline)}."
+        else:
+            message = "Saved \u2013 changes can still be made."
+        messages.success(request, message)
         return self._redirect(survey)
 
     def _handle_file_upload(self, request, survey, answer, qid, is_staff):

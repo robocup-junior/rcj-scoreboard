@@ -3,13 +3,22 @@
 portal home page shell that the document/survey/cabinet slices extend.
 """
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from django.urls import reverse
 
+from core.team_schedule import team_schedule
 from core.tests.factories import TeamFactory, TournamentFactory
-from rescue.models import RescueTeamProfile
+from rescue.models import RescueRun, RescueTeamProfile
 from rescue.portal import get_or_create_team_profile, team_portal_url
-from rescue.tests.test_views import _rescue_league
+from rescue.tests.factories import (
+    RescueFieldFactory,
+    RescueMapFactory,
+    RescueRoundFactory,
+    RescueRunFactory,
+)
+from rescue.tests.test_views import _rescue_league, _run_stage
 
 pytestmark = pytest.mark.django_db
 
@@ -29,6 +38,44 @@ def test_portal_home_renders_for_valid_token(client):
     resp = client.get(_portal_url(tournament, team, profile.access_token))
     assert resp.status_code == 200
     assert b"Alpha" in resp.content
+
+
+def test_portal_home_schedules_rescue_run_using_round_slot_not_course_or_run_time(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    stage = _run_stage(tournament, league=league)
+    team = TeamFactory(league=league, name="Alpha")
+    round_ = RescueRoundFactory(tournament=tournament, slot_minutes=12)
+    field = RescueFieldFactory(tournament=tournament)
+    map_ = RescueMapFactory(stage=stage, duration_seconds=300)
+    start = datetime(2026, 11, 21, 9, 0, tzinfo=UTC)
+    RescueRunFactory(
+        stage=stage,
+        team=team,
+        round=round_,
+        field=field,
+        map=map_,
+        start_time=start,
+        time_seconds=180,
+        status=RescueRun.Status.SIGNED,
+        score=21,
+    )
+    profile = get_or_create_team_profile(team)
+
+    resp = client.get(_portal_url(tournament, team, profile.access_token))
+
+    assert resp.status_code == 200
+    assert b"Alpha" in resp.content
+    assert b"Rescue run" in resp.content
+    assert b"Result 21" in resp.content
+
+    (run,) = [
+        row
+        for row in team_schedule(team, include_results=True)["past"]
+        if row.title == "Rescue run"
+    ]
+    assert run.ends == start + timedelta(minutes=12)
+    assert run.result == "21"
 
 
 def test_portal_home_404s_for_wrong_token(client):

@@ -154,53 +154,17 @@ def _event_overlaps(tournament, matches) -> list[Problem]:
     return found
 
 
-def detect_for_blocks(tournament, block_ids) -> list[Problem]:
-    """Blocked-period and soft-block problems for just these blocks: what a sync that adds or
-    moves blocks must list. Reads only the matches on the blocks' days."""
-    block_ids = list(block_ids)
-    if not block_ids:
-        return []
-    days = {
-        block.date for block in EventBlock.objects.filter(pk__in=block_ids, tournament=tournament)
-    }
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
-    low = datetime.datetime.combine(min(days), datetime.time.min, tzinfo=tz)
-    high = datetime.datetime.combine(
-        max(days) + datetime.timedelta(days=2), datetime.time.min, tzinfo=tz
-    )
-    matches = list(
-        Match.objects.filter(
-            stage__league__tournament=tournament,
-            scheduled_start__isnull=False,
-            scheduled_start__gte=low - datetime.timedelta(days=1),
-            scheduled_start__lt=high,
-            is_bye=False,
-        )
-        .exclude(status__in=[Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
-        .select_related(
-            "stage__league__tournament__schedule_template",
-            "stage__league__schedule_overrides",
-            "home_team",
-            "away_team",
-        )
-        .order_by("scheduled_start", "pk")
-    )
-    return _blocked(tournament, matches, only=set(block_ids))
-
-
-def _blocked(tournament, matches, only=None) -> list[Problem]:
+def _blocked(tournament, matches) -> list[Problem]:
     tz = zoneinfo.ZoneInfo(tournament.timezone)
     blocks = EventBlock.objects.filter(
         tournament=tournament, kind__in=[EventBlock.Kind.BLOCKED, EventBlock.Kind.SOFT]
     )
-    if only is not None:
-        blocks = blocks.filter(pk__in=only)
-    blocks = list(blocks)
+    blocks = list(blocks.prefetch_related("leagues"))
     found = []
     for match in matches:
         start, end = _span(match)
         for block in blocks:
-            if block.league_id not in (None, match.stage.league_id):
+            if not block.applies_to(match.stage.league_id):
                 continue
             b_start = datetime.datetime.combine(block.date, block.starts_at, tzinfo=tz)
             b_end = datetime.datetime.combine(block.date, block.ends_at, tzinfo=tz)

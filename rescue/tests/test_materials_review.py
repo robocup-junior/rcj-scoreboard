@@ -245,3 +245,37 @@ def test_the_queue_query_count_is_flat_in_the_number_of_teams(client, world):
             profile=get_or_create_team_profile(team), config=world["config"]
         )
     assert count() == few
+
+
+def test_a_rubric_edit_changes_only_that_league_in_that_tournament():
+    """#16: the template in the repo is a starting point; each league of each event has its
+    own rubric rows and scoring, so editing one never changes another."""
+    from rescue.materials import ensure_material, rubric_payload
+    from rescue.review import ReviewQuestion, sync_review_blocks
+    from soccer.materials import load_template
+
+    first = LeagueFactory(tournament=TournamentFactory(), abbrev="SIR", league_type="soccer")
+    second = LeagueFactory(tournament=TournamentFactory(), abbrev="SIR", league_type="soccer")
+    sibling = LeagueFactory(tournament=first.tournament, abbrev="SV", league_type="soccer")
+    configs = [ensure_material(lg, "tdp")[0] for lg in (first, second, sibling)]
+    edited, *others = configs
+
+    payload = rubric_payload(load_template("tdp"))
+    payload[0]["title"] = "Our own title"
+    payload[0]["questions"][0]["title"] = "Our own question"
+    sync_review_blocks(first, payload, config=edited)
+    edited.scoring = {**edited.scoring, "max_points": 99}
+    edited.save()
+
+    assert edited.review_blocks.first().title == "Our own title"
+    for config in others:
+        config.refresh_from_db()
+        assert config.review_blocks.first().title != "Our own title"
+        assert not ReviewQuestion.objects.filter(
+            review_block__config=config, title="Our own question"
+        ).exists()
+        assert config.scoring["max_points"] != 99
+    # The levels stay with the edited rows too (the builder does not post them).
+    assert ReviewQuestion.objects.get(title="Our own question").levels
+    # And the template itself is untouched: a fresh load is the published text.
+    assert load_template("tdp")["blocks"][0]["title"] != "Our own title"

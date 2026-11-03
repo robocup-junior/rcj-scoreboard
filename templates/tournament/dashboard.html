@@ -175,7 +175,7 @@
         {% if group.abbrev %}<a class="btn btn-sm" href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=group.abbrev %}">Open league</a>{% endif %}
       </h2>
       <div class="todo-body" id="todo-body-{{ group.key }}">
-        {% include "todo/_list.html" with panel=group.panel next_url=request.path %}
+        {% include "todo/_list.html" with panel=group.panel next_url=request.path others_open=group.others_open is_tournament=group.tournament_wide %}
       </div>
     </section>
   {% endfor %}

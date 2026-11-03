@@ -226,9 +226,12 @@ def build_snapshot(tournament, scope: dict, mode: str) -> Snapshot:
         LunchWindow(
             datetime.datetime.combine(b.date, b.starts_at, tzinfo=tz),
             datetime.datetime.combine(b.date, b.ends_at, tzinfo=tz),
-            b.league_id,
+            league_id,
         )
-        for b in EventBlock.objects.filter(tournament=tournament, kind=EventBlock.Kind.LUNCH)
+        for b in EventBlock.objects.filter(
+            tournament=tournament, kind=EventBlock.Kind.LUNCH
+        ).prefetch_related("leagues")
+        for league_id in sorted(b.league_ids) or [None]
     ]
 
     weights = Weights(

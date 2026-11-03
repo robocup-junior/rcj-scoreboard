@@ -21,7 +21,6 @@ dependencies = [
     "segno>=1.6.6",
     "ortools>=9.15,<10",
     "icalendar>=7.3.0",
-    "recurring-ical-events>=3.8.2",
 ]
 
 [dependency-groups]

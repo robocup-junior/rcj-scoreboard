@@ -30,6 +30,7 @@
                   <div>{{ cell.config.get_hand_in_display }}</div>
                   <div class="muted">{% if cell.config.default_deadline %}Due {% timezone tournament.timezone %}{{ cell.config.default_deadline|date:"j M H:i" }}{% endtimezone %}{% else %}No deadline{% endif %}</div>
                   <div class="muted">{% if cell.config.counts_toward_ranking %}{{ cell.config.ranking_points|default_if_none:0|floatformat:"-2" }} pts{% else %}Review only{% endif %} &middot; {{ cell.handed_in }} handed in</div>
+                  {% if cell.late %}<div class="muted">{{ cell.late }} late{% if cell.on_time_kept %} &middot; {{ cell.on_time_kept }} with an on-time version (as of the deadline) kept{% endif %}</div>{% endif %}
                 {% else %}
                   <span class="pill mute">Not set up</span>
                 {% endif %}

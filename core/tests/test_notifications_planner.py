@@ -9,10 +9,10 @@ from django.test import override_settings
 from django.test.utils import CaptureQueriesContext
 
 from core.models import (
-    NotificationDelivery,
     NotificationOptIn,
     NotificationSettings,
     NotifiedItemState,
+    OutboundEmail,
 )
 from core.notifications import optin as optins
 from core.notifications.planner import plan_all, plan_tournament
@@ -94,7 +94,7 @@ def plan(w, now, **kw):
 
 
 def deliveries(kind=None):
-    qs = NotificationDelivery.objects.all()
+    qs = OutboundEmail.objects.all()
     return qs.filter(kind=kind) if kind else qs
 
 
@@ -113,9 +113,11 @@ def test_reminder_goes_out_exactly_at_start_minus_lead_and_not_again(world):
     assert not deliveries()
     plan(world, at(13, 30))
     reminder = deliveries("reminder").get()
-    assert reminder.email == "h@example.test" and "Away FC" in reminder.payload["lines"][0]
+    assert reminder.to_email == "h@example.test" and "Away FC" in reminder.payload["lines"][0]
     assert reminder.payload["expires_at"] == at(14).isoformat()
     assert list(reminder.teams.all()) == [world.home]
+    assert reminder.team == world.home and reminder.team_name == world.home.name
+    assert reminder.sport == world.home.league.league_type
     plan(world, at(13, 31))
     plan(world, at(13, 31))
     assert deliveries("reminder").count() == 1
@@ -157,7 +159,7 @@ def test_a_member_without_an_optin_gets_nothing(world):
     world.home.contacts.create(email="member@example.test", kind="member")
     plan(world, at(8))
     plan(world, at(13, 40))
-    assert set(deliveries().values_list("email", flat=True)) == {"h@example.test"}
+    assert set(deliveries().values_list("to_email", flat=True)) == {"h@example.test"}
 
 
 # --- what never sends -------------------------------------------------------------------------
@@ -302,13 +304,13 @@ def test_referee_added_and_unassigned(world):
     assignment = MatchRefereeFactory(match=world.match, referee=referee)
     plan(world, at(9, 0))
     plan(world, at(9, 10))
-    change = deliveries("change").get(email=ref_user.email)
+    change = deliveries("change").get(to_email=ref_user.email)
     assert change.for_referee and change.payload["lines"][0].startswith("New: Refereeing")
     assert "Table 3" in change.payload["lines"][0]
     assignment.delete()
     plan(world, at(10, 0))
     plan(world, at(10, 10))
-    assert deliveries("change").filter(email=ref_user.email).count() == 2
+    assert deliveries("change").filter(to_email=ref_user.email).count() == 2
 
 
 def test_team_messages_never_carry_referee_names_contacts_or_tokens(world):
@@ -325,7 +327,7 @@ def test_team_messages_never_carry_referee_names_contacts_or_tokens(world):
     plan(world, at(9, 0))
     plan(world, at(9, 10))
     plan(world, at(14, 40))
-    for d in deliveries().filter(email="h@example.test"):
+    for d in deliveries().filter(to_email="h@example.test"):
         blob = str(d.payload) + d.subject
         assert "Whistle" not in blob and "other-contact" not in blob
         assert "token" not in blob.lower()
@@ -389,7 +391,7 @@ def test_a_recipient_at_the_cap_keeps_changes_pending_for_the_next_window(world)
     plan(world, at(9, 0))
     plan(world, at(9, 10))
     assert deliveries("change").count() == 1
-    NotificationDelivery.objects.update(created_at=at(9, 10))
+    OutboundEmail.objects.update(created_at=at(9, 10))
     move(world, 16)
     plan(world, at(9, 20))
     plan(world, at(9, 31))
@@ -469,7 +471,7 @@ def test_the_number_of_queries_does_not_grow_with_the_number_of_teams():
         with CaptureQueriesContext(connection) as ctx:
             plan_tournament(tournament, at(13, 40))
         counts.append(len(ctx))
-        assert NotificationDelivery.objects.filter(tournament=tournament).count() == teams
+        assert OutboundEmail.objects.filter(tournament=tournament).count() == teams
     assert counts[0] == counts[1], counts
 
 

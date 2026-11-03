@@ -6,7 +6,7 @@ import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
 
-from core.models import EventBlock, StaffGrant, Team, Tournament, TournamentMembership
+from core.models import EventBlock, StaffGrant, Stage, Team, Tournament, TournamentMembership
 from core.setup_copy import copy_setup
 from core.tests.factories import (
     FieldFactory,
@@ -16,6 +16,7 @@ from core.tests.factories import (
     TournamentFactory,
     UserFactory,
     VolunteerFactory,
+    make_event_block,
 )
 from rescue.models import RescueField, RescueLeagueConfig, RescueRankingConfig, RescueRound
 from rescue.tests.factories import RescueFieldFactory, RescueRoundFactory
@@ -93,7 +94,7 @@ def source():
         kind="blocked",
         grid_after="restart",
     )
-    EventBlock.objects.create(
+    make_event_block(
         tournament=t,
         name="Awards",
         date=D(2025, 7, 3),
@@ -101,7 +102,7 @@ def source():
         ends_at=datetime.time(16),
         kind="blocked",
         grid_after="keep",
-        league=sir,
+        leagues=[sir],
     )
     LeagueInspectionProfileFactory(league=sir, category="infrared", robots_per_team=2)
     InspectionCustomItemFactory(tournament=t, league=sir, label="Bring a spare battery")
@@ -163,13 +164,13 @@ def test_the_setup_is_copied_and_remapped(source):
         D(2026, 8, 12),
     ]
     opening, awards = target.event_blocks.order_by("date")
-    assert (opening.name, opening.date, opening.grid_after, opening.league) == (
+    assert (opening.name, opening.date, opening.grid_after, list(opening.leagues.all())) == (
         "Opening",
         D(2026, 8, 10),
         "restart",
-        None,
+        [],
     )
-    assert (awards.date, awards.league) == (D(2026, 8, 12), sir)
+    assert (awards.date, list(awards.leagues.all())) == (D(2026, 8, 12), [sir])
     assert (sir.inspection_profile.category, sir.inspection_profile.robots_per_team) == (
         "infrared",
         2,
@@ -185,6 +186,27 @@ def test_the_setup_is_copied_and_remapped(source):
     ]
     assert report.counts["leagues"] == 2 and report.counts["tables"] == 1
     assert report.dropped == []
+
+
+def test_a_block_of_several_leagues_keeps_all_of_them_in_the_copy(source):
+    both = list(source.leagues.order_by("order"))
+    make_event_block(
+        tournament=source,
+        name="Joint briefing",
+        date=D(2025, 7, 2),
+        starts_at=datetime.time(8),
+        ends_at=datetime.time(8, 30),
+        kind="blocked",
+        grid_after="keep",
+        leagues=both,
+    )
+    target = _target()
+    copy_setup(source, target)
+    copied = target.event_blocks.get(name="Joint briefing")
+    assert sorted(copied.leagues.values_list("abbrev", flat=True)) == sorted(
+        lg.abbrev for lg in both
+    )
+    assert set(copied.leagues.values_list("pk", flat=True)).isdisjoint(lg.pk for lg in both)
 
 
 def test_nothing_personal_or_recorded_is_copied(source):
@@ -313,3 +335,38 @@ def test_an_archived_source_can_be_copied(client, source):
     assert Tournament.objects.get(slug="this-year").leagues.count() == 2
     source.refresh_from_db()
     assert source.is_archived
+
+
+def test_a_rescue_tournament_made_from_the_catalog_is_copied_whole():
+    """Q3: leagues, stages, subleague, ranking, rounds and fields of a catalog Rescue league."""
+    from core.league_catalog import BY_KEY
+    from core.league_setup import create_catalog_leagues
+
+    src = TournamentFactory(start_date=D(2025, 7, 1), end_date=D(2025, 7, 2))
+    maze, line = create_catalog_leagues(src, [BY_KEY["rescue_maze_entry"], BY_KEY["rescue_line"]])
+    RescueRankingConfig.objects.create(
+        stage=maze.stages.get(name="Main competition"), mode="SUM_OF_BEST_N_GAMES", best_n=3
+    )
+    RescueRoundFactory(tournament=src, name="Round 1")
+    RescueFieldFactory(tournament=src, name="Arena A")
+    target = TournamentFactory(start_date=D(2026, 8, 10), end_date=D(2026, 8, 11))
+    report = copy_setup(src, target)
+    copies = {lg.abbrev: lg for lg in target.leagues.all()}
+    assert set(copies) == {"RME", "RL"}
+    assert [lg.pk for lg in copies.values()] != [maze.pk, line.pk]
+    assert copies["RME"].catalog_key == "rescue_maze_entry"
+    assert copies["RME"].rescue_config.subleague == "maze_entry"
+    assert copies["RL"].rescue_config.subleague == "line"
+    for copy in copies.values():
+        assert sorted(copy.stages.values_list("name", flat=True)) == [
+            "Main competition",
+            "Technical Challenge",
+        ]
+    ranking = copies["RME"].stages.get(name="Main competition").rescue_ranking_config
+    assert ranking.best_n == 3
+    assert RescueRound.objects.filter(tournament=target, name="Round 1").exists()
+    assert RescueField.objects.filter(tournament=target, name="Arena A").exists()
+    assert report.counts["leagues"] == 2
+    # The copy is its own: the source keeps its league, stages and config.
+    assert RescueLeagueConfig.objects.filter(league__tournament=src).count() == 2
+    assert Stage.objects.filter(league__tournament=src).count() == 4

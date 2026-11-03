@@ -257,7 +257,7 @@ def slot_changes(placement) -> bool:
 
 
 def soft_blocked_overlaps(placement, state) -> list:
-    """The soft blocks (imported "avoid this time" entries) that overlap the proposed slot."""
+    """The soft blocks ("avoid this time" entries) that overlap the proposed slot."""
     from soccer.scheduling import soft_overlaps
 
     return soft_overlaps(placement.match, placement.start, state)

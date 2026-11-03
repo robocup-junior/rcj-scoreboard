@@ -14,7 +14,7 @@ class LeaguesStepForm(forms.Form):
     """Which catalog leagues the tournament has, and the soccer slot and grid start for all.
 
     Unticking an existing league removes it, after a confirmation, when nothing hangs off it
-    (the picker's rule: no teams, stages or fields). A league with data stays, its box locked,
+    (the picker's rule: no teams, stage entries, matches or results; empty stages go with it). A league with data stays, its box locked,
     with a link to its delete page. ``use_shared`` is opt-in per league: a league with a slot
     length or grid start of its own keeps it unless its box is ticked.
     """
@@ -23,7 +23,7 @@ class LeaguesStepForm(forms.Form):
         label="Leagues",
         required=False,
         widget=forms.CheckboxSelectMultiple,
-        help_text="Tick the leagues this tournament runs. The others are coming later.",
+        help_text="Tick the leagues this tournament runs. OnStage is coming later.",
     )
     slot_minutes = forms.IntegerField(
         label="Soccer slot length (minutes)",
@@ -64,8 +64,13 @@ class LeaguesStepForm(forms.Form):
         schedule: ScheduleTemplate = tournament.schedule_template
         if not self.is_bound:
             # Only what the picker can create today; the template may list leagues still to come.
+            # Rescue leagues are offered, never pre-ticked.
             preticked = (
-                {k for k in template.preticked if BY_KEY[k].selectable}
+                {
+                    k
+                    for k in template.preticked
+                    if BY_KEY[k].selectable and BY_KEY[k].league_type == "soccer"
+                }
                 if template and not self.existing
                 else set()
             )

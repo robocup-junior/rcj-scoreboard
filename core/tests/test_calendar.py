@@ -17,7 +17,7 @@ from core.calendar import (
 )
 from core.models import EventBlock
 from core.roles import Cap
-from core.tests.factories import LeagueFactory, StageFactory, TournamentFactory
+from core.tests.factories import LeagueFactory, StageFactory, TournamentFactory, make_event_block
 from soccer.tests.scheduling_helpers import at, open_field, pending_match, scheduled_match
 
 pytestmark = pytest.mark.django_db
@@ -252,7 +252,7 @@ def test_the_league_filter_cuts_matches_and_scoped_blocks(host_client, tournamen
     field = open_field(tournament)
     scheduled_match(stage, start=at(tournament, 9), field=field)
     scheduled_match(other_stage, start=at(tournament, 10), field=field)
-    EventBlock.objects.create(
+    make_event_block(
         tournament=tournament,
         name="Only OTH",
         date=tournament.start_date,
