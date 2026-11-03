@@ -144,7 +144,7 @@
                   <a class="btn btn-sm"
                      href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Standings</a>
                   {% if stage.next_step %}
-                    <a class="btn btn-sm btn-primary" href="{{ stage.next_step.url }}">{{ stage.next_step.label }}</a>
+                    <a class="stage-step" style="font-weight:500;white-space:nowrap" href="{{ stage.next_step.url }}">{{ stage.next_step.title }} →</a>
                   {% endif %}
                 {% endif %}
               </span>
@@ -167,7 +167,7 @@
                        href="{% url 'tournament:stage_create_next' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Add a stage after this…</a>
                   {% endif %}
                   {% if "schedule.edit" in caps and stage.advance_state %}{% with state=stage.advance_state %}
-                    {% if state.is_eligible and stage.next_step.kind == "swiss_round" %}
+                    {% if state.is_eligible and stage.next_step.step == "swiss_round" %}
                       {# Swiss rounds remain: advancing now ends this stage early. #}
                       <a class="btn btn-sm"
                          href="{% url 'soccer:advance_preview' slug=tournament.slug abbrev=league.abbrev pk=stage.advance_target_pk %}"

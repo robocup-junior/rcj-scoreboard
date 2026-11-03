@@ -5,8 +5,8 @@ import pytest
 from django.urls import reverse
 
 from core.models import StageEntry, StageRound
+from core.stage_summary import fixture_summaries
 from core.tests.factories import StageEntryFactory, StageFactory, StageRoundFactory
-from core.views.league import _fixture_summaries
 from soccer.fixtures import (
     FixtureGenerationError,
     generate_round_robin,
@@ -141,7 +141,7 @@ class TestSingleElimPlan:
         generate_single_elim(stage)
         assert Match.objects.filter(stage=stage).count() == matches
         # The league page counts the generated bracket the same way.
-        assert _fixture_summaries(stage.league, [stage])[stage.pk].round_count == rounds
+        assert fixture_summaries([stage])[stage.pk].round_count == rounds
 
     @pytest.mark.parametrize("n", [0, 1, 8])
     def test_entry_count_outside_bracket_fails(self, make_stage, n):
@@ -179,7 +179,7 @@ class TestPageAndFinalThirdPlans:
         assert (plan.predicted_match_count, plan.predicted_round_count) == (matches, rounds)
         generate_single_elim(stage)
         assert Match.objects.filter(stage=stage).count() == matches
-        assert _fixture_summaries(stage.league, [stage])[stage.pk].round_count == rounds
+        assert fixture_summaries([stage])[stage.pk].round_count == rounds
 
     @pytest.mark.parametrize(
         ("knockout_format", "bracket", "n", "message"),
