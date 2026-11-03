@@ -194,7 +194,7 @@ class RefereePlanApplyView(_PlanMixin, View):
         except MovesNeedConfirmation as exc:
             messages.error(
                 request,
-                f"{exc} Tick the box to confirm moving referees that are not pinned.",
+                f"{exc} Tick the box to apply anyway.",
             )
             return redirect(preview)
         if outcome.applied:
@@ -204,5 +204,5 @@ class RefereePlanApplyView(_PlanMixin, View):
                 f"{outcome.created} assigned, {outcome.deleted} removed.",
             )
         for code, why in outcome.refused:
-            messages.warning(request, f"{code} was not changed: {why}")
+            messages.warning(request, f"{code} was not changed. {why}")
         return redirect(preview if outcome.refused else self.plan_url())
