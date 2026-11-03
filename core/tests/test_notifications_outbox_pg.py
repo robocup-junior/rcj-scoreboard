@@ -7,8 +7,9 @@ import pytest
 from django.core import mail
 from django.db import connection, connections
 from django.test import override_settings
+from django.utils import timezone
 
-from core.models import NotificationDelivery, NotificationSettings
+from core.models import NotificationSettings, OutboundEmail
 from core.notifications import outbox
 from core.tests.factories import TournamentFactory
 
@@ -23,11 +24,12 @@ def test_parallel_drains_send_each_delivery_once():
         tournament = TournamentFactory()
         NotificationSettings.objects.create(tournament=tournament, enabled=True)
         for i in range(12):
-            NotificationDelivery.objects.create(
+            OutboundEmail.objects.create(
                 tournament=tournament,
-                email=f"p{i}@example.test",
+                to_email=f"p{i}@example.test",
                 kind="reminder",
                 subject="s",
+                send_after=timezone.now(),
                 payload={"heading": "s"},
             )
         barrier = threading.Barrier(2)
@@ -43,7 +45,7 @@ def test_parallel_drains_send_each_delivery_once():
             sent = sum(pool.map(lambda _: run(), range(2)))
         assert sent == 12
         assert len(mail.outbox) == 12
-        assert NotificationDelivery.objects.filter(status="sent").count() == 12
+        assert OutboundEmail.objects.filter(status="sent").count() == 12
 
 
 def test_two_planners_racing_queue_one_reminder():
@@ -80,4 +82,4 @@ def test_two_planners_racing_queue_one_reminder():
 
     with ThreadPoolExecutor(2) as pool:
         list(pool.map(run, range(2)))
-    assert NotificationDelivery.objects.filter(kind="reminder").count() == 1
+    assert OutboundEmail.objects.filter(kind="reminder").count() == 1

@@ -219,11 +219,19 @@ class _MailScopeMixin(CapabilityRequiredMixin):
     def mail_teams(self):
         return Team.objects.filter(league__in=self.mail_leagues())
 
+    def mail_sports(self) -> list[str]:
+        """Sports (``League.Type`` values) in which the caller holds ``mail.send``."""
+        return [
+            sport for sport in League.Type.values if Cap.MAIL_SEND in self.staff.caps(sport=sport)
+        ]
+
     def mail_emails(self):
+        """Mail a committee sees is chosen by the sport stored on the mail, so it stays
+        visible after its team is deleted. Hosts and admins see all of it."""
         emails = OutboundEmail.objects.filter(tournament=self.tournament)
         if self.staff.everything:
             return emails
-        return emails.filter(team__league__in=self.mail_leagues())
+        return emails.filter(sport__in=self.mail_sports())
 
 
 # ---------------------------------------------------------------------------
@@ -354,6 +362,8 @@ class MailComposeView(_MailScopeMixin, View):
                 outbound = OutboundEmail.objects.create(
                     tournament=self.tournament,
                     team=team,
+                    sport=team.league.league_type,
+                    team_name=team.name,
                     tracking_token=tracking_token,
                     to_email=email,
                     subject=subject,

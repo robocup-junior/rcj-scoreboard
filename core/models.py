@@ -899,7 +899,6 @@ from core.models_volunteer import (  # noqa: E402
     VolunteerRole,
 )
 from core.notification_models import (  # noqa: E402, F401
-    NotificationDelivery,
     NotificationOptIn,
     NotificationRecipientState,
     NotificationSettings,

@@ -439,19 +439,19 @@ def test_sent_log_lists_rows_and_filters_by_team_and_subject(host_client, tourna
     OutboundEmailFactory(
         tournament=tournament, team=t1, subject="Welcome pack", to_email="a@x.test"
     )
-    OutboundEmailFactory(tournament=tournament, team=t2, subject="Reminder", to_email="b@x.test")
+    OutboundEmailFactory(tournament=tournament, team=t2, subject="Nudge", to_email="b@x.test")
 
     resp = host_client.get(_sent_log_url(tournament))
     assert resp.status_code == 200
     assert b"Welcome pack" in resp.content
-    assert b"Reminder" in resp.content
+    assert b"Nudge" in resp.content
 
     resp = host_client.get(_sent_log_url(tournament), {"team": t1.pk})
     assert b"Welcome pack" in resp.content
-    assert b"Reminder" not in resp.content
+    assert b"Nudge" not in resp.content
 
-    resp = host_client.get(_sent_log_url(tournament), {"q": "remind"})
-    assert b"Reminder" in resp.content
+    resp = host_client.get(_sent_log_url(tournament), {"q": "nudge"})
+    assert b"Nudge" in resp.content
     assert b"Welcome pack" not in resp.content
 
 
@@ -882,3 +882,54 @@ def test_the_confirm_page_does_not_hide_the_mentors_only_choice(host_client, tou
     resp = host_client.post(_compose_url(tournament), _body(one, two, mentors_only="on"))
     assert resp.context["recipient_count"] == 2
     assert b'name="mentors_only" value="on"' in resp.content
+
+
+# --- mail outlives its team (Q4) ----------------------------------------------------
+
+
+def test_each_mail_stores_its_sport_and_team_name_when_sent(client, two_sports):
+    t = two_sports["tournament"]
+    client.force_login(make_caller("host", t))
+    client.post(_compose_url(t), _compose_post(t, two_sports["rescue_team"]))
+
+    sent = OutboundEmail.objects.get(subject="Hello")
+    assert (sent.sport, sent.team_name) == ("rescue", "Rescuers")
+    assert two_sports["soccer_email"].sport == "soccer"
+    assert two_sports["soccer_email"].team_name == "Kickers"
+
+
+def test_committee_keeps_the_mail_of_a_deleted_team_and_its_name(client, two_sports):
+    t = two_sports["tournament"]
+    two_sports["rescue_team"].delete()  # stays possible: no PROTECT
+    two_sports["rescue_email"].refresh_from_db()
+    assert two_sports["rescue_email"].team_id is None
+
+    client.force_login(_committee(t, "rescue.committee"))
+    log = client.get(_sent_log_url(t))
+    assert b"To rescue" in log.content and b"Rescuers" in log.content
+    assert b"To soccer" not in log.content
+    assert client.get(_detail_url(t, two_sports["rescue_email"])).status_code == 200
+    assert client.get(_detail_url(t, two_sports["soccer_email"])).status_code == 404
+
+    # Another sport's committee never gains it, and hosts keep it.
+    client.force_login(_committee(t, "soccer.committee"))
+    assert b"To rescue" not in client.get(_sent_log_url(t)).content
+    client.force_login(make_caller("host", t))
+    assert b"Rescuers" in client.get(_sent_log_url(t)).content
+
+
+def test_the_backfill_copies_sport_and_name_from_the_team(two_sports):
+    import importlib
+
+    from django.apps import apps
+
+    migration = importlib.import_module(
+        "core.migrations.0043_backfill_outboundemail_sport_team_name"
+    )
+    OutboundEmail.objects.update(sport="", team_name="")
+    migration.backfill(apps, None)
+
+    rescue = OutboundEmail.objects.get(subject="To rescue")
+    soccer = OutboundEmail.objects.get(subject="To soccer")
+    assert (rescue.sport, rescue.team_name) == ("rescue", "Rescuers")
+    assert (soccer.sport, soccer.team_name) == ("soccer", "Kickers")
