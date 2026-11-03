@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0036_organizer_requests_and_setup_checklist'),
+        ('core', '0048_organizer_requests_and_setup_checklist'),
     ]
 
     operations = [
