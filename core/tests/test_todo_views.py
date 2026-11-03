@@ -144,7 +144,7 @@ def rescue(public_tournament):
     from rescue.league_provisioning import provision_rescue_league
 
     league = LeagueFactory(
-        tournament=public_tournament, abbrev="RL", name="Line", league_type="rescue", order=5
+        tournament=public_tournament, abbrev="RL", name="Line", league_type="rescue", order=50
     )
     provision_rescue_league(league, "line")
     return league
@@ -205,11 +205,9 @@ def test_a_committee_sees_dismiss_buttons_only_where_it_may_act(client_for, socc
     client = client_for("soccer.committee")
     soccer_body = client.get(_league_url(soccer)).content.decode()
     assert "/todo/dismiss/" in soccer_body
-    # Rescue items it only sees on the dashboard: muted, with no Dismiss.
+    # Rescue items are not its business: no row, and no link the pages would refuse.
     dash = client.get(_dashboard(soccer.tournament)).content.decode()
-    assert 'data-todo-league="RL"' in dash
-    rescue_part = dash[dash.index('data-todo-league="RL"') :].split("</section>")[0]
-    assert "/todo/dismiss/" not in rescue_part
+    assert 'data-todo-league="RL"' not in dash
 
 
 def test_dismissing_on_an_archived_tournament_is_refused(host_client, soccer):
