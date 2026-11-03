@@ -1,4 +1,4 @@
-"""Render one ``NotificationDelivery`` into a tracked ``OutboundEmail`` body.
+"""Render one queued notification (an ``OutboundEmail``) into its tracked body.
 
 The payload says what to write (``heading``, ``lines``, an optional ``link_path`` and
 ``manage_path``); this module owns the wording around it. Autoescape is on for the HTML,
@@ -17,7 +17,7 @@ from django.conf import settings
 from django.template.loader import render_to_string
 from django.urls import reverse
 
-from core.models import NotificationDelivery, OutboundEmail
+from core.models import OutboundEmail
 
 
 class BaseUrlMissing(Exception):
@@ -40,7 +40,7 @@ class Rendered:
     headers: dict = field(default_factory=dict)
 
 
-def render_delivery(delivery: NotificationDelivery, tracking_token: str | None = None) -> Rendered:
+def render_delivery(delivery: OutboundEmail, tracking_token: str | None = None) -> Rendered:
     """Subject, bodies, tracking links and mail headers for ``delivery``."""
     token = tracking_token or secrets.token_urlsafe(32)
     payload = delivery.payload or {}
@@ -79,19 +79,11 @@ def render_delivery(delivery: NotificationDelivery, tracking_token: str | None =
     )
 
 
-def create_outbound(delivery: NotificationDelivery, rendered: Rendered) -> OutboundEmail:
-    teams = list(delivery.teams.all()[:2])
-    outbound = OutboundEmail.objects.create(
-        tournament=delivery.tournament,
-        kind=OutboundEmail.Kind.NOTIFICATION,
-        team=teams[0] if len(teams) == 1 else None,
-        tracking_token=rendered.tracking_token,
-        to_email=delivery.email,
-        subject=rendered.subject,
-        html_body=rendered.html,
-        plain_body=rendered.plain,
-        status=OutboundEmail.Status.QUEUED,
-        click_map=rendered.click_map,
-    )
-    outbound.record_event("queued")
-    return outbound
+def apply_rendered(mail: OutboundEmail, rendered: Rendered) -> None:
+    """Write the rendered bodies and tracking links onto the queued row."""
+    mail.subject = rendered.subject
+    mail.html_body = rendered.html
+    mail.plain_body = rendered.plain
+    mail.tracking_token = rendered.tracking_token
+    mail.click_map = rendered.click_map
+    mail.save(update_fields=["subject", "html_body", "plain_body", "tracking_token", "click_map"])

@@ -8,7 +8,7 @@ from django.core.cache import cache
 from django.test import Client, override_settings
 from django.urls import reverse
 
-from core.models import NotificationDelivery, NotificationSettings, TeamFollow
+from core.models import NotificationSettings, OutboundEmail, TeamFollow
 from core.notifications import outbox
 from core.notifications.audience import audience
 from core.notifications.planner import plan_tournament
@@ -67,7 +67,7 @@ def test_follow_queues_one_confirmation_and_says_nothing_specific(client, world)
     assert b"If this address can receive mail" in response.content
     f = TeamFollow.objects.get()
     assert f.confirmed_at is None and not f.active
-    d = NotificationDelivery.objects.get()
+    d = OutboundEmail.objects.get()
     assert d.kind == "follow_confirm" and d.payload["link_path"] == f"/notify/confirm/{f.token}/"
     assert list(d.teams.all()) == [world.team]
 
@@ -79,7 +79,7 @@ def test_the_answer_is_the_same_for_an_address_already_following(client, world):
     f.save()
     second = follow(client, world, follow=True).content
     assert b"If this address can receive mail" in second
-    assert NotificationDelivery.objects.count() == 1  # nothing more sent
+    assert OutboundEmail.objects.count() == 1  # nothing more sent
     assert first and second
 
 
@@ -150,7 +150,7 @@ def test_followers_get_public_matches_and_never_draft_stage_matches(world):
         )
     plan_tournament(world.tournament, dt.datetime(2030, 3, 14, 8, tzinfo=dt.UTC))
     plan_tournament(world.tournament, dt.datetime(2030, 3, 14, 13, 40, tzinfo=dt.UTC))
-    d = NotificationDelivery.objects.get(kind="reminder")
+    d = OutboundEmail.objects.get(kind="reminder")
     assert "PublicRival" in str(d.payload) and "DraftRival" not in str(d.payload)
     assert d.payload["manage_path"].startswith("/notify/follow/")
 
@@ -165,16 +165,16 @@ def test_the_confirmation_mail_is_sent_through_the_outbox(client, world):
 def test_limits_per_address_per_ip_and_site_wide_give_the_same_answer_and_no_mail(client, world):
     for _ in range(4):
         follow(client, world, "same@example.test")
-    assert NotificationDelivery.objects.filter(email="same@example.test").count() == 3
+    assert OutboundEmail.objects.filter(to_email="same@example.test").count() == 3
     cache.clear()
     for i in range(12):
         follow(client, world, f"p{i}@example.test")
-    assert NotificationDelivery.objects.filter(email__startswith="p").count() == 10
+    assert OutboundEmail.objects.filter(to_email__startswith="p").count() == 10
     cache.clear()
     with override_settings(FOLLOW_EMAILS_PER_HOUR=1):
         r = follow(client, world, "late@example.test", follow=True)
         assert b"If this address can receive mail" in r.content
-    assert not NotificationDelivery.objects.filter(email="late@example.test").exists()
+    assert not OutboundEmail.objects.filter(to_email="late@example.test").exists()
 
 
 def test_off_by_default_and_archived_tournaments_refuse(client, world):
@@ -213,8 +213,8 @@ def test_archiving_deletes_follows_and_item_state(world):
 
 
 def test_only_hosts_see_follower_addresses_in_the_log(client, world):
-    d = NotificationDelivery.objects.create(
-        tournament=world.tournament, email="v@example.test", kind="follow_confirm", subject="c"
+    d = OutboundEmail.objects.create(
+        tournament=world.tournament, to_email="v@example.test", kind="follow_confirm", subject="c"
     )
     d.teams.add(world.team)
     log = reverse("tournament:notification_log", kwargs={"slug": world.tournament.slug})

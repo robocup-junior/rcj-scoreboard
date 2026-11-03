@@ -50,9 +50,8 @@ def test_site_scope_is_only_the_allowlist():
 UNAUDITED = {
     "core.PendingToast": "transient UI message",
     "core.UserPreference": "personal UI state",
-    "core.OutboundEmail": "the send log is its own record",
+    "core.OutboundEmail": "the send log (composed mail and notifications) is its own record",
     "core.MailTemplate": "not yet decided: mail wording",
-    "core.NotificationDelivery": "the notification outbox is itself the log of what was sent",
     "core.NotificationRecipientState": "planner bookkeeping: who was baselined",
     "core.NotifiedItemState": "planner bookkeeping: what each person was last told",
     "core.TeamFollow": (
