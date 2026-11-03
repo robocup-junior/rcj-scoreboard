@@ -115,7 +115,7 @@ class TodoSport:
     items: Callable[[League, TodoContext], list[TodoItem]]
 
 
-_SPORT_MODULES = {"soccer": "soccer.todo", "rescue": "rescue.todo"}
+_SPORT_MODULES = {"soccer": "soccer.todo"}
 
 
 def sport_for(league_type: str) -> TodoSport | None:
@@ -326,7 +326,7 @@ def all_done(items: Iterable[TodoItem]) -> bool:
 def can_dismiss(staff, item: TodoItem) -> bool:
     """Hosts dismiss anywhere; a committee member only in leagues of their own sport.
 
-    Items no league owns (referees, rescue fields and rounds) stay host-only. The check is
+    Items no league owns (the referees) stay host-only. The check is
     the league's ``league.configure`` capability, which a committee holds per sport.
     """
     if item.league is None:

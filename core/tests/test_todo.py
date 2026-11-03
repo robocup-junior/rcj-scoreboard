@@ -6,7 +6,6 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from core.models import League, TodoDismissal
-from core.roles import Cap
 from core.scopes import StaffSnapshot
 from core.tests.factories import (
     FieldFactory,
@@ -29,7 +28,6 @@ from core.todo import (
     tournament_todo,
     visible_items,
 )
-from rescue.tests import factories as rescue_factories
 from soccer.fixtures import generate_single_elim, generate_swiss_round
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
 from soccer.tests.factories import (
@@ -297,63 +295,6 @@ def test_unfinished_stage_has_no_final_ranking_step(soccer):
     _setup_done(soccer)
     _swiss(soccer)
     assert _by_step(_items(soccer), "final_ranking").ready is False
-
-
-# --- rescue -------------------------------------------------------------------------------
-
-
-@pytest.fixture
-def rescue(tournament):
-    league = LeagueFactory(tournament=tournament, abbrev="RL", name="Line", league_type="rescue")
-    from rescue.league_provisioning import provision_rescue_league
-
-    provision_rescue_league(league, "line")
-    return league
-
-
-def test_rescue_document_deadline_drives_urgency(rescue):
-    from rescue.documents import DocumentConfig
-
-    item = _by_step(_items(rescue), "documents")
-    assert item.required
-    assert item.cap == Cap.DOCS_CONFIGURE
-    assert item.due is None
-    assert item.urgency(datetime.datetime.now(UTC)) == Urgency.NO_DATE
-    deadline = datetime.datetime(2099, 3, 1, 12, tzinfo=UTC)
-    rescue_factories.RescueDocumentConfigFactory(league=rescue, default_deadline=deadline)
-    item = _by_step(_items(rescue), "documents")
-    assert item.due == deadline
-    assert not item.done
-    late = _by_step(_items(rescue, now=deadline + datetime.timedelta(days=1)), "documents")
-    assert late.done
-    assert DocumentConfig.objects.filter(league=rescue).count() == 1
-
-
-def test_rescue_setup_items_and_main_stage_map(rescue):
-    items = _items(rescue)
-    stage = rescue.stages.get(name="Main competition")
-    assert not _by_step(items, "map", stage).done
-    assert not _by_step(items, "ranking_settings", stage).required
-    rescue_factories.RescueMapFactory(stage=stage)
-    rescue_factories.RescueFieldFactory(tournament=rescue.tournament)
-    rescue_factories.RescueRoundFactory(tournament=rescue.tournament)
-    TeamFactory(league=rescue)
-    items = _items(rescue)
-    for step in ("map", "fields", "rounds", "teams"):
-        assert _by_step(items, step, stage if step == "map" else None).done, step
-
-
-def test_rescue_run_past_its_start_without_a_score_is_overdue(rescue):
-    stage = rescue.stages.get(name="Main competition")
-    start = datetime.datetime(2099, 1, 1, 9, tzinfo=UTC)
-    rescue_factories.RescueRunFactory(stage=stage, start_time=start)
-    now = start + datetime.timedelta(minutes=30)
-    item = _by_step(_items(rescue, now=now), "enter_results", stage)
-    assert not item.done
-    assert item.due == start
-    assert item.urgency(now) == Urgency.OVERDUE
-    before = _by_step(_items(rescue, now=start - datetime.timedelta(hours=1)), "enter_results")
-    assert before.done
 
 
 # --- urgency ------------------------------------------------------------------------------

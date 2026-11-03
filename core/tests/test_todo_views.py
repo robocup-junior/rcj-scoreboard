@@ -139,17 +139,6 @@ def test_people_without_league_rights_cannot_dismiss(client_for, soccer, role):
     assert not TodoDismissal.objects.exists()
 
 
-@pytest.fixture
-def rescue(public_tournament):
-    from rescue.league_provisioning import provision_rescue_league
-
-    league = LeagueFactory(
-        tournament=public_tournament, abbrev="RL", name="Line", league_type="rescue", order=5
-    )
-    provision_rescue_league(league, "line")
-    return league
-
-
 def test_a_committee_dismisses_and_undoes_in_its_own_sport(client_for, soccer):
     committee = client_for("soccer.committee")
     response = _post(committee, "todo_dismiss", soccer.tournament, key=_key(soccer))
@@ -161,26 +150,12 @@ def test_a_committee_dismisses_and_undoes_in_its_own_sport(client_for, soccer):
     assert not TodoDismissal.objects.exists()
 
 
-def test_a_rescue_committee_dismisses_in_rescue_leagues(client_for, rescue):
-    response = _post(
-        client_for("rescue.committee"), "todo_dismiss", rescue.tournament, key=_key(rescue)
-    )
-    assert response.status_code == 302
-    assert TodoDismissal.objects.filter(key=_key(rescue)).exists()
-
-
-@pytest.mark.parametrize(
-    ("role", "other"), [("soccer.committee", "rescue"), ("rescue.committee", "soccer")]
-)
-def test_a_committee_cannot_dismiss_or_undo_in_another_sport(
-    client_for, soccer, rescue, role, other
-):
-    league = rescue if other == "rescue" else soccer
-    client = client_for(role)
-    assert _post(client, "todo_dismiss", league.tournament, key=_key(league)).status_code == 403
+def test_a_committee_cannot_dismiss_or_undo_in_another_sport(client_for, soccer):
+    client = client_for("rescue.committee")
+    assert _post(client, "todo_dismiss", soccer.tournament, key=_key(soccer)).status_code == 403
     assert not TodoDismissal.objects.exists()
-    TodoDismissal.objects.create(tournament=league.tournament, key=_key(league))
-    assert _post(client, "todo_restore", league.tournament, key=_key(league)).status_code == 403
+    TodoDismissal.objects.create(tournament=soccer.tournament, key=_key(soccer))
+    assert _post(client, "todo_restore", soccer.tournament, key=_key(soccer)).status_code == 403
     assert TodoDismissal.objects.count() == 1
 
 
@@ -201,15 +176,10 @@ def test_items_no_league_owns_stay_host_only(client_for, host_client, soccer):
     )
 
 
-def test_a_committee_sees_dismiss_buttons_only_where_it_may_act(client_for, soccer, rescue):
+def test_a_committee_sees_dismiss_buttons_only_where_it_may_act(client_for, soccer):
     client = client_for("soccer.committee")
     soccer_body = client.get(_league_url(soccer)).content.decode()
     assert "/todo/dismiss/" in soccer_body
-    # Rescue items it only sees on the dashboard: muted, with no Dismiss.
-    dash = client.get(_dashboard(soccer.tournament)).content.decode()
-    assert 'data-todo-league="RL"' in dash
-    rescue_part = dash[dash.index('data-todo-league="RL"') :].split("</section>")[0]
-    assert "/todo/dismiss/" not in rescue_part
 
 
 def test_dismissing_on_an_archived_tournament_is_refused(host_client, soccer):
@@ -236,14 +206,14 @@ def test_dashboard_groups_by_league(host_client, public_tournament):
         tournament=public_tournament, abbrev="S1", name="First", league_type="soccer", order=1
     )
     LeagueFactory(
-        tournament=public_tournament, abbrev="RL", name="Line", league_type="rescue", order=2
+        tournament=public_tournament, abbrev="S2", name="Second", league_type="soccer", order=2
     )
     body = host_client.get(_dashboard(public_tournament)).content.decode()
     assert 'id="todo-dashboard"' in body
-    positions = [body.index(f'data-todo-league="{key}"') for key in ("tournament", "S1", "RL")]
+    positions = [body.index(f'data-todo-league="{key}"') for key in ("tournament", "S1", "S2")]
     assert positions == sorted(positions)
     assert "Whole tournament" in body
-    assert 'data-todo-league="S1"' in body and 'data-todo-league="RL"' in body
+    assert 'data-todo-league="S1"' in body and 'data-todo-league="S2"' in body
     assert "aria-expanded" in body
     assert one.name in body
 
