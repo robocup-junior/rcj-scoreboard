@@ -332,13 +332,27 @@ class TestTeamsStep:
         host_client.post(_url(target, "soccer:advance_seeding"), {f"seed-{entry.pk}": 1})
         assert _seeded(target) == ["Team4", "Team1", "Team2", "Team3"]
         # Team3 out, Team5 in: Team4 stays first, the others keep their order, the new team
-        # comes after them.
+        # sits where its rank puts it (last here).
         resp = _teams_step(host_client, target, "Team1", "Team2", "Team4", "Team5")
         assert _seeded(target) == ["Team4", "Team1", "Team2", "Team5"]
         assert any("kept" in m for m in _flashes(resp))
         # Dropping the hand-seeded team leaves the rest in their order.
         _teams_step(host_client, target, "Team1", "Team2", "Team5", "Team6")
         assert _seeded(target) == ["Team1", "Team2", "Team5", "Team6"]
+
+    def test_new_teams_are_slotted_in_by_their_source_rank(self, host_client, advanceable):
+        target = advanceable(n=6, size=4)
+        _teams_step(host_client, target, "Team2", "Team3", "Team4", "Team5")
+        entry = StageEntry.objects.get(stage=target, team=_team(target, "Team5"))
+        host_client.post(_url(target, "soccer:advance_seeding"), {f"seed-{entry.pk}": 1})
+        assert _seeded(target) == ["Team5", "Team2", "Team3", "Team4"]
+        # Team4 out, Team1 (the best ranked) in: the hand-set Team5 stays first, Team2 and
+        # Team3 keep their order, and Team1 goes in at its rank's place, not after them.
+        _teams_step(host_client, target, "Team1", "Team2", "Team3", "Team5")
+        assert _seeded(target) == ["Team1", "Team5", "Team2", "Team3"]
+        # Team3 out, Team4 in (3rd by rank of the four): slotted at index 2, before Team2.
+        _teams_step(host_client, target, "Team1", "Team2", "Team4", "Team5")
+        assert _seeded(target) == ["Team1", "Team5", "Team4", "Team2"]
 
     def test_a_changed_team_set_without_hand_seeds_is_seeded_from_the_ranking(
         self, host_client, advanceable
