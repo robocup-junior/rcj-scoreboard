@@ -45,10 +45,15 @@ KINDS = tuple(CATALOGUE)
 
 
 @cache
+def _read_template(kind: str, year: int) -> str:
+    return (TEMPLATE_DIR / str(year) / f"{kind}.json").read_text(encoding="utf-8")
+
+
 def load_template(kind: str, year: int = CURRENT_YEAR) -> dict:
-    """The rubric template of ``kind`` for ``year`` (versioned JSON in the repo)."""
-    path = TEMPLATE_DIR / str(year) / f"{kind}.json"
-    return json.loads(path.read_text(encoding="utf-8"))
+    """The rubric template of ``kind`` for ``year`` (versioned JSON in the repo). Every call
+    returns a fresh copy: a league's rubric and scoring start from the template but are its
+    own afterwards (#16), so no caller may hold a dict that another league's setup shares."""
+    return json.loads(_read_template(kind, year))
 
 
 def _question(qid, qtype, title, **extra):
