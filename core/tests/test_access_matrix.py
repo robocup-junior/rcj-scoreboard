@@ -39,7 +39,7 @@ from PIL import Image
 from core.ical.links import get_or_create_link
 from core.ical_models import CalendarFeed, HandDeletedBlock, ImportedEvent
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
-from core.models import EventBlock, League
+from core.models import EventBlock, League, TeamEvent
 from core.roles import REVIEWER_ROLE, ROLES, Cap, Sport
 from core.tests.factories import (
     FieldFactory,
@@ -197,6 +197,9 @@ BLOCK_OWNER_ROUTES = frozenset(
         # A calendar link is owned by its league the same way.
         "tournament:ical_link_rotate",
         "tournament:ical_link_revoke",
+        "tournament:team_event_edit",
+        "tournament:team_event_cancel",
+        "tournament:team_event_delete",
     }
 )
 
@@ -245,6 +248,16 @@ CAPABILITIES = {
     # tested in test_event_blocks.py); the matrix world's blocks are one per league.
     "tournament:event_block_edit": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "tournament:event_block_delete": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
+    "tournament:team_event_list": CapabilityRule(Cap.SCHEDULE_VIEW, None, post=Cap.SCHEDULE_EDIT),
+    "tournament:team_event_create": CapabilityRule(Cap.SCHEDULE_EDIT, None),
+    "tournament:team_event_people": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:team_event_series": CapabilityRule(Cap.SCHEDULE_EDIT, None),
+    "tournament:team_event_publish": CapabilityRule(Cap.SCHEDULE_EDIT, None),
+    # An event's own leagues decide who may change it (an event for nobody: hosts only,
+    # tested in test_team_events_views.py); the matrix world's events are one per league.
+    "tournament:team_event_edit": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
+    "tournament:team_event_cancel": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
+    "tournament:team_event_delete": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "tournament:delete": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "rescue:team_portal_regenerate": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:archive": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
@@ -533,10 +546,11 @@ EXCEPTIONS: dict[str, Rule] = {
         get_only=True,
     ),
     "tournament:my_notifications": Rule(
-        # Contacts of a team here pass too; the matrix has no such caller, so only the linked
-        # referees show up as allowed. The view's own tests cover contacts.
-        lambda c, w: c.referee_linked,
-        "the caller is a contact of a team here or a linked referee (403 for everyone else)",
+        # Hosts, staff and volunteers can run team events and manage their own event-email
+        # opt-in. Contacts of teams and linked referees also pass; only linked referees appear
+        # as separate callers in this matrix.
+        lambda c, w: c.referee_linked or c.kind == "host" or bool(c.roles),
+        "the caller is a team contact, linked referee, or a host/staff account eligible to run an event",
     ),
     "tournament:my_matches_calendar": Rule(
         lambda c, w: c.referee_linked,
@@ -708,6 +722,7 @@ class World:
     imported_event: object
     feed_block: object
     hand_deleted: object
+    team_event: dict  # sport -> a team event for that sport's league
 
 
 def _event_block(tournament, league):
@@ -757,6 +772,23 @@ def _feed_world(tournament):
         kind="info",
     )
     return feed, event, block, marker
+
+
+def _team_event(tournament, league, team):
+    event = TeamEvent.objects.create(
+        tournament=tournament,
+        name="Interview",
+        starts_at=datetime.datetime.combine(
+            tournament.start_date, datetime.time(9), tzinfo=datetime.UTC
+        ),
+        ends_at=datetime.datetime.combine(
+            tournament.start_date, datetime.time(9, 15), tzinfo=datetime.UTC
+        ),
+        place="Room B",
+    )
+    event.leagues.add(league)
+    event.teams.add(team)
+    return event
 
 
 def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
@@ -861,6 +893,10 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
             SOCCER: get_or_create_link(tournament, "league", league=so)[0],
             RESCUE: get_or_create_link(tournament, "league", league=rl)[0],
         },
+        team_event={
+            SOCCER: _team_event(tournament, so, so_team),
+            RESCUE: _team_event(tournament, rl, rl_team),
+        },
     )
 
 
@@ -869,6 +905,7 @@ _PK_KINDS = [
     ("/blocks/<int:pk>/", "event_block"),
     ("/calendar/links/<int:pk>/", "export_link"),
     ("/calendar/feeds/<int:pk>/", "calendar_feed"),
+    ("/team-events/<int:pk>/", "team_event"),
     ("/volunteers/setup/roles/<int:pk>/", "volunteer_role"),
     ("/volunteers/setup/events/<int:pk>/", "volunteer_event"),
     ("/volunteers/<int:pk>/", "volunteer"),
@@ -918,6 +955,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "event_block": world.event_block[sport],
             "export_link": world.export_link[sport],
             "calendar_feed": world.calendar_feed,
+            "team_event": world.team_event[sport],
         }[kind].pk
 
     def file_pk():

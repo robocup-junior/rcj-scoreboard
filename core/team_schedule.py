@@ -25,6 +25,8 @@ class TeamAppointment:
     # For the calendar export (#411): when it ends and a stable id; the pages ignore both.
     ends: datetime | None = None
     key: str = ""
+    # "match", "run" or "event": the template shows a badge for the last.
+    kind: str = "match"
 
 
 def team_schedule(team, *, include_results=False, public=False):
@@ -71,6 +73,7 @@ def team_schedule(team, *, include_results=False, public=False):
                 key=f"match-{match.pk}",
             )
         )
+    rows.extend(_event_rows(team, public=public))
     rows.extend(_planned_rounds(team, public=public, include_results=include_results))
     runs = RescueRun.objects.filter(team=team, stage__league=team.league).select_related(
         "field", "round", "stage"
@@ -128,6 +131,29 @@ def _run_end(run):
         return None
     seconds = run.round.duration_seconds if run.round_id else 480
     return run.start_time + timedelta(seconds=seconds)
+
+
+def _event_rows(team, *, public):
+    """Interviews, presentations and the like. Never the staff line or the linked staff."""
+    from core.team_events import events_for_team
+
+    now = timezone.now()
+    rows = []
+    for event in events_for_team(team, public=public):
+        cancelled = event.is_cancelled
+        rows.append(
+            TeamAppointment(
+                when=event.starts_at,
+                title=event.name,
+                venue=event.place_label or "Place to be confirmed",
+                stage=event.get_kind_display(),
+                round="",
+                status="Cancelled" if cancelled else "",
+                finished=cancelled or event.ends_at < now,
+                kind="event",
+            )
+        )
+    return rows
 
 
 def _planned_rounds(team, *, public, include_results):

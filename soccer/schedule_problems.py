@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from itertools import combinations
 
 from core.models import EventBlock
+from core.team_events import field_event_spans, team_event_spans
 from soccer.models import Match
 from soccer.scheduling import (
     RUNNERUP_PREFIX,
@@ -30,6 +31,8 @@ REFEREE_OVERLAP = "referee_overlap"
 BLOCKED_PERIOD = "blocked_period"
 BEFORE_FEEDERS = "before_feeders"
 OUTSIDE_WINDOW = "outside_window"
+TEAM_EVENT_OVERLAP = "team_event_overlap"
+FIELD_EVENT_OVERLAP = "field_event_overlap"
 SOFT_BLOCK = "soft_block"
 
 #: Problems a host may live with; everything else is an error.
@@ -102,6 +105,7 @@ def detect(tournament) -> list[Problem]:
         if refs and _overlap(first, second):
             problems.append(Problem(REFEREE_OVERLAP, first, second, "a referee is on both at once"))
     problems += _outside_window(tournament, matches)
+    problems += _event_overlaps(tournament, matches)
     problems += _blocked(tournament, matches)
     problems += _before_feeders(matches)
     return problems
@@ -113,18 +117,15 @@ def _outside_window(tournament, matches) -> list[Problem]:
     A field with no windows at all is "unconfigured" and allowed (hand-scheduled), as in
     ``placement_conflicts``.
     """
+    tz = zoneinfo.ZoneInfo(tournament.timezone)
     found = []
     for match in matches:
         if match.field is None:
             continue
         windows = [
             (
-                datetime.datetime.combine(
-                    w.date, w.starts_at, tzinfo=zoneinfo.ZoneInfo(tournament.timezone)
-                ),
-                datetime.datetime.combine(
-                    w.date, w.ends_at, tzinfo=zoneinfo.ZoneInfo(tournament.timezone)
-                ),
+                datetime.datetime.combine(w.date, w.starts_at, tzinfo=tz),
+                datetime.datetime.combine(w.date, w.ends_at, tzinfo=tz),
             )
             for w in match.field.availability.all()
         ]
@@ -136,8 +137,26 @@ def _outside_window(tournament, matches) -> list[Problem]:
     return found
 
 
+def _event_overlaps(tournament, matches) -> list[Problem]:
+    """A match at the same time as a team event of one of its teams, or on a table an event holds."""
+    team_spans = team_event_spans(tournament)
+    field_spans = field_event_spans(tournament)
+    found = []
+    for match in matches:
+        start, end = _span(match)
+        for team_id in (match.home_team_id, match.away_team_id):
+            for e_start, e_end, name in team_spans.get(team_id, []):
+                if start < e_end and e_start < end:
+                    found.append(Problem(TEAM_EVENT_OVERLAP, match, None, name))
+        for e_start, e_end, name in field_spans.get(match.field_id, []):
+            if start < e_end and e_start < end:
+                found.append(Problem(FIELD_EVENT_OVERLAP, match, None, name))
+    return found
+
+
 def detect_for_blocks(tournament, block_ids) -> list[Problem]:
-    """Blocked-period and soft-block problems for just these blocks during feed sync."""
+    """Blocked-period and soft-block problems for just these blocks: what a sync that adds or
+    moves blocks must list. Reads only the matches on the blocks' days."""
     block_ids = list(block_ids)
     if not block_ids:
         return []

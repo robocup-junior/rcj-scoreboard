@@ -21,6 +21,14 @@
     </tbody>
   </table>
   <p>Stage entries to create: {{ summary.stage_entries }}</p>
+  {% if event_count %}
+    <p>
+      <strong>{{ event_count }} non-game event{{ event_count|pluralize }}</strong>
+      (interviews) will be created or updated as <em>draft</em> team events. Nobody is told
+      until a host checks them, attaches the teams and publishes them. An event you edited by
+      hand is never overwritten by a refresh.
+    </p>
+  {% endif %}
   {% if scored_count %}
     <p class="text-success">
       Importing results: {{ scored_count }} match(es) will be marked completed

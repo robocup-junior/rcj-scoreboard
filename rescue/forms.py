@@ -131,7 +131,16 @@ class RescueRoundForm(_TournamentNamedForm):
 
     class Meta:
         model = RescueRound
-        fields = ["name"]
+        fields = ["name", "slot_minutes"]
+        labels = {"slot_minutes": "Run length (minutes)"}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["slot_minutes"].required = False
+
+    def clean_slot_minutes(self):
+        value = self.cleaned_data.get("slot_minutes")
+        return RescueRound._meta.get_field("slot_minutes").default if value is None else value
 
 
 class RescueFieldForm(_TournamentNamedForm):

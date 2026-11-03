@@ -1,0 +1,15 @@
+{# The overlap panel. Needs warnings (display lines), warning_count and the confirm button's form. #}
+{% if warnings %}
+  <div class="alert alert-warning" role="alert" tabindex="-1" data-schedule-errors>
+    <h2 class="h6 alert-heading mb-1">This overlaps something ({{ warning_count }})</h2>
+    <p class="mb-1">Nothing has been saved. Change the time or the people, or save it anyway: the confirmation is logged.</p>
+    <ul class="mb-2">{% for line in warnings %}<li>{{ line }}</li>{% endfor %}</ul>
+    <button class="btn btn-primary" type="submit" name="confirm_overlaps" value="1">{{ confirm_label|default:"Save anyway" }}</button>
+  </div>
+{% endif %}
+{% if service_errors %}
+  <div class="alert alert-danger" role="alert" tabindex="-1" data-error-summary>
+    <h2 class="h6 alert-heading mb-1">Not saved</h2>
+    <ul class="mb-0">{% for err in service_errors %}<li>{{ err }}</li>{% endfor %}</ul>
+  </div>
+{% endif %}

@@ -18,6 +18,7 @@ from core.archive import TournamentArchived, lock_tournament
 from core.audit import created_changes, log_bulk, updated_changes
 from core.models import EventBlock, Field, Stage, User
 from core.numbering import natural_name_key
+from core.team_events import field_event_spans, staff_event_spans, team_event_spans
 from soccer.breaks import assess, keeps_lunch
 from soccer.conflicts import conflicts_for_tournament
 from soccer.fixtures.common import actor_context
@@ -117,6 +118,9 @@ class UnplacedReason(enum.Enum):
     WAITS_FOR_SCHEDULE = "waits_for_schedule"
     # Placeable only by giving a team less than the rest between its matches; the host decides.
     TEAM_REST = "team_rest"
+    # Placeable only by overlapping a team event (an interview, a presentation) or a table an
+    # event holds; the host decides (#435).
+    TEAM_EVENT = "team_event"
 
 
 class InsufficientRefereesDetail(TypedDict):
@@ -179,6 +183,20 @@ class SchedulingState:
     ref_availability: dict[int, list[Interval]]
     # Referee id -> {team id: kinds} of the conflicts the tournament's rules enforce (#382).
     ref_team_conflicts: dict[int, dict[int, frozenset[str]]]
+    # Team events (#435): ``(start, end, name)`` per team and per table they hold. Kept apart
+    # from the match occupancy: no rest gap is added around an event, and a hand edit over
+    # one warns and may be confirmed instead of being refused.
+    team_events: dict[int, list[tuple[datetime.datetime, datetime.datetime, str]]] = field(
+        default_factory=dict
+    )
+    field_events: dict[int, list[tuple[datetime.datetime, datetime.datetime, str]]] = field(
+        default_factory=dict
+    )
+    # Events a referee runs (linked on the event): auto-place keeps them off matches then, a
+    # hand edit warns.
+    ref_events: dict[int, list[tuple[datetime.datetime, datetime.datetime, str]]] = field(
+        default_factory=dict
+    )
     # Blocked periods of the tournament (all leagues; filter with ``Block.applies_to``).
     blocks: list[Block] = field(default_factory=list)
     # Soft blocks (#411): avoided, but auto-place may use them in a second pass, with a warning.
@@ -202,17 +220,33 @@ class SchedulingState:
             self.ref_occupancy.setdefault(ref.id, []).append(span)
 
 
+def team_busy(state, team_id) -> list[Interval]:
+    """Every busy interval of a team: its matches and its team events."""
+    return state.team_occupancy.get(team_id, []) + [
+        (s, e) for s, e, _name in state.team_events.get(team_id, [])
+    ]
+
+
 def _overlaps(start, end, intervals):
     """True if ``[start, end)`` collides with any interval."""
     return any(not (end <= s or start >= e) for s, e in intervals)
 
 
 def _ref_eligible_for_slot(
-    ref: Referee, match: Match, start, duration, state, *, ignore_conflicts=False
+    ref: Referee,
+    match: Match,
+    start,
+    duration,
+    state,
+    *,
+    ignore_conflicts=False,
+    avoid_own_events=False,
 ) -> bool:
     """In-memory mirror of ``MatchReferee.clean``; keep the two in step.
 
     ``ignore_conflicts`` is for a referee whose conflict was confirmed on assignment.
+    ``avoid_own_events`` (auto-place only) also refuses a referee who runs a team event
+    then; a hand edit asks to confirm that instead (``team_event_overlaps``).
     """
     if not ref.active:
         return False
@@ -223,6 +257,10 @@ def _ref_eligible_for_slot(
         return False
     conflicts = () if ignore_conflicts else state.ref_team_conflicts.get(ref.id, ())
     if match.home_team_id in conflicts or match.away_team_id in conflicts:
+        return False
+    if avoid_own_events and _overlaps(
+        start, end, [(s, e) for s, e, _name in state.ref_events.get(ref.id, [])]
+    ):
         return False
     return not _overlaps(start, end, state.ref_occupancy.get(ref.id, []))
 
@@ -297,7 +335,7 @@ def _keeps_lunch(match, start, state) -> bool:
     added = (start, start + effective_match_duration(match))
     slot = lunch_need(league, window)
     return all(
-        keeps_lunch(state.team_occupancy.get(tid, []), added, window, slot)
+        keeps_lunch(team_busy(state, tid), added, window, slot)
         for tid in (match.home_team_id, match.away_team_id)
         if tid is not None
     )
@@ -461,6 +499,9 @@ def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
             )
         ),
         ref_team_conflicts=conflicts_for_tournament(tournament),
+        team_events=team_event_spans(tournament),
+        field_events=field_event_spans(tournament),
+        ref_events=staff_event_spans(tournament),
         blocks=_load_blocks(tournament, tz),
         soft_blocks=_load_blocks(tournament, tz, EventBlock.Kind.SOFT),
         lunches=[
@@ -474,7 +515,9 @@ def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
     )
 
 
-def _earliest_slot(match, state: SchedulingState, *, not_before=None, rest=True, allow_soft=False):
+def _earliest_slot(
+    match, state: SchedulingState, *, not_before=None, rest=True, events=True, allow_soft=False
+):
     """Earliest ``(start, field)`` across eligible fields, or None.
 
     A tie goes to the field that comes first in ``state.eligible_fields``: lowest number
@@ -488,6 +531,13 @@ def _earliest_slot(match, state: SchedulingState, *, not_before=None, rest=True,
         for ts, te in state.team_occupancy.get(match.home_team_id, [])
         + state.team_occupancy.get(match.away_team_id, [])
     ]
+    if events:
+        # An event has no rest gap around it: the team is simply not there.
+        team_combined += [
+            (ts, te)
+            for tid in (match.home_team_id, match.away_team_id)
+            for ts, te, _name in state.team_events.get(tid, [])
+        ]
     candidates = []
     for rank, (pitch, windows) in enumerate(state.eligible_fields):
         for ws, we in windows:
@@ -501,7 +551,12 @@ def _earliest_slot(match, state: SchedulingState, *, not_before=None, rest=True,
                 window_start=max(ws, not_before) if not_before is not None else ws,
                 window_end=we,
                 duration=duration,
-                field_occupancy_in_window=state.field_occupancy.get(pitch.id, []),
+                field_occupancy_in_window=state.field_occupancy.get(pitch.id, [])
+                + (
+                    [(fs, fe) for fs, fe, _name in state.field_events.get(pitch.id, [])]
+                    if events
+                    else []
+                ),
                 team_occupancy_combined=[
                     (ts, te) for ts, te in team_combined if te > ws and ts < we
                 ],
@@ -528,7 +583,7 @@ def _pick_referees(match, start, state: SchedulingState, n_referees_per_match):
     eligible = [
         ref
         for ref in state.active_referees
-        if _ref_eligible_for_slot(ref, match, start, duration, state)
+        if _ref_eligible_for_slot(ref, match, start, duration, state, avoid_own_events=True)
     ]
     important = match_is_important(match, state.importance_ctx)
     window = lunch_window(match.stage.league, start.date(), state)
@@ -706,6 +761,36 @@ def _waits_for(match, unscheduled, source_unscheduled) -> str | None:
     return None
 
 
+def _event_names_at(match, state, start, pitch) -> list[str]:
+    end = start + effective_match_duration(match)
+    names = []
+    for tid in (match.home_team_id, match.away_team_id):
+        names += [n for s, e, n in state.team_events.get(tid, []) if start < e and s < end]
+    names += [n for s, e, n in state.field_events.get(pitch.pk, []) if start < e and s < end]
+    return list(dict.fromkeys(names))
+
+
+def _unplaced_without_slot(match, state, not_before) -> Unplaced:
+    """No slot at all: say whether a team event or a table an event holds is the reason."""
+    ignoring_events = _earliest_slot(match, state, not_before=not_before, events=False)
+    if ignoring_events is None:
+        return Unplaced(match=match, reason=UnplacedReason.NO_VALID_SLOT)
+    start, pitch = ignoring_events
+    names = _event_names_at(match, state, start, pitch)
+    return Unplaced(
+        match=match,
+        reason=UnplacedReason.TEAM_EVENT,
+        detail={
+            "start_iso": start.isoformat(),
+            "field_id": pitch.pk,
+            "field_name": pitch.name,
+            "events": names,
+            "message": f"only fits by overlapping {', '.join(names) or 'a team event'} "
+            f"({start:%H:%M} on {pitch.name})",
+        },
+    )
+
+
 def _attempt_match(
     match, state, n_referees_per_match, *, not_before=None, allow_soft=False
 ) -> PlannedPlacement | Unplaced:
@@ -719,7 +804,7 @@ def _attempt_match(
             match, state, not_before=not_before, rest=False, allow_soft=allow_soft
         )
         if without_rest is None:
-            return Unplaced(match=match, reason=UnplacedReason.NO_VALID_SLOT)
+            return _unplaced_without_slot(match, state, not_before)
         # Only breaking a team's rest would place it: the host chooses (#388).
         return Unplaced(
             match=match,
@@ -740,7 +825,11 @@ def _attempt_match(
     boundaries = sorted(
         {
             boundary
-            for intervals in (state.ref_availability.values(), state.ref_occupancy.values())
+            for intervals in (
+                state.ref_availability.values(),
+                state.ref_occupancy.values(),
+                [[(s, e) for s, e, _name in spans] for spans in state.ref_events.values()],
+            )
             for spans in intervals
             for span in spans
             for boundary in span
@@ -879,6 +968,16 @@ def _fill(stage, n_referees_per_match, mode, persist) -> AutoplaceReport:
     return report
 
 
+class _TeamBusy:
+    """``occupancy.get(team_id, [])`` for ``_lunch_missed``, counting team events as busy."""
+
+    def __init__(self, state):
+        self.state = state
+
+    def get(self, team_id, default=None):
+        return team_busy(self.state, team_id)
+
+
 def _lunch_missed(report, state) -> list[str]:
     """People in this run's placements left without a free meal slot in their lunch window."""
     seen = {}
@@ -889,7 +988,7 @@ def _lunch_missed(report, state) -> list[str]:
             continue
         day = placed.start.date()
         people = [
-            (("team", match_team.pk), match_team.name, state.team_occupancy)
+            (("team", match_team.pk), match_team.name, _TeamBusy(state))
             for match_team in (placed.match.home_team, placed.match.away_team)
             if match_team is not None
         ] + [(("referee", ref.pk), str(ref), state.ref_occupancy) for ref, _ in placed.assignments]

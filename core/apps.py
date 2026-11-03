@@ -1,3 +1,5 @@
+import contextlib
+
 from django.apps import AppConfig
 
 
@@ -10,3 +12,8 @@ class CoreConfig(AppConfig):
 
         connect_set_null_logging()
         register(BlockProvider())
+        from core import team_events_calendar  # noqa: F401  (registers the team events provider)
+
+        # Register notification hooks only when the I dependency is installed.
+        with contextlib.suppress(ImportError):
+            from core import team_events_notify  # noqa: F401

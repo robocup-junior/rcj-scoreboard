@@ -23,6 +23,11 @@ _SINGLE_ELIM_ABBREV_RE = re.compile(r"^(?:(?:qf|sf|gf|ko)\s*\d*|ro\s*\d+)$", re.
 _ROUND_ROBIN_RE = re.compile(r"group|round[- ]robin|pool|prelim|division|league")
 
 
+def is_interview(name):
+    """A stage name that is an interview slot: a non-game event, not a friendly game."""
+    return name.strip().lower().startswith("interview")
+
+
 def classify_stage(name):
     """``(stage_type, round_index)``; the index is set for "SwissR3" and "Groupphase 5"."""
     low = name.strip().lower()

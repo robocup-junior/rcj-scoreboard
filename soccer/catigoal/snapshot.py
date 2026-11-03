@@ -1,6 +1,6 @@
 """Load the ExistingSnapshot for a CatiGoal slug, keyed on external_ref only."""
 
-from core.models import Field, League, Stage, Team, Tournament
+from core.models import Field, League, Stage, Team, TeamEvent, Tournament
 from soccer.models import Match
 
 from .params import ExistingSnapshot
@@ -35,4 +35,10 @@ def load_snapshot(slug):
             snap.match_status_by_seq[ref["number"]] = m.status
         else:
             snap.has_non_catigoal_matches = True
+    for ref in TeamEvent.objects.filter(tournament=tournament).values_list(
+        "external_ref", flat=True
+    ):
+        cat = (ref or {}).get("catigoal")
+        if cat and "number" in cat:
+            snap.event_lastpub_by_number[cat["number"]] = cat.get("last_published")
     return snap
