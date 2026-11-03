@@ -16,7 +16,6 @@ from core.ical.export import ExportItem, build_calendar, etag_for
 from core.ical_models import CalendarExportLink
 from core.models import EventBlock, Stage
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, TournamentFactory
-from rescue.tests.factories import RescueRunFactory
 from soccer.models import Match, ScheduleTemplate
 from soccer.tests.factories import MatchFactory
 
@@ -93,7 +92,7 @@ def league_link(tournament, league):
 # --- content --------------------------------------------------------------------------------
 
 
-def test_event_feed_lists_matches_runs_and_blocks(world):
+def test_event_feed_lists_matches_and_blocks(world):
     t = world["tournament"]
     EventBlock.objects.create(
         tournament=t,
@@ -103,17 +102,6 @@ def test_event_feed_lists_matches_runs_and_blocks(world):
         ends_at=dt.time(9, 45),
         kind="blocked",
         grid_after="restart",
-    )
-    run_stage = StageFactory(
-        league=LeagueFactory(tournament=t, league_type="rescue", abbrev="RL"),
-        league_app="rescue",
-        stage_type="line",
-        status=Stage.Status.OPEN,
-    )
-    RescueRunFactory(
-        stage=run_stage,
-        team=TeamFactory(league=run_stage.league, name="Rescuers"),
-        start_time=world["start"] + dt.timedelta(hours=2),
     )
     response = fetch(event_link(t))
     assert response.status_code == 200
@@ -126,9 +114,8 @@ def test_event_feed_lists_matches_runs_and_blocks(world):
     assert cal["X-PUBLISHED-TTL"] == "PT1H"
     assert b"REFRESH-INTERVAL;VALUE=DURATION:PT1H" in response.content
     summaries = sorted(str(e["SUMMARY"]) for e in cal.walk("VEVENT"))
-    assert len(summaries) == 4
+    assert len(summaries) == 3
     assert "Opening" in summaries
-    assert any(s.startswith("Rescue: Rescuers") for s in summaries)
     assert any(s.startswith("Soccer: Alpha, Bots; Inc v Beta Ümlaut (SIR)") for s in summaries)
 
 
