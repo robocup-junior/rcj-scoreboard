@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0045_teamevent'),
+        ('core', '0045_eventblock_leagues'),
     ]
 
     operations = [
