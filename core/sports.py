@@ -7,9 +7,10 @@ to callers holding its capability in that sport (hosts hold every capability).
 
 from dataclasses import dataclass
 
+from django.db.models import Prefetch
 from django.urls import reverse
 
-from core.models import League
+from core.models import League, Stage
 from core.roles import Cap
 
 
@@ -21,6 +22,13 @@ class Tool:
     url_name: str  # reversible from the tournament slug alone
     prefixes: tuple[str, ...]  # view names of the pages under the tool (highlights it)
     cap: Cap | None = None  # None: everyone who can see the tournament
+    filter_key: str | None = None  # core.saved_filters list key: the sidebar dots a saved filter
+
+    def url(self, slug: str) -> str:
+        return reverse(self.url_name, kwargs={"slug": slug})
+
+    def owns(self, view_name: str) -> bool:
+        return view_name.startswith(self.prefixes)
 
 
 @dataclass(frozen=True)
@@ -34,6 +42,9 @@ class Sport:
     @property
     def label(self) -> str:
         return League.Type(self.key).label
+
+    def url(self, slug: str) -> str | None:
+        return reverse(self.landing, kwargs={"slug": slug}) if self.landing else None
 
 
 def _volunteers(sport: str) -> Tool:
@@ -125,6 +136,7 @@ SPORTS: tuple[Sport, ...] = (
                 "Roster, league eligibility and availability.",
                 "tournament:referee_list",
                 ("tournament:referee_",),
+                filter_key="referees",
             ),
             Tool(
                 "Inspection modules",
@@ -167,6 +179,7 @@ class ToolLink:
     description: str
     url: str
     active: bool
+    filter_key: str | None = None
 
 
 def tool_links(sport: Sport, caps, *, slug: str, view_name: str = "") -> list[ToolLink]:
@@ -176,12 +189,22 @@ def tool_links(sport: Sport, caps, *, slug: str, view_name: str = "") -> list[To
             tool.label,
             tool.icon,
             tool.description,
-            reverse(tool.url_name, kwargs={"slug": slug}),
-            bool(view_name) and view_name.startswith(tool.prefixes),
+            tool.url(slug),
+            tool.owns(view_name),
+            tool.filter_key,
         )
         for tool in sport.tools
         if tool.cap is None or tool.cap in caps
     ]
+
+
+# Section keys (core.nav_sections) that belong to a sport even without a league in the URL.
+_SECTION_SPORT = {key: sport.key for sport in SPORTS for key in sport.sections}
+
+
+def page_sport(league, section_key) -> str | None:
+    """The sport the page belongs to, from its league (if any) or its section."""
+    return league.league_type if league is not None else _SECTION_SPORT.get(section_key)
 
 
 def stage_url(slug: str, league, stage, league_caps) -> str:
@@ -191,6 +214,16 @@ def stage_url(slug: str, league, stage, league_caps) -> str:
         return reverse("rescue:stage", kwargs=kwargs)
     name = "soccer:stage_progress" if Cap.SCHEDULE_VIEW in league_caps else "soccer:stage_standings"
     return reverse(name, kwargs=kwargs)
+
+
+# A league's stages, loaded once for the sidebar tree and the sport overview.
+STAGES_PREFETCH = Prefetch("stages", queryset=Stage.objects.order_by("order"), to_attr="nav_stages")
+
+
+def link_stages(slug: str, league, league_caps) -> None:
+    """Give each of the league's ``nav_stages`` the ``nav_url`` of its own page."""
+    for stage in league.nav_stages:
+        stage.nav_url = stage_url(slug, league, stage, league_caps)
 
 
 # A stage's own pages: either one marks the stage's sidebar link, whichever it points to.
@@ -224,16 +257,16 @@ def sport_tree(
             continue
         for league in members:
             league.nav_current = league is current_league
+            link_stages(slug, league, league.nav_caps)
             on_stage_page = league.nav_current and view_name in _STAGE_PAGES
             for stage in league.nav_stages:
-                stage.nav_url = stage_url(slug, league, stage, league.nav_caps)
                 stage.nav_active = on_stage_page and stage.pk == stage_pk
         tools = tool_links(sport, caps_for(sport.key), slug=slug, view_name=view_name)
-        active = sport.landing is not None and view_name == sport.landing
+        active = view_name == sport.landing
         groups.append(
             NavSport(
                 sport=sport,
-                url=reverse(sport.landing, kwargs={"slug": slug}) if sport.landing else None,
+                url=sport.url(slug),
                 active=active,
                 current=active
                 or section_key in sport.sections

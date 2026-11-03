@@ -43,7 +43,7 @@
               <td>{% if module.label %}{{ module.label }}{% else %}<span class="muted">—</span>{% endif %}</td>
               <td class="text-end">
                 <span class="row-actions">
-                  {% if can_manage_modules %}
+                  {% if "soccer.modules.manage" in caps %}
                   <a class="btn btn-sm btn-outline-secondary"
                      href="{% url_back_here 'soccer:inspection_module_edit' slug=tournament.slug pk=module.pk %}">Edit</a>
                   {% endif %}
@@ -77,7 +77,7 @@
           <button type="submit" class="btn btn-outline-primary">Assign</button>
         </form>
       {% endif %}
-      {% if can_manage_modules %}
+      {% if "soccer.modules.manage" in caps %}
       <form method="post" class="photo-upload-row"
             action="{% url 'soccer:robot_module_register' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number %}">
         {% csrf_token %}

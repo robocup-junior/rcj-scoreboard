@@ -39,8 +39,7 @@
     </a>
   {% endif %}
   {% if "tournament.activity.view" in nav_caps %}
-    <a class="side-item{% if view_name == 'tournament:activity' %} active{% endif %}"
-       href="{% url 'tournament:activity' slug=tournament.slug %}">
+    <a class="side-item{% if nav_section_key == 'activity' %} active{% endif %}" href="{% url 'tournament:activity' slug=tournament.slug %}">
       <span class="icon">☰</span><span>Activity</span>
     </a>
   {% endif %}
@@ -87,7 +86,7 @@
           {% if group.tools %}
             <div class="side-tools">
               {% for tool in group.tools %}
-                <a class="side-tool{% if tool.active %} active{% endif %}" href="{{ tool.url }}">{{ tool.label }}{% if tool.label == "Referees" and "referees" in nav_filtered_lists %}<span class="dot" title="You have a filter on this list"></span>{% endif %}</a>
+                <a class="side-tool{% if tool.active %} active{% endif %}" href="{{ tool.url }}">{{ tool.label }}{% if tool.filter_key and tool.filter_key in nav_filtered_lists %}<span class="dot" title="You have a filter on this list"></span>{% endif %}</a>
               {% endfor %}
             </div>
           {% endif %}

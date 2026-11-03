@@ -2538,3 +2538,5 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 @media (prefers-reduced-motion: no-preference) {
   html { scroll-behavior: smooth; }
 }
+
+.side-tool .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-left: 4px; vertical-align: middle; }

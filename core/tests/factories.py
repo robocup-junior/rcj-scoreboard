@@ -1,4 +1,5 @@
 import datetime
+import io
 
 import factory
 
@@ -120,9 +121,19 @@ class VolunteerEventFactory(factory.django.DjangoModelFactory):
     year = 2019
 
 
+class StaffGrantFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "core.StaffGrant"
+
+    user = factory.SubFactory(UserFactory)
+    tournament = factory.SubFactory(TournamentFactory)
+    role = "rescue.judge"
+
+
 class VolunteerFactory(factory.django.DjangoModelFactory):
     class Meta:
         model = "core.Volunteer"
+        skip_postgeneration_save = True  # ``staff_roles`` saves what it changes
 
     tournament = factory.SubFactory(TournamentFactory)
     first_name = factory.Sequence(lambda n: f"Vol{n}")
@@ -132,6 +143,18 @@ class VolunteerFactory(factory.django.DjangoModelFactory):
     age = 27
     country = "SK"
     english_proficiency = "fluent"
+
+    @factory.post_generation
+    def staff_roles(self, create, roles, **kwargs):
+        """``staff_roles=["rescue.judge"]``: link a login account (``user``, else one on the
+        volunteer's email) that holds those staff roles here."""
+        if not create or not roles:
+            return
+        if self.user_id is None:
+            self.user = UserFactory(email=self.email)
+            self.save(update_fields=["user"])
+        for role in roles:
+            StaffGrantFactory(user=self.user, tournament=self.tournament, role=role)
 
 
 class VolunteerAssignmentFactory(factory.django.DjangoModelFactory):
@@ -175,3 +198,17 @@ class ShortLinkFactory(factory.django.DjangoModelFactory):
     code = factory.Sequence(lambda n: f"code-{n}")
     target_url = "https://example.test/target"
     created_by = factory.SubFactory(UserFactory)
+
+
+def volunteer_csv(*rows: dict, header: str | None = None) -> io.BytesIO:
+    """An uploaded volunteer CSV. Rows are dicts of column -> cell; unlisted cells are empty."""
+    from core.csv_import_volunteer import COLUMN_ORDER
+
+    header = header or ",".join(COLUMN_ORDER)
+    columns = header.split(",")
+    lines = [header]
+    for row in rows:
+        lines.append(",".join(f'"{row.get(column, "")}"' for column in columns))
+    upload = io.BytesIO(("\n".join(lines) + "\n").encode("utf-8"))
+    upload.name = "volunteers.csv"
+    return upload

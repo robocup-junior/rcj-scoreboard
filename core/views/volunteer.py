@@ -41,6 +41,7 @@ from core.csv_import_volunteer import (
     needs_staff_confirmation,
     new_role_specs,
     parse_volunteers_csv,
+    spec_key,
 )
 from core.default_roles import default_role_keys_for
 from core.forms.team import CsvUploadForm
@@ -99,18 +100,19 @@ def _sport(value) -> str:
     return value if value in SPORT_LIST_URLS else ""
 
 
-def editable_options(tournament, sport: str, *, is_host: bool) -> list:
-    """The roles a page may show and set: all of them, or on a sport's page that sport's
-    and the general ones. Committee roles stay with hosts, as on Users & roles."""
+def sport_options(tournament, sport: str) -> list:
+    """The roles of a sport's page: that sport's and the general ones (all without a sport)."""
     options = role_options(tournament)
-    if not sport:
+    return [option for option in options if option.league_type in ("", sport)] if sport else options
+
+
+def editable_options(tournament, sport: str, *, is_host: bool) -> list:
+    """The roles a page may show and set. On a sport's page committee roles stay with
+    hosts, as on Users & roles."""
+    options = sport_options(tournament, sport)
+    if not sport or is_host:
         return options
-    return [
-        option
-        for option in options
-        if option.league_type in ("", sport)
-        and (is_host or not (option.builtin and ROLES[option.token].committee))
-    ]
+    return [option for option in options if not (option.builtin and ROLES[option.token].committee)]
 
 
 class _VolunteerAccessMixin(_VolunteerManagerMixin):
@@ -134,6 +136,10 @@ class _VolunteerAccessMixin(_VolunteerManagerMixin):
     @cached_property
     def options(self):
         return editable_options(self.tournament, self.sport, is_host=self.is_host)
+
+    @cached_property
+    def list_url(self) -> str:
+        return self.url(SPORT_LIST_URLS.get(self.sport, "tournament:volunteer_list"))
 
 
 class VolunteerListView(_VolunteerAccessMixin, ListView):
@@ -189,7 +195,7 @@ class VolunteerListView(_VolunteerAccessMixin, ListView):
         ctx["is_host"] = self.is_host
         ctx["sport"] = self.sport
         ctx["sport_label"] = League.Type(self.sport).label if self.sport else ""
-        ctx["list_url"] = self.url(SPORT_LIST_URLS.get(self.sport, "tournament:volunteer_list"))
+        ctx["list_url"] = self.list_url
         ctx["assign_url"] = self.url("tournament:volunteer_inline_assign") + (
             f"?sport={self.sport}" if self.sport else ""
         )
@@ -284,11 +290,10 @@ def assignment_stats(tournament, sport="") -> dict:
     the filtered page, so a filter cannot hide what is left to do. Built-in roles count too.
     """
     volunteers = tournament.volunteers.only("pk", "user_id")
-    options = role_options(tournament)
     leagues = tournament.leagues.all()
+    options = sport_options(tournament, sport)
     if sport:
         volunteers = volunteers.filter(league_type=sport)
-        options = [option for option in options if option.league_type in ("", sport)]
         leagues = leagues.filter(league_type=sport)
     held = assigned_tokens(tournament, volunteers)
     per_volunteer = [len(tokens) for tokens in held.values()]
@@ -331,6 +336,10 @@ class VolunteerInlineAssignView(_VolunteerAccessMixin, View):
     def sport(self) -> str:
         return _sport(self.request.GET.get("sport", ""))
 
+    @cached_property
+    def editable(self) -> set[str]:
+        return {option.token for option in self.options}
+
     def post(self, request, *args, **kwargs):
         row_pks = [pk for pk in request.POST.getlist("row") if pk.isdigit()]
         rows = self.tournament.volunteers.filter(pk__in=row_pks)
@@ -355,34 +364,12 @@ class VolunteerInlineAssignView(_VolunteerAccessMixin, View):
                     ok=False,
                 )
 
-        editable = {option.token for option in self.options}
         held = assigned_tokens(self.tournament, volunteers)
         grantable = grantable_keys(request.user, self.tournament)
         granted = []
         try:
             with transaction.atomic():
-                for volunteer in volunteers:
-                    if volunteer.league_type != types[volunteer.pk]:
-                        volunteer.league_type = types[volunteer.pk]
-                        volunteer.save(update_fields=["league_type"])
-                    # Absent means "no roles": clearing the last one must actually clear it.
-                    posted = set(request.POST.getlist(f"row_roles_{volunteer.pk}")) & editable
-                    wanted = (held[volunteer.pk] - editable) | posted
-                    # The staff roles this row displayed: only a change against those is
-                    # meant, so a stale page never revokes what another tab granted since.
-                    shown = {
-                        token
-                        for token in request.POST.getlist(f"shown_{volunteer.pk}")
-                        if token in ROLES
-                    }
-                    keys = assign_roles(
-                        volunteer,
-                        wanted,
-                        granted_by=request.user,
-                        shown=shown,
-                        grantable=grantable,
-                    )
-                    granted.append((volunteer, keys))
+                granted = [self.save_row(v, types[v.pk], held[v.pk], grantable) for v in volunteers]
         except ValidationError as exc:
             return self.respond(request, " ".join(exc.messages), ok=False)
         except IntegrityError:
@@ -406,20 +393,40 @@ class VolunteerInlineAssignView(_VolunteerAccessMixin, View):
             message = f"Saved {len(volunteers)} row(s)."
         return self.respond(request, message, ok=True)
 
+    def save_row(self, volunteer, league_type: str, held: set[str], grantable) -> tuple:
+        """Write one row's league type and roles; returns ``(volunteer, newly granted keys)``.
+
+        ``held`` is what the volunteer holds now: roles this page doesn't show carry over.
+        """
+        posted = self.request.POST
+        if volunteer.league_type != league_type:
+            volunteer.league_type = league_type
+            volunteer.save(update_fields=["league_type"])
+        # Absent means "no roles": clearing the last one must actually clear it.
+        wanted = (held - self.editable) | (
+            set(posted.getlist(f"row_roles_{volunteer.pk}")) & self.editable
+        )
+        # The staff roles this row displayed: only a change against those is meant, so a
+        # stale page never revokes what another tab granted since.
+        shown = {t for t in posted.getlist(f"shown_{volunteer.pk}") if t in ROLES}
+        keys = assign_roles(
+            volunteer, wanted, granted_by=self.request.user, shown=shown, grantable=grantable
+        )
+        return volunteer, keys
+
     def respond(self, request, message: str, *, ok: bool):
-        sport = self.sport
         if request.headers.get("X-Requested-With") == "fetch":
             # The counts move with every save, so hand back fresh markup for them.
             stats = render_to_string(
                 "volunteer/_stats.html",
-                assignment_stats(self.tournament, sport=sport),
+                assignment_stats(self.tournament, sport=self.sport),
                 request=request,
             )
             return JsonResponse(
                 {"ok": ok, "message": message, "stats": stats}, status=200 if ok else 400
             )
         (messages.success if ok else messages.error)(request, message)
-        back = self.url(SPORT_LIST_URLS.get(sport, "tournament:volunteer_list"))
+        back = self.list_url
         query = request.POST.get("query", "")
         return redirect(f"{back}?{query}" if query else back)
 
@@ -805,19 +812,17 @@ class VolunteerImportConfirmView(_VolunteerManagerMixin, View):
         ``get_or_create`` because two previews can race on the same new role name.
         """
         pks = {}
-        for spec in new_role_specs(rows):
+        for spec in new_role_specs(row["data"] for row in rows):
             role, created = VolunteerRole.objects.get_or_create(
                 tournament=self.tournament, league_id=spec["league_pk"], name=spec["name"]
             )
             self.created_roles += created
-            pks[(spec["league_pk"], spec["name"].lower())] = role.pk
+            pks[spec_key(spec)] = role.pk
         return pks
 
     def role_token(self, spec) -> str:
         """A built-in role's key, or the custom role's pk as a string."""
-        if spec["builtin"]:
-            return spec["builtin"]
-        return str(spec["pk"] or self.role_pks[(spec["league_pk"], spec["name"].lower())])
+        return spec["builtin"] or str(spec["pk"] or self.role_pks[spec_key(spec)])
 
     def fail(self, message):
         logger.warning(

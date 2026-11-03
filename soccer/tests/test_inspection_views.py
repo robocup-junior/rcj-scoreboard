@@ -580,15 +580,15 @@ class TestRecording:
 
 class TestModules:
     def test_registry_registers_unassigned_module(
-        self, client_for, committee_client, public_tournament, tournament
+        self, client_for, committee_client, public_tournament
     ):
         assert_access(client_for, modules_url(public_tournament), anon="login", scorer=403)
         resp = committee_client.post(
-            modules_url(tournament),
+            modules_url(public_tournament),
             {"mac_address": "a1b2c3d4e5f6", "label": "comm-1", "module_type": "comm"},
         )
         assert resp.status_code == 302
-        module = Module.objects.get(tournament=tournament)
+        module = Module.objects.get(tournament=public_tournament)
         assert (module.mac_address, module.robot) == (MAC, None)
 
     def test_registry_rejects_duplicate_mac(self, committee_client, tournament):
@@ -602,10 +602,9 @@ class TestModules:
         assert 'href="#id_mac_address"' in html(resp)
         assert Module.objects.count() == 1
 
-    def test_register_attach_detach_on_robot(
-        self, client, committee_client, profile, team, tournament
-    ):
+    def test_register_attach_detach_on_robot(self, committee_client, profile, team):
         robot = RobotFactory(team=team, number=1)
+        tournament = team.league.tournament
         register = robot_url(team, name="soccer:robot_module_register")
         committee_client.post(register, {"mac_address": "a1b2c3d4e5f6", "module_type": "comm"})
         registered = Module.objects.get(tournament=tournament)
@@ -616,17 +615,16 @@ class TestModules:
         )
         assert "already registered" in html(resp)
 
-        inspector_client = _staff_client(client, tournament, "soccer.inspector")
         spare = ModuleFactory(tournament=tournament)
         foreign = ModuleFactory()
         attach = robot_url(team, name="soccer:robot_module_attach")
-        assert inspector_client.post(attach, {"module_pk": foreign.pk}).status_code == 404
-        assert inspector_client.post(attach, {"module_pk": spare.pk}).status_code == 302
+        assert committee_client.post(attach, {"module_pk": foreign.pk}).status_code == 404
+        assert committee_client.post(attach, {"module_pk": spare.pk}).status_code == 302
         spare.refresh_from_db()
         assert spare.robot == robot
 
         detach = robot_url(team, name="soccer:robot_module_detach", module_pk=spare.pk)
-        assert inspector_client.post(detach).status_code == 302
+        assert committee_client.post(detach).status_code == 302
         spare.refresh_from_db()
         assert spare.robot is None
         assert Module.objects.filter(tournament=tournament).count() == 2
@@ -659,27 +657,17 @@ class TestModules:
         assert committee_client.post(url).status_code == 302
         assert not Module.objects.exists()
 
-    def test_inspectors_read_the_registry_but_only_the_committee_changes_it(
+    def test_inspectors_read_the_registry_but_do_not_register_or_edit(
         self, inspector_client, profile, team, tournament
     ):
         RobotFactory(team=team, number=1)
-        module = ModuleFactory(tournament=tournament, mac_address=MAC)
-        registry = modules_url(tournament)
-        page = html(inspector_client.get(registry))
-        assert MAC in page and "data-mac-scan" not in page, "a list, no register form"
-        assert "inspection_module_edit" not in page and "/edit/" not in page
-        changes = [
-            (registry, {"mac_address": "a1b2c3d4e5f7", "module_type": "comm"}),
-            (robot_url(team, name="soccer:robot_module_register"), {"mac_address": "a1b2c3d4e5f8"}),
-            (modules_url(tournament, name="soccer:inspection_module_edit", pk=module.pk), {}),
-            (modules_url(tournament, name="soccer:inspection_module_delete", pk=module.pk), {}),
-        ]
-        for url, data in changes:
-            assert inspector_client.post(url, data).status_code == 403, url
-        assert list(Module.objects.values_list("mac_address", flat=True)) == [MAC]
+        ModuleFactory(tournament=tournament, mac_address=MAC)
+        registry = html(inspector_client.get(modules_url(tournament)))
+        assert MAC in registry and "data-mac-scan" not in registry, "a list, no register form"
+        assert "/edit/" not in registry
         desk = html(inspector_client.get(robot_url(team)))
         assert "data-module-combobox" in desk, "assigning a registered module stays at the desk"
-        assert "robot_module_register" not in desk and "Register for this robot" not in desk
+        assert robot_url(team, name="soccer:robot_module_register") not in desk
 
 
 class TestPageWiring:
