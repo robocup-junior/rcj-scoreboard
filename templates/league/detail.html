@@ -200,6 +200,10 @@
                             title="{{ state.reason_copy }}">
                         Advance unavailable
                       </span>
+                    {% elif stage.next_step.step != "advance" %}
+                      {# Eligible, but the to-do engine holds Advance back (too few teams): it stays available. #}
+                      <a class="btn btn-sm"
+                         href="{% url 'soccer:advance_preview' slug=tournament.slug abbrev=league.abbrev pk=stage.advance_target_pk %}">Advance to {{ stage.advance_target_name }}</a>
                     {% endif %}
                   {% endwith %}{% endif %}
                   {% if "league.configure" in caps and stage.league_app != "rescue" %}
