@@ -9,6 +9,7 @@
 {% block tournament_heading %}{{ title }} — {{ stage.name }}{% endblock %}
 
 {% block tournament_content %}
+  {% block above_summary %}{% endblock %}
   {% if error_message %}
     <div class="alert alert-danger" role="alert" style="margin:0 0 14px">
       {% if error_title %}<strong>{{ error_title }}</strong>{% endif %} {{ error_message }}
@@ -57,7 +58,7 @@
   {% block after_preconditions %}{% endblock %}
 
   {# The submit button lives in the sticky bar below and points at this form. #}
-  <form id="action-confirm-form" method="post" action="{{ post_url }}">{% csrf_token %}</form>
+  <form id="action-confirm-form" method="{{ form_method|default:'post' }}" action="{{ post_url }}">{% if form_method != "get" %}{% csrf_token %}{% endif %}</form>
   {% block after_actions %}{% endblock %}
 {% endblock %}
 

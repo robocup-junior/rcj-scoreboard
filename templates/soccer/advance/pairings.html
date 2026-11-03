@@ -1,0 +1,29 @@
+{% extends "stage/action_confirm.html" %}
+
+{% block tournament_heading %}
+  <span class="lg-code">{{ league.abbrev }}</span>
+  Advance · <span class="mono">{{ stage.name }}</span>
+{% endblock %}
+
+{% block above_summary %}
+  <div class="panel">
+    <div class="panel-head"><div class="panel-title">Pairings · {{ stage.name }}</div></div>
+    {% include "soccer/advance/_steps.html" %}
+    <p class="form-actions-help" style="padding:10px 18px 14px">
+      Step 3 of 5. These are the matches the stage would get. Change nothing and press
+      <strong>Next</strong>, or swap teams, bench a team or bring one in first. Nothing is saved yet.
+    </p>
+  </div>
+{% endblock %}
+
+{% block after_preconditions %}
+  {% include "stage/_fixture_preview.html" %}
+{% endblock %}
+
+{% block page_actions %}
+  {% if plan.can_run %}
+    {% include "_page_actions.html" with back_url=cancel_url back_label="Back: Seeding" primary_label="Next: Generate" form_id="action-confirm-form" %}
+  {% else %}
+    {% include "_page_actions.html" with back_url=cancel_url back_label="Back: Seeding" primary_label="Next: Generate" primary_disabled=True status=plan.blocked_reason status_id="form-actions-help" %}
+  {% endif %}
+{% endblock %}

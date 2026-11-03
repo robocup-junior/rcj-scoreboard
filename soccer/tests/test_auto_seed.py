@@ -330,3 +330,60 @@ class TestAnyTargetType:
         source, _ = _source(3)
         target = _typed_target(source, STAGE_TYPE_SWISS, swiss_rounds=1, takes_to_place=5)
         assert [name for name, _ in _seeded(auto_seed_from_source(target))] == ["T1", "T2", "T3"]
+
+
+@pytest.mark.django_db
+class TestSourceRanking:
+    def test_a_finished_knockout_seeds_by_bracket_placement_not_standings(self):
+        from soccer.tests.test_ranking import knockout
+
+        ko = knockout(4)
+        ko.play(upsets={"SF2", "F"})  # 3 wins the final over 1; 2 beats 4 for third place
+        third_place = ko.stage.matches.filter(is_bye=False).order_by("sequence").last()
+        winner_is_home = third_place.home_team_id == ko.team[2].pk
+        report_match(third_place, *((9, 0) if winner_is_home else (0, 9)))
+        # By wins and goal difference the third-place winner (2) is ahead of the losing finalist (1).
+        from soccer import standings
+
+        assert [r.team.pk for r in standings.compute(ko.stage)][:3] != [
+            ko.team[3].pk,
+            ko.team[1].pk,
+            ko.team[2].pk,
+        ]
+        result = auto_seed_from_source(_target(ko.stage, size=2))
+        assert [e.team_id for e in result.entries] == [ko.team[3].pk, ko.team[1].pk]
+
+    def test_a_round_robin_source_keeps_the_standings(self):
+        source, teams = _source(4)
+        result = auto_seed_from_source(_target(source, size=2))
+        assert [e.team_id for e in result.entries] == [teams[0].pk, teams[1].pk]
+
+
+@pytest.mark.django_db
+class TestSourceWithoutMatches:
+    def test_a_source_nobody_has_played_is_refused(self):
+        source, _teams = _source(4)
+        Match.objects.filter(stage=source).delete()
+        with pytest.raises(AutoSeedError, match=r"no results yet.*by hand"):
+            auto_seed_from_source(_target(source, size=2))
+
+    def test_a_selection_is_refused_too(self):
+        source, teams = _source(4)
+        Match.objects.filter(stage=source).delete()
+        with pytest.raises(AutoSeedError, match="no results yet"):
+            auto_seed_from_source(
+                _target(source, size=2), selected_team_ids=[t.pk for t in teams[:2]]
+            )
+
+
+@pytest.mark.django_db
+class TestDefaultSource:
+    def test_a_rescue_stage_has_no_implied_source_but_a_soccer_stage_does(self):
+        from soccer.services.stage_source import default_source
+
+        rescue = LeagueFactory(league_type="rescue")
+        StageFactory(league=rescue, order=1)
+        assert default_source(StageFactory(league=rescue, order=2)) is None
+        league = LeagueFactory()
+        first = StageFactory(league=league, order=1)
+        assert default_source(StageFactory(league=league, order=2)) == first
