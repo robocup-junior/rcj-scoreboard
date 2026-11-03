@@ -425,6 +425,27 @@ def test_a_host_runs_previews_and_applies_a_plan(host_client, world):
     assert MatchReferee.objects.filter(match=match).count() == 1
 
 
+def test_the_plan_preview_shows_match_times_in_the_tournament_timezone(host_client, world):
+    """U009: a 10:00 Berlin match shows 10:00, not the UTC time from the stored ISO string."""
+    tournament = world.tournament
+    tournament.timezone = "Europe/Berlin"
+    tournament.save(update_fields=["timezone"])
+    berlin = zoneinfo.ZoneInfo("Europe/Berlin")
+    start = datetime.datetime.combine(tournament.start_date, datetime.time(10, 0), tzinfo=berlin)
+    match = MatchFactory(
+        stage=world.stage, scheduled_start=start, duration=datetime.timedelta(minutes=25)
+    )
+    world.referee(3.5)
+    response = host_client.post(
+        _url("referee_plan", tournament),
+        {"scope": "stage", "stage": world.stage.pk, "mode": "fill"},
+    )
+    preview = host_client.get(response["Location"]).content.decode()
+    assert match.code in preview
+    assert f"{tournament.start_date:%Y-%m-%d} 10:00" in preview
+    assert f"{tournament.start_date:%Y-%m-%d} 09:00" not in preview
+
+
 def test_the_replan_page_asks_before_moving_referees(host_client, world):
     match = world.match(0)
     gone = world.referee(3)
