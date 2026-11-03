@@ -1,0 +1,72 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block topbar_crumbs_extra %}
+  <span class="sep">/</span>
+  <span class="cur">Advance · placement</span>
+{% endblock %}
+
+{% block tournament_heading %}
+  <span class="lg-code">{{ league.abbrev }}</span>
+  Advance · <span class="mono">{{ stage.name }}</span>
+{% endblock %}
+
+{% block tournament_content %}
+  <div class="panel">
+    <div class="panel-head"><div class="panel-title">Placement · {{ stage.name }}</div></div>
+    {% include "soccer/advance/_steps.html" %}
+
+    {% if not summary.total %}
+      <div class="panel-empty" id="placement-nothing">
+        There are no matches in {{ stage.name }} yet.
+        <a href="{% url 'soccer:advance_preview' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Start the Advance steps</a>.
+      </div>
+    {% else %}
+      <p style="padding:10px 18px 0">
+        Step 5 of 5. {{ stage.name }} has {{ summary.total }} match{{ summary.total|pluralize:"es" }}.
+        {% if summary.keeps_planned_times %}
+          <strong id="placement-kept">{{ summary.placed }} of them already {{ summary.placed|pluralize:"has,have" }} a time and a field from the plan, and keep{{ summary.placed|pluralize:"s," }} {{ summary.placed|pluralize:"it,them" }}.</strong>
+          {% if summary.unplaced %}
+            {{ summary.unplaced }} still {{ summary.unplaced|pluralize:"needs,need" }} a time.
+          {% else %}
+            Nothing is left to place.
+          {% endif %}
+        {% else %}
+          None of them has a time yet. Pick how you want to place them.
+        {% endif %}
+      </p>
+
+      {% if summary.unplaced or not summary.keeps_planned_times %}
+        <div class="panel-subhead">Place the {% if summary.keeps_planned_times %}rest{% else %}matches{% endif %}</div>
+        <ul class="progress-list" id="placement-tools">
+          <li class="progress-row">
+            <a class="btn btn-primary"
+               href="{% url 'tournament:stage_autoplace_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Place them for me</a>
+            <span class="muted">Suggested. You see the plan first and can change anything afterwards.</span>
+          </li>
+          <li class="progress-row">
+            <a class="btn" href="{% url 'soccer:stage_schedule' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Place them by hand</a>
+            <span class="muted">The stage schedule: pick a time and a field for each match.</span>
+          </li>
+          {% if calendar_url %}
+            <li class="progress-row">
+              <a class="btn" href="{{ calendar_url }}">Open the calendar</a>
+              <span class="muted">See the whole tournament day by day.</span>
+            </li>
+          {% endif %}
+        </ul>
+      {% endif %}
+
+      <div class="panel-subhead">Referees</div>
+      <ul class="progress-list">
+        <li class="progress-row">
+          <a class="btn" href="{% url 'soccer:referee_plan' slug=tournament.slug %}">Plan the referees</a>
+          <span class="muted">Once the matches have times.</span>
+        </li>
+      </ul>
+    {% endif %}
+  </div>
+{% endblock %}
+
+{% block page_actions %}
+  {% include "_page_actions.html" with back_url=league_url back_label="Skip, place them later" primary_label="Open progress" primary_url=progress_url %}
+{% endblock %}

@@ -333,16 +333,18 @@ class TestLeaguePageAdvanceLink:
     """mrshu's notes on #442: what the league page offers next."""
 
     def test_a_frozen_target_gets_no_advance_link(self, league):
-        from soccer.views.advance import _advance_state
+        from soccer.services.advance import advance_state
 
         source, _teams = _ranked_source(league, 4)
         target = _target(league, source)
         StageEntryFactory(stage=target, frozen_at=timezone.now() + timedelta(days=1))
-        state = _advance_state(target)
+        state = advance_state(target)
         assert not state.is_eligible and state.reason == "target_frozen"
 
-    def test_a_source_without_matches_is_still_advanceable_by_the_state(self, league):
-        from soccer.views.advance import _advance_state
+    def test_a_source_without_matches_is_not_advanceable_and_says_why(self, league):
+        from soccer.services.advance import advance_state
 
         source, _teams = _source(league, ["A", "B", "C", "D"], [])
-        assert _advance_state(_target(league, source)).is_eligible
+        state = advance_state(_target(league, source))
+        assert not state.is_eligible and state.reason == "source_no_results"
+        assert "has no results yet" in state.reason_copy

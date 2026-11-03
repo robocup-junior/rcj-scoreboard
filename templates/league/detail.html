@@ -147,6 +147,9 @@
                     <a class="btn btn-sm btn-primary" href="{{ stage.next_step.url }}">{{ stage.next_step.label }}</a>
                     {% if stage.next_step.hint %}<span class="muted" data-next-step-hint>{{ stage.next_step.hint }}</span>{% endif %}
                   {% endif %}
+                  {% if stage.advance_state and stage.advance_state.reason == "source_no_results" %}
+                    <span class="muted" data-advance-reason="source_no_results">{{ stage.advance_state.reason_copy }}</span>
+                  {% endif %}
                 {% endif %}
               </span>
               {# "More" holds the fixtures link once fixtures exist, plus staff-only soccer actions. #}
@@ -179,6 +182,8 @@
                          title="{{ state.blocking_count }} match(es) outstanding — open Progress">
                         {{ state.blocking_count }} outstanding ↗
                       </a>
+                    {% elif state.reason == "source_no_results" %}
+                      {# The reason sits next to the buttons, not in this menu. #}
                     {% elif not state.is_eligible %}
                       <span class="btn btn-sm disabled" aria-disabled="true"
                             title="{{ state.reason_copy }}">

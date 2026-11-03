@@ -1,131 +1,47 @@
-"""Advance a source stage into its target stage: preview, confirm (seed, generate),
-report. Placing the matches in the schedule is a separate, explicit step. Each step commits on its own, so a later failure keeps earlier writes."""
+"""Advance a source stage into its target stage.
 
-from dataclasses import dataclass, field
+Two ways in, over the same services. The one-click path is preview, confirm (seed, generate),
+report. The wizard walks the same work in steps (Teams, Seeding, Pairings, Generate,
+Placement): each step offers its default, can be skipped with "Next", and keeps its state in
+the target stage's own entries, so the host can leave and come back. Whether a stage can be
+advanced into at all comes from ``services.advance.advance_state`` for the league page and every
+step alike. Each write commits on its own, so a later failure keeps earlier writes."""
+
+from dataclasses import dataclass, field, replace
 
 from django.contrib import messages
 from django.shortcuts import redirect
+from django.template.defaultfilters import pluralize
+from django.urls import NoReverseMatch, reverse
 from django.views.generic import TemplateView, View
 
-from core.actions import SessionReportMixin, StageReportView
+from core.actions import SessionReportMixin, StageActionView, StageReportView
 from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
-from core.models import Stage, StageEntry
 from core.roles import Cap
-from soccer import standings
 from soccer.fixtures import GENERATED_MATCH_COUNT_ATTR, generate_fixtures
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.fixtures.proposal import GeneratedBracket
-from soccer.fixtures.single_elim import is_planned_row
-from soccer.intake import places
-from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
-from soccer.run_state import CutInfo, cut_at
+from soccer.models import Match
 from soccer.run_state import IneligibilityReason as Reason
+from soccer.services.advance import (
+    AdvanceState,
+    active_entries,
+    advance_state,
+    placement_summary,
+    ranked_order,
+    save_seed_order,
+    save_team_selection,
+    tie_rows,
+)
 from soccer.services.auto_seed import (
     AutoSeedError,
     AutoSeedTieAtCut,
-    ConfirmedCutSnapshot,
-    SelectionPlan,
     auto_seed_from_source,
-    seed_candidates,
     selection_plan,
-    target_capacity,
 )
+from soccer.views.fixture_preview import parse_edits
+from soccer.views.fixtures import StageGenerateFixturesView, build_plan, generated_match_count
 from soccer.views.seeding import _deserialize_cut_snapshot, _serialize_cut_snapshot
-
-_NON_ADJACENT_ERROR = (
-    "Advance flow currently supports only direct-next SE targets "
-    "(source stage order + 1). Open an issue if your tournament "
-    "needs non-adjacent advance."
-)
-
-
-@dataclass
-class _AdvanceState:
-    """Preview state for advancing into ``target``; the league-detail CTA reads it too."""
-
-    source: Stage | None
-    rows: list = field(default_factory=list)
-    cut: CutInfo | None = None
-    under_supply: bool = False
-    is_eligible: bool = False
-    reason: str | None = None
-    reason_copy: str = ""
-    blocking_count: int = 0
-    cut_snapshot: ConfirmedCutSnapshot | None = None
-    # The host's pick list: qualifiers pre-ticked, everyone else tickable (never blocks).
-    plan: SelectionPlan | None = None
-
-    @property
-    def tie_at_cut(self) -> bool:
-        return self.cut is not None and self.cut.tie_at_cut
-
-    def block(self, reason: Reason, copy: str) -> _AdvanceState:
-        self.reason = reason.value
-        self.reason_copy = copy
-        return self
-
-
-def _advance_state(target: Stage) -> _AdvanceState:
-    config = getattr(target, "soccer_config", None)
-    source = config.seed_source_stage if config else None
-    state = _AdvanceState(source=source)
-
-    if config is None:
-        return state.block(Reason.TARGET_NO_CONFIG, "Target stage has no SoccerStageConfig.")
-    if target.stage_type == STAGE_TYPE_SINGLE_ELIM and config.se_bracket_size is None:
-        return state.block(Reason.TARGET_NO_BRACKET_SIZE, "Target stage has no bracket size set.")
-    if source is None:
-        return state.block(Reason.TARGET_NO_SEED_SOURCE, "Target stage has no seed source.")
-    if source.league_id != target.league_id:
-        return state.block(
-            Reason.TARGET_SOURCE_INVARIANTS_BROKEN, "Source and target are in different leagues."
-        )
-    following = (
-        Stage.objects.filter(league=source.league, order__gt=source.order).order_by("order").first()
-    )
-    if following is None or following.pk != target.pk:
-        return state.block(Reason.TARGET_SOURCE_INVARIANTS_BROKEN, _NON_ADJACENT_ERROR)
-    # A bracket planned ahead (rows without teams) is filled by Advance.
-    if any(not is_planned_row(m) for m in Match.objects.filter(stage=target)):
-        return state.block(
-            Reason.TARGET_HAS_MATCHES, "Target already has fixtures. Cannot re-advance."
-        )
-    if target.entries.filter(
-        status__in=[StageEntry.Status.ADVANCED, StageEntry.Status.ELIMINATED]
-    ).exists():
-        return state.block(
-            Reason.TARGET_HAS_PIPELINE_ENTRIES, "Target already has advanced/eliminated entries."
-        )
-    if target.entries.filter(frozen_at__isnull=False).exists():
-        return state.block(Reason.TARGET_FROZEN, "Target has frozen entries. Unfreeze first.")
-
-    # Swiss rounds planned ahead and never paired are not outstanding: advancing drops them.
-    state.blocking_count = (
-        Match.objects.filter(stage=source, is_bye=False, status=Match.Status.SCHEDULED)
-        .exclude(stage_round__isnull=False, stage_round__paired_at__isnull=True)
-        .count()
-    )
-    if state.blocking_count:
-        return state.block(
-            Reason.SOURCE_INCOMPLETE,
-            f"Source stage has {state.blocking_count} matches outstanding.",
-        )
-
-    state.rows = standings.compute(source)
-    candidates = seed_candidates(target, source, state.rows)
-    size = target_capacity(target, source, candidates)
-    state.plan = selection_plan(target, source)
-    # Fewer qualifiers than places never blocks: the host picks replacements or continues.
-    state.under_supply = bool(state.plan.note)
-    state.cut = cut_at(candidates, size, offset=places(target.soccer_config)[0] - 1)
-    if state.cut.tie_at_cut:
-        state.cut_snapshot = ConfirmedCutSnapshot(
-            cut_position=size,
-            tied_ids=frozenset(state.cut.tied_team_ids),
-            qualifying_ids=frozenset(state.cut.qualifying_team_ids),
-        )
-    state.is_eligible = True
-    return state
 
 
 @dataclass
@@ -143,14 +59,211 @@ class _AdvanceReport:
 _REPORT_PREFIX = "advance_report_"
 
 
-class AdvancePreviewView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, TemplateView):
-    template_name = "soccer/advance/preview.html"
-    required_caps = Cap.SCHEDULE_EDIT
+STEPS = (
+    ("teams", "Teams", "soccer:advance_preview"),
+    ("seeding", "Seeding", "soccer:advance_seeding"),
+    ("pairings", "Pairings", "soccer:advance_pairings"),
+    ("generate", "Generate", "soccer:advance_generate"),
+    ("placement", "Placement", "soccer:advance_placement"),
+)
+
+
+class _Wizard:
+    """The step bar and the shared readiness check of every Advance step."""
+
+    step = ""
+
+    def step_context(self) -> dict:
+        index = [key for key, _label, _name in STEPS].index(self.step)
+        # Going back is possible until Generate; after it the stage has fixtures.
+        can_go_back = self.step != "placement"
+        return {
+            "wizard_steps": [
+                {
+                    "number": i,
+                    "label": label,
+                    "current": key == self.step,
+                    "done": i < index + 1,
+                    "url": self.url(name) if can_go_back and i <= index + 1 else "",
+                }
+                for i, (key, label, name) in enumerate(STEPS, start=1)
+            ],
+            "state_url": self.url("soccer:advance_preview"),
+        }
 
     def get_context_data(self, **kwargs):
-        state = _advance_state(self.stage)
+        return super().get_context_data(**self.step_context(), **kwargs)
+
+    def ready(self) -> tuple[AdvanceState, object | None]:
+        """``(state, redirect)``: the redirect is set when this stage cannot be advanced into.
+
+        Stage already has fixtures: on to Placement. Anything else sends the host to the
+        Teams page, which says why.
+        """
+        state = advance_state(self.stage)
+        if state.is_eligible:
+            return state, None
+        if state.reason == Reason.TARGET_HAS_MATCHES.value and self.step != "placement":
+            return state, redirect(self.url("soccer:advance_placement"))
+        if self.step != "teams":
+            messages.error(self.request, state.reason_copy)
+        return state, redirect(self.url("soccer:advance_preview"))
+
+
+class _WizardView(_Wizard, CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin):
+    """Scope and access (``schedule.edit``) for a step that is not an action page."""
+
+    required_caps = Cap.SCHEDULE_EDIT
+
+
+class AdvancePreviewView(_WizardView, TemplateView):
+    """Step 1, Teams: the qualifiers pre-ticked from the source ranking; the host adds or
+    removes anyone, and a tie at the cut is decided here."""
+
+    template_name = "soccer/advance/preview.html"
+    step = "teams"
+
+    def get_context_data(self, **kwargs):
+        state = advance_state(self.stage)
+        ctx = super().get_context_data(**kwargs)
         token = _serialize_cut_snapshot(state.cut_snapshot) if state.cut_snapshot else ""
-        return super().get_context_data(state=state, confirmed_cut_token=token, **kwargs)
+        ctx.update(state=state, confirmed_cut_token=token)
+        if state.plan is not None:
+            entries = active_entries(self.stage)
+            fresh = self.request.GET.get("qualifiers") == "1"
+            # Back on the page: the stage's own teams are the selection.
+            resumed = bool(entries) and not fresh
+            if resumed:
+                ticked = {e.team_id for e in entries}
+                ctx["choices"] = [
+                    replace(c, ticked=c.team.pk in ticked) for c in state.plan.choices
+                ]
+            else:
+                ctx["choices"] = state.plan.choices
+            ctx["resumed"] = resumed
+            ctx["tie_rows"] = tie_rows(state.plan)
+        return ctx
+
+
+class AdvanceTeamsView(_WizardView, View):
+    """Saves the ticked teams (the stage's entries, seeded by the ranking) and goes on."""
+
+    http_method_names = ["post", "options"]
+    step = "teams"
+
+    def post(self, request, *args, **kwargs):
+        state, redirected = self.ready()
+        if redirected:
+            return redirected
+        preview = self.url("soccer:advance_preview")
+        plan = state.plan
+        if request.POST.get("selection"):
+            try:
+                selected = [int(v) for v in request.POST.getlist("advance")]
+            except ValueError:
+                messages.error(request, "A ticked team is not a valid team id.")
+                return redirect(preview)
+        else:
+            selected = plan.suggested_ids
+        # Start number would settle the tie unseen: the host says so, or ticks differently.
+        entered = {e.team_id for e in active_entries(self.stage)}
+        if (
+            plan.snapshot is not None
+            and set(selected) == set(plan.suggested_ids)
+            and set(selected) != entered
+            and not request.POST.get("tie_ok")
+        ):
+            messages.warning(
+                request,
+                "Some teams are level at the cut line. Start number put the ticked ones ahead. "
+                "Tick the teams you want, or choose to keep this order, then press Next.",
+            )
+            return redirect(preview)
+        try:
+            saved = save_team_selection(self.stage, selected, actor=request.user)
+        except AutoSeedError as exc:
+            messages.error(request, str(exc))
+            return redirect(preview)
+        if saved.changed:
+            messages.success(
+                request,
+                f"{saved.count} team{pluralize(saved.count)} selected, seeded by the "
+                f"ranking in {state.source.name}.",
+            )
+        return redirect(self.url("soccer:advance_seeding"))
+
+
+class AdvanceSeedingView(_WizardView, TemplateView):
+    """Step 2, Seeding: seeds come from the ranks; the host can renumber."""
+
+    template_name = "soccer/advance/seeding.html"
+    step = "seeding"
+
+    def get(self, request, *args, **kwargs):
+        _state, redirected = self.ready()
+        if redirected:
+            return redirected
+        if not active_entries(self.stage):
+            messages.info(request, "Choose the teams first.")
+            return redirect(self.url("soccer:advance_preview"))
+        return super().get(request, *args, **kwargs)
+
+    def get_context_data(self, **kwargs):
+        state = advance_state(self.stage)
+        rank = {row.team.pk: row.rank for row in state.rows}
+        entries = active_entries(self.stage)
+        by_rank = ranked_order(self.stage, entries)
+        rows = [
+            {
+                "entry": e,
+                "rank": rank.get(e.team_id),
+                "differs": by_rank.index(e.team_id) + 1 != e.seed,
+            }
+            for e in entries
+        ]
+        ctx = super().get_context_data(**kwargs)
+        ctx.update(state=state, rows=rows, differs=any(r["differs"] for r in rows))
+        return ctx
+
+    def post(self, request, *args, **kwargs):
+        _state, redirected = self.ready()
+        if redirected:
+            return redirected
+        here = self.url("soccer:advance_seeding")
+        entries = active_entries(self.stage)
+        try:
+            if request.POST.get("reset"):
+                order = ranked_order(self.stage, entries)
+            else:
+                order = self.order_from_post(entries)
+            changed = save_seed_order(self.stage, order, actor=request.user)
+        except (AutoSeedError, ValueError) as exc:
+            messages.error(request, str(exc))
+            return redirect(here)
+        if request.POST.get("reset"):
+            messages.success(request, "Seeds are back in the order of the ranking.")
+            return redirect(here)
+        if changed:
+            messages.success(request, f"Seed numbers saved for {changed} team{pluralize(changed)}.")
+        return redirect(self.url("soccer:advance_pairings"))
+
+    def order_from_post(self, entries) -> list[int]:
+        """Team ids by the numbers typed; a team whose number was changed goes first among
+        equals, so typing "1" on the third team puts it ahead of the current first."""
+        keyed = []
+        for e in entries:
+            raw = self.request.POST.get(f"seed-{e.pk}", "").strip()
+            if not raw:
+                keyed.append((e.seed or 0, 1, e.seed or 0, e.pk, e))
+                continue
+            try:
+                number = int(raw)
+            except ValueError:
+                number = 0
+            if number < 1:
+                raise ValueError(f"The seed of {e.team.name} must be a whole number from 1.")
+            keyed.append((number, 0 if number != e.seed else 1, e.seed or 0, e.pk, e))
+        return [e.team_id for *_, e in sorted(keyed, key=lambda k: k[:4])]
 
 
 class AdvanceConfirmView(
@@ -165,7 +278,7 @@ class AdvanceConfirmView(
         report = _AdvanceReport()
         # auto_seed only requires source.order < target.order, so the adjacency rule
         # must be re-checked here; its other gates raise AutoSeedError below.
-        preflight = _advance_state(target)
+        preflight = advance_state(target)
         if preflight.reason == Reason.TARGET_SOURCE_INVARIANTS_BROKEN.value:
             return self._fail(report, "seed", preflight.reason_copy)
 
@@ -254,3 +367,118 @@ class AdvanceReportView(StageReportView):
     template_name = "soccer/advance/report.html"
     session_key_prefix = _REPORT_PREFIX
     report_class = _AdvanceReport
+
+
+def _edit_params(params) -> list[tuple[str, str]]:
+    """The hand edits of the pairings step (``seat-*``, ``bench``, ``bring``,
+    ``rendered-roster``), to carry on as hidden fields."""
+    out = []
+    for name in params:
+        if name.startswith("seat-"):
+            if value := params.get(name):
+                out.append((name, value))
+        elif name in ("bench", "bring"):
+            out.extend((name, v) for v in params.getlist(name))
+        elif name == "rendered-roster":
+            out.append((name, params.get(name)))
+    return out
+
+
+class AdvancePairingsView(_Wizard, StageActionView):
+    """Step 3, Pairings: the fixture proposal with swap, bench and bring-in. Nothing is saved;
+    "Next" carries the hand edits to the Generate step."""
+
+    template_name = "soccer/advance/pairings.html"
+    title = "Advance"
+    step = "pairings"
+    post_url_name = "soccer:advance_generate"
+    page_url_name = "soccer:advance_pairings"
+    cancel_url_name = "soccer:advance_seeding"
+    http_method_names = ["get", "head", "options"]
+
+    def get(self, request, *args, **kwargs):
+        _state, redirected = self.ready()
+        if redirected:
+            return redirected
+        if not active_entries(self.stage):
+            messages.info(request, "Choose the teams first.")
+            return redirect(self.url("soccer:advance_preview"))
+        return super().get(request, *args, **kwargs)
+
+    def build_plan(self):
+        edits, error = parse_edits(self.request.GET)
+        return build_plan(self.stage, edits, error)
+
+    def get_context_data(self, **kwargs):
+        # "Next" is a GET: the hand edits travel to the Generate step as parameters.
+        return super().get_context_data(form_method="get", **kwargs)
+
+
+class AdvanceGenerateView(_Wizard, StageGenerateFixturesView):
+    """Step 4, Generate: the last look, then the generator. Continues to Placement."""
+
+    template_name = "soccer/advance/generate.html"
+    step = "generate"
+    title = "Advance"
+    post_url_name = "soccer:advance_generate"
+    page_url_name = "soccer:advance_generate"
+    cancel_url_name = "soccer:advance_pairings"
+
+    def get(self, request, *args, **kwargs):
+        _state, redirected = self.ready()
+        if redirected:
+            return redirected
+        return super().get(request, *args, **kwargs)
+
+    def post(self, request, *args, **kwargs):
+        _state, redirected = self.ready()
+        if redirected:
+            return redirected
+        return super().post(request, *args, **kwargs)
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["edit_params"] = _edit_params(self.request.GET)
+        ctx["back_url"] = self.url("soccer:advance_pairings") + (
+            "?" + self.request.GET.urlencode() if self.request.GET else ""
+        )
+        return ctx
+
+    def generated(self, result):
+        count = generated_match_count(result)
+        notes = result.notes() if isinstance(result, GeneratedBracket) else ""
+        messages.success(
+            self.request,
+            f"Generated {count} match{pluralize(count, 'es')}." + (f" {notes}" if notes else ""),
+        )
+        return redirect(self.url("soccer:advance_placement"))
+
+
+def _optional_url(name: str, **kwargs) -> str:
+    """A link into a part of the app that may not be installed yet (the calendar)."""
+    try:
+        return reverse(name, kwargs=kwargs)
+    except NoReverseMatch:
+        return ""
+
+
+class AdvancePlacementView(_WizardView, TemplateView):
+    """Step 5, Placement: hands over to the existing placement tools. Planned times are kept;
+    without them the tools are offered and auto-place is only the suggested one."""
+
+    template_name = "soccer/advance/placement.html"
+    step = "placement"
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        summary = placement_summary(self.stage)
+        ctx.update(
+            summary=summary,
+            league_url=reverse(
+                "tournament:league_detail",
+                kwargs={"slug": self.tournament.slug, "abbrev": self.league.abbrev},
+            ),
+            progress_url=self.url("soccer:stage_progress"),
+            calendar_url=_optional_url("tournament:calendar", slug=self.tournament.slug),
+        )
+        return ctx

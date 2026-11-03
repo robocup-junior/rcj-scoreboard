@@ -31,7 +31,7 @@ from soccer.models import (
     STAGE_TYPE_SWISS,
     Match,
 )
-from soccer.views.advance import _advance_state
+from soccer.services.advance import advance_state
 
 #: How many upcoming matches the league-detail "Up next" panel shows.
 UPCOMING_MATCHES_LIMIT = 6
@@ -338,7 +338,7 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
             for stage, nxt in pairwise(stages):
                 if stage.league_app != "soccer" or nxt.league_app != "soccer":
                     continue
-                stage.advance_state = _advance_state(nxt)
+                stage.advance_state = advance_state(nxt)
                 stage.advance_target_pk = nxt.pk
                 stage.advance_target_name = nxt.name
             for stage in stages:

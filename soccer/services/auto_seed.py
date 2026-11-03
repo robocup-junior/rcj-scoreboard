@@ -346,7 +346,7 @@ def auto_seed_from_source(
         # Target is locked first everywhere, so target-then-source ordering cannot deadlock.
         source = Stage.objects.select_for_update().get(pk=config.seed_source_stage_id)
         _assert_source_invariants(target, source)
-        assert_source_has_results(source)
+        assert_source_has_results(source, target)
         _assert_target_empty(target)
         _lock_source(source)
         # Swiss rounds that were planned ahead but will not be played go (one entry each).
@@ -393,18 +393,32 @@ def _seed_selection(target, source, config, selected_team_ids, actor, tied_at_cu
     return AutoSeedResult(entries=entries, tied_at_cut=list(tied_at_cut))
 
 
-def assert_source_has_results(source):
+def source_played_matches(source):
+    """The source's matches that can rank anyone: not byes, and not Swiss rounds planned ahead
+    and never paired (advancing drops those)."""
+    return Match.objects.filter(stage=source, is_bye=False).exclude(
+        stage_round__isnull=False, stage_round__paired_at__isnull=True
+    )
+
+
+def no_results_message(source, target=None) -> str:
+    """Host-facing sentence for a source nothing was played in."""
+    where = f"the {target.name} stage" if target is not None else "this stage"
+    return (
+        f"{source.name} has no results yet, so there is no ranking to advance from. "
+        f"Play it first, or add the teams to {where} by hand."
+    )
+
+
+def assert_source_has_results(source, target=None):
     """A source without a single match has no ranking: it would seed in start-number order.
 
     The same rule as the Reset button (``stage_source.source_has_results``): matches exist
     and none is still scheduled (an early end or cancelled matches are fine). The scheduled
     part is refused with its own message by ``_assert_source_settled``.
     """
-    if not Match.objects.filter(stage=source, is_bye=False).exists():
-        raise AutoSeedError(
-            f"Source stage {source.name!r} has no results yet, so there is no ranking to seed "
-            f"from. Play it first, or add the teams to this stage by hand."
-        )
+    if not source_played_matches(source).exists():
+        raise AutoSeedError(no_results_message(source, target))
 
 
 def _assert_source_settled(source):

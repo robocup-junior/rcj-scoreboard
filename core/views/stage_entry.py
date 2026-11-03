@@ -37,6 +37,7 @@ from soccer.services import (
     auto_seed_from_source,
     preview_auto_seed,
 )
+from soccer.services.advance import tie_rows
 from soccer.services.auto_seed import assert_source_has_results
 from soccer.services.stage_source import (
     default_source,
@@ -572,33 +573,12 @@ class _ResetToSourceBase(_EntryPageMixin, View):
     def tie_context(self, exc, source, plan=None):
         if plan is None:
             plan = preview_auto_seed(self.stage, source)
-        withdrawn_ids = set(
-            source.entries.filter(status=StageEntry.Status.WITHDRAWN).values_list(
-                "team_id", flat=True
-            )
-        )
-        tied_ids = exc.snapshot.tied_ids
-        cut = exc.cut_position
         return {
             **self.scope_context(),
             "source_stage": source,
             "diff": stage_reset_diff(self.stage, plan),
-            "cut_position": cut,
-            "tied_rows": [
-                {
-                    "team": r.team,
-                    "points": r.points,
-                    "goal_diff": r.goal_diff,
-                    "h2h_points": r.h2h_points,
-                    "h2h_goal_diff": r.h2h_goal_diff,
-                    "rank": r.rank,
-                    # Exactly the teams the confirm seeds (withdrawn ones are left out).
-                    "qualifies_for_target": r.team.pk in exc.snapshot.qualifying_ids,
-                    "is_withdrawn": r.team.pk in withdrawn_ids,
-                }
-                for r in exc.source_rows
-                if r.team.pk in tied_ids
-            ],
+            "cut_position": exc.cut_position,
+            "tied_rows": tie_rows(plan),
             "confirmed_cut_token": _serialize_cut_snapshot(exc.snapshot),
         }
 
