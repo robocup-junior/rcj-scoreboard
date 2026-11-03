@@ -17,7 +17,7 @@ from core.todo import (
     TodoItem,
     TodoSport,
 )
-from rescue.documents import RescueDocumentConfig
+from rescue.documents import DocumentConfig
 from rescue.models import (
     MAP_STAGE_TYPES,
     RUN_STAGE_TYPES,
@@ -90,7 +90,7 @@ def load(ctx: TodoContext) -> RescueData:
             )
         ),
         documents=dict(
-            RescueDocumentConfig.objects.filter(league__in=leagues).values_list(
+            DocumentConfig.objects.filter(league__in=leagues).values_list(
                 "league_id", "default_deadline"
             )
         ),
@@ -163,7 +163,7 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
             else "Set a deadline for the teams' documents."
         ),
         url=reverse("rescue:document_config", kwargs=league_kw),
-        cap=Cap.RESCUE_DOCS_CONFIGURE,
+        cap=Cap.DOCS_CONFIGURE,
         required=True,
         due=deadline,
         done=deadline is not None and deadline < ctx.now,
