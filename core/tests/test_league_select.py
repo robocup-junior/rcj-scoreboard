@@ -18,7 +18,7 @@ from core.tests.factories import (
     TeamFactory,
 )
 from core.views import league as league_views
-from rescue.tests.factories import RescueRunFactory
+from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from soccer.stage_plan import StageSpec, create_stage_plan, knockout_spec
 from soccer.tests.factories import MatchFactory, RefereeFactory
 from tests.helpers import assert_access
@@ -159,6 +159,10 @@ def test_unticking_an_unused_league_deletes_it(host_client, tournament):
             lambda league: RescueRunFactory(stage=StageFactory(league=league, league_app="rescue")),
             "1 Rescue run",
         ),
+        (
+            lambda league: RescueMapFactory(stage=StageFactory(league=league, league_app="rescue")),
+            "1 Rescue map",
+        ),
     ],
 )
 def test_a_league_in_use_is_locked(host_client, tournament, make_usage, reason):
@@ -280,6 +284,16 @@ def test_a_catalog_made_rescue_league_with_a_team_stays_locked(host_client, tour
     TeamFactory(league=tournament.leagues.get(abbrev="RL"))
     row = _rows(host_client.get(_url(tournament)))["RL"]
     assert row.disabled and "1 team" in row.blocked
+
+
+def test_a_catalog_made_rescue_league_with_a_designed_map_stays_locked(host_client, tournament):
+    _save(host_client, tournament, ["RL"])
+    stage = tournament.leagues.get(abbrev="RL").stages.first()
+    RescueMapFactory(stage=stage)
+    row = _rows(host_client.get(_url(tournament)))["RL"]
+    assert row.disabled and "1 Rescue map" in row.blocked
+    _save(host_client, tournament)
+    assert _abbrevs(tournament) == ["RL"]
 
 
 def test_referee_eligibility_does_not_lock(host_client, tournament):
