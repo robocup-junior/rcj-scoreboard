@@ -13,8 +13,14 @@ from django.urls import reverse
 
 from core.ical import links
 from core.ical_models import CalendarExportLink
-from core.models import EventBlock, Stage, StageRound, TeamContact
-from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, UserFactory
+from core.models import Stage, StageRound, TeamContact
+from core.tests.factories import (
+    LeagueFactory,
+    StageFactory,
+    TeamFactory,
+    UserFactory,
+    make_event_block,
+)
 from rescue.tests.factories import RescueRunFactory
 from soccer.models import Match, ScheduleTemplate
 from soccer.tests.factories import (
@@ -346,7 +352,7 @@ def test_no_mail_is_sent_and_the_log_has_no_tokens(world):
 
 def _block(world, name, kind, league=None, **extra):
     t = world["t"]
-    return EventBlock.objects.create(
+    return make_event_block(
         tournament=t,
         name=name,
         date=t.start_date,
@@ -391,3 +397,66 @@ def test_team_feed_shows_info_blocks_only_when_public(world):
     assert "Open day" in names
     assert "Staff briefing" not in names
     assert "Soft thing" not in names
+
+
+# --- team events in personal feeds (U011) ---------------------------------------------------
+
+
+def _team_event(world, name, visibility="teams", *, teams=(), leagues=(), referees=(), **extra):
+    from core.models import TeamEvent
+
+    start = dt.datetime.combine(world["t"].start_date, dt.time(15), tzinfo=LONDON)
+    event = TeamEvent.objects.create(
+        tournament=world["t"],
+        name=name,
+        starts_at=extra.pop("starts_at", start),
+        ends_at=extra.pop("ends_at", start + dt.timedelta(minutes=25)),
+        visibility=visibility,
+        place=extra.pop("place", "Room B"),
+        staff=extra.pop("staff", ""),
+        **extra,
+    )
+    event.teams.set(teams)
+    event.leagues.set(leagues)
+    event.staff_referees.set(referees)
+    return event
+
+
+def test_team_feed_has_its_team_visible_and_public_events_with_a_real_end(world):
+    mine = _team_event(world, "Interview", "teams", teams=[world["mine"]], staff="Jury 2 SECRET")
+    _team_event(world, "Awards", "public", leagues=[world["league"]])
+    _, events = feed(team_link(world))
+    by_name = {str(e["SUMMARY"]): e for e in events}
+    assert {"Interview", "Awards"} <= set(by_name)
+    interview = by_name["Interview"]
+    assert interview["DTEND"].dt - interview["DTSTART"].dt == dt.timedelta(minutes=25)
+    assert str(interview["LOCATION"]) == "Room B"
+    assert f"teamevent-{mine.pk}@" in str(interview["UID"])
+    assert "SECRET" not in str(interview.to_ical())
+    # The UID is stable across fetches.
+    cache.clear()
+    _, again = feed(team_link(world))
+    assert {str(e["UID"]) for e in again} == {str(e["UID"]) for e in events}
+
+
+def test_team_feed_leaves_out_draft_cancelled_and_other_teams_events(world):
+    _team_event(world, "Draft", "draft", teams=[world["mine"]])
+    _team_event(world, "Called off", "teams", teams=[world["mine"]], status="cancelled")
+    _team_event(world, "Theirs", "teams", teams=[world["other"]])
+    other_league = LeagueFactory(tournament=world["t"], abbrev="OTH")
+    _team_event(world, "Other league", "public", leagues=[other_league])
+    names = {str(e["SUMMARY"]) for _, evs in [feed(team_link(world))] for e in evs}
+    assert names.isdisjoint({"Draft", "Called off", "Theirs", "Other league"})
+    assert len(names) == 1  # only the match
+
+
+def test_referee_feed_has_the_events_they_staff(world):
+    me = RefereeFactory(tournament=world["t"])
+    mine = _team_event(world, "Jury", "teams", teams=[world["mine"]], referees=[me])
+    _team_event(world, "Not mine", "teams", teams=[world["mine"]])
+    _team_event(world, "Draft jury", "draft", referees=[me])
+    _team_event(world, "Cancelled jury", "teams", referees=[me], status="cancelled")
+    link = links.get_or_create_link(world["t"], "referee", referee=me)[0]
+    _, events = feed(link)
+    assert [str(e["SUMMARY"]) for e in events] == ["Jury"]
+    assert f"teamevent-{mine.pk}@" in str(events[0]["UID"])

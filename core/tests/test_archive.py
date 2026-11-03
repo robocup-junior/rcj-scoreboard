@@ -488,10 +488,6 @@ COMMANDS = {
         "allowed: reads archive state itself: it plans nothing for an archived tournament and "
         "drops its queued mail (core/tests/test_notifications_outbox.py)"
     ),
-    "sync_calendar_feeds": (
-        "allowed: skips archived tournaments itself and records nothing for them "
-        "(core/tests/test_ical_runner.py)"
-    ),
     "backfill_activity_tags": (
         "allowed: only rewrites tags on log entries, no tournament row changes "
         "(core/tests/test_activity_backfill.py)"

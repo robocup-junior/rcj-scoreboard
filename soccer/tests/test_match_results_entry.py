@@ -972,3 +972,17 @@ def test_js_swaps_unlocked_rows_and_counts_them_once():
     unlock = src.split("function unlockRows", 1)[1].split("\n  }\n", 1)[0]
     assert "is-locked" in unlock  # only waiting rows are swapped; other codes are ignored
     assert 'matches("form.mre-row")) setRemaining(1)' in unlock
+
+
+def test_json_stores_the_device_time_and_ignores_a_bad_one(scorer_client, scorer, match):
+    stamp = "2026-11-03T14:05:09+01:00"
+    assert _post(scorer_client, match, _score(match, device_submitted_at=stamp)).status_code == 200
+    match.refresh_from_db()
+    assert match.device_submitted_at == dt.datetime(2026, 11, 3, 13, 5, 9, tzinfo=dt.UTC)
+
+
+def test_json_ignores_a_device_time_without_offset(scorer_client, scorer, match):
+    body = _score(match, device_submitted_at="2026-11-03T14:05:09")
+    assert _post(scorer_client, match, body).status_code == 200
+    match.refresh_from_db()
+    assert match.device_submitted_at is None

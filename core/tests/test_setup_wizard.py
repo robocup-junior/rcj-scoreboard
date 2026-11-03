@@ -55,6 +55,20 @@ def test_the_leagues_step_preticks_the_templates_selectable_leagues(host_client,
     assert form.initial["slot_minutes"] == 40
 
 
+def test_the_leagues_step_offers_rescue_unticked_and_creates_it_when_ticked(host_client, templated):
+    response = host_client.get(_url("leagues", templated))
+    rows = {row["entry"].abbrev: row for row in response.context["form"].rows}
+    assert not rows["RL"]["checked"] and not rows["RSIM"]["checked"]
+    assert "ONSTAGE" not in rows
+    assert b"Rescue Line (RL)" in response.content
+    response = _post(host_client, templated, ["rescue_maze_entry"])
+    assert response.status_code == 302
+    league = templated.leagues.get()
+    assert (league.abbrev, league.league_type) == ("RME", "rescue")
+    assert league.rescue_config.subleague == "maze_entry"
+    assert league.stages.count() == 2
+
+
 def test_without_a_template_nothing_is_preticked(host_client, tournament):
     form = host_client.get(_url("leagues", tournament)).context["form"]
     assert form.initial["leagues"] == []
@@ -127,6 +141,56 @@ def test_a_league_with_data_is_locked_and_links_to_its_delete_page(host_client, 
     response = _post(host_client, templated, ["soccer_infrared"])
     assert response.status_code == 302
     assert templated.leagues.filter(abbrev="SV").exists()
+
+
+def test_a_soccer_league_with_the_stages_the_wizard_made_is_left_out_with_them(
+    host_client, templated
+):
+    from core.models import Stage
+
+    _post(host_client, templated, ["soccer_vision", "soccer_infrared"])
+    sv = templated.leagues.get(abbrev="SV")
+    host_client.post(_url("plans", templated), {f"use_{sv.pk}": "on", f"rounds_{sv.pk}": 3})
+    assert sv.stages.count() == 2
+    page = host_client.get(_url("leagues", templated))
+    row = next(r for r in page.context["form"].rows if r["entry"].abbrev == "SV")
+    assert row["locked"] == "" and row["checked"]  # empty stages do not lock it
+    response = _post(host_client, templated, ["soccer_infrared"])
+    assert response.status_code == 200
+    assert b"Their empty stages go with it" in response.content
+    confirmed = _post(host_client, templated, ["soccer_infrared"], confirm_remove="1")
+    assert confirmed.status_code == 302
+    assert list(templated.leagues.values_list("abbrev", flat=True)) == ["SIR"]
+    assert not Stage.objects.filter(league_id=sv.pk).exists()
+
+
+def test_a_soccer_league_whose_stage_has_entries_is_locked(host_client, templated):
+    from core.tests.factories import StageEntryFactory
+
+    _post(host_client, templated, ["soccer_vision"])
+    sv = templated.leagues.get()
+    host_client.post(_url("plans", templated), {f"use_{sv.pk}": "on", f"rounds_{sv.pk}": 3})
+    StageEntryFactory(stage=sv.stages.get(name="Swiss"))
+    page = host_client.get(_url("leagues", templated))
+    row = next(r for r in page.context["form"].rows if r["entry"].abbrev == "SV")
+    assert "1 stage entry" in row["locked"]
+
+
+def test_a_catalog_made_rescue_league_is_left_out_with_its_stages(host_client, templated):
+    from core.models import Stage
+
+    _post(host_client, templated, ["rescue_line", "soccer_infrared"])
+    rl = templated.leagues.get(abbrev="RL")
+    assert rl.stages.count() == 2
+    page = host_client.get(_url("leagues", templated))
+    row = next(r for r in page.context["form"].rows if r["entry"].abbrev == "RL")
+    assert row["locked"] == "" and row["checked"]
+    assert _post(host_client, templated, ["soccer_infrared"]).status_code == 200
+    assert templated.leagues.count() == 2
+    confirmed = _post(host_client, templated, ["soccer_infrared"], confirm_remove="1")
+    assert confirmed.status_code == 302
+    assert list(templated.leagues.values_list("abbrev", flat=True)) == ["SIR"]
+    assert not Stage.objects.filter(league_id=rl.pk).exists()
 
 
 def test_a_league_used_since_the_page_loaded_is_kept_on_confirm(host_client, templated):
@@ -248,7 +312,7 @@ def test_saving_places_the_blocks_on_the_right_days(host_client, three_days):
     assert response.status_code == 302
     blocks = list(
         three_days.event_blocks.order_by("date", "starts_at").values_list(
-            "name", "date", "starts_at", "ends_at", "kind", "grid_after", "league"
+            "name", "date", "starts_at", "ends_at", "kind", "grid_after", "leagues"
         )
     )
     assert blocks == [

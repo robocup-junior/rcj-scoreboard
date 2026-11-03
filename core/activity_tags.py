@@ -172,11 +172,13 @@ TAGS: dict[str, Tags] = {
     "core.TeamContact": Tags(SETUP, leagues=("team__league_id",), teams=("team_id",)),
     # One query for the current leagues, on update entries only: a new field has no leagues
     # yet (they are set after the insert, by a link entry that names them).
-    "core.EventBlock": Tags(SETUP, leagues=("league_id",)),
+    "core.EventBlock": Tags(
+        SETUP,
+        leagues=("leagues__id",),
+        on_update=frozenset({"leagues__id"}),
+        links={"leagues": "league_ids"},
+    ),
     # Rotating or revoking a team link concerns that team; the whole-event link has neither.
-    "core.CalendarFeed": _none(SETUP, "an import feed applies to the event or to chosen leagues"),
-    "core.CalendarFeedRule": _none(SETUP, "a kind rule of a feed"),
-    "core.HandDeletedBlock": Tags(SETUP, leagues=("league_id",)),
     "core.CalendarExportLink": Tags(SETUP, leagues=("league_id",), teams=("team_id",)),
     "core.Field": Tags(
         SETUP,
@@ -283,7 +285,6 @@ TAGS: dict[str, Tags] = {
         },
     ),
     "soccer.InspectionCustomItem": Tags(SETUP, leagues=("league_id",)),  # null: every league
-    "soccer.InspectionSwitchedOffItem": Tags(SETUP, leagues=("league_id",)),
     "soccer.InspectionCondition": Tags(
         GAMEPLAY,
         leagues=("inspection__robot__team__league_id",),

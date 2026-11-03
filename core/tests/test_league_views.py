@@ -761,7 +761,7 @@ def test_finished_swiss_before_finals_offers_advance(host_client, swiss_after_ro
     assert "Advance to Finals now" not in response.content.decode()
 
 
-def test_source_without_fixtures_offers_no_advance_yet(host_client, fixture_league):
+def test_source_without_results_offers_no_advance_step_and_says_why(host_client, fixture_league):
     groups = StageFactory(league=fixture_league, name="Groups", order=1)
     for _ in range(4):
         StageEntryFactory(stage=groups)
@@ -770,9 +770,9 @@ def test_source_without_fixtures_offers_no_advance_yet(host_client, fixture_leag
     )
     SoccerStageConfigFactory(stage=finals, se_bracket_size=4, seed_source_stage=groups)
     response = host_client.get(_league_url("league_detail", fixture_league))
-    # Fixtures come first: Advance waits until the source stage has results (#386).
     assert _steps(response) == {"Groups": None, "Finals": None}
-    assert "Advance to Finals now" not in response.content.decode()
+    html = response.content.decode()
+    assert 'data-advance-reason="source_no_results"' in html
 
 
 @pytest.mark.parametrize("role", ["scorer", "viewer", "anon"])

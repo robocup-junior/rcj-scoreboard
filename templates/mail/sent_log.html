@@ -59,8 +59,8 @@
           {% for email in emails %}
             <tr>
               <td class="stack-title">{{ email.to_email }}</td>
-              <td>{{ email.team.name|default:"—" }}</td>
-              <td>{{ email.subject }}{% if email.kind == "notification" %} <span class="pill mute">notification</span>{% endif %}</td>
+              <td>{{ email.team_label|default:"—" }}</td>
+              <td>{{ email.subject }}{% if email.kind != "compose" %} <span class="pill mute">{{ email.get_kind_display|lower }}</span>{% endif %}</td>
               <td><span class="pill {{ email.pill_class }}">{{ email.get_status_display }}</span></td>
               <td>{{ email.created_at|date:"Y-m-d H:i" }}</td>
               <td style="text-align:right">

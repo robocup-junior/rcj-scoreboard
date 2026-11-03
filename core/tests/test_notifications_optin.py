@@ -6,7 +6,7 @@ from django.core.cache import cache
 from django.test import Client, override_settings
 from django.urls import reverse
 
-from core.models import NotificationDelivery, NotificationOptIn, NotificationSettings
+from core.models import NotificationOptIn, NotificationSettings, OutboundEmail
 from core.notifications import optin as optins
 from core.notifications.audience import audience, enable_counts
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
@@ -169,19 +169,19 @@ def test_host_recorded_consent_stores_who_and_when_and_queues_no_welcome_while_o
     assert team_post(host_client, team, notify=True, consent=True).status_code == 302
     row = NotificationOptIn.objects.get()
     assert row.source == "host" and row.recorded_by is not None and row.consent_note
-    assert not NotificationDelivery.objects.exists()
+    assert not OutboundEmail.objects.exists()
 
 
 def test_host_recorded_consent_queues_exactly_one_welcome_when_on(host_client, world):
     tournament, _, team = world
     settings_on(tournament)
     team_post(host_client, team, notify=True, consent=True)
-    welcome = NotificationDelivery.objects.get()
-    assert welcome.kind == "welcome" and welcome.email == "kid@example.test"
+    welcome = OutboundEmail.objects.get()
+    assert welcome.kind == "welcome" and welcome.to_email == "kid@example.test"
     assert welcome.payload["manage_path"].startswith("/notify/")
     optin = NotificationOptIn.objects.get()
     assert optins.queue_welcome(optin) is None  # idempotent
-    assert NotificationDelivery.objects.count() == 1
+    assert OutboundEmail.objects.count() == 1
 
 
 def test_no_tick_means_no_optin(host_client, world):
@@ -228,7 +228,7 @@ def test_host_recorded_referee_consent_stores_who_when_how_and_welcomes_once(hos
     row = NotificationOptIn.objects.get()
     assert row.email == "ref@example.test" and row.source == "host"
     assert row.recorded_by is not None and row.consent_note and row.opted_in_at
-    assert NotificationDelivery.objects.filter(kind="welcome").count() == 1
+    assert OutboundEmail.objects.filter(kind="welcome").count() == 1
     assert LogEntry.objects.filter(content_type__model="notificationoptin").exists()
     # linked now, so the referee is in the audience
     referee.refresh_from_db()
@@ -237,7 +237,7 @@ def test_host_recorded_referee_consent_stores_who_when_how_and_welcomes_once(hos
     # saving again with the box still ticked records and welcomes nothing more
     referee_post(host_client, referee, notify="on")
     assert NotificationOptIn.objects.count() == 1
-    assert NotificationDelivery.objects.count() == 1
+    assert OutboundEmail.objects.count() == 1
 
 
 def test_host_unticking_withdraws_the_referees_consent_and_the_referee_can_switch_off(
@@ -276,7 +276,7 @@ def test_enabling_shows_counts_first_and_then_welcomes_host_signups(host_client,
     second = host_client.post(url, {**form, "confirm_enable": "1"})
     assert second.status_code == 302
     assert NotificationSettings.objects.get().enabled
-    assert NotificationDelivery.objects.filter(kind="welcome").count() == 1
+    assert OutboundEmail.objects.filter(kind="welcome").count() == 1
 
 
 def test_a_stale_confirm_count_is_shown_again(host_client, world):
@@ -371,8 +371,8 @@ def test_manage_post_is_rate_limited_per_ip(optin, client):
 def test_archiving_drops_queued_deliveries_and_keeps_the_optins(world, optin):
     tournament = optin.tournament
     settings_on(tournament)
-    queued = NotificationDelivery.objects.create(
-        tournament=tournament, email="a@example.test", kind="reminder", subject="s"
+    queued = OutboundEmail.objects.create(
+        tournament=tournament, to_email="a@example.test", kind="reminder", subject="s"
     )
     from core.notifications.archive import purge_for_archive
 
@@ -385,8 +385,8 @@ def test_archiving_drops_queued_deliveries_and_keeps_the_optins(world, optin):
 def test_the_archive_view_calls_the_purge(world, optin, client):
     tournament = optin.tournament
     settings_on(tournament)
-    queued = NotificationDelivery.objects.create(
-        tournament=tournament, email="a@example.test", kind="reminder", subject="s"
+    queued = OutboundEmail.objects.create(
+        tournament=tournament, to_email="a@example.test", kind="reminder", subject="s"
     )
     client.force_login(make_caller("host", tournament))
     client.post(reverse("tournament:archive", kwargs={"slug": tournament.slug}), {"archive": "1"})
@@ -411,8 +411,8 @@ def test_host_consent_with_a_known_login_email_welcomes_at_once_with_login_and_s
     settings_on(tournament)
     referee = RefereeFactory(tournament=tournament)
     referee_post(host_client, referee, notify="on", notify_consent="on")
-    welcome = NotificationDelivery.objects.get(kind="welcome")
-    assert welcome.email == "ref@example.test"
+    welcome = OutboundEmail.objects.get(kind="welcome")
+    assert welcome.to_email == "ref@example.test"
     assert (
         welcome.payload["link_path"].endswith("/login/") or "login" in welcome.payload["link_path"]
     )
@@ -425,7 +425,7 @@ def test_a_team_contacts_welcome_has_no_login_instructions(host_client, world):
     tournament, _, team = world
     settings_on(tournament)
     team_post(host_client, team, notify=True, consent=True)
-    welcome = NotificationDelivery.objects.get(kind="welcome")
+    welcome = OutboundEmail.objects.get(kind="welcome")
     assert "link_path" not in welcome.payload
 
 

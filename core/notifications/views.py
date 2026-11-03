@@ -31,10 +31,10 @@ from core.mixins import (
     PublicOrMemberMixin,
 )
 from core.models import (
-    NotificationDelivery,
     NotificationOptIn,
     NotificationSettings,
     NotifierStatus,
+    OutboundEmail,
     Team,
     TeamFollow,
 )
@@ -235,13 +235,15 @@ class _NotificationScopeMixin(_MailScopeMixin):
     def visible_deliveries(self):
         from django.db.models import Q
 
-        from core.models import NotificationDelivery
-
-        qs = NotificationDelivery.objects.filter(tournament=self.tournament)
+        qs = OutboundEmail.objects.filter(
+            tournament=self.tournament, kind__in=OutboundEmail.NOTIFICATION_KINDS
+        )
         if self.staff.everything:
             return qs
-        qs = qs.exclude(kind=NotificationDelivery.Kind.FOLLOW_CONFIRM)
-        scope = Q(teams__in=self.mail_teams())
+        qs = qs.exclude(kind=OutboundEmail.Kind.FOLLOW_CONFIRM)
+        # The stored sport outlives the team; a notification about teams of several sports
+        # has no single sport and stays visible through the teams it is still linked to.
+        scope = Q(sport__in=self.mail_sports()) | Q(teams__in=self.mail_teams())
         if self.sees_referees():
             scope |= Q(for_referee=True)
         return qs.filter(scope).distinct()
@@ -253,18 +255,16 @@ class NotificationLogView(_NotificationScopeMixin, TemplateView):
     template_name = "notifications/log.html"
 
     def get_context_data(self, **kwargs):
-        from core.models import NotificationDelivery
-
         ctx = super().get_context_data(**kwargs)
-        qs = self.visible_deliveries().select_related("outbound_email").prefetch_related("teams")
+        qs = self.visible_deliveries().prefetch_related("teams")
         get = self.request.GET
         status, kind = get.get("status", ""), get.get("kind", "")
         team, q = get.get("team", ""), (get.get("q") or "").strip()
-        if status in NotificationDelivery.Status.values:
+        if status in OutboundEmail.Status.values:
             qs = qs.filter(status=status)
         else:
             status = ""
-        if kind in NotificationDelivery.Kind.values:
+        if kind in OutboundEmail.Kind.values:
             qs = qs.filter(kind=kind)
         else:
             kind = ""
@@ -273,11 +273,11 @@ class NotificationLogView(_NotificationScopeMixin, TemplateView):
         else:
             team = ""
         if q:
-            qs = qs.filter(email__icontains=q)
+            qs = qs.filter(to_email__icontains=q)
         ctx.update(
             deliveries=qs.order_by("-created_at", "-id")[:300],
-            statuses=NotificationDelivery.Status.choices,
-            kinds=NotificationDelivery.Kind.choices,
+            statuses=OutboundEmail.Status.choices,
+            kinds=[(v, label) for v, label in OutboundEmail.Kind.choices if v != "compose"],
             teams=self.mail_teams().order_by("name"),
             selected={"status": status, "kind": kind, "team": team, "q": q},
         )
@@ -345,7 +345,7 @@ class NotificationLookupView(_NotificationScopeMixin, TemplateView):
             reasons=reasons,
             rows=rows,
             held=held,
-            deliveries=self.visible_deliveries().filter(email__iexact=email)[:20],
+            deliveries=self.visible_deliveries().filter(to_email__iexact=email)[:20],
         )
         return ctx
 
@@ -401,8 +401,8 @@ class TeamFollowView(PublicOrMemberMixin, LeagueScopedMixin, View):
             request, group="follow-address", key=_address_key, rate="3/d", increment=True
         )
         site_spent = (
-            NotificationDelivery.objects.filter(
-                kind=NotificationDelivery.Kind.FOLLOW_CONFIRM,
+            OutboundEmail.objects.filter(
+                kind=OutboundEmail.Kind.FOLLOW_CONFIRM,
                 created_at__gt=timezone.now() - timedelta(hours=1),
             ).count()
             >= settings.FOLLOW_EMAILS_PER_HOUR
@@ -432,10 +432,14 @@ class TeamFollowView(PublicOrMemberMixin, LeagueScopedMixin, View):
                 follow.unsubscribed_at = None
                 follow.record("requested again")
             follow.save()
-            delivery = NotificationDelivery.objects.create(
+            delivery = OutboundEmail.objects.create(
                 tournament=self.tournament,
-                email=email,
-                kind=NotificationDelivery.Kind.FOLLOW_CONFIRM,
+                to_email=email,
+                kind=OutboundEmail.Kind.FOLLOW_CONFIRM,
+                team=team,
+                sport=team.league.league_type,
+                team_name=team.name,
+                send_after=timezone.now(),
                 subject=f"Confirm: follow {team.name}",
                 payload={
                     "heading": f"Follow {team.name}?",

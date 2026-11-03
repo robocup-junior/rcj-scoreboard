@@ -134,7 +134,9 @@ def _match_end(match):
 def _run_end(run):
     if run.start_time is None:
         return None
-    seconds = run.round.duration_seconds if run.round_id else 480
+    # The round's slot length is the appointment; the map's duration and ``run.time_seconds``
+    # describe the scored attempt. A run without a round keeps the 480-second fallback.
+    seconds = run.round.slot_minutes * 60 if run.round_id else 480
     return run.start_time + timedelta(seconds=seconds)
 
 

@@ -48,6 +48,7 @@ from soccer.services.match_writes import (
     commit_match_result_cas,
     completion_payload,
     confirmation_audit,
+    parse_device_time,
     parse_version,
     resolve_downstream_placeholders_best_effort,
     shadow_validate_match_payload,
@@ -204,9 +205,12 @@ class MatchEditView(MatchEditAccessMixin, View):
         form = MatchResultForm(instance=current)
         form.initial.update({**user_submission, "version": current.version})
         other_editor, other_timestamp = self._last_editor_info(current, request.user)
+        # The clock of the press that lost the race goes along with "Keep mine" and the merge.
+        device_time = parse_device_time(request.POST.get("device_submitted_at"))
         context = self.get_context_data(
             match=current,
             form=form,
+            device_time=device_time.isoformat() if device_time else "",
             user_submission=user_submission,
             other_editor=other_editor,
             other_timestamp=other_timestamp,
@@ -231,7 +235,9 @@ class MatchEditView(MatchEditAccessMixin, View):
             return render(request, "soccer/match_edit.html", context)
         # Informational only: scores are never refused for an inspection (forfeits stay possible).
         blocks = match_block(match) if completing else []
-        payload = self._build_payload(cleaned, match, request.user)
+        payload = self._build_payload(
+            cleaned, match, request.user, parse_device_time(request.POST.get("device_submitted_at"))
+        )
         model_errors = shadow_validate_match_payload(match, payload)
         if model_errors:
             for field, errors in model_errors.items():
@@ -279,7 +285,7 @@ class MatchEditView(MatchEditAccessMixin, View):
         return "another user", match.updated_at
 
     @staticmethod
-    def _build_payload(cleaned, match, user):
+    def _build_payload(cleaned, match, user, device_submitted_at=None):
         """A hand-entered result clears referee-app confirmations, like ``reopen_match``."""
         status = cleaned["status"]
         home, away, comment = cleaned["home_goals"], cleaned["away_goals"], cleaned["comment"]
@@ -292,6 +298,7 @@ class MatchEditView(MatchEditAccessMixin, View):
                 user,
                 home_points=cleaned.get("home_points"),
                 away_points=cleaned.get("away_points"),
+                device_submitted_at=device_submitted_at,
             )
         payload = cleared_payload(status, home_goals=home, away_goals=away, comment=comment)
         if status == Match.Status.FORFEITED:
@@ -302,6 +309,7 @@ class MatchEditView(MatchEditAccessMixin, View):
                 away_points=win if home_forfeits else 0,
                 reported_by=user,
                 reported_at=payload["updated_at"],
+                device_submitted_at=device_submitted_at,
             )
         return payload
 

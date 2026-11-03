@@ -14,7 +14,7 @@ from soccer.models import (
     Inspection,
     InspectionCustomItem,
     InspectionMeasurement,
-    InspectionSwitchedOffItem,
+    LeagueInspectionProfile,
 )
 from soccer.tests.factories import InspectionCustomItemFactory, LeagueInspectionProfileFactory
 from tests.audit_guard import unlogged_writes
@@ -193,18 +193,21 @@ class TestSwitchOffStandardItems:
         assert resp.status_code == 200
         page = resp.content.decode()
         assert "rulebook" in page and "No visible yellow/blue" in page
-        assert not InspectionSwitchedOffItem.objects.exists()
+        profile.refresh_from_db()
+        assert profile.switched_off_keys == []
 
     def test_confirmed_switch_off_is_audited_and_listed(self, host_client, league, profile):
         host_client.post(
             self.off_url(league), {"key": "colors_ok", "action": "off", "confirm": "1"}
         )
-        row = InspectionSwitchedOffItem.objects.get()
-        assert (row.league, row.criterion_key) == (league, "colors_ok")
-        entry = LogEntry.objects.get(
-            content_type=ContentType.objects.get_for_model(InspectionSwitchedOffItem),
-            action=LogEntry.Action.CREATE,
-        )
+        profile.refresh_from_db()
+        assert profile.switched_off_keys == ["colors_ok"]
+        entry = LogEntry.objects.filter(
+            content_type=ContentType.objects.get_for_model(LeagueInspectionProfile),
+            object_pk=str(profile.pk),
+            action=LogEntry.Action.UPDATE,
+        ).latest("pk")
+        assert "colors_ok" in str(entry.changes_dict["switched_off_keys"])
         assert entry.additional_data["tournament_id"] == league.tournament_id
         page = host_client.get(url("soccer:inspection_items", league)).content.decode()
         assert "switched off for this league" in page and "Switch back on" in page
@@ -225,11 +228,14 @@ class TestSwitchOffStandardItems:
             return client.post(self.off_url(target), body)
 
         assert post_as("rescue.committee", league).status_code in (403, 404)
-        assert not InspectionSwitchedOffItem.objects.exists()
+        profile.refresh_from_db()
+        assert profile.switched_off_keys == []
         assert post_as("soccer.committee", rescue_league).status_code in (403, 404)
-        assert not InspectionSwitchedOffItem.objects.exists()
+        profile.refresh_from_db()
+        assert profile.switched_off_keys == []
         assert post_as("soccer.committee", league).status_code == 302
-        assert InspectionSwitchedOffItem.objects.get().league == league
+        profile.refresh_from_db()
+        assert profile.switched_off_keys == ["colors_ok"]
 
     def test_a_switched_off_item_leaves_the_form_but_stays_visible(
         self, inspector_client, host_client, league, profile
@@ -249,11 +255,16 @@ class TestSwitchOffStandardItems:
         )
         resp = host_client.post(self.off_url(league), {"key": "colors_ok", "action": "on"})
         assert resp.status_code == 302
-        assert not InspectionSwitchedOffItem.objects.exists()
-        assert LogEntry.objects.filter(
-            content_type=ContentType.objects.get_for_model(InspectionSwitchedOffItem),
-            action=LogEntry.Action.DELETE,
-        ).exists()
+        profile.refresh_from_db()
+        assert profile.switched_off_keys == []
+        assert (
+            LogEntry.objects.filter(
+                content_type=ContentType.objects.get_for_model(LeagueInspectionProfile),
+                object_pk=str(profile.pk),
+                action=LogEntry.Action.UPDATE,
+            ).count()
+            == 2
+        )
         _, _, off = checklist_for(league, "entry_sk", with_switched_off=True)
         assert off == []
 

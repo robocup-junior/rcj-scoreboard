@@ -174,11 +174,16 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
                         "key": league.abbrev if league else "tournament",
                         "label": label,
                         "abbrev": league.abbrev if league else "",
+                        "tournament_wide": league is None,
                         "panel": panel,
                     }
                 )
         if all(group["panel"].all_done for group in groups):
             return []
+        # A group with nothing open must not claim "Everything is done" while another has tasks.
+        total_open = sum(group["panel"].open_count for group in groups)
+        for group in groups:
+            group["others_open"] = total_open - group["panel"].open_count
         return groups
 
     def staff_notify_toggle(self):
