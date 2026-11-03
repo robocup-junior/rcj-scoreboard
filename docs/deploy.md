@@ -119,6 +119,14 @@ House style matches `rcj-slot-manager`.
      `python manage.py backfill_robot_photo_thumbnails` once (`--dry-run`
      first to count); it is idempotent.
 
+     After a deploy that raises the Activity tag version (`TAG_VERSION` in
+     `core/activity_tags.py`; #399), run
+     `python manage.py backfill_activity_tags` (a dry run that counts), then
+     `python manage.py backfill_activity_tags --apply` once, in the
+     background: it re-tags older Activity entries in batches
+     (`--batch`, `--tournament <slug>`), is safe to re-run, and works on
+     archived tournaments (it rewrites log entries only).
+
      Leave nginx request buffering on (the default,
      `proxy_request_buffering on`): the proxy receives the whole upload
      before forwarding it, so a slow 500 MB upload does not hold one of

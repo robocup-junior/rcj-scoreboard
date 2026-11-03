@@ -202,9 +202,13 @@ def test_csv_matches_filtered_rows(host_client, tournament, team, host):
         "changes",
         "before",
         "after",
+        "league",
+        "teams",
+        "source",
+        "event",
     ]
     assert len(rows) - 1 == page.context["page_obj"].paginator.count == 1
-    when, who, action, kind, obj, changes, _before, _after = rows[1]
+    when, who, action, kind, obj, changes, _before, _after, *_tags = rows[1]
     assert who == host.email
     assert action == "updated"
     assert kind == "team"
@@ -300,11 +304,13 @@ def test_list_and_csv_query_counts_are_bounded(
 ):
     _created_match_entries(team, 30)
 
-    # The page's fixed chrome (session, sidebar, ...) is ~21 queries, plus one per distinct
-    # FK value in the created rows' summaries; 30 unmemoised FK lookups per column would add 60+.
-    with django_assert_max_num_queries(28):
+    # The page's fixed chrome (session, sidebar, ...) is ~21 queries, the filter choices
+    # (leagues, teams, referees, fields, events, not-yet-indexed) 6 more, plus one per
+    # distinct FK value in the created rows' summaries; 30 unmemoised FK lookups per column
+    # would add 60+.
+    with django_assert_max_num_queries(33):
         page = host_client.get(activity_url(tournament))
-    with django_assert_max_num_queries(15):
+    with django_assert_max_num_queries(17):  # + league and team names, once per chunk
         response = host_client.get(activity_url(tournament, "activity_csv"))
         body = b"".join(response.streaming_content).decode()
 

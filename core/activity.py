@@ -3,8 +3,9 @@
 import copy
 import datetime
 import logging
+import re
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from zoneinfo import ZoneInfo
 
@@ -12,11 +13,15 @@ from auditlog.models import LogEntry, _get_manager_from_settings
 from auditlog.registry import auditlog
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
+from django.core.cache import cache
 from django.core.exceptions import FieldDoesNotExist, ValidationError
-from django.db.models import Prefetch, Q, QuerySet
+from django.db import connection
+from django.db.models import BooleanField, Prefetch, Q, QuerySet
+from django.db.models.expressions import RawSQL
 from django.utils import dateformat
 from django.utils.encoding import smart_str
 
+from core.activity_tags import ACCESS, EVENTS, GAMEPLAY, ID_KEYS, SETUP, SOURCES
 from core.audit import (
     LINKS_EXACT,
     RECORD_VALUE_LIMIT,
@@ -24,7 +29,7 @@ from core.audit import (
     field_name,
     record_state,
 )
-from core.models import Tournament
+from core.models import Team, Tournament
 
 logger = logging.getLogger(__name__)
 
@@ -68,39 +73,207 @@ def _date_or_none(value) -> datetime.date | None:
         return None
 
 
+#: The ``cat=`` token for entries written by an import (a source, not a category: it is ORed
+#: with the ticked categories, so ``cat=setup,imports`` is "setup, plus anything imported").
+IMPORTS = "imports"
+CATEGORY_CHOICES = (
+    (GAMEPLAY, "Gameplay"),
+    (SETUP, "Setup"),
+    (ACCESS, "Access"),
+    (IMPORTS, "Imports"),
+)
+CATEGORY_LABELS = dict(CATEGORY_CHOICES)
+#: ``event=`` also takes the action columns.
+ACTION_EVENTS = {
+    "created": LogEntry.Action.CREATE,
+    "updated": LogEntry.Action.UPDATE,
+    "deleted": LogEntry.Action.DELETE,
+}
+SOURCE_LABELS = {
+    "web": "Web",
+    "referee_app": "Referee app",
+    "import": "Import",
+    "cli": "Command line",
+    "portal": "Portal link",
+    "system": "System",
+}
+UNINDEXED_CACHE_SECONDS = 60
+_MATCH_CODE = re.compile(r"^[^\x00-\x1f\x7f]{1,40}$")
+
+
+def involves_q(key: str, value: int) -> Q:
+    """Entries whose ``additional_data["involves"][key]`` list holds ``value``.
+
+    ``key`` is a code constant (``league_ids``...) and ``value`` an int, so the raw SQL on
+    SQLite takes no user text. Postgres uses the containment operator and its GIN index.
+    """
+    if key not in ID_KEYS or not isinstance(value, int):
+        raise ValueError(f"not an involvement filter: {key!r}={value!r}")
+    if connection.vendor == "postgresql":
+        return Q(additional_data__involves__contains={key: [value]})
+    return Q(
+        RawSQL(  # ``key`` was checked against ID_KEYS above; the value is a parameter
+            "EXISTS (SELECT 1 FROM json_each(auditlog_logentry.additional_data, "
+            f"'$.involves.{key}') WHERE value = %s)",
+            [value],
+            output_field=BooleanField(),
+        )
+    )
+
+
+def unindexed_count_exists(tournament: Tournament) -> bool:
+    """Whether older entries still wait for ``backfill_activity_tags``.
+
+    Proving "none" scans the tournament's entries, so the answer is cached for a minute
+    instead of being worked out on every page view and every paged click.
+    """
+    from core.activity_backfill import pending
+
+    key = f"activity-unindexed:{tournament.pk}"
+    answer = cache.get(key)
+    if answer is None:
+        answer = pending(tournament_id=tournament.pk).exists()
+        cache.set(key, answer, UNINDEXED_CACHE_SECONDS)
+    return answer
+
+
 @dataclass(frozen=True)
 class ActivityFilter:
     actor_id: int | None = None
     kind: int | None = None  # ContentType pk
     date_from: datetime.date | None = None
     date_to: datetime.date | None = None
+    league: int | None = None
+    team: int | None = None
+    referee: int | None = None
+    field: int | None = None
+    match: str | None = None  # a match code
+    source: str | None = None
+    event: str | None = None  # created / updated / deleted, or a named event
+    categories: tuple[str, ...] = ()
+
+    #: ``from_query`` reads these GET names, in this order (the saved-filter spec reuses it).
+    NAMES = (
+        "who",
+        "what",
+        "from",
+        "to",
+        "league",
+        "team",
+        "referee",
+        "field",
+        "match",
+        "source",
+        "event",
+        "cat",
+    )
+
+    @classmethod
+    def cleaners(cls, tournament: Tournament) -> dict[str, Callable[[str], str | None]]:
+        """Per GET name, a function from a raw string to its canonical string, or ``None`` if
+        invalid or not of this tournament. The canonical strings are what is saved and what
+        ``from_clean`` reads."""
+        entries = tournament_entries(tournament)
+
+        def numbered(exists: Callable[[int], bool]):
+            def clean(raw):
+                number = _int_or_none(raw)
+                return str(number) if number is not None and exists(number) else None
+
+            return clean
+
+        def choice(allowed):
+            return lambda raw: raw if raw in allowed else None
+
+        def categories(raw):
+            picked = {token.strip() for token in raw.split(",")} & CATEGORY_LABELS.keys()
+            return ",".join(c for c, _ in CATEGORY_CHOICES if c in picked) or None
+
+        def match_code(raw):
+            return raw if _MATCH_CODE.match(raw) else None
+
+        def day(raw):
+            return str(parsed) if (parsed := _date_or_none(raw)) else None
+
+        return {
+            "who": numbered(lambda n: entries.filter(actor_id=n).exists()),
+            "what": numbered(lambda n: entries.filter(content_type_id=n).exists()),
+            "from": day,
+            "to": day,
+            "league": numbered(lambda n: tournament.leagues.filter(pk=n).exists()),
+            "team": numbered(
+                lambda n: Team.objects.filter(league__tournament=tournament, pk=n).exists()
+            ),
+            "referee": numbered(lambda n: tournament.referees.filter(pk=n).exists()),
+            "field": numbered(lambda n: tournament.fields.filter(pk=n).exists()),
+            "match": match_code,
+            "source": choice(SOURCES),
+            "event": choice((*ACTION_EVENTS, *EVENTS)),
+            "cat": categories,
+        }
+
+    @classmethod
+    def from_clean(cls, values: Mapping[str, str]) -> ActivityFilter:
+        """Build from canonical strings (see ``cleaners``); nothing is checked again."""
+
+        def number(name):
+            return int(values[name]) if name in values else None
+
+        return cls(
+            actor_id=number("who"),
+            kind=number("what"),
+            date_from=_date_or_none(values.get("from")),
+            date_to=_date_or_none(values.get("to")),
+            league=number("league"),
+            team=number("team"),
+            referee=number("referee"),
+            field=number("field"),
+            match=values.get("match"),
+            source=values.get("source"),
+            event=values.get("event"),
+            categories=tuple(values["cat"].split(",")) if "cat" in values else (),
+        )
 
     @classmethod
     def from_query(cls, query, tournament: Tournament) -> ActivityFilter:
-        """Parse ``who``/``what``/``from``/``to``; anything invalid or foreign is dropped."""
-        entries = tournament_entries(tournament)
-        actor_id = _int_or_none(query.get("who"))
-        if actor_id is not None and not entries.filter(actor_id=actor_id).exists():
-            actor_id = None
-        kind = _int_or_none(query.get("what"))
-        if kind is not None and not entries.filter(content_type_id=kind).exists():
-            kind = None
-        return cls(
-            actor_id=actor_id,
-            kind=kind,
-            date_from=_date_or_none(query.get("from")),
-            date_to=_date_or_none(query.get("to")),
-        )
+        """Parse the GET names; anything invalid or foreign is dropped."""
+        cleaners = cls.cleaners(tournament)
+        values = {}
+        for name, clean in cleaners.items():
+            raw = (
+                ",".join(query.getlist(name))
+                if name == "cat" and hasattr(query, "getlist")
+                else query.get(name)
+            )
+            if isinstance(raw, str) and raw.strip() and (cleaned := clean(raw.strip())):
+                values[name] = cleaned
+        return cls.from_clean(values)
 
     def query_params(self) -> dict[str, str]:
-        """The active filters as querystring parameters (for the CSV link)."""
+        """The active filters as querystring parameters (page links and the CSV link)."""
         params = {
             "who": self.actor_id,
             "what": self.kind,
             "from": self.date_from,
             "to": self.date_to,
+            "league": self.league,
+            "team": self.team,
+            "referee": self.referee,
+            "field": self.field,
+            "match": self.match,
+            "source": self.source,
+            "event": self.event,
+            "cat": ",".join(self.categories) or None,
         }
         return {key: str(value) for key, value in params.items() if value is not None}
+
+    @property
+    def category_ignored(self) -> bool:
+        """Whether the categories are not applied: looking at a team, a referee or a game shows
+        every line about it, whatever its category (#399, 2026-10-29)."""
+        return bool(self.categories) and (
+            self.team is not None or self.referee is not None or self.match is not None
+        )
 
 
 def _midnight(day: datetime.date, tz, *, days_after: int = 0) -> datetime.datetime | None:
@@ -119,6 +292,27 @@ def activity_queryset(tournament: Tournament, flt: ActivityFilter) -> QuerySet[L
         qs = qs.filter(actor_id=flt.actor_id)
     if flt.kind is not None:
         qs = qs.filter(content_type_id=flt.kind)
+    for key, value in (
+        ("league_ids", flt.league),
+        ("team_ids", flt.team),
+        ("referee_ids", flt.referee),
+        ("field_ids", flt.field),
+    ):
+        if value is not None:
+            qs = qs.filter(involves_q(key, value))
+    if flt.match is not None:
+        qs = qs.filter(additional_data__involves__match_code__iexact=flt.match)
+    if flt.source is not None:
+        qs = qs.filter(additional_data__source=flt.source)
+    if flt.event in ACTION_EVENTS:
+        qs = qs.filter(action=ACTION_EVENTS[flt.event])
+    elif flt.event is not None:
+        qs = qs.filter(additional_data__event=flt.event)
+    if flt.categories and not flt.category_ignored:
+        wanted = Q(additional_data__category__in=[c for c in flt.categories if c != IMPORTS])
+        if IMPORTS in flt.categories:
+            wanted = wanted | Q(additional_data__source="import")
+        qs = qs.filter(wanted)
     tz = ZoneInfo(tournament.timezone)
     if flt.date_from is not None and (start := _midnight(flt.date_from, tz)) is not None:
         qs = qs.filter(timestamp__gte=start)
@@ -766,7 +960,27 @@ def filter_choices(tournament: Tournament) -> dict:
     entries = tournament_entries(tournament)
     actors = get_user_model().objects.filter(pk__in=entries.values("actor_id")).order_by("email")
     kinds = ContentType.objects.filter(pk__in=entries.values("content_type_id"))
+    teams: dict = {}
+    for team in (
+        Team.objects.filter(league__tournament=tournament)
+        .select_related("league")
+        .order_by("league__order", "league__abbrev", "name", "pk")
+    ):
+        teams.setdefault(team.league, []).append(team)
+    named = set(
+        entries.filter(additional_data__event__isnull=False)
+        .values_list("additional_data__event", flat=True)
+        .distinct()
+    )
     return {
         "actors": list(actors),
         "kinds": sorted(((kind.pk, kind.name) for kind in kinds), key=lambda pair: pair[1]),
+        "leagues": list(tournament.leagues.order_by("order", "abbrev")),
+        "teams": list(teams.items()),
+        "referees": list(tournament.referees.order_by("last_name", "first_name", "pk")),
+        "fields": list(tournament.fields.order_by("name", "pk")),
+        "events": [(e, e.replace("_", " ").capitalize()) for e in EVENTS if e in named],
+        "actions": [(name, name.capitalize()) for name in ACTION_EVENTS],
+        "sources": list(SOURCE_LABELS.items()),
+        "categories": list(CATEGORY_CHOICES),
     }

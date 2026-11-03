@@ -651,6 +651,18 @@ def _tag_entry(sender, instance, **kwargs):
     check_context_markers(data)
     if "involves" not in data or "tournament_id" not in data:
         return
+    context = auditlog_value.get(None)
+    tag_data(instance, data, web=_is_live(context) and bool(context.get("remote_addr")))
+
+
+def tag_data(instance, data: dict, *, web: bool) -> None:
+    """Stamp ``category``, ``event``, ``source`` and ``tag_v`` on ``data`` (the entry's
+    ``additional_data``, which already carries ``involves``) from the entry's own fields.
+
+    Shared by ``_tag_entry`` at write time and by the ``backfill_activity_tags`` command, so
+    an old entry is classified by exactly the rules a new one is. ``web``: the write came
+    from a request with an address.
+    """
     model = instance.content_type.model_class()
     changes = instance.changes if isinstance(instance.changes, dict) else {}
     category, event = classify(
@@ -661,8 +673,6 @@ def _tag_entry(sender, instance, **kwargs):
         event=data.get("event"),
         context=data.get("context"),
     )
-    context = auditlog_value.get(None)
-    web = _is_live(context) and bool(context.get("remote_addr"))
     data.update(category=category, source=source_of(data, web=web), tag_v=TAG_VERSION)
     if event is not None:
         data["event"] = event

@@ -492,6 +492,10 @@ COMMANDS = {
         "allowed: skips archived tournaments itself and records nothing for them "
         "(core/tests/test_ical_runner.py)"
     ),
+    "backfill_activity_tags": (
+        "allowed: only rewrites tags on log entries, no tournament row changes "
+        "(core/tests/test_activity_backfill.py)"
+    ),
     "audit_schedule_templates": (
         "refused: --repair skips archived tournaments (reported) unless --force "
         "(soccer/tests/test_audit_schedule_templates_command.py)"
