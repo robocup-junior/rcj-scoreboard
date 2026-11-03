@@ -851,6 +851,7 @@ main .table:not(.table-borderless) {
 .page-actions .page-actions-status + .page-actions-primary { margin-left: 0; }
 .page-actions form { margin: 0; display: contents; }
 .form-actions { display: flex; align-items: center; gap: 10px; padding: 14px 0 0; margin-top: 6px; }
+.inline-actions { display: flex; align-items: center; gap: 10px; padding: 14px 0 0; margin-top: 6px; }
 .form-actions .form-actions-help,
 .page-actions .form-actions-help {
   flex: 1;

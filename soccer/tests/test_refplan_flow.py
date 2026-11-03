@@ -473,14 +473,12 @@ def test_the_page_says_so_when_the_solver_is_switched_off(host_client, world, se
 
 def test_the_solver_reads_the_one_importance_value(world):
     """Standings and the hand-set value reach the model; it is soccer.importance's value."""
-    from core.tests.factories import StageEntryFactory, TeamFactory
+    from core.tests.factories import StageEntryFactory, StageFactory, TeamFactory
     from soccer.importance import DECISIVE_SCORE
-    from soccer.models import SoccerStageConfig
     from soccer.tests.factories import report_match
 
-    config = SoccerStageConfig.objects.get(stage=world.stage)
-    config.num_qualifiers = 2
-    config.save()
+    receiving_stage = StageFactory(league=world.league, order=2, stage_type="single_elim")
+    SoccerStageConfigFactory(stage=receiving_stage, seed_source_stage=world.stage, takes_to_place=2)
     teams = [TeamFactory(league=world.league) for _ in range(4)]
     for team in teams:
         StageEntryFactory(stage=world.stage, team=team)

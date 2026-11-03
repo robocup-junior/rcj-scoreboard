@@ -55,7 +55,7 @@
         </ul>
       {% endif %}
 
-      <div class="form-actions" style="margin-top:14px">
+      <div class="inline-actions" style="margin-top:14px">
         {% if not report.failed_step and report.generated_count and "schedule.edit" in caps %}
           <a class="btn btn-primary"
              href="{% url 'tournament:stage_autoplace_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Schedule these matches</a>
