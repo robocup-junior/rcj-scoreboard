@@ -1,11 +1,11 @@
-"""0046: existing profiles keep once a day; soccer hosts get the one-time every-game offer."""
+"""0058: existing profiles keep once a day; soccer hosts get the one-time every-game offer."""
 
 import pytest
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 
-BEFORE = [("core", "0035_eventblock"), ("soccer", "0045_kicker_value_choice")]
-AFTER = [("soccer", "0046_inspection_mode")]
+BEFORE = [("core", "0054_tododismissal"), ("soccer", "0057_kicker_value_choice")]
+AFTER = [("core", "0054_tododismissal"), ("soccer", "0058_inspection_mode")]
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

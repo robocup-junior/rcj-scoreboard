@@ -18,7 +18,7 @@ def kicker_choices_to_bools(apps, schema_editor):
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("soccer", "0044_inspection_conditions"),
+        ("soccer", "0056_inspection_conditions"),
     ]
 
     operations = [migrations.RunPython(kicker_bools_to_choices, kicker_choices_to_bools)]

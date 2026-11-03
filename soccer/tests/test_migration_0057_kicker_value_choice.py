@@ -6,8 +6,8 @@ import pytest
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 
-BEFORE = [("core", "0035_eventblock"), ("soccer", "0044_inspection_conditions")]
-AFTER = [("soccer", "0045_kicker_value_choice")]
+BEFORE = [("core", "0054_tododismissal"), ("soccer", "0056_inspection_conditions")]
+AFTER = [("core", "0054_tododismissal"), ("soccer", "0057_kicker_value_choice")]
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

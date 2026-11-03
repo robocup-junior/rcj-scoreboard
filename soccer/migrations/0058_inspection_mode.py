@@ -14,8 +14,8 @@ def offer_every_game_to_existing_soccer_profiles(apps, schema_editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0035_eventblock'),
-        ('soccer', '0045_kicker_value_choice'),
+        ('core', '0036_eventblock'),
+        ('soccer', '0057_kicker_value_choice'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
