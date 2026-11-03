@@ -171,6 +171,7 @@ EXPECTED_GATES = {
         "tournament:stage_next_round_confirm",
     },
     "CapabilityRequiredMixin(SCHEDULE_VIEW)": {
+        "tournament:calendar",
         "soccer:stage_progress",
     },
     "CapabilityRequiredMixin(SOCCER_INSPECT)": {
@@ -237,6 +238,7 @@ EXPECTED_GATES = {
         "tournament:catigoal_refresh",
     },
     "CapabilityRequiredMixin(TOURNAMENT_FIELDS_MANAGE)": {
+        "tournament:calendar_paint",
         "tournament:availability_create",
         "tournament:availability_delete",
         "tournament:availability_edit",

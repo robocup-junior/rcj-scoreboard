@@ -33,6 +33,7 @@ pytestmark = pytest.mark.django_db
         ("soccer:robot_inspection", "inspection"),
         ("soccer:results_entry", "results"),
         ("tournament:event_block_edit", "event_blocks"),
+        ("tournament:calendar", "calendar"),
         ("tournament:edit", "settings"),
         ("tournament:schedule_settings", "settings"),
         ("tournament:my_matches", "my_matches"),

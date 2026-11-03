@@ -1,0 +1,21 @@
+<div class="cal-scroll" role="region" aria-label="Calendar, {{ view_name }} view" tabindex="0" data-cal-scroll>
+  <div class="cal" style="--cols:{{ grid.columns|length }};--rows:{{ grid.rows }}">
+    <div class="cal-corner" style="grid-column:1;grid-row:1 / span 2"><span class="visually-hidden">Time</span></div>
+    {% for head, link in day_heads %}
+      <div class="cal-dayhead" style="grid-column:{{ head.col }} / span {{ head.span }};grid-row:1">
+        {% if view_name == "week" %}<a href="{{ link }}">{{ head.day|date:"l j M" }}</a>{% else %}{{ head.day|date:"l j F Y" }}{% endif %}
+      </div>
+    {% endfor %}
+    {% for column in grid.columns %}
+      <div class="cal-lanehead" style="grid-column:{{ column.index|add:2 }};grid-row:2">
+        <span>{{ column.lane.label }}</span>{% if column.lane.badge %}<span class="cal-badge">{{ column.lane.badge }}</span>{% endif %}
+      </div>
+      <div class="cal-col{% if column.lane.windowed %} windowed{% endif %}" style="grid-column:{{ column.index|add:2 }};grid-row:3 / span {{ grid.rows }}" aria-hidden="true"></div>
+    {% endfor %}
+    {% for tick in grid.ticks %}
+      <div class="cal-tick{% if tick.hour %} hour{% endif %}" style="grid-column:1;grid-row:{{ tick.row|add:2 }}">{% if block_add_url and tick.hour %}<a href="{{ block_add_url }}&amp;start={{ tick.label }}&amp;end={{ tick.end_label }}" title="Add a block from {{ tick.label }}" aria-label="Add a block from {{ tick.label }}">{{ tick.label }}</a>{% else %}<span>{{ tick.label }}</span>{% endif %}</div>
+    {% endfor %}
+    {% for p in grid.placed %}{% include "calendar/_item.html" %}{% endfor %}
+  </div>
+  {% if grid.empty %}<p class="cal-empty">Nothing is scheduled for {% if view_name == "week" %}these days{% else %}this day{% endif %} yet.</p>{% endif %}
+</div>

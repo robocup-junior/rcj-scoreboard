@@ -212,6 +212,8 @@ CAPABILITIES = {
     "tournament:notification_log": CapabilityRule(Cap.MAIL_SEND, None),
     "tournament:notification_lookup": CapabilityRule(Cap.MAIL_SEND, None),
     "tournament:event_block_list": CapabilityRule(Cap.SCHEDULE_VIEW, None, post=Cap.SCHEDULE_EDIT),
+    "tournament:calendar": CapabilityRule(Cap.SCHEDULE_VIEW, None),
+    "tournament:calendar_paint": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
     "tournament:event_block_create": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     # A block's own league decides who may change it (a block for every league: hosts only,
     # tested in test_event_blocks.py); the matrix world's blocks are one per league.

@@ -1,0 +1,18 @@
+<dl class="cal-legend" aria-label="Legend">
+  <div><dt><span class="cal-swatch cal-blocked"></span></dt><dd>Blocked: nothing is placed</dd></div>
+  <div><dt><span class="cal-swatch cal-lunch"></span></dt><dd>Lunch window</dd></div>
+  <div><dt><span class="cal-swatch cal-info"></span></dt><dd>Note</dd></div>
+  <div><dt><span class="cal-swatch cal-match"></span></dt><dd>Match</dd></div>
+  <div><dt><span class="cal-swatch cal-pending"></span></dt><dd>Teams not known yet</dd></div>
+  <div><dt><span class="cal-swatch cal-run"></span></dt><dd>Rescue run (read-only)</dd></div>
+  <div><dt><span class="cal-swatch cal-match is-flagged">&#9888;</span></dt><dd>Clash or warning: point at it for the reason</dd></div>
+  <div><dt><span class="cal-swatch cal-closed"></span></dt><dd>Outside the table's playing times</dd></div>
+  {% if pick %}
+  <div><dt><span class="cal-swatch cal-candidate">&nbsp;</span></dt><dd>Free slot for {{ pick.code }}</dd></div>
+  <div><dt><span class="cal-swatch cal-candidate is-warn">&#9888;</span></dt><dd>Slot with a warning: you confirm it on the form</dd></div>
+  {% endif %}
+  {% if paint %}
+  <div><dt><span class="cal-swatch cal-cell is-on">&nbsp;</span></dt><dd>Quarter hour the table plays</dd></div>
+  <div><dt><span class="cal-swatch cal-cell is-off">&nbsp;</span></dt><dd>Quarter hour it does not</dd></div>
+  {% endif %}
+</dl>
