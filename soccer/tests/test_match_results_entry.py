@@ -294,6 +294,7 @@ def test_json_completes_match(scorer_client, scorer, match):
         "away_points": match.away_points,
         "version": old_version + 1,
         "propagation_failed": False,
+        "unlocked": [],
     }
     assert match.status == Match.Status.COMPLETED
     assert (match.home_goals, match.away_goals) == (3, 1)
@@ -857,3 +858,117 @@ def test_js_row_handlers_are_delegated_and_count_a_code_once():
     assert "countedCodes.has(code)" in src
     assert "markPageRowBehindPopup" in src
     assert "SCORED_ROW_SECONDS" not in src
+
+
+# Matches made playable by a save ("unlocked"): the final gets its teams.
+
+
+@pytest.fixture
+def semis_and_final(stage):
+    sf1 = MatchFactory(stage=stage)
+    sf2 = MatchFactory(stage=stage)
+    final = MatchFactory(
+        stage=stage,
+        home_team=None,
+        away_team=None,
+        home_placeholder=f"Winner of {sf1.code}",
+        away_placeholder=f"Winner of {sf2.code}",
+    )
+    return sf1, sf2, final
+
+
+def test_json_reports_the_final_unlocked_by_the_second_semi_only(scorer_client, semis_and_final):
+    sf1, sf2, final = semis_and_final
+
+    first = _post(scorer_client, sf1, _score(sf1, 2, 0)).json()
+    second = _post(scorer_client, sf2, _score(sf2, 1, 0)).json()
+
+    assert first["unlocked"] == []
+    assert second["unlocked"] == [final.code]
+    final.refresh_from_db()
+    assert final.home_team_id and final.away_team_id
+
+
+def test_json_unlocked_leaves_out_leagues_the_user_cannot_enter(
+    scorer_client, semis_and_final, monkeypatch
+):
+    sf1, sf2, _final = semis_and_final
+    _post(scorer_client, sf1, _score(sf1, 2, 0))
+    monkeypatch.setattr(
+        "soccer.views.results_entry.leagues_with",
+        lambda *a, **k: type(sf1.stage.league).objects.none(),
+    )
+
+    body = _post(scorer_client, sf2, _score(sf2, 1, 0)).json()
+
+    assert body["ok"] is True
+    assert body["unlocked"] == []
+
+
+def test_json_unlocked_is_empty_for_a_match_that_feeds_nothing(scorer_client, match):
+    assert _post(scorer_client, match, _score(match, 1, 0)).json()["unlocked"] == []
+
+
+def test_propagation_unlocked_argument_is_optional_and_filled_on_success(scorer, semis_and_final):
+    sf1, sf2, final = semis_and_final
+    for sf in (sf1, sf2):
+        _update(sf, status=Match.Status.COMPLETED, home_goals=1, away_goals=0)
+        sf.refresh_from_db()
+    resolve_downstream_placeholders_best_effort(
+        sf1, actor=scorer, expected_feeder_version=sf1.version
+    )
+    unlocked = []
+
+    assert resolve_downstream_placeholders_best_effort(
+        sf2, actor=scorer, expected_feeder_version=sf2.version, unlocked=unlocked
+    )
+    assert unlocked == [final.code]
+    # Re-running changes nothing, so nothing is unlocked again.
+    again = []
+    resolve_downstream_placeholders_best_effort(
+        sf2, actor=scorer, expected_feeder_version=sf2.version, unlocked=again
+    )
+    assert again == []
+
+
+def test_propagation_failure_reports_nothing_unlocked(scorer, semis_and_final, monkeypatch):
+    sf1, _sf2, _final = semis_and_final
+    _update(sf1, status=Match.Status.COMPLETED, home_goals=1, away_goals=0)
+    sf1.refresh_from_db()
+
+    def boom(*args, unlocked=None, **kwargs):
+        unlocked.append("X")
+        raise RuntimeError("x")
+
+    monkeypatch.setattr("soccer.services.match_writes.resolve_downstream_placeholders", boom)
+    unlocked = []
+
+    assert not resolve_downstream_placeholders_best_effort(
+        sf1, actor=scorer, expected_feeder_version=sf1.version, unlocked=unlocked
+    )
+    assert unlocked == []
+
+
+def test_unlocked_final_row_becomes_enterable_in_the_fragment(scorer_client, semis_and_final):
+    sf1, sf2, final = semis_and_final
+    assert "Waiting for teams" in _row(scorer_client, final).content.decode()
+    _post(scorer_client, sf1, _score(sf1, 2, 0))
+    _post(scorer_client, sf2, _score(sf2, 1, 0))
+
+    content = _row(scorer_client, final).content.decode()
+
+    assert f'data-submit-url="{_json_url(final)}"' in content
+    assert "To score" in content
+
+
+def test_js_swaps_unlocked_rows_and_counts_them_once():
+    # No JS runner: pin the contract the handler relies on.
+    from pathlib import Path
+
+    from django.conf import settings
+
+    src = (Path(settings.BASE_DIR) / "static/js/match_results_entry.js").read_text()
+    assert "unlockRows(body.unlocked)" in src
+    unlock = src.split("function unlockRows", 1)[1].split("\n  }\n", 1)[0]
+    assert "is-locked" in unlock  # only waiting rows are swapped; other codes are ignored
+    assert 'matches("form.mre-row")) setRemaining(1)' in unlock

@@ -14,7 +14,7 @@ from soccer.models import Match
 logger = logging.getLogger(__name__)
 
 
-def resolve_downstream_placeholders(match, *, actor=None):
+def resolve_downstream_placeholders(match, *, actor=None, unlocked=None):
     """Write ``match``'s winner / loser into scheduled dependents in the same tournament.
 
     Must run inside the caller's ``transaction.atomic()``, holding the tournament row lock
@@ -26,6 +26,8 @@ def resolve_downstream_placeholders(match, *, actor=None):
     determinable winner, or a dependent that would change but is no longer scheduled.
     A feeder with no dependents is a no-op (returns 0).
     Returns the number of dependents written.
+    If ``unlocked`` is a list, the codes of dependents that were not playable before and are
+    now (scheduled, both teams) are appended to it.
     """
     if not transaction.get_connection().in_atomic_block:
         raise RuntimeError(
@@ -59,6 +61,7 @@ def resolve_downstream_placeholders(match, *, actor=None):
         written = 0
         for dep in deps:
             changed = False
+            was_playable = bool(dep.home_team_id and dep.away_team_id)
             placed = set()
             for side in ("home", "away"):
                 placeholder = getattr(dep, f"{side}_placeholder")
@@ -77,6 +80,8 @@ def resolve_downstream_placeholders(match, *, actor=None):
             unassign_conflicted_referees(dep, placed)
             dep.save()
             written += 1
+            if unlocked is not None and not was_playable and dep.home_team_id and dep.away_team_id:
+                unlocked.append(dep.code)
 
         logger.info(
             "Placeholder resolution: feeder=%s status=%s deps=%d actor=%s",

@@ -49,13 +49,16 @@ SCHEDULED_WITH_TEAMS = {
 
 
 def resolve_downstream_placeholders_best_effort(
-    match, *, actor, expected_feeder_version: int
+    match, *, actor, expected_feeder_version: int, unlocked: list | None = None
 ) -> bool:
     """Propagate a committed result to dependent bracket rows.
 
     False on an exception, or when the tournament was archived after the feeder write
     committed: the dependent rows are then left as they are (#213).
+    ``unlocked``, if given, receives the codes of matches the write made playable (both teams
+    now set); it stays empty when propagation fails or rolls back.
     """
+    placed_codes: list[str] = []
     try:
         with transaction.atomic():
             # Tournament before match rows, the order every referee assignment write takes:
@@ -82,13 +85,15 @@ def resolve_downstream_placeholders_best_effort(
                     fresh.version,
                 )
                 return True
-            resolve_downstream_placeholders(fresh, actor=actor)
+            resolve_downstream_placeholders(fresh, actor=actor, unlocked=placed_codes)
     except Exception:
         logger.exception(
             "Downstream placeholder resolution failed for feeder %s; feeder write stood.",
             match.code,
         )
         return False
+    if unlocked is not None:
+        unlocked.extend(placed_codes)
     return True
 
 

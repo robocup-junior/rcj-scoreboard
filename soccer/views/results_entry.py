@@ -255,10 +255,25 @@ class MatchResultJSONView(MatchMixin, CapabilityRequiredMixin, View):
                 },
                 status=409,
             )
+        unlocked = []
         propagation_failed = not resolve_downstream_placeholders_best_effort(
-            match, actor=request.user, expected_feeder_version=match.version
+            match, actor=request.user, expected_feeder_version=match.version, unlocked=unlocked
         )
-        return JsonResponse(result_body(match, propagation_failed))
+        body = result_body(match, propagation_failed)
+        body["unlocked"] = self._enterable_codes(request.user, unlocked)
+        return JsonResponse(body)
+
+    def _enterable_codes(self, user, codes):
+        """The unlocked codes in leagues where ``user`` may enter results (others stay private)."""
+        if not codes:
+            return []
+        allowed = set(
+            Match.objects.filter(
+                stage__league__in=leagues_with(user, self.tournament, Cap.RESULTS_ENTER),
+                code__in=codes,
+            ).values_list("code", flat=True)
+        )
+        return [c for c in codes if c in allowed]
 
 
 class MatchEntryRowView(MatchMixin, CapabilityRequiredMixin, View):
