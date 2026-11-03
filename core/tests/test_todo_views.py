@@ -263,6 +263,77 @@ def test_done_items_collapse_to_a_summary_and_the_list_leaves_when_all_done(
     assert "Done (3)" in body
 
 
+def _items(ctx, league, done, n, prefix):
+    return [
+        ctx.item(
+            key=f"{prefix}{i}",
+            league=league,
+            stage=None,
+            phase=i,
+            title=f"{prefix} {i}",
+            hint="",
+            url=None,
+            cap=None,
+            required=True,
+            due=None,
+            done=done,
+        )
+        for i in range(n)
+    ]
+
+
+def test_an_empty_tournament_wide_group_does_not_claim_everything_is_done(
+    host_client, public_tournament, monkeypatch
+):
+    """U001: "Whole tournament, 0 open, Everything is done" while a league still has tasks."""
+    league = LeagueFactory(tournament=public_tournament, league_type="soccer", name="Soccer Vision")
+    ctx = TodoContext.load(public_tournament, staff=StaffSnapshot(everything=True))
+    groups = {
+        None: _items(ctx, None, True, 2, "wide"),
+        league: _items(ctx, league, False, 3, "own"),
+    }
+    import core.views.tournament as views
+
+    monkeypatch.setattr(views, "tournament_todo", lambda *a, **k: groups)
+    body = host_client.get(_dashboard(public_tournament)).content.decode()
+    assert "No tournament-wide tasks left" in body
+    assert "Everything is done" not in body
+    assert "3 open" in body  # the league's count is unchanged
+    assert "0 open" in body
+
+
+def test_a_finished_league_beside_open_tournament_tasks_says_no_tasks_left_here(
+    host_client, public_tournament, monkeypatch
+):
+    league = LeagueFactory(tournament=public_tournament, league_type="soccer")
+    ctx = TodoContext.load(public_tournament, staff=StaffSnapshot(everything=True))
+    groups = {
+        None: _items(ctx, None, False, 1, "wide"),
+        league: _items(ctx, league, True, 2, "own"),
+    }
+    import core.views.tournament as views
+
+    monkeypatch.setattr(views, "tournament_todo", lambda *a, **k: groups)
+    body = host_client.get(_dashboard(public_tournament)).content.decode()
+    assert "No tasks left here" in body
+    assert "Everything is done" not in body
+
+
+def test_everything_is_done_only_when_nothing_is_open_anywhere(
+    host_client, public_tournament, monkeypatch
+):
+    """Nothing open anywhere: the panel leaves the dashboard; the league page keeps its line."""
+    league = LeagueFactory(tournament=public_tournament, league_type="soccer")
+    ctx = TodoContext.load(public_tournament, staff=StaffSnapshot(everything=True))
+    groups = {None: _items(ctx, None, True, 1, "wide"), league: _items(ctx, league, True, 1, "own")}
+    import core.views.tournament as views
+
+    monkeypatch.setattr(views, "tournament_todo", lambda *a, **k: groups)
+    body = host_client.get(_dashboard(public_tournament)).content.decode()
+    assert "todo-dashboard" not in body
+    assert "No tournament-wide tasks left" not in body
+
+
 def test_dashboard_queries_do_not_grow_with_the_leagues(host_client, public_tournament):
     counts = []
     for total in (2, 6):

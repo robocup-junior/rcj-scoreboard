@@ -7,12 +7,7 @@
       "soccer_infrared",
       "soccer_vision",
       "soccer_entry_standard_kit",
-      "soccer_entry_infrared",
-      "rescue_line",
-      "rescue_line_entry",
-      "rescue_maze",
-      "rescue_maze_entry",
-      "rescue_simulation"
+      "soccer_entry_infrared"
     ]
   },
   "days": {

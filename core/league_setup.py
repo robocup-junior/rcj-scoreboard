@@ -4,6 +4,7 @@ from django.db.models import Max
 
 from core.league_catalog import CatalogLeague
 from core.models import League
+from rescue.league_provisioning import provision_rescue_league
 from soccer.league_provisioning import provision_catalog_league
 
 
@@ -27,6 +28,11 @@ def create_catalog_leagues(tournament, entries: list[CatalogLeague]) -> list[Lea
             catalog_key=entry.key,
             table_type=entry.table_type,
         )
-        provision_catalog_league(league, entry)
+        if league.league_type == League.Type.RESCUE:
+            # The same call New league makes: the subleague and the two stages every Rescue
+            # league needs.
+            provision_rescue_league(league, entry.subleague)
+        else:
+            provision_catalog_league(league, entry)
         created.append(league)
     return created

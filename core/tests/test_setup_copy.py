@@ -6,7 +6,7 @@ import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
 
-from core.models import EventBlock, StaffGrant, Team, Tournament, TournamentMembership
+from core.models import EventBlock, StaffGrant, Stage, Team, Tournament, TournamentMembership
 from core.setup_copy import copy_setup
 from core.tests.factories import (
     FieldFactory,
@@ -313,3 +313,38 @@ def test_an_archived_source_can_be_copied(client, source):
     assert Tournament.objects.get(slug="this-year").leagues.count() == 2
     source.refresh_from_db()
     assert source.is_archived
+
+
+def test_a_rescue_tournament_made_from_the_catalog_is_copied_whole():
+    """Q3: leagues, stages, subleague, ranking, rounds and fields of a catalog Rescue league."""
+    from core.league_catalog import BY_KEY
+    from core.league_setup import create_catalog_leagues
+
+    src = TournamentFactory(start_date=D(2025, 7, 1), end_date=D(2025, 7, 2))
+    maze, line = create_catalog_leagues(src, [BY_KEY["rescue_maze_entry"], BY_KEY["rescue_line"]])
+    RescueRankingConfig.objects.create(
+        stage=maze.stages.get(name="Main competition"), mode="SUM_OF_BEST_N_GAMES", best_n=3
+    )
+    RescueRoundFactory(tournament=src, name="Round 1")
+    RescueFieldFactory(tournament=src, name="Arena A")
+    target = TournamentFactory(start_date=D(2026, 8, 10), end_date=D(2026, 8, 11))
+    report = copy_setup(src, target)
+    copies = {lg.abbrev: lg for lg in target.leagues.all()}
+    assert set(copies) == {"RME", "RL"}
+    assert [lg.pk for lg in copies.values()] != [maze.pk, line.pk]
+    assert copies["RME"].catalog_key == "rescue_maze_entry"
+    assert copies["RME"].rescue_config.subleague == "maze_entry"
+    assert copies["RL"].rescue_config.subleague == "line"
+    for copy in copies.values():
+        assert sorted(copy.stages.values_list("name", flat=True)) == [
+            "Main competition",
+            "Technical Challenge",
+        ]
+    ranking = copies["RME"].stages.get(name="Main competition").rescue_ranking_config
+    assert ranking.best_n == 3
+    assert RescueRound.objects.filter(tournament=target, name="Round 1").exists()
+    assert RescueField.objects.filter(tournament=target, name="Arena A").exists()
+    assert report.counts["leagues"] == 2
+    # The copy is its own: the source keeps its league, stages and config.
+    assert RescueLeagueConfig.objects.filter(league__tournament=src).count() == 2
+    assert Stage.objects.filter(league__tournament=src).count() == 4
