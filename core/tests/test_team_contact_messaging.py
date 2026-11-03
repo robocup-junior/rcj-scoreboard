@@ -1,7 +1,10 @@
 """Discord and phone on team contacts (#384): consent, masking, purge on archive."""
 
+from datetime import timedelta
+
 import pytest
 from auditlog.models import LogEntry
+from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.urls import reverse
 from django.utils.timezone import now
@@ -327,15 +330,13 @@ def test_archived_tournament_refuses_edit_of_contact_fields(host_client, tournam
     assert contact.discord_handle == "wolf"
 
 
-def test_changing_the_person_clears_consent_and_keep(host_client, team):
+def test_changing_the_person_clears_the_old_consent_and_keep(host_client, team):
     contact = _contact(team, "old@example.test", name="Old Mentor", keep_after_archive=True)
     row = {
         "id": str(contact.pk),
         "kind": "mentor",
         "name": "New Mentor",
         "email": "new@example.test",
-        "consent": "on",
-        "keep_after_archive": "on",
     }
     assert host_client.post(_edit_url(team), _post(team, [row])).status_code == 302
     contact.refresh_from_db()
@@ -344,23 +345,72 @@ def test_changing_the_person_clears_consent_and_keep(host_client, team):
     assert contact.consent_source == "" and contact.keep_after_archive is False
 
 
-def test_changing_the_person_with_a_phone_is_refused_and_keeps_consent(host_client, team):
-    contact = _contact(team, "old@example.test", name="Old", phone="+436601234567")
-    before = contact.consent_at
+def test_changing_the_person_with_a_phone_saves_in_one_go_with_fresh_consent(
+    host_client, host, team
+):
+    old = now() - timedelta(days=30)
+    contact = _contact(team, "old@example.test", name="Old", phone="+436601234567", consent_at=old)
     row = {
         "id": str(contact.pk),
         "kind": "mentor",
         "name": "New",
         "email": "new@example.test",
         "phone": "+436609999999",
+        "discord_handle": "new.person",
         "consent": "on",
     }
-    response = host_client.post(_edit_url(team), _post(team, [row]))
-    assert response.status_code == 400
-    assert "consent was cleared" in response.content.decode()
+    assert host_client.post(_edit_url(team), _post(team, [row])).status_code == 302
     contact.refresh_from_db()
-    assert contact.email == "old@example.test"
-    assert (contact.phone, contact.consent_at) == ("+436601234567", before)
+    assert (contact.email, contact.phone, contact.discord_handle) == (
+        "new@example.test",
+        "+436609999999",
+        "new.person",
+    )
+    assert contact.consent_at > old  # recorded again, for the new person
+    assert contact.consent_by == host and contact.consent_source == "registration"
+    assert contact.keep_after_archive is False
+
+
+def test_changing_the_person_with_a_phone_and_no_new_consent_is_refused(host_client, team):
+    old = now() - timedelta(days=30)
+    contact = _contact(team, "old@example.test", name="Old", phone="+436601234567", consent_at=old)
+    row = {
+        "id": str(contact.pk),
+        "kind": "mentor",
+        "name": "New",
+        "email": "new@example.test",
+        "phone": "+436609999999",
+    }
+    assert host_client.post(_edit_url(team), _post(team, [row])).status_code == 400
+    contact.refresh_from_db()
+    assert (contact.email, contact.phone, contact.consent_at) == (
+        "old@example.test",
+        "+436601234567",
+        old,
+    )
+
+
+def test_a_new_person_can_be_kept_after_archive_when_consent_is_ticked_with_it(host_client, team):
+    contact = _contact(team, "old@example.test", name="Old", keep_after_archive=True)
+    row = {
+        "id": str(contact.pk),
+        "kind": "mentor",
+        "name": "Old",
+        "email": "new@example.test",
+        "consent": "on",
+        "keep_after_archive": "on",
+    }
+    assert host_client.post(_edit_url(team), _post(team, [row])).status_code == 302
+    contact.refresh_from_db()
+    assert contact.consent_at is not None and contact.keep_after_archive is True
+
+
+def test_the_contact_editor_unticks_consent_and_keep_when_the_person_is_edited(host_client, team):
+    _contact(team, "old@example.test", name="Old")
+    page = host_client.get(_edit_url(team)).content.decode()
+    assert "static/js/team_contacts.js" in page
+    js = (settings.BASE_DIR / "static/js/team_contacts.js").read_text()
+    assert "-keep_after_archive" in js and "consent.checked = false" in js
 
 
 def test_changing_only_the_phone_keeps_consent(host_client, team):

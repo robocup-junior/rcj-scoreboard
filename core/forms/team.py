@@ -174,21 +174,13 @@ class TeamContactForm(forms.ModelForm):
         cleaned = super().clean()
         instance = self.instance
         if self._person_changed(cleaned):
-            # Consent and keep-after-archive belonged to the saved person. A different name or
-            # email starts again: the ticked box is ignored and both flags are cleared.
-            if cleaned.get("discord_handle") or cleaned.get("phone"):
-                self.add_error(
-                    "consent",
-                    "The name or email changed, so this contact's consent was cleared. Save the "
-                    "new contact first, then tick consent before adding a Discord handle or phone.",
-                )
-                return cleaned
-            cleaned["consent"] = False
-            cleaned["keep_after_archive"] = False
+            # Consent and keep-after-archive belonged to the saved person; none of it carries
+            # over. What the host ticks in this same save is recorded below as the new
+            # person's own consent (who, when, source), including a Discord handle or phone.
             instance.consent_at = None
             instance.consent_by = None
             instance.consent_source = ""
-            return cleaned
+            instance.keep_after_archive = False
         consent = cleaned.get("consent")
         has_values = bool(cleaned.get("discord_handle") or cleaned.get("phone"))
         if consent and not instance.consent_at:

@@ -83,6 +83,20 @@
       removeButton.focus();
     });
     row.addEventListener('input', updateCount);
+    // A different person is a new consent: editing the name or email of a saved contact
+    // unticks consent and keep once, so an old tick cannot carry over by accident. The host
+    // can tick them again for the new person in the same save.
+    const consent = row.querySelector('[name$="-consent"]');
+    const keep = row.querySelector('[name$="-keep_after_archive"]');
+    const people = [name, email];
+    const saved = people.map(field => field.defaultValue);
+    let reset = false;
+    people.forEach(field => field.addEventListener('input', () => {
+      if (reset || !people.some((f, i) => f.value.trim().toLowerCase() !== saved[i].trim().toLowerCase())) return;
+      reset = true;
+      if (consent) consent.checked = false;
+      if (keep) keep.checked = false;
+    }));
     sync();
   };
   contacts.querySelectorAll('[data-contact-row]').forEach(row => {

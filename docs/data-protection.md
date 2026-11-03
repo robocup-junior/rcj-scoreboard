@@ -111,3 +111,5 @@ open. Add an entry (with its date) whenever a decision is made or changed.
 - **GDPR deletion requests.** A `user delete` management command (remove or anonymise an
   account and its personal data on request) is deferred to this document; no command exists
   yet. It has to settle the audit log question above first.
+- **Consent when a contact row's person changes.** The host records the new person's consent
+  in the same edit; review whether a separate confirmation from the contact is needed.
