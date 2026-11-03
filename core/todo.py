@@ -1,0 +1,408 @@
+"""The to-do engine (#386): what is left to do in each league, from setup to winners.
+
+One list per league (and one tournament-wide group for what no league owns). Each sport
+adds its items through a provider in ``<sport>/todo.py``; this module holds the types, the
+shared loading (:class:`TodoContext`, a constant number of queries per tournament), the
+urgency buckets and :func:`next_step`, the one primary action.
+
+Items are told apart by state: open, done, and dismissed (a host decided not to do it).
+Dismissals are stored per tournament (:class:`core.models.TodoDismissal`).
+"""
+
+from __future__ import annotations
+
+import importlib
+from collections import defaultdict
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, time, timedelta, tzinfo
+from enum import IntEnum
+from zoneinfo import ZoneInfo
+
+from django.db.models import Count
+from django.utils import timezone
+
+from core.models import League, Stage, Team, TodoDismissal, Tournament
+from core.roles import Cap
+
+#: "Now" means due within this long (decided 2026-10-29).
+NOW_WINDOW = timedelta(hours=4)
+
+#: Phases: setup items come first, then each stage in order (see the providers).
+PHASE_SETUP = 0
+PHASE_STAGES = 100
+PHASE_STAGE_STEP = 10
+
+
+class Urgency(IntEnum):
+    OVERDUE = 0
+    NOW = 1
+    TODAY = 2
+    BEFORE_EVENT = 3
+    NO_DATE = 4
+
+
+URGENCY_LABELS = {
+    Urgency.OVERDUE: "Overdue",
+    Urgency.NOW: "Now",
+    Urgency.TODAY: "Today",
+    Urgency.BEFORE_EVENT: "Before the event",
+    Urgency.NO_DATE: "No date",
+}
+
+
+class State:
+    OPEN = "open"
+    DONE = "done"
+    DISMISSED = "dismissed"
+
+
+@dataclass(frozen=True)
+class TodoItem:
+    key: str  # stable across requests; the dismissal is stored under it
+    league: League | None  # None: tournament-wide
+    stage: Stage | None
+    phase: int
+    title: str
+    hint: str
+    url: str | None
+    cap: Cap | None  # what it takes to do it; None: anyone who sees the list
+    required: bool
+    due: datetime | None
+    done: bool
+    #: Machine name of the step ("generate_fixtures", "swiss_round", "advance", ...).
+    step: str = ""
+    #: False while something earlier blocks it; such an item is never the next step.
+    ready: bool = True
+    dismissed: bool = False
+    #: The tournament's zone, for "Today" (the local calendar day).
+    tz: tzinfo = field(default=UTC, compare=False, repr=False)
+
+    @property
+    def state(self) -> str:
+        if self.done:
+            return State.DONE
+        return State.DISMISSED if self.dismissed else State.OPEN
+
+    @property
+    def state_label(self) -> str:
+        return {State.OPEN: "To do", State.DONE: "Done", State.DISMISSED: "Dismissed"}[self.state]
+
+    @property
+    def need_label(self) -> str:
+        return "Needed" if self.required else "Optional"
+
+    def urgency(self, now: datetime) -> Urgency:
+        if self.due is None:
+            return Urgency.NO_DATE
+        if self.due < now:
+            return Urgency.OVERDUE
+        if self.due <= now + NOW_WINDOW:
+            return Urgency.NOW
+        if self.due.astimezone(self.tz).date() == now.astimezone(self.tz).date():
+            return Urgency.TODAY
+        return Urgency.BEFORE_EVENT
+
+    def actionable_by(self, staff) -> bool:
+        return self.cap is None or self.cap in staff.caps(self.league)
+
+
+@dataclass
+class TodoSport:
+    """What a sport adds: ``load`` reads its rows once per tournament, ``items`` builds a league's."""
+
+    load: Callable[[TodoContext], object]
+    items: Callable[[League, TodoContext], list[TodoItem]]
+
+
+_SPORT_MODULES = {"soccer": "soccer.todo", "rescue": "rescue.todo"}
+
+
+def sport_for(league_type: str) -> TodoSport | None:
+    """The provider registered for a league type (imported on first use, like ``core.sports``)."""
+    module = _SPORT_MODULES.get(league_type)
+    return importlib.import_module(module).SPORT if module else None
+
+
+@dataclass
+class TodoContext:
+    """Everything the providers read, loaded once for a tournament (or some of its leagues)."""
+
+    tournament: Tournament
+    now: datetime
+    staff: object
+    leagues: list[League]
+    stages_by_league: dict[int, list[Stage]]
+    team_counts: dict[int, int]
+    dismissed: frozenset[str]
+    tz: tzinfo
+    #: False: stage steps only (Progress's Next), so the setup rows are not even read.
+    setup: bool = True
+    data: dict[str, object] = field(default_factory=dict)
+
+    @classmethod
+    def load(
+        cls,
+        tournament,
+        *,
+        staff,
+        now=None,
+        leagues: Iterable[League] | None = None,
+        setup: bool = True,
+    ):
+        now = now or timezone.now()
+        leagues = list(
+            leagues if leagues is not None else tournament.leagues.order_by("order", "name")
+        )
+        league_ids = [league.pk for league in leagues]
+        stages_by_league = defaultdict(list)
+        for stage in (
+            Stage.objects.filter(league_id__in=league_ids)
+            .select_related("soccer_config")
+            .order_by("league_id", "order")
+        ):
+            stages_by_league[stage.league_id].append(stage)
+        team_counts = (
+            dict(
+                Team.objects.filter(league_id__in=league_ids)
+                .values_list("league_id")
+                .annotate(n=Count("pk"))
+                .order_by()
+            )
+            if setup
+            else {}
+        )
+        ctx = cls(
+            tournament=tournament,
+            now=now,
+            staff=staff,
+            leagues=leagues,
+            stages_by_league=stages_by_league,
+            team_counts=team_counts,
+            dismissed=frozenset(
+                TodoDismissal.objects.filter(tournament=tournament).values_list("key", flat=True)
+            ),
+            tz=_zone(tournament),
+            setup=setup,
+        )
+        for league_type in {league.league_type for league in leagues}:
+            sport = sport_for(league_type)
+            if sport is not None:
+                ctx.data[league_type] = sport.load(ctx)
+        return ctx
+
+    @property
+    def event_start(self) -> datetime:
+        """Midnight of the tournament's first day, in its zone: when setup falls due."""
+        return datetime.combine(self.tournament.start_date, time.min, tzinfo=self.tz)
+
+    def item(self, **kwargs) -> TodoItem:
+        """A :class:`TodoItem` in this tournament's zone, dismissed if its key is."""
+        done = kwargs.get("done", False)
+        return TodoItem(
+            tz=self.tz,
+            dismissed=kwargs["key"] in self.dismissed and not done,
+            **kwargs,
+        )
+
+
+def _zone(tournament) -> tzinfo:
+    try:
+        return ZoneInfo(tournament.timezone)
+    except Exception:  # unknown zone name: fall back rather than break the page
+        return UTC
+
+
+def league_todo(league: League, *, ctx: TodoContext) -> list[TodoItem]:
+    """The league's items in the order they come up (shared tournament items included)."""
+    sport = sport_for(league.league_type)
+    items = sport.items(league, ctx) if sport else []
+    return sorted(items, key=lambda item: item.phase)
+
+
+def tournament_todo(
+    tournament, *, staff, now=None, ctx: TodoContext | None = None
+) -> dict[League | None, list[TodoItem]]:
+    """``{league: items}`` for the dashboard; ``None`` holds the items no single league owns."""
+    ctx = ctx or TodoContext.load(tournament, staff=staff, now=now)
+    grouped: dict[League | None, list[TodoItem]] = {}
+    shared: dict[str, TodoItem] = {}
+    for league in ctx.leagues:
+        own = []
+        for item in league_todo(league, ctx=ctx):
+            if item.league is None:
+                shared.setdefault(item.key, item)
+            else:
+                own.append(item)
+        grouped[league] = own
+    if shared:
+        grouped = {None: sorted(shared.values(), key=lambda item: item.phase), **grouped}
+    return grouped
+
+
+def visible_items(items: Iterable[TodoItem], staff) -> list[TodoItem]:
+    """What ``staff`` sees: what they can do, plus (muted, "Ask a host") the rest for people
+    who run the league. A scorekeeper sees only their own items."""
+    items = list(items)
+    return [item for item in items if item.actionable_by(staff) or _coordinates(staff, item.league)]
+
+
+def _coordinates(staff, league) -> bool:
+    caps = staff.caps(league)
+    return Cap.LEAGUE_CONFIGURE in caps or Cap.SCHEDULE_EDIT in caps
+
+
+def next_step(items: Iterable[TodoItem], staff) -> TodoItem | None:
+    """The earliest open, required item the user can act on and nothing blocks."""
+    candidates = [
+        item
+        for item in items
+        if item.state == State.OPEN and item.required and item.ready and item.actionable_by(staff)
+    ]
+    return min(candidates, key=lambda item: item.phase, default=None)
+
+
+def tournament_next_step(
+    grouped: dict, staff, now: datetime, *, skip: Iterable[str] = ()
+) -> TodoItem | None:
+    """The most urgent next step across leagues (ties go to the earlier phase)."""
+    skip = set(skip)
+    candidates = [
+        item
+        for items in grouped.values()
+        for item in items
+        if item.step not in skip and next_step([item], staff) is not None
+    ]
+    return min(candidates, key=lambda item: (item.urgency(now), item.phase), default=None)
+
+
+def stage_step(items: Iterable[TodoItem], stage: Stage, staff) -> TodoItem | None:
+    """The progression step (next round, Advance, Final ranking) a stage's row links to."""
+    mine = [
+        item
+        for item in items
+        if item.stage is not None and item.stage.pk == stage.pk and item.step in PROGRESSION_STEPS
+    ]
+    step = next_step(mine, staff)
+    if step is None:
+        # A finished league keeps a plain link to its final ranking, though it is done.
+        step = next(
+            (i for i in mine if i.step == "final_ranking" and i.done and i.actionable_by(staff)),
+            None,
+        )
+    return step
+
+
+PROGRESSION_STEPS = frozenset({"swiss_round", "advance", "final_ranking"})
+
+
+def group_by_urgency(items: Iterable[TodoItem], now: datetime) -> list[tuple[Urgency, list]]:
+    """Open items bucketed by urgency, most urgent first; empty buckets left out."""
+    buckets: dict[Urgency, list[TodoItem]] = defaultdict(list)
+    for item in items:
+        if item.state == State.OPEN:
+            buckets[item.urgency(now)].append(item)
+    return [(urgency, buckets[urgency]) for urgency in Urgency if buckets[urgency]]
+
+
+def split_by_state(items: Iterable[TodoItem]) -> dict[str, list[TodoItem]]:
+    """``{"open": [...], "done": [...], "dismissed": [...]}``; each state has its own list."""
+    out = {State.OPEN: [], State.DONE: [], State.DISMISSED: []}
+    for item in items:
+        out[item.state].append(item)
+    return out
+
+
+def all_done(items: Iterable[TodoItem]) -> bool:
+    """True when every item is done. A dismissed item is not done: it keeps the list on the
+    dashboard (in its own section, so it can be undone)."""
+    items = list(items)
+    return bool(items) and all(item.state == State.DONE for item in items)
+
+
+# --- What the panels show ---------------------------------------------------------------
+
+
+def can_dismiss(staff, item: TodoItem) -> bool:
+    """Hosts dismiss anywhere; a committee member only in leagues of their own sport.
+
+    Items no league owns (referees, rescue fields and rounds) stay host-only. The check is
+    the league's ``league.configure`` capability, which a committee holds per sport.
+    """
+    if item.league is None:
+        return Cap.TOURNAMENT_SETTINGS in staff.caps()
+    return Cap.LEAGUE_CONFIGURE in staff.caps(item.league)
+
+
+@dataclass(frozen=True)
+class TodoRow:
+    """One line of a panel: the item, whether this user can do it, and its due text."""
+
+    item: TodoItem
+    actionable: bool
+    due_text: str
+    can_dismiss: bool = False
+
+
+@dataclass
+class TodoPanel:
+    """An item list split by state: open ones grouped by urgency, then done, then dismissed."""
+
+    groups: list[tuple[Urgency, str, list[TodoRow]]]
+    done: list[TodoRow]
+    dismissed: list[TodoRow]
+    open_count: int
+    #: The event has begun: "Before the event" reads "Later".
+    started: bool = False
+
+    @property
+    def all_done(self) -> bool:
+        return not self.open_count and not self.dismissed and bool(self.done)
+
+    @property
+    def empty(self) -> bool:
+        return not (self.open_count or self.done or self.dismissed)
+
+
+def _due_text(item: TodoItem, now: datetime) -> str:
+    if item.due is None:
+        return ""
+    local, today = item.due.astimezone(item.tz), now.astimezone(item.tz).date()
+    if local.date() == today:
+        return f"due today {local:%H:%M}"
+    if local.time() == time.min:
+        return f"due {local:%a %-d %b}"
+    return f"due {local:%a %-d %b %H:%M}"
+
+
+def build_panel(
+    items: Iterable[TodoItem],
+    *,
+    staff,
+    now: datetime,
+    started: bool = False,
+    read_only: bool = False,
+) -> TodoPanel:
+    """The panel for what ``staff`` may see (:func:`visible_items`)."""
+    shown = visible_items(items, staff)
+
+    def row(item):
+        return TodoRow(
+            item,
+            item.actionable_by(staff),
+            _due_text(item, now),
+            can_dismiss=not read_only and can_dismiss(staff, item),
+        )
+
+    parts = split_by_state(shown)
+    groups = [
+        (urgency, URGENCY_LABELS[urgency], [row(i) for i in rows])
+        for urgency, rows in group_by_urgency(parts[State.OPEN], now)
+    ]
+    return TodoPanel(
+        groups=groups,
+        done=[row(i) for i in parts[State.DONE]],
+        dismissed=[row(i) for i in parts[State.DISMISSED]],
+        open_count=len(parts[State.OPEN]),
+        started=started,
+    )

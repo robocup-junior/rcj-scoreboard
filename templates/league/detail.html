@@ -44,6 +44,20 @@
   {% endif %}
 </div>
 
+{% if todo_panel and not todo_panel.empty %}
+<div class="panel" id="todo-panel">
+  <div class="panel-head">
+    <div class="panel-title">
+      To do <span class="muted">· {{ todo_panel.open_count }} open</span>
+    </div>
+    {% if todo_archived %}<span class="pill mute">Archived: read-only</span>{% endif %}
+  </div>
+  <div class="panel-body">
+    {% include "todo/_list.html" with panel=todo_panel next_url=request.path %}
+  </div>
+</div>
+{% endif %}
+
 {% if materials_offer %}{% include "materials/_offer.html" with offer=materials_offer next="" %}{% endif %}
 
 <div class="panel">
@@ -146,8 +160,8 @@
                   <a class="btn btn-sm"
                      href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Standings</a>
                   {% if stage.next_step %}
-                    <a class="btn btn-sm btn-primary" href="{{ stage.next_step.url }}">{{ stage.next_step.label }}</a>
-                    {% if stage.next_step.hint %}<span class="muted" data-next-step-hint>{{ stage.next_step.hint }}</span>{% endif %}
+                    <a class="stage-step" style="font-weight:500;white-space:nowrap" href="{{ stage.next_step.url }}">{{ stage.next_step.title }} →</a>
+                    {% if stage.next_step.step == "advance" and stage.advance_state and stage.advance_state.plan and stage.advance_state.plan.note %}<span class="muted" data-next-step-hint>{{ stage.advance_state.plan.note }}</span>{% endif %}
                   {% endif %}
                 {% endif %}
               </span>
@@ -170,7 +184,7 @@
                        href="{% url 'tournament:stage_create_next' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Add a stage after this…</a>
                   {% endif %}
                   {% if "schedule.edit" in caps and stage.advance_state %}{% with state=stage.advance_state %}
-                    {% if state.is_eligible and stage.next_step.kind == "swiss_round" %}
+                    {% if state.is_eligible and stage.next_step.step == "swiss_round" %}
                       {# Swiss rounds remain: advancing now ends this stage early. #}
                       <a class="btn btn-sm"
                          href="{% url 'soccer:advance_preview' slug=tournament.slug abbrev=league.abbrev pk=stage.advance_target_pk %}"
@@ -338,4 +352,12 @@
     {% include "soccer/standings/_table.html" with rows=featured_standings_rows cut=None %}
   </div>
 {% endif %}
+{% endblock %}
+
+{% block page_actions %}
+  {% if todo_next %}
+    {% include "_page_actions.html" with status=todo_next.hint primary_label=todo_next.title primary_url=todo_next.url %}
+  {% elif todo_archived %}
+    <div class="page-actions" role="group" aria-label="Page actions"><span class="page-actions-status">Archived: read-only, no next step.</span></div>
+  {% endif %}
 {% endblock %}

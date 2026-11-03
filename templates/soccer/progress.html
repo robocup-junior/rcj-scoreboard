@@ -111,9 +111,8 @@
 
 {% block page_actions %}
   {% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev as league_url %}
-  {% if next_round_actionable %}
-    {% url 'tournament:stage_next_round_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk as next_url %}
-    {% include "_page_actions.html" with back_url=league_url back_label="Back" primary_label="Generate next round" primary_url=next_url %}
+  {% if todo_next %}
+    {% include "_page_actions.html" with back_url=league_url back_label="Back" primary_label=todo_next.title primary_url=todo_next.url %}
   {% elif autoplace_report and autoplace_report.placed and not autoplace_report.unplaced and "results.enter" in caps %}
     {% url 'soccer:results_entry' slug=tournament.slug as results_url %}
     {% include "_page_actions.html" with back_url=league_url back_label="Back" primary_label="Enter results" primary_url=results_url %}

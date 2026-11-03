@@ -1,0 +1,384 @@
+"""Soccer's to-do items (#386): the setup checklist, then each stage from teams to winners."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from itertools import pairwise
+
+from django.db.models import Count, Exists, OuterRef
+from django.urls import reverse
+
+from core.models import Field, League, Stage, StageEntry
+from core.roles import Cap
+from core.stage_summary import FixtureSummary, fixture_summaries
+from core.todo import (
+    PHASE_SETUP,
+    PHASE_STAGE_STEP,
+    PHASE_STAGES,
+    TodoContext,
+    TodoItem,
+    TodoSport,
+)
+from soccer.models import (
+    STAGE_TYPE_SINGLE_ELIM,
+    STAGE_TYPE_SWISS,
+    FieldAvailability,
+    LeagueInspectionProfile,
+    Referee,
+    RefereeAvailability,
+    ScheduleTemplate,
+)
+
+
+@dataclass
+class SoccerData:
+    summaries: dict[int, FixtureSummary]
+    entry_counts: dict[int, int]
+    #: ``{league_id: (usable fields, of which have availability)}``
+    field_counts: dict[int, tuple[int, int]]
+    referees_ready: bool
+    referees_per_match: int
+    inspection_leagues: frozenset[int]
+
+
+def load(ctx: TodoContext) -> SoccerData:
+    leagues = [league for league in ctx.leagues if league.league_type == League.Type.SOCCER]
+    league_ids = {league.pk for league in leagues}
+    stages = [
+        stage
+        for league in leagues
+        for stage in ctx.stages_by_league.get(league.pk, [])
+        if stage.league_app == "soccer"
+    ]
+    entry_counts = dict(
+        StageEntry.objects.filter(stage__in=stages)
+        .values_list("stage_id")
+        .annotate(n=Count("pk"))
+        .order_by()
+    )
+    setup = ctx.setup
+    fields = (
+        []
+        if not setup
+        else list(
+            Field.objects.filter(tournament=ctx.tournament)
+            .annotate(
+                has_availability=Exists(FieldAvailability.objects.filter(field=OuterRef("pk")))
+            )
+            .prefetch_related("leagues")
+        )
+    )
+    field_counts = {}
+    for league_id in league_ids:
+        usable = [
+            f for f in fields if not f.leagues.all() or league_id in {x.pk for x in f.leagues.all()}
+        ]
+        field_counts[league_id] = (len(usable), sum(f.has_availability for f in usable))
+    referee_flags = (
+        []
+        if not setup
+        else list(
+            Referee.objects.filter(tournament=ctx.tournament, active=True)
+            .annotate(
+                has_availability=Exists(RefereeAvailability.objects.filter(referee=OuterRef("pk")))
+            )
+            .values_list("has_availability", flat=True)
+        )
+    )
+    per_match = (
+        None
+        if not setup
+        else ScheduleTemplate.objects.filter(tournament=ctx.tournament)
+        .values_list("referees_per_match", flat=True)
+        .first()
+    )
+    return SoccerData(
+        summaries=fixture_summaries(stages),
+        entry_counts=entry_counts,
+        field_counts=field_counts,
+        referees_ready=any(referee_flags),
+        referees_per_match=1 if per_match is None else per_match,
+        inspection_leagues=frozenset(
+            LeagueInspectionProfile.objects.filter(league__in=leagues).values_list(
+                "league_id", flat=True
+            )
+            if setup
+            else ()
+        ),
+    )
+
+
+def items(league: League, ctx: TodoContext) -> list[TodoItem]:
+    data: SoccerData = ctx.data["soccer"]
+    stages = [s for s in ctx.stages_by_league.get(league.pk, []) if s.league_app == "soccer"]
+    out: list[TodoItem] = _setup_items(league, ctx, data, stages) if ctx.setup else []
+    return _with_stages(out, league, ctx, data, stages)
+
+
+def _setup_items(league, ctx, data, stages) -> list[TodoItem]:
+    league_kw = {"slug": ctx.tournament.slug, "abbrev": league.abbrev}
+    slug = ctx.tournament.slug
+    out: list[TodoItem] = []
+
+    def add(**kwargs):
+        out.append(ctx.item(league=kwargs.pop("league", league), **kwargs))
+
+    usable, with_availability = data.field_counts.get(league.pk, (0, 0))
+    add(
+        key=f"league:{league.pk}:fields",
+        stage=None,
+        phase=PHASE_SETUP,
+        title="Fields with availability",
+        hint=(
+            f"{usable} field{'s' if usable != 1 else ''} for this league, "
+            f"{with_availability} with availability."
+        ),
+        url=reverse("tournament:field_list", kwargs=league_kw),
+        cap=Cap.TOURNAMENT_FIELDS_MANAGE,
+        required=True,
+        due=ctx.event_start,
+        done=with_availability > 0,
+        step="fields",
+    )
+    referees_done = data.referees_per_match == 0 or data.referees_ready
+    add(
+        key="tournament:referees",
+        league=None,
+        stage=None,
+        phase=PHASE_SETUP + 1,
+        title="Referees with availability",
+        hint=(
+            "Referees per match is 0, so none are needed."
+            if data.referees_per_match == 0
+            else "Add referees and when they can referee, or set Referees per match to 0."
+        ),
+        url=reverse("tournament:referee_list", kwargs={"slug": slug}),
+        cap=Cap.REFEREES_MANAGE,
+        required=True,
+        due=ctx.event_start,
+        done=referees_done,
+        step="referees",
+    )
+    team_count = ctx.team_counts.get(league.pk, 0)
+    add(
+        key=f"league:{league.pk}:teams",
+        stage=None,
+        phase=PHASE_SETUP + 2,
+        title="Add the teams",
+        hint=f"{team_count} team{'s' if team_count != 1 else ''} so far.",
+        url=reverse("tournament:team_list", kwargs=league_kw),
+        cap=Cap.LEAGUE_CONFIGURE,
+        required=True,
+        due=ctx.event_start,
+        done=team_count > 0,
+        step="teams",
+    )
+    add(
+        key=f"league:{league.pk}:inspection",
+        stage=None,
+        phase=PHASE_SETUP + 3,
+        title="Inspection profile",
+        hint="Only if robots are inspected before games.",
+        url=reverse("soccer:inspection_profile", kwargs=league_kw),
+        cap=Cap.LEAGUE_CONFIGURE,
+        required=False,
+        due=ctx.event_start,
+        done=league.pk in data.inspection_leagues,
+        step="inspection",
+    )
+    add(
+        key=f"league:{league.pk}:plan",
+        stage=None,
+        phase=PHASE_SETUP + 4,
+        title="Plan the stages",
+        hint="Swiss rounds, groups, knockout: add every stage the league plays.",
+        url=reverse("tournament:stage_create", kwargs=league_kw),
+        cap=Cap.LEAGUE_CONFIGURE,
+        required=True,
+        due=ctx.event_start,
+        done=bool(stages),
+        step="plan",
+    )
+
+    return out
+
+
+def _with_stages(out, league, ctx, data, stages) -> list[TodoItem]:
+    # --- Each stage ---------------------------------------------------------------------
+    follower = dict(pairwise(stages))
+    for index, stage in enumerate(stages):
+        out.extend(_stage_items(league, stage, index, follower.get(stage), stages, ctx, data))
+    return out
+
+
+def _stage_items(league, stage, index, following, stages, ctx, data) -> list[TodoItem]:
+    summary = data.summaries.get(stage.pk)
+    config = getattr(stage, "soccer_config", None)
+    seeded = config is not None and config.seed_source_stage_id is not None
+    kw = {"slug": ctx.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk}
+    base = PHASE_STAGES + index * PHASE_STAGE_STEP
+    early_due = (summary.first_start if summary else None) or ctx.event_start
+    entries = data.entry_counts.get(stage.pk, 0)
+    out: list[TodoItem] = []
+
+    def add(step, number, **kwargs):
+        out.append(
+            ctx.item(
+                key=f"league:{league.pk}:stage:{stage.pk}:{step}",
+                league=league,
+                stage=stage,
+                phase=base + number,
+                step=step,
+                **kwargs,
+            )
+        )
+
+    if not seeded or summary:
+        # A seeded stage is filled and generated by Advance on the stage before it.
+        if not seeded:
+            add(
+                "add_teams",
+                1,
+                title=f"Add teams to {stage.name}",
+                hint=f"{entries} team{'s' if entries != 1 else ''} entered.",
+                url=reverse("tournament:entry_list", kwargs=kw),
+                cap=Cap.LEAGUE_CONFIGURE,
+                required=True,
+                due=early_due,
+                done=bool(entries or summary),
+            )
+        add(
+            "generate_fixtures",
+            2,
+            title=f"Generate fixtures for {stage.name}",
+            hint="" if (entries or summary) else "Add teams first.",
+            url=reverse("tournament:stage_generate_fixtures_confirm", kwargs=kw),
+            cap=Cap.SCHEDULE_EDIT,
+            required=True,
+            due=early_due,
+            done=summary is not None,
+            ready=bool(entries or summary),
+        )
+        add(
+            "autoplace",
+            3,
+            title=f"Auto-place {stage.name}",
+            hint=(
+                f"{summary.unscheduled_count} match(es) without a time."
+                if summary and summary.unscheduled_count
+                else ("" if summary else "Generate fixtures first.")
+            ),
+            url=reverse("tournament:stage_autoplace_confirm", kwargs=kw),
+            cap=Cap.SCHEDULE_EDIT,
+            required=True,
+            due=early_due,
+            done=summary is not None and not summary.unscheduled_count,
+            ready=summary is not None,
+        )
+        outstanding = summary.outstanding_count if summary else 0
+        add(
+            "enter_results",
+            4,
+            title=f"Enter results for {stage.name}",
+            hint=(
+                f"{outstanding} match(es) still to score."
+                if outstanding
+                else ("" if summary else "Generate fixtures first.")
+            ),
+            url=reverse("soccer:results_entry", kwargs={"slug": ctx.tournament.slug}),
+            cap=Cap.RESULTS_ENTER,
+            required=True,
+            due=summary.oldest_unscored_start if summary else None,
+            done=summary is not None and not outstanding,
+            ready=summary is not None,
+        )
+        if stage.stage_type == STAGE_TYPE_SWISS and summary and not summary.round_plan_unknown:
+            if summary.rounds_left:
+                reported = not summary.outstanding_count
+                add(
+                    "swiss_round",
+                    5,
+                    title=f"Generate round {summary.current_round + 1} of {summary.round_count}",
+                    hint="" if reported else "Once round results are in.",
+                    url=reverse("tournament:stage_next_round_confirm", kwargs=kw),
+                    cap=Cap.SCHEDULE_EDIT,
+                    required=True,
+                    due=ctx.now if reported else None,
+                    done=False,
+                    ready=reported,
+                )
+            else:
+                add(
+                    "swiss_round",
+                    5,
+                    title=f"Generate all {summary.round_count} rounds",
+                    hint="",
+                    url=reverse("tournament:stage_next_round_confirm", kwargs=kw),
+                    cap=Cap.SCHEDULE_EDIT,
+                    required=True,
+                    due=None,
+                    done=True,
+                )
+
+    if following is not None and _seeded_from(following, stage):
+        target_summary = data.summaries.get(following.pk)
+        complete = summary is not None and summary.is_complete
+        ready = complete and following.stage_type == STAGE_TYPE_SINGLE_ELIM
+        hint = "" if complete else f"Once {stage.name} is complete."
+        if ready and target_summary is None and Cap.SCHEDULE_EDIT in ctx.staff.caps(league):
+            # No standings here (they cost queries per league): "ready" is the batched,
+            # cheap part of eligibility. The preview page shows any other reason.
+            config = getattr(following, "soccer_config", None)
+            size = config.se_bracket_size if config else None
+            teams = data.entry_counts.get(stage.pk, 0)
+            if size is not None and teams < size:
+                ready = False
+                hint = f"Under-supply: {teams} teams available, bracket wants {size}."
+        add(
+            "advance",
+            6,
+            title=f"Advance to {following.name}",
+            hint=hint,
+            url=reverse("soccer:advance_preview", kwargs={**kw, "pk": following.pk}),
+            cap=Cap.SCHEDULE_EDIT,
+            required=True,
+            due=ctx.now if ready and target_summary is None else None,
+            done=target_summary is not None,
+            ready=ready,
+        )
+
+    if stage is stages[-1]:
+        complete = summary is not None and summary.is_complete
+        # Done once the last stage is complete and its ranking can be computed (#373):
+        # for a knockout that is "no scheduled match left", the same test as ranking.final_ranking.
+        ranked = complete
+        add(
+            "final_ranking",
+            7,
+            title="Final ranking",
+            hint=(
+                "The stage is complete and the final ranking is ready."
+                if ranked
+                else (
+                    "Every match is closed, but the ranking is not complete yet."
+                    if complete
+                    else "When every stage has results."
+                )
+            ),
+            # The stage's standings page shows the final ranking (places) of a knockout.
+            url=reverse("soccer:stage_standings", kwargs=kw),
+            cap=None,
+            required=True,
+            due=ctx.now if complete and not ranked else None,
+            done=ranked,
+            ready=complete,
+        )
+    return out
+
+
+def _seeded_from(target: Stage, source: Stage) -> bool:
+    config = getattr(target, "soccer_config", None)
+    return config is not None and config.seed_source_stage_id == source.pk
+
+
+SPORT = TodoSport(load=load, items=items)
