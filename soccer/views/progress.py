@@ -76,8 +76,16 @@ def _row(match):
         "code": match.code,
         "status": match.status,
         "status_display": match.status_label,
-        "home_label": match.home_team.name if match.home_team_id else match.home_placeholder,
-        "away_label": match.away_team.name if match.away_team_id else match.away_placeholder,
+        "home_label": (
+            match.home_team.name
+            if match.home_team_id
+            else match.home_placeholder or "To be decided"
+        ),
+        "away_label": (
+            match.away_team.name
+            if match.away_team_id
+            else match.away_placeholder or "To be decided"
+        ),
         "field_name": match.field.name if match.field_id else "",
         "scheduled_start": match.scheduled_start,
         "is_unplaced": match.is_unscheduled,

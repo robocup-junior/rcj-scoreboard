@@ -13,6 +13,8 @@ from core.audit import created_changes, log_bulk
 from core.models import Stage, StageEntry, Team
 from soccer import standings
 from soccer.fixtures.common import actor_context
+from soccer.fixtures.single_elim import is_planned_row
+from soccer.fixtures.swiss import discard_unpaired_rounds
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 
 logger = logging.getLogger(__name__)
@@ -104,13 +106,19 @@ def auto_seed_from_source(
         source = Stage.objects.select_for_update().get(pk=config.seed_source_stage_id)
         _assert_source_invariants(target, source)
         _assert_target_empty(target)
-        n_open = Match.objects.filter(stage=source, status=Match.Status.SCHEDULED).count()
+        n_open = (
+            Match.objects.filter(stage=source, status=Match.Status.SCHEDULED)
+            .exclude(stage_round__isnull=False, stage_round__paired_at__isnull=True)
+            .count()
+        )
         if n_open:
             raise AutoSeedError(
                 f"Source stage {source.name!r} has {n_open} scheduled match(es); "
                 f"finish or cancel them before seeding."
             )
         _lock_source(source)
+        # Swiss rounds that were planned ahead but will not be played go (one entry each).
+        discard_unpaired_rounds(source)
 
         rows = standings.compute(source)
         # Mirrors run_state's SOURCE_STANDINGS_UNORDERED gate.
@@ -190,7 +198,8 @@ def _assert_source_invariants(target, source):
 
 def _assert_target_empty(target):
     """No matches, no pipeline-status entries, no frozen entries (those need the audited unfreeze)."""
-    n = Match.objects.filter(stage=target).count()
+    # Rows planned ahead (no teams) are filled in later by label, so they do not count.
+    n = sum(not is_planned_row(m) for m in Match.objects.filter(stage=target))
     if n:
         raise AutoSeedError(
             f"Target stage {target.name!r} has {n} match row(s); reset fixtures before re-seeding."

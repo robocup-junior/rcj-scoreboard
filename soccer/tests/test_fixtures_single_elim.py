@@ -304,3 +304,119 @@ class TestGenerateOtherFormats:
         with pytest.raises(FixtureGenerationError, match=message):
             generate_single_elim(stage)
         assert not stage.matches.exists()
+
+
+@pytest.mark.django_db
+def test_generating_over_a_planned_bracket_fills_by_label_and_deletes_unneeded_rows():
+    from auditlog.models import LogEntry
+    from django.contrib.contenttypes.models import ContentType
+
+    from soccer.fixtures.single_elim import plan_single_elim
+    from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
+    from soccer.tests.factories import make_soccer_stage
+
+    stage, _ = make_soccer_stage(STAGE_TYPE_SINGLE_ELIM, entries=6, se_bracket_size=8)
+    planned = plan_single_elim(stage)
+    assert [m.code.split(":")[-1] for m in planned] == [
+        "QF1",
+        "QF2",
+        "QF3",
+        "QF4",
+        "SF1",
+        "SF2",
+        "F",
+        "3RD",
+    ][: len(planned)]
+    pks = {m.code.split(":")[-1]: m.pk for m in planned}
+
+    generated = generate_single_elim(stage)
+
+    labels = {m.code.split(":")[-1] for m in generated}
+    assert labels == {"QF1", "QF2", "SF1", "SF2", "F", "3RD"} or labels >= {
+        "QF1",
+        "QF2",
+        "SF1",
+        "F",
+    }
+    kept = Match.objects.filter(stage=stage)
+    assert {m.code.split(":")[-1]: m.pk for m in kept if m.code.split(":")[-1] in pks} == {
+        label: pks[label] for label in labels
+    }
+    removed = set(pks) - labels
+    assert removed  # 6 teams in 8: the first round shrinks
+    assert not Match.objects.filter(pk__in=[pks[label] for label in removed]).exists()
+    assert LogEntry.objects.filter(
+        content_type=ContentType.objects.get_for_model(Match), action=LogEntry.Action.DELETE
+    ).count() == len(removed)
+
+
+@pytest.mark.django_db
+def test_filling_an_undersized_planned_bracket_reports_deleted_and_changed_rows():
+    import datetime
+
+    from soccer.fixtures.single_elim import plan_single_elim
+    from soccer.models import Match
+    from soccer.tests.factories import MatchRefereeFactory
+    from soccer.tests.scheduling_helpers import at
+    from tests.audit_guard import unlogged_writes
+
+    stage, _ = make_soccer_stage(STAGE_TYPE_SINGLE_ELIM, entries=6, se_bracket_size=8)
+    planned = plan_single_elim(stage)
+    tournament = stage.league.tournament
+    by_label = {m.code.split(":")[-1]: m for m in planned}
+    with unlogged_writes("test data: times and a referee on the planned rows"):
+        for i, label in enumerate(("QF1", "QF2", "QF3", "QF4")):
+            row = by_label[label]
+            row.scheduled_start = at(tournament, 9) + datetime.timedelta(minutes=30 * i)
+            row.save()
+        MatchRefereeFactory(match=by_label["QF4"])
+
+    generated = generate_single_elim(stage)
+
+    assert len(generated.deleted) == 2
+    assert generated.deleted[0].startswith("QF3 (") and "10:00" in generated.deleted[0]
+    assert generated.deleted[1].startswith("QF4 (") and "10:30" in generated.deleted[1]
+    assert "1 referee" in generated.deleted[1]
+    # QF1 was Seed 1 vs Seed 8; with 6 teams it is the 4 vs 5 pairing.
+    assert any(
+        note.startswith("QF1 is now ") and "(was Seed 1 vs Seed 8)" in note
+        for note in generated.changed
+    )
+    notes = generated.notes()
+    assert "Planned matches deleted: QF3" in notes and "Planned matches that changed" in notes
+    # The kept rows keep their time.
+    assert Match.objects.get(pk=by_label["QF1"].pk).scheduled_start == at(tournament, 9)
+
+
+@pytest.mark.django_db
+def test_filling_a_full_planned_bracket_reports_nothing():
+    from soccer.fixtures.single_elim import plan_single_elim
+
+    stage, _ = make_soccer_stage(STAGE_TYPE_SINGLE_ELIM, entries=8, se_bracket_size=8)
+    plan_single_elim(stage)
+
+    generated = generate_single_elim(stage)
+
+    assert generated.notes() == ""
+
+
+@pytest.mark.django_db
+def test_the_generate_flash_lists_what_filling_the_planned_bracket_changed(host_client, league):
+    from django.contrib.messages import get_messages
+    from django.urls import reverse
+
+    from soccer.fixtures.single_elim import plan_single_elim
+
+    stage, _ = make_soccer_stage(
+        STAGE_TYPE_SINGLE_ELIM, entries=6, se_bracket_size=8, league=league
+    )
+    plan_single_elim(stage)
+    url = reverse(
+        "tournament:stage_generate_fixtures_confirm",
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
+    )
+
+    response = host_client.post(url, follow=True)
+
+    texts = [str(m) for m in get_messages(response.wsgi_request)]
+    assert any("Planned matches deleted: QF3" in t for t in texts), texts

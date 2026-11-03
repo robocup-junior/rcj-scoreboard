@@ -5,8 +5,12 @@ from soccer.fixtures.resolve import resolve_downstream_placeholders
 from soccer.fixtures.round_robin import generate_round_robin
 from soccer.fixtures.single_elim import generate_single_elim, plan_knockout
 from soccer.fixtures.swiss import (
+    DELETED_ROW_COUNT_ATTR,
     GENERATED_MATCH_COUNT_ATTR,
+    NEEDS_SLOT_COUNT_ATTR,
+    UNASSIGNED_REFEREE_COUNT_ATTR,
     PreviousRoundStatus,
+    discard_unpaired_rounds,
     generate_swiss_round,
     previous_round_status,
     prior_bye_team_ids,
@@ -47,9 +51,13 @@ def first_message_of(exc):
 
 
 __all__ = [
+    "DELETED_ROW_COUNT_ATTR",
     "GENERATED_MATCH_COUNT_ATTR",
+    "NEEDS_SLOT_COUNT_ATTR",
+    "UNASSIGNED_REFEREE_COUNT_ATTR",
     "FixtureGenerationError",
     "PreviousRoundStatus",
+    "discard_unpaired_rounds",
     "first_message_of",
     "generate_fixtures",
     "generate_round_robin",

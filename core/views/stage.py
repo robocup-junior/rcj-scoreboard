@@ -10,6 +10,7 @@ from django.urls import reverse
 from django.views import View
 from django.views.generic.edit import CreateView, UpdateView
 
+from core.archive_views import TournamentLockedPostMixin
 from core.audit import created_changes, log_bulk
 from core.crud import ConfirmDeleteView, FormPageMixin
 from core.forms.tournament import StageForm
@@ -24,7 +25,8 @@ from core.nav import NextUrlMixin
 from core.roles import Cap
 from core.views.league import _fixture_summaries, next_stage_ready
 from core.views.ordering import AppendOrderMixin, ReorderMixin
-from soccer.models import STAGE_TYPE_SINGLE_ELIM, SoccerStageConfig
+from soccer.fixtures.swiss import discard_unpaired_rounds
+from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, SoccerStageConfig
 
 
 class _StageOrderMixin:
@@ -234,6 +236,7 @@ class StageCreateNextView(
 
 
 class StageUpdateView(
+    TournamentLockedPostMixin,
     CapabilityRequiredMixin,
     SoccerStageMixin,
     StageScopedMixin,
@@ -250,6 +253,31 @@ class StageUpdateView(
 
     def get_form_title(self):
         return f"Edit stage: {self.object.name}"
+
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        self._drop_surplus_swiss_rounds()
+        return response
+
+    def _drop_surplus_swiss_rounds(self):
+        """Lowering ``swiss_rounds`` removes the planned rounds above it, one log entry each.
+
+        Runs under the tournament lock the POST holds, so pairing cannot run meanwhile.
+        """
+        # Re-read: the form saved the config through update_or_create.
+        cap = (
+            SoccerStageConfig.objects.filter(stage=self.object)
+            .values_list("swiss_rounds", flat=True)
+            .first()
+        )
+        if self.object.stage_type != STAGE_TYPE_SWISS or cap is None:
+            return
+        if deleted := discard_unpaired_rounds(self.object, above=cap):
+            messages.warning(
+                self.request,
+                f"{deleted} planned match{'es' if deleted != 1 else ''} in rounds beyond "
+                f"{cap} {'were' if deleted != 1 else 'was'} deleted.",
+            )
 
     def get_success_url(self):
         return self.get_next_url() or super().get_success_url()
