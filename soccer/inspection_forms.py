@@ -8,6 +8,7 @@ from soccer.inspection_criteria import (
     BATTERY,
     BOOL,
     CELL_TYPES,
+    CHOICE,
     MAX_BATTERY_CELLS,
     resolve_battery,
     template_for,
@@ -27,11 +28,21 @@ from soccer.models import (
     RobotPhoto,
 )
 
+MODE_HELP = (
+    "Once per event: a robot's latest inspection counts for the rest of the event. "
+    "Once a day: each match day needs its own inspection. "
+    "Before every game: each robot needs a full inspection right before each game "
+    "(soccer only, the default); a robot without one shows as blocked until it is inspected. "
+    "An open Conditional carries over in every mode until it is cleared or the robot is inspected again. Changing this applies to matches from now on; "
+    "past results stay as they are."
+)
+
 
 class LeagueInspectionProfileForm(forms.ModelForm):
     class Meta:
         model = LeagueInspectionProfile
-        fields = ["category", "robots_per_team"]
+        fields = ["category", "robots_per_team", "mode"]
+        widgets = {"mode": forms.RadioSelect}
 
     def __init__(self, *args, league=None, **kwargs):
         super().__init__(*args, **kwargs)
@@ -42,6 +53,13 @@ class LeagueInspectionProfileForm(forms.ModelForm):
             or LeagueInspectionProfile.Category.choices
         )
         self.fields["category"].choices = self.allowed_category_choices
+        mode_choices = LeagueInspectionProfile.mode_choices_for_league_type(league_type)
+        self.fields["mode"].choices = mode_choices or LeagueInspectionProfile.Mode.choices
+        self.default_mode = LeagueInspectionProfile.default_mode_for_league_type(league_type)
+        self.fields["mode"].initial = self.default_mode
+        self.fields["mode"].required = False  # left out: keep the current mode
+        self.fields["mode"].label = "Inspection required"
+        self.fields["mode"].help_text = MODE_HELP
         self.fields["robots_per_team"].required = False  # see clean_robots_per_team
 
         default_category = LeagueInspectionProfile.default_category_for_league_type(league_type)
@@ -90,6 +108,14 @@ class LeagueInspectionProfileForm(forms.ModelForm):
                 "Category cannot be changed once inspections have been recorded for this league."
             )
         return category
+
+    def clean_mode(self):
+        mode = self.cleaned_data.get("mode") or (
+            self.instance.mode if self.instance.pk else self.default_mode
+        )
+        if mode not in {value for value, _label in self.fields["mode"].choices}:
+            raise forms.ValidationError("This inspection mode is not available for this league.")
+        return mode
 
     def clean_robots_per_team(self):
         league_type = getattr(self.league, "league_type", None)
@@ -242,6 +268,20 @@ def _battery_fields(crit):
     }
 
 
+CONDITION_MAX_LENGTH = 200
+
+
+def parse_condition_lines(text: str) -> list[str]:
+    """One condition per non-blank line, trimmed, in order, repeats dropped."""
+    seen, lines = set(), []
+    for raw in (text or "").splitlines():
+        line = " ".join(raw.split())
+        if line and line.casefold() not in seen:
+            seen.add(line.casefold())
+            lines.append(line)
+    return lines
+
+
 def build_inspection_form_class(category: str, league=None):
     """A Form with one optional ``crit_<key>`` field per criterion plus ``result``/``notes``.
 
@@ -258,6 +298,13 @@ def build_inspection_form_class(category: str, league=None):
         key = f"crit_{crit.key}"
         if crit.kind == BATTERY:
             fields.update(_battery_fields(crit))
+        elif crit.kind == CHOICE:
+            fields[key] = forms.ChoiceField(
+                label=crit.label,
+                required=False,
+                choices=[("", "---------"), *crit.choices],
+                help_text=crit.rule,
+            )
         elif crit.kind == BOOL:
             fields[key] = forms.NullBooleanField(
                 label=crit.label, required=False, help_text=crit.rule
@@ -274,7 +321,18 @@ def build_inspection_form_class(category: str, league=None):
 
     # Blank first choice so an untouched submit cannot certify the robot.
     fields["result"] = forms.ChoiceField(choices=[("", "---------"), *Inspection.Result.choices])
-    fields["notes"] = forms.CharField(required=False, widget=forms.Textarea(attrs={"rows": 3}))
+    fields["conditions"] = forms.CharField(
+        label="Conditions",
+        required=False,
+        widget=forms.Textarea(attrs={"rows": 3}),
+        help_text=(
+            "One per line. Required for Conditional: what the team must fix or show before "
+            "this robot plays. The match's referee ticks each one off before kick-off."
+        ),
+    )
+    fields["notes"] = forms.CharField(
+        label="Notes (optional)", required=False, widget=forms.Textarea(attrs={"rows": 3})
+    )
 
     def resolve_batteries(self):
         """Resolve each battery criterion's inputs; a mixed or partial entry is an error."""
@@ -323,6 +381,17 @@ def build_inspection_form_class(category: str, league=None):
         # PASS alongside a failing measurement is contradictory; CONDITIONAL is the override.
         cleaned = forms.Form.clean(self)
         self.resolve_batteries()
+        if cleaned.get("result") == Inspection.Result.CONDITIONAL:
+            if not self.condition_lines():
+                self.add_error(
+                    "conditions",
+                    "A Conditional result needs at least one condition (one per line).",
+                )
+            too_long = [c for c in self.condition_lines() if len(c) > CONDITION_MAX_LENGTH]
+            if too_long:
+                self.add_error(
+                    "conditions", f"A condition is at most {CONDITION_MAX_LENGTH} characters."
+                )
         if self.errors or cleaned.get("result") != Inspection.Result.PASS:
             return cleaned
         for crit, _values, passed, _inputs in self.measurement_rows():
@@ -335,6 +404,12 @@ def build_inspection_form_class(category: str, league=None):
 
     fields["notices"] = notices
     fields["switched_off"] = switched_off
+
+    def condition_lines(self):
+        """The ``conditions`` text as a list of lines: trimmed, no blanks, no repeats."""
+        return parse_condition_lines(self.cleaned_data.get("conditions", ""))
+
+    fields["condition_lines"] = condition_lines
     fields["resolve_batteries"] = resolve_batteries
     fields["measurement_rows"] = measurement_rows
     fields["clean"] = clean

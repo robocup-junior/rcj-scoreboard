@@ -170,6 +170,52 @@ auto-configure its screen.
     unresolved side or a non-inspecting league. The team-level `_inspection_status`
     / `_inspection_notes` keys are retained unchanged for existing consumers. See
     `team_inspection_robots` / `_team_inspection_robots`.
+  - `*_inspection_status` can also be `"conditional"` (#380): every fielded robot is
+    recorded and at least one has an open Conditional (worse than `"ok"`, better than
+    `"failed"`).
+  - `home_inspection_conditions`/`away_inspection_conditions` (#380) — the open
+    conditions of that side's blocked robots: `[{"id", "robot", "text", "met"}]`. An open
+    Conditional carries over from earlier days until its conditions are all met, the
+    soccer committee clears it, or the robot is inspected again.
+  - `blocked` / `block_message` (#380) — checked **before kick-off**. A Conditional
+    blocks only that robot; `blocked` is true only when no fielded robot of a team can
+    play. `block_message` names the robots that must not play (`""` when none). The
+    server never refuses a score because of it; a team that cannot meet its conditions
+    forfeits. A result response may carry `inspection_warning` (same text).
+
+  - Inspection modes (#403): the per-league profile's "Inspection required" setting is
+    `once`, `daily` or `every_game` (the default for soccer leagues; Rescue and OnStage
+    profiles default to `daily`). The payload carries `inspection_mode`
+    (`null` without a profile), `{side}_can_play`, and per robot `can_play`, `needs`
+    (`inspection`, `inspection_today`, `failed`, `conditions`, `pregame_inspection`) and
+    `pregame_inspected` (`null` outside `every_game`). All of it is computed for the
+    **match's** date, not today. `*_inspection_status` can also be `"pregame"`.
+
+  - `inspection_notices` (#403): the texts of the hosts' active inspection notices for the
+    match's league (`[]` when there are none), for the referee to read out at the table. They
+    are written on the inspection items page of #379.
+
+  - From #403 the pre-kick-off gate (`blocked`, `block_message`, `*_inspection_conditions`)
+    comes from the same resolver: a robot is also blocked by a missing, stale (daily mode) or
+    failed inspection, or by no inspection recorded for this match (every-game mode); the
+    reason per robot is in `needs`. Only conditions can be confirmed through
+    `match/conditions/`; the others are fixed at the inspection desk.
+
+  - What each mode means (#403): the default is `every_game`, so a robot without an inspection
+    for the match shows as blocked until it is inspected (a score is still never refused). `once` counts a robot's latest inspection for the whole
+    event; `daily` needs one on the match's day; `every_game` needs a full inspection
+    recorded for that match (`pregame_inspected`), made at the inspection desk or from the
+    match page's "Inspect robot N now". The block is a pre-kick-off gate, not a score
+    refusal; a team that cannot play forfeits.
+
+### 4.1a `POST /api/v1/soccer/match/conditions/`
+
+Body: `{"conditions": [id, ...]}`, ids from `*_inspection_conditions`. Marks those
+conditions met (by the token's creator, via `"app"`); ids that are not open conditions of
+this match's two teams are ignored. Once every condition of an inspection is met it is
+cleared. Answers `200 {ok, confirmed, <the conditions/blocked fields>}`, `401`, `409
+terminal` (match no longer scheduled), `422`, `423` (archived). Idempotent; it does not
+use up the token.
 
 ### 4.2 `POST /api/v1/soccer/match/result`
 

@@ -8,5 +8,6 @@ app_name = "soccer_api"
 
 urlpatterns = [
     path("match/", views.MatchDetailAPIView.as_view(), name="match_detail"),
+    path("match/conditions/", views.MatchConditionsAPIView.as_view(), name="match_conditions"),
     path("match/result/", views.MatchResultAPIView.as_view(), name="match_result"),
 ]

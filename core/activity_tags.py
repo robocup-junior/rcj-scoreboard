@@ -185,6 +185,13 @@ TAGS: dict[str, Tags] = {
         on_update=frozenset({"leagues__id"}),
         links={"leagues": "league_ids"},
     ),
+    # Preferred leagues are set by a link entry after the insert, as for a field's leagues.
+    "core.VolunteerRequest": Tags(
+        SETUP,
+        leagues=("leagues__id",),
+        on_update=frozenset({"leagues__id"}),
+        links={"leagues": "league_ids"},
+    ),
     "core.NotificationOptIn": _none(SETUP, "consent is keyed by address, not by team"),
     "core.NotificationSettings": _none(SETUP, "notification switches are tournament-wide"),
     # Planning rows (#435). Their links are set after the insert, so a new event names its
@@ -197,13 +204,6 @@ TAGS: dict[str, Tags] = {
         fields=("field_id",),
         on_update=frozenset({"leagues__id", "teams__id", "staff_referees__id"}),
         links={"leagues": "league_ids", "teams": "team_ids", "staff_referees": "referee_ids"},
-    ),
-    # Preferred leagues are set by a link entry after the insert, as for a field's leagues.
-    "core.VolunteerRequest": Tags(
-        SETUP,
-        leagues=("leagues__id",),
-        on_update=frozenset({"leagues__id"}),
-        links={"leagues": "league_ids"},
     ),
     "core.StaffGrant": _none(ACCESS, "a role over the whole tournament"),
     "core.TournamentMembership": _none(ACCESS, "a host of the whole tournament"),
@@ -284,6 +284,13 @@ TAGS: dict[str, Tags] = {
     ),
     "soccer.InspectionCustomItem": Tags(SETUP, leagues=("league_id",)),  # null: every league
     "soccer.InspectionSwitchedOffItem": Tags(SETUP, leagues=("league_id",)),
+    "soccer.InspectionCondition": Tags(
+        GAMEPLAY,
+        leagues=("inspection__robot__team__league_id",),
+        teams=("inspection__robot__team_id",),
+        contextual=True,
+        write_context="soccer.activity_context:condition_context",
+    ),
     "rescue.RescueRound": _none(SETUP, "tournament-wide Rescue round names"),
     "rescue.RescueField": _none(SETUP, "a Rescue field, not a core Field (plan Q6)"),
     "rescue.RescueMap": Tags(SETUP, leagues=("stage__league_id",)),

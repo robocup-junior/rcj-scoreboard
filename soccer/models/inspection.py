@@ -46,9 +46,25 @@ class LeagueInspectionProfile(models.Model):
     # The Entry leagues are 1v1: one robot per team.
     ROBOTS_PER_TEAM_BY_CATEGORY = {Category.ENTRY_STANDARD_KIT: 1, Category.ENTRY_INFRARED: 1}
 
+    class Mode(models.TextChoices):
+        ONCE = "once", "Once per event"
+        DAILY = "daily", "Once a day"
+        EVERY_GAME = "every_game", "Before every game"
+
+    #: Rescue and OnStage have no matches to inspect before, so they get Once and Daily only.
+    MODES_BY_LEAGUE_TYPE = {
+        League.Type.SOCCER: (Mode.ONCE, Mode.DAILY, Mode.EVERY_GAME),
+        League.Type.RESCUE: (Mode.ONCE, Mode.DAILY),
+        League.Type.ONSTAGE: (Mode.ONCE, Mode.DAILY),
+    }
+
     league = models.OneToOneField(
         League, on_delete=models.CASCADE, related_name="inspection_profile"
     )
+    # New profiles check every game. Profiles that existed before #403 stay on once a day.
+    mode = models.CharField(max_length=12, choices=Mode.choices, default=Mode.EVERY_GAME)
+    # False only on profiles that predate every-game mode, until the host dismisses the offer.
+    every_game_offer_dismissed = models.BooleanField(default=True)
     # mint_robots() inserts rows per team from a GET, so a typo here must not mass-insert.
     MAX_ROBOTS_PER_TEAM = 10
 
@@ -79,10 +95,34 @@ class LeagueInspectionProfile(models.Model):
                 condition=models.Q(robots_per_team__gte=1, robots_per_team__lte=10),
                 name="soccer_inspectionprofile_robots_per_team_range",
             ),
+            models.CheckConstraint(
+                condition=models.Q(mode__in=["once", "daily", "every_game"]),
+                name="soccer_inspectionprofile_mode_valid",
+            ),
         ]
 
     def __str__(self):
         return f"Inspection profile for {self.league.name}"
+
+    def clean(self):
+        if self.league_id is None:  # a form validates before the view sets the league
+            return
+        allowed = self.MODES_BY_LEAGUE_TYPE.get(self.league.league_type, ())
+        if self.mode not in allowed:
+            raise ValidationError(
+                {"mode": "This inspection mode is not available for this league."}
+            )
+
+    @classmethod
+    def default_mode_for_league_type(cls, league_type):
+        """Before every game wherever it is offered (soccer), else once a day (#403)."""
+        modes = cls.MODES_BY_LEAGUE_TYPE.get(league_type, ())
+        return cls.Mode.EVERY_GAME if cls.Mode.EVERY_GAME in modes else cls.Mode.DAILY
+
+    @classmethod
+    def mode_choices_for_league_type(cls, league_type):
+        modes = cls.MODES_BY_LEAGUE_TYPE.get(league_type, ())
+        return [(mode.value, mode.label) for mode in modes]
 
     @classmethod
     def category_choices_for_league_type(cls, league_type):
@@ -278,30 +318,115 @@ class Inspection(models.Model):
 
     OK_RESULTS = frozenset({Result.PASS, Result.CONDITIONAL})
 
+    class ClearedHow(models.TextChoices):
+        CONDITIONS_MET = "conditions_met", "All conditions met"
+        COMMITTEE = "committee", "Cleared by the committee"
+
     robot = models.ForeignKey(Robot, on_delete=models.CASCADE, related_name="inspections")
     inspection_date = models.DateField()
     result = models.CharField(max_length=12, choices=Result.choices)
+    # Before-every-game mode: the match this full inspection was done right before.
+    for_match = models.ForeignKey(
+        "soccer.Match",
+        # A pre-game inspection belongs to its match and goes with it (each row is audit logged).
+        # SET_NULL would turn two of one robot's games on a day into colliding plain records.
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="pregame_inspections",
+    )
     inspected_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
     notes = models.TextField(blank=True)
+    # An open Conditional blocks the robot until it is cleared (every condition met, or the
+    # committee clears it) or a newer inspection of the robot replaces it.
+    cleared_at = models.DateTimeField(null=True, blank=True)
+    cleared_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    cleared_how = models.CharField(max_length=16, choices=ClearedHow.choices, blank=True)
+    clear_note = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         ordering = ["-inspection_date", "robot"]
         constraints = [
+            # One record per robot and day, except the full inspections recorded for a match.
             models.UniqueConstraint(
-                fields=["robot", "inspection_date"], name="soccer_inspection_robot_date_uniq"
+                fields=["robot", "inspection_date"],
+                condition=models.Q(for_match__isnull=True),
+                name="soccer_inspection_robot_date_uniq",
+            ),
+            models.UniqueConstraint(
+                fields=["robot", "for_match"],
+                condition=models.Q(for_match__isnull=False),
+                name="soccer_inspection_robot_match_uniq",
             ),
             models.CheckConstraint(
                 condition=models.Q(result__in=["pass", "fail", "conditional"]),
                 name="soccer_inspection_result_valid",
             ),
+            models.CheckConstraint(
+                condition=models.Q(result="conditional")
+                | models.Q(cleared_at__isnull=True, cleared_how="", clear_note=""),
+                name="soccer_inspection_cleared_only_conditional",
+            ),
         ]
 
     def __str__(self):
         return f"{self.robot} on {self.inspection_date}: {self.result}"
+
+    def clean(self):
+        if self.for_match_id is None:
+            return
+        from soccer.inspection_rules import pregame_match_error
+
+        profile = getattr(self.robot.team.league, "inspection_profile", None)
+        error = (
+            pregame_match_error(self.robot, profile, self.for_match)
+            if profile is not None
+            else "This league has no inspection profile."
+        )
+        if error:
+            raise ValidationError({"for_match": error})
+
+    @property
+    def is_open_conditional(self) -> bool:
+        """A Conditional whose conditions are neither all met nor cleared by the committee."""
+        return self.result == self.Result.CONDITIONAL and self.cleared_at is None
+
+
+class InspectionCondition(models.Model):
+    """One thing a Conditional robot must still fix, confirmed by the match's referee."""
+
+    class Via(models.TextChoices):
+        WEB = "web", "Match page"
+        APP = "app", "Referee app"
+
+    inspection = models.ForeignKey(Inspection, on_delete=models.CASCADE, related_name="conditions")
+    text = models.CharField(max_length=200)
+    position = models.PositiveSmallIntegerField(default=0)
+    met_at = models.DateTimeField(null=True, blank=True)
+    met_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    met_match = models.ForeignKey(
+        "soccer.Match", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    met_via = models.CharField(max_length=4, choices=Via.choices, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["inspection", "position", "id"]
+
+    def __str__(self):
+        return self.text
+
+    @property
+    def is_met(self) -> bool:
+        return self.met_at is not None
 
 
 class InspectionMeasurement(models.Model):
@@ -311,6 +436,8 @@ class InspectionMeasurement(models.Model):
     criterion_key = models.CharField(max_length=40)
     value_number = models.DecimalField(max_digits=7, decimal_places=2, null=True, blank=True)
     value_bool = models.BooleanField(null=True, blank=True)
+    # A CHOICE criterion's answer (e.g. the kicker: yes / no / none).
+    value_choice = models.CharField(max_length=16, blank=True)
     passed = models.BooleanField(null=True, blank=True)
     # How a battery voltage was entered (cells, nominal or measured + tolerance), so an
     # edit shows the inspector's own inputs again. Empty for other criteria.

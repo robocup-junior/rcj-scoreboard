@@ -50,6 +50,7 @@ class Cap(StrEnum):
     # Soccer only.
     SOCCER_INSPECT = "soccer.inspect"  # robot inspection desk: checks, photos, module assignment
     SOCCER_MODULES_MANAGE = "soccer.modules.manage"  # register, edit, delete modules
+    SOCCER_INSPECTION_OVERRIDE = "soccer.inspection.override"  # clear conditions, fix past days
 
     # Generic mail, held by both committees; hosts see every sport.
     MAIL_SEND = "mail.send"  # compose, sent log, email detail (teams of the sport)
@@ -90,6 +91,9 @@ CAP_LABELS: dict[Cap, str] = {
     Cap.TEAM_RESOURCES: "Manage the Cabinet and surveys",
     Cap.SOCCER_INSPECT: "Inspect robots and assign them modules",
     Cap.SOCCER_MODULES_MANAGE: "Register, edit and delete modules",
+    Cap.SOCCER_INSPECTION_OVERRIDE: (
+        "Clear open conditions, correct past inspections, remove surplus robots"
+    ),
     Cap.MAIL_SEND: "Email teams of the sport and read the sent log",
     Cap.MAIL_TEMPLATES_MANAGE: "Create, edit and delete email templates",
     Cap.TOURNAMENT_SETTINGS: "Change or delete the tournament and its schedule settings",

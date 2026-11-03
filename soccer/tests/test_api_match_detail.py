@@ -75,6 +75,19 @@ def _inspected_match(stage, home_results, away_results, home_notes=()):
     return match
 
 
+def row(robot, status, note=""):
+    """A per-robot inspection row as the payload spells it (daily mode, the default)."""
+    needs = {"missing": ["inspection_today"], "failed": ["failed"], "conditional": ["conditions"]}
+    return {
+        "robot": robot,
+        "status": status,
+        "note": note,
+        "can_play": status == "ok",
+        "needs": needs.get(status, []),
+        "pregame_inspected": None,
+    }
+
+
 def test_full_payload_without_inspection_profile(stage, get_detail):
     match = _match(stage)
     body = get_detail(match)
@@ -91,6 +104,14 @@ def test_full_payload_without_inspection_profile(stage, get_detail):
         "away_inspection_status": "missing",
         "away_inspection_notes": [],
         "away_inspection_robots": [],
+        "home_can_play": True,
+        "away_can_play": True,
+        "inspection_mode": None,
+        "inspection_notices": [],
+        "home_inspection_conditions": [],
+        "away_inspection_conditions": [],
+        "blocked": False,
+        "block_message": "",
         "field": None,
         "venue": None,  # deprecated alias read by soccer-referee-app
         "scheduled_start": None,
@@ -159,7 +180,7 @@ def test_module_macs_are_indexed_by_fielded_robot_number(stage, get_detail):
 @pytest.mark.parametrize(
     "home_results, expected",
     [
-        ([PASS, CONDITIONAL], "ok"),
+        ([PASS, CONDITIONAL], "conditional"),
         ([PASS, FAIL], "failed"),
         ([PASS, None], "missing"),
     ],
@@ -183,15 +204,15 @@ def test_inspection_notes_and_robots_per_fielded_robot(stage, get_detail):
         {"robot": 2, "note": "battery below spec"},
     ]
     assert body["home_inspection_robots"] == [
-        {"robot": 1, "status": "ok", "note": "battery low"},
-        {"robot": 2, "status": "failed", "note": "battery below spec"},
-        {"robot": 3, "status": "ok", "note": ""},
-        {"robot": 4, "status": "missing", "note": ""},
+        row(1, "conditional", "battery low"),
+        row(2, "failed", "battery below spec"),
+        row(3, "ok", ""),
+        row(4, "missing", ""),
     ]
     assert body["away_inspection_notes"] == []
     assert body["away_inspection_robots"] == [
-        {"robot": 1, "status": "ok", "note": ""},
-        *({"robot": n, "status": "missing", "note": ""} for n in (2, 3, 4)),
+        row(1, "ok", ""),
+        *(row(n, "missing") for n in (2, 3, 4)),
     ]
 
 
@@ -203,7 +224,7 @@ def test_inspection_fields_reflect_the_current_day_only(stage, get_detail):
     body = get_detail(match)
     assert body["home_inspection_status"] == "missing"
     assert body["home_inspection_notes"] == []
-    assert body["home_inspection_robots"] == [{"robot": 1, "status": "missing", "note": ""}]
+    assert body["home_inspection_robots"] == [row(1, "missing", "")]
     assert body["away_inspection_status"] == "ok"
 
 
@@ -219,7 +240,7 @@ def test_unresolved_side_reports_the_empty_shape(stage, get_detail):
     assert body["home_inspection_notes"] == []
     assert body["home_inspection_robots"] == []
     assert body["away_inspection_status"] == "ok"
-    assert body["away_inspection_robots"] == [{"robot": 1, "status": "ok", "note": ""}]
+    assert body["away_inspection_robots"] == [row(1, "ok", "")]
 
 
 def test_field_short_name_is_also_sent_as_legacy_venue_key(stage, get_detail):

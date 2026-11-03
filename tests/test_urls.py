@@ -78,6 +78,7 @@ EXPECTED_GATES = {
         "soccer:inspection_items",
         "soccer:inspection_item_update",
         "soccer:inspection_standard_item",
+        "soccer:inspection_surplus_robots",
         "tournament:entry_activate",
         "tournament:entry_create",
         "tournament:entry_delete",
@@ -221,9 +222,14 @@ EXPECTED_GATES = {
         "soccer:robot_photo_delete",
         "soccer:robot_photo_image",
         "soccer:robot_photo_upload",
+        "soccer:robot_rename",
     },
     "CapabilityRequiredMixin(SOCCER_MODULES_MANAGE)": {
         "soccer:robot_module_register",
+    },
+    "CapabilityRequiredMixin(SOCCER_INSPECTION_OVERRIDE)": {
+        "soccer:robot_inspection_clear",
+        "soccer:robot_inspection_delete",
     },
     "CapabilityRequiredMixin(SOCCER_MODULES_MANAGE; sport=soccer)": {
         "soccer:inspection_module_delete",
@@ -324,8 +330,6 @@ EXPECTED_GATES = {
         "tournament:delete",
         "tournament:edit",
         "tournament:schedule_settings",
-        "tournament:notification_settings",
-        "tournament:team_event_people",
         "tournament:referee_join_code",
         "tournament:setup",
         "tournament:setup_checklist_toggle",
@@ -335,6 +339,8 @@ EXPECTED_GATES = {
         "tournament:setup_plans",
         "tournament:setup_review",
         "tournament:setup_venue",
+        "tournament:notification_settings",
+        "tournament:team_event_people",
     },
     "_VolunteerRequestDeciderMixin": {
         "tournament:volunteer_request_decide",
@@ -361,6 +367,7 @@ EXPECTED_GATES = {
         "soccer:match_edit",
         "soccer:match_referee_app",
         "soccer:match_referee_app_revoke",
+        "soccer:match_inspection_confirm",
     },
     "MatchEditAccessMixin(has_required_role=_RefereeAssignmentView)": {
         "soccer:match_referee_assign",
@@ -452,6 +459,7 @@ EXPECTED_GATES = {
         "materials:my_reviews",
         "soccer_api:match_detail",
         "soccer_api:match_result",
+        "soccer_api:match_conditions",
     },
 }
 

@@ -76,50 +76,23 @@ def first_match_starts(team_ids, date, tz) -> dict:
     return starts
 
 
-def _status(result) -> str:
-    from soccer.models import Inspection
-
-    if result is None:
-        return "missing"
-    return "ok" if result in Inspection.OK_RESULTS else "failed"
-
-
 def team_inspection_statuses(pairs, profile_by_team) -> dict:
-    """Batch ``(team_id, date) -> "ok" | "failed" | "missing"`` in two queries.
+    """Batch ``(team_id, date) -> "ok" | "conditional" | "pregame" | "failed" | "missing"``.
 
-    A team is "ok" when every fielded robot (``number <= robots_per_team``) has a
-    PASS/CONDITIONAL record on the day, "failed" when all are recorded but one failed,
-    and "missing" otherwise (no profile, an unminted robot, or a robot without a record).
+    Thin wrapper over ``soccer.inspection_rules.day_clearances``'s rules for one release:
+    the team's status is its worst fielded robot's (no profile: "missing").
     """
-    from soccer.models import Inspection, Robot
+    from core.models import Team
+    from soccer.inspection_rules import resolve_days
 
     pairs = set(pairs)
-    team_ids = {team_id for team_id, _ in pairs}
-    dates = {date for _, date in pairs}
-    robots_by_team = {}
-    for team_id, robot_id, number in Robot.objects.filter(team_id__in=team_ids).values_list(
-        "team_id", "id", "number"
-    ):
-        robots_by_team.setdefault(team_id, []).append((robot_id, number))
-    robot_ids = [rid for robots in robots_by_team.values() for rid, _ in robots]
-    results = {
-        (robot_id, date): result
-        for robot_id, date, result in Inspection.objects.filter(
-            robot_id__in=robot_ids, inspection_date__in=dates
-        ).values_list("robot_id", "inspection_date", "result")
-    }
-
-    statuses = {}
-    for team_id, date in pairs:
-        profile = profile_by_team.get(team_id)
-        needed = profile.robots_per_team if profile else 0
-        fielded = [rid for rid, number in robots_by_team.get(team_id, []) if number <= needed]
-        day = [_status(results.get((rid, date))) for rid in fielded]
-        if profile is None or len(fielded) < needed or "missing" in day:
-            statuses[(team_id, date)] = "missing"
-        else:
-            statuses[(team_id, date)] = "failed" if "failed" in day else "ok"
-    return statuses
+    teams = {t.pk: t for t in Team.objects.filter(pk__in={team_id for team_id, _ in pairs})}
+    resolved = resolve_days(
+        (team_id, date, teams[team_id], profile_by_team.get(team_id))
+        for team_id, date in pairs
+        if team_id in teams
+    )
+    return {key: clearance.status for key, clearance in resolved.items()}
 
 
 def team_inspection_status(team, date) -> str:
@@ -134,32 +107,26 @@ def team_inspection_robots(team, date) -> list:
 
 
 def league_inspection_robots(teams, profile, date) -> dict:
-    """``{team_id: team_inspection_robots(team, date)}`` for teams sharing ``profile``, in one query."""
-    from soccer.models import Inspection
+    """``{team_id: team_inspection_robots(team, date)}`` for teams sharing ``profile``."""
+    from soccer.inspection_rules import day_clearances
 
+    teams = list(teams)
     if profile is None:
         return {team.pk: [] for team in teams}
-    records = {
-        (team_id, number): (result, notes)
-        for team_id, number, result, notes in Inspection.objects.filter(
-            robot__team__in=teams, robot__number__lte=profile.robots_per_team, inspection_date=date
-        ).values_list("robot__team_id", "robot__number", "result", "notes")
+    return {
+        team_id: [{"robot": r.number, "status": r.status, "note": r.note} for r in clearance.robots]
+        for team_id, clearance in day_clearances(teams, profile, date).items()
     }
-    by_team = {}
-    for team in teams:
-        robots = by_team[team.pk] = []
-        for number in range(1, profile.robots_per_team + 1):
-            result, notes = records.get((team.pk, number), (None, ""))
-            robots.append({"robot": number, "status": _status(result), "note": notes or ""})
-    return by_team
 
 
 def rollup_status(robots) -> str:
     """The team status for ``team_inspection_robots()`` rows, as ``team_inspection_statuses()``."""
+    from soccer.inspection_rules import worst_status
+
     statuses = {row["status"] for row in robots}
     if not robots or "missing" in statuses:
         return "missing"
-    return "failed" if "failed" in statuses else "ok"
+    return worst_status(statuses)
 
 
 def team_inspection_notes(team, date) -> list:
@@ -169,3 +136,79 @@ def team_inspection_notes(team, date) -> list:
         for row in team_inspection_robots(team, date)
         if row["note"]
     ]
+
+
+def sync_conditions(inspection, lines) -> bool:
+    """Make ``inspection``'s conditions ``lines``, keeping the met state of unchanged texts.
+
+    Removed conditions are deleted and new ones added, each row on its own so the audit log
+    sees them. Returns True when a condition was added.
+    """
+    existing = {c.text.casefold(): c for c in inspection.conditions.all()}
+    wanted = {line.casefold() for line in lines}
+    for key, condition in existing.items():
+        if key not in wanted:
+            condition.delete()
+    added = False
+    for position, line in enumerate(lines):
+        condition = existing.get(line.casefold())
+        if condition is None:
+            inspection.conditions.create(text=line, position=position)
+            added = True
+        elif condition.position != position:
+            condition.position = position
+            condition.save(update_fields=["position"])
+    return added
+
+
+def clear_if_all_met(inspection, *, user=None, now=None) -> bool:
+    """Auto-clear an open Conditional once every condition is met; True when it was cleared."""
+    if not inspection.is_open_conditional:
+        return False
+    conditions = list(inspection.conditions.all())
+    if not conditions or any(not c.is_met for c in conditions):
+        return False
+    inspection.cleared_at = now or timezone.now()
+    inspection.cleared_by = user
+    inspection.cleared_how = "conditions_met"
+    inspection.save(update_fields=["cleared_at", "cleared_by", "cleared_how", "updated_at"])
+    return True
+
+
+def confirm_conditions(match, condition_ids, *, user, via) -> int:
+    """Mark the match's open conditions in ``condition_ids`` as met; the count newly confirmed.
+
+    Only conditions of this match's two teams (their robots' open Conditionals) can be
+    confirmed; other ids are ignored. An inspection whose conditions are now all met is
+    cleared. The caller holds ``lock_tournament``, so a concurrent clear or inspection is seen.
+    """
+    wanted = {int(pk) for pk in condition_ids}
+    now = timezone.now()
+    confirmed, touched = 0, {}
+    from soccer.inspection_rules import Need, match_block
+
+    for block in match_block(match):
+        for robot in block.robots:
+            if Need.CONDITIONS not in robot.needs:
+                continue
+            for condition in robot.open_conditions:
+                if condition.pk in wanted and not condition.is_met:
+                    condition.met_at, condition.met_by = now, user
+                    condition.met_match, condition.met_via = match, via
+                    condition.save(update_fields=["met_at", "met_by", "met_match", "met_via"])
+                    confirmed += 1
+                    touched[robot.inspection.pk] = robot.inspection
+    for inspection in touched.values():
+        clear_if_all_met(inspection, user=user, now=now)
+    return confirmed
+
+
+def clear_open_conditional(inspection, *, user, note) -> None:
+    """The committee clears ``inspection`` (an open Conditional), with a required note."""
+    inspection.cleared_at = timezone.now()
+    inspection.cleared_by = user
+    inspection.cleared_how = "committee"
+    inspection.clear_note = note
+    inspection.save(
+        update_fields=["cleared_at", "cleared_by", "cleared_how", "clear_note", "updated_at"]
+    )
