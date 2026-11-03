@@ -923,9 +923,7 @@ def test_the_backfill_copies_sport_and_name_from_the_team(two_sports):
 
     from django.apps import apps
 
-    migration = importlib.import_module(
-        "core.migrations.0043_backfill_outboundemail_sport_team_name"
-    )
+    migration = importlib.import_module("core.migrations.0038_notifications")
     OutboundEmail.objects.update(sport="", team_name="")
     migration.backfill(apps, None)
 
