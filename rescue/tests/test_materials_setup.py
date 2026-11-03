@@ -1,6 +1,8 @@
 """#402 PR4: soccer materials hub, per-material config, link and file hand-ins."""
 
+import datetime
 import json
+import zoneinfo
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -117,6 +119,21 @@ def test_hub_sets_up_defaults_and_lists_the_grid(client, host, tournament, leagu
     assert not DocumentConfig.objects.filter(league__league_type="rescue").exists()
     page = client.get(_hub(tournament)).content.decode()
     assert "Required" in page and "Not set up" not in page and "Review only" in page
+
+
+def test_hub_shows_deadlines_in_the_tournament_timezone(client, host, tournament, league):
+    """U009: an 18:00 Berlin deadline shows 18:00 on the hub, not the UTC 17:00."""
+    tournament.timezone = "Europe/Berlin"
+    tournament.save(update_fields=["timezone"])
+    ensure_soccer_materials(league)
+    deadline = datetime.datetime(2027, 11, 20, 18, 0, tzinfo=zoneinfo.ZoneInfo("Europe/Berlin"))
+    config = DocumentConfig.objects.get(league=league, kind="tdp")
+    config.default_deadline = deadline
+    config.save()
+    TeamFactory(league=league, name="Alpha")  # a team with nothing handed in: the to-do list
+    html = client.get(_hub(tournament)).content.decode()
+    assert "Due 20 Nov 18:00" in html
+    assert "due 20 Nov 18:00" in html
 
 
 def test_hub_needs_the_documents_capability(client, tournament, league):
