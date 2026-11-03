@@ -4,6 +4,7 @@ import csv
 import importlib
 import io
 from datetime import timedelta
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -121,6 +122,28 @@ def test_contact_form_saves_and_deletes_with_team(host_client, contact_team, use
     assert host_client.post(url, data).status_code == 302
     assert not linked_teams(user).exists()
     assert list(team.contacts.values_list("email", flat=True)) == ["new@example.test"]
+
+
+def test_consent_boxes_render_as_checkboxes_and_the_generic_input_rule_skips_them(
+    host_client, contact_team
+):
+    """U014: the consent boxes are real checkboxes in their own wrapper, not wide text bars."""
+    team = contact_team
+    url = reverse(
+        "tournament:team_edit",
+        kwargs={"slug": team.league.tournament.slug, "abbrev": team.league.abbrev, "pk": team.pk},
+    )
+    html = host_client.get(url).content.decode()
+    for field, wrapper in (
+        ("consent", "team-contact-field-consent"),
+        ("keep_after_archive", "team-contact-field-keep"),
+    ):
+        start = html.index(wrapper)
+        block = html[start : html.index("</div>", start)]
+        assert 'type="checkbox"' in block and field in block
+    css = (Path(__file__).resolve().parents[2] / "static/css/team-workspace.css").read_text()
+    assert ".team-contact-field :is(input:not([type=checkbox]),select)" in css
+    assert ".team-contact-field-consent input[type=checkbox]" in css
 
 
 def test_invalid_contact_does_not_save_team(host_client, contact_team):
