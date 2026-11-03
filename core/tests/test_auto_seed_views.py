@@ -75,10 +75,6 @@ def test_populates_top_n_and_redirects(host_client, league):
     assert f"Populated 4 seeded entries from {source.name}." in _flashes(resp)
 
 
-def _supply_short(league):
-    return _target(league, _ranked_source(league, 2)[0])
-
-
 def _target_has_matches(league):
     target = _target(league, _ranked_source(league, 4)[0])
     MatchFactory(stage=target)
@@ -94,7 +90,6 @@ def _no_seed_source(league):
 @pytest.mark.parametrize(
     "build,expected",
     [
-        (_supply_short, ["N=4", "A=2"]),
         (_target_has_matches, ["reset fixtures before re-seeding"]),
         (_no_seed_source, ["Nothing to reset"]),
     ],
@@ -113,10 +108,8 @@ class TestTieAtCut:
         return source, teams, _target(league, source, size=2)
 
     def test_first_post_renders_confirm_without_writing(self, host_client, tied):
-        source, _teams, target = tied
-        # Qualification follows the target's N, not the source's own num_qualifiers.
-        source.soccer_config.num_qualifiers = 1
-        source.soccer_config.save()
+        _source, _teams, target = tied
+        # Qualification follows the target's own places (a bracket of 2 here).
         resp = host_client.post(_url(target))
         assert resp.status_code == 200
         body = resp.content.decode()
@@ -219,3 +212,10 @@ class TestResetToSourceConfirm:
         MatchFactory(stage=first)
         resp = host_client.get(_url(first), follow=True)
         assert any("no longer be reset" in m for m in _flashes(resp))
+
+
+def test_a_short_supply_seeds_the_teams_there_are(host_client, league):
+    """Under-supply never blocks: two teams for a bracket of four seed those two."""
+    target = _target(league, _ranked_source(league, 2)[0])
+    host_client.post(_url(target), follow=True)
+    assert target.entries.count() == 2

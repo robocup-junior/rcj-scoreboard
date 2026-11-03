@@ -81,6 +81,7 @@ def test_change_form_post_cannot_swap_one_to_one_target(admin_client, model):
             "stage": StageFactory().pk,
             "rr_legs": obj.rr_legs,
             "knockout_format": obj.knockout_format,
+            "takes_from_place": 1,
         }
     else:
         obj = _schedule_template()

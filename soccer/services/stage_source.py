@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 from core.models import Stage, StageEntry, StageRound
 from soccer import standings
+from soccer.intake import take
 from soccer.models import STAGE_TYPE_SWISS, Match
 from soccer.services.auto_seed import candidate_rows, capacity_for
 
@@ -77,15 +78,17 @@ def source_status(stage: Stage) -> SourceStatus | None:
     candidates = candidate_rows(stage.stage_type, source, rows)
     config = getattr(stage, "soccer_config", None)
     capacity = capacity_for(
-        stage.stage_type, config.se_bracket_size if config else None, source, candidates
+        stage.stage_type, config.se_bracket_size if config else None, config, candidates
     )
-    if len(candidates) < capacity:
+    expected_rows = take(config, candidates, capacity)
+    if len(expected_rows) < capacity:
         notice = (
-            f"{source.name} has {len(candidates)} teams but this stage takes {capacity}. "
-            "Review with Reset to source."
+            f"Fewer qualify than planned: {source.name} has {len(expected_rows)} team"
+            f"{'s' if len(expected_rows) != 1 else ''} for the {capacity} places this stage "
+            "takes. Review with Reset to source."
         )
         return SourceStatus(source.name, notice, can_reset, False)
-    expected = {row.team.pk for row in candidates[:capacity]}
+    expected = {row.team.pk for row in expected_rows}
     present = set(entered)
     notice = None
     if present != expected:

@@ -149,7 +149,7 @@ class TestRefusals:
         with unlogged_writes("test data: a team from another league"):
             source.entries.filter(team=teams[0]).update(team=foreign)
         target = _target(source)
-        with pytest.raises(AutoSeedError, match="different league"):
+        with pytest.raises(AutoSeedError, match="not in"):
             auto_seed_from_source(target)
         assert not target.entries.exists()
 
@@ -214,10 +214,7 @@ class TestSeeding:
         expected = [
             f"target={target.pk}",
             f"source={source.pk}",
-            "N=4",
-            "A=4",
-            "tied_at_cut=0",
-            "confirmed=False",
+            "selected=4",
             f"actor={user.username}",
         ]
         assert any(all(part in r.message for part in expected) for r in caplog.records)
@@ -308,12 +305,18 @@ class TestAnyTargetType:
         result = auto_seed_from_source(target)
         assert _seeded(result) == [(f"T{i}", i) for i in range(1, 6)]
 
-    def test_source_num_qualifiers_caps_the_capacity(self):
+    def test_the_receiving_stage_caps_the_capacity_with_its_last_place(self):
         source, _ = _source(5)
-        with unlogged_writes("test data: a qualifier count"):
-            SoccerStageConfig.objects.filter(stage=source).update(num_qualifiers=3)
-        target = _typed_target(source, STAGE_TYPE_SWISS, swiss_rounds=2)
+        target = _typed_target(source, STAGE_TYPE_SWISS, swiss_rounds=2, takes_to_place=3)
         assert [name for name, _ in _seeded(auto_seed_from_source(target))] == ["T1", "T2", "T3"]
+
+    def test_the_receiving_stage_takes_its_own_places(self):
+        source, _ = _source(8)
+        target = _typed_target(
+            source, STAGE_TYPE_SWISS, swiss_rounds=2, takes_from_place=5, takes_to_place=8
+        )
+        result = auto_seed_from_source(target)
+        assert _seeded(result) == [("T5", 1), ("T6", 2), ("T7", 3), ("T8", 4)]
 
     def test_withdrawn_source_teams_are_left_out(self):
         source, teams = _source(4)
@@ -323,10 +326,7 @@ class TestAnyTargetType:
         target = _typed_target(source, STAGE_TYPE_SWISS, swiss_rounds=1)
         assert [name for name, _ in _seeded(auto_seed_from_source(target))] == ["T2", "T3", "T4"]
 
-    def test_num_qualifiers_above_the_supply_is_under_supply(self):
+    def test_a_last_place_above_the_supply_seeds_the_fewer_teams(self):
         source, _ = _source(3)
-        with unlogged_writes("test data: a qualifier count"):
-            SoccerStageConfig.objects.filter(stage=source).update(num_qualifiers=5)
-        target = _typed_target(source, STAGE_TYPE_SWISS, swiss_rounds=1)
-        with pytest.raises(AutoSeedError, match="N=5"):
-            auto_seed_from_source(target)
+        target = _typed_target(source, STAGE_TYPE_SWISS, swiss_rounds=1, takes_to_place=5)
+        assert [name for name, _ in _seeded(auto_seed_from_source(target))] == ["T1", "T2", "T3"]

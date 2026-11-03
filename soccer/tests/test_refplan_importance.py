@@ -11,7 +11,7 @@ from soccer.importance import (
     match_importances,
 )
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS
-from soccer.tests.factories import MatchFactory, make_soccer_stage, report_match
+from soccer.tests.factories import MatchFactory, feed_cut, make_soccer_stage, report_match
 
 pytestmark = pytest.mark.django_db
 
@@ -84,7 +84,8 @@ def test_an_early_round_cannot_flip_anyone():
 
 
 def test_a_match_decides_nothing_when_everybody_qualifies():
-    stage, _ = make_soccer_stage(num_qualifiers=4)
+    stage, _ = make_soccer_stage()
+    feed_cut(stage, 4)
     teams = [TeamFactory(league=stage.league) for _ in range(4)]
     for team in teams:
         StageEntryFactory(stage=stage, team=team)
@@ -94,7 +95,8 @@ def test_a_match_decides_nothing_when_everybody_qualifies():
 
 def _table(stage_type=None, **config):
     """A 4-team stage, 2 qualify; returns (stage, [A, B, C, D])."""
-    stage, _ = make_soccer_stage(stage_type or "round_robin", num_qualifiers=2, **config)
+    stage, _ = make_soccer_stage(stage_type or "round_robin", **config)
+    feed_cut(stage, 2)
     teams = [TeamFactory(league=stage.league, name=name) for name in "ABCD"]
     for team in teams:
         StageEntryFactory(stage=stage, team=team)

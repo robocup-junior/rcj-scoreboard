@@ -16,6 +16,7 @@ from soccer.fixtures import GENERATED_MATCH_COUNT_ATTR, generate_fixtures
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.fixtures.proposal import GeneratedBracket
 from soccer.fixtures.single_elim import is_planned_row
+from soccer.intake import places
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.run_state import CutInfo, cut_at
 from soccer.run_state import IneligibilityReason as Reason
@@ -116,7 +117,7 @@ def _advance_state(target: Stage) -> _AdvanceState:
     state.plan = selection_plan(target, source)
     # Fewer qualifiers than places never blocks: the host picks replacements or continues.
     state.under_supply = bool(state.plan.note)
-    state.cut = cut_at(candidates, size)
+    state.cut = cut_at(candidates, size, offset=places(target.soccer_config)[0] - 1)
     if state.cut.tie_at_cut:
         state.cut_snapshot = ConfirmedCutSnapshot(
             cut_position=size,
@@ -169,10 +170,25 @@ class AdvanceConfirmView(
             return self._fail(report, "seed", preflight.reason_copy)
 
         confirm_cut = _deserialize_cut_snapshot(request.POST.get("confirmed_cut_token"))
-        # The host's ticks decide who advances; a POST without the pick list (an old form)
-        # seeds the plain top N as before.
+        # The host's ticks decide who advances; a POST without the pick list takes the
+        # pre-ticked set.
         selected = None
-        if request.POST.get("selection"):
+        if not request.POST.get("selection"):
+            # No pick list posted: the host did not change the pre-ticked set (a tie at the
+            # cut still needs its confirmation below).
+            try:
+                plan = selection_plan(target, preflight.source)
+            except AutoSeedError as exc:
+                return self._fail(report, "seed", str(exc))
+            if plan.snapshot is not None and confirm_cut != plan.snapshot:
+                messages.warning(
+                    request,
+                    "Qualification at the cut line was decided by start number. Review the "
+                    "tied teams and click Advance again to confirm.",
+                )
+                return redirect(self.url("soccer:advance_preview"))
+            selected = plan.suggested_ids
+        else:
             try:
                 selected = [int(v) for v in request.POST.getlist("advance")]
             except ValueError:
