@@ -3,7 +3,7 @@
 import pytest
 from django.urls import reverse
 
-from core.models import NotificationDelivery, NotificationSettings
+from core.models import NotificationSettings, OutboundEmail
 from core.notifications import optin as optins
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 from tests.helpers import make_caller
@@ -21,23 +21,25 @@ def world(client):
     soccer_team.contacts.create(email="s@example.test", kind="mentor")
     rescue_team.contacts.create(email="r@example.test", kind="mentor")
     for team, email in ((soccer_team, "s@example.test"), (rescue_team, "r@example.test")):
-        d = NotificationDelivery.objects.create(
+        d = OutboundEmail.objects.create(
             tournament=tournament,
-            email=email,
+            to_email=email,
             kind="reminder",
             subject=f"for {team.name}",
             status="sent",
         )
         d.teams.add(team)
-    ref = NotificationDelivery.objects.create(
+        d.sport, d.team_name = OutboundEmail.sport_and_name([team])
+        d.save(update_fields=["sport", "team_name"])
+    ref = OutboundEmail.objects.create(
         tournament=tournament,
-        email="ref@example.test",
+        to_email="ref@example.test",
         kind="change",
         subject="ref",
         for_referee=True,
     )
-    follow = NotificationDelivery.objects.create(
-        tournament=tournament, email="stranger@example.test", kind="follow_confirm", subject="f"
+    follow = OutboundEmail.objects.create(
+        tournament=tournament, to_email="stranger@example.test", kind="follow_confirm", subject="f"
     )
 
     class W:
@@ -69,6 +71,14 @@ def test_a_committee_sees_only_its_sport_and_never_followers(client, world):
     assert "s@example.test" in html
     assert "r@example.test" not in html and "stranger@example.test" not in html
     assert "ref@example.test" in html  # referees.manage in soccer
+
+
+def test_a_committee_keeps_a_notification_after_its_team_is_deleted(client, world):
+    world.soccer.delete()  # allowed; the stored sport keeps the mail in scope
+    login(client, "soccer.committee", world)
+    assert "s@example.test" in client.get(world.log).content.decode()
+    login(client, "rescue.committee", world)
+    assert "s@example.test" not in client.get(world.log).content.decode()
 
 
 def test_log_filters(client, world):
@@ -125,3 +135,48 @@ def test_a_viewer_is_refused(client, world):
     login(client, "viewer", world)
     assert client.get(world.log).status_code == 403
     assert client.get(world.lookup).status_code == 403
+
+
+def test_a_notification_about_teams_of_several_sports_opens_for_each_committee(client, world):
+    """It has no single sport, so the log lists it through its teams; its detail page opens
+    the same way (it used to answer 404), for a committee of either sport, not for a third."""
+    mixed = OutboundEmail.objects.create(
+        tournament=world.tournament,
+        to_email="both@example.test",
+        kind="reminder",
+        subject="for both sports",
+        status="sent",
+    )
+    mixed.teams.add(world.soccer, world.rescue)
+    mixed.sport, mixed.team_name = OutboundEmail.sport_and_name([world.soccer, world.rescue])
+    mixed.save(update_fields=["sport", "team_name"])
+    assert mixed.sport == ""
+    detail = reverse(
+        "tournament:mail_detail", kwargs={"slug": world.tournament.slug, "pk": mixed.pk}
+    )
+
+    for kind in ("soccer.committee", "rescue.committee", "host"):
+        login(client, kind, world)
+        assert "both@example.test" in client.get(world.log).content.decode()
+        assert client.get(detail).status_code == 200, kind
+
+    # A mail about only the other sport's team stays closed, and so does a follow confirmation.
+    other = OutboundEmail.objects.get(teams=world.rescue, subject=f"for {world.rescue.name}")
+    login(client, "soccer.committee", world)
+    assert (
+        client.get(
+            reverse(
+                "tournament:mail_detail", kwargs={"slug": world.tournament.slug, "pk": other.pk}
+            )
+        ).status_code
+        == 404
+    )
+    assert (
+        client.get(
+            reverse(
+                "tournament:mail_detail",
+                kwargs={"slug": world.tournament.slug, "pk": world.follow.pk},
+            )
+        ).status_code
+        == 404
+    )

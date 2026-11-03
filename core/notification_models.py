@@ -2,9 +2,10 @@
 
 Models live here and are bottom-imported in ``core/models.py``, like ``core.mail_models``.
 
-``NotificationDelivery`` is both the outbox (``queued`` rows wait for ``send_after``) and the
-log of what was sent to whom and why. It is not audit-registered: it is itself the record,
-and the planner and sender write it constantly. Settings changes are audited.
+The outbox and the log of what was sent to whom and why are ``core.OutboundEmail`` rows
+(``core.mail_models``): ``queued`` notification rows wait for ``send_after``. That model is
+not audit-registered: it is itself the record, and the planner and sender write it
+constantly. Settings changes are audited.
 
 Who runs ``manage.py send_due_notifications`` is not decided (loop container, host cron or
 task queue); the models and the command do not depend on it.
@@ -99,67 +100,6 @@ class NotificationSettings(models.Model):
         """The saved row, or an unsaved default one (a GET must not create it)."""
         found = cls.objects.filter(tournament=tournament).first()
         return found if found is not None else cls(tournament=tournament)
-
-
-class NotificationDelivery(models.Model):
-    """One message to one address: queued, then sent or dropped. The outbox and the log."""
-
-    class Kind(models.TextChoices):
-        WELCOME = "welcome", "Welcome"
-        REMINDER = "reminder", "Reminder"
-        CHANGE = "change", "Change notice"
-        FOLLOW_CONFIRM = "follow_confirm", "Follow confirmation"
-
-    class Status(models.TextChoices):
-        QUEUED = "queued", "Queued"
-        SENDING = "sending", "Sending"
-        SENT = "sent", "Sent"
-        FAILED = "failed", "Failed"
-        DROPPED = "dropped", "Dropped"
-
-    #: Kinds the runaway fuse (``NOTIFY_EMAILS_PER_HOUR``) counts. Welcome mail follows a
-    #: host's recorded consent and follow confirmations have their own limit.
-    FUSED_KINDS = (Kind.REMINDER, Kind.CHANGE)
-
-    tournament = models.ForeignKey(
-        "core.Tournament", on_delete=models.CASCADE, related_name="notification_deliveries"
-    )
-    email = models.EmailField()
-    channel = models.CharField(max_length=10, choices=CHANNEL_CHOICES, default=CHANNEL_EMAIL)
-    kind = models.CharField(max_length=20, choices=Kind.choices)
-    #: Teams the message is about, for scoping who may read it in the log.
-    teams = models.ManyToManyField("core.Team", blank=True, related_name="notification_deliveries")
-    #: True when the message is about the address's referee assignments.
-    for_referee = models.BooleanField(default=False)
-    #: What the message says: ``heading``, ``lines``, ``link_path``, ``manage_path`` and, for
-    #: changes, the items with before and after. Rendered by ``core.notifications.render``.
-    payload = models.JSONField(default=dict, blank=True)
-    subject = models.CharField(max_length=255)
-    status = models.CharField(max_length=10, choices=Status.choices, default=Status.QUEUED)
-    reason = models.TextField(blank=True)
-    send_after = models.DateTimeField(default=timezone.now)
-    attempts = models.PositiveSmallIntegerField(default=0)
-    dedupe_key = models.CharField(max_length=255, unique=True, null=True, blank=True)
-    outbound_email = models.ForeignKey(
-        "core.OutboundEmail",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="notification_deliveries",
-    )
-    created_at = models.DateTimeField(auto_now_add=True)
-    claimed_at = models.DateTimeField(null=True, blank=True)
-    sent_at = models.DateTimeField(null=True, blank=True)
-
-    class Meta:
-        ordering = ["-created_at", "-id"]
-        indexes = [
-            models.Index(fields=["status", "send_after"], name="core_notifdel_status_due"),
-            models.Index(fields=["tournament", "email"], name="core_notifdel_tourn_email"),
-        ]
-
-    def __str__(self):
-        return f"{self.kind} to {self.email} ({self.status})"
 
 
 class NotifierStatus(models.Model):

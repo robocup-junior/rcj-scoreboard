@@ -9,7 +9,7 @@ sent once notifications are enabled.
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
-from core.models import NotificationDelivery, NotificationOptIn, NotificationSettings
+from core.models import NotificationOptIn, NotificationSettings, OutboundEmail
 
 Source = NotificationOptIn.Source
 
@@ -117,19 +117,20 @@ def welcome_payload(optin: NotificationOptIn, tournament) -> dict:
     return {"heading": "Schedule emails for " + tournament.name, "lines": lines, **link}
 
 
-def queue_welcome(optin: NotificationOptIn) -> NotificationDelivery | None:
+def queue_welcome(optin: NotificationOptIn) -> OutboundEmail | None:
     """Queue the one welcome mail of a host-recorded opt-in; ``None`` if not due or queued."""
     if optin.source == Source.SELF or not optin.active:
         return None
     conf = NotificationSettings.objects.filter(tournament_id=optin.tournament_id).first()
     if conf is None or not conf.enabled:
         return None  # sent when notifications are switched on (queue_pending_welcomes)
-    delivery, created = NotificationDelivery.objects.get_or_create(
+    delivery, created = OutboundEmail.objects.get_or_create(
         dedupe_key=f"welcome:{optin.pk}:{optin.opted_in_at:%s}",
         defaults={
             "tournament_id": optin.tournament_id,
-            "email": optin.email,
-            "kind": NotificationDelivery.Kind.WELCOME,
+            "to_email": optin.email,
+            "kind": OutboundEmail.Kind.WELCOME,
+            "send_after": timezone.now(),
             "subject": f"Schedule emails for {optin.tournament.name}",
             "payload": welcome_payload(optin, optin.tournament),
         },

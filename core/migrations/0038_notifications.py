@@ -7,6 +7,8 @@ import django.utils.timezone
 from django.conf import settings
 from django.db import migrations, models
 
+import core.mail_models
+
 
 class Migration(migrations.Migration):
     dependencies = [
@@ -37,104 +39,117 @@ class Migration(migrations.Migration):
             model_name="outboundemail",
             name="kind",
             field=models.CharField(
-                choices=[("compose", "Composed by a host"), ("notification", "Notification")],
+                choices=[
+                    ("compose", "Composed by a host"),
+                    ("welcome", "Welcome"),
+                    ("reminder", "Reminder"),
+                    ("change", "Change notice"),
+                    ("follow_confirm", "Follow confirmation"),
+                ],
                 default="compose",
-                max_length=12,
+                max_length=20,
             ),
         ),
-        migrations.CreateModel(
-            name="NotificationDelivery",
-            fields=[
-                (
-                    "id",
-                    models.BigAutoField(
-                        auto_created=True, primary_key=True, serialize=False, verbose_name="ID"
-                    ),
-                ),
-                ("email", models.EmailField(max_length=254)),
-                (
-                    "channel",
-                    models.CharField(
-                        choices=[
-                            ("email", "Email"),
-                            ("discord", "Discord"),
-                            ("whatsapp", "WhatsApp"),
-                        ],
-                        default="email",
-                        max_length=10,
-                    ),
-                ),
-                (
-                    "kind",
-                    models.CharField(
-                        choices=[
-                            ("welcome", "Welcome"),
-                            ("reminder", "Reminder"),
-                            ("change", "Change notice"),
-                            ("follow_confirm", "Follow confirmation"),
-                        ],
-                        max_length=20,
-                    ),
-                ),
-                ("for_referee", models.BooleanField(default=False)),
-                ("payload", models.JSONField(blank=True, default=dict)),
-                ("subject", models.CharField(max_length=255)),
-                (
-                    "status",
-                    models.CharField(
-                        choices=[
-                            ("queued", "Queued"),
-                            ("sending", "Sending"),
-                            ("sent", "Sent"),
-                            ("failed", "Failed"),
-                            ("dropped", "Dropped"),
-                        ],
-                        default="queued",
-                        max_length=10,
-                    ),
-                ),
-                ("reason", models.TextField(blank=True)),
-                ("send_after", models.DateTimeField(default=django.utils.timezone.now)),
-                ("attempts", models.PositiveSmallIntegerField(default=0)),
-                (
-                    "dedupe_key",
-                    models.CharField(blank=True, max_length=255, null=True, unique=True),
-                ),
-                ("created_at", models.DateTimeField(auto_now_add=True)),
-                ("claimed_at", models.DateTimeField(blank=True, null=True)),
-                ("sent_at", models.DateTimeField(blank=True, null=True)),
-                (
-                    "outbound_email",
-                    models.ForeignKey(
-                        blank=True,
-                        null=True,
-                        on_delete=django.db.models.deletion.SET_NULL,
-                        related_name="notification_deliveries",
-                        to="core.outboundemail",
-                    ),
-                ),
-                (
-                    "teams",
-                    models.ManyToManyField(
-                        blank=True, related_name="notification_deliveries", to="core.team"
-                    ),
-                ),
-                (
-                    "tournament",
-                    models.ForeignKey(
-                        on_delete=django.db.models.deletion.CASCADE,
-                        related_name="notification_deliveries",
-                        to="core.tournament",
-                    ),
-                ),
-            ],
-            options={
-                "ordering": ["-created_at", "-id"],
-                "indexes": [
-                    models.Index(fields=["status", "send_after"], name="core_notifdel_status_due"),
-                    models.Index(fields=["tournament", "email"], name="core_notifdel_tourn_email"),
+        migrations.AlterField(
+            model_name="outboundemail",
+            name="status",
+            field=models.CharField(
+                choices=[
+                    ("queued", "Queued"),
+                    ("sent", "Sent"),
+                    ("opened", "Opened"),
+                    ("clicked", "Clicked"),
+                    ("error", "Error"),
+                    ("sending", "Sending"),
+                    ("dropped", "Dropped"),
                 ],
-            },
+                default="queued",
+                max_length=10,
+            ),
+        ),
+        migrations.AlterField(
+            model_name="outboundemail",
+            name="html_body",
+            field=models.TextField(blank=True),
+        ),
+        migrations.AlterField(
+            model_name="outboundemail",
+            name="plain_body",
+            field=models.TextField(blank=True),
+        ),
+        migrations.AlterField(
+            model_name="outboundemail",
+            name="tracking_token",
+            field=models.CharField(
+                db_index=True,
+                default=core.mail_models.new_tracking_token,
+                max_length=43,
+                unique=True,
+            ),
+        ),
+        migrations.AddField(
+            model_name="outboundemail",
+            name="channel",
+            field=models.CharField(
+                choices=[("email", "Email"), ("discord", "Discord"), ("whatsapp", "WhatsApp")],
+                default="email",
+                max_length=10,
+            ),
+        ),
+        migrations.AddField(
+            model_name="outboundemail",
+            name="for_referee",
+            field=models.BooleanField(default=False),
+        ),
+        migrations.AddField(
+            model_name="outboundemail",
+            name="payload",
+            field=models.JSONField(blank=True, default=dict),
+        ),
+        migrations.AddField(
+            model_name="outboundemail",
+            name="reason",
+            field=models.TextField(blank=True),
+        ),
+        migrations.AddField(
+            model_name="outboundemail",
+            name="send_after",
+            field=models.DateTimeField(blank=True, null=True),
+        ),
+        migrations.AddField(
+            model_name="outboundemail",
+            name="attempts",
+            field=models.PositiveSmallIntegerField(default=0),
+        ),
+        migrations.AddField(
+            model_name="outboundemail",
+            name="dedupe_key",
+            field=models.CharField(blank=True, max_length=255, null=True, unique=True),
+        ),
+        migrations.AddField(
+            model_name="outboundemail",
+            name="claimed_at",
+            field=models.DateTimeField(blank=True, null=True),
+        ),
+        migrations.AddField(
+            model_name="outboundemail",
+            name="sent_at",
+            field=models.DateTimeField(blank=True, null=True),
+        ),
+        migrations.AddField(
+            model_name="outboundemail",
+            name="teams",
+            field=models.ManyToManyField(
+                blank=True, related_name="notification_mails", to="core.team"
+            ),
+        ),
+        migrations.AddIndex(
+            model_name="outboundemail",
+            index=models.Index(fields=["status", "send_after"], name="core_outmail_status_due"),
+        ),
+        migrations.AddIndex(
+            model_name="outboundemail",
+            index=models.Index(fields=["tournament", "to_email"], name="core_outmail_tourn_email"),
         ),
         migrations.CreateModel(
             name="NotificationSettings",

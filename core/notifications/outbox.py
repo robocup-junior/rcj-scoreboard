@@ -1,5 +1,8 @@
 """Drain the notification outbox: claim due rows, send them, record the result.
 
+The outbox is ``OutboundEmail`` itself: a notification is a row of a notification ``kind``
+that is queued without a body and rendered here, at send time.
+
 ``drain`` is one idempotent pass. Rows are claimed under ``select_for_update(skip_locked=True)``
 (where the database supports it) and flipped to ``sending`` before any SMTP call, so two
 passes running at once never send the same row. A crash between the SMTP send and the status
@@ -8,7 +11,7 @@ so one message can rarely arrive twice.
 
 Limits, all rolling windows read from the log itself so they hold however often a pass runs:
 ``NOTIFY_SEND_PER_MINUTE`` and ``NOTIFY_EMAILS_PER_HOUR`` (reminders and changes only; see
-settings). Retries wait 2, 10 and 30 minutes, then the row is ``failed``.
+settings). Retries wait 2, 10 and 30 minutes, then the row ends as ``error``.
 """
 
 import datetime
@@ -23,13 +26,8 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
 from core.mail_views import send_outbound_email
-from core.models import (
-    NotificationDelivery,
-    NotificationSettings,
-    OutboundEmail,
-    Tournament,
-)
-from core.notifications.render import BaseUrlMissing, create_outbound, render_delivery
+from core.models import NotificationSettings, OutboundEmail, Tournament
+from core.notifications.render import BaseUrlMissing, apply_rendered, render_delivery
 
 logger = logging.getLogger(__name__)
 
@@ -41,8 +39,8 @@ RETRY_DELAYS = (
 )
 MAX_ATTEMPTS = len(RETRY_DELAYS) + 1
 
-Status = NotificationDelivery.Status
-Kind = NotificationDelivery.Kind
+Status = OutboundEmail.Status
+Kind = OutboundEmail.Kind
 
 
 @dataclass
@@ -62,26 +60,34 @@ def _retry_delay(attempts: int) -> datetime.timedelta:
     return RETRY_DELAYS[min(max(attempts, 1), len(RETRY_DELAYS)) - 1]
 
 
+def _outbox():
+    """Notification rows only: composed mail is sent in the request and never queued here."""
+    return OutboundEmail.objects.filter(kind__in=OutboundEmail.NOTIFICATION_KINDS)
+
+
 def _requeue_stale(now) -> int:
-    return NotificationDelivery.objects.filter(
-        status=Status.SENDING, claimed_at__lt=now - CLAIM_TTL
+    return OutboundEmail.objects.filter(
+        kind__in=OutboundEmail.NOTIFICATION_KINDS,
+        status=Status.SENDING,
+        claimed_at__lt=now - CLAIM_TTL,
     ).update(status=Status.QUEUED, reason="Earlier attempt did not finish; trying again.")
 
 
-def _claim(now, *, dry_run: bool) -> tuple[list[NotificationDelivery], str]:
+def _claim(now, *, dry_run: bool) -> tuple[list[OutboundEmail], str]:
+    # ``sent_at`` is only set once a mail went out, whatever happened to it afterwards
+    # (opened, clicked), so the windows count those too.
     minute_left = (
         settings.NOTIFY_SEND_PER_MINUTE
-        - NotificationDelivery.objects.filter(
-            status=Status.SENT, sent_at__gt=now - datetime.timedelta(minutes=1)
-        ).count()
+        - _outbox().filter(sent_at__gt=now - datetime.timedelta(minutes=1)).count()
     )
     fuse_left = (
         settings.NOTIFY_EMAILS_PER_HOUR
-        - NotificationDelivery.objects.filter(
-            status=Status.SENT,
-            kind__in=NotificationDelivery.FUSED_KINDS,
+        - _outbox()
+        .filter(
+            kind__in=OutboundEmail.FUSED_KINDS,
             sent_at__gt=now - datetime.timedelta(hours=1),
-        ).count()
+        )
+        .count()
     )
     blocked = ""
     if fuse_left <= 0:
@@ -90,22 +96,23 @@ def _claim(now, *, dry_run: bool) -> tuple[list[NotificationDelivery], str]:
         return [], blocked
     with transaction.atomic():
         due = (
-            NotificationDelivery.objects.select_for_update(skip_locked=True)
+            _outbox()
+            .select_for_update(skip_locked=True)
             .filter(status=Status.QUEUED, send_after__lte=now)
             .order_by("send_after", "id")
         )
-        claimed: list[NotificationDelivery] = []
+        claimed: list[OutboundEmail] = []
         for delivery in due[: minute_left + 50]:
             if len(claimed) >= minute_left:
                 break
-            if delivery.kind in NotificationDelivery.FUSED_KINDS:
+            if delivery.kind in OutboundEmail.FUSED_KINDS:
                 if fuse_left <= 0:
                     blocked = "hourly fuse"
                     continue
                 fuse_left -= 1
             claimed.append(delivery)
         if claimed and not dry_run:
-            NotificationDelivery.objects.filter(pk__in=[d.pk for d in claimed]).update(
+            OutboundEmail.objects.filter(pk__in=[d.pk for d in claimed]).update(
                 status=Status.SENDING, claimed_at=now, attempts=F("attempts") + 1
             )
             for delivery in claimed:
@@ -113,7 +120,7 @@ def _claim(now, *, dry_run: bool) -> tuple[list[NotificationDelivery], str]:
     return claimed, blocked
 
 
-def _drop_reason(delivery: NotificationDelivery, now) -> str:
+def _drop_reason(delivery: OutboundEmail, now) -> str:
     """Why a claimed row must not be sent after all, or ``""``. Read fresh at send time."""
     tournament = Tournament.objects.get(pk=delivery.tournament_id)
     if tournament.is_archived:
@@ -129,57 +136,45 @@ def _drop_reason(delivery: NotificationDelivery, now) -> str:
     return ""
 
 
-def _finish(delivery, **fields) -> None:
-    NotificationDelivery.objects.filter(pk=delivery.pk, status=Status.SENDING).update(**fields)
+def _finish(mail, *, only=(Status.SENDING,), **fields) -> None:
+    """Write the outcome, only while the row is still in ``only`` (claimed by this pass)."""
+    OutboundEmail.objects.filter(pk=mail.pk, status__in=only).update(**fields)
 
 
-def _send_one(delivery: NotificationDelivery, connection, now, result: DrainResult) -> None:
-    if reason := _drop_reason(delivery, now):
-        _finish(delivery, status=Status.DROPPED, reason=reason)
+def _send_one(mail: OutboundEmail, connection, now, result: DrainResult) -> None:
+    if reason := _drop_reason(mail, now):
+        _finish(mail, status=Status.DROPPED, reason=reason)
         result.dropped += 1
         return
     try:
-        rendered = render_delivery(
-            delivery,
-            tracking_token=delivery.outbound_email.tracking_token
-            if delivery.outbound_email
-            else None,
-        )
+        rendered = render_delivery(mail, tracking_token=mail.tracking_token)
     except BaseUrlMissing:
-        _finish(delivery, status=Status.QUEUED, reason="PUBLIC_BASE_URL is not set.")
+        _finish(mail, status=Status.QUEUED, reason="PUBLIC_BASE_URL is not set.")
         result.blocked = "no PUBLIC_BASE_URL"
         return
-    outbound = delivery.outbound_email
-    if outbound is None:
-        outbound = create_outbound(delivery, rendered)
-    else:
-        outbound.record_event("retry", status=OutboundEmail.Status.QUEUED)
-    send_outbound_email(outbound, connection=connection, headers=rendered.headers)
-    if outbound.status != OutboundEmail.Status.ERROR:
-        _finish(
-            delivery,
-            status=Status.SENT,
-            sent_at=timezone.now(),
-            reason="",
-            outbound_email=outbound,
-        )
+    apply_rendered(mail, rendered)
+    # The row stays "sending" (claimed) through the SMTP call; the send moves it to sent or error.
+    mail.record_event("retry" if mail.events else "queued")
+    send_outbound_email(mail, connection=connection, headers=rendered.headers)
+    settled = (Status.SENT, Status.ERROR)
+    if mail.status != Status.ERROR:
+        _finish(mail, only=settled, sent_at=timezone.now(), reason="")
         result.sent += 1
-    elif delivery.attempts < MAX_ATTEMPTS:
-        wait = _retry_delay(delivery.attempts)
+    elif mail.attempts < MAX_ATTEMPTS:
+        wait = _retry_delay(mail.attempts)
         _finish(
-            delivery,
+            mail,
+            only=settled,
             status=Status.QUEUED,
             send_after=now + wait,
-            outbound_email=outbound,
-            reason=f"Sending failed (attempt {delivery.attempts}); trying again at {(now + wait):%H:%M} UTC.",
+            reason=f"Sending failed (attempt {mail.attempts}); trying again at {(now + wait):%H:%M} UTC.",
         )
         result.retried += 1
     else:
         _finish(
-            delivery,
-            status=Status.FAILED,
-            outbound_email=outbound,
-            reason=f"Sending failed {delivery.attempts} times; giving up.",
+            mail,
+            only=settled,
+            reason=f"Sending failed {mail.attempts} times; giving up.",
         )
         result.failed += 1
 
@@ -209,7 +204,7 @@ def drain(now=None, *, dry_run: bool = False) -> DrainResult:
                 logger.exception("Notification %s could not be sent", delivery.pk)
                 _finish(
                     delivery,
-                    status=Status.QUEUED if delivery.attempts < MAX_ATTEMPTS else Status.FAILED,
+                    status=Status.QUEUED if delivery.attempts < MAX_ATTEMPTS else Status.ERROR,
                     send_after=now + _retry_delay(delivery.attempts),
                     reason="Unexpected error while sending; see the server log.",
                 )
