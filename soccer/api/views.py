@@ -1,5 +1,6 @@
 """Token-authenticated referee API; shapes and status codes are a contract with the app."""
 
+import datetime
 import hashlib
 import json
 from dataclasses import dataclass
@@ -27,6 +28,7 @@ from soccer.services.match_writes import (
     completion_payload,
     current_state,
     invalid_response,
+    parse_device_time,
     parse_json_body,
     parse_score_fields,
     resolve_downstream_placeholders_best_effort,
@@ -113,6 +115,8 @@ class _Submission:
     away_confirmed: bool
     actual_modules_present: bool
     actual_modules: dict
+    # Optional device clock; not part of the request hash, so a retry with another clock replays.
+    device_submitted_at: datetime.datetime | None = None
 
     @classmethod
     def parse(cls, body):
@@ -144,6 +148,7 @@ class _Submission:
             away_confirmed=confirmed["away"],
             actual_modules_present=present,
             actual_modules=modules,
+            device_submitted_at=parse_device_time(body.get("device_submitted_at")),
         ), errors
 
     @property
@@ -388,6 +393,7 @@ class MatchResultAPIView(View):
             token.created_by,
             home_confirmed=sub.home_confirmed,
             away_confirmed=sub.away_confirmed,
+            device_submitted_at=sub.device_submitted_at,
         )
         model_errors = shadow_validate_match_payload(match, payload)
         if model_errors:

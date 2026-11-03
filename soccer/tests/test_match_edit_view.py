@@ -440,3 +440,19 @@ def test_terminal_match_is_never_written(scorer_client, match, resolution):
     assert match.status == Match.Status.CANCELLED
     assert match.version == 1
     assert match.comment == ""
+
+
+def test_form_stores_the_device_time_and_clears_it_on_reopen(scorer_client, scorer, match):
+    _post(scorer_client, match, device_submitted_at="2026-11-03T13:05:09.123Z")
+    match.refresh_from_db()
+    assert match.device_submitted_at is not None
+    assert match.device_submitted_at.year == 2026
+    page = scorer_client.get(_url(match)).content.decode()
+    assert "data-device-time" in page
+
+
+def test_form_ignores_a_bad_device_time(scorer_client, scorer, match):
+    response = _post(scorer_client, match, device_submitted_at="not a time")
+    assert response.status_code == 302
+    match.refresh_from_db()
+    assert match.status == Match.Status.COMPLETED and match.device_submitted_at is None

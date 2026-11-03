@@ -283,7 +283,6 @@ TAGS: dict[str, Tags] = {
         },
     ),
     "soccer.InspectionCustomItem": Tags(SETUP, leagues=("league_id",)),  # null: every league
-    "soccer.InspectionSwitchedOffItem": Tags(SETUP, leagues=("league_id",)),
     "soccer.InspectionCondition": Tags(
         GAMEPLAY,
         leagues=("inspection__robot__team__league_id",),

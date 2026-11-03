@@ -8,7 +8,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('soccer', '0055_inspection_switched_off_items'),
+        ('soccer', '0055_inspection_switched_off_keys'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 

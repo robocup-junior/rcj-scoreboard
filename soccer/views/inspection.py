@@ -49,7 +49,6 @@ from soccer.models import (
     Inspection,
     InspectionCustomItem,
     InspectionMeasurement,
-    InspectionSwitchedOffItem,
     LeagueInspectionProfile,
     Module,
     Robot,
@@ -261,16 +260,13 @@ class InspectionStandardItemView(InspectionItemsView):
             return HttpResponseBadRequest("Unknown action.")
         with transaction.atomic():
             lock_tournament(self.tournament.pk)
-            rows = InspectionSwitchedOffItem.objects.filter(
-                league=self.league, criterion_key=crit.key
-            )
+            # Lock the profile row, then save the whole list so the audit log shows the change.
+            profile = LeagueInspectionProfile.objects.select_for_update().get(pk=self.profile.pk)
+            keys = [k for k in (profile.switched_off_keys or []) if k != crit.key]
             if action == "off":
-                InspectionSwitchedOffItem.objects.get_or_create(
-                    league=self.league, criterion_key=crit.key
-                )
-            else:
-                for row in rows:  # per row, so the audit log sees each delete
-                    row.delete()
+                keys.append(crit.key)
+            profile.switched_off_keys = keys
+            profile.save(update_fields=["switched_off_keys"])
         if action == "off":
             messages.warning(
                 request,
