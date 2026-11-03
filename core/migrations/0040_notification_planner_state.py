@@ -6,7 +6,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("core", "0037_notification_optin"),
+        ("core", "0039_notification_optin"),
     ]
 
     operations = [

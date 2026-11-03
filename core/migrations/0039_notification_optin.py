@@ -11,7 +11,7 @@ import core.notification_models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("core", "0036_notifications"),
+        ("core", "0038_notifications"),
     ]
 
     operations = [

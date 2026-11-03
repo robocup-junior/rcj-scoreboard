@@ -9,7 +9,7 @@ import core.notification_models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("core", "0038_notification_planner_state"),
+        ("core", "0040_notification_planner_state"),
     ]
 
     operations = [
