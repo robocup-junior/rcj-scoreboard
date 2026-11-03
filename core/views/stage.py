@@ -24,7 +24,7 @@ from core.mixins import (
 from core.models import League, Stage, StageEntry
 from core.nav import NextUrlMixin
 from core.roles import Cap
-from core.views.league import _fixture_summaries, next_stage_ready
+from core.stage_summary import fixture_summaries, next_stage_ready
 from core.views.ordering import AppendOrderMixin, ReorderMixin
 from soccer import standings
 from soccer.fixtures.swiss import discard_unpaired_rounds
@@ -119,7 +119,7 @@ class _DefaultEntriesMixin:
         previous = self._source_stage(form)
         if previous is None:
             return self._enter_league_teams(form)
-        summary = _fixture_summaries(self.league, [previous]).get(previous.pk)
+        summary = fixture_summaries([previous]).get(previous.pk)
         fill = self.fills_from_source(summary)
         if fill:
             rows = standings.compute(previous)
@@ -263,7 +263,7 @@ class _NextStageMixin:
         if last_pk != source.pk:
             problem = "it is no longer the last stage of the league"
         else:
-            summary = _fixture_summaries(self.league, [source]).get(source.pk)
+            summary = fixture_summaries([source]).get(source.pk)
             problem = _next_stage_problem(summary)
         if problem:
             messages.error(
@@ -304,7 +304,7 @@ class StageCreateNextView(
         return f"Next stage after {self.stage.name}"
 
     def get_context_data(self, **kwargs):
-        summary = _fixture_summaries(self.league, [self.stage]).get(self.stage.pk)
+        summary = fixture_summaries([self.stage]).get(self.stage.pk)
         early_exit = None
         if summary is not None and summary.can_end_early:
             first, last = summary.current_round + 1, summary.round_count
