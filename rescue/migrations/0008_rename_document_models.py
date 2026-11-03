@@ -7,7 +7,7 @@ from django.db import migrations
 
 
 class Migration(migrations.Migration):
-    dependencies = [("rescue", "0006_materials_conflicts")]
+    dependencies = [("rescue", "0007_materials_conflicts")]
 
     operations = [
         migrations.RenameModel(old_name="RescueDocumentConfig", new_name="DocumentConfig"),

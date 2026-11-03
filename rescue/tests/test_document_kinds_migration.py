@@ -1,11 +1,11 @@
-"""rescue 0003-0005: a config per (league, material kind), backfilled from the old OneToOnes."""
+"""rescue 0004-0006: a config per (league, material kind), backfilled from the old OneToOnes."""
 
 import pytest
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 
-BEFORE = [("rescue", "0002_rescuedocumentreviewer_via_grant")]
-AFTER = [("rescue", "0005_document_config_required")]
+BEFORE = [("rescue", "0003_rescueround_slot_minutes")]
+AFTER = [("rescue", "0006_document_config_required")]
 
 
 def _migrate(targets):
@@ -25,7 +25,7 @@ def at_before():
     _migrate(AFTER_LEAF)
 
 
-AFTER_LEAF = [("rescue", "0007_rename_document_models")]
+AFTER_LEAF = [("rescue", "0008_rename_document_models")]
 
 
 @pytest.mark.django_db(transaction=True)

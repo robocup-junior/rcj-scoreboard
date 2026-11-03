@@ -14,7 +14,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
     dependencies = [
         ("core", "0023_shortlink"),
-        ("rescue", "0002_rescuedocumentreviewer_via_grant"),
+        ("rescue", "0003_rescueround_slot_minutes"),
     ]
 
     operations = [

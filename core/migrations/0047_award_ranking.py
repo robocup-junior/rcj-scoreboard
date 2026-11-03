@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0036_materials_conflicts'),
+        ('core', '0046_materials_conflicts'),
     ]
 
     operations = [

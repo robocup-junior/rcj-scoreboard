@@ -18,7 +18,7 @@ def refuse_if_soccer_materials(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-    dependencies = [("rescue", "0004_backfill_document_configs")]
+    dependencies = [("rescue", "0005_backfill_document_configs")]
 
     operations = [
         migrations.AlterField(

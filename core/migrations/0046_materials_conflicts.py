@@ -6,13 +6,13 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('rescue', '0005_document_config_required'),
+        ('core', '0045_teamevent'),
     ]
 
     operations = [
         migrations.AddField(
-            model_name='rescuereviewassignment',
-            name='conflict_confirmed',
-            field=models.BooleanField(default=False),
+            model_name='tournament',
+            name='materials_conflicts_off',
+            field=models.JSONField(blank=True, default=list),
         ),
     ]

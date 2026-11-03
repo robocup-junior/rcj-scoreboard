@@ -7,8 +7,8 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0037_award_ranking'),
-        ('soccer', '0044_soccerstageconfig_knockout_format'),
+        ('core', '0047_award_ranking'),
+        ('soccer', '0052_stage_intake_places'),
     ]
 
     operations = [
