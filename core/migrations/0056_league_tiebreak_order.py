@@ -7,7 +7,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0035_eventblock'),
+        ('core', '0055_league_goal_diff_cap'),
     ]
 
     operations = [

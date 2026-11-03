@@ -7,7 +7,7 @@ import django.core.validators
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0035_eventblock'),
+        ('core', '0054_tododismissal'),
     ]
 
     operations = [
