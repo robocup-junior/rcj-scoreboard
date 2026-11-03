@@ -3,7 +3,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("soccer", "0058_inspection_mode"),
+        ("soccer", "0059_match_device_submitted_at"),
     ]
 
     operations = [
