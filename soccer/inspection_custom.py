@@ -3,7 +3,7 @@
 from django.db.models import Q
 
 from soccer.inspection_criteria import BOOL, Criterion, template_for
-from soccer.models import InspectionCustomItem, InspectionSwitchedOffItem
+from soccer.models import InspectionCustomItem, LeagueInspectionProfile
 
 RULE_TEXT = "Added by the hosts"
 
@@ -27,11 +27,8 @@ def criterion_for(item) -> Criterion:
 
 def switched_off_keys(league) -> set[str]:
     """Keys of the standard items switched off for ``league``."""
-    return set(
-        InspectionSwitchedOffItem.objects.filter(league=league).values_list(
-            "criterion_key", flat=True
-        )
-    )
+    profile = LeagueInspectionProfile.objects.filter(league=league).first()
+    return set(profile.switched_off_keys or ()) if profile else set()
 
 
 def checklist_for(league, category, *, recorded_keys=(), with_switched_off=False):

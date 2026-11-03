@@ -22,7 +22,6 @@ from rescue.models import RescueField, RescueLeagueConfig, RescueRankingConfig, 
 from rescue.tests.factories import RescueFieldFactory, RescueRoundFactory
 from soccer.models import (
     FieldAvailability,
-    InspectionSwitchedOffItem,
     LeagueScheduleOverrides,
 )
 from soccer.tests.factories import (
@@ -104,9 +103,10 @@ def source():
         grid_after="keep",
         leagues=[sir],
     )
-    LeagueInspectionProfileFactory(league=sir, category="infrared", robots_per_team=2)
+    LeagueInspectionProfileFactory(
+        league=sir, category="infrared", robots_per_team=2, switched_off_keys=["weight"]
+    )
     InspectionCustomItemFactory(tournament=t, league=sir, label="Bring a spare battery")
-    InspectionSwitchedOffItem.objects.create(league=sir, criterion_key="weight")
     RescueRoundFactory(tournament=t, name="R1")
     RescueFieldFactory(tournament=t, name="Arena 1")
     # People and results, which must never be copied.
@@ -177,7 +177,7 @@ def test_the_setup_is_copied_and_remapped(source):
     )
     item = target.inspection_custom_items.get()
     assert (item.label, item.league) == ("Bring a spare battery", sir)
-    assert sir.inspection_switched_off_items.get().criterion_key == "weight"
+    assert sir.inspection_profile.switched_off_keys == ["weight"]
     assert list(RescueRound.objects.filter(tournament=target).values_list("name", flat=True)) == [
         "R1"
     ]

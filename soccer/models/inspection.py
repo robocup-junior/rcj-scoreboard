@@ -58,6 +58,9 @@ class LeagueInspectionProfile(models.Model):
         validators=[MinValueValidator(1), MaxValueValidator(MAX_ROBOTS_PER_TEAM)],
         help_text="Robots auto-created per team. Lowering never deletes.",
     )
+    # Standard (rulebook) checklist keys a host switched off for this league (#379). They stay
+    # listed as "switched off", so inspectors know they are not checked. Edit under a row lock.
+    switched_off_keys = models.JSONField(default=list, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -168,31 +171,6 @@ class InspectionCustomItem(models.Model):
     @property
     def is_check(self):
         return self.kind == self.Kind.CHECK
-
-
-class InspectionSwitchedOffItem(models.Model):
-    """A standard (rulebook) checklist item a host switched off for one league (#379).
-
-    The item stays listed as "switched off for this league", so inspectors know it is not
-    checked. Switching it back on deletes the row; both changes are audited.
-    """
-
-    league = models.ForeignKey(
-        League, on_delete=models.CASCADE, related_name="inspection_switched_off_items"
-    )
-    criterion_key = models.CharField(max_length=40)
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        constraints = [
-            models.UniqueConstraint(
-                fields=["league", "criterion_key"],
-                name="soccer_inspectionswitchedoff_league_key_uniq",
-            ),
-        ]
-
-    def __str__(self):
-        return f"{self.criterion_key} switched off for {self.league_id}"
 
 
 class Robot(models.Model):
