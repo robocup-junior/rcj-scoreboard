@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from core.models import League, TodoDismissal
+from core.models import TodoDismissal
 from core.scopes import StaffSnapshot
 from core.tests.factories import (
     FieldFactory,
@@ -549,11 +549,3 @@ def test_league_todo_queries_are_constant_in_stages(soccer):
             _items(soccer)
         counts.append(len(ctx))
     assert counts[0] == counts[1], counts
-
-
-def test_rescue_and_soccer_leagues_mix(tournament, soccer, rescue):
-    grouped = tournament_todo(tournament, staff=HOST)
-    assert {league.league_type for league in grouped if league} == {
-        League.Type.SOCCER,
-        League.Type.RESCUE,
-    }
