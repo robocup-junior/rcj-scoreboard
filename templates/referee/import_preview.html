@@ -129,17 +129,6 @@
 
   <p style="margin:12px 0 0"><a class="btn" href="{% url 'tournament:referee_import' slug=tournament.slug %}">Upload a different file</a></p>
 </form>
-
-<script>
-  (function () {
-    var box = document.getElementById("confirm-overwrite");
-    var go = document.getElementById("import-go");
-    if (box && go) {
-      go.disabled = !box.checked;  // a browser may restore the box ticked
-      box.addEventListener("change", function () { go.disabled = !box.checked; });
-    }
-  })();
-</script>
 {% endblock %}
 
 {% block page_actions %}
@@ -152,4 +141,15 @@
   {% else %}
     {% include "_page_actions.html" with back_url=cancel %}
   {% endif %}
+  {# After the button: page_actions renders after the content block. #}
+  <script>
+    (function () {
+      var box = document.getElementById("confirm-overwrite");
+      var go = document.getElementById("import-go");
+      if (box && go) {
+        go.disabled = !box.checked;  // a browser may restore the box ticked
+        box.addEventListener("change", function () { go.disabled = !box.checked; });
+      }
+    })();
+  </script>
 {% endblock %}
