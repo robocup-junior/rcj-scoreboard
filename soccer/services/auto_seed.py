@@ -313,16 +313,6 @@ def auto_seed_from_source(
         source = Stage.objects.select_for_update().get(pk=config.seed_source_stage_id)
         _assert_source_invariants(target, source)
         _assert_target_empty(target)
-        n_open = (
-            Match.objects.filter(stage=source, status=Match.Status.SCHEDULED)
-            .exclude(stage_round__isnull=False, stage_round__paired_at__isnull=True)
-            .count()
-        )
-        if n_open:
-            raise AutoSeedError(
-                f"Source stage {source.name!r} has {n_open} scheduled match(es); "
-                f"finish or cancel them before seeding."
-            )
         _lock_source(source)
         # Swiss rounds that were planned ahead but will not be played go (one entry each).
         discard_unpaired_rounds(source)
