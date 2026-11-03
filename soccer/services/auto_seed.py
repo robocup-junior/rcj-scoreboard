@@ -383,9 +383,15 @@ def _seed_selection(
         )
     resolved = _resolve_selection(target, source, rows, selected_team_ids)
     if keep_seed_order:
-        first = {t: i for i, t in enumerate(keep_seed_order)}
-        # Stable sort: kept teams in their hand-set order, everyone else after, by rank.
-        resolved = sorted(resolved, key=lambda row: first.get(row.team.pk, len(first)))
+        # Kept teams in their hand-set order; each new team is slotted in at the place its
+        # source rank gives it (``resolved`` is in rank order), as far as the list reaches.
+        by_team = {row.team.pk: row for row in resolved}
+        slotted = [by_team[t] for t in keep_seed_order if t in by_team]
+        kept = {row.team.pk for row in slotted}
+        for position, row in enumerate(resolved):
+            if row.team.pk not in kept:
+                slotted.insert(min(position, len(slotted)), row)
+        resolved = slotted
     suggestion = selection_plan(target, source)
     pre_ticked = {row.team.pk: row.team.name for row in suggestion.suggested}
     withdrawn = _withdrawn_ids(source)
