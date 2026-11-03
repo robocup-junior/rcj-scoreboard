@@ -164,9 +164,31 @@ class TeamContactForm(forms.ModelForm):
     def clean_phone(self):
         return normalize_phone(self.cleaned_data["phone"], strict=True)
 
+    def _person_changed(self, cleaned):
+        # Runs inside clean(), before ModelForm copies cleaned values onto the instance.
+        if self.instance.pk is None or "name" not in cleaned or "email" not in cleaned:
+            return False
+        return cleaned["name"] != self.instance.name or cleaned["email"] != self.instance.email
+
     def clean(self):
         cleaned = super().clean()
         instance = self.instance
+        if self._person_changed(cleaned):
+            # Consent and keep-after-archive belonged to the saved person. A different name or
+            # email starts again: the ticked box is ignored and both flags are cleared.
+            if cleaned.get("discord_handle") or cleaned.get("phone"):
+                self.add_error(
+                    "consent",
+                    "The name or email changed, so this contact's consent was cleared. Save the "
+                    "new contact first, then tick consent before adding a Discord handle or phone.",
+                )
+                return cleaned
+            cleaned["consent"] = False
+            cleaned["keep_after_archive"] = False
+            instance.consent_at = None
+            instance.consent_by = None
+            instance.consent_source = ""
+            return cleaned
         consent = cleaned.get("consent")
         has_values = bool(cleaned.get("discord_handle") or cleaned.get("phone"))
         if consent and not instance.consent_at:
