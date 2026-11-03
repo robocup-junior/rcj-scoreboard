@@ -117,7 +117,7 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
         title="Rescue fields",
         hint=f"{data.fields} field{'s' if data.fields != 1 else ''} so far.",
         url=reverse("rescue:fields", kwargs={"slug": slug}),
-        cap=Cap.LEAGUE_CONFIGURE,
+        cap=Cap.TOURNAMENT_SETTINGS,  # host-only here: other sports' committees get a 403 there
         required=True,
         due=ctx.event_start,
         done=data.fields > 0,
@@ -131,7 +131,7 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
         title="Rescue rounds",
         hint=f"{data.rounds} round{'s' if data.rounds != 1 else ''} so far.",
         url=reverse("rescue:rounds", kwargs={"slug": slug}),
-        cap=Cap.LEAGUE_CONFIGURE,
+        cap=Cap.TOURNAMENT_SETTINGS,  # host-only here: other sports' committees get a 403 there
         required=True,
         due=ctx.event_start,
         done=data.rounds > 0,
@@ -250,7 +250,7 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
                 title="Ranking",
                 hint="Open the ranking." if ready else "When every run has a score.",
                 url=reverse("rescue:stage_ranking", kwargs={**league_kw, "pk": last.pk}),
-                cap=None,
+                cap=Cap.RANKING_VIEW_UNDISCLOSED,  # the page answers 404 without it until disclosed
                 required=True,
                 due=ctx.now if ready else None,
                 done=False,
