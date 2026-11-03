@@ -76,7 +76,6 @@
   // the (now disabled) inputs, Save becomes "Saved", the "To score" label
   // reads "Scored" and the Referee-app link becomes Edit. The row stays listed.
   function markScored(row, payload) {
-    row.dataset.scored = "1";
     row.classList.remove("is-unscored");
     row.classList.add("is-scored", "is-fresh");
     row.querySelectorAll("input, button").forEach(function (node) { node.disabled = true; });
@@ -101,7 +100,6 @@
     note.appendChild(edit);
     var refapp = row.querySelector(".mre-refapp-link");
     if (refapp) refapp.replaceWith(note);
-    else (row.querySelector(".mre-meta") || row).appendChild(note);
   }
 
   // Skip siblings without an enabled number input (group headers, locked,
@@ -130,7 +128,7 @@
     var behind = document.querySelector(
       ".mre-rows form.mre-row[data-code=\"" + CSS.escape(row.dataset.code) + "\"]"
     );
-    if (behind && behind.dataset.scored !== "1") markScored(behind, payload);
+    if (behind && !behind.classList.contains("is-scored")) markScored(behind, payload);
   }
 
   function renderFieldErrors(row, errors) {
@@ -177,7 +175,7 @@
 
     function release() {
       // saved or locked (409): the row stays disabled until reload
-      if (row.dataset.scored === "1" || row.dataset.locked === "1") return;
+      if (row.classList.contains("is-scored") || row.dataset.locked === "1") return;
       row.dataset.inflight = "0";
       submitButtons.forEach(function (b) { b.disabled = false; });
     }

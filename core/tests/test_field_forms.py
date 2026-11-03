@@ -9,7 +9,7 @@ from core.tests.factories import FieldFactory, LeagueFactory
 pytestmark = pytest.mark.django_db
 
 
-def test_field_form_pins_tournament_and_league_on_create():
+def test_field_form_stores_the_ticked_league_on_create():
     league = LeagueFactory()
     data = {"name": "Field 01", "short_name": "F1", "scope": "listed", "leagues": [league.pk]}
     form = FieldForm(data=data, league=league)

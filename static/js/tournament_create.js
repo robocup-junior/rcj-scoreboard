@@ -1,4 +1,4 @@
-// Tournament create form: suggest the slug from the name until the user
+// Tournament create and CatiGoal import forms: suggest the slug from the name until the user
 // edits the slug, preselect the browser's timezone on a fresh form, and list
 // the regions of that timezone first. Server-side validation is unchanged;
 // all three are convenience only.

@@ -6,6 +6,7 @@ import copy
 import json
 import logging
 
+from auditlog.diff import model_instance_diff
 from auditlog.models import LogEntry
 from django.db import transaction
 from django.db.models import F
@@ -109,11 +110,21 @@ def snapshot(match):
 
 def log_result_change(match, before, actor, *, additional_data=None):
     """Explicit auditlog UPDATE for the fields that moved since ``before``."""
-    changes = {
-        f: [str(before[f]), str(getattr(match, f))]
-        for f in MATCH_RESULT_AUDIT_FIELDS
-        if before[f] != getattr(match, f)
-    }
+    # The same diff auditlog's signal would write (field names, ``None`` and datetimes as
+    # elsewhere in the log), so result entries read like every other entry.
+    was = copy.copy(match)
+    for name, value in before.items():
+        setattr(was, name, value)
+    changes = (
+        model_instance_diff(
+            was,
+            match,
+            fields_to_check=[
+                match._meta.get_field(name).name for name in MATCH_RESULT_AUDIT_FIELDS
+            ],
+        )
+        or {}
+    )
     log_change(
         match,
         action=LogEntry.Action.UPDATE,

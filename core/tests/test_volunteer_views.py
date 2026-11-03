@@ -3,6 +3,7 @@ from urllib.parse import quote
 
 import pytest
 from django.db import IntegrityError
+from django.test import Client
 from django.urls import reverse
 
 from core.csv_import_volunteer import COLUMN_ORDER
@@ -817,3 +818,35 @@ def test_sidebar_shows_volunteers_only_to_managers(client_for, tour):
     assert b"Volunteers" in host_page.content
     scorer_page = client_for("scorer").get(_url("dashboard", tour))
     assert b"Volunteers" not in scorer_page.content
+
+
+def test_a_committee_cannot_move_its_volunteer_to_another_sport(client, tour, vocabulary):
+    volunteer = VolunteerFactory(tournament=tour, league_type="rescue", last_name="Lovelace")
+    committee = _committee_client(client, tour, "rescue")
+    for target in ("soccer", ""):
+        response = committee.post(
+            f"{_url('volunteer_inline_assign', tour)}?sport=rescue",
+            {"row": [volunteer.pk], f"row_type_{volunteer.pk}": target},
+            headers={"x-requested-with": "fetch"},
+        )
+        assert response.status_code == 400
+        assert "Only a host can move" in response.json()["message"]
+        volunteer.refresh_from_db()
+        assert volunteer.league_type == "rescue"
+
+
+def test_a_committee_sees_the_league_select_read_only(client, host, tour, vocabulary):
+    volunteer = VolunteerFactory(tournament=tour, league_type="rescue")
+    name = f'name="row_type_{volunteer.pk}"'
+    committee_html = _committee_client(client, tour, "rescue").get(_sport_url("rescue", tour))
+    committee_html = committee_html.content.decode()
+    select = committee_html[committee_html.index(name) :].split(">", 1)[0]
+    assert "disabled" in select
+    # A disabled select is not submitted: the hidden copy keeps the no-JS save working.
+    hidden = f'<input type="hidden" {name} value="rescue">'
+    assert hidden in committee_html
+    host_client = Client()  # `client` is now logged in as the committee
+    host_client.force_login(host)
+    host_html = host_client.get(_sport_url("rescue", tour)).content.decode()
+    assert "disabled" not in host_html[host_html.index(name) :].split(">", 1)[0]
+    assert f'<input type="hidden" {name}' not in host_html
