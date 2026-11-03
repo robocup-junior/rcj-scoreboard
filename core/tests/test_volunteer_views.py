@@ -842,7 +842,11 @@ def test_a_committee_sees_the_league_select_read_only(client, host, tour, vocabu
     committee_html = committee_html.content.decode()
     select = committee_html[committee_html.index(name) :].split(">", 1)[0]
     assert "disabled" in select
+    # A disabled select is not submitted: the hidden copy keeps the no-JS save working.
+    hidden = f'<input type="hidden" {name} value="rescue">'
+    assert hidden in committee_html
     host_client = Client()  # `client` is now logged in as the committee
     host_client.force_login(host)
     host_html = host_client.get(_sport_url("rescue", tour)).content.decode()
     assert "disabled" not in host_html[host_html.index(name) :].split(">", 1)[0]
+    assert f'<input type="hidden" {name}' not in host_html
