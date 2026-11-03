@@ -207,13 +207,13 @@ TAGS: dict[str, Tags] = {
     ),
     "core.StaffGrant": _none(ACCESS, "a role over the whole tournament"),
     "core.TournamentMembership": _none(ACCESS, "a host of the whole tournament"),
-    "core.TodoDismissal": _none(SETUP, "a dismissed to-do key is tournament-wide"),
     "core.Volunteer": _none(SETUP, "volunteers are tournament-wide"),
     "core.VolunteerRole": Tags(
         SETUP, leagues=("league_id",)
     ),  # league is null for a tournament-wide role
     "core.VolunteerEvent": _none(SETUP, "volunteer setup"),
     "core.VolunteerAssignment": _none(SETUP, "volunteer setup"),
+    "core.TodoDismissal": _none(SETUP, "the to-do list is shared by the whole tournament"),
     "soccer.Match": Tags(
         GAMEPLAY,
         leagues=("stage__league_id",),
