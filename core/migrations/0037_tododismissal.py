@@ -8,11 +8,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-<<<<<<<< HEAD:core/migrations/0054_tododismissal.py
-        ('core', '0053_tournament_setup_template'),
-========
         ('core', '0036_eventblock'),
->>>>>>>> chain/20261103-4-materials:core/migrations/0037_tododismissal.py
     ]
 
     operations = [
