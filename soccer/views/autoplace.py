@@ -46,6 +46,7 @@ _UNPLACED_REASON_LABELS = {
     UnplacedReason.NO_VALID_SLOT.value: "No valid field + time slot",
     UnplacedReason.INSUFFICIENT_REFEREES.value: "Not enough eligible referees",
     UnplacedReason.WAITS_FOR_SCHEDULE.value: "Waits for earlier matches to get a time",
+    UnplacedReason.TEAM_REST.value: "Would break a team's rest",
 }
 
 
@@ -104,7 +105,7 @@ class _UnplacedRow(NamedTuple):
 
 
 def _unplaced_detail_text(reason: str, detail: dict) -> str:
-    if reason == UnplacedReason.WAITS_FOR_SCHEDULE.value:
+    if reason in (UnplacedReason.WAITS_FOR_SCHEDULE.value, UnplacedReason.TEAM_REST.value):
         return str(detail.get("message", ""))
     if reason != UnplacedReason.INSUFFICIENT_REFEREES.value:
         return ""
@@ -205,8 +206,19 @@ class _AutoplaceReport:
     # ``match_code`` / ``time_label`` / ``field_name`` / ``referee_names`` per placed match.
     placed: list[dict] = field(default_factory=list)
     reset: bool = False
+    # Who has no free meal slot in a lunch window after the run.
+    lunch_missed: list[str] = field(default_factory=list)
+    # ``[name, match count]`` per referee used: the workload the run leaves.
+    referee_loads: list[list] = field(default_factory=list)
     # Matches with no time that were cancelled: why "nothing left to place" can be true.
     cancelled_remaining: int = 0
+
+    @property
+    def rest_clashes(self) -> int:
+        """Unplaced matches that only fit by breaking a team's rest: the host decides (#388)."""
+        return sum(
+            1 for row in self.unplaced if row.get("reason") == UnplacedReason.TEAM_REST.value
+        )
 
     @property
     def understaffed(self) -> list[dict]:
@@ -464,6 +476,8 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
                 ],
                 placed=[_proposed_row(p, tz_name, ctx)._asdict() for p in result.placed],
                 reset=reset,
+                lunch_missed=list(result.lunch_missed),
+                referee_loads=[list(load) for load in result.referee_loads],
                 cancelled_remaining=Match.objects.filter(
                     stage=self.stage, status=Match.Status.CANCELLED, scheduled_start__isnull=True
                 ).count(),
