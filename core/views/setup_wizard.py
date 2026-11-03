@@ -420,6 +420,8 @@ class SetupReviewView(_SetupMixin, TemplateView):
         ctx["current"] = "review"
         ctx["leagues"] = list(t.leagues.order_by("order", "name"))
         ctx["tables"] = list(t.fields.order_by("name"))
+        ctx["teams"] = Team.objects.filter(league__tournament=t).count()
+        ctx["referees"] = t.referees.count()
         ctx["blocks"] = t.event_blocks.count()
         ctx["stages"] = Stage.objects.filter(league__tournament=t).count()
         ctx["open_step"] = next_open_step(t)
