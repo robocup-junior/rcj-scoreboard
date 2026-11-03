@@ -37,6 +37,7 @@ from soccer.services import (
     auto_seed_from_source,
     preview_auto_seed,
 )
+from soccer.services.auto_seed import assert_source_has_results
 from soccer.services.stage_source import (
     default_source,
     league_reset_diff,
@@ -467,12 +468,13 @@ class _ResetToSourceBase(_EntryPageMixin, View):
             diff = league_reset_diff(self.stage)
             return self.render_diff(diff, source=None)
         try:
+            assert_source_has_results(source)
             plan = preview_auto_seed(self.stage, source)
         except AutoSeedError as exc:
             return self.refuse(str(exc))
         if plan.snapshot is not None:
             exc = AutoSeedTieAtCut(plan.tied_run, plan.rows, plan.snapshot)
-            return render(request, TIE_TEMPLATE, self.tie_context(exc, source))
+            return render(request, TIE_TEMPLATE, self.tie_context(exc, source, plan))
         return self.render_diff(stage_reset_diff(self.stage, plan), source=source, plan=plan)
 
     def render_diff(self, diff, *, source, plan=None):
@@ -567,7 +569,9 @@ class _ResetToSourceBase(_EntryPageMixin, View):
         )
         return redirect(self.list_url())
 
-    def tie_context(self, exc, source):
+    def tie_context(self, exc, source, plan=None):
+        if plan is None:
+            plan = preview_auto_seed(self.stage, source)
         withdrawn_ids = set(
             source.entries.filter(status=StageEntry.Status.WITHDRAWN).values_list(
                 "team_id", flat=True
@@ -578,6 +582,7 @@ class _ResetToSourceBase(_EntryPageMixin, View):
         return {
             **self.scope_context(),
             "source_stage": source,
+            "diff": stage_reset_diff(self.stage, plan),
             "cut_position": cut,
             "tied_rows": [
                 {
@@ -587,7 +592,8 @@ class _ResetToSourceBase(_EntryPageMixin, View):
                     "h2h_points": r.h2h_points,
                     "h2h_goal_diff": r.h2h_goal_diff,
                     "rank": r.rank,
-                    "qualifies_for_target": r.rank <= cut,
+                    # Exactly the teams the confirm seeds (withdrawn ones are left out).
+                    "qualifies_for_target": r.team.pk in exc.snapshot.qualifying_ids,
                     "is_withdrawn": r.team.pk in withdrawn_ids,
                 }
                 for r in exc.source_rows
