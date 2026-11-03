@@ -370,14 +370,16 @@ class _PickerRow:
 def _in_use(league) -> str:
     """Why unticking ``league`` must not delete it ("" when nothing hangs off it).
 
-    Only data counts: teams, stage entries, matches played or set up, Rescue runs. Stages
-    that were provisioned or planned but hold none of those do not, and go with the league.
+    Only data counts: teams, stage entries, matches played or set up, Rescue runs and
+    designed Rescue maps. Stages that were provisioned or planned but hold none of those
+    do not, and go with the league.
     """
     counts = [
         (league.team_count, "team", "teams"),
         (league.entry_count, "stage entry", "stage entries"),
         (league.match_count, "match", "matches"),
         (league.run_count, "Rescue run", "Rescue runs"),
+        (league.map_count, "Rescue map", "Rescue maps"),
     ]
     parts = [f"{n} {one if n == 1 else many}" for n, one, many in counts if n]
     return f"In use: {', '.join(parts)}." if parts else ""
@@ -397,6 +399,7 @@ def _with_usage(leagues):
         entry_count=Count("stages__entries", distinct=True),
         match_count=Count("stages__matches", distinct=True, filter=~planned),
         run_count=Count("stages__rescue_runs", distinct=True),
+        map_count=Count("stages__rescue_maps", distinct=True),
     )
 
 
