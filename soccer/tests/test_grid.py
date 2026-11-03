@@ -247,9 +247,10 @@ def test_an_existing_off_grid_match_stays_editable_on_other_fields(stage):
     odd = at(tournament, 10, 32)
     match = scheduled_match(stage, start=odd, field=open_field(tournament))
     other_field = open_field(tournament)
-    form = _form(match, other_field, "2026-11-28T10:32")
+    day = tournament.start_date  # the factory's tournament moves with today's date
+    form = _form(match, other_field, f"{day}T10:32")
     assert form.is_valid(), form.errors
-    assert not _form(match, other_field, "2026-11-28T10:33").is_valid()
+    assert not _form(match, other_field, f"{day}T10:33").is_valid()
 
 
 @pytest.mark.parametrize(("minutes", "valid"), [(7, False), (15, True), (-10, True), (1, False)])
@@ -264,7 +265,7 @@ def test_slot_length_field_writes_the_match_duration_and_is_logged(stage, host):
     tournament = stage.league.tournament
     field = open_field(tournament)
     match = scheduled_match(stage, field=field, duration=None)
-    form = _form(match, field, "2026-11-28T09:00", slot_minutes="50")
+    form = _form(match, field, f"{tournament.start_date}T09:00", slot_minutes="50")
     assert form.is_valid(), form.errors
     cleaned = form.cleaned_data
     change_schedule(
