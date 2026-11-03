@@ -288,6 +288,15 @@ class Tournament(models.Model):
             "tournament's other volunteers may accept or decline a volunteer request."
         ),
     )
+    referees_may_decide_requests = models.BooleanField(
+        "Referees may decide volunteer requests",
+        default=True,
+        help_text=(
+            "Every referee of the tournament may accept or decline a volunteer request, so "
+            "people can be added as they show up. Like any approver who is not a host, a "
+            "referee can only give the roles they hold themselves."
+        ),
+    )
     external_ref = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

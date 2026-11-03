@@ -7,6 +7,7 @@ from django.utils import timezone as dj_timezone
 
 from core.affiliation import OrganizationsField, add_regions_fields, clean_regions_fields
 from core.csv_import import MAX_ROWS
+from core.default_roles import assignable_keys, chosen_role_keys, role_ticks
 from core.forms.datetime import TournamentDateTimeField
 from core.models import League, Team
 from core.notifications import optin
@@ -287,6 +288,43 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
             note="Agreed to receive schedule emails (ticked on the referee form)",
         )
 
+    # -- the roles the login link grants (U007) ------------------------------------
+    @property
+    def roles_shown(self) -> bool:
+        """The posted form carried the role tick list (older posts leave the default)."""
+        return self.is_bound and bool(self.data.get("grant_roles_shown"))
+
+    @property
+    def chosen_roles(self) -> list[str] | None:
+        """The ticked roles this actor may give, or None when the tick list was not posted."""
+        if not self.roles_shown or self.recorded_by is None:
+            return None
+        return chosen_role_keys(
+            self.data.getlist("grant_roles"), self._tournament, self.recorded_by
+        )
+
+    @property
+    def role_ticks(self):
+        """The tick list for the template: the stored choice, the posted one, or the default."""
+        if self.is_bound and self.roles_shown:
+            ticked = self.data.getlist("grant_roles")
+        else:
+            ticked = self.instance.login_roles  # None: the tournament's default roles
+        return role_ticks(self._tournament, self.recorded_by, ticked=ticked)
+
+    def _stored_login_roles(self):
+        """What to store for the later, actorless grant at the person's first login."""
+        chosen = self.chosen_roles
+        if chosen is None:
+            return self.instance.login_roles
+        # Roles this actor cannot give (shown disabled) stay as another host set them.
+        kept = [
+            key
+            for key in self.instance.login_roles or ()
+            if key not in assignable_keys(self.recorded_by, self._tournament)
+        ]
+        return [*chosen, *[key for key in kept if key not in chosen]]
+
     def clean(self):
         cleaned = super().clean()
         self.instance.regions = clean_regions_fields(self)
@@ -362,6 +400,7 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
         )
         email = self.cleaned_data.get("email", "")
         self.instance.login_email = email
+        self.instance.login_roles = self._stored_login_roles() if email else None
         if not email:
             self.instance.user = None
         else:

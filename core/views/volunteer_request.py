@@ -22,7 +22,13 @@ from django.views.generic.edit import FormView
 from django_ratelimit.core import is_ratelimited
 
 from core.archive import TournamentArchived, lock_tournament
-from core.default_roles import HOST_ADDED, SELF_ADDED, grant_default_roles
+from core.default_roles import (
+    HOST_ADDED,
+    SELF_ADDED,
+    chosen_role_keys,
+    grant_default_roles,
+    role_ticks,
+)
 from core.mixins import LoginRequiredVisibleMixin, RoleRequiredMixin, archived_response
 from core.models import PendingToast, VolunteerRequest
 from core.models_volunteer import Volunteer
@@ -251,8 +257,9 @@ class _VolunteerRequestDeciderMixin(RoleRequiredMixin):
 class VolunteerRequestDecideView(_VolunteerRequestDeciderMixin, View):
     """POST ``action=approve|deny`` on one of the tournament's pending volunteer requests.
 
-    Accepting makes a volunteer record with the tournament's default roles, and a referee if
-    they ticked refereeing.
+    Accepting makes a volunteer record with the roles the approver ticked (default: the
+    tournament's default roles; never more than the approver may give: a host any staff role,
+    anyone else the roles they hold themselves), and a referee if they ticked refereeing.
     """
 
     http_method_names = ["post"]
@@ -357,14 +364,29 @@ class VolunteerRequestDecideView(_VolunteerRequestDeciderMixin, View):
                 league_type=sports.pop() if len(sports) == 1 else "",
                 preferences=req.note,
             )
-        peer = self.decider == PEER
+        actor = self.request.user
+        post = self.request.POST
+        if post.get("grant_roles_shown"):
+            keys = chosen_role_keys(post.getlist("grant_roles"), tournament, actor)
+        else:
+            # No tick list posted: the pre-ticked defaults, still only what the approver may give.
+            keys = [
+                tick.key
+                for tick in role_ticks(
+                    tournament,
+                    actor,
+                    added_by=SELF_ADDED if self.decider == PEER else HOST_ADDED,
+                )
+                if tick.checked
+            ]
         grant_default_roles(
             self.request,
             tournament,
             user,
-            actor=None if peer else self.request.user,
-            added_by=SELF_ADDED if peer else HOST_ADDED,
-            granted_by=self.request.user,
+            actor=actor,
+            granted_by=actor,
+            reason="volunteer request approved",
+            keys=keys,
         )
 
     def _notify_approved(self, req):

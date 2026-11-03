@@ -640,11 +640,15 @@ EXCEPTIONS: dict[str, Rule] = {
         denied=Outcome.NOT_FOUND,
     ),
     "tournament:volunteer_request_decide": Rule(
-        lambda c, w: any(
-            {Cap.TOURNAMENT_SETTINGS, Cap.VOLUNTEERS_MANAGE} & c.caps(sport)
-            for sport in (SOCCER, RESCUE)
+        lambda c, w: (
+            c.referee_linked
+            or any(
+                {Cap.TOURNAMENT_SETTINGS, Cap.VOLUNTEERS_MANAGE} & c.caps(sport)
+                for sport in (SOCCER, RESCUE)
+            )
         ),
-        "hosts, or a committee (the world's request names no league); other volunteers are "
+        "hosts, a committee (the world's request names no league), or a referee of the "
+        "tournament (Q11, referees_may_decide_requests is on by default); other volunteers are "
         "tested in test_volunteer_request_views.py",
     ),
     "tournament:volunteer_request": Rule(
