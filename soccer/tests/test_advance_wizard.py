@@ -526,7 +526,9 @@ class TestSourceWithoutResults:
         html = host_client.get(url).content.decode()
         assert 'data-advance-reason="source_no_results"' in html
         assert "has no results yet" in html
-        assert "advance/preview/" not in html
+        # The to-do list may name the step, marked as waiting; the stage row has no link.
+        for hit in re.finditer("advance/preview/", html):
+            assert "todo-wait" in html[hit.end() : hit.end() + 400]
 
     def test_the_wizard_refuses_at_every_step(self, host_client, advanceable):
         target = self._target(advanceable)
