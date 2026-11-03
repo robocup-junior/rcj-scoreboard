@@ -206,6 +206,7 @@ TAGS: dict[str, Tags] = {
     ),  # league is null for a tournament-wide role
     "core.VolunteerEvent": _none(SETUP, "volunteer setup"),
     "core.VolunteerAssignment": _none(SETUP, "volunteer setup"),
+    "core.TodoDismissal": _none(SETUP, "the to-do list is shared by the whole tournament"),
     "soccer.Match": Tags(
         GAMEPLAY,
         leagues=("stage__league_id",),
