@@ -2,8 +2,9 @@ from django import forms
 from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
+from django.core.exceptions import ValidationError
 
-from core.archive import lock_tournament
+from core.archive import TournamentArchived, lock_tournament
 from core.contact_retention import purge_unconsented_messaging
 from core.forms.team import TeamContactForm
 from core.forms.tournament import clean_league_type_scoring, rescue_subleague_field
@@ -175,6 +176,13 @@ class StageModelAdmin(admin.ModelAdmin):
     readonly_fields = ("created_at",)
 
 
+MESSAGING_CONTACT_FIELDS = frozenset({"discord_handle", "phone", "consent", "keep_after_archive"})
+ARCHIVED_MESSAGING_MESSAGE = (
+    "This tournament is archived, so team contacts' Discord handles, phone numbers and consent "
+    "cannot be added or changed. Nothing was saved."
+)
+
+
 class TeamContactInline(admin.TabularInline):
     model = TeamContact
     form = TeamContactForm
@@ -199,6 +207,24 @@ class TeamContactInline(admin.TabularInline):
         class UserFormSet(formset):
             def get_form_kwargs(self, index):
                 return {**super().get_form_kwargs(index), "user": request.user}
+
+            def clean(self):
+                super().clean()
+                if not self._writes_messaging() or not self.instance.league_id:
+                    return
+                # The admin changeform is one transaction, so the lock lasts until the save.
+                # refuse_archived is left at its default: archived tournaments are refused here.
+                try:
+                    lock_tournament(self.instance.league.tournament_id)
+                except TournamentArchived as exc:
+                    raise ValidationError(ARCHIVED_MESSAGING_MESSAGE) from exc
+
+            def _writes_messaging(self):
+                return any(
+                    not form.cleaned_data.get("DELETE")
+                    and MESSAGING_CONTACT_FIELDS.intersection(form.changed_data)
+                    for form in self.forms
+                )
 
         return UserFormSet
 

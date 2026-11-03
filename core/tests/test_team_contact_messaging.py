@@ -325,3 +325,96 @@ def test_archived_tournament_refuses_edit_of_contact_fields(host_client, tournam
     assert host_client.post(_edit_url(team), _post(team, [row])).status_code == 423
     contact.refresh_from_db()
     assert contact.discord_handle == "wolf"
+
+
+def test_changing_the_person_clears_consent_and_keep(host_client, team):
+    contact = _contact(team, "old@example.test", name="Old Mentor", keep_after_archive=True)
+    row = {
+        "id": str(contact.pk),
+        "kind": "mentor",
+        "name": "New Mentor",
+        "email": "new@example.test",
+        "consent": "on",
+        "keep_after_archive": "on",
+    }
+    assert host_client.post(_edit_url(team), _post(team, [row])).status_code == 302
+    contact.refresh_from_db()
+    assert (contact.email, contact.name) == ("new@example.test", "New Mentor")
+    assert contact.consent_at is None and contact.consent_by is None
+    assert contact.consent_source == "" and contact.keep_after_archive is False
+
+
+def test_changing_the_person_with_a_phone_is_refused_and_keeps_consent(host_client, team):
+    contact = _contact(team, "old@example.test", name="Old", phone="+436601234567")
+    before = contact.consent_at
+    row = {
+        "id": str(contact.pk),
+        "kind": "mentor",
+        "name": "New",
+        "email": "new@example.test",
+        "phone": "+436609999999",
+        "consent": "on",
+    }
+    response = host_client.post(_edit_url(team), _post(team, [row]))
+    assert response.status_code == 400
+    assert "consent was cleared" in response.content.decode()
+    contact.refresh_from_db()
+    assert contact.email == "old@example.test"
+    assert (contact.phone, contact.consent_at) == ("+436601234567", before)
+
+
+def test_changing_only_the_phone_keeps_consent(host_client, team):
+    contact = _contact(team, "same@example.test", name="Same", phone="+436601234567")
+    before = (contact.consent_at, contact.consent_by_id)
+    row = {
+        "id": str(contact.pk),
+        "kind": "mentor",
+        "name": "Same",
+        "email": "same@example.test",
+        "phone": "+436609999999",
+        "consent": "on",
+    }
+    assert host_client.post(_edit_url(team), _post(team, [row])).status_code == 302
+    contact.refresh_from_db()
+    assert contact.phone == "+436609999999"
+    assert (contact.consent_at, contact.consent_by_id) == before
+
+
+def _admin_contact_data(team, **row):
+    return {
+        "name": team.name,
+        "league": team.league_id,
+        "country": "SK",
+        "organizations": "[]",
+        "regions": "[]",
+        "contacts-TOTAL_FORMS": "1",
+        "contacts-INITIAL_FORMS": "0",
+        "contacts-MIN_NUM_FORMS": "0",
+        "contacts-MAX_NUM_FORMS": "1000",
+        "contacts-0-email": "late@example.test",
+        "contacts-0-kind": "member",
+        **{f"contacts-0-{key}": value for key, value in row.items()},
+    }
+
+
+def test_admin_refuses_contact_messaging_on_an_archived_tournament(admin_client, tournament, team):
+    tournament.is_archived = True
+    tournament.save()
+    url = reverse("admin:core_team_change", args=[team.pk])
+    data = _admin_contact_data(team, discord_handle="late.one", consent="on")
+    response = admin_client.post(url, data)
+    assert response.status_code == 200
+    assert "tournament is archived" in response.content.decode()
+    assert not team.contacts.exists()
+    data = _admin_contact_data(team, phone="+436601234567", consent="on")
+    assert admin_client.post(url, data).status_code == 200
+    assert not team.contacts.exists()
+
+
+def test_admin_still_saves_contact_names_on_an_archived_tournament(admin_client, tournament, team):
+    tournament.is_archived = True
+    tournament.save()
+    url = reverse("admin:core_team_change", args=[team.pk])
+    response = admin_client.post(url, _admin_contact_data(team))
+    assert response.status_code == 302
+    assert team.contacts.get().email == "late@example.test"
