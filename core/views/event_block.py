@@ -1,8 +1,8 @@
 """Event blocks: blocked periods, lunch windows and calendar notes (#388 B3).
 
-A block with no league applies to every league and only hosts may change it; a block
-scoped to a league may also be changed by whoever can edit that league's schedule (its
-sport committee). Every write re-checks the archive on the locked tournament row.
+A block with no leagues applies to every league and only hosts may change it; a block
+limited to some leagues may be changed by whoever can edit the schedule of every one of them
+(its sport committee, for one league). Every write re-checks the archive on the locked tournament row.
 """
 
 from functools import cached_property
@@ -15,7 +15,6 @@ from django.views.generic.edit import CreateView, UpdateView
 from core.archive_views import TournamentLockedPostMixin
 from core.crud import ConfirmDeleteView, FormPageMixin
 from core.forms.event_block import EventBlockForm
-from core.ical.apply import record_hand_deletion
 from core.mixins import CapabilityRequiredMixin, role_denied_message
 from core.nav import safe_next_url
 from core.roles import Cap
@@ -40,9 +39,10 @@ class _BlockAccessMixin(CapabilityRequiredMixin):
         return Cap.TOURNAMENT_SETTINGS in self.staff.caps()
 
     def can_edit(self, block) -> bool:
-        if block.league_id is None:
+        leagues = list(block.leagues.all())
+        if not leagues:
             return self.is_host
-        return Cap.SCHEDULE_EDIT in self.staff.caps(block.league)
+        return all(Cap.SCHEDULE_EDIT in self.staff.caps(league) for league in leagues)
 
 
 class EventBlockListView(_BlockAccessMixin, TemplateView):
@@ -50,7 +50,7 @@ class EventBlockListView(_BlockAccessMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        blocks = list(self.tournament.event_blocks.select_related("league", "source"))
+        blocks = list(self.tournament.event_blocks.prefetch_related("leagues"))
         for block in blocks:
             block.editable = self.can_edit(block)
         ctx["days"] = [(day, list(rows)) for day, rows in groupby(blocks, key=lambda b: b.date)]
@@ -60,28 +60,29 @@ class EventBlockListView(_BlockAccessMixin, TemplateView):
 
 class _BlockObjectMixin(TournamentLockedPostMixin, _BlockAccessMixin):
     """Edit and delete: the gate is the block's own scope. A league block asks for
-    ``schedule.edit`` in that league; a block for every league asks for a host."""
+    ``schedule.edit`` in each of its leagues; a block for every league asks for a host."""
 
     required_caps = Cap.SCHEDULE_EDIT
 
     @cached_property
     def block(self):
         return get_object_or_404(
-            self.tournament.event_blocks.select_related("league"), pk=self.kwargs["pk"]
+            self.tournament.event_blocks.prefetch_related("leagues"), pk=self.kwargs["pk"]
         )
 
     def capability_league(self):
-        return self.block.league
+        # The permission rule is in ``has_required_role``; this names a league for the gate.
+        return next(iter(self.block.leagues.all()), None)
 
     def has_required_role(self, user, tournament) -> bool:
-        if self.block.league_id is None:
-            return self.is_host
-        return super().has_required_role(user, tournament)
+        return self.can_edit(self.block)
 
     def permission_denied_message(self) -> str:
-        if self.block.league_id is None:
+        if self.block.is_global:
             return role_denied_message("hosts", self.tournament)
-        return super().permission_denied_message()
+        return role_denied_message(
+            "hosts and the editors of every league it covers", self.tournament
+        )
 
     def get_object(self, queryset=None):
         return self.block
@@ -121,7 +122,7 @@ class EventBlockCreateView(
 
     def get_initial(self):
         """The calendar pre-fills a block from the range picked on it (``date``, ``start``,
-        ``end``, optionally ``kind`` and ``league``); the form validates every value."""
+        ``end``, optionally ``kind`` and ``leagues``); the form validates every value."""
         get = self.request.GET
         initial = super().get_initial()
         for param, name in (
@@ -129,11 +130,12 @@ class EventBlockCreateView(
             ("start", "starts_at"),
             ("end", "ends_at"),
             ("kind", "kind"),
-            ("league", "league"),
             ("name", "name"),
         ):
             if get.get(param):
                 initial[name] = get[param]
+        if get.getlist("leagues"):
+            initial["leagues"] = get.getlist("leagues")
         return initial
 
     def get_success_url(self):
@@ -152,18 +154,7 @@ class EventBlockDeleteView(_BlockObjectMixin, ConfirmDeleteView):
         return f"Delete block: {self.object.name}"
 
     def get_confirm_warning(self):
-        text = (
+        return (
             "Matches already placed stay where they are; the block just stops applying "
             "to automatic placement."
         )
-        if self.object.source_event_id:
-            text += (
-                " It was imported from a calendar: it stays deleted when the calendar syncs, "
-                "and you can bring it back from the calendar's page (Hidden by hand)."
-            )
-        return text
-
-    def form_valid(self, form):
-        # Runs inside the locked transaction of ``ConfirmDeleteView.post``.
-        record_hand_deletion(self.object, actor=self.request.user)
-        return super().form_valid(form)

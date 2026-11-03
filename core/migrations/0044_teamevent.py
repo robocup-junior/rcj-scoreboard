@@ -8,7 +8,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0044_ical_public_override_hand_deleted_held_plan'),
+        ('core', '0043_eventblock_soft_public'),
         ('soccer', '0050_team_rest'),
     ]
 

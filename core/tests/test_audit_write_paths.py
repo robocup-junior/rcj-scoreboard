@@ -54,10 +54,6 @@ NO_LOG_NEEDED = {
         "notification recipient/item states are derived planner cursors and delivery dedupe "
         "state, not user-authored tournament changes; delivery rows are separately processed"
     ),
-    "core/ical/sync.py::_finish": (
-        "CalendarSyncRun rows are retained operational sync history, deliberately not auditlog "
-        "models; clearing a superseded held_plan expires a pending apply proposal"
-    ),
 }
 
 

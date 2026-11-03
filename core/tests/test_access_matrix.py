@@ -37,9 +37,8 @@ from django.urls import URLPattern, URLResolver, get_resolver, reverse
 from PIL import Image
 
 from core.ical.links import get_or_create_link
-from core.ical_models import CalendarFeed, HandDeletedBlock, ImportedEvent
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
-from core.models import EventBlock, League, TeamEvent
+from core.models import League, TeamEvent
 from core.roles import REVIEWER_ROLE, ROLES, Cap, Sport
 from core.tests.factories import (
     FieldFactory,
@@ -54,6 +53,7 @@ from core.tests.factories import (
     VolunteerEventFactory,
     VolunteerFactory,
     VolunteerRoleFactory,
+    make_event_block,
 )
 from rescue.constants import (
     RESCUE_APP_LABEL,
@@ -228,17 +228,6 @@ CAPABILITIES = {
     "tournament:calendar": CapabilityRule(Cap.SCHEDULE_VIEW, None),
     "tournament:calendar_paint": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
     "tournament:event_block_create": CapabilityRule(Cap.SCHEDULE_EDIT, None),
-    "tournament:calendar_feeds": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
-    "tournament:calendar_feed_create": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
-    "tournament:calendar_feed_preview": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
-    "tournament:calendar_feed_detail": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
-    "tournament:calendar_feed_edit": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
-    "tournament:calendar_feed_delete": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
-    "tournament:calendar_feed_sync": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
-    "tournament:calendar_feed_event_kind": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
-    "tournament:calendar_feed_event_public": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
-    "tournament:calendar_feed_restore_block": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
-    "tournament:calendar_feed_block_resync": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:ical_links": CapabilityRule(Cap.SCHEDULE_VIEW, None),
     "tournament:ical_link_create": CapabilityRule(Cap.SCHEDULE_VIEW, None),
     # A link's own league decides (the whole-event link: hosts only, tested in test_ical_export.py).
@@ -723,15 +712,11 @@ class World:
     volunteer_event: object
     event_block: dict  # sport -> a block scoped to that sport's league
     export_link: dict  # sport -> an active calendar link of that sport's league
-    calendar_feed: object
-    imported_event: object
-    feed_block: object
-    hand_deleted: object
     team_event: dict  # sport -> a team event for that sport's league
 
 
 def _event_block(tournament, league):
-    return EventBlock.objects.create(
+    return make_event_block(
         tournament=tournament,
         league=league,
         name="Block",
@@ -740,43 +725,6 @@ def _event_block(tournament, league):
         ends_at=datetime.time(10),
         grid_after="keep",
     )
-
-
-def _feed_world(tournament):
-    now = datetime.datetime(2026, 11, 1, tzinfo=datetime.UTC)
-    feed = CalendarFeed.objects.create(
-        tournament=tournament, name="Venue", url="https://calendar.example.org/private/x.ics"
-    )
-    event = ImportedEvent.objects.create(
-        feed=feed,
-        uid="u1",
-        summary="Thing",
-        starts_at=now,
-        ends_at=now + datetime.timedelta(hours=1),
-        source_hash="h",
-        kind="info",
-        last_seen_at=now,
-    )
-    block = EventBlock.objects.create(
-        tournament=tournament,
-        name="Thing",
-        date=tournament.start_date,
-        starts_at=datetime.time(9),
-        ends_at=datetime.time(10),
-        kind="info",
-        source=feed,
-        source_event=event,
-    )
-    marker = HandDeletedBlock.objects.create(
-        feed=feed,
-        source_event=event,
-        date=tournament.start_date + datetime.timedelta(days=1),
-        name="Thing",
-        starts_at=datetime.time(9),
-        ends_at=datetime.time(10),
-        kind="info",
-    )
-    return feed, event, block, marker
 
 
 def _team_event(tournament, league, team):
@@ -798,7 +746,6 @@ def _team_event(tournament, league, team):
 
 def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
     tournament = TournamentFactory(is_public=public)
-    feed, imported_event, feed_block, hand_deleted = _feed_world(tournament)
     so = LeagueFactory(tournament=tournament, abbrev="SO", league_type=League.Type.SOCCER)
     rl = LeagueFactory(tournament=tournament, abbrev="RL", league_type=League.Type.RESCUE)
 
@@ -890,10 +837,6 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
             SOCCER: _event_block(tournament, so),
             RESCUE: _event_block(tournament, rl),
         },
-        calendar_feed=feed,
-        imported_event=imported_event,
-        feed_block=feed_block,
-        hand_deleted=hand_deleted,
         export_link={
             SOCCER: get_or_create_link(tournament, "league", league=so)[0],
             RESCUE: get_or_create_link(tournament, "league", league=rl)[0],
@@ -909,7 +852,6 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
 _PK_KINDS = [
     ("/blocks/<int:pk>/", "event_block"),
     ("/calendar/links/<int:pk>/", "export_link"),
-    ("/calendar/feeds/<int:pk>/", "calendar_feed"),
     ("/team-events/<int:pk>/", "team_event"),
     ("/volunteers/setup/roles/<int:pk>/", "volunteer_role"),
     ("/volunteers/setup/events/<int:pk>/", "volunteer_event"),
@@ -959,7 +901,6 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "volunteer_event": world.volunteer_event,
             "event_block": world.event_block[sport],
             "export_link": world.export_link[sport],
-            "calendar_feed": world.calendar_feed,
             "team_event": world.team_event[sport],
         }[kind].pk
 
@@ -989,9 +930,6 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
         "slot_pk": world.slot.pk,
         "token": world.profile.access_token,
         "key": world.answer_image.access_key,
-        "event_pk": world.imported_event.pk,
-        "block_pk": world.feed_block.pk,
-        "marker_pk": world.hand_deleted.pk,
     }
     kwargs = {}
     for name in route.kwarg_names:

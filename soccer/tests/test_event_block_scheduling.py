@@ -6,8 +6,7 @@ import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
 
-from core.models import EventBlock
-from core.tests.factories import LeagueFactory, StageFactory
+from core.tests.factories import LeagueFactory, StageFactory, make_event_block
 from soccer.grid import Block, Grid
 from soccer.models import Match
 from soccer.schedule_changes import OFF_GRID, ScheduleChange, ScheduleChangeError, change_schedule
@@ -38,7 +37,7 @@ def block(tournament, start, end, **kwargs):
     if kwargs.get("kind", "blocked") != "blocked":
         defaults["grid_after"] = ""
     defaults.update(date=tournament.start_date, starts_at=start, ends_at=end)
-    return EventBlock.objects.create(tournament=tournament, **{**defaults, **kwargs})
+    return make_event_block(tournament=tournament, **{**defaults, **kwargs})
 
 
 def starts(*matches):

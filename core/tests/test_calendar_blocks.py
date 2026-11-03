@@ -6,7 +6,7 @@ import pytest
 from django.urls import reverse
 
 from core.models import EventBlock
-from core.tests.factories import LeagueFactory
+from core.tests.factories import LeagueFactory, make_event_block
 
 pytestmark = pytest.mark.django_db
 
@@ -27,7 +27,7 @@ def make(tournament, **kwargs):
         "kind": "blocked",
         "grid_after": "restart",
     }
-    return EventBlock.objects.create(tournament=tournament, **{**defaults, **kwargs})
+    return make_event_block(tournament=tournament, **{**defaults, **kwargs})
 
 
 def create_url(tournament, **query):
@@ -56,7 +56,7 @@ def test_saving_goes_back_to_the_calendar(host_client, tournament):
             "starts_at": "11:00",
             "ends_at": "11:15",
             "kind": "info",
-            "league": "",
+            "leagues": [],
             "grid_after": "",
             "custom_start": "",
         },
