@@ -325,11 +325,14 @@ def auto_seed_from_source(
     confirm_cut: ConfirmedCutSnapshot | None = None,
     actor=None,
     selected_team_ids=None,
+    keep_seed_order=None,
 ) -> AutoSeedResult:
     """Replace ``target_stage``'s entries with the source's top-N by standings.
 
     ``selected_team_ids`` is the host's own selection (Advance): those teams advance, seeded
     by the source standings, whatever the supply or the cut; the tie confirm does not apply.
+    ``keep_seed_order`` (team ids, only with a selection) puts those teams first in that
+    order, so seeds the host set by hand survive; the other selected teams follow by rank.
 
     Raises ``AutoSeedTieAtCut`` when the fallback decided the cut and ``confirm_cut``
     does not match the live snapshot exactly.
@@ -362,10 +365,14 @@ def auto_seed_from_source(
             return _seed_selection(
                 target, source, config, plan.suggested_ids, actor, tied_at_cut=plan.tied_run
             )
-        return _seed_selection(target, source, config, selected_team_ids, actor)
+        return _seed_selection(
+            target, source, config, selected_team_ids, actor, keep_seed_order=keep_seed_order
+        )
 
 
-def _seed_selection(target, source, config, selected_team_ids, actor, tied_at_cut=()):
+def _seed_selection(
+    target, source, config, selected_team_ids, actor, tied_at_cut=(), keep_seed_order=None
+):
     _assert_source_settled(source)
     rows, _ = source_ranking(source)
     # Mirrors run_state's SOURCE_STANDINGS_UNORDERED gate.
@@ -375,6 +382,10 @@ def _seed_selection(target, source, config, selected_team_ids, actor, tied_at_cu
             "to seed a stage from an unordered standings list."
         )
     resolved = _resolve_selection(target, source, rows, selected_team_ids)
+    if keep_seed_order:
+        first = {t: i for i, t in enumerate(keep_seed_order)}
+        # Stable sort: kept teams in their hand-set order, everyone else after, by rank.
+        resolved = sorted(resolved, key=lambda row: first.get(row.team.pk, len(first)))
     suggestion = selection_plan(target, source)
     pre_ticked = {row.team.pk: row.team.name for row in suggestion.suggested}
     withdrawn = _withdrawn_ids(source)

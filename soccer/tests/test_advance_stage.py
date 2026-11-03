@@ -132,16 +132,17 @@ class TestConfirm:
         assert "<strong>seed</strong>" in _report(host_client, _advance(host_client, target))
         assert not target.entries.exists()
 
-    def test_non_adjacent_target_is_refused_before_seeding(self, host_client, advanceable, league):
-        # auto_seed_from_source would seed a non-adjacent target; only the view guard stops it.
+    def test_a_non_adjacent_source_named_by_the_stage_is_advanced_from(
+        self, host_client, advanceable, league
+    ):
+        # "Teams come from" names the source; a stage in between does not stop it.
         target = advanceable()
         target.order = 3
         target.save(update_fields=["order"])
         StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN, order=2)
         report = _report(host_client, _advance(host_client, target))
-        assert "direct-next" in report
-        assert not target.entries.exists()
-        assert not Match.objects.filter(stage=target).exists()
+        assert "direct-next" not in report
+        assert target.entries.count() == 4
 
     def test_generator_failure_keeps_seeded_entries(self, host_client, advanceable, monkeypatch):
         def boom(stage, *, actor=None, fingerprint=None, edits=None):

@@ -322,9 +322,32 @@ class TestTeamsStep:
         assert _seeded(target)[0] == "Team4"
         _teams_step(host_client, target, "Team1", "Team2", "Team3", "Team4")
         assert _seeded(target)[0] == "Team4"
-        # Other teams: seeded from the ranking again.
-        _teams_step(host_client, target, "Team1", "Team2", "Team3", "Team5")
-        assert _seeded(target) == ["Team1", "Team2", "Team3", "Team5"]
+
+    def test_a_changed_team_set_keeps_the_seeds_the_host_set_for_the_teams_that_stay(
+        self, host_client, advanceable
+    ):
+        target = advanceable(n=6, size=4)
+        _teams_step(host_client, target, "Team1", "Team2", "Team3", "Team4")
+        entry = StageEntry.objects.get(stage=target, team=_team(target, "Team4"))
+        host_client.post(_url(target, "soccer:advance_seeding"), {f"seed-{entry.pk}": 1})
+        assert _seeded(target) == ["Team4", "Team1", "Team2", "Team3"]
+        # Team3 out, Team5 in: Team4 stays first, the others keep their order, the new team
+        # comes after them.
+        resp = _teams_step(host_client, target, "Team1", "Team2", "Team4", "Team5")
+        assert _seeded(target) == ["Team4", "Team1", "Team2", "Team5"]
+        assert any("kept" in m for m in _flashes(resp))
+        # Dropping the hand-seeded team leaves the rest in their order.
+        _teams_step(host_client, target, "Team1", "Team2", "Team5", "Team6")
+        assert _seeded(target) == ["Team1", "Team2", "Team5", "Team6"]
+
+    def test_a_changed_team_set_without_hand_seeds_is_seeded_from_the_ranking(
+        self, host_client, advanceable
+    ):
+        target = advanceable(n=6, size=4)
+        _teams_step(host_client, target, "Team2", "Team3", "Team4", "Team5")
+        assert _seeded(target) == ["Team2", "Team3", "Team4", "Team5"]
+        _teams_step(host_client, target, "Team1", "Team2", "Team3", "Team4")
+        assert _seeded(target) == ["Team1", "Team2", "Team3", "Team4"]
 
     def test_too_few_teams_are_refused_and_nothing_is_written(self, host_client, advanceable):
         target = advanceable(n=6, size=4)

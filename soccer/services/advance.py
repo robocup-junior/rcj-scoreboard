@@ -30,12 +30,6 @@ from soccer.services.auto_seed import (
     source_ranking,
 )
 
-NON_ADJACENT_ERROR = (
-    "Advance flow currently supports only direct-next SE targets "
-    "(source stage order + 1). Open an issue if your tournament "
-    "needs non-adjacent advance."
-)
-
 
 @dataclass
 class AdvanceState:
@@ -82,11 +76,6 @@ def advance_state(target: Stage) -> AdvanceState:
         return state.block(
             Reason.TARGET_SOURCE_INVARIANTS_BROKEN, "Source and target are in different leagues."
         )
-    following = (
-        Stage.objects.filter(league=source.league, order__gt=source.order).order_by("order").first()
-    )
-    if following is None or following.pk != target.pk:
-        return state.block(Reason.TARGET_SOURCE_INVARIANTS_BROKEN, NON_ADJACENT_ERROR)
     # A bracket planned ahead (rows without teams) is filled by Advance.
     if any(not is_planned_row(m) for m in Match.objects.filter(stage=target)):
         return state.block(
@@ -182,6 +171,8 @@ class SelectionSaved:
     #: False when the ticked teams were already the stage's teams: nothing was written, so a
     #: seed order the host set earlier is kept.
     changed: bool
+    #: True when seeds the host set by hand were kept for the teams that stayed in.
+    kept_manual_seeds: bool = False
 
 
 def save_team_selection(target: Stage, selected_team_ids, *, actor=None) -> SelectionSaved:
@@ -195,8 +186,15 @@ def save_team_selection(target: Stage, selected_team_ids, *, actor=None) -> Sele
     current = active_entries(target)
     if current and {e.team_id for e in current} == set(ids):
         return SelectionSaved(len(current), changed=False)
-    result = auto_seed_from_source(target, actor=actor, selected_team_ids=ids)
-    return SelectionSaved(len(result.entries), changed=True)
+    # Seeds the host set by hand survive a change of the team set: the teams that stay in keep
+    # their order. Seeds that are just the ranking order are recomputed with the new set.
+    keep_order = None
+    if current and [e.team_id for e in current] != ranked_order(target, current):
+        keep_order = [e.team_id for e in current if e.team_id in set(ids)]
+    result = auto_seed_from_source(
+        target, actor=actor, selected_team_ids=ids, keep_seed_order=keep_order
+    )
+    return SelectionSaved(len(result.entries), changed=True, kept_manual_seeds=bool(keep_order))
 
 
 def ranked_order(target: Stage, entries: list[StageEntry]) -> list[int]:

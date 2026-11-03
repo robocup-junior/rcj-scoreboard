@@ -188,7 +188,12 @@ class AdvanceTeamsView(_WizardView, View):
             messages.success(
                 request,
                 f"{saved.count} team{pluralize(saved.count)} selected, seeded by the "
-                f"ranking in {state.source.name}.",
+                f"ranking in {state.source.name}."
+                + (
+                    " The seeds you set by hand for the teams that stay are kept."
+                    if saved.kept_manual_seeds
+                    else ""
+                ),
             )
         return redirect(self.url("soccer:advance_seeding"))
 
