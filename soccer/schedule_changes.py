@@ -41,14 +41,24 @@ from soccer.scheduling import (
     rest_gap,
 )
 
+# The grid warning has no ``schedule_problems`` kind (it is not a placement problem).
+OFF_GRID = "off_grid"
+CONFIRMABLE_KINDS = frozenset({BLOCKED_PERIOD, TEAM_REST, OFF_GRID})
+
 
 class ScheduleChangeError(Exception):
-    """``needs_confirm``: only blocked-period warnings stand in the way; a host may confirm."""
+    """``needs_confirm``: only warnings stand in the way; a host may confirm them.
 
-    def __init__(self, errors, *, stale=False, needs_confirm=False):
+    ``confirm_kinds`` is the set of warning kinds (``TEAM_REST``, ``BLOCKED_PERIOD``,
+    ``OFF_GRID``) the host has now been shown or already confirmed. Posting it back with the
+    confirmation accepts exactly those kinds, so a kind the host never saw asks again.
+    """
+
+    def __init__(self, errors, *, stale=False, needs_confirm=False, confirm_kinds=frozenset()):
         self.errors = errors
         self.stale = stale
         self.needs_confirm = needs_confirm
+        self.confirm_kinds = frozenset(confirm_kinds)
         super().__init__(" ".join(errors))
 
 
@@ -301,7 +311,7 @@ def _apply_changes(
     changes,
     *,
     persist,
-    confirm_blocked=False,
+    confirmed_kinds=frozenset(),
     confirm_grid=False,
     check_grid=False,
     accepted_problems=frozenset(),
@@ -347,16 +357,16 @@ def _apply_changes(
             if label := off_grid_label(placement, state):
                 grid_confirmed[placement.match.pk] = label
 
-    # ``confirm_blocked`` accepts every warning; ``accepted_problems`` only the named
-    # ``(match pk, kind)`` pairs, so a confirmed rest clash does not also wave a blocked period.
+    # ``confirmed_kinds`` accepts the warning kinds the host saw; ``accepted_problems`` only
+    # the named ``(match pk, kind)`` pairs. A confirmed rest clash never waves a blocked period.
     def _accepted(kind, pk):
-        return confirm_blocked or (pk, kind) in accepted_problems
+        return kind in confirmed_kinds or (pk, kind) in accepted_problems
 
     open_blocked = {
         pk: label for pk, label in confirmed.items() if not _accepted(BLOCKED_PERIOD, pk)
     }
     open_rest = {pk: who for pk, who in rest_confirmed.items() if not _accepted(TEAM_REST, pk)}
-    open_grid = {} if confirm_grid or confirm_blocked else dict(grid_confirmed)
+    open_grid = {} if confirm_grid or OFF_GRID in confirmed_kinds else dict(grid_confirmed)
     if open_blocked or open_rest or open_grid:
         by_pk = {p.match.pk: p.match for p in placements}
         warnings = (
@@ -375,7 +385,21 @@ def _apply_changes(
                 for pk, label in open_grid.items()
             ]
         )
-        raise ScheduleChangeError(warnings, needs_confirm=True)
+        shown = {
+            kind
+            for kind, found in (
+                (BLOCKED_PERIOD, open_blocked),
+                (TEAM_REST, open_rest),
+                (OFF_GRID, open_grid),
+            )
+            if found
+        }
+        # Carry what was confirmed before as well, so confirming again does not re-ask it.
+        raise ScheduleChangeError(
+            warnings,
+            needs_confirm=True,
+            confirm_kinds=shown | (set(confirmed_kinds) & CONFIRMABLE_KINDS),
+        )
     if persist:
         for placement in placements:
             match = placement.match
@@ -466,7 +490,7 @@ def change_schedule(
     *,
     actor=None,
     persist=True,
-    confirm_blocked=False,
+    confirmed_kinds=frozenset(),
     confirm_grid=False,
     check_grid=False,
     accepted_problems=frozenset(),
@@ -474,15 +498,16 @@ def change_schedule(
 ):
     """All selected rows change together, or none do. Preview follows the same checks.
 
-    A slot that overlaps a blocked period is refused (``needs_confirm``) unless
-    ``confirm_blocked``; a confirmed placement is logged on the match. ``accepted_problems`` is
+    A warning (blocked period, team rest, off-grid) is refused (``needs_confirm``) unless its
+    kind is in ``confirmed_kinds``, the kinds the host was shown; a warning of another kind
+    asks again. A confirmed placement is logged on the match. ``accepted_problems`` is
     a set of ``(match pk, kind)`` pairs (``schedule_problems.TEAM_REST`` or ``BLOCKED_PERIOD``)
     the host confirmed: those pass, any other warning still stops the change.
     ``expected_versions`` (``{match pk: version}``) names other matches the change was checked
     against (a ripple's flagged ones); one that moved since is refused as stale.
     """
     kwargs = {
-        "confirm_blocked": confirm_blocked,
+        "confirmed_kinds": frozenset(confirmed_kinds),
         "confirm_grid": confirm_grid,
         "check_grid": check_grid,
         "accepted_problems": frozenset(accepted_problems),

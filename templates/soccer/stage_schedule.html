@@ -32,7 +32,7 @@
       {{ batch_form.minutes|render_with_error_aria }}<span>minutes</span>
       <button class="btn btn-primary" type="submit" data-batch-submit{% if schedule_stale %} disabled{% endif %}>Shift selected</button>
       <button class="btn" type="submit" formaction="{% url 'soccer:stage_ripple' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}" name="action" value="preview" data-batch-preview{% if schedule_stale %} disabled{% endif %}>Preview ripple</button>
-      {% if schedule_needs_confirm %}<button class="btn" type="submit" name="confirm_blocked" value="1">Confirm: shift them there anyway</button>{% endif %}
+      {% if schedule_needs_confirm %}{% for kind in schedule_confirm_kinds %}<input type="hidden" name="confirm_kinds" value="{{ kind }}">{% endfor %}<button class="btn" type="submit" name="confirm_blocked" value="1">Confirm: shift them there anyway</button>{% endif %}
     </div>
     <p id="{{ batch_form.minutes.auto_id }}_helptext" class="soccer-batch-hint" data-selection-hint>Select scheduled matches below. Use a negative number to start earlier. All selected matches move together.</p>
     {% if batch_form.minutes.errors %}<div id="{{ batch_form.minutes.id_for_label }}_errors" class="soccer-field-error">{{ batch_form.minutes.errors }}</div>{% endif %}

@@ -25,6 +25,7 @@ from soccer.schedule_changes import (
     resolve_match,
 )
 from soccer.schedule_forms import MatchScheduleForm
+from soccer.schedule_problems import TEAM_REST
 from soccer.scheduling import autoplace_stage, effective_match_duration, effective_match_timing
 from soccer.tests.factories import MatchRefereeFactory, RefereeTeamConflictFactory
 from soccer.tests.scheduling_helpers import (
@@ -751,7 +752,7 @@ def test_breaking_team_rest_by_hand_warns_then_confirms_and_logs(stage):
     match.refresh_from_db()
     assert match.scheduled_start is None
 
-    change_schedule([change(match, field, at(tournament, 9, 25))], confirm_blocked=True)
+    change_schedule([change(match, field, at(tournament, 9, 25))], confirmed_kinds={TEAM_REST})
 
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 9, 25)
