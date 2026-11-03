@@ -120,9 +120,16 @@ House style matches `rcj-slot-manager`.
      in `scripts/start-web.sh`, backgrounded); no manual step is needed.
 
      Robot photo originals uploaded before EXIF/GPS stripping existed are
-     cleaned by `python manage.py strip_robot_photo_metadata` (`--dry-run`
-     first to count). This is a manual one-time command, not run on each
-     start, because it reads every original. It is idempotent.
+     cleaned once, in the background, by `python manage.py
+     strip_robot_photo_metadata` from `scripts/start-web.sh`. It reads every
+     original, so it is guarded by a marker file on the media volume,
+     `$MEDIA_ROOT/.photo-metadata-stripped-v1`. The marker is written only
+     after the run succeeded (no failed photos); while it exists the step is
+     skipped. A failure is logged (`WARNING: maintenance step
+     strip_robot_photo_metadata failed`) and never blocks startup; with no
+     marker it is retried on the next start. The command is idempotent. To
+     run it again, delete the marker, or run it by hand (`--dry-run` first to
+     count).
 
      After a deploy that raises the Activity tag version (`TAG_VERSION` in
      `core/activity_tags.py`; #399), run
@@ -153,8 +160,10 @@ House style matches `rcj-slot-manager`.
   and recreates the containers.
 - `scripts/start-web.sh` waits for Postgres, runs
   `manage.py migrate --noinput` and `createcachetable`, starts
-  `backfill_robot_photo_thumbnails` in the background (idempotent; a failure
-  is logged as a `WARNING` and never stops startup), then execs gunicorn.
+  `backfill_robot_photo_thumbnails` and then, once, `strip_robot_photo_metadata`
+  (skipped when `$MEDIA_ROOT/.photo-metadata-stripped-v1` exists) in one
+  background job (a failure is logged as a `WARNING` and never stops startup),
+  then execs gunicorn.
   Other one-off commands are not run on start; see the manual list below.
 - Health: Docker probes `/healthz/` (200 = DB reachable, 503
   otherwise); `db` has a `pg_isready` healthcheck and `web` waits for
