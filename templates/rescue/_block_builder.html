@@ -1,0 +1,133 @@
+{# The visual block/question builder shared by the hand-in form and the survey editor. #}
+{# Inputs: builder_auto_id, json_name, flat (survey: one implicit block, no weights, #}
+{# no required flag), builder_blocks (as the "blocks-data" json_script by the includer), raw_blocks_json. #}
+{% load static %}
+<div class="panel mt-3" id="{{ builder_auto_id }}" data-block-builder{% if flat %} data-flat data-no-required data-descriptions{% endif %}{% if raw_blocks_json is not None %} data-start-json{% endif %}>
+  <div class="panel-head">
+    <div class="panel-title">{% if flat %}Questions{% else %}Blocks &amp; questions{% endif %}</div>
+    <div class="d-flex gap-2">
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-toggle-json>Edit as JSON</button>
+      <button type="button" class="btn btn-sm btn-primary" data-add-block>{% if flat %}+ Add question{% else %}+ Add block{% endif %}</button>
+    </div>
+  </div>
+  <div class="panel-body">
+    <div data-blocks-list></div>
+    <div data-json-fallback style="display:none;">
+      <label class="form-label">{% if flat %}Questions{% else %}Blocks{% endif %} (raw JSON)</label>
+      <textarea name="{{ json_name }}" class="form-control font-monospace" rows="20" spellcheck="false" data-json-textarea>
+{% if raw_blocks_json is not None %}{{ raw_blocks_json }}{% endif %}</textarea>
+      <div class="form-text">{% if flat %}A JSON array of questions: [{"question_id": "...", "type": "input|select|scale|file|teamVote|explanationOnly", "title": "...", "description": "...", "scale": {"least": 1, "most": 5}, "options": [{"key": "...", "label": "..."}], "teamvote_leagues": [1, 2]}]. Every question except instructional text must be answered.{% else %}A JSON array of blocks: [{"block_id": "...", "title": "...", "questions": [{"question_id": "...", "type": "input|select|scale|picture|movie|pdf|zip|file|url|explanationOnly", "title": "...", "required": true, ...}]}].{% endif %}</div>
+    </div>
+  </div>
+</div>
+
+
+<template data-question-template>
+  <div class="document-question-card border rounded p-3 mb-2" data-question-card>
+    <div class="row g-2 align-items-start">
+      <div class="col-md-3">
+        <label class="form-label">Type</label>
+        <select class="form-select form-select-sm" data-question-type>
+          <option value="input">Written answer</option>
+          <option value="select">Multiple choice</option>
+          <option value="scale">Scale (numeric rating)</option>
+          {% if flat %}
+          <option value="file">File upload</option>
+          <option value="teamVote">Vote for another team</option>
+          {% else %}
+          <option value="picture">Picture upload</option>
+          <option value="movie">Video upload</option>
+          <option value="pdf">PDF upload</option>
+          <option value="zip">Archive (zip) upload</option>
+          <option value="file">File upload (formats and size from the settings)</option>
+          <option value="url">Link (http or https)</option>
+          {% endif %}
+          <option value="explanationOnly">Instructional text only (no answer)</option>
+        </select>
+      </div>
+      <div class="col-md-6">
+        <label class="form-label">Question title / text</label>
+        <input type="text" class="form-control form-control-sm" data-question-title>
+      </div>
+      <div class="col-md-2 d-flex align-items-end" data-question-required-wrap>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" data-question-required>
+          <label class="form-check-label">Required</label>
+        </div>
+      </div>
+      <div class="col-md-1 d-flex gap-1 justify-content-end align-items-end">
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-move-question="-1" title="Move up">&uarr;</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-move-question="1" title="Move down">&darr;</button>
+        <button type="button" class="btn btn-sm btn-outline-danger" data-remove-question title="Remove">&times;</button>
+      </div>
+    </div>
+
+    <div class="mt-2" data-description-wrap style="display:none;">
+      <label class="form-label">Description (shown under the question, optional)</label>
+      <textarea class="form-control form-control-sm" rows="2" data-question-description></textarea>
+    </div>
+
+    <div class="mt-2" data-type-fields-teamvote style="display:none;">
+      <label class="form-label">Teams can vote for teams of these leagues (none ticked: every team)</label>
+      <div data-teamvote-leagues></div>
+    </div>
+
+    <div class="mt-2" data-type-fields-input style="display:none;">
+      <label class="form-label">Max length (characters, optional)</label>
+      <input type="number" min="1" class="form-control form-control-sm" style="max-width:10rem" data-question-max-length>
+    </div>
+
+    <div class="mt-2" data-type-fields-scale style="display:none;">
+      <div class="row g-2">
+        <div class="col-md-3">
+          <label class="form-label">Least (min)</label>
+          <input type="number" class="form-control form-control-sm" data-scale-least>
+        </div>
+        <div class="col-md-3">
+          <label class="form-label">Most (max)</label>
+          <input type="number" class="form-control form-control-sm" data-scale-most>
+        </div>
+      </div>
+    </div>
+
+    <div class="mt-2" data-type-fields-select style="display:none;">
+      <label class="form-label">Choices</label>
+      <div data-options-list></div>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-add-option>+ Add choice</button>
+    </div>
+  </div>
+</template>
+
+<template data-option-template>
+  <div class="d-flex gap-2 align-items-center mb-1" data-option-row>
+    <input type="text" class="form-control form-control-sm" style="max-width:16rem" placeholder="Label shown to the team" data-option-label>
+    <button type="button" class="btn btn-sm btn-outline-secondary" data-move-option="-1" title="Move up">&uarr;</button>
+    <button type="button" class="btn btn-sm btn-outline-secondary" data-move-option="1" title="Move down">&darr;</button>
+    <button type="button" class="btn btn-sm btn-outline-danger" data-remove-option title="Remove">&times;</button>
+  </div>
+</template>
+
+<template data-block-template>
+  <div class="document-block-card panel mb-3" data-block-card>
+    <div class="panel-head" data-block-head>
+      <div class="d-flex gap-2 align-items-center flex-grow-1">
+        <span class="muted">Block</span>
+        <input type="text" class="form-control form-control-sm" style="max-width:20rem" placeholder="Block title" data-block-title>
+        <label class="d-flex align-items-center gap-1 mb-0" style="white-space:nowrap;">
+          <span class="muted" style="font-size:.8rem">Weight</span>
+          <input type="number" min="0" step="0.1" class="form-control form-control-sm" style="width:5.5rem" data-block-weight>
+        </label>
+      </div>
+      <div class="d-flex gap-1">
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-move-block="-1" title="Move up">&uarr;</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-move-block="1" title="Move down">&darr;</button>
+        <button type="button" class="btn btn-sm btn-outline-danger" data-remove-block title="Remove block">&times;</button>
+      </div>
+    </div>
+    <div class="panel-body">
+      <div data-questions-list></div>
+      <button type="button" class="btn btn-sm btn-primary" data-add-question>+ Add question</button>
+    </div>
+  </div>
+</template>
+
