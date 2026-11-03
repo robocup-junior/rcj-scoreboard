@@ -13,8 +13,14 @@ from django.urls import reverse
 
 from core.ical import links
 from core.ical_models import CalendarExportLink
-from core.models import EventBlock, Stage, StageRound, TeamContact
-from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, UserFactory
+from core.models import Stage, StageRound, TeamContact
+from core.tests.factories import (
+    LeagueFactory,
+    StageFactory,
+    TeamFactory,
+    UserFactory,
+    make_event_block,
+)
 from rescue.tests.factories import RescueRunFactory
 from soccer.models import Match, ScheduleTemplate
 from soccer.tests.factories import (
@@ -346,7 +352,7 @@ def test_no_mail_is_sent_and_the_log_has_no_tokens(world):
 
 def _block(world, name, kind, league=None, **extra):
     t = world["t"]
-    return EventBlock.objects.create(
+    return make_event_block(
         tournament=t,
         name=name,
         date=t.start_date,

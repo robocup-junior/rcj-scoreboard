@@ -56,7 +56,7 @@ def test_block_save_refuses_an_archive_that_commits_while_it_waits(host_client, 
         "starts_at": "11:00",
         "ends_at": "11:15",
         "kind": "blocked",
-        "league": "",
+        "leagues": [],
         "grid_after": "restart",
         "custom_start": "",
     }

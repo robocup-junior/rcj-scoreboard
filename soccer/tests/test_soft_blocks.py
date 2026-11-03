@@ -6,7 +6,7 @@ import pytest
 from auditlog.models import LogEntry
 from django.db import IntegrityError, transaction
 
-from core.models import EventBlock
+from core.tests.factories import make_event_block
 from soccer import schedule_problems as problems
 from soccer.models import Match
 from soccer.schedule_changes import ScheduleChange, ScheduleChangeError, change_schedule
@@ -28,7 +28,7 @@ def no_rest(tournament):
 def soft(tournament, start, end, **kwargs):
     defaults = {"name": "Lunch meeting", "kind": "soft", "grid_after": ""}
     defaults.update(date=tournament.start_date, starts_at=start, ends_at=end)
-    return EventBlock.objects.create(tournament=tournament, **{**defaults, **kwargs})
+    return make_event_block(tournament=tournament, **{**defaults, **kwargs})
 
 
 def hard(tournament, start, end, **kwargs):

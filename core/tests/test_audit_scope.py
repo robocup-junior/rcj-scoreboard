@@ -60,11 +60,6 @@ UNAUDITED = {
     ),
     "core.NotifierStatus": "worker heartbeat singleton",
     "core.ShortLink": "redirect rule plus a click counter",
-    "core.ImportedEvent": (
-        "derived from the feed on every sync; the blocks it makes are logged, and each sync "
-        "writes one summary entry"
-    ),
-    "core.CalendarSyncRun": "the sync history is its own record (30 runs per feed)",
     "soccer.MatchCapabilityToken": (
         "scoped but not registered: revokes are logged by hand and the secret hash must "
         "never reach the log"
