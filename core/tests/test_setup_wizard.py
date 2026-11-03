@@ -248,7 +248,7 @@ def test_saving_places_the_blocks_on_the_right_days(host_client, three_days):
     assert response.status_code == 302
     blocks = list(
         three_days.event_blocks.order_by("date", "starts_at").values_list(
-            "name", "date", "starts_at", "ends_at", "kind", "grid_after", "league"
+            "name", "date", "starts_at", "ends_at", "kind", "grid_after", "leagues"
         )
     )
     assert blocks == [

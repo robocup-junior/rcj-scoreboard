@@ -39,7 +39,7 @@ def plan_blocks(tournament, template: SetupTemplate | None) -> list[PlannedBlock
     if template is None:
         return []
     days = event_days(tournament)
-    present = list(tournament.event_blocks.filter(league__isnull=True))
+    present = list(tournament.event_blocks.filter(leagues__isnull=True))
     planned = []
     for spec in template.blocks:
         for number in day_numbers(spec.day, len(days)):

@@ -16,6 +16,7 @@ from core.tests.factories import (
     TournamentFactory,
     UserFactory,
     VolunteerFactory,
+    make_event_block,
 )
 from rescue.models import RescueField, RescueLeagueConfig, RescueRankingConfig, RescueRound
 from rescue.tests.factories import RescueFieldFactory, RescueRoundFactory
@@ -93,7 +94,7 @@ def source():
         kind="blocked",
         grid_after="restart",
     )
-    EventBlock.objects.create(
+    make_event_block(
         tournament=t,
         name="Awards",
         date=D(2025, 7, 3),
@@ -101,7 +102,7 @@ def source():
         ends_at=datetime.time(16),
         kind="blocked",
         grid_after="keep",
-        league=sir,
+        leagues=[sir],
     )
     LeagueInspectionProfileFactory(league=sir, category="infrared", robots_per_team=2)
     InspectionCustomItemFactory(tournament=t, league=sir, label="Bring a spare battery")
@@ -163,13 +164,13 @@ def test_the_setup_is_copied_and_remapped(source):
         D(2026, 8, 12),
     ]
     opening, awards = target.event_blocks.order_by("date")
-    assert (opening.name, opening.date, opening.grid_after, opening.league) == (
+    assert (opening.name, opening.date, opening.grid_after, list(opening.leagues.all())) == (
         "Opening",
         D(2026, 8, 10),
         "restart",
-        None,
+        [],
     )
-    assert (awards.date, awards.league) == (D(2026, 8, 12), sir)
+    assert (awards.date, list(awards.leagues.all())) == (D(2026, 8, 12), [sir])
     assert (sir.inspection_profile.category, sir.inspection_profile.robots_per_team) == (
         "infrared",
         2,
@@ -185,6 +186,27 @@ def test_the_setup_is_copied_and_remapped(source):
     ]
     assert report.counts["leagues"] == 2 and report.counts["tables"] == 1
     assert report.dropped == []
+
+
+def test_a_block_of_several_leagues_keeps_all_of_them_in_the_copy(source):
+    both = list(source.leagues.order_by("order"))
+    make_event_block(
+        tournament=source,
+        name="Joint briefing",
+        date=D(2025, 7, 2),
+        starts_at=datetime.time(8),
+        ends_at=datetime.time(8, 30),
+        kind="blocked",
+        grid_after="keep",
+        leagues=both,
+    )
+    target = _target()
+    copy_setup(source, target)
+    copied = target.event_blocks.get(name="Joint briefing")
+    assert sorted(copied.leagues.values_list("abbrev", flat=True)) == sorted(
+        lg.abbrev for lg in both
+    )
+    assert set(copied.leagues.values_list("pk", flat=True)).isdisjoint(lg.pk for lg in both)
 
 
 def test_nothing_personal_or_recorded_is_copied(source):

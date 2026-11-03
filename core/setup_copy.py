@@ -198,23 +198,27 @@ def _copy_tables(source, target, leagues, shift, report) -> None:
 
 def _copy_blocks(source, target, leagues, shift, report) -> None:
     dropped = 0
-    for block in source.event_blocks.all():
+    dropped_leagues = 0
+    for block in source.event_blocks.prefetch_related("leagues"):
         date = shift(block.date)
         if date is None:
             dropped += 1
             continue
-        values = _values(block, skip={"tournament", "league", "date"})
+        old_leagues = list(block.leagues.all())
+        new_leagues = [leagues[lg.pk] for lg in old_leagues if lg.pk in leagues]
+        if old_leagues and not new_leagues:
+            # A block limited to leagues that are not copied must not turn into an every-league one.
+            dropped_leagues += 1
+            continue
+        values = _values(block, skip={"tournament", "date"})
         values.pop("tournament_id", None)
-        values.pop("league_id", None)
-        EventBlock.objects.create(
-            tournament=target,
-            date=date,
-            league=leagues.get(block.league_id),
-            **values,
-        )
+        copy = EventBlock.objects.create(tournament=target, date=date, **values)
+        copy.leagues.set(new_leagues)
         report.add("event blocks")
     if dropped:
         report.dropped.append(f"{dropped} event block(s) on days the new tournament does not have")
+    if dropped_leagues:
+        report.dropped.append(f"{dropped_leagues} event block(s) of leagues that are not copied")
 
 
 def _copy_inspection(source, target, leagues, report) -> None:
