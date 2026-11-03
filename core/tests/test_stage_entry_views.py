@@ -1,4 +1,4 @@
-"""StageEntry list / CRUD / withdraw / bulk copy / unfreeze views."""
+"""StageEntry list / CRUD / withdraw / reset to source / unfreeze views."""
 
 import datetime
 
@@ -75,7 +75,8 @@ def frozen_entry(stage):
         ("entry_delete", "get", True),
         ("entry_withdraw", "post", True),
         ("entry_activate", "post", True),
-        ("entry_copy_from_league", "post", False),
+        ("entry_populate_from_source", "post", False),
+        ("entry_populate_from_source", "get", False),
         ("stage_unfreeze", "get", False),
         ("stage_unfreeze", "post", False),
     ],
@@ -96,7 +97,7 @@ def test_list_shows_entries_and_host_chrome(client_for, public_tournament, entry
     body = client_for(role).get(_url("entry_list", entry.stage)).content
     assert b"Entered" in body
     assert (b"Add team" in body) is chrome
-    assert (b"Copy all teams" in body) is chrome
+    assert (b"Reset to source" in body) is chrome
 
 
 @pytest.mark.parametrize("app", ["soccer", "rescue"])
@@ -454,26 +455,26 @@ def test_status_flip_takes_the_stage_lock(host_client, entry, monkeypatch):
     assert calls == [entry.stage.pk]
 
 
-# --- bulk copy -------------------------------------------------------------
+# --- reset to source (first stage) -------------------------------------------------------------
 
 
-def test_bulk_copy_enters_missing_teams_idempotently(host_client, entry):
+def test_reset_enters_missing_teams_idempotently(host_client, entry):
     stage = entry.stage
     for _ in range(3):
         TeamFactory(league=stage.league)
-    assert host_client.post(_url("entry_copy_from_league", stage)).status_code == 302
+    assert host_client.post(_url("entry_populate_from_source", stage)).status_code == 302
     assert stage.entries.count() == 4
-    host_client.post(_url("entry_copy_from_league", stage))
+    host_client.post(_url("entry_populate_from_source", stage))
     assert stage.entries.count() == 4
 
 
-def test_bulk_copy_blocked_on_a_frozen_stage(host_client, frozen_entry):
+def test_reset_blocked_on_a_frozen_stage(host_client, frozen_entry):
     TeamFactory(league=frozen_entry.stage.league)
-    host_client.post(_url("entry_copy_from_league", frozen_entry.stage))
+    host_client.post(_url("entry_populate_from_source", frozen_entry.stage))
     assert frozen_entry.stage.entries.count() == 1
 
 
-def test_bulk_copy_ignores_conflicts(host_client, stage, monkeypatch):
+def test_reset_ignores_conflicts(host_client, stage, monkeypatch):
     # Safety net for a racing manual create where the stage lock is weaker (SQLite).
     recorded = {}
     original = StageEntry.objects.bulk_create
@@ -484,7 +485,7 @@ def test_bulk_copy_ignores_conflicts(host_client, stage, monkeypatch):
 
     monkeypatch.setattr(StageEntry.objects, "bulk_create", spy)
     TeamFactory(league=stage.league)
-    host_client.post(_url("entry_copy_from_league", stage))
+    host_client.post(_url("entry_populate_from_source", stage))
     assert recorded.get("ignore_conflicts") is True
 
 
@@ -519,7 +520,7 @@ def test_unfreeze_clears_frozen_at_with_one_audit_row_per_entry(host_client, hos
 
 def test_unfreeze_deletes_matches_and_rounds(host_client, league):
     stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
-    SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
+    SoccerStageConfigFactory(stage=stage, swiss_rounds=1)
     for _ in range(4):
         StageEntryFactory(stage=stage)
     generate_swiss_round(stage)
@@ -552,86 +553,39 @@ def se_target(public_tournament, league):
     return target
 
 
-def test_populate_button_shown_to_host_for_seeded_se_stage(client_for, se_target):
-    body = client_for("host").get(_url("entry_list", se_target)).content
-    assert _url("entry_populate_from_source", se_target).encode() in body
-    assert b"Populate from" in body
-    assert b"Source Groups" in body
-
-
-def _no_seed_source(stage):
-    with unlogged_writes("test data: drop the seed source"):
-        SoccerStageConfig.objects.filter(stage=stage).update(seed_source_stage=None)
-
-
-def _make_round_robin(stage):
-    with unlogged_writes("test data: change the stage type"):
-        type(stage).objects.filter(pk=stage.pk).update(stage_type="round_robin")
-        SoccerStageConfig.objects.filter(stage=stage).update(se_bracket_size=None, rr_legs=1)
-
-
-def _add_match(stage):
-    MatchFactory(stage=stage)
-
-
-@pytest.mark.parametrize(
-    ("role", "tweak"),
-    [
-        ("host", _no_seed_source),
-        ("host", _make_round_robin),
-        ("scorer", None),
-    ],
-)
-def test_populate_button_hidden(client_for, se_target, role, tweak):
-    if tweak:
-        tweak(se_target)
-    body = client_for(role).get(_url("entry_list", se_target)).content
-    assert _url("entry_populate_from_source", se_target).encode() not in body
-
-
-def _add_entry(stage):
-    StageEntryFactory(stage=stage)
-
-
-@pytest.mark.parametrize(
-    ("role", "tweaks", "reason"),
-    [
-        ("host", [_no_seed_source], b"has no seed source stage"),
-        # Once teams are in or fixtures exist the stage is past populating: no banner.
-        ("host", [_no_seed_source, _add_entry], None),
-        ("host", [_no_seed_source, _add_match], None),
-        ("host", [_add_match], None),
-        ("host", [_make_round_robin], None),
-        ("scorer", [_no_seed_source], None),
-        ("host", [], None),
-    ],
-)
-def test_populate_unavailable_reason_shown_to_hosts_on_se_stages(
-    client_for, se_target, role, tweaks, reason
-):
-    # Only a host on an empty single-elim stage could expect the button, so only
-    # they get told why it is missing.
-    for tweak in tweaks:
-        tweak(se_target)
-    body = client_for(role).get(_url("entry_list", se_target)).content
-    assert (b"Populate from source unavailable" in body) is (reason is not None)
-    if reason:
-        assert reason in body
-
-
-def test_populate_button_disabled_with_reason_once_matches_exist(client_for, se_target):
-    _add_match(se_target)
+def test_reset_button_and_source_notice_shown_to_host_for_a_seeded_stage(client_for, se_target):
     body = client_for("host").get(_url("entry_list", se_target)).content.decode()
-    assert "Populate from" in body
-    assert 'aria-describedby="populate-help"' in body
-    assert 'id="populate-help"' in body
+    # The source has no results yet: the button is there but disabled, and the notice says why.
+    assert "Reset to source" in body
+    assert _url("entry_populate_from_source", se_target) not in body
+    assert "Teams come from Source Groups once it" in body
 
 
-def test_frozen_stage_shows_disabled_add_and_copy_with_reason(client_for, frozen_entry):
+def test_reset_button_hidden_from_a_scorer(client_for, se_target):
+    body = client_for("scorer").get(_url("entry_list", se_target)).content
+    assert _url("entry_populate_from_source", se_target).encode() not in body
+    assert b"source-notice" not in body
+
+
+def test_first_stage_notice_counts_missing_league_teams(client_for, public_tournament, stage):
+    StageEntryFactory(stage=stage)
+    for _ in range(3):
+        TeamFactory(league=stage.league)
+    body = client_for("host").get(_url("entry_list", stage)).content.decode()
+    assert f"1 of 4 teams from {stage.league.abbrev} are entered." in body
+
+
+def test_first_stage_without_missing_teams_has_no_notice(client_for, public_tournament, entry):
+    body = client_for("host").get(_url("entry_list", entry.stage)).content.decode()
+    assert "source-notice" not in body
+
+
+def test_frozen_stage_shows_a_disabled_add_with_reason(client_for, frozen_entry):
     body = client_for("host").get(_url("entry_list", frozen_entry.stage)).content.decode()
-    assert body.count('aria-describedby="frozen-help"') == 2
+    assert body.count('aria-describedby="frozen-help"') == 1
     assert 'id="frozen-help"' in body
     assert _url("entry_create", frozen_entry.stage) not in body
+    assert "Reset to source" not in body
 
 
 @pytest.mark.parametrize(
@@ -664,7 +618,7 @@ def test_generate_fixtures_button(
 @pytest.fixture
 def swiss_stage(public_tournament, league):
     stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
-    SoccerStageConfigFactory(stage=stage, swiss_rounds=3)
+    SoccerStageConfigFactory(stage=stage, swiss_rounds=1)
     for _ in range(4):
         StageEntryFactory(stage=stage)
     generate_swiss_round(stage)

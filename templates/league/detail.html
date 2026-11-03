@@ -236,9 +236,9 @@
           {% if "results.enter" in caps %}<a class="upnext-link" href="{% url 'soccer:match_edit' slug=tournament.slug code=m.code %}">{% else %}<div class="upnext-link">{% endif %}
             <span class="upnext-time{% if not m.scheduled_start %} upnext-tbd{% endif %}">{% if m.scheduled_start %}{{ m.scheduled_start|date:"H:i" }}{% else %}TBD{% endif %}</span>
             <span class="upnext-match">
-              <span class="upnext-team">{{ m.home_team.name|default:m.home_placeholder|default:"—" }}</span>
+              <span class="upnext-team">{{ m.home_label }}</span>
               <span class="upnext-vs">v</span>
-              <span class="upnext-team">{{ m.away_team.name|default:m.away_placeholder|default:"—" }}</span>
+              <span class="upnext-team">{{ m.away_label }}</span>
             </span>
             <span class="upnext-meta">
               {% if upcoming_multistage %}<span class="pill mute">{{ m.stage.name }}</span>{% endif %}

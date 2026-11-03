@@ -2,6 +2,7 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
+from core.models import StageEntry
 from core.tests.factories import StageEntryFactory, StageFactory, TeamFactory, UserFactory
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
@@ -95,7 +96,7 @@ def _no_seed_source(league):
     [
         (_supply_short, ["N=4", "A=2"]),
         (_target_has_matches, ["reset fixtures before re-seeding"]),
-        (_no_seed_source, ["seed_source_stage"]),
+        (_no_seed_source, ["Nothing to reset"]),
     ],
 )
 def test_service_rejections_are_flashed(host_client, league, build, expected):
@@ -168,3 +169,53 @@ class TestTieAtCut:
         match.save()
         assert host_client.post(_url(target)).status_code == 302
         assert _seeded(target) == ["Alpha", "Bravo"]
+
+
+class TestResetToSourceConfirm:
+    def test_later_stage_get_lists_what_changes_and_writes_nothing(self, host_client, league):
+        source, _teams = _ranked_source(league, 6)
+        target = _target(league, source)
+        StageEntryFactory(stage=target, team=TeamFactory(league=league, name="Stray"), seed=1)
+        resp = host_client.get(_url(target))
+        body = resp.content.decode()
+        assert resp.status_code == 200
+        assert "Added (4)" in body and "Removed (1)" in body and "Stray" in body
+        assert list(target.entries.values_list("team__name", flat=True)) == ["Stray"]
+
+    def test_first_stage_get_lists_missing_and_withdrawn_teams(self, host_client, league):
+        first = StageFactory(league=league, order=1)
+        entered = StageEntryFactory(
+            stage=first,
+            team=TeamFactory(league=league, name="Quit"),
+            status=StageEntry.Status.WITHDRAWN,
+        )
+        TeamFactory(league=league, name="Missing")
+        body = host_client.get(_url(first)).content.decode()
+        assert "Added (1)" in body and "Missing" in body
+        assert "Re-activated (1)" in body and "Quit" in body
+        host_client.post(_url(first))
+        entered.refresh_from_db()
+        assert entered.status == StageEntry.Status.ACTIVE
+        assert set(first.entries.values_list("team__name", flat=True)) == {"Quit", "Missing"}
+
+    def test_first_stage_reset_keeps_groups_and_seeds(self, host_client, league):
+        first = StageFactory(league=league, order=1)
+        kept = StageEntryFactory(stage=first, team=TeamFactory(league=league), group=2, seed=5)
+        TeamFactory(league=league)
+        host_client.post(_url(first))
+        kept.refresh_from_db()
+        assert (kept.group, kept.seed) == (2, 5)
+
+    def test_tie_at_the_cut_is_reviewed_on_get(self, host_client, league):
+        source, _teams = _tied_source(league)
+        target = _target(league, source, size=2)
+        resp = host_client.get(_url(target))
+        assert resp.status_code == 200
+        assert resp.context["confirmed_cut_token"]
+        assert not target.entries.exists()
+
+    def test_refused_on_a_stage_with_fixtures(self, host_client, league):
+        first = StageFactory(league=league, order=1)
+        MatchFactory(stage=first)
+        resp = host_client.get(_url(first), follow=True)
+        assert any("no longer be reset" in m for m in _flashes(resp))

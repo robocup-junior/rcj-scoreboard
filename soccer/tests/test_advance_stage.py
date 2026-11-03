@@ -1,18 +1,28 @@
 import datetime as dt
+import re
 
 import pytest
+from auditlog.models import LogEntry
+from django.contrib.contenttypes.models import ContentType
 from django.urls import reverse
 from django.utils import timezone
 
+from core.models import StageEntry, Team
 from core.tests.factories import (
     FieldFactory,
+    LeagueFactory,
     StageEntryFactory,
     StageFactory,
     TeamFactory,
     UserFactory,
 )
 from soccer.fixtures.errors import FixtureGenerationError
-from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, Match
+from soccer.models import (
+    STAGE_TYPE_ROUND_ROBIN,
+    STAGE_TYPE_SINGLE_ELIM,
+    STAGE_TYPE_SWISS,
+    Match,
+)
 from soccer.tests.factories import (
     FieldAvailabilityFactory,
     MatchFactory,
@@ -37,10 +47,12 @@ def advanceable(tournament, league):
     tournament.has_third_place_match = False
     tournament.save()
 
-    def make(n=4, size=4, complete=True, draws=False):
+    def make(n=4, size=4, complete=True, draws=False, target_type=STAGE_TYPE_SINGLE_ELIM, **config):
         source = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN, order=1)
-        target = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM, order=2)
-        SoccerStageConfigFactory(stage=target, se_bracket_size=size, seed_source_stage=source)
+        target = StageFactory(league=league, stage_type=target_type, order=2)
+        if target_type == STAGE_TYPE_SINGLE_ELIM:
+            config = {"se_bracket_size": size, **config}
+        SoccerStageConfigFactory(stage=target, seed_source_stage=source, **config)
         teams = [
             TeamFactory(league=league, name=f"Team{i}", start_number=i) for i in range(1, n + 1)
         ]
@@ -102,11 +114,15 @@ class TestPreview:
         assert 'data-cut="true"' in html
         assert 'name="confirm"' in html
         assert 'name="confirmed_cut_token"' not in html
+        assert html.count("checked") == 4  # the qualifiers are pre-ticked, nothing else
+        assert 'name="advance"' in html
 
-    def test_under_supply_hides_the_form(self, host_client, advanceable):
+    def test_under_supply_does_not_hide_the_form(self, host_client, advanceable):
         html = _preview(host_client, advanceable(n=4, size=8))
-        assert "Under-supply: 4 teams available, bracket wants 8." in html
-        assert 'name="confirm"' not in html
+        assert 'name="confirm"' in html
+        assert "Under-supply" not in html
+        assert 'id="advance-note"' in html and "8 places" in html
+        assert html.count("checked") == 4
 
     def test_tie_at_cut_warns_and_embeds_token(self, host_client, advanceable):
         target = advanceable(size=2, draws=True)
@@ -132,7 +148,9 @@ class TestConfirm:
         assert Match.objects.filter(stage=target).count() == 3
         assert "4 entries seeded." in report
         assert "3 matches generated." in report
-        assert "0 matches placed." in report
+        assert "Schedule these matches" in report
+        assert "Open fixtures" in report
+        assert "#1</span> Team1" in report
 
     @pytest.mark.parametrize("data", [{}, {"confirmed_cut_token": "not-a-valid-signed-token"}])
     def test_tie_without_valid_token_returns_to_preview(self, host_client, advanceable, data):
@@ -172,10 +190,10 @@ class TestConfirm:
         assert not Match.objects.filter(stage=target).exists()
 
     def test_generator_failure_keeps_seeded_entries(self, host_client, advanceable, monkeypatch):
-        def boom(stage, *, actor=None):
+        def boom(stage, *, actor=None, fingerprint=None, edits=None):
             raise FixtureGenerationError("synthetic generator failure")
 
-        monkeypatch.setattr("soccer.views.advance.generate_single_elim", boom)
+        monkeypatch.setattr("soccer.views.advance.generate_fixtures", boom)
         target = advanceable()
         report = _report(host_client, _advance(host_client, target))
         assert "<strong>generate</strong>" in report
@@ -183,47 +201,213 @@ class TestConfirm:
         assert target.entries.count() == 4
         assert not Match.objects.filter(stage=target).exists()
 
-    def test_autoplace_value_error_keeps_seed_and_fixtures(
-        self, host_client, advanceable, monkeypatch
-    ):
-        def boom(stage, *, mode="fill", actor=None):
-            raise ValueError("auto-placement disabled in template")
-
-        monkeypatch.setattr("soccer.views.advance.autoplace_stage", boom)
+    def test_advancing_does_not_place_matches(self, host_client, advanceable, monkeypatch):
+        calls = []
+        monkeypatch.setattr("soccer.scheduling.autoplace_stage", lambda *a, **k: calls.append(1))
         target = advanceable()
         report = _report(host_client, _advance(host_client, target))
-        assert "<strong>autoplace</strong>" in report
-        assert "auto-placement disabled in template" in report
-        assert target.entries.count() == 4
-        assert Match.objects.filter(stage=target).count() == 3
+        assert not calls
+        assert not Match.objects.filter(stage=target, scheduled_start__isnull=False).exists()
+        assert not Match.objects.filter(stage=target, field__isnull=False).exists()
+        assert "2 matches placed" not in report
 
-    def test_places_semis_and_the_pending_final(self, host_client, advanceable, tournament, league):
+    def test_report_lists_every_match_with_readable_placeholders(self, host_client, advanceable):
         target = advanceable()
-        FieldAvailabilityFactory(
-            field=FieldFactory(tournament=tournament),
-            date=tournament.start_date,
-            starts_at=dt.time(9, 0),
-            ends_at=dt.time(17, 0),
-        )
-        ref = RefereeFactory(tournament=tournament)
-        RefereeLeagueEligibilityFactory(referee=ref, league=league)
-        day_start = timezone.make_aware(dt.datetime.combine(tournament.start_date, dt.time(9, 0)))
-        RefereeAvailabilityFactory(
-            referee=ref,
-            starts_at=day_start - dt.timedelta(hours=1),
-            ends_at=day_start + dt.timedelta(hours=8),
-        )
         report = _report(host_client, _advance(host_client, target))
-        placed = Match.objects.filter(stage=target, scheduled_start__isnull=False)
-        assert placed.filter(field__isnull=False).count() == 3
-        assert Match.objects.filter(stage=target, scheduled_start__isnull=True).count() == 0
-        assert "3 matches placed." in report
+        assert "Team1 vs Team4" in report
+        assert "Winner SF1 vs Winner SF2" in report
+        assert "Winner of" not in report
+
+    def test_report_ignores_unknown_keys_from_an_older_deploy(self, host_client, advanceable):
+        target = advanceable()
+        session = host_client.session
+        session[f"advance_report_{target.pk}"] = {"seeded_count": 4, "placed_count": 2}
+        session.save()
+        html = host_client.get(_url(target, "soccer:advance_report")).content.decode()
+        assert "4 entries seeded." in html
 
     def test_report_is_consumed_once(self, host_client, advanceable):
         target = advanceable()
         _report(host_client, _advance(host_client, target))
         html = host_client.get(_url(target, "soccer:advance_report")).content.decode()
         assert "No report yet." in html
+
+
+def _team(target, name):
+    return Team.objects.get(league=target.league, name=name)
+
+
+def _withdraw(target, name):
+    source = target.soccer_config.seed_source_stage
+    entry = StageEntry.objects.get(stage=source, team=_team(target, name))
+    entry.status = StageEntry.Status.WITHDRAWN
+    entry.save()
+
+
+def _ticked(html):
+    """Names of the teams whose Advance checkbox is ticked in the preview."""
+    return re.findall(r'aria-label="Advance ([^"]+)"\s*checked', html)
+
+
+def _pick(client, target, *names):
+    ids = [_team(target, n).pk for n in names]
+    return _advance(client, target, selection="1", advance=ids)
+
+
+def _seeded(target):
+    return [e.team.name for e in target.entries.select_related("team").order_by("seed")]
+
+
+class TestHostSelection:
+    """The host's ticks decide who advances; the qualifiers are only pre-ticked (#375)."""
+
+    def test_the_qualifiers_are_pre_ticked_and_everyone_else_can_be_ticked(
+        self, host_client, advanceable, league
+    ):
+        TeamFactory(league=league, name="Guest")
+        target = advanceable(n=6, size=4)
+        html = _preview(host_client, target)
+        assert _ticked(html) == ["Team1", "Team2", "Team3", "Team4"]
+        # Source teams below the cut and a league team outside the source can be ticked too.
+        assert 'aria-label="Advance Team6"' in html and 'aria-label="Advance Guest"' in html
+
+    def test_a_withdrawn_qualifier_is_not_ticked_and_the_note_says_so(
+        self, host_client, advanceable
+    ):
+        target = advanceable(n=6, size=4)
+        _withdraw(target, "Team2")
+        html = _preview(host_client, target)
+        assert _ticked(html) == ["Team1", "Team3", "Team4"]
+        assert "4 qualify, 1 withdrawn (Team2): pick a replacement or continue with 3." in html
+        assert "withdrawn from" in html
+        assert 'name="confirm"' in html  # never blocks
+
+    def test_continuing_with_fewer_after_a_withdrawal_advances_them(self, host_client, advanceable):
+        target = advanceable(n=6, size=4)
+        _withdraw(target, "Team2")
+        _report(host_client, _pick(host_client, target, "Team1", "Team3", "Team4"))
+        assert _seeded(target) == ["Team1", "Team3", "Team4"]
+        assert Match.objects.filter(stage=target).exists()
+
+    def test_a_disqualified_team_is_replaced_by_the_next_ranked_team(
+        self, host_client, advanceable
+    ):
+        target = advanceable(n=6, size=4)
+        _withdraw(target, "Team2")
+        _report(host_client, _pick(host_client, target, "Team1", "Team3", "Team4", "Team5"))
+        assert _seeded(target) == ["Team1", "Team3", "Team4", "Team5"]
+
+    def test_the_host_can_pick_a_non_qualifier_and_untick_a_qualifier(
+        self, host_client, advanceable
+    ):
+        target = advanceable(n=6, size=4)
+        _report(host_client, _pick(host_client, target, "Team2", "Team3", "Team4", "Team6"))
+        # Seeds follow the standings of the ticked teams, whatever order they were ticked in.
+        assert _seeded(target) == ["Team2", "Team3", "Team4", "Team6"]
+
+    def test_a_team_from_outside_the_source_is_seeded_after_the_ranked_ones(
+        self, host_client, advanceable, league
+    ):
+        TeamFactory(league=league, name="Guest")
+        target = advanceable(n=6, size=4)
+        _report(host_client, _pick(host_client, target, "Guest", "Team1", "Team2", "Team3"))
+        assert _seeded(target) == ["Team1", "Team2", "Team3", "Guest"]
+
+    def test_a_withdrawn_team_can_still_be_ticked_on_purpose(self, host_client, advanceable):
+        target = advanceable(n=6, size=4)
+        _withdraw(target, "Team2")
+        _report(host_client, _pick(host_client, target, "Team1", "Team2", "Team3", "Team4"))
+        assert _seeded(target) == ["Team1", "Team2", "Team3", "Team4"]
+
+    def test_the_commit_records_the_selection_in_the_audit_entries(
+        self, host_client, advanceable, league
+    ):
+        TeamFactory(league=league, name="Guest")
+        target = advanceable(n=6, size=4)
+        _withdraw(target, "Team2")
+        _report(host_client, _pick(host_client, target, "Team1", "Team3", "Team4", "Guest"))
+        entries = LogEntry.objects.filter(
+            content_type=ContentType.objects.get_for_model(StageEntry),
+            action=LogEntry.Action.CREATE,
+            additional_data__advance_selection__isnull=False,
+        )
+        assert entries.count() == 4
+        recorded = entries.first().additional_data["advance_selection"]
+        assert recorded["selected"] == ["Team1", "Team3", "Team4", "Guest"]
+        assert recorded["not_pre_ticked"] == ["Guest"]
+        assert recorded["outside_source"] == ["Guest"]
+        assert recorded["withdrawn_picked"] == []
+
+    @pytest.mark.parametrize(
+        ("names", "message"),
+        [
+            (["Team1"], "Pick at least 2 teams"),
+            ([], "Pick at least 2 teams"),
+            (["Team1", "Team2", "Team3", "Team4", "Team5"], "the knockout takes 4"),
+        ],
+    )
+    def test_a_selection_the_target_cannot_take_is_refused_before_anything_is_written(
+        self, host_client, advanceable, names, message
+    ):
+        target = advanceable(n=6, size=4)
+        report = _report(host_client, _pick(host_client, target, *names))
+        assert message in report
+        assert not target.entries.exists() and not Match.objects.filter(stage=target).exists()
+
+    def test_a_team_of_another_league_is_refused(self, host_client, advanceable):
+        target = advanceable(n=6, size=4)
+        stranger = TeamFactory(
+            league=LeagueFactory(tournament=target.league.tournament, abbrev="ZZ")
+        )
+        resp = _advance(
+            host_client, target, selection="1", advance=[stranger.pk, _team(target, "Team1").pk]
+        )
+        assert "are not in" in _report(host_client, resp)
+        assert not target.entries.exists()
+
+    def test_the_default_ticks_advance_the_plain_top_n(self, host_client, advanceable):
+        target = advanceable(n=6, size=4)
+        ids = [_team(target, f"Team{i}").pk for i in range(1, 5)]
+        _report(host_client, _advance(host_client, target, selection="1", advance=ids))
+        assert _seeded(target) == ["Team1", "Team2", "Team3", "Team4"]
+
+    @pytest.mark.parametrize(
+        ("target_type", "config", "pre_ticked", "withdrawn_leaves_ok"),
+        [
+            (STAGE_TYPE_SWISS, {"swiss_rounds": 2}, 6, True),
+            (STAGE_TYPE_ROUND_ROBIN, {"rr_legs": 1}, 6, True),
+            (STAGE_TYPE_SINGLE_ELIM, {"knockout_format": "bracket"}, 4, True),
+            (STAGE_TYPE_SINGLE_ELIM, {"knockout_format": "page_playoff"}, 4, True),
+            (STAGE_TYPE_SINGLE_ELIM, {"knockout_format": "final_third"}, 4, False),
+        ],
+        ids=["swiss", "round_robin", "bracket", "page_playoff", "final_third"],
+    )
+    def test_every_target_type_pre_ticks_the_qualifiers_and_follows_the_host(
+        self, host_client, advanceable, league, target_type, config, pre_ticked, withdrawn_leaves_ok
+    ):
+        TeamFactory(league=league, name="Guest")
+        target = advanceable(n=6, size=4, target_type=target_type, **config)
+        html = _preview(host_client, target)
+        assert len(_ticked(html)) == pre_ticked
+
+        _withdraw(target, "Team2")
+        html = _preview(host_client, target)
+        assert "Team2" not in _ticked(html) and len(_ticked(html)) == pre_ticked - 1
+        assert 'name="confirm"' in html and "1 withdrawn (Team2)" in html
+
+        names = [n for n in _ticked(html)]
+        if not withdrawn_leaves_ok:
+            # Final and third place needs exactly four: continuing with three is refused, and
+            # nothing is written.
+            report = _report(host_client, _pick(host_client, target, *names))
+            assert "exactly 4 teams" in report and not target.entries.exists()
+        # A replacement from the source, or a league team outside it, completes the pick.
+        replacement = "Team5" if target_type == STAGE_TYPE_SINGLE_ELIM else "Guest"
+        names = [*names, replacement] if replacement not in names else names
+        report = _report(host_client, _pick(host_client, target, *names))
+        assert "Team2" not in _seeded(target) and replacement in _seeded(target)
+        assert len(_seeded(target)) == len(names)
+        assert Match.objects.filter(stage=target).exists()
 
 
 class TestLeagueDetailCta:
@@ -249,11 +433,11 @@ class TestLeagueDetailCta:
         MatchFactory(stage=target, sequence=1, code="SOC#2:F")
         assert "Advance unavailable" in self._html(host_client, league)
 
-    def test_under_supply_is_unavailable(self, host_client, advanceable, league):
+    def test_under_supply_is_still_available(self, host_client, advanceable, league):
         advanceable(n=4, size=8)
         html = self._html(host_client, league)
-        assert "advance/preview/" not in html
-        assert "Advance unavailable" in html
+        assert "advance/preview/" in html
+        assert "Advance unavailable" not in html
 
     def test_unconfigured_target_is_unavailable(self, host_client, league):
         StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN, order=1)
@@ -340,6 +524,21 @@ class TestPlannedBracket:
         _advance(host_client, target)  # under-supply: refused, nothing changes
         assert target.matches.count() == 3
         assert not target.entries.exists()
+
+    def test_a_host_selection_below_supply_fills_the_planned_rows(
+        self, host_client, advanceable, tournament
+    ):
+        target = advanceable(n=3, size=4)
+        host_client.post(_url(target, "tournament:stage_plan_fixtures_confirm"))
+        planned = {m.code: m.pk for m in target.matches.all()}
+        assert len(planned) == 3
+
+        _report(host_client, _pick(host_client, target, "Team1", "Team2", "Team3"))
+
+        assert _seeded(target) == ["Team1", "Team2", "Team3"]
+        kept = {m.code: m.pk for m in target.matches.all() if m.pk in planned.values()}
+        assert kept and set(kept.values()) <= set(planned.values())
+        assert not target.matches.filter(home_placeholder__startswith="Seed ").exists()
 
     def test_planned_rows_do_not_block_advance(self, host_client, advanceable, tournament):
         target = self._setup(host_client, advanceable, tournament)

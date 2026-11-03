@@ -541,7 +541,7 @@ def _entries(stage):
 @both
 @pytest.mark.parametrize(
     "action",
-    ["withdraw", "activate", "create", "delete", "copy_from_league", "bulk_update"],
+    ["withdraw", "activate", "create", "delete", "reset_to_source", "bulk_update"],
 )
 def test_stage_entry_writes_recheck_the_archive_under_the_lock(
     host_client, stage, dispatch_sees_live, action, archived
@@ -557,7 +557,7 @@ def test_stage_entry_writes_recheck_the_archive_under_the_lock(
         "activate": (_stage_url("entry_activate", stage, eid=entry.pk), {}),
         "create": (_stage_url("entry_create", stage), {"team": spare.pk}),
         "delete": (_stage_url("entry_delete", stage, eid=entry.pk), {}),
-        "copy_from_league": (_stage_url("entry_copy_from_league", stage), {}),
+        "reset_to_source": (_stage_url("entry_populate_from_source", stage), {}),
         # The Fixtures page's inline group and seed save (#416).
         "bulk_update": (
             _stage_url("entry_bulk_update", stage),

@@ -12,6 +12,7 @@ from soccer.fixtures import (
     generate_round_robin,
     generate_single_elim,
     generate_swiss_round,
+    plan_fixtures,
 )
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
@@ -44,6 +45,11 @@ def _url(stage, name="tournament:stage_generate_fixtures_confirm"):
     return reverse(name, kwargs={**kwargs, "pk": stage.pk})
 
 
+def _fp(stage):
+    """The fingerprint the stage's preview carries now (a POST must send one)."""
+    return plan_fixtures(stage).fingerprint()
+
+
 def _statuses(plan):
     return {p.label: p.status for p in plan.preconditions}
 
@@ -54,14 +60,15 @@ class TestRoundRobinPlan:
         resp = host_client.get(_url(stage))
         plan = resp.context["plan"]
         assert plan.stage_type_display == "Round Robin"
-        assert plan.generator_name == "generate_round_robin"
         assert (plan.active_entry_count, plan.predicted_match_count) == (4, 6)
         assert plan.predicted_round_count == 3
         assert plan.can_run
         assert all(p.status == "ok" for p in plan.preconditions)
         body = resp.content.decode()
         assert "This will freeze the participant list." in body
-        assert "6 matches · 3 rounds" in body
+        assert "Matches to create" in body
+        assert "6 · 3 rounds" in body
+        assert "Generator" not in body and "Predicted" not in body
 
     @pytest.mark.parametrize(
         "legs,n,matches,rounds",
@@ -135,7 +142,6 @@ class TestSingleElimPlan:
         tournament.save()
         stage = make_stage(STAGE_TYPE_SINGLE_ELIM, n=n, se_bracket_size=bracket)
         plan = build_plan(stage)
-        assert plan.generator_name == "generate_single_elim"
         assert plan.can_run
         assert (plan.predicted_match_count, plan.predicted_round_count) == (matches, rounds)
         generate_single_elim(stage)
@@ -213,7 +219,6 @@ class TestPageAndFinalThirdPlans:
 class TestSwissPlan:
     def test_even_n(self, make_stage):
         plan = build_plan(make_stage(STAGE_TYPE_SWISS, swiss_rounds=3))
-        assert plan.generator_name == "generate_swiss_round"
         assert (plan.predicted_match_count, plan.predicted_round_count) == (2, 1)
         assert plan.can_run
         assert all(p.status == "ok" for p in plan.preconditions)
@@ -320,7 +325,7 @@ class TestPost:
         self, host_client, make_stage, stage_type, config, expected
     ):
         stage = make_stage(stage_type, **config)
-        resp = host_client.post(_url(stage), follow=True)
+        resp = host_client.post(_url(stage), {"fingerprint": _fp(stage)}, follow=True)
         fixtures_url = _url(stage, "tournament:entry_list") + "#fixtures"
         assert resp.redirect_chain[-1][0] == fixtures_url
         # A Swiss stage also gets its later rounds as pairing-pending rows (2 per round).
@@ -332,18 +337,18 @@ class TestPost:
         [message] = [str(m) for m in resp.context["messages"]]
         assert f"Generated {expected} matches." in message
         assert f'<a href="{_url(stage, "tournament:stage_autoplace_confirm")}">' in message
-        assert "Auto-place the schedule." in message
+        assert "Schedule these matches." in message
         assert f'<a href="{fixtures_url}">View fixtures</a>' in message
         if stage_type == STAGE_TYPE_SWISS:
             assert StageRound.objects.filter(stage=stage, index=1).exists()
 
     def test_generation_error_rerenders_inline(self, host_client, make_stage, monkeypatch):
-        def boom(stage, *, actor=None):
+        def boom(stage, *, actor=None, fingerprint=None, edits=None):
             raise FixtureGenerationError("boom: simulated failure")
 
         monkeypatch.setattr("soccer.views.fixtures.generate_fixtures", boom)
         stage = make_stage(rr_legs=1)
-        resp = host_client.post(_url(stage))
+        resp = host_client.post(_url(stage), {"fingerprint": "x"})
         assert resp.status_code == 200
         assert resp.context["error_message"] == "boom: simulated failure"
         assert b"Generation failed." in resp.content
@@ -354,7 +359,7 @@ class TestPost:
         self, host_client, make_stage
     ):
         stage = make_stage(n=1, rr_legs=1)
-        resp = host_client.post(_url(stage))
+        resp = host_client.post(_url(stage), {"fingerprint": "x"})
         assert resp.status_code == 200
         assert "at least 2 active entries" in resp.context["error_message"]
         assert b"Generation failed." in resp.content
@@ -364,7 +369,7 @@ class TestPost:
     def test_two_round_robin_entries_generate(self, host_client, make_stage):
         stage = make_stage(n=2, rr_legs=1)
         assert build_plan(stage).can_run
-        resp = host_client.post(_url(stage), follow=True)
+        resp = host_client.post(_url(stage), {"fingerprint": _fp(stage)}, follow=True)
         assert resp.redirect_chain[-1][0] == _url(stage, "tournament:entry_list") + "#fixtures"
         assert Match.objects.filter(stage=stage).count() == 1
         assert not stage.entries.filter(frozen_at__isnull=True).exists()
@@ -387,3 +392,94 @@ class TestGeneratedMatchCount:
         stage_round = StageRoundFactory(stage=stage, index=1)
         MatchFactory(stage=stage, stage_round=stage_round)
         assert generated_match_count(stage_round) == 1
+
+
+class TestPreviewPairings:
+    @pytest.mark.parametrize(
+        ("stage_type", "config"),
+        [
+            (STAGE_TYPE_ROUND_ROBIN, {"rr_legs": 1}),
+            (STAGE_TYPE_SWISS, {"swiss_rounds": 2}),
+            (STAGE_TYPE_SINGLE_ELIM, {"se_bracket_size": 4, "third_place_match": False}),
+        ],
+    )
+    def test_the_preview_lists_the_matches_that_get_created(
+        self, host_client, make_stage, stage_type, config
+    ):
+        stage = make_stage(stage_type, **config)
+        body = host_client.get(_url(stage)).content.decode()
+        assert 'id="fixture-preview"' in body
+        host_client.post(_url(stage), {"fingerprint": _fp(stage)})
+        # Later Swiss rounds planned ahead (#378) are not part of the round-1 preview.
+        generated = Match.objects.filter(stage=stage).exclude(
+            stage_round__isnull=False, stage_round__paired_at__isnull=True
+        )
+        for match in generated:
+            assert match.code in body
+            assert match.home_label in body
+
+    def test_a_bracket_preview_names_unresolved_slots_readably(self, host_client, make_stage):
+        stage = make_stage(STAGE_TYPE_SINGLE_ELIM, se_bracket_size=4, third_place_match=True)
+        body = host_client.get(_url(stage)).content.decode()
+        assert "Winner SF1" in body and "Loser SF1" in body
+        assert "Winner of " not in body
+
+    def test_the_form_carries_the_fingerprint(self, host_client, make_stage):
+        stage = make_stage(rr_legs=1)
+        resp = host_client.get(_url(stage))
+        assert f'value="{resp.context["plan"].fingerprint}"' in resp.content.decode()
+
+    def test_a_stale_fingerprint_rerenders_and_writes_nothing(self, host_client, make_stage):
+        stage = make_stage(rr_legs=1)
+        fingerprint = host_client.get(_url(stage)).context["plan"].fingerprint
+        entry = stage.entries.first()
+        entry.seed = 7
+        entry.save(update_fields=["seed"])
+        resp = host_client.post(_url(stage), {"fingerprint": fingerprint})
+        assert resp.status_code == 200
+        assert "changed since this preview" in resp.context["error_message"]
+        assert resp.context["plan"].fingerprint != fingerprint
+        assert not Match.objects.filter(stage=stage).exists()
+        assert not stage.entries.filter(frozen_at__isnull=False).exists()
+
+    def test_a_matching_fingerprint_commits(self, host_client, make_stage):
+        stage = make_stage(rr_legs=1)
+        fingerprint = host_client.get(_url(stage)).context["plan"].fingerprint
+        host_client.post(_url(stage), {"fingerprint": fingerprint})
+        assert Match.objects.filter(stage=stage).count() == 6
+
+
+class TestFingerprintIsRequired:
+    """A confirm POST without the preview's fingerprint is as outdated as a stale one."""
+
+    @pytest.mark.parametrize("data", [{}, {"fingerprint": ""}])
+    @pytest.mark.parametrize(
+        ("stage_type", "config"),
+        [
+            (STAGE_TYPE_ROUND_ROBIN, {"rr_legs": 1}),
+            (STAGE_TYPE_SWISS, {"swiss_rounds": 2}),
+            (STAGE_TYPE_SINGLE_ELIM, {"se_bracket_size": 4, "third_place_match": False}),
+        ],
+    )
+    def test_a_post_without_a_fingerprint_writes_nothing(
+        self, host_client, make_stage, stage_type, config, data
+    ):
+        stage = make_stage(stage_type, **config)
+        resp = host_client.post(_url(stage), data)
+        assert resp.status_code == 200
+        assert "preview is outdated, please review again" in resp.context["error_message"]
+        assert not Match.objects.filter(stage=stage).exists()
+        assert not stage.entries.filter(frozen_at__isnull=False).exists()
+        # The page it re-renders carries the current fingerprint to confirm.
+        assert resp.context["plan"].fingerprint in resp.content.decode()
+
+    def test_a_stale_fingerprint_says_the_same(self, host_client, make_stage):
+        stage = make_stage(rr_legs=1)
+        resp = host_client.post(_url(stage), {"fingerprint": "0" * 24})
+        assert "preview is outdated, please review again" in resp.context["error_message"]
+        assert not Match.objects.filter(stage=stage).exists()
+
+    def test_the_current_fingerprint_commits(self, host_client, make_stage):
+        stage = make_stage(rr_legs=1)
+        host_client.post(_url(stage), {"fingerprint": _fp(stage)})
+        assert Match.objects.filter(stage=stage).exists()

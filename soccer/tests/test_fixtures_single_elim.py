@@ -4,7 +4,7 @@ from collections import Counter
 
 import pytest
 
-from soccer.fixtures import FixtureGenerationError, generate_single_elim
+from soccer.fixtures import FixtureGenerationError, generate_single_elim, plan_fixtures
 from soccer.fixtures.single_elim import (
     MatchSpec,
     _bracket_plan,
@@ -416,7 +416,9 @@ def test_the_generate_flash_lists_what_filling_the_planned_bracket_changed(host_
         kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
     )
 
-    response = host_client.post(url, follow=True)
+    response = host_client.post(
+        url, {"fingerprint": plan_fixtures(stage).fingerprint()}, follow=True
+    )
 
     texts = [str(m) for m in get_messages(response.wsgi_request)]
     assert any("Planned matches deleted: QF3" in t for t in texts), texts

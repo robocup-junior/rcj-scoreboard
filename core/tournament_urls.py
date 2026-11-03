@@ -19,7 +19,7 @@ from core.views import (
     tournament,
     volunteer,
 )
-from soccer.views import autoplace, fixtures, seeding, swiss
+from soccer.views import autoplace, fixtures, swiss
 
 app_name = "tournament"
 
@@ -27,13 +27,8 @@ entry_patterns = [
     path("", stage_entry.StageEntryListView.as_view(), name="entry_list"),
     path("new/", stage_entry.StageEntryCreateView.as_view(), name="entry_create"),
     path(
-        "copy-from-league/",
-        stage_entry.StageEntryBulkCopyView.as_view(),
-        name="entry_copy_from_league",
-    ),
-    path(
         "populate-from-source/",
-        seeding.StageEntryPopulateFromSourceView.as_view(),
+        stage_entry.StageEntryResetToSourceView.as_view(),
         name="entry_populate_from_source",
     ),
     path("save/", stage_entry.StageEntryBulkUpdateView.as_view(), name="entry_bulk_update"),

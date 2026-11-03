@@ -5,78 +5,109 @@ import logging
 from django.db import transaction
 
 from soccer.fixtures.common import (
-    active_entries_by_seed,
     actor_context,
     assert_no_existing_matches,
-    freeze_active_entries,
     group_sort_key,
     lock_stage,
 )
+from soccer.fixtures.edits import commit_review, review
 from soccer.fixtures.errors import FixtureGenerationError
-from soccer.models import STAGE_TYPE_ROUND_ROBIN, SUPPORTED_RR_LEGS, Match
+from soccer.fixtures.proposal import (
+    FixtureProposal,
+    ProposedMatch,
+    Seat,
+    load_roster,
+    match_code,
+)
+from soccer.models import STAGE_TYPE_ROUND_ROBIN, SUPPORTED_RR_LEGS
 
 logger = logging.getLogger(__name__)
 
 
-def generate_round_robin(stage, *, actor=None):
+def plan_round_robin(stage, config, roster=None) -> FixtureProposal:
+    """The round-robin ``stage`` would generate, without writing anything.
+
+    One seat per (group, position by seed); ``roster`` defaults to the active entries.
+    """
+    if roster is None:
+        roster = load_roster(stage)
+    declared = set(stage.entries.values_list("group", flat=True)) | {r.group for r in roster}
+    groups = {group: [] for group in sorted(declared, key=group_sort_key)}
+    for row in sorted(roster, key=lambda r: (r.seed is None, r.seed or 0, r.entry_id or 10**12)):
+        groups[row.group].append(row)
+    if not groups:
+        raise FixtureGenerationError(
+            f"Stage {stage.name!r} has no StageEntry rows; "
+            f"add participants before generating fixtures."
+        )
+    for group, rows in groups.items():
+        if not rows:
+            raise FixtureGenerationError(
+                f"Stage {stage.name!r} group {group} has no active StageEntry."
+            )
+    if all(len(rows) < 2 for rows in groups.values()):
+        raise FixtureGenerationError(
+            f"Stage {stage.name!r}: round-robin needs at least 2 active entries "
+            f"in one group; no matches would be generated."
+        )
+    seats = {
+        group: [
+            Seat(
+                key=f"{'x' if group is None else group}:{pos}",
+                team=r.team,
+                group=group,
+                seed=pos + 1,
+            )
+            for pos, r in enumerate(rows)
+        ]
+        for group, rows in groups.items()
+    }
+    abbrev, order = stage.league.abbrev, stage.order
+    matches = [
+        ProposedMatch(
+            sequence=sequence,
+            code=match_code(abbrev, order, sequence),
+            section=f"Round {rnd + 1}",
+            group=group,
+            home_seat=home.key,
+            away_seat=away.key,
+        )
+        for sequence, (group, rnd, home, away) in enumerate(
+            _ordered_pairings(stage, seats, config.rr_legs), start=1
+        )
+    ]
+    return FixtureProposal(
+        stage=stage,
+        kind=STAGE_TYPE_ROUND_ROBIN,
+        seats=[seat for group_seats in seats.values() for seat in group_seats],
+        matches=matches,
+        roster=list(roster),
+    )
+
+
+def generate_round_robin(stage, *, actor=None, fingerprint=None, edits=None):
     """Generate every round-robin match for ``stage`` inside one locked transaction."""
     with transaction.atomic(), actor_context(actor):
         stage, config = lock_stage(stage, STAGE_TYPE_ROUND_ROBIN, supported=SUPPORTED_RR_LEGS)
         assert_no_existing_matches(stage)
-        groups = _active_entries_by_group(stage)
-        if not groups:
-            raise FixtureGenerationError(
-                f"Stage {stage.name!r} has no StageEntry rows; "
-                f"add participants before generating fixtures."
-            )
-        for group, entries in groups.items():
-            if not entries:
-                raise FixtureGenerationError(
-                    f"Stage {stage.name!r} group {group} has no active StageEntry."
-                )
-        if all(len(entries) < 2 for entries in groups.values()):
-            raise FixtureGenerationError(
-                f"Stage {stage.name!r}: round-robin needs at least 2 active entries "
-                f"in one group; no matches would be generated."
-            )
-        matches = [
-            Match.objects.create(
-                stage=stage,
-                group=group,
-                sequence=sequence,
-                home_team=home.team,
-                away_team=away.team,
-            )
-            for sequence, (group, home, away) in enumerate(
-                _ordered_pairings(stage, groups, config.rr_legs), start=1
-            )
-        ]
-        freeze_active_entries(stage)
+        result = review(stage, config, plan_round_robin, load_roster(stage, for_update=True), edits)
+        matches = commit_review(stage, result, edits, fingerprint)
     return matches
 
 
-def _active_entries_by_group(stage):
-    """``{group: [active entries by seed]}`` for every group that has any entry at all."""
-    declared = stage.entries.values_list("group", flat=True).distinct().order_by("group")
-    buckets = {group: [] for group in declared}
-    for entry in active_entries_by_seed(stage, group_first=True):
-        buckets[entry.group].append(entry)
-    return buckets
-
-
 def _ordered_pairings(stage, groups, rr_legs):
-    """``[(group, home, away)]`` round-first across groups, ``None`` group first."""
+    """``[(group, round, home, away)]`` round-first across groups, ``None`` group first."""
     keyed = []
-    for group, entries in groups.items():
-        if len(entries) == 1:
+    for group, seats in groups.items():
+        if len(seats) == 1:
             logger.warning(
                 "Stage %s group %s has only 1 active entry; no matches generated.", stage, group
             )
             continue
         for ordinal, (rnd, home, away) in enumerate(
-            _berger_pairings_for_group(entries, rr_legs=rr_legs)
+            _berger_pairings_for_group(seats, rr_legs=rr_legs)
         ):
-            keyed.append(((rnd, group_sort_key(group), ordinal), (group, home, away)))
+            keyed.append(((rnd, group_sort_key(group), ordinal), (group, rnd, home, away)))
     keyed.sort(key=lambda item: item[0])
     return [pairing for _, pairing in keyed]
 
