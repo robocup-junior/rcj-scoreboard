@@ -212,7 +212,7 @@
       No stages yet.
       {% if "league.configure" in caps %}
         {% if league.league_type == "soccer" %}
-          <a href="{% url 'tournament:stage_create' slug=tournament.slug abbrev=league.abbrev %}">Create one</a>.
+          <a href="{% url 'tournament:stage_create' slug=tournament.slug abbrev=league.abbrev %}">Create one</a>{% if format_suggestions %}, or apply a suggested format below{% endif %}.
         {% elif league.league_type == "rescue" %}
           <a href="{% url 'rescue:stage_create' slug=tournament.slug abbrev=league.abbrev %}">Create one</a>.
         {% endif %}
@@ -220,6 +220,62 @@
     </div>
   {% endif %}
 </div>
+
+{% if format_suggestions %}
+  <div class="panel" id="format-suggestions">
+    <div class="panel-head">
+      <div class="panel-title">
+        Suggested formats
+        <span class="muted">· {{ format_inputs.n_teams }} teams · {{ format_slot }} per match
+          {% if format_capacity %}· {{ format_capacity }} of pitch time on {{ format_inputs.n_fields }} field{{ format_inputs.n_fields|pluralize }}{% else %}· add field availability to check the fit{% endif %}</span>
+      </div>
+    </div>
+    <div class="table-wrap">
+    <table class="table table-sm table-borderless stack" aria-label="Suggested formats">
+      <thead>
+        <tr>
+          <th>Format</th>
+          <th>Stages</th>
+          <th style="text-align:right">Matches</th>
+          <th style="text-align:right" title="Matches every team is guaranteed, before any knockout">Per team</th>
+          <th style="text-align:right">Pitch time</th>
+          <th>Fit</th>
+          <th style="text-align:right">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for suggestion in format_suggestions %}
+          <tr>
+            <td class="stack-title" style="color:var(--ink);font-weight:500">{{ suggestion.label }}</td>
+            <td data-label="Stages">
+              {% for spec in suggestion.stages %}{{ spec.name }} <span class="muted">({{ spec.summary }})</span>{% if not forloop.last %} → {% endif %}{% endfor %}
+            </td>
+            <td class="mono" data-label="Matches" style="text-align:right">{{ suggestion.match_count }}</td>
+            <td class="mono" data-label="Per team" style="text-align:right">≥ {{ suggestion.matches_per_team }}</td>
+            <td class="mono" data-label="Pitch time" style="text-align:right;white-space:nowrap">{{ suggestion.pitch_time }}</td>
+            <td data-label="Fit">
+              {% if suggestion.fits %}
+                <span class="pill ok">fits</span>
+              {% elif suggestion.fits is None %}
+                <span class="pill mute" title="No field availability for this league yet">unknown</span>
+              {% else %}
+                <span class="pill warn" title="Needs more pitch time than the fields have">too long</span>
+              {% endif %}
+            </td>
+            <td class="stack-actions" data-label="" style="text-align:right">
+              <form method="post" action="{% url 'tournament:stage_apply_suggestion' slug=tournament.slug abbrev=league.abbrev %}">
+                {% csrf_token %}
+                <input type="hidden" name="key" value="{{ suggestion.key }}">
+                <button type="submit" class="btn btn-sm{% if forloop.first %} btn-primary{% endif %}">Apply</button>
+              </form>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </div>
+{% endif %}
 
 {% if upcoming_matches %}
   {% load tz %}

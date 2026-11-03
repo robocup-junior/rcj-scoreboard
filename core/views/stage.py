@@ -5,12 +5,14 @@ from types import SimpleNamespace
 
 from auditlog.models import LogEntry
 from django.contrib import messages
+from django.db import transaction
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.views import View
 from django.views.generic.edit import CreateView, UpdateView
 
+from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
 from core.audit import created_changes, log_bulk
 from core.crud import ConfirmDeleteView, FormPageMixin
@@ -20,17 +22,20 @@ from core.mixins import (
     LeagueScopedMixin,
     SoccerStageMixin,
     StageScopedMixin,
+    archived_response,
 )
 from core.models import League, Stage, StageEntry
 from core.nav import NextUrlMixin
 from core.roles import Cap
-from core.views.league import _fixture_summaries, next_stage_ready
+from core.views.league import _fixture_summaries, format_suggestion_inputs, next_stage_ready
 from core.views.ordering import AppendOrderMixin, ReorderMixin
 from soccer import standings
 from soccer.fixtures.swiss import discard_unpaired_rounds
+from soccer.format_suggestions import suggest_formats
 from soccer.intake import places_label
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, SoccerStageConfig
 from soccer.services import AutoSeedError, auto_seed_from_source, candidate_rows, capacity_for
+from soccer.stage_plan import create_stage_plan
 
 
 class _StageOrderMixin:
@@ -413,3 +418,59 @@ class StageReorderView(
     CapabilityRequiredMixin, LeagueScopedMixin, _StageOrderMixin, ReorderMixin, View
 ):
     required_caps = Cap.LEAGUE_CONFIGURE
+
+
+def create_suggested_stages(league, suggestion) -> list[Stage]:
+    """Stages ``1..N`` with their configs; each later stage is seeded from the one before."""
+    return create_stage_plan(league, suggestion.stages)
+
+
+class StageApplySuggestionView(
+    CapabilityRequiredMixin, _SoccerLeagueMixin, LeagueScopedMixin, View
+):
+    """POST ``key``: create that suggested format's stages, for a league with none yet.
+
+    Suggestions are recomputed here, so a key rendered before the teams or fields
+    changed no longer matches and is refused rather than applied stale.
+    """
+
+    required_caps = Cap.LEAGUE_CONFIGURE
+    http_method_names = ["post"]
+
+    def post(self, request, *args, **kwargs):
+        with transaction.atomic():
+            # Serialises with stage create / reorder, which lock the league too.
+            try:
+                lock_tournament(self.tournament.pk)
+            except TournamentArchived as exc:
+                return archived_response(request, exc.tournament)
+            League.objects.select_for_update().filter(pk=self.league.pk).get()
+            if self.league.stages.exists():
+                messages.error(
+                    request,
+                    "This league already has stages; suggested formats only apply to a "
+                    "league without any.",
+                )
+                return redirect(_league_url(self))
+            key = request.POST.get("key", "")
+            inputs = format_suggestion_inputs(self.league)
+            suggestion = next((s for s in suggest_formats(**inputs) if s.key == key), None)
+            if suggestion is None:
+                messages.error(
+                    request,
+                    "That format is no longer suggested for this league (its teams or "
+                    "fields changed). Pick one of the current suggestions.",
+                )
+                return redirect(_league_url(self))
+            stages = create_suggested_stages(self.league, suggestion)
+        messages.success(request, _applied_message(stages[0], suggestion))
+        return redirect(_league_url(self))
+
+
+def _applied_message(first, suggestion) -> str:
+    names = " → ".join(spec.name for spec in suggestion.stages)
+    next_step = f"Next: add the teams to {first.name}"
+    groups = suggestion.stages[0].group_sizes
+    if groups:
+        next_step += f" and give each one a group number from 1 to {len(groups)}"
+    return f"Created {names}. {next_step}, then generate its fixtures."

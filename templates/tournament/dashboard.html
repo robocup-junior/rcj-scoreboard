@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load tz %}
+{% load static tz %}
 
 {% block tournament_actions %}
   {% if "schedule.view" in caps %}<a class="btn" href="{% url 'tournament:calendar' slug=tournament.slug %}">Calendar</a>{% endif %}
@@ -8,7 +8,15 @@
   {% if "tournament.settings" in caps %}
     <a class="btn" href="{% url 'tournament:edit' slug=tournament.slug %}">Edit</a>
     <a class="btn" href="{% url 'tournament:schedule_settings' slug=tournament.slug %}">Schedule</a>
+    <a class="btn" href="{% url 'tournament:setup' slug=tournament.slug %}">Setup wizard</a>
     <a class="btn" href="{% url 'tournament:event_block_list' slug=tournament.slug %}">Event blocks</a>
+    {% if setup_incomplete and not setup_steps %}
+      <form method="post" action="{% url 'tournament:setup_checklist_toggle' slug=tournament.slug %}"
+            class="d-inline">
+        {% csrf_token %}
+        <button type="submit" class="btn">Setup checklist</button>
+      </form>
+    {% endif %}
   {% endif %}
   {% if is_catigoal_import and "tournament.catigoal.refresh" in caps %}
     <form method="post" action="{% url 'tournament:catigoal_refresh' slug=tournament.slug %}"
@@ -30,6 +38,67 @@
 {% endblock %}
 
 {% block tournament_content %}
+{% if continue_setup %}
+  <div class="alert alert-info" role="status">
+    <a href="{% url 'tournament:setup' slug=tournament.slug %}">Continue setup: {{ continue_setup.label }} →</a>
+  </div>
+{% endif %}
+
+{% if pending_volunteer_requests %}
+  <div class="alert alert-info" role="status">
+    <a href="{% url 'tournament:referee_list' slug=tournament.slug %}#volunteer-requests">
+      {{ pending_volunteer_requests }} volunteer request{{ pending_volunteer_requests|pluralize }} awaiting your review →
+    </a>
+  </div>
+{% endif %}
+
+{% if decidable_requests %}
+  <div class="panel" aria-labelledby="decide-title">
+    <div class="panel-head"><div class="panel-title" id="decide-title">Volunteer requests <span class="muted">· {{ decidable_requests|length }}</span></div></div>
+    <div class="panel-body">
+      {% for req in decidable_requests %}
+        {% url 'tournament:volunteer_request_decide' slug=tournament.slug pk=req.pk as decide_action %}
+        <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+          <span><strong>{{ req.full_name }}</strong>{% if req.referee %} · referee{% endif %}{% for league in req.leagues.all %} <code>{{ league.abbrev }}</code>{% endfor %}{% if req.note %} · {{ req.note|truncatechars:80 }}{% endif %}</span>
+          <form method="post" action="{{ decide_action }}" class="d-inline">{% csrf_token %}<button type="submit" name="action" value="approve" class="btn btn-sm btn-primary">Accept</button></form>
+          <form method="post" action="{{ decide_action }}" class="d-inline" data-confirm="Decline the request from {{ req.full_name }}? They get an email and can ask again later.">{% csrf_token %}<button type="submit" name="action" value="deny" class="btn btn-sm btn-outline-danger">Decline</button></form>
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+{% endif %}
+
+{% if setup_steps %}
+  <div class="panel" aria-labelledby="setup-title">
+    <div class="panel-head">
+      <div class="panel-title" id="setup-title">
+        Get set up <span class="muted">· {{ setup_done }} of {{ setup_steps|length }} done</span>
+      </div>
+      <form method="post" action="{% url 'tournament:setup_checklist_toggle' slug=tournament.slug %}">
+        {% csrf_token %}
+        <input type="hidden" name="hidden" value="1">
+        <button type="submit" class="btn btn-sm">Hide</button>
+      </form>
+    </div>
+    <ol class="setup-steps">
+      {% for step in setup_steps %}
+        <li class="setup-step{% if step.done %} done{% endif %}">
+          <span class="setup-step-mark" aria-hidden="true">{% if step.done %}✓{% else %}{{ forloop.counter }}{% endif %}</span>
+          <div class="setup-step-body">
+            <div class="setup-step-title">
+              {% if step.url %}<a href="{{ step.url }}">{{ step.title }}</a>{% else %}{{ step.title }}{% endif %}
+              {% if not step.required %}<span class="pill mute">optional</span>{% endif %}
+              {% if step.done %}<span class="visually-hidden">(done)</span>{% endif %}
+            </div>
+            <div class="setup-step-hint">{% if step.blocked_by %}<strong>{{ step.blocked_by }}</strong> {% endif %}{{ step.hint }}</div>
+          </div>
+          <span class="setup-step-count mono">{{ step.display|default:step.count }}</span>
+        </li>
+      {% endfor %}
+    </ol>
+  </div>
+{% endif %}
+
 {% if schedule_teams %}
 <div class="panel">
   <div class="panel-head"><div class="panel-title">Find your team's schedule</div></div>
@@ -74,6 +143,21 @@
   </div>
 {% endif %}
 
+{% if join_link %}
+  <div class="panel" aria-labelledby="invite-title">
+    <div class="panel-head">
+      <div class="panel-title" id="invite-title">Invite referees</div>
+    </div>
+    <div class="panel-body">
+      <p class="mb-2">
+        Share this link or QR code with volunteers who want to referee. They
+        sign in and add themselves to the referee list.
+      </p>
+      {% include "join/_join_link.html" %}
+    </div>
+  </div>
+{% endif %}
+
 {% if notify %}{% include "notifications/_toggle.html" %}{% endif %}
 <div class="panel">
   <div class="panel-head">
@@ -87,6 +171,9 @@
     <dd class="mono">
       {{ tournament.start_date|date:"Y-m-d" }} → {{ tournament.end_date|date:"Y-m-d" }}
     </dd>
+
+    <dt>Daily hours</dt>
+    <dd class="mono">{{ tournament.time_window|default:"not set" }}</dd>
 
     <dt>Timezone</dt>
     <dd class="mono">{{ tournament.timezone }}</dd>
@@ -126,8 +213,12 @@
       Leagues <span class="muted">· {{ leagues|length }}</span>
     </div>
     {% if "tournament.leagues.manage" in caps %}
-      <a class="btn btn-sm btn-primary"
-         href="{% url 'tournament:league_create' slug=tournament.slug %}">+ New league</a>
+      <span class="d-inline-flex gap-2">
+        <a class="btn btn-sm btn-primary"
+           href="{% url 'tournament:league_select' slug=tournament.slug %}">Choose leagues</a>
+        <a class="btn btn-sm"
+           href="{% url 'tournament:league_create' slug=tournament.slug %}">+ New league</a>
+      </span>
     {% endif %}
   </div>
   {% if leagues %}
@@ -145,9 +236,30 @@
     <div class="panel-empty">
       No leagues yet.
       {% if "tournament.leagues.manage" in caps %}
-        <a href="{% url 'tournament:league_create' slug=tournament.slug %}">Create one</a>.
+        <a href="{% url 'tournament:league_select' slug=tournament.slug %}">Choose from the RCJ leagues</a>
+        or <a href="{% url 'tournament:league_create' slug=tournament.slug %}">create one</a>.
       {% endif %}
     </div>
   {% endif %}
 </div>
+
+{# Below the leagues: for signed-out spectators they are the only way to standings. #}
+{% if volunteer_link %}
+  <div class="panel" aria-labelledby="volunteer-title">
+    <div class="panel-head">
+      <div class="panel-title" id="volunteer-title">Volunteer as a referee</div>
+    </div>
+    <div class="panel-body">
+      <p class="mb-2">
+        Want to help run {{ tournament.name }}? Scan the QR code or open the
+        link, sign in and ask the hosts to add you as a referee.
+      </p>
+      {% include "volunteer/_volunteer_link.html" %}
+    </div>
+  </div>
+{% endif %}
+
+{% if join_link or volunteer_link %}
+  <script src="{% static 'js/join_link.js' %}" defer></script>
+{% endif %}
 {% endblock %}

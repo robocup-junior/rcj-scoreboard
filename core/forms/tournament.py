@@ -3,8 +3,10 @@ import json
 import re
 
 from django import forms
+from django.conf import settings
 from django.db import transaction
 
+from core import setup_templates
 from core.default_roles import configured_keys
 from core.forms import RegionPickerMixin, TimezoneField
 from core.forms.team import PinnedParentUniqueMixin
@@ -13,6 +15,7 @@ from core.models import (
     SOCCER_POINTS_LOSS_DEFAULT,
     SOCCER_POINTS_WIN_DEFAULT,
     League,
+    OrganizerRequest,
     Stage,
     StageEntry,
     Team,
@@ -20,6 +23,7 @@ from core.models import (
 )
 from core.regions import timezone_aliases
 from core.roles import ROLES
+from core.scopes import tournaments_editable_by
 from rescue.models import RescueLeagueConfig
 from soccer.models import _SOCCER_TYPE_FIELD as _STAGE_TYPE_CONFIG_FIELD
 from soccer.models import (
@@ -37,23 +41,71 @@ from soccer.models import (
     parse_knockout_choice,
 )
 
+_DAY_WINDOW_WIDGETS = {
+    "day_starts_at": forms.TimeInput(format="%H:%M", attrs={"type": "time"}),
+    "day_ends_at": forms.TimeInput(format="%H:%M", attrs={"type": "time"}),
+}
+_DAY_WINDOW_LABELS = {"day_starts_at": "Day starts at", "day_ends_at": "Day ends at"}
+
 
 class TournamentCreateForm(RegionPickerMixin, forms.ModelForm):
     """``user`` scopes the region picker; ``clean_region`` re-checks a tampered choice."""
 
     class Meta:
         model = Tournament
-        fields = ["name", "slug", "region", "start_date", "end_date", "timezone", "description"]
+        fields = [
+            "name",
+            "slug",
+            "region",
+            "start_date",
+            "end_date",
+            "day_starts_at",
+            "day_ends_at",
+            "timezone",
+            "description",
+        ]
+        labels = _DAY_WINDOW_LABELS
         widgets = {
             "start_date": forms.DateInput(attrs={"type": "date"}),
             "end_date": forms.DateInput(attrs={"type": "date"}),
+            **_DAY_WINDOW_WIDGETS,
             "description": forms.Textarea(attrs={"rows": 3}),
         }
 
     timezone = TimezoneField()
+    start_from = forms.ChoiceField(
+        label="Start from",
+        required=False,
+        help_text=(
+            "A template fills in the daily hours, the slot length and the other defaults you "
+            "would otherwise set by hand; you can change everything afterwards."
+        ),
+    )
+
+    copy_from = forms.ChoiceField(
+        label="Copy the setup of",
+        required=False,
+        help_text=(
+            "Leagues, tables, event blocks, stage plans and checklists of an earlier tournament "
+            "you run, shifted onto the new dates. Teams, referees, people and results are never "
+            "copied. This replaces the template above."
+        ),
+    )
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        sources = tournaments_editable_by(self._user).order_by("-start_date", "name")
+        self.fields["copy_from"].choices = [
+            ("", "No, start fresh"),
+            *[(t.slug, f"{t.name} ({t.start_date:%Y-%m-%d})") for t in sources],
+        ]
+        templates = setup_templates.available()
+        self.fields["start_from"].choices = [
+            ("", "Nothing (an empty tournament)"),
+            *[(t.key, t.label) for t in templates],
+        ]
+        if not self.is_bound:
+            self.fields["start_from"].initial = setup_templates.DEFAULT_KEY
         # Hooks for js/tournament_create.js. The browser-timezone default is
         # fresh-form only, so a re-render keeps the zone the user picked.
         self.fields["slug"].widget.attrs["data-slugify-from"] = "name"
@@ -66,6 +118,45 @@ class TournamentCreateForm(RegionPickerMixin, forms.ModelForm):
                 tz.widget.attrs["data-timezone-aliases"] = json.dumps(aliases)
 
 
+class OrganizerRequestForm(forms.ModelForm):
+    """Any region may be requested; the requester is set by the view."""
+
+    class Meta:
+        model = OrganizerRequest
+        fields = [
+            "region",
+            "name",
+            "slug",
+            "start_date",
+            "end_date",
+            "timezone",
+            "description",
+            "message",
+        ]
+        labels = {"name": "Tournament name", "message": "Message to the region admins"}
+        help_texts = {"slug": "Short web address for the tournament, e.g. german-open-2026."}
+        widgets = {
+            "start_date": forms.DateInput(attrs={"type": "date"}),
+            "end_date": forms.DateInput(attrs={"type": "date"}),
+            "description": forms.Textarea(attrs={"rows": 3}),
+            "message": forms.Textarea(attrs={"rows": 3}),
+        }
+
+    timezone = TimezoneField()
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Without this the select opens on the alphabetically first zone (Africa/Abidjan).
+        self.fields["timezone"].initial = settings.TIME_ZONE
+
+    def clean_slug(self):
+        # Re-checked on approval; this catches the common clash early.
+        slug = self.cleaned_data["slug"]
+        if Tournament.objects.filter(slug=slug).exists():
+            raise forms.ValidationError("A tournament with this slug already exists.")
+        return slug
+
+
 class TournamentUpdateForm(forms.ModelForm):
     """Edit form. `region` is not editable — transfers are site-admin only."""
 
@@ -76,18 +167,25 @@ class TournamentUpdateForm(forms.ModelForm):
             "slug",
             "start_date",
             "end_date",
+            "day_starts_at",
+            "day_ends_at",
             "timezone",
             "has_third_place_match",
             "is_public",
+            "show_join_link_to_members",
+            "accept_volunteer_requests",
+            "volunteers_may_decide_requests",
             "description",
             "default_roles_for_self_added",
         ]
         widgets = {
             "start_date": forms.DateInput(attrs={"type": "date"}),
             "end_date": forms.DateInput(attrs={"type": "date"}),
+            **_DAY_WINDOW_WIDGETS,
             "description": forms.Textarea(attrs={"rows": 3}),
         }
         labels = {
+            **_DAY_WINDOW_LABELS,
             "default_roles_for_self_added": (
                 "Also apply to people who added themselves or were added by another volunteer"
             ),
@@ -267,10 +365,14 @@ class LeagueForm(forms.ModelForm):
             "points_draw",
             "points_loss",
             "bye_home_goals",
+            "day_starts_at",
+            "day_ends_at",
             "table_type",
         ]
+        labels = _DAY_WINDOW_LABELS
+        widgets = _DAY_WINDOW_WIDGETS
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, tournament=None, **kwargs):
         super().__init__(*args, **kwargs)
         value = getattr(getattr(self.instance, "schedule_overrides", None), "match_duration", None)
         self.initial.setdefault("match_duration_minutes", self._override_minutes(value))
@@ -287,6 +389,11 @@ class LeagueForm(forms.ModelForm):
                 for field_name, default in _SOCCER_SCORING_DEFAULTS.items():
                     if getattr(self.instance, field_name) is None:
                         self.initial.setdefault(field_name, default)
+        if tournament is not None:
+            # "...leave both blank to use the tournament's (09:00-17:00)."
+            field = self.fields["day_starts_at"]
+            window = tournament.time_window() or "not set"
+            field.help_text = f"{field.help_text.removesuffix('.')} ({window})."
 
     def clean(self):
         cleaned = clean_league_type_scoring(

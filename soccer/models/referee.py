@@ -395,6 +395,43 @@ def conflict_of_interest_label(match, conflicted) -> str | None:
     return label(match, conflicted)
 
 
+def fill_availability_from_time_window(
+    referee, leagues, *, actor=None
+) -> list[RefereeAvailability]:
+    """Give ``referee`` one availability window per tournament day from the daily hours.
+
+    The window runs from the earliest start to the latest end of the chosen
+    ``leagues``' time windows (each a league's own, else the tournament's), or is
+    the tournament's own window when no leagues are chosen. Nothing is created
+    when no window is set. Days on which the referee already has an overlapping
+    window are skipped, so running it again adds nothing. Call it inside the
+    caller's transaction. The rows are logged (``bulk_create`` skips auditlog's signals).
+    """
+    tournament = referee.tournament
+    leagues = list(leagues)
+    sources = (
+        [league.time_window() for league in leagues] if leagues else [tournament.time_window()]
+    )
+    windows = [window for window in sources if window is not None]
+    if not windows:
+        return []
+    starts_at = min(window.starts_at for window in windows)
+    ends_at = max(window.ends_at for window in windows)
+    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    taken = list(referee.availability.values_list("starts_at", "ends_at"))
+    new = []
+    for offset in range((tournament.end_date - tournament.start_date).days + 1):
+        day = tournament.start_date + datetime.timedelta(days=offset)
+        start = datetime.datetime.combine(day, starts_at, tzinfo=tz)
+        end = datetime.datetime.combine(day, ends_at, tzinfo=tz)
+        if any(s < end and e > start for s, e in taken):
+            continue
+        new.append(RefereeAvailability(referee=referee, starts_at=start, ends_at=end))
+    created = RefereeAvailability.objects.bulk_create(new)
+    log_bulk(created, action=LogEntry.Action.CREATE, actor=actor, changes_for=created_changes)
+    return created
+
+
 def team_conflict_message(referee, match) -> str | None:
     """Why ``referee`` may not take ``match`` (recorded, same organization or same region)."""
     from soccer.conflicts import conflict_map

@@ -6,12 +6,19 @@ import pytest
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 
-from core.models import Tournament
+from core import models as core_models
+from core.models import (
+    JOIN_CODE_ALPHABET,
+    Tournament,
+    VolunteerRequest,
+    normalize_join_code,
+)
 from core.tests.factories import (
     RegionAdminFactory,
     TournamentFactory,
     TournamentMembershipFactory,
     UserFactory,
+    VolunteerRequestFactory,
 )
 
 pytestmark = pytest.mark.django_db
@@ -60,7 +67,7 @@ def test_tournament_full_clean_accepts(overrides):
     TournamentFactory(**overrides).full_clean()
 
 
-@pytest.mark.parametrize("role", ["host", "editor", "invalid_role"])
+@pytest.mark.parametrize("role", ["host", "invalid_role"])
 def test_membership_role_validation(role):
     membership = TournamentMembershipFactory.build(
         user=UserFactory(), tournament=TournamentFactory(), role=role
@@ -120,3 +127,115 @@ VIOLATIONS = {
 def test_db_constraints(violation):
     with pytest.raises(IntegrityError):
         VIOLATIONS[violation]()
+
+
+class TestJoinCode:
+    def test_alphabet_has_no_lookalikes(self):
+        assert not set("01OIL") & set(JOIN_CODE_ALPHABET)
+
+    def test_rotate_draws_a_fresh_code_and_disable_clears_it(self):
+        tournament = TournamentFactory()
+        first = tournament.rotate_join_code()
+        assert len(first) == 8
+        assert set(first) <= set(JOIN_CODE_ALPHABET)
+        tournament.refresh_from_db()
+        assert tournament.join_code == first
+        second = tournament.rotate_join_code()
+        assert second != first
+        tournament.disable_join()
+        tournament.refresh_from_db()
+        assert tournament.join_code is None
+
+    def test_rotate_retries_when_the_code_is_taken(self, monkeypatch):
+        TournamentFactory().rotate_join_code()
+        taken = Tournament.objects.get(join_code__isnull=False).join_code
+        draws = iter([taken, "ABCDEFGH"])
+        monkeypatch.setattr(core_models, "generate_join_code", lambda: next(draws))
+        tournament = TournamentFactory()
+        assert tournament.rotate_join_code() == "ABCDEFGH"
+
+    def test_rotate_gives_up_after_repeated_clashes(self, monkeypatch):
+        other = TournamentFactory()
+        other.rotate_join_code()
+        monkeypatch.setattr(core_models, "generate_join_code", lambda: other.join_code)
+        tournament = TournamentFactory()
+        with pytest.raises(IntegrityError, match="unused join code"):
+            tournament.rotate_join_code()
+        tournament.refresh_from_db()
+        assert tournament.join_code is None
+
+    def test_many_tournaments_may_have_joining_off(self):
+        TournamentFactory()
+        TournamentFactory()
+        assert Tournament.objects.filter(join_code__isnull=True).count() >= 2
+
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [
+            ("abcd2345", "ABCD2345"),
+            (" abcd-2345 ", "ABCD2345"),
+            ("ABCD 2345", "ABCD2345"),
+            ("ABCD234", None),
+            ("ABCD23456", None),
+            ("ABCD2340", None),  # 0 is not in the alphabet
+            ("", None),
+            (None, None),
+        ],
+    )
+    def test_normalize(self, raw, expected):
+        assert normalize_join_code(raw) == expected
+
+
+class TestVolunteerRequest:
+    def test_defaults_and_str(self):
+        user = UserFactory(email="ada@example.test")
+        tournament = TournamentFactory(name="World Cup")
+        req = VolunteerRequestFactory(user=user, tournament=tournament, last_name="Lovelace")
+        assert req.status == VolunteerRequest.Status.PENDING
+        assert (req.decided_by, req.decided_at, req.note) == (None, None, "")
+        assert req.full_name == "Ada Lovelace"
+        assert str(req) == "ada@example.test at World Cup (Pending)"
+
+    def test_one_pending_request_per_user_and_tournament(self):
+        req = VolunteerRequestFactory()
+        with pytest.raises(IntegrityError):
+            VolunteerRequestFactory(user=req.user, tournament=req.tournament)
+
+    @pytest.mark.parametrize("status", ["approved", "denied"])
+    def test_a_decided_request_allows_a_new_one(self, status):
+        req = VolunteerRequestFactory(status=status)
+        VolunteerRequestFactory(user=req.user, tournament=req.tournament)
+        VolunteerRequestFactory(user=req.user, tournament=req.tournament, status=status)
+        assert req.user.volunteer_requests.count() == 3
+
+    def test_pending_requests_are_per_tournament(self):
+        user = UserFactory()
+        VolunteerRequestFactory.create_batch(2, user=user)
+        assert user.volunteer_requests.count() == 2
+
+    def test_status_is_constrained(self):
+        with pytest.raises(IntegrityError):
+            VolunteerRequestFactory(status="maybe")
+
+    def test_user_and_tournament_deletes_cascade(self):
+        by_user, by_tournament = VolunteerRequestFactory(), VolunteerRequestFactory()
+        decider = UserFactory()
+        VolunteerRequest.objects.filter(pk=by_tournament.pk).update(decided_by=decider)
+        by_user.user.delete()
+        decider.delete()
+        assert list(VolunteerRequest.objects.all()) == [by_tournament]
+        by_tournament.tournament.delete()
+        assert not VolunteerRequest.objects.exists()
+
+
+@pytest.mark.parametrize(
+    ("overrides", "accepts"),
+    [
+        ({"is_public": True}, True),
+        ({"is_public": False}, False),
+        ({"is_public": True, "accept_volunteer_requests": False}, False),
+        ({"is_public": True, "is_archived": True}, False),
+    ],
+)
+def test_accepts_volunteer_requests(overrides, accepts):
+    assert TournamentFactory(**overrides).accepts_volunteer_requests is accepts

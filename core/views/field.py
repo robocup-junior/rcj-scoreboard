@@ -14,15 +14,19 @@ league of the caller's sport, so a committee of one sport cannot change another 
 table, or move one into or out of a league it does not run.
 """
 
+import datetime
 from functools import cached_property
 
+from auditlog.models import LogEntry
 from django.contrib import messages
 from django.db.models import Count
-from django.shortcuts import get_object_or_404
-from django.views.generic import ListView, TemplateView
+from django.shortcuts import get_object_or_404, redirect
+from django.template.defaultfilters import pluralize
+from django.views.generic import ListView, TemplateView, View
 from django.views.generic.edit import CreateView, UpdateView
 
 from core.archive_views import TournamentLockedPostMixin
+from core.audit import created_changes, log_bulk
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.field_routes import FIELD_ROUTES
 from core.forms.field import FieldAvailabilityForm, FieldForm
@@ -32,10 +36,11 @@ from core.mixins import (
     PublicOrMemberMixin,
     TournamentScopedMixin,
 )
-from core.models import Field, League
+from core.models import Field, League, Tournament
 from core.nav import NextUrlMixin, safe_next_url
 from core.numbering import natural_name_key
 from core.roles import Cap
+from soccer.models import FieldAvailability
 
 SHARED_FIELD_WARNING = "This field is shared by every league in this tournament."
 
@@ -157,6 +162,82 @@ class _FieldListBase(NextUrlMixin, PublicOrMemberMixin):
         for field in fields:
             field.writable = self.may_write(field)
         return fields
+
+    def get_context_data(self, **kwargs):
+        league = getattr(self, "league", None)
+        window = (league or self.tournament).time_window()
+        return super().get_context_data(time_window=window, **kwargs)
+
+
+#: Fill availability refuses longer tournaments: a mistyped end date (a year or
+#: a century out) would otherwise insert a window for every day of it.
+MAX_FILL_DAYS = 31
+
+
+class _FillAvailability(_LeagueFieldScope, CapabilityRequiredMixin, View):
+    """POST: give each of this league's fields the league's daily window on every
+    tournament day it has no window yet. Repeating it adds nothing new.
+
+    Only fields listing this league, and that the caller may change (``may_write``), get one.
+    """
+
+    required_caps = Cap.TOURNAMENT_FIELDS_MANAGE
+    http_method_names = ["post"]
+
+    def post(self, request, *args, **kwargs):
+        list_url = self.url("tournament:field_list")
+        window = self.league.time_window()
+        if window is None:
+            messages.error(request, "Set the daily hours on the tournament or this league first.")
+            return redirect(list_url)
+        # Read under the tournament row lock taken by TournamentLockedPostMixin, so the
+        # dates also reflect an edit made since the page loaded.
+        tournament = Tournament.objects.get(pk=self.tournament.pk)
+        span = (tournament.end_date - tournament.start_date).days + 1
+        if span > MAX_FILL_DAYS:
+            messages.error(
+                request,
+                f"This tournament runs {span} days, and filling works for up to "
+                f"{MAX_FILL_DAYS}. Check its dates, or add the windows by hand.",
+            )
+            return redirect(list_url)
+        days = [tournament.start_date + datetime.timedelta(days=n) for n in range(span)]
+        # Fields listing this league only: a shared field serves other leagues' hours too.
+        own = self.league.fields.filter(tournament_id=self.tournament.pk)
+        fields = [f for f in own.prefetch_related("leagues") if self.may_write(f)]
+        taken = set(
+            FieldAvailability.objects.filter(
+                field__in=fields, date__range=(tournament.start_date, tournament.end_date)
+            ).values_list("field_id", "date")
+        )
+        new = [
+            FieldAvailability(
+                field=field, date=day, starts_at=window.starts_at, ends_at=window.ends_at
+            )
+            for day in days
+            for field in fields
+            if (field.pk, day) not in taken
+        ]
+        FieldAvailability.objects.bulk_create(new)
+        log_bulk(
+            new,
+            action=LogEntry.Action.CREATE,
+            actor=request.user,
+            changes_for=created_changes,
+        )
+        if not fields:
+            messages.info(request, "This league has no fields you can change yet.")
+            return redirect(list_url)
+        skipped = len(days) * len(fields) - len(new)
+        text = f"Added {len(new)} availability window{pluralize(len(new))} of {window}."
+        if skipped:
+            text += f" Skipped {skipped} field-day{pluralize(skipped)} that already had a window."
+        messages.success(request, text)
+        return redirect(list_url)
+
+
+class FieldFillAvailabilityView(TournamentLockedPostMixin, _FillAvailability):
+    pass
 
 
 class FieldListView(_FieldListBase, _LeagueFieldScope, ListView):

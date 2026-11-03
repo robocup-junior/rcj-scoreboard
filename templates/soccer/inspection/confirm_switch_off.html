@@ -1,0 +1,25 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block tournament_heading %}
+  <span class="lg-code">{{ league.abbrev }}</span>
+  Switch off a rulebook check?
+{% endblock %}
+
+{% block tournament_content %}
+<div class="panel">
+  <form method="post" class="panel-body">
+    {% csrf_token %}
+    <p>
+      <strong>{{ crit.label }}</strong> is a check from the rulebook ({{ crit.rule|default:"official rules" }}).
+      If you switch it off, inspectors of {{ league.name }} will no longer check it, and robots
+      can pass without it. The item stays listed as "switched off for this league", and you can
+      switch it back on at any time.
+    </p>
+    <input type="hidden" name="key" value="{{ crit.key }}">
+    <input type="hidden" name="action" value="off">
+    <input type="hidden" name="confirm" value="1">
+    <button type="submit" class="btn btn-danger">Yes, switch off this rulebook check</button>
+    <a class="btn" href="{% url 'soccer:inspection_items' slug=tournament.slug abbrev=league.abbrev %}">Cancel</a>
+  </form>
+</div>
+{% endblock %}

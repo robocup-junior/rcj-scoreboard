@@ -3,6 +3,8 @@
 {% block tournament_actions %}
   {% if "tournament.leagues.manage" in caps %}
     <a class="btn btn-primary btn-sm"
+       href="{% url 'tournament:league_select' slug=tournament.slug %}">Choose leagues</a>
+    <a class="btn btn-outline-secondary btn-sm"
        href="{% url 'tournament:league_create' slug=tournament.slug %}">New league</a>
   {% endif %}
 {% endblock %}

@@ -1,7 +1,13 @@
 {# One form field with Bootstrap label / help / error markup; expects ``field``. #}
+{# Checkbox and radio groups have no single input to label, so a legend names the group. #}
 {% load form_extras %}
+{% if field.use_fieldset %}
+<fieldset class="mb-3">
+  <legend class="form-label">{{ field.label }}</legend>
+{% else %}
 <div class="mb-3">
   <label for="{{ field.id_for_label }}" class="form-label">{{ field.label }}</label>
+{% endif %}
   {% if field.errors %}
     {{ field|render_with_error_aria }}
   {% else %}
@@ -11,8 +17,8 @@
     <div class="form-text">{{ field.help_text }}</div>
   {% endif %}
   {% if field.errors %}
-    <span id="{{ field.id_for_label }}_errors" class="invalid-feedback d-block">
+    <span id="{{ field|error_id }}" class="invalid-feedback d-block">
       {% for err in field.errors %}{{ err }}{% if not forloop.last %}<br>{% endif %}{% endfor %}
     </span>
   {% endif %}
-</div>
+{% if field.use_fieldset %}</fieldset>{% else %}</div>{% endif %}

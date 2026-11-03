@@ -1,24 +1,33 @@
-"""League list / detail / CRUD / reorder views."""
+"""League list / detail / CRUD / reorder views, plus the catalog league picker."""
 
-from collections import defaultdict
+import datetime
+import math
+from collections import Counter, defaultdict
 from dataclasses import dataclass
+from fractions import Fraction
 from itertools import pairwise
 
 from django.contrib import messages
-from django.db import transaction
-from django.db.models import Exists, F, OuterRef
+from django.db import IntegrityError, transaction
+from django.db.models import Count, Exists, F, OuterRef, Q
+from django.shortcuts import redirect
+from django.template.defaultfilters import pluralize
 from django.urls import reverse
 from django.views import View
 from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, UpdateView
 
+from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.tournament import LeagueForm
+from core.league_catalog import CATALOG, CatalogLeague, catalog_entry_by_name
+from core.league_setup import create_catalog_leagues
 from core.mixins import (
     CapabilityRequiredMixin,
     LeagueScopedMixin,
     PublicOrMemberMixin,
+    archived_response,
 )
 from core.models import League, StageEntry, StageRound
 from core.roles import Cap
@@ -26,11 +35,14 @@ from core.views.ordering import AppendOrderMixin, ReorderMixin
 from rescue.league_provisioning import provision_rescue_league
 from soccer import ranking, standings
 from soccer.fixtures.single_elim import bracket_round_count
+from soccer.format_suggestions import format_minutes, suggest_formats
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
+    FieldAvailability,
     Match,
+    ScheduleTemplate,
 )
 from soccer.views.advance import _advance_state
 
@@ -254,6 +266,42 @@ def stage_next_step(stage, *, is_last: bool) -> NextStep | None:
     return None
 
 
+def _window_minutes(starts_at, ends_at) -> int:
+    day = datetime.date.min
+    span = datetime.datetime.combine(day, ends_at) - datetime.datetime.combine(day, starts_at)
+    return int(span.total_seconds() // 60)
+
+
+def format_suggestion_inputs(league) -> dict:
+    """``suggest_formats`` kwargs for ``league``, sized by the fields that may host it.
+
+    Field time is summed from every availability window, as auto-placement reads them;
+    other leagues sharing a field are not subtracted. The slot (``ScheduleTemplate`` or the
+    league's own override, buffer included) is rounded up to whole
+    minutes because auto-placement starts matches on the minute.
+    """
+    tournament = league.tournament
+    fields = tournament.fields.filter(Q(leagues__isnull=True) | Q(leagues=league))
+    windows = FieldAvailability.objects.filter(field__in=fields.values("pk"))
+    minutes_by_field = Counter()
+    for field_id, starts_at, ends_at in windows.values_list("field_id", "starts_at", "ends_at"):
+        minutes_by_field[field_id] += _window_minutes(starts_at, ends_at)
+    total = sum(minutes_by_field.values())
+    n_fields = len(minutes_by_field)
+    template = ScheduleTemplate.objects.filter(tournament=tournament).first() or ScheduleTemplate()
+    # The slot already includes the buffer; a league may override it.
+    override = getattr(getattr(league, "schedule_overrides", None), "match_duration", None)
+    slot = override or template.default_match_duration
+    return {
+        "n_teams": league.teams.count(),
+        "n_fields": n_fields,
+        # Exact, so available_minutes * n_fields gives back the summed total.
+        "available_minutes": Fraction(total, n_fields) if total else None,
+        "slot_minutes": math.ceil(slot.total_seconds() / 60),
+        "third_place_match": tournament.has_third_place_match,
+    }
+
+
 class _LeagueOrderMixin:
     def order_parent(self):
         return self.tournament
@@ -277,6 +325,9 @@ class _LeagueFormMixin(FormPageMixin, UniqueRaceMixin):
     integrity_error_message = (
         "A league with this name or abbrev already exists. Try a different value."
     )
+
+    def get_form_kwargs(self):
+        return {**super().get_form_kwargs(), "tournament": self.tournament}
 
     def get_success_url(self):
         return self.url("tournament:league_detail", abbrev=self.object.abbrev)
@@ -377,6 +428,13 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
             last.can_add_after = last.fixture_summary.is_complete
         ctx["stages"] = stages
         ctx["materials_offer"] = self._materials_offer()
+        # Suggested formats are soccer stage plans; Rescue provisions its own stages.
+        if (
+            Cap.LEAGUE_CONFIGURE in self.staff.caps(self.league)
+            and not stages
+            and self.league.league_type == League.Type.SOCCER
+        ):
+            ctx.update(self._format_suggestions_context())
 
         # Standings panel for the latest stage that has matches.
         featured = next((s for s in reversed(stages) if s.fixture_summary), None)
@@ -402,6 +460,18 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
         ctx["upcoming_multistage"] = len({m.stage_id for m in upcoming}) > 1
         ctx["upcoming_total"] = sum(s.outstanding_count for s in summaries.values())
         return ctx
+
+    def _format_suggestions_context(self) -> dict:
+        inputs = format_suggestion_inputs(self.league)
+        if inputs["n_teams"] < 2:
+            return {}
+        available = inputs["available_minutes"]
+        return {
+            "format_suggestions": suggest_formats(**inputs),
+            "format_inputs": inputs,
+            "format_capacity": available and format_minutes(available * inputs["n_fields"]),
+            "format_slot": format_minutes(inputs["slot_minutes"]),
+        }
 
 
 class LeagueUpdateView(CapabilityRequiredMixin, LeagueScopedMixin, _LeagueFormMixin, UpdateView):
@@ -459,3 +529,199 @@ class LeagueReorderView(
     TournamentLockedPostMixin, CapabilityRequiredMixin, _LeagueOrderMixin, ReorderMixin, View
 ):
     required_caps = Cap.TOURNAMENT_LEAGUES_MANAGE
+
+
+@dataclass
+class _PickerRow:
+    """One catalog league on the picker, with the tournament's matching league if any."""
+
+    entry: CatalogLeague
+    league: League | None = None
+    # Why the box cannot be changed: the league is in use, or its name is taken.
+    blocked: str = ""
+    checked: bool = False
+
+    @property
+    def disabled(self) -> bool:
+        return not self.entry.selectable or bool(self.blocked)
+
+    @property
+    def note(self) -> str:
+        """Why the box is locked, shown under it."""
+        if self.league is not None and not self.entry.selectable:
+            return "Can't be changed here yet. Edit or delete it from the league list."
+        return self.blocked
+
+    @property
+    def abbrev(self) -> str:
+        return self.league.abbrev if self.league else self.entry.abbrev
+
+    @property
+    def name(self) -> str:
+        return self.league.name if self.league else self.entry.name
+
+
+def _in_use(league) -> str:
+    """Why unticking ``league`` must not delete it ("" when nothing hangs off it)."""
+    counts = [
+        (league.team_count, "team"),
+        (league.stage_count, "stage"),
+        (league.field_count, "field"),
+    ]
+    parts = [f"{n} {noun}{pluralize(n)}" for n, noun in counts if n]
+    return f"In use: {', '.join(parts)}." if parts else ""
+
+
+def _with_usage(leagues):
+    return leagues.annotate(
+        team_count=Count("teams", distinct=True),
+        stage_count=Count("stages", distinct=True),
+        field_count=Count("fields", distinct=True),
+    )
+
+
+def _picker_rows(tournament, ticked=None) -> tuple[list[_PickerRow], list[League]]:
+    """Catalog rows plus the tournament's leagues that match no catalog entry.
+
+    A league matches an entry by its ``catalog_key``, or failing that by its name or a
+    retired name (ignoring case, see ``core.league_catalog``), or last by the entry's
+    code, so a hand-made "Soccer Open" still counts as Soccer Vision.
+    ``ticked`` (submitted abbrevs) overrides the stored state of free rows.
+    """
+    leagues = list(_with_usage(tournament.leagues.all()).order_by("order", "name"))
+    by_abbrev = {league.abbrev.upper(): league for league in leagues}
+    by_name = {league.name.casefold(): league for league in leagues}
+    rows = [_PickerRow(entry) for entry in CATALOG]
+    claimed = set()
+    # Strongest evidence first, so a weaker match of an earlier entry cannot steal a league.
+    by_key = {league.catalog_key: league for league in leagues if league.catalog_key}
+    matchers = (
+        lambda row: by_key.get(row.entry.key),
+        lambda row: next(
+            (
+                league
+                for league in leagues
+                if catalog_entry_by_name(league.name, league.league_type) is row.entry
+            ),
+            None,
+        ),
+        lambda row: by_abbrev.get(row.entry.abbrev),
+    )
+    for match in matchers:
+        for row in rows:
+            league = match(row)
+            if row.league is None and league is not None and league.pk not in claimed:
+                row.league = league
+                claimed.add(league.pk)
+    for row in rows:
+        if row.league is not None:
+            row.blocked = _in_use(row.league)
+        else:
+            taken = by_abbrev.get(row.entry.abbrev) or by_name.get(row.entry.name.casefold())
+            if taken is not None:
+                row.blocked = f"{taken.abbrev} ({taken.name}) already uses this name or abbrev."
+        row.checked = row.league is not None
+        if ticked is not None and not row.disabled:
+            row.checked = row.entry.abbrev in ticked
+    custom = [league for league in leagues if league.pk not in claimed]
+    return rows, custom
+
+
+class LeagueSelectView(CapabilityRequiredMixin, TemplateView):
+    """Tick catalog leagues to create them; untick an unused one to delete it.
+
+    Disabled rows (other apps, leagues in use, taken names) never change, so a
+    tampered POST for them is ignored. Custom leagues are listed read-only.
+
+    Disabled boxes are never posted, so the form also posts the pks of the
+    leagues it showed (``shown``) and of those whose box was enabled
+    (``removable``). Only a removable league missing from the ticks is
+    deleted: one locked when the page loaded, or added since, is kept.
+    """
+
+    required_caps = Cap.TOURNAMENT_LEAGUES_MANAGE
+    template_name = "league/select.html"
+
+    def get_context_data(self, ticked=None, errors=(), **kwargs):
+        rows, custom = _picker_rows(self.tournament, ticked)
+        return super().get_context_data(
+            rows=rows, custom_leagues=custom, errors=list(errors), **kwargs
+        )
+
+    def post(self, request, *args, **kwargs):
+        ticked = set(request.POST.getlist("leagues"))
+        shown = set(request.POST.getlist("shown"))
+        removable = set(request.POST.getlist("removable"))
+        try:
+            with transaction.atomic():
+                lock_tournament(self.tournament.pk)
+                rows = [row for row in _picker_rows(self.tournament)[0] if row.entry.selectable]
+                errors = [
+                    f"Can't add {row.entry.name}: {row.blocked}"
+                    for row in rows
+                    if row.entry.abbrev in ticked and row.league is None and row.blocked
+                ]
+                if not errors:
+                    removed, kept, unseen = self._delete_unticked(rows, ticked, shown, removable)
+                    added = self._create_ticked(rows, ticked)
+        except TournamentArchived as exc:
+            return archived_response(request, exc.tournament)
+        except IntegrityError:
+            errors = ["Another change to these leagues just happened. Check them and try again."]
+        if errors:
+            return self.render_to_response(self.get_context_data(ticked=ticked, errors=errors))
+        changes = [
+            f"{verb} {', '.join(abbrevs)}."
+            for verb, abbrevs in (("Added", added), ("Removed", removed))
+            if abbrevs
+        ]
+        if changes:
+            messages.success(request, " ".join(changes))
+        warnings = [
+            f"Kept {', '.join(abbrevs)}: {reason} since the page loaded."
+            for abbrevs, reason in ((kept, "in use"), (unseen, "added"))
+            if abbrevs
+        ]
+        for warning in warnings:
+            messages.warning(request, warning)
+        if not changes and not warnings:
+            messages.info(request, "No changes to the leagues.")
+        return redirect("tournament:league_list", slug=self.tournament.slug)
+
+    def _delete_unticked(self, rows, ticked, shown, removable):
+        """Delete the leagues the host unticked.
+
+        Returns the abbrevs removed, kept because they are in use, and kept
+        because the page never showed them (created since it loaded).
+        """
+        removed, kept, unseen = [], [], []
+        for row in rows:
+            if row.league is None or row.entry.abbrev in ticked:
+                continue
+            pk = str(row.league.pk)
+            if pk not in shown:
+                unseen.append(row.league.abbrev)
+                continue
+            # A box locked when the page loaded could not be unticked.
+            if pk not in removable:
+                continue
+            if row.blocked:
+                kept.append(row.league.abbrev)
+                continue
+            # Lock the row, then recount: as in LeagueDeleteView, a team added
+            # since the counts were read must stop the delete.
+            if not list(League.objects.select_for_update().filter(pk=row.league.pk)):
+                continue
+            league = _with_usage(League.objects.filter(pk=row.league.pk)).get()
+            if _in_use(league):
+                kept.append(league.abbrev)
+            else:
+                league.delete()
+                removed.append(league.abbrev)
+        return removed, kept, unseen
+
+    def _create_ticked(self, rows, ticked) -> list[str]:
+        """Append newly ticked leagues after the existing ones, in catalog order."""
+        new = [row.entry for row in rows if row.league is None and row.entry.abbrev in ticked]
+        create_catalog_leagues(self.tournament, new)
+        return [entry.abbrev for entry in new]

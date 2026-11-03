@@ -15,6 +15,13 @@ pytestmark = pytest.mark.django_db
     [
         # Exact names a plain prefix would file under the wrong section.
         ("tournament:catigoal_refresh", "dashboard"),
+        ("tournament:setup", "dashboard"),
+        ("tournament:setup_leagues", "dashboard"),
+        ("tournament:setup_days", "dashboard"),
+        ("tournament:setup_plans", "dashboard"),
+        ("tournament:setup_people", "dashboard"),
+        ("tournament:setup_review", "dashboard"),
+        ("tournament:setup_venue", "dashboard"),
         ("tournament:league_list", "leagues"),
         ("tournament:league_detail", "leagues"),
         ("soccer:stage_progress", "leagues"),

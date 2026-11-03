@@ -58,6 +58,7 @@ _EXACT: dict[str, Section] = {
 
 # The longest matching prefix wins (``tournament:team_event_`` over ``tournament:team_``).
 _PREFIXES: tuple[tuple[str, Section], ...] = (
+    ("tournament:setup", _DASHBOARD),
     ("tournament:league_", _LEAGUES),
     ("tournament:stage_", _LEAGUES),
     ("tournament:entry_", _LEAGUES),

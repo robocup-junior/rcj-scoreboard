@@ -12,9 +12,11 @@ from core.views import (
     catigoal_import,
     event_block,
     field,
+    join,
     league,
     referee,
     referee_import,
+    setup_wizard,
     staff,
     stage,
     stage_entry,
@@ -24,6 +26,7 @@ from core.views import (
     team_import,
     tournament,
     volunteer,
+    volunteer_request,
 )
 from soccer.views import autoplace, fixtures, swiss
 
@@ -80,6 +83,11 @@ stage_patterns = [
 field_patterns = [
     path("", field.FieldListView.as_view(), name="field_list"),
     path("new/", field.FieldCreateView.as_view(), name="field_create"),
+    path(
+        "fill-availability/",
+        field.FieldFillAvailabilityView.as_view(),
+        name="field_fill_availability",
+    ),
     path("<int:pk>/", field.FieldDetailView.as_view(), name="field_detail"),
     path("<int:pk>/edit/", field.FieldUpdateView.as_view(), name="field_edit"),
     path("<int:pk>/delete/", field.FieldDeleteView.as_view(), name="field_delete"),
@@ -130,6 +138,11 @@ league_patterns = [
     path("delete/", league.LeagueDeleteView.as_view(), name="league_delete"),
     path("stages/new/", stage.StageCreateView.as_view(), name="stage_create"),
     path("stages/reorder/", stage.StageReorderView.as_view(), name="stage_reorder"),
+    path(
+        "stages/suggested/apply/",
+        stage.StageApplySuggestionView.as_view(),
+        name="stage_apply_suggestion",
+    ),
     path("stages/<int:pk>/", include(stage_patterns)),
     path("teams/", team.TeamListView.as_view(), name="team_list"),
     path("teams/<int:team_pk>/schedule/", team.TeamScheduleView.as_view(), name="team_schedule"),
@@ -162,6 +175,12 @@ referee_patterns = [
         "planning-settings/",
         referee.RefereePlanSettingsView.as_view(),
         name="referee_plan_settings",
+    ),
+    path("join-code/", join.JoinCodeActionView.as_view(), name="referee_join_code"),
+    path(
+        "requests/<int:pk>/",
+        volunteer_request.VolunteerRequestDecideView.as_view(),
+        name="volunteer_request_decide",
     ),
     path("import/", referee_import.RefereeImportUploadView.as_view(), name="referee_import"),
     path(
@@ -274,6 +293,18 @@ urlpatterns = [
     path("", tournament.TournamentDashboardView.as_view(), name="dashboard"),
     path("edit/", tournament.TournamentUpdateView.as_view(), name="edit"),
     path("schedule/edit/", tournament.ScheduleSettingsView.as_view(), name="schedule_settings"),
+    path("setup/", setup_wizard.SetupOverviewView.as_view(), name="setup"),
+    path("setup/leagues/", setup_wizard.SetupLeaguesView.as_view(), name="setup_leagues"),
+    path("setup/days/", setup_wizard.SetupDaysView.as_view(), name="setup_days"),
+    path("setup/venue/", setup_wizard.SetupVenueView.as_view(), name="setup_venue"),
+    path("setup/plans/", setup_wizard.SetupPlansView.as_view(), name="setup_plans"),
+    path("setup/people/", setup_wizard.SetupPeopleView.as_view(), name="setup_people"),
+    path("setup/review/", setup_wizard.SetupReviewView.as_view(), name="setup_review"),
+    path(
+        "setup-checklist/",
+        tournament.SetupChecklistToggleView.as_view(),
+        name="setup_checklist_toggle",
+    ),
     path("delete/", tournament.TournamentDeleteView.as_view(), name="delete"),
     path("archive/", tournament.TournamentArchiveView.as_view(), name="archive"),
     path(
@@ -283,6 +314,7 @@ urlpatterns = [
     ),
     path("leagues/", league.LeagueListView.as_view(), name="league_list"),
     path("leagues/new/", league.LeagueCreateView.as_view(), name="league_create"),
+    path("leagues/select/", league.LeagueSelectView.as_view(), name="league_select"),
     path("leagues/reorder/", league.LeagueReorderView.as_view(), name="league_reorder"),
     path("leagues/<str:abbrev>/", include(league_patterns)),
     path("calendar/", calendar.CalendarView.as_view(), name="calendar"),
@@ -456,4 +488,5 @@ urlpatterns = [
         mail_views.MailTemplateDeleteView.as_view(),
         name="mail_template_delete",
     ),
+    path("volunteer/", volunteer_request.VolunteerRequestView.as_view(), name="volunteer_request"),
 ]

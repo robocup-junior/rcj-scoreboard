@@ -1,0 +1,56 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load tz %}
+
+{% block tournament_heading %}Set up {{ tournament.name }}{% endblock %}
+
+{% block tournament_content %}
+{% include "setup/_stepper.html" %}
+<h2 class="h4 mb-3">Event days</h2>
+<div class="panel mb-3">
+  <div class="panel-head"><div class="panel-title">The event, day by day</div></div>
+  <div class="table-wrap">
+    <table class="table table-sm align-middle mb-0">
+      <thead><tr><th scope="col">Day</th><th scope="col">Date</th><th scope="col">Already on the calendar</th><th scope="col">To be added</th></tr></thead>
+      <tbody>
+        {% for day in days %}
+          <tr>
+            <td>Day {{ day.number }}</td>
+            <td>{{ day.date|date:"l d M Y" }}</td>
+            <td>{% for b in day.blocks %}{{ b.name }} {{ b.starts_at|time:"H:i" }}-{{ b.ends_at|time:"H:i" }}{% if not forloop.last %}; {% endif %}{% empty %}<span class="text-muted">nothing</span>{% endfor %}</td>
+            <td>{% for p in day.planned %}{{ p.spec.name }} {{ p.spec.start|time:"H:i" }}-{{ p.spec.end|time:"H:i" }}{% if not forloop.last %}; {% endif %}{% empty %}<span class="text-muted">nothing</span>{% endfor %}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+<form method="post" novalidate>
+  {% csrf_token %}
+  {% include "_error_summary.html" %}
+  <div class="panel mb-3">
+    <div class="panel-head"><div class="panel-title">Playing hours</div></div>
+    <div class="panel-body">
+      {% include "tournament/_form_field.html" with field=form.day_starts_at %}
+      {% include "tournament/_form_field.html" with field=form.day_ends_at %}
+    </div>
+  </div>
+  <div class="panel mb-3">
+    <div class="panel-head"><div class="panel-title">Event blocks</div></div>
+    <div class="panel-body">
+      {% if form.blocks.field.choices %}
+        {% include "tournament/_form_field.html" with field=form.blocks %}
+      {% elif template %}
+        <p class="mb-0">The template's blocks are all on the calendar already.</p>
+      {% else %}
+        <p class="mb-0">This tournament has no template. Add blocks on the Event blocks page.</p>
+      {% endif %}
+      <p class="form-text mt-2"><a href="{% url 'tournament:event_block_list' slug=tournament.slug %}">Event blocks</a></p>
+    </div>
+  </div>
+  <div class="page-actions d-flex gap-2">
+    <a class="btn btn-outline-secondary" href="{% url 'tournament:setup_leagues' slug=tournament.slug %}">Back</a>
+    <a class="btn btn-outline-secondary" href="{% url 'tournament:setup_venue' slug=tournament.slug %}">Skip</a>
+    <button type="submit" class="btn btn-primary">Save and continue</button>
+  </div>
+</form>
+{% endblock %}

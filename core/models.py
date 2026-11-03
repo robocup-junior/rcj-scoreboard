@@ -1,4 +1,7 @@
+import datetime
 import logging
+import re
+import secrets
 from dataclasses import dataclass
 from typing import ClassVar
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -8,7 +11,7 @@ from django.contrib.auth.models import AbstractUser
 from django.contrib.auth.models import UserManager as BaseUserManager
 from django.core.exceptions import ValidationError
 from django.core.validators import RegexValidator
-from django.db import models
+from django.db import IntegrityError, models, transaction
 from django.db.models.functions import Lower, Upper
 from django.db.models.signals import m2m_changed
 from django.dispatch import receiver
@@ -28,6 +31,51 @@ def validate_timezone(value):
         ZoneInfo(value)
     except ZoneInfoNotFoundError, KeyError, ValueError:
         raise ValidationError(f"'{value}' is not a valid IANA timezone.") from None
+
+
+@dataclass(frozen=True)
+class TimeWindow:
+    """Daily playing hours, naive times in the tournament's timezone."""
+
+    starts_at: datetime.time
+    ends_at: datetime.time
+
+    def __str__(self):
+        return f"{self.starts_at:%H:%M}-{self.ends_at:%H:%M}"
+
+
+def _day_window_constraint(prefix):
+    """Both day bounds or neither, and the day ends after it starts."""
+    return models.CheckConstraint(
+        condition=(
+            models.Q(day_starts_at__isnull=True, day_ends_at__isnull=True)
+            | models.Q(
+                day_starts_at__isnull=False,
+                day_ends_at__isnull=False,
+                day_ends_at__gt=models.F("day_starts_at"),
+            )
+        ),
+        name=f"{prefix}_day_window_valid",
+    )
+
+
+def _day_window_errors(starts_at, ends_at) -> dict[str, str]:
+    """Friendly ``clean()`` errors for the rule ``_day_window_constraint`` enforces."""
+    if starts_at is None and ends_at is None:
+        return {}
+    if starts_at is None:
+        return {"day_starts_at": "Set when the day starts too, or clear both."}
+    if ends_at is None:
+        return {"day_ends_at": "Set when the day ends too, or clear both."}
+    if ends_at <= starts_at:
+        return {"day_ends_at": "The day must end after it starts."}
+    return {}
+
+
+def _time_window(obj) -> TimeWindow | None:
+    if obj.day_starts_at is None or obj.day_ends_at is None:
+        return None
+    return TimeWindow(obj.day_starts_at, obj.day_ends_at)
 
 
 def tournament_tz(tournament) -> ZoneInfo:
@@ -138,6 +186,23 @@ class RegionAdmin(models.Model):
         return f"{self.user} — {self.get_region_display()}"
 
 
+# No 0/O, 1/I/L: the code is read off a screen or a printed QR caption and typed in.
+JOIN_CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
+JOIN_CODE_LENGTH = 8
+_JOIN_CODE_RE = re.compile(rf"[{JOIN_CODE_ALPHABET}]{{{JOIN_CODE_LENGTH}}}")
+_JOIN_CODE_ATTEMPTS = 5
+
+
+def generate_join_code() -> str:
+    return "".join(secrets.choice(JOIN_CODE_ALPHABET) for _ in range(JOIN_CODE_LENGTH))
+
+
+def normalize_join_code(raw) -> str | None:
+    """Uppercase ``raw`` and drop spaces and dashes; None unless it is then a well-formed code."""
+    code = re.sub(r"[\s-]", "", raw or "").upper()
+    return code if _JOIN_CODE_RE.fullmatch(code) else None
+
+
 class Tournament(models.Model):
     name = models.CharField(max_length=200)
     slug = models.SlugField(max_length=200, unique=True)
@@ -174,6 +239,55 @@ class Tournament(models.Model):
     award_scoring = models.JSONField(default=dict, blank=True)
     is_archived = models.BooleanField(default=False)
     archived_at = models.DateTimeField(null=True, blank=True)
+    setup_checklist_hidden = models.BooleanField(
+        default=False, help_text="A host dismissed the dashboard's setup checklist."
+    )
+    # The setup template this tournament was started from, e.g. "rcj-standard@1" (#310), or
+    # "copy:<slug>" for a copy of an earlier tournament. Blank: started from nothing.
+    setup_template = models.CharField(max_length=60, blank=True, default="", editable=False)
+    # Naive times in ``timezone``, the same on every tournament day.
+    day_starts_at = models.TimeField(
+        null=True,
+        blank=True,
+        help_text="When play starts each day, in the tournament's timezone. Optional.",
+    )
+    day_ends_at = models.TimeField(
+        null=True, blank=True, help_text="When play ends each day. Set both times or neither."
+    )
+    join_code = models.CharField(
+        max_length=JOIN_CODE_LENGTH,
+        unique=True,
+        null=True,
+        blank=True,
+        editable=False,
+        help_text="Referee self-join code for /join/<code>/. Empty means joining is off.",
+    )
+    show_join_link_to_members = models.BooleanField(
+        "Show the referee join link to members",
+        default=True,
+        help_text=(
+            "Hosts, staff and referees of this tournament see the join link and "
+            "QR code on its main page, so they can invite other referees. Hosts "
+            "always see it on the Referees page."
+        ),
+    )
+    accept_volunteer_requests = models.BooleanField(
+        "Accept volunteer requests",
+        default=True,
+        help_text=(
+            "While the tournament is public, its main page shows everyone a link and "
+            "QR code to ask to volunteer as a referee. You approve or deny each "
+            "request on the Referees page."
+        ),
+    )
+    volunteers_may_decide_requests = models.BooleanField(
+        "Volunteers may decide volunteer requests",
+        default=True,
+        help_text=(
+            "Besides hosts and the committees of the requested leagues' sports, the "
+            "tournament's other volunteers may accept or decline a volunteer request."
+        ),
+    )
     external_ref = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -185,6 +299,7 @@ class Tournament(models.Model):
                 condition=models.Q(end_date__gte=models.F("start_date")),
                 name="core_tournament_end_date_gte_start_date",
             ),
+            _day_window_constraint("core_tournament"),
             models.CheckConstraint(
                 condition=(
                     models.Q(is_archived=True, archived_at__isnull=False)
@@ -207,15 +322,43 @@ class Tournament(models.Model):
 
     def clean(self):
         super().clean()
+        errors = _day_window_errors(self.day_starts_at, self.day_ends_at)
         if self.start_date and self.end_date and self.end_date < self.start_date:
-            raise ValidationError({"end_date": "End date cannot be before start date."})
+            errors["end_date"] = "End date cannot be before start date."
+        if errors:
+            raise ValidationError(errors)
         self._sync_archived_at()
+
+    def time_window(self) -> TimeWindow | None:
+        return _time_window(self)
 
     def _sync_archived_at(self):
         if self.is_archived and not self.archived_at:
             self.archived_at = now()
         elif not self.is_archived and self.archived_at:
             self.archived_at = None
+
+    def rotate_join_code(self) -> str:
+        """Turn joining on with a fresh code; any earlier code stops working."""
+        for _ in range(_JOIN_CODE_ATTEMPTS):
+            self.join_code = generate_join_code()
+            try:
+                # Savepoint: a clash must not break a caller's surrounding transaction.
+                with transaction.atomic():
+                    self.save(update_fields=["join_code", "updated_at"])
+            except IntegrityError:
+                continue
+            return self.join_code
+        raise IntegrityError("Could not draw an unused join code.")
+
+    def disable_join(self) -> None:
+        self.join_code = None
+        self.save(update_fields=["join_code", "updated_at"])
+
+    @property
+    def accepts_volunteer_requests(self) -> bool:
+        """New volunteer requests are open: the public page offers them and the hosts allow it."""
+        return self.accept_volunteer_requests and self.is_public and not self.is_archived
 
 
 class TournamentMembership(models.Model):
@@ -277,6 +420,130 @@ class StaffGrant(models.Model):
             raise ValidationError({"role": "Unknown role."})
 
 
+class OrganizerRequest(models.Model):
+    """A non-admin's request for a tournament, decided by an admin of ``region`` (a slug).
+
+    Carries the create-form fields so approval can prefill the create form;
+    the tournament itself only exists once approved.
+    """
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        APPROVED = "approved", "Approved"
+        DECLINED = "declined", "Declined"
+
+    requester = models.ForeignKey(User, on_delete=models.CASCADE, related_name="organizer_requests")
+    region = models.CharField(max_length=50, choices=region_choices, db_index=True)
+    name = models.CharField(max_length=200)
+    slug = models.SlugField(max_length=200)
+    start_date = models.DateField()
+    end_date = models.DateField()
+    timezone = models.CharField(max_length=63, validators=[validate_timezone])
+    description = models.TextField(blank=True, default="")
+    message = models.TextField(
+        blank=True,
+        default="",
+        max_length=2000,
+        help_text="Anything the region admins should know, e.g. who you are and where the event takes place.",
+    )
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    decided_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    decided_at = models.DateTimeField(null=True, blank=True)
+    tournament = models.OneToOneField(
+        Tournament,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="organizer_request",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["requester", "slug"],
+                condition=models.Q(status="pending"),
+                name="core_organizerrequest_one_pending_per_slug",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(status__in=["pending", "approved", "declined"]),
+                name="core_organizerrequest_status_valid",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(end_date__gte=models.F("start_date")),
+                name="core_organizerrequest_end_date_gte_start_date",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.name} by {self.requester} ({self.get_status_display()})"
+
+    def clean(self):
+        super().clean()
+        if self.start_date and self.end_date and self.end_date < self.start_date:
+            raise ValidationError({"end_date": "End date cannot be before start date."})
+
+
+class VolunteerRequest(models.Model):
+    """A user's request to volunteer at a tournament, decided by one of its hosts.
+
+    Refereeing is the only volunteer role so far, so approval makes the user a
+    referee with the name and leagues given here. Other roles are future work (#189).
+    """
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        APPROVED = "approved", "Approved"
+        DENIED = "denied", "Denied"
+
+    tournament = models.ForeignKey(
+        Tournament, on_delete=models.CASCADE, related_name="volunteer_requests"
+    )
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="volunteer_requests")
+    first_name = models.CharField(max_length=100)
+    last_name = models.CharField(max_length=100)
+    leagues = models.ManyToManyField(
+        "League", blank=True, related_name="volunteer_requests", help_text="Preferred leagues."
+    )
+    referee = models.BooleanField(
+        default=True,
+        help_text="They can referee: accepting the request also makes them a referee.",
+    )
+    note = models.TextField(
+        blank=True, default="", max_length=1000, help_text="Free text from the volunteer."
+    )
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    decided_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    decided_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tournament", "user"],
+                condition=models.Q(status="pending"),
+                name="core_volunteerrequest_one_pending",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(status__in=["pending", "approved", "denied"]),
+                name="core_volunteerrequest_status_valid",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.user} at {self.tournament} ({self.get_status_display()})"
+
+    @property
+    def full_name(self) -> str:
+        return f"{self.first_name} {self.last_name}"
+
+
 @dataclass(frozen=True)
 class LeagueScoring:
     """Duck-types as a Tournament for scoring code."""
@@ -324,6 +591,16 @@ class League(models.Model):
     bye_home_goals = models.PositiveSmallIntegerField(
         default=10, help_text="Goals credited to the present team in a bye win (away gets 0)."
     )
+    # NULL day bounds inherit the tournament's daily window; it is both or neither.
+    day_starts_at = models.TimeField(
+        null=True,
+        blank=True,
+        help_text=(
+            "When play starts each day. Set both times to give this league its own hours, "
+            "or leave both blank to use the tournament's."
+        ),
+    )
+    day_ends_at = models.TimeField(null=True, blank=True, help_text="When play ends each day.")
     table_type = models.CharField(
         max_length=8,
         choices=[("", "None"), *TABLE_TYPE_CHOICES],
@@ -333,13 +610,25 @@ class League(models.Model):
             "league ticked."
         ),
     )
+    catalog_key = models.CharField(
+        max_length=40,
+        blank=True,
+        default="",
+        help_text="Which standard league of the catalog this is (core.league_catalog).",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["tournament", "order", "name"]
         constraints = [
+            _day_window_constraint("core_league"),
             models.UniqueConstraint(
                 "tournament", Upper("abbrev"), name="core_league_tournament_abbrev_ci_uniq"
+            ),
+            models.UniqueConstraint(
+                fields=["tournament", "catalog_key"],
+                condition=~models.Q(catalog_key=""),
+                name="core_league_tournament_catalog_key_uniq",
             ),
             models.UniqueConstraint(
                 fields=["tournament", "name"], name="core_league_tournament_name_uniq"
@@ -360,6 +649,16 @@ class League(models.Model):
         if self.abbrev:
             self.abbrev = self.abbrev.upper()
         super().save(*args, **kwargs)
+
+    def clean(self):
+        super().clean()
+        errors = _day_window_errors(self.day_starts_at, self.day_ends_at)
+        if errors:
+            raise ValidationError(errors)
+
+    def time_window(self) -> TimeWindow | None:
+        """The league's own daily window, else the tournament's, else ``None``."""
+        return _time_window(self) or self.tournament.time_window()
 
     def scoring(self) -> LeagueScoring:
         """Soccer scoring; the defaults only cover direct-ORM rows that bypassed the forms."""
@@ -926,11 +1225,14 @@ for _model, _path in (
 # ``source_event`` is plumbing: deleting a feed's staged events clears it by SET_NULL.
 audit_register(EventBlock, tournament="tournament", exclude_fields=["source_event"])
 audit_register(Field, tournament="tournament", m2m_fields={"leagues"})
+audit_register(VolunteerRequest, tournament="tournament", m2m_fields={"leagues"})
 # Above any tournament: their entries are site-scoped (core.audit.SITE_MODELS). The password
 # hash never reaches the log, a login is not a change to the account, and the sidebar's
 # sport order is personal UI state.
 audit_register_site(User, exclude_fields=["password", "last_login", "nav_sport_order"])
 audit_register_site(RegionAdmin)
+# A request exists before its tournament does (it is approved into one), so it is site-scoped.
+audit_register_site(OrganizerRequest)
 
 # Bare imports so migration autodetection sees models living in feature modules.
 from core.ical_models import (  # noqa: E402

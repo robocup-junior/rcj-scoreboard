@@ -198,6 +198,13 @@ TAGS: dict[str, Tags] = {
         on_update=frozenset({"leagues__id", "teams__id", "staff_referees__id"}),
         links={"leagues": "league_ids", "teams": "team_ids", "staff_referees": "referee_ids"},
     ),
+    # Preferred leagues are set by a link entry after the insert, as for a field's leagues.
+    "core.VolunteerRequest": Tags(
+        SETUP,
+        leagues=("leagues__id",),
+        on_update=frozenset({"leagues__id"}),
+        links={"leagues": "league_ids"},
+    ),
     "core.StaffGrant": _none(ACCESS, "a role over the whole tournament"),
     "core.TournamentMembership": _none(ACCESS, "a host of the whole tournament"),
     "core.Volunteer": _none(SETUP, "volunteers are tournament-wide"),
@@ -274,6 +281,8 @@ TAGS: dict[str, Tags] = {
             "robot": ("soccer.Robot", {"team_ids": "team_id", "league_ids": "team__league_id"})
         },
     ),
+    "soccer.InspectionCustomItem": Tags(SETUP, leagues=("league_id",)),  # null: every league
+    "soccer.InspectionSwitchedOffItem": Tags(SETUP, leagues=("league_id",)),
     "rescue.RescueRound": _none(SETUP, "tournament-wide Rescue round names"),
     "rescue.RescueField": _none(SETUP, "a Rescue field, not a core Field (plan Q6)"),
     "rescue.RescueMap": Tags(SETUP, leagues=("stage__league_id",)),

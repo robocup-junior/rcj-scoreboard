@@ -67,6 +67,9 @@ READ_ONLY = frozenset(
         "soccer:referee_plan_preview",
         "tournament:dashboard",
         "tournament:calendar",
+        "tournament:setup",
+        "tournament:setup_people",
+        "tournament:setup_review",
         "tournament:league_list",
         "tournament:league_detail",
         "tournament:entry_list",
@@ -150,11 +153,21 @@ LOCKED = frozenset(
         "tournament:team_follow",
         "tournament:delete",
         "tournament:catigoal_refresh",
+        "tournament:setup_checklist_toggle",
+        "tournament:setup_days",
+        "tournament:setup_leagues",
+        "tournament:setup_plans",
+        "tournament:setup_venue",
+        "tournament:referee_join_code",
+        "tournament:volunteer_request_decide",
         "tournament:league_create",
+        "tournament:league_select",
+        "tournament:field_fill_availability",
         "tournament:league_reorder",
         "tournament:league_edit",
         "tournament:league_delete",
         "tournament:stage_create",
+        "tournament:stage_apply_suggestion",
         "tournament:stage_reorder",
         "tournament:stage_edit",
         "tournament:stage_delete",
@@ -216,6 +229,9 @@ LOCKED = frozenset(
         "soccer:match_reopen_confirm",
         "soccer:advance_confirm",
         "soccer:inspection_profile",
+        "soccer:inspection_items",
+        "soccer:inspection_item_update",
+        "soccer:inspection_standard_item",
         "soccer:robot_inspection",
         "soccer:robot_module_register",
         "soccer:robot_module_attach",
@@ -324,11 +340,15 @@ LOCKED = frozenset(
 # ``allow_when_archived = True``: a POST that must keep working on an archived tournament.
 ALLOWED = {
     "tournament:archive": "the archive switch itself: a host must be able to unarchive",
+    "tournament:volunteer_request": 'answers "closed" itself on an archived tournament; a late request is refused under the lock',
     "soccer:dashboard_jump_to_match": "looks a match code up and redirects; writes nothing",
 }
 
 # What each root-mounted route does to an archived tournament's data.
 R_NONE = "touches no tournament data"
+R_JOIN = (
+    "a referee joins under the tournament row lock, which refuses an archived one (test_join_views)"
+)
 R_NEW = "creates a new tournament; there is no archived one to protect"
 R_API = "referee API: refuses with 423 in MatchResultAPIView (tests below)"
 R_IMPORT = "CatiGoal: commit_plan raises ImportConflict (tests below)"
@@ -374,6 +394,11 @@ ROOT = {
         "locks the team's tournament row and answers 423 when archived "
         "(core/tests/test_ical_team_referee.py)"
     ),
+    "core:join": R_NONE,  # the code entry form; writes nothing
+    "core:join_code": R_JOIN,
+    "core:organizer_request_create": R_NONE,  # a request, not a tournament row
+    "core:organizer_request_list": R_NONE,
+    "core:organizer_request_review": R_NEW,  # approving creates a new tournament
     "core:sport_order": R_NONE,  # the user's own sidebar order, not tournament rows
 }
 
@@ -555,6 +580,9 @@ def archived_expected(route, caller, method: str, *, public: bool, sport, world)
     the page's 403/404 and only an authorised writer gets the 423.
     """
     method = method.upper()
+    if route.name == "tournament:volunteer_request" and caller.anonymous and public:
+        # Closed reads the same for everyone, so a visitor is told before signing in.
+        return Outcome.NOT_FOUND
     if method == "GET" or route.name in ALLOWED:
         return expected_outcome(route, caller, method, public=public, sport=sport, world=world)
     gate = _gate_outcome(route, caller, method, public=public, sport=sport, world=world)

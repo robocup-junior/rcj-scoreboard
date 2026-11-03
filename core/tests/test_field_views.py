@@ -8,6 +8,7 @@ from core.models import Field
 from core.nav import append_next
 from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, TournamentFactory
 from core.views import field as field_views
+from core.views.field import MAX_FILL_DAYS
 from soccer.models import FieldAvailability, Match
 from soccer.tests.factories import FieldAvailabilityFactory, MatchFactory
 from tests.audit_guard import unlogged_writes
@@ -346,3 +347,109 @@ def test_form_pages_handle_next(host_client, league, field):
     response = host_client.get(_url("field_create", league), {"next": BACK})
     assert append_next(_url("field_list", league), BACK).encode() in response.content
     assert f'name="next" value="{BACK}"'.encode() in response.content
+
+
+# --- fill availability from the time window ---------------------------------
+
+NINE, FIVE_PM = datetime.time(9), datetime.time(17)
+
+
+def _set_window(obj, starts_at=NINE, ends_at=FIVE_PM):
+    with unlogged_writes("test data: the daily window"):
+        type(obj).objects.filter(pk=obj.pk).update(day_starts_at=starts_at, day_ends_at=ends_at)
+
+
+def _message(response):
+    [message] = get_messages(response.wsgi_request)
+    return str(message)
+
+
+def _windows(field):
+    return list(field.availability.order_by("date").values_list("date", "starts_at", "ends_at"))
+
+
+def test_fill_is_host_only_and_post_only(client_for, tournament, league, field):
+    _set_window(tournament)
+    url = _url("field_fill_availability", league)
+    assert_access(client_for, url, method="post", anon=404, viewer=403, scorer=403, host=302)
+    assert client_for("host").get(url).status_code == 405
+
+
+def test_fill_adds_the_window_on_every_tournament_day(host_client, tournament, league, field):
+    _set_window(tournament)
+    days = [tournament.start_date + datetime.timedelta(days=n) for n in range(3)]
+    response = host_client.post(_url("field_fill_availability", league))
+    assert response.url == _url("field_list", league)
+    assert _windows(field) == [(day, NINE, FIVE_PM) for day in days]
+    assert _message(response) == "Added 3 availability windows of 09:00-17:00."
+
+
+def test_fill_skips_field_days_with_a_window_and_is_safe_to_repeat(
+    host_client, tournament, league, field
+):
+    _set_window(tournament)
+    other = _pinned_field(league, name="Field 2")
+    FieldAvailabilityFactory(
+        field=field, date=tournament.start_date, starts_at=datetime.time(8), ends_at=NINE
+    )
+    url = _url("field_fill_availability", league)
+    response = host_client.post(url)
+    assert field.availability.count() == 3  # the hand-made window plus two filled days
+    assert other.availability.count() == 3
+    assert "Skipped 1 field-day that already had" in _message(response)
+
+    host_client.post(url)
+    assert FieldAvailability.objects.filter(field__in=[field, other]).count() == 6
+
+
+def test_fill_uses_the_league_override_and_only_this_league_s_fields(
+    host_client, tournament, league, field
+):
+    _set_window(tournament)
+    _set_window(league, datetime.time(10), datetime.time(12))
+    vis_field = _pinned_field(LeagueFactory(tournament=tournament, abbrev="VIS"), name="VIS 1")
+    universal = FieldFactory(tournament=tournament, name="Universal 1")
+    host_client.post(_url("field_fill_availability", league))
+    assert {window[1:] for window in _windows(field)} == {(datetime.time(10), datetime.time(12))}
+    assert not vis_field.availability.exists()
+    assert not universal.availability.exists()
+
+
+@pytest.mark.parametrize(
+    ("extra_days", "filled"), [(MAX_FILL_DAYS - 1, True), (MAX_FILL_DAYS, False)]
+)
+def test_fill_refuses_a_tournament_longer_than_the_cap(
+    host_client, tournament, league, field, extra_days, filled
+):
+    tournament.end_date = tournament.start_date + datetime.timedelta(days=extra_days)
+    tournament.save()
+    _set_window(tournament)
+    response = host_client.post(_url("field_fill_availability", league))
+    assert response.url == _url("field_list", league)
+    assert field.availability.count() == (MAX_FILL_DAYS if filled else 0)
+    if not filled:
+        assert _message(response) == (
+            f"This tournament runs {MAX_FILL_DAYS + 1} days, and filling works for up to "
+            f"{MAX_FILL_DAYS}. Check its dates, or add the windows by hand."
+        )
+
+
+def test_fill_without_a_window_refuses(host_client, league, field):
+    response = host_client.post(_url("field_fill_availability", league))
+    assert response.url == _url("field_list", league)
+    assert not field.availability.exists()
+    assert "daily hours" in _message(response)
+
+
+@pytest.mark.parametrize("has_window", [True, False])
+def test_list_shows_the_fill_button_to_hosts(client_for, tournament, league, field, has_window):
+    if has_window:
+        _set_window(tournament)
+    body = client_for("host").get(_url("field_list", league)).content.decode()
+    assert "Fill availability from time window" in body
+    assert (_url("field_fill_availability", league) in body) is has_window
+    assert ("09:00-17:00" in body) is has_window
+    assert (
+        "Fill availability"
+        not in client_for("scorer").get(_url("field_list", league)).content.decode()
+    )

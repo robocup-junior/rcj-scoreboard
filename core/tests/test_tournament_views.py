@@ -59,6 +59,27 @@ class TestHomeView:
         body = client_for(role).get("/").content
         assert (reverse("core:tournament_create").encode() in body) is shown
 
+    def test_anonymous_gets_the_three_start_choices(self, client):
+        body = client.get("/").content.decode()
+        for title in ("Join a tournament", "Organize a tournament", "Official duties"):
+            assert title in body
+        assert "/accounts/login/?next=/tournaments/new/" in body
+
+    def test_anonymous_sees_public_tournaments_only(self, client):
+        TournamentFactory(is_public=True, name="Open Cup")
+        TournamentFactory(is_public=False, name="Secret Cup")
+        body = client.get("/").content
+        assert b"Public tournaments" in body
+        assert b"Open Cup" in body
+        assert b"Secret Cup" not in body
+
+    def test_non_admin_is_told_tournaments_need_a_request(self, client_for):
+        assert b"Send your region's admins a request" in client_for("viewer").get("/").content
+
+    def test_topbar_login_link_returns_to_the_current_page(self, client, public_tournament):
+        url = f"/t/{public_tournament.slug}/"
+        assert f'/accounts/login/?next={url}"'.encode() in client.get(url).content
+
 
 FINDER = b"Find your team's schedule"
 STAFF_KINDS = [
@@ -226,7 +247,8 @@ def _create_payload(home_region, **overrides):
 
 class TestTournamentCreateView:
     def test_access(self, client_for):
-        assert_access(client_for, CREATE_URL, anon="login", viewer=403, region_admin=200)
+        assert_access(client_for, CREATE_URL, anon="login", viewer=302, region_admin=200)
+        assert client_for("viewer").get(CREATE_URL)["Location"] == "/tournaments/request/"
 
     def test_region_admin_becomes_host_and_create_is_audited(
         self, client, region_admin, tournament
@@ -240,6 +262,53 @@ class TestTournamentCreateView:
             user=region_admin, tournament=created, role="host"
         ).exists()
         assert _audit_actors(created, LogEntry.Action.CREATE) == [region_admin]
+
+    def test_start_from_the_standard_template(self, client, region_admin, tournament):
+        client.force_login(region_admin)
+        form = client.get(CREATE_URL).context["form"]
+        assert form["start_from"].value() == "rcj-standard"
+        response = client.post(
+            CREATE_URL, _create_payload(tournament.region, start_from="rcj-standard")
+        )
+        assert response.status_code == 302
+        created = Tournament.objects.get(slug="my-tournament")
+        assert created.setup_template == "rcj-standard@1"
+        assert (created.day_starts_at, created.day_ends_at) == (datetime.time(9), datetime.time(18))
+        schedule = created.schedule_template
+        assert (schedule.default_match_duration, schedule.referees_per_match) == (
+            datetime.timedelta(minutes=40),
+            1,
+        )
+        entries = LogEntry.objects.filter(
+            additional_data__tournament_id=created.pk, additional_data__template="rcj-standard@1"
+        )
+        assert entries.exists()
+
+    def test_hours_typed_on_the_form_beat_the_template(self, client, region_admin, tournament):
+        client.force_login(region_admin)
+        payload = _create_payload(
+            tournament.region, start_from="rcj-standard", day_starts_at="08:00", day_ends_at="12:00"
+        )
+        client.post(CREATE_URL, payload)
+        created = Tournament.objects.get(slug="my-tournament")
+        assert (created.day_starts_at, created.day_ends_at) == (datetime.time(8), datetime.time(12))
+
+    @pytest.mark.parametrize("start_from", ["", None])
+    def test_no_template_keeps_todays_behaviour(self, client, region_admin, tournament, start_from):
+        client.force_login(region_admin)
+        payload = _create_payload(tournament.region)
+        if start_from is not None:
+            payload["start_from"] = start_from
+        client.post(CREATE_URL, payload)
+        created = Tournament.objects.get(slug="my-tournament")
+        assert created.setup_template == ""
+        assert created.day_starts_at is None
+
+    def test_an_unknown_template_is_a_form_error(self, client, region_admin, tournament):
+        client.force_login(region_admin)
+        response = client.post(CREATE_URL, _create_payload(tournament.region, start_from="nope"))
+        assert response.status_code == 400
+        assert "start_from" in response.context["form"].errors
 
     @pytest.mark.parametrize("keeps_region_admin", [True, False])
     def test_creator_can_add_fields_referees_and_autoplace(
@@ -387,6 +456,8 @@ def _update_payload(tournament, **overrides):
         "timezone",
         "has_third_place_match",
         "is_public",
+        "show_join_link_to_members",
+        "accept_volunteer_requests",
         "description",
     ]
     return {
@@ -417,6 +488,30 @@ class TestTournamentUpdateView:
         tournament.refresh_from_db()
         assert (tournament.name, tournament.is_public) == ("Post-rename", True)
         assert _audit_actors(tournament, LogEntry.Action.UPDATE) == [host]
+
+    def test_host_can_hide_the_join_link_from_members(self, host_client, tournament, url):
+        assert b"Show the referee join link to members" in host_client.get(url).content
+        payload = _update_payload(tournament)
+        del payload["show_join_link_to_members"]  # an unticked checkbox is not submitted
+        assert host_client.post(url, payload).status_code == 302
+        tournament.refresh_from_db()
+        assert tournament.show_join_link_to_members is False
+
+    def test_host_can_stop_volunteer_requests(self, host_client, tournament, url):
+        assert b"Accept volunteer requests" in host_client.get(url).content
+        payload = _update_payload(tournament)
+        del payload["accept_volunteer_requests"]  # an unticked checkbox is not submitted
+        assert host_client.post(url, payload).status_code == 302
+        tournament.refresh_from_db()
+        assert tournament.accept_volunteer_requests is False
+
+    def test_crafted_join_code_is_ignored(self, host_client, tournament, url):
+        assert (
+            host_client.post(url, _update_payload(tournament, join_code="ABCD2345")).status_code
+            == 302
+        )
+        tournament.refresh_from_db()
+        assert tournament.join_code is None
 
     def test_crafted_region_is_ignored(self, host_client, tournament, url):
         original_region = tournament.region
