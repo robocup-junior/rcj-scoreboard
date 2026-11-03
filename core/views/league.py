@@ -25,8 +25,11 @@ from core.todo import TodoContext, league_todo, stage_step
 from core.views.ordering import AppendOrderMixin, ReorderMixin
 from rescue.league_provisioning import provision_rescue_league
 from soccer import ranking, standings
-from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
-from soccer.views.advance import _advance_state
+from soccer.models import (
+    STAGE_TYPE_SINGLE_ELIM,
+    Match,
+)
+from soccer.services.advance import advance_state
 
 #: How many upcoming matches the league-detail "Up next" panel shows.
 UPCOMING_MATCHES_LIMIT = 6
@@ -124,7 +127,7 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
             for stage, nxt in pairwise(stages):
                 if stage.league_app != "soccer" or nxt.league_app != "soccer":
                     continue
-                stage.advance_state = _advance_state(nxt)
+                stage.advance_state = advance_state(nxt)
                 # The Advance step says what the plan changes ("fewer qualify than planned").
                 step = stage.next_step
                 note = stage.advance_state.plan.note if stage.advance_state.plan else ""

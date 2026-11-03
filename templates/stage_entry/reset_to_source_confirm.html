@@ -19,32 +19,7 @@
       replaces this stage's entries with the qualifying teams.</p>
   {% endif %}
 
-  {% if diff.is_empty %}
-    <div class="alert alert-info" role="status">Nothing would change: the entries already match.</div>
-  {% endif %}
-  {% if diff.added %}
-    <h3 class="h6">Added ({{ diff.added|length }})</h3>
-    <ul>{% for name in diff.added %}<li>{{ name }}</li>{% endfor %}</ul>
-  {% endif %}
-  {% if diff.reactivated %}
-    <h3 class="h6">Re-activated ({{ diff.reactivated|length }})</h3>
-    <ul>{% for name in diff.reactivated %}<li>{{ name }}</li>{% endfor %}</ul>
-  {% endif %}
-  {% if diff.removed %}
-    <h3 class="h6">Removed ({{ diff.removed|length }})</h3>
-    <ul>{% for name in diff.removed %}<li>{{ name }}</li>{% endfor %}</ul>
-  {% endif %}
-  {% if diff.reseeded %}
-    <h3 class="h6">Reseeded ({{ diff.reseeded|length }})</h3>
-    <ul>
-      {% for name, old, new in diff.reseeded %}
-        <li>{{ name }}: seed {{ old|default:"none" }} → {{ new }}</li>
-      {% endfor %}
-    </ul>
-  {% endif %}
-  {% if diff.clears_groups %}
-    <p class="form-actions-help">Groups set on the current entries are cleared.</p>
-  {% endif %}
+  {% include "stage_entry/_reset_diff.html" %}
 
   <form method="post"
         action="{% url 'tournament:entry_populate_from_source' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">

@@ -12,7 +12,7 @@ from django.utils import timezone
 from core.archive import TournamentArchived, lock_tournament
 from core.audit import audit_context, created_changes, log_bulk
 from core.models import Stage, StageEntry, Team
-from soccer import standings
+from soccer import ranking, standings
 from soccer.fixtures.common import actor_context
 from soccer.fixtures.single_elim import is_planned_row
 from soccer.fixtures.swiss import discard_unpaired_rounds
@@ -70,15 +70,47 @@ def _sporting_key(row):
     return (row.points, row.goal_diff, row.h2h_points, row.h2h_goal_diff)
 
 
-def _detect_cut_tie(rows, *, n):
+def source_ranking(source: Stage):
+    """``(rows, key)``: the source's teams in the order they are seeded, and the function that
+    tells which rows are level.
+
+    A knockout is ranked by its bracket placement (``ranking.stage_ranking``: the third-place
+    winner never outranks the losing finalist); any other stage by its standings. Rows of a
+    knockout are renumbered to that order, and rows are level when they share a place.
+    """
+    rows = standings.compute(source)
+    if source.stage_type != STAGE_TYPE_SINGLE_ELIM:
+        return rows, _sporting_key
+    by_team = {row.team.pk: row for row in rows}
+    place_of: dict[int, int] = {}
+    ordered = []
+    for placed in ranking.stage_ranking(source):
+        row = by_team.get(placed.team.pk)
+        if row is None or row.team.pk in place_of:
+            continue
+        place_of[row.team.pk] = placed.place if placed.place is not None else len(rows) + 1
+        ordered.append(row)
+    for row in rows:  # entries the bracket never placed rank last, in standings order
+        if row.team.pk not in place_of:
+            place_of[row.team.pk] = len(rows) + 1
+            ordered.append(row)
+    previous = None
+    for index, row in enumerate(ordered, start=1):
+        row.rank = index
+        row.resolved_by_fallback = place_of[row.team.pk] == previous
+        previous = place_of[row.team.pk]
+    return ordered, lambda row: place_of[row.team.pk]
+
+
+def _detect_cut_tie(rows, *, n, sporting_key=_sporting_key):
     """Teams in the fallback-resolved run straddling ranks N / N+1, or ``[]`` if clean."""
     if len(rows) <= n:
         return []
-    key = _sporting_key(rows[n - 1])
-    if key != _sporting_key(rows[n]):
+    key = sporting_key(rows[n - 1])
+    if key != sporting_key(rows[n]):
         return []
     # Ranked rows with an equal sporting key are always contiguous.
-    run = [r for r in rows if _sporting_key(r) == key]
+    run = [r for r in rows if sporting_key(r) == key]
     if not any(r.resolved_by_fallback for r in run):
         return []
     return [r.team for r in run]
@@ -193,7 +225,7 @@ def selection_plan(target: Stage, source: Stage | None = None) -> SelectionPlan:
         config = _target_config(target)
         source = config.seed_source_stage
     _assert_source_invariants(target, source)
-    rows = standings.compute(source)
+    rows, level_key = source_ranking(source)
     withdrawn = _withdrawn_ids(source)
     first, last = places(config)
     if target.stage_type == STAGE_TYPE_SINGLE_ELIM or last is not None:
@@ -215,7 +247,9 @@ def selection_plan(target: Stage, source: Stage | None = None) -> SelectionPlan:
         QualifierChoice(t, None, False, False, False) for t in others.order_by("name", "pk")
     ]
     cut = cut_place(config, capacity) if capacity else 0
-    tied = _detect_cut_tie([r for r in rows if r.team.pk not in withdrawn], n=cut)
+    # The cut falls on the source ranks as they are (a withdrawn qualifier is not replaced, see
+    # ``suggested``), so the tie is looked for there, not after the withdrawn teams are removed.
+    tied = _detect_cut_tie(rows, n=cut, sporting_key=level_key)
     snapshot = None
     if capacity and tied:
         snapshot = ConfirmedCutSnapshot(
@@ -312,6 +346,7 @@ def auto_seed_from_source(
         # Target is locked first everywhere, so target-then-source ordering cannot deadlock.
         source = Stage.objects.select_for_update().get(pk=config.seed_source_stage_id)
         _assert_source_invariants(target, source)
+        assert_source_has_results(source, target)
         _assert_target_empty(target)
         _lock_source(source)
         # Swiss rounds that were planned ahead but will not be played go (one entry each).
@@ -332,7 +367,7 @@ def auto_seed_from_source(
 
 def _seed_selection(target, source, config, selected_team_ids, actor, tied_at_cut=()):
     _assert_source_settled(source)
-    rows = standings.compute(source)
+    rows, _ = source_ranking(source)
     # Mirrors run_state's SOURCE_STANDINGS_UNORDERED gate.
     if [row.rank for row in rows] != list(range(1, len(rows) + 1)):
         raise AutoSeedError(
@@ -356,6 +391,34 @@ def _seed_selection(target, source, config, selected_team_ids, actor, tied_at_cu
         getattr(actor, "username", None),
     )
     return AutoSeedResult(entries=entries, tied_at_cut=list(tied_at_cut))
+
+
+def source_played_matches(source):
+    """The source's matches that can rank anyone: not byes, and not Swiss rounds planned ahead
+    and never paired (advancing drops those)."""
+    return Match.objects.filter(stage=source, is_bye=False).exclude(
+        stage_round__isnull=False, stage_round__paired_at__isnull=True
+    )
+
+
+def no_results_message(source, target=None) -> str:
+    """Host-facing sentence for a source nothing was played in."""
+    where = f"the {target.name} stage" if target is not None else "this stage"
+    return (
+        f"{source.name} has no results yet, so there is no ranking to advance from. "
+        f"Play it first, or add the teams to {where} by hand."
+    )
+
+
+def assert_source_has_results(source, target=None):
+    """A source without a single match has no ranking: it would seed in start-number order.
+
+    The same rule as the Reset button (``stage_source.source_has_results``): matches exist
+    and none is still scheduled (an early end or cancelled matches are fine). The scheduled
+    part is refused with its own message by ``_assert_source_settled``.
+    """
+    if not source_played_matches(source).exists():
+        raise AutoSeedError(no_results_message(source, target))
 
 
 def _assert_source_settled(source):

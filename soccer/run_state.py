@@ -26,6 +26,8 @@ class IneligibilityReason(enum.StrEnum):
     TARGET_HAS_PIPELINE_ENTRIES = "target_has_pipeline_entries"
     TARGET_FROZEN = "target_frozen"
     SOURCE_INCOMPLETE = "source_incomplete"
+    #: Raised by ``services.advance.advance_state`` only: nothing played, so nothing to rank.
+    SOURCE_NO_RESULTS = "source_no_results"
     SOURCE_STANDINGS_UNORDERED = "source_standings_unordered"
 
 
