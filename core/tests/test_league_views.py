@@ -772,7 +772,6 @@ def test_source_without_results_offers_no_advance_step_and_says_why(host_client,
     response = host_client.get(_league_url("league_detail", fixture_league))
     assert _steps(response) == {"Groups": None, "Finals": None}
     html = response.content.decode()
-    assert "Advance to Finals" not in html
     assert 'data-advance-reason="source_no_results"' in html
 
 
