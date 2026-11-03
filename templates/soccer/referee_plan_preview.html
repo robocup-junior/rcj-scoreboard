@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load tz %}
 {% block title %}Referee plan preview · {{ tournament.name }}{% endblock %}
 {% block tournament_content %}
 <p><a href="{% url 'soccer:referee_plan' slug=tournament.slug %}">&larr; Referee plan</a></p>
@@ -27,7 +28,7 @@
           {% for pk, row in changes %}
             <tr>
               <td><input class="form-check-input" type="checkbox" name="match" value="{{ pk }}" id="m{{ pk }}" checked aria-label="Apply {{ row.code }}"></td>
-              <td class="font-monospace">{{ row.code }}<div class="small text-muted">{{ row.start|slice:":16"|cut:"T" }}</div></td>
+              <td class="font-monospace">{{ row.code }}<div class="small text-muted">{% timezone tournament.timezone %}{{ row.starts|date:"Y-m-d H:i" }}{% endtimezone %}</div></td>
               <td>{{ row.importance }} <span class="small text-muted">{{ row.why }}</span></td>
               <td>{% for r in row.current %}<div>{{ r.name }} <span class="small text-muted">{{ r.role }}</span>{% if r.pinned %} <span class="badge text-bg-secondary">Pinned</span>{% endif %}</div>{% empty %}<span class="text-muted">None</span>{% endfor %}</td>
               <td>

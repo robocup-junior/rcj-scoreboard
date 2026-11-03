@@ -174,7 +174,11 @@ def test_a_hand_move_over_an_event_warns_then_confirms_and_logs(setup, host):
     assert "Jury talk (10:00-10:30)" in error.value.errors[0]
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 9)
-    change_schedule([_move(match, pitch, 10, 10)], actor=host, confirm_blocked=True)
+    change_schedule(
+        [_move(match, pitch, 10, 10)],
+        actor=host,
+        confirmed_kinds={schedule_problems.TEAM_EVENT_OVERLAP},
+    )
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 10, 10)
     entry = LogEntry.objects.filter(object_pk=str(match.pk), actor=host).latest("pk")
@@ -317,5 +321,5 @@ def test_a_hand_assignment_over_the_referees_own_event_warns_then_confirms(setup
     with pytest.raises(ScheduleChangeError) as error:
         change_schedule([change], persist=False)
     assert error.value.needs_confirm and "Rita runs Jury (10:00-10:30)" in error.value.errors[0]
-    change_schedule([change], actor=host, confirm_blocked=True)
+    change_schedule([change], actor=host, confirmed_kinds={schedule_problems.TEAM_EVENT_OVERLAP})
     assert list(match.match_referees.values_list("referee_id", flat=True)) == [ref.pk]

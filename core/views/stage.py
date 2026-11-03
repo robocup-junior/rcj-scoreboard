@@ -111,8 +111,18 @@ class _DefaultEntriesMixin:
     def fills_from_source(self, summary) -> bool:
         return next_stage_ready(summary)
 
+    def _source_stage(self, form):
+        """The stage the host chose under "Teams come from"; none means "by hand".
+
+        Only a form that did not carry the field (an older tab, the next-stage shortcut)
+        falls back to the league's last stage (#374).
+        """
+        if form._posted("seed_source_stage"):
+            return form.cleaned_data.get("seed_source_stage")
+        return self.league.stages.order_by("order").last()
+
     def form_valid(self, form):
-        previous = self.league.stages.order_by("order").last()
+        previous = self._source_stage(form)
         if previous is None:
             return self._enter_league_teams(form)
         summary = fixture_summaries([previous]).get(previous.pk)

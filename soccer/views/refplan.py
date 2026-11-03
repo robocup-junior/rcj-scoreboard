@@ -7,6 +7,7 @@ from django.contrib import messages
 from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils.dateparse import parse_datetime
 from django.utils.decorators import method_decorator
 from django.views import View
 
@@ -141,6 +142,9 @@ class RefereePlanPreviewView(_PlanMixin, View):
     def get(self, request, *args, **kwargs):
         draft = self.draft()
         rows = list(draft.result.get("matches", {}).items())
+        # The stored start is an ISO string in UTC: parse it so the template can show it in
+        # the tournament's timezone.
+        rows = [(pk, {**row, "starts": parse_datetime(row["start"])}) for pk, row in rows]
         changes = [(pk, row) for pk, row in rows if row["add"] or row["remove"]]
         unchanged = [(pk, row) for pk, row in rows if not (row["add"] or row["remove"])]
         referees = sorted(

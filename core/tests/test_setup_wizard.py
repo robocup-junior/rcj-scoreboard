@@ -102,7 +102,10 @@ def test_unticking_an_unused_league_asks_first_and_removes_it_on_confirm(host_cl
     response = _post(host_client, templated, ["soccer_infrared"])
     assert response.status_code == 200  # the confirmation page, nothing deleted yet
     assert [lg.abbrev for lg in response.context["confirm_removal"]] == ["SV"]
-    assert b"Remove and save" in response.content
+    assert b"Leave out 1 league?" in response.content
+    assert b"Leave out and save" in response.content
+    assert b"nothing is lost" in response.content
+    assert b"Remove" not in response.content  # no destructive wording for an unused league
     assert templated.leagues.count() == 2
     confirmed = _post(host_client, templated, ["soccer_infrared"], confirm_remove="1")
     assert confirmed.status_code == 302
@@ -441,6 +444,16 @@ def _plans_post(client, tournament, leagues, **extra):
     return client.post(_url("plans", tournament), {**data, **extra})
 
 
+def test_the_plans_step_labels_the_default_format_and_links_to_stage_settings(
+    host_client, soccer_leagues
+):
+    page = host_client.get(_url("plans", soccer_leagues))
+    assert b"Recommended: Swiss rounds, then Finals" in page.content
+    assert b"You can change the format of each stage later in the" in page.content
+    league_list = reverse("tournament:league_list", kwargs={"slug": soccer_leagues.slug})
+    assert f'href="{league_list}"'.encode() in page.content
+
+
 def test_the_plans_step_makes_the_templates_plan_for_each_league(host_client, soccer_leagues):
     sir, sv = soccer_leagues.leagues.filter(abbrev__in=["SIR", "SV"]).order_by("abbrev")
     response = _plans_post(host_client, soccer_leagues, [(sir, 4), (sv, 3)])
@@ -513,9 +526,17 @@ def test_the_people_step_links_and_counts(host_client, soccer_leagues):
 
 
 def test_the_review_lists_what_was_made_and_finishes_on_the_dashboard(host_client, soccer_leagues):
+    from core.tests.factories import TeamFactory
+    from soccer.tests.factories import RefereeFactory
+
     _days_post(host_client, soccer_leagues, [])
+    TeamFactory.create_batch(2, league=soccer_leagues.leagues.first())
+    RefereeFactory.create_batch(3, tournament=soccer_leagues)
     page = host_client.get(_url("review", soccer_leagues))
     assert [lg.abbrev for lg in page.context["leagues"]] == ["SIR", "SV", "SEIR"]
+    assert (page.context["teams"], page.context["referees"]) == (2, 3)
+    assert b'Teams</a> <span class="muted">\xc2\xb7 2</span>' in page.content
+    assert b'Referees</a> <span class="muted">\xc2\xb7 3</span>' in page.content
     assert page.context["open_step"].key == "venue"
     dashboard = reverse("tournament:dashboard", kwargs={"slug": soccer_leagues.slug})
     assert dashboard.encode() in page.content
