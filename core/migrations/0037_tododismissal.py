@@ -8,7 +8,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0053_tournament_setup_template'),
+        ('core', '0036_eventblock'),
     ]
 
     operations = [
