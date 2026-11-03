@@ -31,6 +31,7 @@ from soccer.assignments import (
     needs_referee,
     remove_referee,
     required_referees,
+    set_pinned,
 )
 from soccer.forms import MatchResultForm
 from soccer.models import Match, MatchCapabilityToken, MatchReferee, Referee
@@ -340,6 +341,16 @@ class MatchRefereeRemoveView(_RefereeAssignmentView):
     def change(self, request, match):
         if remove_referee(match, self.kwargs["mr_pk"]):
             messages.success(request, "Referee unassigned.")
+        return None
+
+
+class MatchRefereePinView(_RefereeAssignmentView):
+    """Pin or unpin an assignment (``pinned`` = ``on`` pins). The planner keeps pinned ones."""
+
+    def change(self, request, match):
+        pinned = request.POST.get("pinned") == "on"
+        if set_pinned(match, self.kwargs["mr_pk"], pinned, actor=request.user):
+            messages.success(request, "Assignment pinned." if pinned else "Assignment unpinned.")
         return None
 
 

@@ -391,6 +391,22 @@ class StageForm(forms.ModelForm):
         ),
     )
 
+    referees_per_match = forms.IntegerField(
+        min_value=0,
+        max_value=5,
+        required=False,
+        label="Minimum referees per match",
+        help_text="Blank uses the tournament's schedule setting.",
+    )
+    referees_per_match_max = forms.IntegerField(
+        min_value=0,
+        max_value=5,
+        required=False,
+        label="Maximum referees per match",
+        help_text="The referee planner gives a match no more than this many (at most 5). "
+        "Blank uses the tournament's setting.",
+    )
+
     class Meta:
         model = Stage
         fields = ["name", "stage_type"]
@@ -427,6 +443,8 @@ class StageForm(forms.ModelForm):
             self.initial["third_place_match"] = config.third_place_match
             if config.se_bracket_size is not None:
                 self.initial["se_bracket_size"] = knockout_choice_for(config)
+            self.initial.setdefault("referees_per_match", config.referees_per_match)
+            self.initial.setdefault("referees_per_match_max", config.referees_per_match_max)
         if self.instance.pk is not None and self.instance.matches.exists():
             # The bracket was generated with this value; changing it needs an unfreeze.
             third = self.fields["third_place_match"]
@@ -448,6 +466,9 @@ class StageForm(forms.ModelForm):
         # don't stack a misleading "required" error on top.
         if not field or field in self.errors:
             return cleaned
+        least, most = cleaned.get("referees_per_match"), cleaned.get("referees_per_match_max")
+        if least is not None and most is not None and most < least:
+            self.add_error("referees_per_match_max", "The maximum cannot be below the minimum.")
         if cleaned.get(field) in (None, ""):
             self.add_error(field, "This field is required for this stage type.")
         elif field == "swiss_rounds":
@@ -508,6 +529,10 @@ class StageForm(forms.ModelForm):
         if stage.stage_type == STAGE_TYPE_SINGLE_ELIM:
             defaults["knockout_format"] = self.cleaned_data["knockout_format"]
             defaults["third_place_match"] = self.cleaned_data["third_place_match"]
+        # A form that lacks the staffing inputs (a stale tab) must not blank them.
+        for name in ("referees_per_match", "referees_per_match_max"):
+            if self.add_prefix(name) in self.data:
+                defaults[name] = self.cleaned_data.get(name)
         SoccerStageConfig.objects.update_or_create(stage=stage, defaults=defaults)
 
 
@@ -676,11 +701,20 @@ class ScheduleTemplateForm(forms.ModelForm):
         label="Set this start on every soccer league now",
         help_text="Replaces any league-specific start, so all leagues share one grid.",
     )
+    # An unchecked box is absent from a POST, so a stale tab without the conflict-rule
+    # checkboxes would read as "all off". The marker says the checkboxes were on the page.
+    conflict_rules_shown = forms.CharField(required=False, widget=forms.HiddenInput, initial="1")
     DURATION_FIELDS = {
         "default_match_duration": "default_match_duration_minutes",
         "default_period_duration": "default_period_duration_minutes",
         "default_half_time_duration": "default_half_time_duration_minutes",
     }
+
+    CONFLICT_RULE_FIELDS = (
+        "conflict_rule_recorded",
+        "conflict_rule_organization",
+        "conflict_rule_region",
+    )
 
     field_order = [
         "default_match_duration_minutes",
@@ -689,12 +723,25 @@ class ScheduleTemplateForm(forms.ModelForm):
         "grid_anchor",
         "apply_grid_anchor_to_leagues",
         "referees_per_match",
+        "referees_per_match_max",
+        "conflict_rule_recorded",
+        "conflict_rule_organization",
+        "conflict_rule_region",
         "autoplace_enabled",
+        "conflict_rules_shown",
     ]
 
     class Meta:
         model = ScheduleTemplate
-        fields = ["grid_anchor", "referees_per_match", "autoplace_enabled"]
+        fields = [
+            "grid_anchor",
+            "referees_per_match",
+            "referees_per_match_max",
+            "conflict_rule_recorded",
+            "conflict_rule_organization",
+            "conflict_rule_region",
+            "autoplace_enabled",
+        ]
         help_texts = {
             "autoplace_enabled": (
                 "When on, auto-placement may schedule this tournament's "
@@ -708,6 +755,17 @@ class ScheduleTemplateForm(forms.ModelForm):
         if self.is_bound and "referees_per_match" not in self.data:
             self.data = self.data.copy()
             self.data["referees_per_match"] = self.instance.referees_per_match
+        if self.is_bound and "conflict_rules_shown" not in self.data:
+            self.data = self.data.copy()
+            for name in self.CONFLICT_RULE_FIELDS:
+                if getattr(self.instance, name):
+                    self.data[name] = "on"
+                else:
+                    self.data.pop(name, None)
+        if self.is_bound and "referees_per_match_max" not in self.data:
+            self.data = self.data.copy()
+            if self.instance.referees_per_match_max is not None:
+                self.data["referees_per_match_max"] = self.instance.referees_per_match_max
         for attr, name in self.DURATION_FIELDS.items():
             self.fields[name].initial = self._stored_minutes(attr)
 
@@ -725,6 +783,9 @@ class ScheduleTemplateForm(forms.ModelForm):
         # The DB enforces slot >= 2 * period + half_time and a model ``clean`` does not
         # run for these non-model fields, so mirror it for a friendly error.
         cleaned = super().clean()
+        least, most = cleaned.get("referees_per_match"), cleaned.get("referees_per_match_max")
+        if least is not None and most is not None and most < least:
+            self.add_error("referees_per_match_max", "The maximum cannot be below the minimum.")
         if all(cleaned.get(name) is not None for name in self.DURATION_FIELDS.values()):
             slot = self._duration("default_match_duration")
             period = self._duration("default_period_duration")

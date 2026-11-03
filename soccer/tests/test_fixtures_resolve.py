@@ -273,6 +273,36 @@ class TestConflictedRefereeInAFilledSlot:
         )
         assert "Private" not in str(entry.additional_data)
 
+    @pytest.mark.parametrize("kind", ["organization", "region"])
+    def test_a_shared_affiliation_unassigns_like_a_recorded_conflict(self, kind):
+        m = _bracket()
+        final = m["F"]
+        shared, free = self._referees(final, "Shared", "Free")
+        team = m["SF1"].home_team
+        field, value = (
+            ("organizations", ["Alpha"])
+            if kind == "organization"
+            else (
+                "regions",
+                ["germany"],
+            )
+        )
+        with unlogged_writes("test data"):
+            setattr(team, field, value)
+            team.save()
+            setattr(shared, field, [value[0].upper()] if kind == "organization" else value)
+            shared.save()
+        assign_referee(final, shared)
+        assign_referee(final, free, MatchReferee.Role.ASSISTANT)
+
+        report_match(m["SF1"], 3, 1)
+        resolve_downstream_placeholders(m["SF1"])
+
+        assert list(final.match_referees.values_list("referee_id", flat=True)) == [free.pk]
+        [entry] = LogEntry.objects.get_for_model(MatchReferee).filter(action=LogEntry.Action.DELETE)
+        note = "same organization" if kind == "organization" else "same region"
+        assert note in entry.additional_data["conflict"]
+
     def test_a_confirmed_conflict_with_the_team_already_there_stays(self):
         m = _bracket()
         final = m["F"]

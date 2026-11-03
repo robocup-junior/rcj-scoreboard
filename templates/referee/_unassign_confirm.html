@@ -7,8 +7,8 @@
 {% if form.unassign_matches %}
   <div class="alert alert-warning" id="unassign-confirm" role="alert">
     <p class="mb-2">
-      <strong>{{ form.unassign_referee_name }} is assigned to {{ form.unassign_matches|length }} upcoming match{{ form.unassign_matches|length|pluralize:"es" }} of the selected teams.</strong>
-      Adding the conflict unassigns them, and each match then needs a referee.
+      <strong>{{ form.unassign_referee_name }} is assigned to {{ form.unassign_matches|length }} upcoming match{{ form.unassign_matches|length|pluralize:"es" }} {% if form.unassign_affiliation %}whose team now shares an organization or region with them.{% else %}of the selected teams.{% endif %}</strong>
+      {% if form.unassign_affiliation %}Saving the new organization or region unassigns them{% else %}Adding the conflict unassigns them{% endif %}, and each match then needs a referee.
       Played and cancelled matches keep their referees.
     </p>
     <ul class="mb-2">
@@ -26,7 +26,7 @@
              name="unassign_matches" id="id_unassign_matches" value="{{ form.unassign_ids }}"
              {% if form.unassign_retry %}aria-invalid="true" aria-describedby="unassign-retry"{% endif %}>
       <label class="form-check-label" for="id_unassign_matches">
-        Unassign {{ form.unassign_referee_name }} from {{ form.unassign_matches|length|pluralize:"this match,these matches" }} and add the conflict
+        Unassign {{ form.unassign_referee_name }} from {{ form.unassign_matches|length|pluralize:"this match,these matches" }} {% if form.unassign_affiliation %}and save{% else %}and add the conflict{% endif %}
       </label>
     </div>
     {% if form.unassign_retry %}

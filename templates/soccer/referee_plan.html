@@ -1,0 +1,45 @@
+{% extends "tournament/_base_tournament.html" %}
+{% block title %}Referee plan · {{ tournament.name }}{% endblock %}
+{% block tournament_content %}
+{% include "_back_link.html" %}
+<h2 class="h4 mb-3">Referee plan</h2>
+<p><a href="{% url 'tournament:referee_plan_settings' slug=tournament.slug %}">Planning settings</a> (experienced levels and planner weights)</p>
+
+{% if not solver.available %}
+  <div class="alert alert-warning" role="alert">The referee planner is not available. {{ solver.reason }}</div>
+{% else %}
+<p class="text-muted">The planner proposes referees for matches that already have a time. You see the proposal first and choose what to apply. Matches it cannot fully staff are still planned and listed as understaffed.</p>
+<p class="text-muted">It plans one day or one stage at a time, up to {{ max_matches }} matches per run, so each run is quick. Referees already busy at other times, in matches outside your choice, stay busy. Planning the whole event in one go will come later, with the background worker.</p>
+<form method="post" class="mb-4" novalidate>
+  {% csrf_token %}
+  {{ form.non_field_errors }}
+  <fieldset class="mb-3">
+    <legend class="h6">Which matches</legend>
+    {% for radio in form.scope %}
+      <div class="form-check">{{ radio.tag }} <label class="form-check-label" for="{{ radio.id_for_label }}">{{ radio.choice_label }}</label></div>
+    {% endfor %}
+    <div class="row g-2 mt-1">
+      <div class="col-auto"><label class="form-label small mb-0" for="{{ form.date.id_for_label }}">Day</label>{{ form.date }}{{ form.date.errors }}</div>
+      <div class="col-auto"><label class="form-label small mb-0" for="{{ form.stage.id_for_label }}">Stage</label>{{ form.stage }}{{ form.stage.errors }}</div>
+    </div>
+  </fieldset>
+  <fieldset class="mb-3">
+    <legend class="h6">How</legend>
+    {% for radio in form.mode %}
+      <div class="form-check">{{ radio.tag }} <label class="form-check-label" for="{{ radio.id_for_label }}">{{ radio.choice_label }}</label></div>
+    {% endfor %}
+    <p class="small text-muted mb-0">Pinned referees are kept even by a re-plan.</p>
+  </fieldset>
+  <button type="submit" class="btn btn-primary">Run</button>
+</form>
+{% endif %}
+
+{% if drafts %}
+  <h3 class="h5">Recent plans</h3>
+  <ul>
+    {% for draft in drafts %}
+      <li><a href="{% url 'soccer:referee_plan_preview' slug=tournament.slug draft_pk=draft.pk %}">{{ draft.created_at|date:"j M H:i" }} · {{ draft.get_mode_display }}</a></li>
+    {% endfor %}
+  </ul>
+{% endif %}
+{% endblock %}

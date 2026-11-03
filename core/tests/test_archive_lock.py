@@ -64,6 +64,7 @@ UNSAFE = ("post", "put", "patch", "delete")
 READ_ONLY = frozenset(
     {
         "soccer:match_entry_row",
+        "soccer:referee_plan_preview",
         "tournament:dashboard",
         "tournament:league_list",
         "tournament:league_detail",
@@ -131,6 +132,7 @@ LOCKED = frozenset(
     {
         "tournament:edit",
         "tournament:schedule_settings",
+        "tournament:referee_plan_settings",
         "tournament:delete",
         "tournament:catigoal_refresh",
         "tournament:league_create",
@@ -172,6 +174,7 @@ LOCKED = frozenset(
         "tournament:field_availability_edit_all",
         "tournament:field_availability_delete_all",
         "tournament:referee_create",
+        "tournament:referee_past_events",
         "tournament:referee_edit",
         "tournament:referee_delete",
         "tournament:referee_availability_create",
@@ -190,6 +193,9 @@ LOCKED = frozenset(
         "soccer:match_referee_app_revoke",
         "soccer:match_referee_assign",
         "soccer:match_referee_remove",
+        "soccer:match_referee_pin",
+        "soccer:referee_plan",
+        "soccer:referee_plan_apply",
         "soccer:match_result_json",
         "soccer:match_reopen",
         "soccer:match_reopen_confirm",

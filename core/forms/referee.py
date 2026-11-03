@@ -9,13 +9,19 @@ from core.affiliation import OrganizationsField, add_regions_fields, clean_regio
 from core.csv_import import MAX_ROWS
 from core.forms.datetime import TournamentDateTimeField
 from core.models import League, Team
-from soccer.assignments import update_conflicts
+from soccer.assignments import (
+    conflicted_assignments,
+    settle_affiliation_conflicts,
+    update_conflicts,
+)
 from soccer.models import (
     Referee,
     RefereeAvailability,
     RefereeLeagueEligibility,
+    RefereePlanSettings,
     RefereeTeamConflict,
 )
+from soccer.past_events import counts_for
 
 CONFLICT_HELP = (
     "Teams this referee must not officiate, e.g. their own school's or a relative's team. "
@@ -79,6 +85,7 @@ class UnassignConfirmMixin:
     """
 
     unassign_matches: tuple | list = ()
+    unassign_affiliation = False
 
     def confirmed_unassign(self) -> set[int]:
         """Match pks of the ticked confirm box; empty when it was not ticked."""
@@ -90,6 +97,7 @@ class UnassignConfirmMixin:
 
     def ask_unassign(self, exc):
         self.unassign_matches = exc.matches
+        self.unassign_affiliation = getattr(exc, "affiliation", False)
         self.unassign_ids = ",".join(str(match.pk) for match in exc.matches)
         self.unassign_referee_name = f"{exc.referee.first_name} {exc.referee.last_name}"
         self.unassign_retry = bool(self.data.get(UNASSIGN_STEP_FIELD))
@@ -150,6 +158,17 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
         self._tournament = tournament
         self._linked_user = None
         add_regions_fields(self, self.instance.regions or [])
+        self._had_past_events = self.instance.past_events is not None
+        if self.instance.pk is not None:
+            counts = counts_for(self.instance)
+            self.fields["past_events"].widget.attrs["title"] = counts.hover
+            if self.instance.past_events is None and counts.suggested is not None:
+                self.initial["past_events"] = counts.suggested
+            self.fields["past_events"].help_text = (
+                f"Prefilled from our records and the volunteer's ticks: {counts.hover}."
+                if counts.suggested is not None
+                else self.fields["past_events"].help_text
+            )
         self.fields["leagues"].queryset = tournament.leagues.order_by("order", "abbrev")
         self.fields["leagues"].label_from_instance = lambda league: league.name
         reasons = ()
@@ -292,6 +311,10 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
         return cleaned
 
     def save(self, commit=True):
+        # The stored affiliation, before this edit: what conflicted already stays confirmed.
+        self._conflicts_before = (
+            conflicted_assignments(referee=self.instance) if self.instance.pk else {}
+        )
         email = self.cleaned_data.get("email", "")
         self.instance.login_email = email
         if not email:
@@ -303,6 +326,14 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
             self.instance.user = (
                 self._linked_user or get_user_model().objects.filter(email__iexact=email).first()
             )
+        if (
+            self.instance.user is not None
+            and not self._had_past_events
+            and self.cleaned_data.get("past_events") is None
+        ):
+            # A blank is filled from our records and the volunteer's ticks; never a number.
+            self.instance.tournament = self._tournament
+            self.instance.past_events = counts_for(self.instance).suggested
         return super().save(commit=commit)
 
     def save_initial_availability(self, referee):
@@ -327,6 +358,15 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
             add=selected - existing,
             remove=(existing - selected) & offered,
             unassign=self.confirmed_unassign(),
+        )
+
+    def sync_affiliation(self, referee):
+        """Unassign the upcoming matches the new organization or region now conflicts with.
+
+        Raises ``UnassignNeedsConfirmation`` until the host ticks the confirm box.
+        """
+        settle_affiliation_conflicts(
+            self._conflicts_before, referee=referee, confirmed=self.confirmed_unassign()
         )
 
     def sync_eligibility(self, referee):
@@ -457,3 +497,35 @@ class RefereeImportUploadForm(forms.Form):
                 "File too large (max 1 MB). Got %(size)s bytes.", params={"size": f.size}
             )
         return f
+
+
+class RefereePlanSettingsForm(forms.ModelForm):
+    """The referee planner's thresholds and weights (#382), one row per tournament."""
+
+    class Meta:
+        model = RefereePlanSettings
+        fields = [
+            "experienced_threshold",
+            "very_experienced_threshold",
+            "w_coverage",
+            "w_experienced",
+            "w_importance_grade",
+            "w_importance_extra",
+            "w_composition",
+            "w_workload",
+            "w_lunch",
+            "w_long_run",
+            "w_stability",
+            "time_limit_seconds",
+        ]
+
+    def clean(self):
+        cleaned = super().clean()
+        low = cleaned.get("experienced_threshold")
+        high = cleaned.get("very_experienced_threshold")
+        if low is not None and high is not None and low > high:
+            self.add_error(
+                "very_experienced_threshold",
+                "Very experienced cannot start below the experienced level.",
+            )
+        return cleaned

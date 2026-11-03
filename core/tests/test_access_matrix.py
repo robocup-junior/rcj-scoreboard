@@ -79,6 +79,7 @@ from rescue.tests.factories import (
     SurveyFactory,
     SurveyFileAnswerFactory,
 )
+from soccer.models import RefereePlanDraft
 from soccer.tests.factories import (
     FieldAvailabilityFactory,
     LeagueInspectionProfileFactory,
@@ -258,10 +259,15 @@ CAPABILITIES = {
     "tournament:field_availability_edit_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
     "tournament:field_availability_delete_all": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
     "tournament:referee_create": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
+    "soccer:referee_plan": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
+    "soccer:referee_plan_preview": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
+    "soccer:referee_plan_apply": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "tournament:referee_import": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
+    "tournament:referee_plan_settings": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "tournament:referee_import_template": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "tournament:referee_import_confirm": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "tournament:referee_edit": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
+    "tournament:referee_past_events": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "tournament:referee_delete": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "tournament:referee_availability_create": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
     "tournament:referee_availability_edit": CapabilityRule(Cap.REFEREES_MANAGE, SOCCER),
@@ -482,6 +488,7 @@ EXCEPTIONS: dict[str, Rule] = {
     "soccer:match_referee_app_revoke": _MATCH_EDIT,
     "soccer:match_referee_assign": _REFEREE_ASSIGN,
     "soccer:match_referee_remove": _REFEREE_ASSIGN,
+    "soccer:match_referee_pin": _REFEREE_ASSIGN,
     "rescue:document_review_queue": _DOCS,
     "rescue:document_review_team": _DOCS,
     "rescue:document_review_file": _DOCS,
@@ -623,6 +630,7 @@ class World:
     referee: object
     referee_availability: object
     referee_conflict: object
+    referee_plan_draft: object
     field: object
     field_availability: object
     robot: object
@@ -719,6 +727,7 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
         referee=referee,
         referee_availability=RefereeAvailabilityFactory(referee=referee),
         # A team with no match against ``referee``'s assignment, so its row can be removed.
+        referee_plan_draft=RefereePlanDraft.objects.create(tournament=tournament),
         referee_conflict=RefereeTeamConflictFactory(
             referee=referee, team=TeamFactory(league=so), reason="Sibling plays here"
         ),
@@ -821,6 +830,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
         "code": world.match.code,
         "mr_pk": world.match_referee.pk,
         "cid": world.referee_conflict.pk,
+        "draft_pk": world.referee_plan_draft.pk,
         "run_pk": world.run[stage_kind].pk if stage_kind in world.run else None,
         "map_pk": world.map.get(stage_kind, world.map[RESCUE_STAGE_TYPE_LINE]).pk,
         "number": world.robot.number,

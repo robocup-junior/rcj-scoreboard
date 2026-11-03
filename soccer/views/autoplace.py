@@ -31,6 +31,7 @@ from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
 from core.models import Field
 from core.nav import append_next
 from core.roles import Cap
+from soccer.importance import ImportanceContext, match_importance
 from soccer.models import Match, Referee, ScheduleTemplate, SoccerStageConfig
 from soccer.scheduling import (
     UnplacedReason,
@@ -66,13 +67,17 @@ class _ProposedRow(NamedTuple):
     # "1 of 2 referees" when the match was placed with fewer referees than asked for.
     staffing_label: str = ""
     match_pk: int = 0
+    # How much the match matters to the referee planner, 0 to 1 (read-only, #382), and why.
+    importance: str = ""
+    importance_why: str = ""
 
 
 def _time_label(start: datetime.datetime, tz_name: str) -> str:
     return dateformat.format(start.astimezone(zoneinfo.ZoneInfo(tz_name)), TIME_FORMAT)
 
 
-def _proposed_row(placement, tz_name: str) -> _ProposedRow:
+def _proposed_row(placement, tz_name: str, ctx: ImportanceContext) -> _ProposedRow:
+    importance = match_importance(placement.match, ctx)
     return _ProposedRow(
         match_code=placement.match.code,
         start_iso=placement.start.isoformat(timespec="minutes"),
@@ -87,6 +92,8 @@ def _proposed_row(placement, tz_name: str) -> _ProposedRow:
             else ""
         ),
         match_pk=placement.match.pk,
+        importance=f"{importance.value:.2f}",
+        importance_why=importance.why,
     )
 
 
@@ -400,7 +407,8 @@ def build_plan(stage) -> AutoplacePlan:
     # No ValueError guard: every input predict_autoplace rejects is gated above, and a
     # drift should 500 loudly rather than show a green button that fails on POST.
     preview = predict_autoplace(stage)
-    plan.proposed_placed = [_proposed_row(p, tournament.timezone) for p in preview.placed]
+    ctx = ImportanceContext()
+    plan.proposed_placed = [_proposed_row(p, tournament.timezone, ctx) for p in preview.placed]
     plan.proposed_unplaced = [_unplaced_row(u) for u in preview.unplaced]
     return plan
 
@@ -440,6 +448,7 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
         except ValueError as exc:
             return self.render_error(str(exc))
         tz_name = self.stage.league.tournament.timezone
+        ctx = ImportanceContext()
         self.stash_report(
             _AutoplaceReport(
                 placed_count=result.placed_count,
@@ -451,7 +460,7 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
                     }
                     for u in result.unplaced
                 ],
-                placed=[_proposed_row(p, tz_name)._asdict() for p in result.placed],
+                placed=[_proposed_row(p, tz_name, ctx)._asdict() for p in result.placed],
                 reset=reset,
                 cancelled_remaining=Match.objects.filter(
                     stage=self.stage, status=Match.Status.CANCELLED, scheduled_start__isnull=True

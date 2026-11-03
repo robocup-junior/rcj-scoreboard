@@ -7,10 +7,12 @@ Mutations need ``referees.manage``; a conflict's ``reason`` is host-only
 import zoneinfo
 from functools import cached_property
 
+from django.contrib import messages
 from django.db import transaction
 from django.db.models import Count, F, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
+from django.views import View
 from django.views.generic import FormView, ListView, TemplateView
 from django.views.generic.edit import CreateView, UpdateView
 
@@ -22,6 +24,7 @@ from core.forms.referee import (
     RefereeConflictAddForm,
     RefereeConflictReasonForm,
     RefereeForm,
+    RefereePlanSettingsForm,
 )
 from core.mixins import (
     CapabilityRequiredMixin,
@@ -29,6 +32,7 @@ from core.mixins import (
     PublicOrMemberMixin,
     TournamentScopedMixin,
 )
+from core.models import Team
 from core.nav import NextUrlMixin, safe_next_url
 from core.roles import Cap, Sport
 from core.saved_filters import (
@@ -40,7 +44,9 @@ from core.saved_filters import (
 )
 from core.schedule import partition_assignments, referee_assignments_qs
 from soccer.assignments import UnassignNeedsConfirmation
-from soccer.models import Referee
+from soccer.conflicts import KIND_NOTE, conflict_map
+from soccer.models import Referee, RefereePlanSettings
+from soccer.past_events import counts_for
 
 
 def _full_name(referee) -> str:
@@ -153,6 +159,16 @@ class RefereeDetailView(NextUrlMixin, PublicOrMemberMixin, _RefereeScopedMixin, 
         if ctx["can_see_availability"]:
             ctx["availability"] = referee.availability.order_by("starts_at")
         if manages:
+            ctx["past_events"] = counts = counts_for(referee)
+            # A stored number that differs from our records: ask which to take, never replace.
+            ctx["past_events_choices"] = (
+                [counts.suggested]
+                if referee.past_events is not None
+                and counts.suggested is not None
+                and counts.suggested != referee.past_events
+                else []
+            )
+            ctx["derived_conflicts"] = derived_conflicts(self.tournament, referee)
             # Inline "add window" form; errors re-render the dedicated create page.
             ctx["availability_form"] = RefereeAvailabilityForm(referee=referee)
             ctx["can_see_reasons"] = can_see_reasons = self.staff_sees_reasons()
@@ -163,6 +179,48 @@ class RefereeDetailView(NextUrlMixin, PublicOrMemberMixin, _RefereeScopedMixin, 
                 referee=referee, can_see_reasons=can_see_reasons
             )
         return ctx
+
+
+class RefereePastEventsView(
+    TournamentLockedPostMixin, CapabilityRequiredMixin, _RefereeScopedMixin, View
+):
+    """Set the number of past events to one the host chose (never decided for them)."""
+
+    required_caps = Cap.REFEREES_MANAGE
+
+    def post(self, request, *args, **kwargs):
+        referee = self.referee
+        raw = (request.POST.get("past_events") or "").strip()
+        if raw.isdigit() and int(raw) <= 32767:
+            referee.past_events = int(raw)
+            referee.save(update_fields=["past_events"])
+            messages.success(request, f"Past events set to {raw}.")
+        else:
+            messages.error(request, "Choose a whole number of past events.")
+        return redirect(self.referee_detail_url())
+
+
+def derived_conflicts(tournament, referee) -> list[dict]:
+    """Teams this referee conflicts with through a shared organization or region.
+
+    Derived when read, as the planner and the picker see them (the switches on the
+    schedule settings apply); the recorded ones are listed on their own.
+    """
+    teams = list(
+        Team.objects.filter(league__tournament=tournament)
+        .select_related("league")
+        .order_by("league__order", "league__abbrev", "name")
+    )
+    found = conflict_map([referee.pk], [t.pk for t in teams], tournament_id=tournament.pk).get(
+        referee.pk, {}
+    )
+    rows = []
+    for team in teams:
+        kinds = found.get(team.pk, frozenset())
+        notes = [KIND_NOTE[kind] for kind in KIND_NOTE if kind in kinds]
+        if notes:
+            rows.append({"team": team, "why": ", ".join(notes)})
+    return rows
 
 
 class _ScheduleMixin:
@@ -225,6 +283,7 @@ class _RefereeFormMixin(
                 self.object = form.save()
                 form.sync_eligibility(self.object)
                 form.sync_conflicts(self.object)
+                form.sync_affiliation(self.object)
                 form.save_initial_availability(self.object)
                 if self.object.user_id not in (None, before):
                     # An existing account was linked just now: it gets the default roles the
@@ -447,3 +506,30 @@ class RefereeConflictDeleteView(_RefereeConflictMixin, ConfirmDeleteView):
                 "It is deleted too."
             )
         return warning
+
+
+class RefereePlanSettingsView(
+    TournamentLockedPostMixin, FormPageMixin, CapabilityRequiredMixin, UpdateView
+):
+    """Referee planning settings (#382): the "experienced" levels and the planner weights.
+
+    POST runs under the tournament lock first (and re-checks the archive on it); the row is
+    created on the first save, so a GET writes nothing. The write is audited."""
+
+    form_class = RefereePlanSettingsForm
+    required_caps = Cap.REFEREES_MANAGE
+    capability_sport = Sport.SOCCER
+    submit_label = "Save settings"
+
+    def get_object(self, queryset=None):
+        found = RefereePlanSettings.objects.filter(tournament=self.tournament).first()
+        return found or RefereePlanSettings(tournament=self.tournament)
+
+    def get_form_title(self):
+        return "Referee planning settings"
+
+    def get_success_url(self):
+        return self.url("tournament:referee_list")
+
+    def get_cancel_url(self):
+        return self.url("tournament:referee_list")

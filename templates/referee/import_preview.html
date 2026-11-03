@@ -43,6 +43,13 @@
         {% for row in overwrites %}
           <li><strong>{{ row.name }}</strong>:
             {% for label, text in row.changes %}{{ label }} {{ text }}{% if not forloop.last %}; {% endif %}{% empty %}no changes{% endfor %}
+            {% if row.past_events_ask %}
+              <fieldset class="small mt-1" data-past-events-choice>
+                <legend class="small mb-0">Past events: which number do you want?</legend>
+                <label class="me-3"><input type="radio" name="past_events_choice_{{ row.row_number }}" value="keep" checked> Keep the stored number</label>
+                <label><input type="radio" name="past_events_choice_{{ row.row_number }}" value="file"> Take the file's number ({{ row.past_events_change }})</label>
+              </fieldset>
+            {% endif %}
           </li>
         {% endfor %}
       </ul>
@@ -53,6 +60,22 @@
       {% if not has_errors %}
         <label class="d-flex gap-2 align-items-center small">
           <input type="checkbox" name="confirm_overwrite" id="confirm-overwrite"> Yes, overwrite {% if overwrites|length == 1 %}this referee{% else %}these {{ overwrites|length }} referees{% endif %}
+        </label>
+      {% endif %}
+    </div>
+  {% endif %}
+  {% if affiliation_conflicts %}
+    <div class="confirm-box" role="alert">
+      <h3>&#9888; {{ affiliation_conflicts|length }} assigned referee{{ affiliation_conflicts|length|pluralize }} would conflict with a team</h3>
+      <p class="small mb-1">After this import the organizations or regions below match. They will be unassigned from these upcoming matches.</p>
+      <ul>
+        {% for c in affiliation_conflicts %}
+          <li><strong>{{ c.referee }}</strong> in {{ c.match }}: {{ c.reason }}</li>
+        {% endfor %}
+      </ul>
+      {% if not has_errors %}
+        <label class="d-flex gap-2 align-items-center small">
+          <input type="checkbox" name="confirm_unassign" id="confirm-unassign"> Yes, unassign {% if affiliation_conflicts|length == 1 %}this referee{% else %}these {{ affiliation_conflicts|length }} referees{% endif %}
         </label>
       {% endif %}
     </div>

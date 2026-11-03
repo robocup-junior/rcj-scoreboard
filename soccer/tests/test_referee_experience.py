@@ -115,3 +115,102 @@ def test_main_goes_to_the_experienced_one_even_when_a_fresh_referee_is_picked_fi
 def test_priority_is_gone_from_the_model():
     assert "position" not in {f.name for f in Referee._meta.get_fields()}
     assert not hasattr(Referee, "legacy_priority")
+
+
+def test_the_tournament_threshold_drives_the_label_everywhere():
+    from soccer.experience import experienced_threshold
+    from soccer.models.refplan import RefereePlanSettings
+
+    referee = RefereeFactory(experience_level=Decimal("3.5"))
+    assert experienced_threshold(referee.tournament) == Decimal("3.0")  # no settings row yet
+    assert referee.is_experienced
+    assert not RefereePlanSettings.objects.filter(tournament=referee.tournament).exists()
+    RefereePlanSettings.objects.create(
+        tournament=referee.tournament,
+        experienced_threshold=Decimal("4.0"),
+        very_experienced_threshold=Decimal("5.0"),
+    )
+    referee = Referee.objects.get(pk=referee.pk)
+    assert not referee.is_experienced  # the page label follows the planner's setting
+    assert Referee.objects.get(pk=referee.pk).tournament.referee_plan_settings
+
+
+def test_the_midday_break_weight_is_gone():
+    from soccer.models.refplan import RefereePlanSettings
+
+    assert "w_midday_break" not in {f.name for f in RefereePlanSettings._meta.get_fields()}
+
+
+# --- the planning settings form (#382) ---------------------------------------------------
+
+
+def _settings_url(tournament):
+    from django.urls import reverse
+
+    return reverse("tournament:referee_plan_settings", kwargs={"slug": tournament.slug})
+
+
+def _manager(client, tournament):
+    from core.models import TournamentMembership
+    from core.tests.factories import UserFactory
+
+    person = UserFactory()
+    TournamentMembership.objects.create(user=person, tournament=tournament, role="host")
+    client.force_login(person)
+    return person
+
+
+def _valid(**over):
+    data = {
+        "experienced_threshold": "3.5",
+        "very_experienced_threshold": "4.5",
+        "w_coverage": "1000000",
+        "w_experienced": "1000",
+        "w_importance_grade": "100",
+        "w_importance_extra": "50",
+        "w_composition": "300",
+        "w_workload": "200",
+        "w_lunch": "50",
+        "w_long_run": "30",
+        "w_stability": "10",
+        "time_limit_seconds": "10",
+    }
+    return {**data, **over}
+
+
+def test_a_referee_manager_edits_the_settings_audited_and_the_label_follows(client):
+    from auditlog.models import LogEntry
+
+    from soccer.models.refplan import RefereePlanSettings
+
+    referee = RefereeFactory(experience_level=Decimal("3.2"))
+    tournament = referee.tournament
+    person = _manager(client, tournament)
+    assert client.get(_settings_url(tournament)).status_code == 200
+    assert not RefereePlanSettings.objects.filter(tournament=tournament).exists()  # GET writes none
+    assert client.post(_settings_url(tournament), _valid()).status_code == 302
+    settings = RefereePlanSettings.objects.get(tournament=tournament)
+    assert settings.experienced_threshold == Decimal("3.5")
+    assert not Referee.objects.get(pk=referee.pk).is_experienced
+    entry = LogEntry.objects.get_for_object(settings).latest("pk")
+    assert entry.actor_id == person.pk
+    assert client.post(_settings_url(tournament), _valid(w_lunch="99")).status_code == 302
+    assert LogEntry.objects.get_for_object(settings).filter(changes__has_key="w_lunch").exists()
+
+
+def test_the_settings_refuse_inverted_thresholds_and_need_referee_manage(client):
+    from core.models import StaffGrant
+    from core.tests.factories import UserFactory
+    from soccer.models.refplan import RefereePlanSettings
+
+    tournament = RefereeFactory().tournament
+    _manager(client, tournament)
+    bad = client.post(
+        _settings_url(tournament),
+        _valid(experienced_threshold="4.5", very_experienced_threshold="3"),
+    )
+    assert bad.status_code == 400 and not RefereePlanSettings.objects.exists()
+    other = UserFactory()
+    StaffGrant.objects.create(user=other, tournament=tournament, role="soccer.reviewer")
+    client.force_login(other)
+    assert client.post(_settings_url(tournament), _valid()).status_code == 403
