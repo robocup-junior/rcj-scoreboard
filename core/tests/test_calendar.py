@@ -239,7 +239,7 @@ def test_a_clash_is_flagged_with_its_reason(host_client, tournament, stage):
     scheduled_match(stage, start=at(tournament, 9, 10), field=field)
     html = host_client.get(url(tournament, view="day", date=tournament.start_date)).content.decode()
     assert "is-flagged" in html
-    assert "Overlaps another match on this table" in html
+    assert "Field used by two matches at once" in html
 
 
 def test_matches_without_a_time_are_counted_in_a_note(host_client, tournament, stage):
