@@ -81,7 +81,11 @@ from django.views.generic import TemplateView, View
 from core.models import League, Team
 from core.roles import Cap
 from core.storage import delete_storage_file_on_commit
-from rescue.documents import QUESTION_ID_MAX_LENGTH, UPLOAD_PATH_QUESTION_ID_CHARS
+from rescue.documents import (
+    QUESTION_ID_MAX_LENGTH,
+    UPLOAD_PATH_QUESTION_ID_CHARS,
+    format_deadline,
+)
 from rescue.portal import TeamPortalMixin, TeamResourcesRequiredMixin
 
 #: Mirrors ``models/survey.js``'s ``QUESTION_TYPES``.
@@ -745,7 +749,13 @@ class RescueSurveyFormView(TeamPortalMixin, View):
             answer.fixed = True
         answer.save(update_fields=["answers", "submitted_at", "fixed"])
 
-        messages.success(request, "Your answers were saved.")
+        if answer.fixed:
+            message = "Saved \u2013 the survey is now locked."
+        elif survey.deadline and survey.deadline > timezone.now():
+            message = f"Saved \u2013 changes can be made until {format_deadline(self.tournament, survey.deadline)}."
+        else:
+            message = "Saved \u2013 changes can still be made."
+        messages.success(request, message)
         return self._redirect(survey)
 
     def _handle_file_upload(self, request, survey, answer, qid, is_staff):
