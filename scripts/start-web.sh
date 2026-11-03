@@ -33,6 +33,18 @@ done
 python manage.py migrate --noinput
 # Creates the CACHE_URL table for dbcache:// (rate-limit counters); idempotent, no-op otherwise.
 python manage.py createcachetable
+
+# Idempotent catch-up for robot photos, run after migrate and never blocking startup.
+# A failure is logged and the web server starts anyway. The thumbnail backfill only
+# queries photos with no thumbnail, so it is cheap when there is nothing to do. It runs
+# in the background because a first deploy over many photos can take a long time.
+# strip_robot_photo_metadata is NOT run here: it reads every original on every start,
+# so it stays a manual one-time command (see docs/deploy.md).
+(
+  python manage.py backfill_robot_photo_thumbnails && echo "maintenance: backfill_robot_photo_thumbnails ok" >&2 \
+    || echo "WARNING: maintenance step backfill_robot_photo_thumbnails failed; web server continues" >&2
+) &
+
 # --no-control-socket: its default path under /app is not writable by `app`.
 exec gunicorn --bind :8000 --workers "${GUNICORN_WORKERS:-2}" --timeout 120 \
   --no-control-socket rcj_scoreboard.wsgi

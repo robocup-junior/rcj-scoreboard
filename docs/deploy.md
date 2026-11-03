@@ -115,15 +115,22 @@ House style matches `rcj-slot-manager`.
      the thumbnails. Files above `FILE_UPLOAD_MAX_MEMORY_SIZE` (set
      explicitly since #407) are spooled to a temp file by Django, which is
      fine. Plan the `MEDIA_ROOT` volume and its backups for 3-12 MB per
-     photo. After deploying the thumbnail feature, run
-     `python manage.py backfill_robot_photo_thumbnails` once (`--dry-run`
-     first to count); it is idempotent.
+     photo. Thumbnails for photos uploaded before the thumbnail feature
+     are made automatically on each start (`backfill_robot_photo_thumbnails`
+     in `scripts/start-web.sh`, backgrounded); no manual step is needed.
+
+     Robot photo originals uploaded before EXIF/GPS stripping existed are
+     cleaned by `python manage.py strip_robot_photo_metadata` (`--dry-run`
+     first to count). This is a manual one-time command, not run on each
+     start, because it reads every original. It is idempotent.
 
      After a deploy that raises the Activity tag version (`TAG_VERSION` in
      `core/activity_tags.py`; #399), run
      `python manage.py backfill_activity_tags` (a dry run that counts), then
-     `python manage.py backfill_activity_tags --apply` once, in the
-     background: it re-tags older Activity entries in batches
+     `python manage.py backfill_activity_tags --apply` once. It can run in
+     the background, for example `docker exec -d <web> python manage.py
+     backfill_activity_tags --apply`, and the site keeps working while it
+     runs. It re-tags older Activity entries in batches
      (`--batch`, `--tournament <slug>`), is safe to re-run, and works on
      archived tournaments (it rewrites log entries only).
 
@@ -145,7 +152,10 @@ House style matches `rcj-slot-manager`.
   `collectstatic` happen at build time, off the startup critical path)
   and recreates the containers.
 - `scripts/start-web.sh` waits for Postgres, runs
-  `manage.py migrate --noinput`, then execs gunicorn.
+  `manage.py migrate --noinput` and `createcachetable`, starts
+  `backfill_robot_photo_thumbnails` in the background (idempotent; a failure
+  is logged as a `WARNING` and never stops startup), then execs gunicorn.
+  Other one-off commands are not run on start; see the manual list below.
 - Health: Docker probes `/healthz/` (200 = DB reachable, 503
   otherwise); `db` has a `pg_isready` healthcheck and `web` waits for
   it to be healthy.
