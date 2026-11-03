@@ -150,7 +150,7 @@ def test_confirming_places_the_match_and_logs_the_accepted_rest(client, host, to
     client.force_login(host)
 
     page = client.get(_url(stage))
-    assert page.status_code == 200 and b"Place here" in page.content
+    assert page.status_code == 200 and b"Place it anyway" in page.content
 
     response = client.post(
         _url(stage),
