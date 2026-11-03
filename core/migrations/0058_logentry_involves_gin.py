@@ -35,7 +35,7 @@ class Migration(migrations.Migration):
     atomic = False
 
     dependencies = [
-        ("core", "0035_eventblock"),
+        ("core", "0057_teamcontact_messaging"),
         ("auditlog", "0017_add_actor_email"),
     ]
 
