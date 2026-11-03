@@ -67,7 +67,7 @@ def copy_region_slugs(apps, schema_editor):
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("core", "0026_remove_editor_membership"),
+        ("core", "0030_user_nav_sport_order"),
     ]
 
     operations = [

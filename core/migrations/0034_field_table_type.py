@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0032_team_affiliation'),
+        ('core', '0033_team_affiliation'),
     ]
 
     operations = [

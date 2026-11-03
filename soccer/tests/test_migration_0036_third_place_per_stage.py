@@ -3,7 +3,7 @@ from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 
 BEFORE = [
-    ("core", "0031_merge_0028_user_nav_sport_order_0030_merge"),
+    ("core", "0032_team_contacts"),
     ("soccer", "0035_referee_login_email"),
 ]
 AFTER = [("soccer", "0036_soccerstageconfig_third_place_match")]

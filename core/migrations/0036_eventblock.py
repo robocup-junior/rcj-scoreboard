@@ -7,7 +7,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0034_tournament_default_roles'),
+        ('core', '0035_tournament_default_roles'),
     ]
 
     operations = [

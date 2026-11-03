@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0033_field_table_type'),
+        ('core', '0034_field_table_type'),
     ]
 
     operations = [

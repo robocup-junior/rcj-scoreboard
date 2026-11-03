@@ -34,7 +34,7 @@ def migrate_contacts(apps, schema_editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0026_remove_editor_membership'),
+        ('core', '0031_region_slugs_in_code'),
     ]
 
     operations = [

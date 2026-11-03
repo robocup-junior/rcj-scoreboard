@@ -3,7 +3,7 @@ from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 
 BEFORE = [("core", "0026_remove_editor_membership")]
-AFTER = [("core", "0027_region_slugs_in_code")]
+AFTER = [("core", "0031_region_slugs_in_code")]
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
