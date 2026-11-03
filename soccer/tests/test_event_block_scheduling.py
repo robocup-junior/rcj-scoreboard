@@ -307,7 +307,7 @@ def test_match_editor_asks_then_confirms(host_client, stage):
     response = host_client.post(url, data)
     assert response.status_code == 400
     assert b"during a blocked period" in response.content
-    assert b"Confirm: place it there anyway" in response.content
+    assert b"Place it anyway" in response.content
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 12)
 
