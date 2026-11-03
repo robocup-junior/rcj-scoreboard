@@ -837,7 +837,7 @@
         length: length(),
         height: height(),
         duration: intValue(inputs.duration, definition.duration || 480),
-        finished: inputs.finished.value === "True",
+        finished: boolValue(inputs.finished),
         leagueType: leagueType(),
         startTile: definition.startTile,
         cells,

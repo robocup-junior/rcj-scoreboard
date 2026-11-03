@@ -15,7 +15,6 @@
 {% endblock %}
 
 {% block tournament_content %}
-{% include "rescue/_map_readiness_recovery.html" %}
 <div
   data-map-editor
   data-tile-base-url="{% static 'images/rescue/line/tiles/' %}"
@@ -34,7 +33,7 @@
           <label>Duration {{ form.duration_seconds }}</label>
           <label>Live victims {{ form.live_victims }}</label>
           <label>Dead victims {{ form.dead_victims }}</label>
-          <label class="map-editor-check">Status {{ form.is_finished }}</label>
+          <label class="map-editor-check">{{ form.is_finished }} Finished</label>
         </div>
         <div class="map-editor-actions">
           <button type="button" class="btn btn-sm" data-map-undo>Undo</button>
@@ -48,6 +47,7 @@
           <button type="button" class="btn btn-sm" data-map-png>PNG</button>
           <button type="submit" class="btn btn-sm" name="action" value="duplicate">Duplicate</button>
           {% if "tournament.maps.copy" in caps %}<button type="button" class="btn btn-sm" data-open-save-as>Save As</button>{% endif %}
+          <button type="submit" class="btn btn-primary btn-sm" name="action" value="save">Save map</button>
         </div>
       </div>
 
@@ -71,8 +71,6 @@
         <aside class="map-editor-palette">
           <div class="panel-title mb-2">Line tile set</div>
           <input class="form-control form-control-sm mb-2" type="search" placeholder="Search tiles" data-map-tile-search>
-          <button type="button" class="btn mb-2" data-map-set-start>Set start tile</button>
-          <p class="map-editor-hint">Click to place, click again to rotate, right-click for properties.</p>
           <div class="map-editor-palette-grid" data-map-palette></div>
           <p class="map-editor-hint">
             Click a palette tile, then click a cell. Click the same tile again to rotate.
@@ -83,10 +81,6 @@
       </div>
     </div>
 
-    <div class="panel-body d-flex gap-2">
-      <button type="submit" class="btn btn-primary" name="action" value="save">Save map</button>
-      <a class="btn" href="{% url 'rescue:stage_maps' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Back to maps</a>
-    </div>
     {{ form.definition_json }}
   </form>
 </div>

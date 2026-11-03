@@ -1,61 +1,145 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
   <span class="cur">Schedule</span>
 {% endblock %}
 
-{% block tournament_heading %}<span class="rescue-workflow-title">{{ stage.name }} &middot; Schedule runs</span>{% endblock %}
+{% block tournament_heading %}{{ stage.name }} &middot; Bulk Registration{% endblock %}
 
 {% block tournament_content %}
-<link rel="stylesheet" href="{% static 'css/rescue_workflow.css' %}">
-<div class="rescue-desk" data-rescue-schedule data-has-maps="{{ has_maps|yesno:'true,false' }}" data-time-zone="{{ tournament.timezone }}" data-start-date="{{ tournament.start_date|date:'Y-m-d' }}" data-end-date="{{ tournament.end_date|date:'Y-m-d' }}">
-  <div class="rescue-context-links"><a href="{% url 'rescue:stage' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Preparation</a><a href="{% url 'rescue:stage_runs' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">View {{ existing_run_count }} existing run{{ existing_run_count|pluralize }}</a><span>{{ tournament.timezone }}</span></div>
-  {% if preview %}
-  <section class="rescue-surface rescue-preview" id="schedule-preview" aria-labelledby="preview-title">
-    <div class="rescue-section-head"><div><h2 id="preview-title">Review {{ preview|length }} run{{ preview|length|pluralize }}</h2><p>Check the teams{% if has_maps %}, courses{% endif %} and timing before saving.</p></div><span class="rescue-state">Preview not saved</span></div>
-    <p class="rescue-preview-problem" data-preview-problem role="status" {% if not generator_form.errors and not csv_form.errors %}hidden{% endif %}>{% if generator_form.errors or csv_form.errors %}This is an earlier preview. Fix the form below and generate a new preview before saving.{% endif %}</p>
-    <div class="rescue-preview-scroll"><table class="table rescue-preview-table" aria-label="Schedule preview"><thead><tr><th>Round</th><th>Team</th>{% if has_maps %}<th>Map</th>{% endif %}<th>Field</th><th>Start</th><th title="Normalization group used for ranking">Group</th></tr></thead><tbody>
-    {% for row in preview %}<tr><td data-label="Round">{{ row.round|default:"Unassigned" }}</td><td data-label="Team">{{ row.team|default:"Unassigned" }}</td>{% if has_maps %}<td data-label="Map">{{ row.map }}{% if row.map not in map_names %}<span class="rescue-row-warning" data-map-unavailable>Map unavailable</span>{% endif %}</td>{% endif %}<td data-label="Field">{{ row.field }}</td><td data-label="Start"><time datetime="{{ row.start_time }}" data-preview-time>{{ row.start_time }}</time></td><td data-label="Group">{{ row.normalization_group }}</td></tr>{% endfor %}
-    </tbody></table></div>
-    <div class="rescue-preview-save"><div><strong>Save adds {{ preview|length }} run{{ preview|length|pluralize }} to this stage.</strong><span>Existing runs stay in place. Times use {{ tournament.timezone }}.</span></div><form method="post">{% csrf_token %}<input type="hidden" name="action" value="execute"><button class="btn btn-primary" type="submit" data-save-preview {% if generator_form.errors or csv_form.errors %}disabled{% endif %}>Save {{ preview|length }} run{{ preview|length|pluralize }}</button></form></div>
-  </section>
-  {% endif %}
-  <section class="rescue-surface" id="schedule-options">
-    <nav class="rescue-schedule-tabs" aria-label="Schedule source"><a href="?tab=generator" {% if tab != 'csv' %}aria-current="page"{% endif %}>Generator</a><a href="?tab=csv" {% if tab == 'csv' %}aria-current="page"{% endif %}>CSV import</a></nav>
-    {% if tab == "csv" %}
-      <div class="rescue-csv-body">
-        <div><h2>Import a schedule</h2><p>Use the names below so each row matches this stage.{% if has_maps %} Only Ready maps can be used.{% endif %}</p></div>
-        {% include "_error_summary.html" with form=csv_form %}
-        <div class="rescue-csv-layout"><div><label class="rescue-label" for="id_file">Schedule CSV</label><form method="post" enctype="multipart/form-data" class="rescue-csv-upload" novalidate>{% csrf_token %}<input type="hidden" name="action" value="import_csv">{{ csv_form.file }}{% for error in csv_form.file.errors %}<div class="rescue-field-errors">{{ error }}</div>{% endfor %}<button type="submit" class="btn btn-primary">Upload &amp; preview</button></form><p class="rescue-help">Nothing is saved until you review and save the preview.</p><h3>CSV columns</h3><code class="rescue-csv-columns">Round,Team,{% if has_maps %}Map,{% endif %}Field,StartTime,NormalizationGroupId</code><p class="rescue-help">StartTime uses <code>YYYY-MM-DDTHH:MM</code> in {{ tournament.timezone }}, within {{ tournament.start_date|date:"j M Y" }} to {{ tournament.end_date|date:"j M Y" }}.</p></div><dl class="rescue-csv-names"><dt>Rounds</dt><dd>{{ round_names|join:", "|default:"Add rounds before importing." }}</dd><dt>Fields</dt><dd>{{ field_names|join:", "|default:"Add fields before importing." }}</dd>{% if has_maps %}<dt>Ready maps</dt><dd>{{ map_names|join:", "|default:"Mark a map Ready before importing." }}</dd>{% endif %}</dl></div>
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">
+      <a href="?tab=csv" class="btn btn-sm {% if tab == 'csv' %}btn-primary{% endif %}">CSV Import</a>
+      <a href="?tab=generator" class="btn btn-sm {% if tab != 'csv' %}btn-primary{% endif %}">Generator</a>
+    </div>
+  </div>
+
+  {% if tab == "csv" %}
+    <div class="panel-body">
+      {% include "_error_summary.html" with form=csv_form %}
+      <h3 class="h5">Step 1: valid names</h3>
+      <p class="muted">Fill a CSV with columns <code>Round,Team,{% if has_maps %}Map,{% endif %}Field,StartTime,NormalizationGroupId</code> (StartTime as ISO <code>YYYY-MM-DDTHH:MM</code>). Valid names for this stage:</p>
+      <div class="meta-row" style="flex-wrap:wrap;">
+        <span class="pill mute">Rounds: {{ round_names|join:", " }}</span>
       </div>
-    {% else %}
-      {% if preview %}<details class="rescue-adjust" {% if generator_form.errors %}open{% endif %}><summary>Adjust selections or create another preview</summary>{% endif %}
-      <form method="post" novalidate data-generator-form class="rescue-generator-form">
-        {% csrf_token %}<input type="hidden" name="action" value="generate">
-        {% include "_error_summary.html" with form=generator_form %}
-        <div class="rescue-schedule-workspace">
-          <div class="rescue-selection-area"><div class="rescue-section-head"><div><h2>Choose the runs</h2><p>Select teams and the resources they will use.</p></div></div><div class="rescue-choice-grid">
-            {% include "rescue/_schedule_picker.html" with field=generator_form.teams title="Teams" empty_text="Add teams to this league before scheduling." %}
-            {% include "rescue/_schedule_picker.html" with field=generator_form.rounds title="Rounds" empty_text="Add tournament rounds before scheduling." %}
-            {% include "rescue/_schedule_picker.html" with field=generator_form.fields_ title="Fields" empty_text="Add tournament fields before scheduling." %}
-            {% if has_maps %}{% include "rescue/_schedule_picker.html" with field=generator_form.maps title="Ready maps" empty_text="Open Maps and mark a finished course Ready." help="Choose one map for each selected round." %}{% endif %}
-          </div><div class="rescue-selection-summary" data-selection-summary role="status">Choose teams, rounds{% if has_maps %}, maps{% endif %} and fields to build a preview.</div></div>
-          <aside class="rescue-timing" aria-labelledby="timing-title"><h2 id="timing-title">Timing &amp; format</h2><p class="rescue-help">{{ tournament.start_date|date:"j M" }}–{{ tournament.end_date|date:"j M Y" }} · {{ tournament.timezone }}</p>
-            {% include "rescue/_workflow_field.html" with field=generator_form.start_time label="First start" %}
-            <div class="rescue-timing-pair">{% include "rescue/_workflow_field.html" with field=generator_form.days %}{% include "rescue/_workflow_field.html" with field=generator_form.slot_minutes label="Minutes per run" %}</div>
-            <p class="rescue-help" id="rescue-days-help" data-days-help>Days = selected rounds ÷ selected fields.</p>
-            {% include "rescue/_workflow_field.html" with field=generator_form.schedule_mode label="Format" %}
-            <p class="rescue-help" id="rescue-mode-help" data-mode-help>{% if has_maps %}Scrambled rotates teams across fields so each team plays every selected map once.{% else %}Simulation runs use rounds, fields and timing. No maps are used.{% endif %}</p>
-            <details class="rescue-breaks" {% if generator_form.small_break_multiplier.errors or generator_form.lunch_minutes.errors %}open{% endif %}><summary>Breaks</summary>{% include "rescue/_workflow_field.html" with field=generator_form.small_break_multiplier label="Small break (run slots)" %}<p class="rescue-help">A small break lasts this many run slots.</p>{% include "rescue/_workflow_field.html" with field=generator_form.lunch_minutes label="Lunch break (minutes)" %}</details>
-            <div class="rescue-generate-action"><button type="submit" class="btn btn-primary">Generate schedule</button><p>Creates a preview. No runs are saved yet.</p></div>
-          </aside>
+      <div class="meta-row" style="flex-wrap:wrap;">
+        <span class="pill mute">Fields: {{ field_names|join:", " }}</span>
+      </div>
+      {% if has_maps %}
+        <div class="meta-row" style="flex-wrap:wrap;">
+          <span class="pill mute">Maps: {{ map_names|join:", " }}</span>
         </div>
+      {% endif %}
+      <h3 class="h5 mt-3">Step 2: upload</h3>
+      <form method="post" enctype="multipart/form-data" class="d-flex gap-2 align-items-end" novalidate>
+        {% csrf_token %}
+        <input type="hidden" name="action" value="import_csv">
+        {{ csv_form.file }}
+        <button type="submit" class="btn btn-primary">Upload &amp; preview</button>
       </form>
-      {% if preview %}</details>{% endif %}
-    {% endif %}
-  </section>
+      {% for error in csv_form.file.errors %}<div class="alert alert-danger mt-2">{{ error }}</div>{% endfor %}
+    </div>
+  {% else %}
+    <div class="panel-body">
+      <div class="alert alert-info">
+        Two modes: <strong>Scrambled</strong> rotates teams across
+        fields/maps so every team plays every selected map exactly once.
+        <strong>Fixed Map</strong> pins one map/normalization group to the
+        whole round across every field. Rounds must equal the number of
+        selected maps, and be divisible by the number of selected fields.
+        {% if not has_maps %}Simulation stages have no map concept -- runs are scored manually or via the judge stopwatch, so only rounds/fields/timing matter here.{% endif %}
+      </div>
+      <form method="post" novalidate>
+        {% csrf_token %}
+        <input type="hidden" name="action" value="generate">
+        {% include "_error_summary.html" with form=generator_form %}
+        <div class="row g-3">
+          <div class="col-md-6">
+            <label class="form-label">Teams</label>
+            {{ generator_form.teams }}
+          </div>
+          <div class="col-md-2">
+            <label class="form-label">Rounds</label>
+            {{ generator_form.rounds }}
+          </div>
+          <div class="col-md-2">
+            <label class="form-label">Fields</label>
+            {{ generator_form.fields_ }}
+          </div>
+          {% if has_maps %}
+            <div class="col-md-2">
+              <label class="form-label">Maps</label>
+              {{ generator_form.maps }}
+            </div>
+          {% endif %}
+        </div>
+        <div class="row g-3 mt-1">
+          <div class="col-md-1">
+            <label class="form-label">Days</label>
+            {{ generator_form.days }}
+          </div>
+          <div class="col-md-2">
+            <label class="form-label">Slot minutes</label>
+            {{ generator_form.slot_minutes }}
+          </div>
+          <div class="col-md-1">
+            <label class="form-label">Small break &times;</label>
+            {{ generator_form.small_break_multiplier }}
+          </div>
+          <div class="col-md-2">
+            <label class="form-label">Lunch minutes</label>
+            {{ generator_form.lunch_minutes }}
+          </div>
+          <div class="col-md-2">
+            <label class="form-label">Start time</label>
+            {{ generator_form.start_time }}
+            <div class="form-text">{{ generator_form.start_time.help_text }}</div>
+          </div>
+          <div class="col-md-4">
+            <label class="form-label">Mode</label>
+            {{ generator_form.schedule_mode }}
+          </div>
+        </div>
+        <button type="submit" class="btn btn-primary mt-3">Generate schedule</button>
+      </form>
+    </div>
+  {% endif %}
 </div>
-<script src="{% static 'js/rescue_schedule.js' %}"></script>
+
+{% if preview %}
+  <div class="panel">
+    <div class="panel-head">
+      <div class="panel-title">Preview <span class="muted">&middot; {{ preview|length }} runs</span></div>
+    </div>
+    <div class="table-wrap" style="max-height: 480px; overflow:auto;">
+      <table class="table table-sm">
+        <thead><tr><th>Round</th><th>Team</th><th>Map</th><th>Field</th><th>Start</th><th>Norm. group</th></tr></thead>
+        <tbody>
+          {% for row in preview %}
+            <tr>
+              <td>{{ row.round }}</td>
+              <td>{{ row.team }}</td>
+              <td>{{ row.map }}</td>
+              <td>{{ row.field }}</td>
+              <td>{{ row.start_time }}</td>
+              <td>{{ row.normalization_group }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="panel-body">
+      <div class="alert alert-warning">
+        Review teams/maps/fields/timing above before committing -- this writes runs into the stage.
+      </div>
+      <form method="post" style="display:inline">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="execute">
+        <button type="submit" class="btn btn-primary">Execute</button>
+      </form>
+    </div>
+  </div>
+{% endif %}
 {% endblock %}

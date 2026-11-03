@@ -1,18 +1,52 @@
 {% extends "rescue/_judge_base.html" %}
 {% load static %}
+
 {% block judge_form %}
 {{ map_definition|json_script:"map-definition-data" }}
 {{ judge_log|json_script:"judge-log-data" }}
-<div data-maze-judge>
-<form method="post" novalidate data-maze-judge-form class="rescue-judge-workspace">
-  {% csrf_token %}<input type="hidden" name="judge_log_json" data-judge-log-input>
-  <section class="rescue-surface rescue-scoring" aria-labelledby="scoring-title">
-    <div class="rescue-section-head"><div><h2 id="scoring-title">Score the run</h2><p>Record progress, terrain and rescued victims.</p></div></div>
-    <div class="rescue-scoring-controls"><div class="rescue-maze-counts"><label for="maze-lops">Lack of progress<input type="number" min="0" id="maze-lops" data-lops-input></label><label for="maze-misidentification">Misidentifications<input type="number" min="0" id="maze-misidentification" data-misidentification-input></label></div><div class="rescue-run-flags"><label for="exitBonus"><input type="checkbox" id="exitBonus" data-exit-bonus><span>Exit bonus <small>Robot exited the maze</small></span></label></div></div>
-    <div class="table-wrap rescue-scoring-table"><table class="table table-sm" aria-label="Tile-by-tile scoring"><thead><tr><th>Tile</th><th>Terrain</th><th>Victims</th></tr></thead><tbody data-tiles-body></tbody></table></div>
-  </section>
-  <aside class="rescue-surface rescue-judge-save">{% include "rescue/_judge_completion.html" %}<div class="rescue-judge-actions"><button type="submit" class="btn btn-primary" data-save-score>Save score</button><button type="submit" name="action" value="sign" class="btn" data-sign-result aria-describedby="rescue-sign-help">Confirm &amp; sign result</button><a href="{% url 'rescue:stage_runs' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Cancel</a></div></aside>
-</form>
+<div class="panel" data-maze-judge>
+  <div class="panel-body">
+
+    <div class="row g-3 mb-3">
+      <div class="col-md-3">
+        <label class="form-label">Lack-of-Progress (LoP) count</label>
+        <input type="number" min="0" class="form-control" data-lops-input>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label">Misidentification count</label>
+        <input type="number" min="0" class="form-control" data-misidentification-input>
+      </div>
+      <div class="col-md-3 d-flex align-items-end">
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="exitBonus" data-exit-bonus>
+          <label class="form-check-label" for="exitBonus">Exit bonus (robot exited the maze)</label>
+        </div>
+      </div>
+    </div>
+
+    <div class="table-wrap mb-3">
+      <table class="table table-sm" aria-label="Tile-by-tile scoring">
+        <thead>
+          <tr>
+            <th>Tile</th>
+            <th>Terrain</th>
+            <th>Victims</th>
+          </tr>
+        </thead>
+        <tbody data-tiles-body></tbody>
+      </table>
+    </div>
+
+    <form method="post" novalidate data-maze-judge-form>
+      {% csrf_token %}
+      <input type="hidden" name="judge_log_json" data-judge-log-input>
+      <div class="d-flex gap-2">
+        <button type="submit" class="btn btn-primary">Finish &amp; Save</button>
+        <a class="btn btn-outline-secondary" href="{% url 'rescue:stage_runs' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Cancel</a>
+      </div>
+    </form>
+  </div>
 </div>
 {% endblock %}
+
 {% block judge_script %}<script src="{% static 'js/rescue_judge_maze.js' %}"></script>{% endblock %}

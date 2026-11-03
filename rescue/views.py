@@ -4,13 +4,12 @@ import copy
 import csv
 import io
 import json
-import re
 from contextlib import nullcontext
 from datetime import datetime
 
 from auditlog.models import LogEntry
 from django.contrib import messages
-from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Max, ProtectedError
@@ -21,8 +20,8 @@ from django.utils.http import content_disposition_header
 from django.views.generic import TemplateView, View
 from django.views.generic.edit import CreateView
 
-from core.archive import TournamentArchived, lock_tournament
-from core.audit import audit_context, created_changes, import_context, log_bulk
+from core.archive import lock_tournament
+from core.audit import created_changes, import_context, log_bulk
 from core.crud import FailedSaveStatusMixin
 from core.csv_import import ParsedImport, decode_upload
 from core.mixins import (
@@ -30,7 +29,6 @@ from core.mixins import (
     LeagueScopedMixin,
     PublicOrMemberMixin,
     StageScopedMixin,
-    archived_response,
     role_denied_message,
 )
 from core.models import League, Stage, tournament_tz
@@ -43,7 +41,6 @@ from rescue.constants import (
     RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE,
 )
 from rescue.forms import (
-    RescueBulkNamedForm,
     RescueCsvImportForm,
     RescueFieldForm,
     RescueMapCreateForm,
@@ -72,7 +69,6 @@ from rescue.models import (
 from rescue.ranking import compute_ranking
 from rescue.run_writes import lock_run, run_version
 from rescue.schedule_generator import generate_schedule
-from rescue.workflow import natural_name_key, validate_tournament_date
 
 _SESSION_PREVIEW_KEY = "rescue_schedule_preview"
 
@@ -119,9 +115,8 @@ def _is_technical_challenge_stage(stage):
 
 def _tournament_names(model, stage):
     """Names of ``stage``'s tournament-wide rounds or fields (``model``)."""
-    return sorted(
-        model.objects.filter(tournament=stage.league.tournament_id).values_list("name", flat=True),
-        key=natural_name_key,
+    return list(
+        model.objects.filter(tournament=stage.league.tournament_id).values_list("name", flat=True)
     )
 
 
@@ -136,56 +131,11 @@ class RescueRoundListView(CapabilityRequiredMixin, TemplateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["tournament"] = self.tournament
-        ctx["rounds"] = sorted(
-            RescueRound.objects.filter(tournament=self.tournament), key=natural_name_key
-        )
-        ctx["bulk_form"] = kwargs.get("bulk_form") or RescueBulkNamedForm()
+        ctx["rounds"] = RescueRound.objects.filter(tournament=self.tournament).order_by("name")
         ctx["form"] = kwargs.get("form") or RescueRoundForm(tournament=self.tournament)
         return ctx
 
     def post(self, request, *args, **kwargs):
-        # Both adds (one and bulk) run under the tournament lock: it serialises parallel
-        # bulk adds and re-checks the archive on the locked row (#213).
-        with transaction.atomic():
-            try:
-                lock_tournament(self.tournament.pk)
-            except TournamentArchived as exc:
-                return archived_response(request, exc.tournament)
-            return self._add(request)
-
-    def _add(self, request):
-        if request.POST.get("action") == "bulk":
-            form = RescueBulkNamedForm(request.POST)
-            if form.is_valid():
-                with transaction.atomic():
-                    existing = set(
-                        RescueRound.objects.filter(tournament=self.tournament).values_list(
-                            "name", flat=True
-                        )
-                    )
-                    prefix = form.cleaned_data["prefix"]
-                    numbers = [
-                        int(match[1])
-                        for name in existing
-                        if (match := re.fullmatch(re.escape(prefix) + r"(\d+)", name))
-                    ]
-                    number = max(numbers, default=0)
-                    rows = []
-                    while len(rows) < form.cleaned_data["count"]:
-                        number += 1
-                        name = f"{prefix}{number}"
-                        if name not in existing:
-                            rows.append(RescueRound(tournament=self.tournament, name=name))
-                    RescueRound.objects.bulk_create(rows)
-                    log_bulk(
-                        rows,
-                        action=LogEntry.Action.CREATE,
-                        actor=request.user,
-                        changes_for=created_changes,
-                    )
-                messages.success(request, f"Added {len(rows)} rounds.")
-                return redirect("rescue:rounds", slug=self.tournament.slug)
-            return self.render_to_response(self.get_context_data(bulk_form=form), status=400)
         form = RescueRoundForm(request.POST, tournament=self.tournament)
         if form.is_valid():
             form.save()
@@ -220,56 +170,11 @@ class RescueFieldListView(CapabilityRequiredMixin, TemplateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["tournament"] = self.tournament
-        ctx["fields"] = sorted(
-            RescueField.objects.filter(tournament=self.tournament), key=natural_name_key
-        )
-        ctx["bulk_form"] = kwargs.get("bulk_form") or RescueBulkNamedForm(initial={"prefix": "F"})
+        ctx["fields"] = RescueField.objects.filter(tournament=self.tournament).order_by("name")
         ctx["form"] = kwargs.get("form") or RescueFieldForm(tournament=self.tournament)
         return ctx
 
     def post(self, request, *args, **kwargs):
-        # Both adds (one and bulk) run under the tournament lock: it serialises parallel
-        # bulk adds and re-checks the archive on the locked row (#213).
-        with transaction.atomic():
-            try:
-                lock_tournament(self.tournament.pk)
-            except TournamentArchived as exc:
-                return archived_response(request, exc.tournament)
-            return self._add(request)
-
-    def _add(self, request):
-        if request.POST.get("action") == "bulk":
-            form = RescueBulkNamedForm(request.POST)
-            if form.is_valid():
-                with transaction.atomic():
-                    existing = set(
-                        RescueField.objects.filter(tournament=self.tournament).values_list(
-                            "name", flat=True
-                        )
-                    )
-                    prefix = form.cleaned_data["prefix"]
-                    numbers = [
-                        int(match[1])
-                        for name in existing
-                        if (match := re.fullmatch(re.escape(prefix) + r"(\d+)", name))
-                    ]
-                    number = max(numbers, default=0)
-                    rows = []
-                    while len(rows) < form.cleaned_data["count"]:
-                        number += 1
-                        name = f"{prefix}{number}"
-                        if name not in existing:
-                            rows.append(RescueField(tournament=self.tournament, name=name))
-                    RescueField.objects.bulk_create(rows)
-                    log_bulk(
-                        rows,
-                        action=LogEntry.Action.CREATE,
-                        actor=request.user,
-                        changes_for=created_changes,
-                    )
-                messages.success(request, f"Added {len(rows)} fields.")
-                return redirect("rescue:fields", slug=self.tournament.slug)
-            return self.render_to_response(self.get_context_data(bulk_form=form), status=400)
         form = RescueFieldForm(request.POST, tournament=self.tournament)
         if form.is_valid():
             form.save()
@@ -350,7 +255,6 @@ class RescueStageLandingView(PublicOrMemberMixin, StageScopedMixin, TemplateView
             ctx["round_count"] = RescueRound.objects.filter(tournament=league.tournament_id).count()
             if has_maps:
                 ctx["map_count"] = stage.rescue_maps.count()
-                ctx["ready_map_count"] = stage.rescue_maps.filter(is_finished=True).count()
         elif is_technical_challenge_stage:
             ctx["technical_challenge_team_count"] = league.teams.count()
         config = getattr(stage, "rescue_ranking_config", None)
@@ -572,17 +476,6 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
             pk=stage.pk,
             map_pk=map_.pk,
         )
-        if request.POST.get("action") == "mark_ready":
-            # Legacy imports may have played runs on Draft maps. Recover
-            # readiness without accepting any geometry or scoring metadata.
-            if not map_.is_finished:
-                map_.is_finished = True
-                # RescueMap is audited (#344): the save writes the entry, tied to the
-                # tournament; the block only marks it as this recovery.
-                with audit_context(additional_data={"operation": "mark_ready"}):
-                    map_.save(update_fields=["is_finished", "updated_at"])
-            messages.success(request, "Map marked Ready. Course and scoring settings preserved.")
-            return back_to_editor
         if _map_has_locked_runs(map_):
             messages.error(request, "Maps cannot be edited after a run has started.")
             return back_to_editor
@@ -621,7 +514,6 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
             "map": map_,
             "form": form,
             "map_definition": normalizer(map_.definition or {}, instance=map_),
-            "map_locked": _map_has_locked_runs(map_),
             "import_form": import_form_class(instance=map_),
             "caps": caps,
             "save_as_stages": (
@@ -898,10 +790,7 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
                 "csv_form": kwargs.get("csv_form") or RescueCsvImportForm(),
                 "preview": self.request.session.get(self._session_key(stage)),
                 "round_names": _tournament_names(RescueRound, stage),
-                "map_names": list(
-                    stage.rescue_maps.filter(is_finished=True).values_list("name", flat=True)
-                ),
-                "existing_run_count": stage.rescue_runs.count(),
+                "map_names": list(stage.rescue_maps.values_list("name", flat=True)),
                 "field_names": _tournament_names(RescueField, stage),
             }
         )
@@ -927,9 +816,9 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
         try:
             runs = generate_schedule(
                 teams=[t.name for t in data["teams"]],
-                rounds=[r.name for r in sorted(data["rounds"], key=natural_name_key)],
-                fields=[f.name for f in sorted(data["fields_"], key=natural_name_key)],
-                maps=[m.name for m in sorted(data["maps"], key=natural_name_key)],
+                rounds=[r.name for r in data["rounds"]],
+                fields=[f.name for f in data["fields_"]],
+                maps=[m.name for m in data["maps"]],
                 days=data["days"],
                 slot_minutes=data["slot_minutes"],
                 small_break_multiplier=data["small_break_multiplier"],
@@ -954,13 +843,9 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
             }
             for r in runs
         ]
-        _runs, errors = self._prepare_preview(stage, preview)
-        if errors:
-            form.add_error(None, " ".join(errors[:5]))
-            return self.render_to_response(self.get_context_data(generator_form=form), status=400)
         request.session[self._session_key(stage)] = preview
         request.session.pop(self._imported_key(stage), None)
-        messages.info(request, f"Generated {len(preview)} runs. Review, then save the runs.")
+        messages.info(request, f"Generated {len(preview)} runs. Review, then Execute to commit.")
         return self._schedule_redirect(stage)
 
     def _import_csv(self, request, stage):
@@ -1006,8 +891,6 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
                     "normalization_group": (row.get("NormalizationGroupId") or "").strip(),
                 }
             )
-        _runs, validation_errors = self._prepare_preview(stage, preview)
-        errors.extend(validation_errors)
         if errors:
             form.add_error("file", " ".join(errors[:5]))
             ctx = self.get_context_data(csv_form=form, tab="csv")
@@ -1015,46 +898,45 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
 
         request.session[self._session_key(stage)] = preview
         request.session[self._imported_key(stage)] = True
-        messages.info(request, f"Parsed {len(preview)} rows. Review, then save the runs.")
+        messages.info(request, f"Parsed {len(preview)} rows. Review, then Execute to commit.")
         return self._schedule_redirect(stage)
 
-    def _prepare_preview(self, stage, preview, *, lock=False):
-        """Resolve and revalidate every row, both before preview and before save."""
-        tournament = stage.league.tournament
-        rounds = {obj.name: obj for obj in RescueRound.objects.filter(tournament=tournament)}
-        fields = {obj.name: obj for obj in RescueField.objects.filter(tournament=tournament)}
-        maps_qs = stage.rescue_maps.all()
-        if lock:
-            maps_qs = maps_qs.select_for_update().order_by("pk")
-        maps = {obj.name: obj for obj in maps_qs}
-        teams = {obj.name: obj for obj in stage.league.teams.all()}
-        to_create, errors = [], []
-        for index, row in enumerate(preview, 1):
+    def _execute(self, request, stage):
+        key = self._session_key(stage)
+        preview = request.session.get(key)
+        if not preview:
+            messages.error(request, "Nothing to execute -- generate or import a schedule first.")
+            return self._schedule_redirect(stage)
+
+        tournament_id = stage.league.tournament_id
+        rounds_by_name = {
+            r.name: r for r in RescueRound.objects.filter(tournament_id=tournament_id)
+        }
+        fields_by_name = {
+            f.name: f for f in RescueField.objects.filter(tournament_id=tournament_id)
+        }
+        maps_by_name = {m.name: m for m in stage.rescue_maps.all()}
+        teams_by_name = {t.name: t for t in stage.league.teams.all()}
+        stage_needs_map = _is_map_stage(stage)
+
+        to_create = []
+        skipped = []
+        for row in preview:
+            field = fields_by_name.get(row["field"])
+            map_ = maps_by_name.get(row["map"]) if row["map"] else None
+            round_ = rounds_by_name.get(row["round"]) if row["round"] else None
+            team = teams_by_name.get(row["team"]) if row["team"] else None
             reasons = []
-            field = fields.get(row.get("field"))
-            map_ = maps.get(row.get("map")) if _is_map_stage(stage) else None
-            round_ = rounds.get(row.get("round"))
-            team = teams.get(row.get("team"))
             if field is None:
-                reasons.append(f"unknown field '{row.get('field', '')}'")
-            if _is_map_stage(stage):
-                if map_ is None:
-                    reasons.append(f"unknown map '{row.get('map', '')}'")
-                elif not map_.is_finished:
-                    reasons.append(f"map '{map_.name}' is Draft; mark it Ready before scheduling")
-            if row.get("round") and round_ is None:
+                reasons.append(f"unknown field '{row['field']}'")
+            if stage_needs_map and map_ is None:
+                reasons.append(f"unknown map '{row['map']}'")
+            if row["round"] and round_ is None:
                 reasons.append(f"unknown round '{row['round']}'")
-            if row.get("team") and team is None:
+            if row["team"] and team is None:
                 reasons.append(f"unknown team '{row['team']}'")
-            try:
-                start = datetime.fromisoformat(row.get("start_time", ""))
-                if timezone.is_naive(start):
-                    start = timezone.make_aware(start, tournament_tz(tournament))
-                validate_tournament_date(start, tournament)
-            except (ValueError, TypeError, ValidationError) as exc:
-                reasons.append(str(exc))
             if reasons:
-                errors.append(f"Row {index}: {', '.join(reasons)}.")
+                skipped.append(f"row {len(skipped) + len(to_create) + 1}: {', '.join(reasons)}")
                 continue
             to_create.append(
                 RescueRun(
@@ -1063,26 +945,15 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
                     team=team,
                     field=field,
                     map=map_,
-                    start_time=start,
-                    normalization_group=str(row.get("normalization_group", "")),
+                    start_time=row["start_time"],
+                    normalization_group=str(row["normalization_group"]),
                 )
             )
-        return to_create, errors
 
-    def _execute(self, request, stage):
-        key = self._session_key(stage)
-        preview = request.session.get(key)
-        if not preview:
-            messages.error(request, "Nothing to save: generate or import a schedule first.")
-            return self._schedule_redirect(stage)
         imported = request.session.get(self._imported_key(stage), False)
         marker = import_context("rescue_csv") if imported else nullcontext()
         with marker, transaction.atomic():
             lock_tournament(self.tournament.pk)  # re-checks the archive (#213)
-            to_create, errors = self._prepare_preview(stage, preview, lock=True)
-            if errors:
-                messages.error(request, "No runs saved. " + " ".join(errors[:5]))
-                return self._schedule_redirect(stage)
             RescueRun.objects.bulk_create(to_create)
             log_bulk(
                 to_create,
@@ -1092,7 +963,15 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
             )
             del request.session[key]
             request.session.pop(self._imported_key(stage), None)
-        messages.success(request, f"Saved {len(to_create)} runs.")
+
+        if skipped:
+            messages.warning(
+                request,
+                f"Committed {len(to_create)} runs. Skipped {len(skipped)} rows: "
+                + "; ".join(skipped),
+            )
+        else:
+            messages.success(request, f"Committed {len(to_create)} runs.")
         return redirect(
             "rescue:stage_runs", slug=self.tournament.slug, abbrev=stage.league.abbrev, pk=stage.pk
         )
@@ -1222,29 +1101,6 @@ class RescueRunEditView(CapabilityRequiredMixin, StageScopedMixin, View):
                 return render(
                     request, self.template_name, self._context(stage, run, form), status=409
                 )
-            if request.POST.get("action") == "reset":
-                run.status = RescueRun.Status.PENDING
-                run.score = run.raw_score = run.time_seconds = run.adjustment = 0
-                run.judge_log = {}
-                run.save(
-                    update_fields=[
-                        "status",
-                        "score",
-                        "raw_score",
-                        "time_seconds",
-                        "adjustment",
-                        "judge_log",
-                        "updated_at",
-                    ]
-                )
-                messages.success(
-                    request, "Run reset to Pending. Scores, time and judge log cleared."
-                )
-                return self._runs_redirect(stage)
-            # Lock the selected map through validation and save, including draft status.
-            map_id = request.POST.get("map")
-            if map_id and str(map_id).isdigit():
-                list(stage.rescue_maps.select_for_update().filter(pk=map_id))
             form = RescueRunForm(request.POST, instance=run, stage=stage)
             if form.is_valid():
                 form.save()

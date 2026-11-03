@@ -1,8 +1,0 @@
-<fieldset class="rescue-choice" data-schedule-picker data-choice-name="{{ field.name }}" aria-labelledby="{{ field.auto_id }}_legend"{% if help or field.errors %} aria-describedby="{% if help %}{{ field.auto_id }}_help{% endif %}{% if field.errors %} {{ field.auto_id }}_errors{% endif %}"{% endif %}>
-  <legend id="{{ field.auto_id }}_legend">{{ title }}</legend>
-  <div class="rescue-choice-tools"><output data-selected-count aria-live="polite">Choose {{ title|lower }}</output><div><button type="button" data-select="all">Select all</button><button type="button" data-select="none">Select none</button></div></div>
-  <div class="rescue-choice-list">{{ field }}</div>
-  {% if not field.field.queryset %}<p class="rescue-choice-empty">{{ empty_text }}</p>{% endif %}
-  {% if field.errors %}<div class="rescue-field-errors" id="{{ field.auto_id }}_errors">{% for error in field.errors %}{{ error }}{% endfor %}</div>{% endif %}
-  {% if help %}<p class="rescue-choice-help" id="{{ field.auto_id }}_help">{{ help }}</p>{% endif %}
-</fieldset>

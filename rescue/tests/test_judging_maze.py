@@ -47,7 +47,7 @@ def test_judge_maze_get_renders_for_committee(client):
 
     resp = client.get(_judge_url(tournament, stage.league, stage, run))
     assert resp.status_code == 200
-    assert b"Confirm &amp; sign result" in resp.content
+    assert b"Finish" in resp.content
     assert b"1,1,0" in resp.content  # checkpoint tile key rendered
 
 

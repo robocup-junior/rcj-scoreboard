@@ -15,9 +15,3 @@ def test_natural_name_key_sorts_numbers_as_numbers():
 
 def test_natural_name_key_accepts_objects_with_a_name():
     assert natural_name_key(FieldFactory.build(name="Table 3")) == natural_name_key("Table 3")
-
-
-def test_rescue_still_exports_the_same_key():
-    from rescue.workflow import natural_name_key as rescue_key
-
-    assert rescue_key is natural_name_key

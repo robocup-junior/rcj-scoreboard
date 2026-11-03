@@ -120,9 +120,7 @@ def _pdf_page_count(content):
 
 def test_maps_pdf_leaves_drafts_out_by_default(client):
     tournament, stage, _ = _setup()
-    RescueMapFactory(
-        stage=stage, name="Draft", is_finished=False, definition=_cms_map_definition(name="Draft")
-    )
+    RescueMapFactory(stage=stage, name="Draft", definition=_cms_map_definition(name="Draft"))
     client.force_login(_staff(tournament, "rescue.committee"))
     url = _maps_pdf_url(tournament, stage.league, stage)
 
@@ -133,7 +131,7 @@ def test_maps_pdf_leaves_drafts_out_by_default(client):
 def test_maps_pdf_with_only_drafts_is_404_by_default(client):
     tournament = TournamentFactory(is_public=True)
     stage = _run_stage(tournament)
-    RescueMapFactory(stage=stage, is_finished=False, definition=_cms_map_definition())
+    RescueMapFactory(stage=stage, definition=_cms_map_definition())
     client.force_login(_staff(tournament, "rescue.committee"))
 
     assert client.get(_maps_pdf_url(tournament, stage.league, stage)).status_code == 404

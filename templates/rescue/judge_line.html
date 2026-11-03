@@ -1,25 +1,74 @@
 {% extends "rescue/_judge_base.html" %}
 {% load static %}
+
 {% block judge_form %}
 {{ path_tiles|json_script:"path-tiles-data" }}
 {{ judge_log|json_script:"judge-log-data" }}
-<div data-line-judge data-checkpoint-count="{{ checkpoint_count }}" data-max-live-victims="{{ max_live_victims }}" data-max-dead-victims="{{ max_dead_victims }}">
-<form method="post" novalidate data-line-judge-form class="rescue-judge-workspace">
-  {% csrf_token %}<input type="hidden" name="judge_log_json" data-judge-log-input>
-  <section class="rescue-surface rescue-scoring" aria-labelledby="scoring-title">
-    <div class="rescue-section-head"><div><h2 id="scoring-title">Score the run</h2><p>Record progress, scored tiles and the evacuation order.</p></div></div>
-    <div class="rescue-scoring-controls">
-      <fieldset class="rescue-lops"><legend>Lack of progress by segment</legend><div class="rescue-lops-row" data-lops-row></div></fieldset>
-      <div class="rescue-run-flags"><label for="exitBonus"><input type="checkbox" id="exitBonus" data-exit-bonus><span>Exit bonus <small>Robot exited the field</small></span></label><label for="showedUp"><input type="checkbox" id="showedUp" data-showed-up><span>Showed up <small>Placed on the start tile</small></span></label></div>
+<div class="panel" data-line-judge data-checkpoint-count="{{ checkpoint_count }}" data-max-live-victims="{{ max_live_victims }}" data-max-dead-victims="{{ max_dead_victims }}">
+  <div class="panel-body">
+
+    <div class="row g-3 mb-3">
+      <div class="col-md-6">
+        <label class="form-label">Lack-of-Progress (LoP) count per checkpoint segment</label>
+        <div class="d-flex flex-wrap gap-2" data-lops-row></div>
+      </div>
+      <div class="col-md-3 d-flex align-items-end">
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="exitBonus" data-exit-bonus>
+          <label class="form-check-label" for="exitBonus">Exit bonus (robot exited the field)</label>
+        </div>
+      </div>
+      <div class="col-md-3 d-flex align-items-end">
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="showedUp" data-showed-up>
+          <label class="form-check-label" for="showedUp">Showed up (placed on start tile)</label>
+        </div>
+      </div>
     </div>
-    <div class="table-wrap rescue-scoring-table"><table class="table table-sm" aria-label="Tile-by-tile scoring"><thead><tr><th>#</th><th>Tile</th><th>Scored items</th></tr></thead><tbody data-tiles-body></tbody></table></div>
-    <section class="rescue-evacuation" aria-labelledby="evacuation-title"><h3 id="evacuation-title">Victim evacuation order</h3><div class="rescue-evacuation-controls"><label>Victim<select data-victim-type><option value="LIVE">Live</option><option value="DEAD">Dead</option></select></label><label>Zone<select data-zone-type><option value="GREEN">Green zone</option><option value="RED">Red zone</option></select></label><button type="button" class="btn" data-add-rescue aria-describedby="rescue-evacuation-status">Add</button></div><ol data-rescue-order-list></ol><p class="rescue-help" id="rescue-evacuation-status" data-evacuation-status aria-live="polite">Add victims in the order they were evacuated.</p></section>
-  </section>
-  <aside class="rescue-surface rescue-judge-save">
-    {% include "rescue/_judge_completion.html" %}
-    <div class="rescue-judge-actions"><button type="submit" class="btn btn-primary" data-save-score>Save score</button><button type="submit" name="action" value="sign" class="btn" data-sign-result aria-describedby="rescue-sign-help">Confirm &amp; sign result</button><a href="{% url 'rescue:stage_runs' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Cancel</a></div>
-  </aside>
-</form>
+
+    <div class="table-wrap mb-3">
+      <table class="table table-sm" aria-label="Tile-by-tile scoring">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Tile</th>
+            <th>Scored items</th>
+          </tr>
+        </thead>
+        <tbody data-tiles-body></tbody>
+      </table>
+    </div>
+
+    <div class="panel mb-3" style="background:var(--panel-alt-bg,#f8f9fa);">
+      <div class="panel-body">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+          <strong>Victim evacuation order</strong>
+          <div class="d-flex gap-2">
+            <select class="form-select form-select-sm" style="width:auto" data-victim-type>
+              <option value="LIVE">Live</option>
+              <option value="DEAD">Dead</option>
+            </select>
+            <select class="form-select form-select-sm" style="width:auto" data-zone-type>
+              <option value="GREEN">Green zone</option>
+              <option value="RED">Red zone</option>
+            </select>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-add-rescue>Add</button>
+          </div>
+        </div>
+        <ol class="mb-0" data-rescue-order-list></ol>
+      </div>
+    </div>
+
+    <form method="post" novalidate data-line-judge-form>
+      {% csrf_token %}
+      <input type="hidden" name="judge_log_json" data-judge-log-input>
+      <div class="d-flex gap-2">
+        <button type="submit" class="btn btn-primary">Finish &amp; Save</button>
+        <a class="btn btn-outline-secondary" href="{% url 'rescue:stage_runs' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Cancel</a>
+      </div>
+    </form>
+  </div>
 </div>
 {% endblock %}
+
 {% block judge_script %}<script src="{% static 'js/rescue_judge_line.js' %}"></script>{% endblock %}

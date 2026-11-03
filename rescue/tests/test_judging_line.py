@@ -191,7 +191,7 @@ def test_judge_line_get_renders_for_committee(client):
 
     resp = client.get(_judge_url(tournament, stage.league, stage, run))
     assert resp.status_code == 200
-    assert b"Confirm &amp; sign result" in resp.content
+    assert b"Finish" in resp.content
 
 
 def _anonymous_user():
