@@ -1,5 +1,7 @@
 """#402 PR5: the team portal for soccer teams, hand-ins and the late rule."""
 
+import datetime
+import zoneinfo
 from datetime import timedelta
 
 import pytest
@@ -101,6 +103,17 @@ def test_a_team_deadline_wins_over_the_leagues(client, team):
         deadline=timezone.now() - timedelta(days=1),
     )
     assert client.post(_url(team, "video"), {"link": "https://example.org/v"}).status_code == 403
+
+
+def test_portal_card_shows_the_deadline_in_the_tournament_timezone(client, team):
+    """U009: an 18:00 Berlin deadline shows 18:00 on the team portal card."""
+    tournament = team.league.tournament
+    tournament.timezone = "Europe/Berlin"
+    tournament.save(update_fields=["timezone"])
+    deadline = datetime.datetime(2027, 11, 20, 18, 0, tzinfo=zoneinfo.ZoneInfo("Europe/Berlin"))
+    _set(team, "video", default_deadline=deadline)
+    html = client.get(_url(team, None, name="team_portal_home")).content.decode()
+    assert "Due 20 Nov 18:00" in html
 
 
 def test_off_material_is_not_found_and_a_bad_link_is_refused(client, team):

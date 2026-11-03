@@ -265,7 +265,12 @@ class TestUpdatePreviewSubmitsEverySeat:
         shown = host_client.get(_gen_url(stage), {**data, "bench": teams[0].pk})
         assert self._seed_order(shown) == ["T1", "T2", "T3"]
         assert "re-planned" in shown.content.decode()
-        host_client.post(_gen_url(stage), _post_data(shown, **data, bench=teams[0].pk))
+        # Generating straight from the old seat values refuses; nothing is written.
+        refused = host_client.post(_gen_url(stage), _post_data(shown, **data, bench=teams[0].pk))
+        assert "no longer fit" in refused.content.decode()
+        assert not Match.objects.filter(stage=stage).exists()
+        fresh = {**_browser_fields(shown), "bench": teams[0].pk}
+        host_client.post(_gen_url(stage), _post_data(shown, **fresh))
         final = Match.objects.get(stage=stage, code__endswith=":F")
         assert "T1" in (
             final.home_team and final.home_team.name,
@@ -384,3 +389,49 @@ def test_the_commit_is_logged_with_the_edits(host_client, league):
     ]
     assert edits
     assert {"seat": "m0a", "from": "T1", "to": "T2"} in edits[0]["swaps"]
+
+
+class TestBringInThenSwapThenGenerate:
+    """U018: Generate commits the seat mapping that was reviewed, or refuses with a fresh preview."""
+
+    @staticmethod
+    def _bring_in(host_client, league, stage):
+        extra = TeamFactory(league=league, name="Extra")
+        first = host_client.get(_gen_url(stage), {"bring": extra.pk})
+        return extra, first, {**_browser_fields(first), "bring": extra.pk}
+
+    @pytest.mark.parametrize("index", [0, 1, 2])
+    def test_a_swap_made_after_bringing_a_team_in_is_what_generate_writes(
+        self, host_client, league, index
+    ):
+        stage, _teams = _stage(league, STAGE_TYPE_ROUND_ROBIN, 2, rr_legs=1)
+        _extra, first, data = self._bring_in(host_client, league, stage)
+        proposal = first.context["plan"].preview.proposal
+        match = proposal.matches[index]
+        home = proposal.assignment[match.home_seat]
+        away = proposal.assignment[match.away_seat]
+        data[f"seat-{match.home_seat}"], data[f"seat-{match.away_seat}"] = away.pk, home.pk
+        host_client.post(_gen_url(stage), _post_data(first, **data))
+        written = Match.objects.get(stage=stage, code=match.code)
+        assert (written.home_team, written.away_team) == (away, home)
+        assert stage.entries.filter(team__name="Extra", status="active").exists()
+
+    def test_seat_changes_that_no_longer_fit_the_team_list_refuse_instead_of_resetting(
+        self, host_client, league
+    ):
+        stage, _teams = _stage(league, STAGE_TYPE_ROUND_ROBIN, 2, rr_legs=1)
+        shown = host_client.get(_gen_url(stage))
+        data = _browser_fields(shown)
+        a, b = sorted(k for k in data if k.startswith("seat-"))
+        data[a], data[b] = data[b], data[a]
+        extra = TeamFactory(league=league, name="Extra")
+        # The seats were reviewed against two teams; Extra is brought in without an update.
+        response = host_client.post(_gen_url(stage), _post_data(shown, **data, bring=extra.pk))
+        assert response.status_code == 200
+        assert "no longer fit" in response.content.decode()
+        assert not Match.objects.filter(stage=stage).exists()
+        assert not stage.entries.filter(team=extra).exists()
+        assert not stage.entries.filter(frozen_at__isnull=False).exists()
+        # The page shows a fresh preview that confirms.
+        fresh = response.context["plan"]
+        assert fresh.can_run and fresh.fingerprint != shown.context["plan"].fingerprint
