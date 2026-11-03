@@ -277,6 +277,44 @@ def test_a_swiss_stage_created_after_the_first_finishes_starts_with_its_teams_by
     ]
 
 
+def test_a_new_stage_uses_the_source_stage_that_was_chosen_not_the_last_one(
+    host_client, swiss_source
+):
+    league = swiss_source.league
+    # A later, empty stage sits between the chosen source and the new stage.
+    StageFactory(league=league, name="Middle", order=2)
+    response = host_client.post(
+        _url("stage_create", league),
+        {
+            **SWISS,
+            "swiss_rounds": 1,
+            "seed_source_stage": swiss_source.pk,
+        },
+    )
+    assert response.status_code == 302, response.context["form"].errors
+    msgs = [m.message for m in response.wsgi_request._messages]
+    new = league.stages.get(name="Swiss 2")
+    config = new.soccer_config
+    assert config.seed_source_stage == swiss_source
+    # Filled from the chosen stage's ranking, not from the empty "Middle" stage.
+    assert list(new.entries.order_by("seed").values_list("team__name", flat=True)) == [
+        "T0",
+        "T2",
+        "T1",
+        "T3",
+    ], msgs
+
+
+def test_a_new_stage_entered_by_hand_has_no_source_even_with_earlier_stages(
+    host_client, swiss_source
+):
+    league = swiss_source.league
+    host_client.post(_url("stage_create", league), {**SWISS, "seed_source_stage": ""})
+    new = league.stages.get(name="Swiss 2")
+    assert new.soccer_config.seed_source_stage is None
+    assert sorted(new.entries.values_list("team__name", flat=True)) == ["T0", "T1", "T2", "T3"]
+
+
 def test_a_swiss_stage_created_before_the_first_finishes_is_empty_and_says_why(
     host_client, swiss_source
 ):
