@@ -433,7 +433,19 @@ class MailDetailView(_MailScopeMixin, DetailView):
     context_object_name = "email"
 
     def get_queryset(self):
-        return self.mail_emails().select_related("team")
+        qs = self.mail_emails()
+        if not self.staff.everything:
+            # A notification about teams of several sports has no single sport; the notification
+            # log lists it through its teams, so the detail opens the same way.
+            linked = OutboundEmail.objects.filter(
+                tournament=self.tournament,
+                kind__in=OutboundEmail.NOTIFICATION_KINDS,
+                teams__in=self.mail_teams(),
+            ).exclude(kind=OutboundEmail.Kind.FOLLOW_CONFIRM)
+            qs = OutboundEmail.objects.filter(
+                Q(pk__in=qs.values("pk")) | Q(pk__in=linked.values("pk"))
+            )
+        return qs.select_related("team")
 
 
 # ---------------------------------------------------------------------------
