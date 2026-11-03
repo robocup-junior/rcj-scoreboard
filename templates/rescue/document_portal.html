@@ -10,10 +10,14 @@
     <span class="muted">{{ team.name }} &middot; {{ team.league.name }}</span>
   </div>
   <div class="panel-body">
-    {% if not editable %}
-      <p class="muted">This form is currently read-only.</p>
-    {% endif %}
     {% with deadline=document.deadline|default:config.default_deadline %}
+    {% if not editable %}
+      {% if deadline and past_deadline and config.late_policy != "accept_late" %}
+        <p class="muted">Submissions closed on {% timezone tournament.timezone %}{{ deadline|date:"Y-m-d H:i" }}{% endtimezone %} ({{ tournament.timezone }}). This form is read-only.</p>
+      {% else %}
+        <p class="muted">This form is currently read-only.</p>
+      {% endif %}
+    {% endif %}
       {% if deadline %}
         <p class="muted">Deadline: {% timezone tournament.timezone %}{{ deadline|date:"Y-m-d H:i" }}{% endtimezone %} ({{ tournament.timezone }})</p>
         {% if config.late_policy == "accept_late" and past_deadline %}<p class="late-note">The deadline has passed. Your hand-in is still accepted and marked late{% if config.late_penalty_percent %}, with a {{ config.late_penalty_percent }}% penalty{% endif %}.</p>{% endif %}
