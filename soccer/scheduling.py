@@ -411,14 +411,23 @@ def _span(match) -> Interval:
     return (match.scheduled_start, match.scheduled_start + effective_match_duration(match))
 
 
+def _per_league(rows):
+    """``(row, league_id)`` for every league a block names; ``None`` for a block with no
+    league (every league). A block for two leagues is two entries."""
+    for row in rows:
+        for league_id in sorted(row.league_ids) or [None]:
+            yield row, league_id
+
+
 def _load_blocks(tournament, tz, kind=EventBlock.Kind.BLOCKED) -> list[Block]:
     blocks = []
-    for row in EventBlock.objects.filter(tournament=tournament, kind=kind):
+    rows = EventBlock.objects.filter(tournament=tournament, kind=kind).prefetch_related("leagues")
+    for row, league_id in _per_league(rows):
         custom = row.custom_start
         blocks.append(
             Block(
                 name=row.name,
-                league_id=row.league_id,
+                league_id=league_id,
                 start=datetime.datetime.combine(row.date, row.starts_at, tzinfo=tz),
                 end=datetime.datetime.combine(row.date, row.ends_at, tzinfo=tz),
                 grid_after=row.grid_after,
@@ -506,11 +515,15 @@ def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
         soft_blocks=_load_blocks(tournament, tz, EventBlock.Kind.SOFT),
         lunches=[
             (
-                row.league_id,
+                league_id,
                 datetime.datetime.combine(row.date, row.starts_at, tzinfo=tz),
                 datetime.datetime.combine(row.date, row.ends_at, tzinfo=tz),
             )
-            for row in EventBlock.objects.filter(tournament=tournament, kind=EventBlock.Kind.LUNCH)
+            for row, league_id in _per_league(
+                EventBlock.objects.filter(
+                    tournament=tournament, kind=EventBlock.Kind.LUNCH
+                ).prefetch_related("leagues")
+            )
         ],
     )
 

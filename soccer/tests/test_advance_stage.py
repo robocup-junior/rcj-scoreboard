@@ -11,10 +11,8 @@ from core.models import StageEntry, Team
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
-    StageEntryFactory,
     StageFactory,
     TeamFactory,
-    UserFactory,
 )
 from soccer.fixtures.errors import FixtureGenerationError
 from soccer.models import (
@@ -23,66 +21,17 @@ from soccer.models import (
     STAGE_TYPE_SWISS,
     Match,
 )
+from soccer.services.advance import advance_state
 from soccer.tests.factories import (
     FieldAvailabilityFactory,
     MatchFactory,
     RefereeAvailabilityFactory,
     RefereeFactory,
     RefereeLeagueEligibilityFactory,
-    SoccerStageConfigFactory,
 )
-from soccer.views.advance import _advance_state
 from soccer.views.seeding import _serialize_cut_snapshot
 
 pytestmark = pytest.mark.django_db
-
-
-@pytest.fixture
-def advanceable(tournament, league):
-    """``advanceable(n, size)`` -> target: RR source (order 1) of ``n`` teams, SE target (order 2).
-
-    A complete source ranks Team1 > Team2 > ...; ``draws=True`` makes every match 1-1 so the
-    start-number fallback decides the cut.
-    """
-    tournament.has_third_place_match = False
-    tournament.save()
-
-    def make(n=4, size=4, complete=True, draws=False, target_type=STAGE_TYPE_SINGLE_ELIM, **config):
-        source = StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN, order=1)
-        target = StageFactory(league=league, stage_type=target_type, order=2)
-        if target_type == STAGE_TYPE_SINGLE_ELIM:
-            config = {"se_bracket_size": size, **config}
-        SoccerStageConfigFactory(stage=target, seed_source_stage=source, **config)
-        teams = [
-            TeamFactory(league=league, name=f"Team{i}", start_number=i) for i in range(1, n + 1)
-        ]
-        for team in teams:
-            StageEntryFactory(stage=source, team=team)
-        pairs = [(home, away) for i, home in enumerate(teams) for away in teams[i + 1 :]]
-        for seq, (home, away) in enumerate(pairs, start=1):
-            result = {}
-            if complete:
-                goals = (1, 1) if draws else (2, 0)
-                result = {
-                    "home_goals": goals[0],
-                    "away_goals": goals[1],
-                    "home_points": 1 if draws else 3,
-                    "away_points": 1 if draws else 0,
-                    "reported_by": UserFactory(),
-                    "reported_at": timezone.now(),
-                }
-            MatchFactory(
-                stage=source,
-                group=1,
-                sequence=seq,
-                home_team=home,
-                away_team=away,
-                status=Match.Status.COMPLETED if complete else Match.Status.SCHEDULED,
-                **result,
-            )
-        return target
-
-    return make
 
 
 def _url(stage, name):
@@ -126,7 +75,7 @@ class TestPreview:
 
     def test_tie_at_cut_warns_and_embeds_token(self, host_client, advanceable):
         target = advanceable(size=2, draws=True)
-        assert _advance_state(target).tie_at_cut
+        assert advance_state(target).tie_at_cut
         html = _preview(host_client, target)
         assert "decided by start number" in html
         assert 'name="confirmed_cut_token"' in html
@@ -161,7 +110,7 @@ class TestConfirm:
 
     def test_tie_with_matching_token_advances(self, host_client, advanceable):
         target = advanceable(size=2, draws=True)
-        token = _serialize_cut_snapshot(_advance_state(target).cut_snapshot)
+        token = _serialize_cut_snapshot(advance_state(target).cut_snapshot)
         _report(host_client, _advance(host_client, target, confirmed_cut_token=token))
         assert target.entries.count() == 2
 
@@ -183,16 +132,17 @@ class TestConfirm:
         assert "<strong>seed</strong>" in _report(host_client, _advance(host_client, target))
         assert not target.entries.exists()
 
-    def test_non_adjacent_target_is_refused_before_seeding(self, host_client, advanceable, league):
-        # auto_seed_from_source would seed a non-adjacent target; only the view guard stops it.
+    def test_a_non_adjacent_source_named_by_the_stage_is_advanced_from(
+        self, host_client, advanceable, league
+    ):
+        # "Teams come from" names the source; a stage in between does not stop it.
         target = advanceable()
         target.order = 3
         target.save(update_fields=["order"])
         StageFactory(league=league, stage_type=STAGE_TYPE_ROUND_ROBIN, order=2)
         report = _report(host_client, _advance(host_client, target))
-        assert "direct-next" in report
-        assert not target.entries.exists()
-        assert not Match.objects.filter(stage=target).exists()
+        assert "direct-next" not in report
+        assert target.entries.count() == 4
 
     def test_generator_failure_keeps_seeded_entries(self, host_client, advanceable, monkeypatch):
         def boom(stage, *, actor=None, fingerprint=None, edits=None):
@@ -551,5 +501,5 @@ class TestPlannedBracket:
 
     def test_planned_rows_do_not_block_advance(self, host_client, advanceable, tournament):
         target = self._setup(host_client, advanceable, tournament)
-        state = _advance_state(target)
+        state = advance_state(target)
         assert state.is_eligible

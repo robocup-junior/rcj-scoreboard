@@ -4,7 +4,7 @@ from core.models import EventBlock
 
 
 class EventBlockForm(forms.ModelForm):
-    """Create or edit a block. Hosts may leave the league empty (every league); a committee
+    """Create or edit a block. Hosts may leave the leagues empty (every league); a committee
     may only pick leagues it can edit, so it cannot create or reach a global block."""
 
     class Meta:
@@ -16,7 +16,7 @@ class EventBlockForm(forms.ModelForm):
             "starts_at",
             "ends_at",
             "kind",
-            "league",
+            "leagues",
             "grid_after",
             "custom_start",
         ]
@@ -26,6 +26,7 @@ class EventBlockForm(forms.ModelForm):
             "ends_at": forms.TimeInput(format="%H:%M", attrs={"type": "time"}),
             "custom_start": forms.TimeInput(format="%H:%M", attrs={"type": "time"}),
             "public": forms.CheckboxInput(attrs={"role": "switch"}),
+            "leagues": forms.CheckboxSelectMultiple,
         }
         help_texts = {
             "public": (
@@ -35,7 +36,7 @@ class EventBlockForm(forms.ModelForm):
         }
         labels = {
             "public": "Public",
-            "league": "Applies to",
+            "leagues": "Applies to",
             "grid_after": "After a blocked period",
             "custom_start": "Grid restarts at",
         }
@@ -45,10 +46,14 @@ class EventBlockForm(forms.ModelForm):
         self.instance.tournament = tournament
         self._tournament = tournament
         self.can_global = can_global
-        league_field = self.fields["league"]
+        league_field = self.fields["leagues"]
         league_field.queryset = tournament.leagues.filter(pk__in=[lg.pk for lg in leagues])
         league_field.required = not can_global
-        league_field.empty_label = "Every league" if can_global else None
+        league_field.help_text = (
+            "Tick the leagues it applies to. Leave all unticked for every league."
+            if can_global
+            else "Tick the leagues it applies to."
+        )
         grid = self.fields["grid_after"]
         grid.required = False
         grid.choices = [c for c in grid.choices if c[0]]  # no blank entry
@@ -65,24 +70,27 @@ class EventBlockForm(forms.ModelForm):
             cleaned["custom_start"] = None
         if kind == EventBlock.Kind.BLOCKED and not cleaned.get("grid_after"):
             self.add_error("grid_after", "Choose where the grid continues after this block.")
-        league = cleaned.get("league")
-        if league is None and not self.can_global and "league" not in self.errors:
-            self.add_error("league", "Choose a league: only hosts can add blocks for every league.")
+        chosen = list(cleaned.get("leagues") or [])
+        if not chosen and not self.can_global and "leagues" not in self.errors:
+            self.add_error(
+                "leagues", "Choose a league: only hosts can add blocks for every league."
+            )
         if kind == EventBlock.Kind.LUNCH and cleaned.get("date") and not self.errors:
             clash = EventBlock.objects.filter(
-                tournament=self._tournament,
-                kind=EventBlock.Kind.LUNCH,
-                date=cleaned["date"],
-                league=league,
+                tournament=self._tournament, kind=EventBlock.Kind.LUNCH, date=cleaned["date"]
             ).exclude(pk=self.instance.pk)
-            if clash.exists():
-                where = league.abbrev if league else "all leagues"
-                self.add_error("kind", f"There is already a lunch window on this day for {where}.")
+            wanted = {lg.pk for lg in chosen}
+            # Two lunch windows clash when both cover every league, or share a league.
+            for other in clash.prefetch_related("leagues"):
+                shared = other.league_ids & wanted
+                if (not wanted and other.is_global) or shared:
+                    where = (
+                        ", ".join(lg.abbrev for lg in chosen if lg.pk in shared)
+                        if shared
+                        else "all leagues"
+                    )
+                    self.add_error(
+                        "kind", f"There is already a lunch window on this day for {where}."
+                    )
+                    break
         return cleaned
-
-    def save(self, commit=True):
-        # A hand edit of an imported block keeps the edit: the feed stops overwriting it and
-        # flags upstream changes instead (#411). "Re-sync this block" clears the flag.
-        if self.instance.pk and self.instance.source_id and self.changed_data:
-            self.instance.locally_edited = True
-        return super().save(commit=commit)

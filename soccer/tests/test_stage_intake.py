@@ -21,10 +21,10 @@ from soccer.models import (
     SoccerStageConfig,
 )
 from soccer.run_state import get_stage_run_state
+from soccer.services.advance import advance_state
 from soccer.services.auto_seed import auto_seed_from_source, selection_plan
 from soccer.standings import compute
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
-from soccer.views.advance import _advance_state
 
 pytestmark = pytest.mark.django_db
 
@@ -212,7 +212,7 @@ class TestUnderSupplyNeverBlocks:
             entry = StageEntry.objects.get(stage=source, team=team)
             entry.status = StageEntry.Status.WITHDRAWN
             entry.save()
-        state = _advance_state(Stage.objects.get(name="Finals"))
+        state = advance_state(Stage.objects.get(name="Finals"))
         assert state.is_eligible and "3 withdrawn" in state.plan.note
         page = host_client.get(
             reverse(

@@ -144,6 +144,29 @@ league_patterns = [
         name="advance_preview",
     ),
     path(
+        "stages/<int:pk>/advance/teams/", advance.AdvanceTeamsView.as_view(), name="advance_teams"
+    ),
+    path(
+        "stages/<int:pk>/advance/seeding/",
+        advance.AdvanceSeedingView.as_view(),
+        name="advance_seeding",
+    ),
+    path(
+        "stages/<int:pk>/advance/pairings/",
+        advance.AdvancePairingsView.as_view(),
+        name="advance_pairings",
+    ),
+    path(
+        "stages/<int:pk>/advance/generate/",
+        advance.AdvanceGenerateView.as_view(),
+        name="advance_generate",
+    ),
+    path(
+        "stages/<int:pk>/advance/placement/",
+        advance.AdvancePlacementView.as_view(),
+        name="advance_placement",
+    ),
+    path(
         "stages/<int:pk>/advance/report/",
         advance.AdvanceReportView.as_view(),
         name="advance_report",

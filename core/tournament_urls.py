@@ -3,7 +3,6 @@
 from django.urls import include, path
 
 from core import mail_views
-from core.ical import feed_views as ical_feed_views
 from core.ical import views as ical_views
 from core.notifications import views as notification_views
 from core.views import (
@@ -343,57 +342,6 @@ urlpatterns = [
         "calendar/links/<int:pk>/revoke/",
         ical_views.ICalLinkRevokeView.as_view(),
         name="ical_link_revoke",
-    ),
-    path("calendar/feeds/", ical_feed_views.FeedListView.as_view(), name="calendar_feeds"),
-    path(
-        "calendar/feeds/new/",
-        ical_feed_views.FeedCreateView.as_view(),
-        name="calendar_feed_create",
-    ),
-    path(
-        "calendar/feeds/preview/",
-        ical_feed_views.FeedPreviewView.as_view(),
-        name="calendar_feed_preview",
-    ),
-    path(
-        "calendar/feeds/<int:pk>/",
-        ical_feed_views.FeedDetailView.as_view(),
-        name="calendar_feed_detail",
-    ),
-    path(
-        "calendar/feeds/<int:pk>/edit/",
-        ical_feed_views.FeedEditView.as_view(),
-        name="calendar_feed_edit",
-    ),
-    path(
-        "calendar/feeds/<int:pk>/delete/",
-        ical_feed_views.FeedDeleteView.as_view(),
-        name="calendar_feed_delete",
-    ),
-    path(
-        "calendar/feeds/<int:pk>/sync/",
-        ical_feed_views.FeedSyncView.as_view(),
-        name="calendar_feed_sync",
-    ),
-    path(
-        "calendar/feeds/<int:pk>/events/<int:event_pk>/kind/",
-        ical_feed_views.FeedEventKindView.as_view(),
-        name="calendar_feed_event_kind",
-    ),
-    path(
-        "calendar/feeds/<int:pk>/events/<int:event_pk>/public/",
-        ical_feed_views.FeedEventPublicView.as_view(),
-        name="calendar_feed_event_public",
-    ),
-    path(
-        "calendar/feeds/<int:pk>/hidden-by-hand/<int:marker_pk>/restore/",
-        ical_feed_views.FeedRestoreBlockView.as_view(),
-        name="calendar_feed_restore_block",
-    ),
-    path(
-        "calendar/feeds/<int:pk>/blocks/<int:block_pk>/resync/",
-        ical_feed_views.FeedBlockResyncView.as_view(),
-        name="calendar_feed_block_resync",
     ),
     path("team-events/", team_event.TeamEventListView.as_view(), name="team_event_list"),
     path("team-events/new/", team_event.TeamEventCreateView.as_view(), name="team_event_create"),

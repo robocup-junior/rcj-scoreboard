@@ -75,6 +75,7 @@ from rescue.documents import (
     _render_blocks,
     document_config_for,
     get_or_create_document_config,
+    render_on_time_blocks,
 )
 from rescue.portal import get_or_create_team_profile
 
@@ -1258,6 +1259,7 @@ class RescueDocumentReviewFormView(_ReviewerOrHostRequiredMixin, LeagueScopedMix
             if config is not None and _covers_team(allowed_block_ids)
             else None
         )
+        on_time = render_on_time_blocks(config, document) if answer_blocks is not None else None
         errors = errors or {}
         rendered = [
             {
@@ -1279,6 +1281,7 @@ class RescueDocumentReviewFormView(_ReviewerOrHostRequiredMixin, LeagueScopedMix
                 "review": review,
                 "questions": rendered,
                 "answer_blocks": answer_blocks,
+                "on_time": on_time,
                 "form_errors": errors.get("__all__") or [],
                 "unassigned": allowed_block_ids is not None and not allowed_block_ids,
             },
@@ -1308,12 +1311,23 @@ class RescueDocumentFileServeView(_ReviewerOrHostRequiredMixin, LeagueScopedMixi
         ):
             raise Http404
         _refuse_if_conflicted(request.user, league, team)
-        try:
-            return FileResponse(
-                document_file.file.open("rb"),
-                filename=document_file.original_name,
-                as_attachment=True,
+        file_field, filename = document_file.file, document_file.original_name
+        if request.GET.get("on_time"):
+            # The on-time version's file of this question (kept in storage, Q13).
+            kept = next(
+                (
+                    f
+                    for f in (document_file.document.on_time_snapshot or {}).get("files", [])
+                    if f["question_id"] == document_file.question_id
+                ),
+                None,
             )
+            if kept is None:
+                raise Http404
+            file_field = DocumentFile(file=kept["name"]).file
+            filename = kept["original_name"]
+        try:
+            return FileResponse(file_field.open("rb"), filename=filename, as_attachment=True)
         except FileNotFoundError as exc:
             raise Http404("Document file is missing from storage.") from exc
 

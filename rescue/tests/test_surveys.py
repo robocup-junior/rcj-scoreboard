@@ -1329,3 +1329,82 @@ def test_portal_shows_survey_times_in_tournament_timezone_with_label(client):
     assert b"Deadline 2099-07-01 23:59 (Asia/Tokyo)." in home.content
     page = client.get(_team_survey_url(tournament, team, profile.access_token, survey))
     assert b"Deadline: 2099-07-01 23:59 (Asia/Tokyo)" in page.content
+
+
+# ---------------------------------------------------------------------------
+# Host: the shared visual builder (U015)
+# ---------------------------------------------------------------------------
+
+
+def _builder_page(client, tournament, survey):
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    resp = client.get(_edit_url(tournament, survey))
+    assert resp.status_code == 200
+    return resp.content.decode()
+
+
+def test_survey_editor_uses_the_hand_in_form_builder(client):
+    tournament = TournamentFactory(is_public=False)
+    survey = SurveyFactory(tournament=tournament, questions=_full_questions())
+    html = _builder_page(client, tournament, survey)
+    assert "data-block-builder" in html and "data-flat" in html
+    assert "js/rescue_document_builder.js" in html
+    assert "raw JSON, not a drag-and-drop" not in html
+    # Survey kinds only: no per-format uploads or links; the vote type is offered.
+    assert 'value="teamVote"' in html and 'value="picture"' not in html
+    # The stored flat list seeds the builder unchanged.
+    seeded = html.split('id="blocks-data" type="application/json">')[1].split("</script>")[0]
+    assert json.loads(seeded) == survey.questions
+
+
+def test_survey_editor_saves_what_the_builder_posts_in_the_stored_format(client):
+    tournament = TournamentFactory(is_public=False)
+    league = _rescue_league(tournament)
+    survey = SurveyFactory(tournament=tournament, questions=[])
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    posted = [
+        {
+            "question_id": "r1",
+            "type": "scale",
+            "title": "Rate us",
+            "scale": {"least": 1, "most": 6},
+        },
+        {"question_id": "v1", "type": "teamVote", "title": "Best", "teamvote_leagues": [league.pk]},
+        {"question_id": "t1", "type": "input", "title": "Why?", "description": "Short"},
+    ]
+    resp = client.post(
+        _edit_url(tournament, survey),
+        {
+            "name": "S",
+            "opens_at": "2026-01-01T00:00",
+            "deadline": "2026-02-01T00:00",
+            "questions_editor": "visual",
+            "questions_json": json.dumps(posted),
+        },
+    )
+    assert resp.status_code == 302
+    survey.refresh_from_db()
+    assert survey.questions == posted
+
+
+def test_failed_visual_save_reseeds_the_builder_and_raw_save_reopens_the_json(client):
+    tournament = TournamentFactory(is_public=False)
+    survey = SurveyFactory(tournament=tournament, questions=[])
+    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
+    bad_scale = [
+        {"question_id": "r", "type": "scale", "title": "R", "scale": {"least": 5, "most": 1}}
+    ]
+    base = {"name": "S", "opens_at": "2026-01-01T00:00", "deadline": "2026-02-01T00:00"}
+    resp = client.post(
+        _edit_url(tournament, survey),
+        {**base, "questions_editor": "visual", "questions_json": json.dumps(bad_scale)},
+    )
+    html = resp.content.decode()
+    assert resp.status_code == 400 and "data-start-json" not in html
+    seeded = html.split('id="blocks-data" type="application/json">')[1].split("</script>")[0]
+    assert json.loads(seeded) == bad_scale  # the unsaved edit seeds the builder
+    raw = client.post(
+        _edit_url(tournament, survey),
+        {**base, "questions_editor": "json", "questions_json": json.dumps(bad_scale)},
+    )
+    assert "data-start-json" in raw.content.decode()

@@ -91,7 +91,7 @@ def test_a_hard_close_refuses_after_the_deadline(client, team):
     assert not TeamDocument.objects.filter(
         config=_config(team, "video"), submitted_at__isnull=False
     ).exists()
-    assert "currently read-only" in client.get(_url(team, "video")).content.decode()
+    assert "Submissions closed on" in client.get(_url(team, "video")).content.decode()
 
 
 def test_a_team_deadline_wins_over_the_leagues(client, team):

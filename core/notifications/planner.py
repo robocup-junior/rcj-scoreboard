@@ -2,7 +2,7 @@
 
 ``plan_tournament(tournament, now)`` reads every schedule item the opted-in people of one
 tournament care about, compares it with what each of them was last told
-(``NotifiedItemState``), and queues ``NotificationDelivery`` rows.
+(``NotifiedItemState``), and queues notification ``OutboundEmail`` rows.
 
 Rules, in the order they run for one recipient:
 
@@ -37,10 +37,10 @@ from django.utils.dateparse import parse_datetime
 
 from core.archive import TournamentArchived, lock_tournament
 from core.models import (
-    NotificationDelivery,
     NotificationRecipientState,
     NotificationSettings,
     NotifiedItemState,
+    OutboundEmail,
     Team,
     Tournament,
     tournament_tz,
@@ -51,7 +51,7 @@ from core.notifications.passes import register_planner
 
 logger = logging.getLogger(__name__)
 
-Kind = NotificationDelivery.Kind
+Kind = OutboundEmail.Kind
 CAP_WINDOW = datetime.timedelta(hours=1)
 
 
@@ -89,7 +89,7 @@ def next_quiet_end(conf: NotificationSettings, tz: ZoneInfo, now):
 class RecipientPlan:
     email: str
     baseline: bool = False
-    deliveries: list[NotificationDelivery] = field(default_factory=list)
+    deliveries: list[OutboundEmail] = field(default_factory=list)
     team_ids: dict[str, set[int]] = field(default_factory=dict)  # dedupe_key -> team ids
     save: list[NotifiedItemState] = field(default_factory=list)  # new or changed rows
     delete: list[NotifiedItemState] = field(default_factory=list)
@@ -244,10 +244,15 @@ def plan_recipient(
         }
         if expires:
             payload["expires_at"] = expires.isoformat()
-        delivery = NotificationDelivery(
+        about = [teams_by_id[tid] for tid in sorted(team_ids) if tid in teams_by_id]
+        sport, team_name = OutboundEmail.sport_and_name(about, for_referee=bool(aud.referee_ids))
+        delivery = OutboundEmail(
             tournament=ctx.tournament,
-            email=aud.email,
+            to_email=aud.email,
             kind=kind,
+            team=about[0] if len(about) == 1 else None,
+            sport=sport,
+            team_name=team_name,
             for_referee=bool(aud.referee_ids),
             subject=subject[:255],
             payload=payload,
@@ -362,12 +367,12 @@ def _context(tournament, conf, now) -> TournamentContext:
     items: dict[tuple[str, int], list[Item]] = {}
     for item in all_items(tournament):
         items.setdefault(item.scope, []).append(item)
-    recent = NotificationDelivery.objects.filter(
+    recent = OutboundEmail.objects.filter(
         tournament=tournament,
         kind=Kind.CHANGE,
         status__in=["queued", "sending", "sent"],
         created_at__gt=now - CAP_WINDOW,
-    ).values_list("email", flat=True)
+    ).values_list("to_email", flat=True)
     counts: dict[str, int] = {}
     for email in recent:
         counts[email] = counts.get(email, 0) + 1
@@ -455,14 +460,14 @@ def _write(tournament, plans, known, now) -> None:
     if not wanted:
         return
     taken = set(
-        NotificationDelivery.objects.filter(
-            dedupe_key__in=[d.dedupe_key for d in wanted]
-        ).values_list("dedupe_key", flat=True)
+        OutboundEmail.objects.filter(dedupe_key__in=[d.dedupe_key for d in wanted]).values_list(
+            "dedupe_key", flat=True
+        )
     )
     fresh = [d for d in wanted if d.dedupe_key not in taken]
     try:
         with transaction.atomic():
-            created = NotificationDelivery.objects.bulk_create(fresh)
+            created = OutboundEmail.objects.bulk_create(fresh)
     except IntegrityError:  # a racing planner won; one at a time then
         created = []
         for d in fresh:
@@ -472,9 +477,9 @@ def _write(tournament, plans, known, now) -> None:
                 created.append(d)
             except IntegrityError:
                 continue
-    through = NotificationDelivery.teams.through
+    through = OutboundEmail.teams.through
     links = [
-        through(notificationdelivery_id=d.pk, team_id=tid)
+        through(outboundemail_id=d.pk, team_id=tid)
         for plan in plans
         for d in created
         if d.dedupe_key in plan.team_ids

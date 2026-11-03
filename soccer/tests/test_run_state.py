@@ -215,8 +215,9 @@ def _gate_unordered_and_short(source, monkeypatch):
 
 
 def test_every_reason_is_covered():
-    # Two reasons are DB-unreachable (config constraint / same-league next stage).
-    assert len(Reason) == 11
+    # Two reasons are DB-unreachable (config constraint / same-league next stage), and
+    # SOURCE_NO_RESULTS is only raised by ``services.advance.advance_state``.
+    assert len(Reason) == 12
 
 
 @pytest.mark.parametrize(

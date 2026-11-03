@@ -25,12 +25,12 @@ def export_items(request: ExportRequest) -> list[ExportItem]:
     if request.scope not in ("event", "league", "team"):
         return []
     tz = zoneinfo.ZoneInfo(request.tournament.timezone)
-    blocks = EventBlock.objects.filter(tournament=request.tournament).select_related("league")
+    blocks = EventBlock.objects.filter(tournament=request.tournament).prefetch_related("leagues")
     if request.scope == "league":
-        blocks = [b for b in blocks if b.league_id in (None, request.leagues[0].pk)]
+        blocks = [b for b in blocks if b.applies_to(request.leagues[0].pk)]
     elif request.scope == "team":
         league_id = request.team.league_id if request.team else None
-        blocks = [b for b in blocks if team_visible(b) and b.league_id in (None, league_id)]
+        blocks = [b for b in blocks if team_visible(b) and b.applies_to(league_id)]
     items = []
     for block in blocks:
         start = dt.datetime.combine(block.date, block.starts_at, tzinfo=tz)
