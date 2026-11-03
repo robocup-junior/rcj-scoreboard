@@ -35,6 +35,7 @@ from soccer.services.match_writes import (
     current_state,
     invalid_response,
     parse_confirmed,
+    parse_device_time,
     parse_json_body,
     parse_optional_points,
     parse_score_fields,
@@ -285,6 +286,7 @@ class MatchResultJSONView(MatchMixin, CapabilityRequiredMixin, View):
             request.user,
             home_points=home_points,
             away_points=away_points,
+            device_submitted_at=parse_device_time(body.get("device_submitted_at")),
         )
         model_errors = shadow_validate_match_payload(match, payload)
         if model_errors:

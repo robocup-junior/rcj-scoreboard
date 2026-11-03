@@ -222,6 +222,12 @@ use up the token.
 Body: `{home_goals: int, away_goals: int, version: int, idempotency_key: str,
 comment?: str}`. The match is taken from the token, **not** the body or URL.
 
+Optional `device_submitted_at` (ISO-8601 with an offset, e.g. `2026-11-03T14:05:09+01:00` or
+`...Z`): the referee device's own clock at the moment of sending. It is stored as
+`Match.device_submitted_at` next to the server's `reported_at`, and shows in the match's audit
+entry. A missing, naive (no offset) or unparseable value is ignored, never an error, and the
+field is not part of the idempotency hash. Older app versions need not send it.
+
 **Important constraint discovered in the code:** `commit_match_result_cas()` opens
 its *own* `transaction.atomic()` over the match update + auditlog
 (`soccer/views.py:96`), and `resolve_downstream_placeholders_best_effort()`

@@ -112,6 +112,9 @@ class Match(models.Model):
         related_name="reported_matches",
     )
     reported_at = models.DateTimeField(null=True, blank=True)
+    # The submitting device's own clock when the result was sent (optional, advisory; the
+    # server time above is the record). Lets staff spot a double press or two scorers.
+    device_submitted_at = models.DateTimeField(null=True, blank=True)
 
     referees = models.ManyToManyField(
         "Referee",

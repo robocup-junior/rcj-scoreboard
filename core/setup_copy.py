@@ -26,7 +26,6 @@ from rescue.models import RescueField, RescueLeagueConfig, RescueRankingConfig, 
 from soccer.models import (
     FieldAvailability,
     InspectionCustomItem,
-    InspectionSwitchedOffItem,
     LeagueInspectionProfile,
     LeagueScheduleOverrides,
     SoccerStageConfig,
@@ -227,8 +226,10 @@ def _copy_inspection(source, target, leagues, report) -> None:
             league=leagues[profile.league_id],
             category=profile.category,
             robots_per_team=profile.robots_per_team,
+            switched_off_keys=list(profile.switched_off_keys or []),
         )
         report.add("inspection profiles")
+        report.add("switched-off checks", len(profile.switched_off_keys or []))
     for item in InspectionCustomItem.objects.filter(tournament=source):
         if item.league_id is not None and item.league_id not in leagues:
             continue
@@ -239,8 +240,3 @@ def _copy_inspection(source, target, leagues, report) -> None:
             tournament=target, league=leagues.get(item.league_id), **values
         )
         report.add("checklist items")
-    for row in InspectionSwitchedOffItem.objects.filter(league__in=list(leagues)):
-        InspectionSwitchedOffItem.objects.create(
-            league=leagues[row.league_id], criterion_key=row.criterion_key
-        )
-        report.add("switched-off checks")

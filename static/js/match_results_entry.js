@@ -263,6 +263,8 @@
         away_goals: field("away_goals"),
         version: field("version"),
         confirm: confirmed || [],
+        // The browser's clock, ISO-8601 with an offset (UTC); the server ignores it if odd.
+        device_submitted_at: new Date().toISOString(),
       }),
     })
       .then(function (res) {
