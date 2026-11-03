@@ -9,7 +9,7 @@ from django.db import IntegrityError, transaction
 from django.urls import reverse
 
 from core.models import EventBlock
-from core.tests.factories import LeagueFactory
+from core.tests.factories import LeagueFactory, make_event_block
 
 pytestmark = pytest.mark.django_db
 
@@ -25,17 +25,20 @@ def block(tournament, **kwargs):
         "kind": "blocked",
         "grid_after": "restart",
     }
-    return EventBlock.objects.create(tournament=tournament, **{**defaults, **kwargs})
+    return make_event_block(tournament=tournament, **{**defaults, **kwargs})
 
 
 def payload(tournament, **extra):
+    league = extra.pop("league", None)
+    if league is not None and "leagues" not in extra:
+        extra["leagues"] = [league] if league != "" else []
     return {
         "name": "Group photo",
         "date": tournament.start_date.isoformat(),
         "starts_at": "11:00",
         "ends_at": "11:15",
         "kind": "blocked",
-        "league": "",
+        "leagues": [],
         "grid_after": "restart",
         "custom_start": "",
         **extra,
@@ -76,20 +79,7 @@ def test_valid_kinds_are_accepted(tournament):
     assert EventBlock.objects.count() == 3
 
 
-def test_one_global_lunch_per_day_and_one_per_league(tournament, league):
-    lunch = {"kind": "lunch", "grid_after": "", "starts_at": T(12), "ends_at": T(13)}
-    block(tournament, name="Lunch", **lunch)
-    with pytest.raises(IntegrityError), transaction.atomic():
-        block(tournament, name="Lunch again", **lunch)
-    # A league-scoped lunch may sit beside the global one, once per league and day.
-    block(tournament, name="League lunch", league=league, **lunch)
-    with pytest.raises(IntegrityError), transaction.atomic():
-        block(tournament, name="League lunch 2", league=league, **lunch)
-    other_day = tournament.start_date + datetime.timedelta(days=1)
-    block(tournament, name="Lunch day 2", date=other_day, **lunch)
-
-
-def test_clean_keeps_dates_and_leagues_inside_the_tournament(tournament):
+def test_clean_keeps_dates_inside_the_tournament(tournament):
     outside = tournament.end_date + datetime.timedelta(days=1)
     with pytest.raises(ValidationError) as error:
         EventBlock(
@@ -101,18 +91,12 @@ def test_clean_keeps_dates_and_leagues_inside_the_tournament(tournament):
             grid_after="keep",
         ).full_clean()
     assert "date" in error.value.message_dict
-    foreign = LeagueFactory()
-    with pytest.raises(ValidationError) as error:
-        EventBlock(
-            tournament=tournament,
-            name="x",
-            date=tournament.start_date,
-            starts_at=T(9),
-            ends_at=T(10),
-            grid_after="keep",
-            league=foreign,
-        ).full_clean()
-    assert "league" in error.value.message_dict
+
+
+def test_a_block_cannot_name_a_league_of_another_tournament(tournament):
+    one = block(tournament)
+    with pytest.raises(ValueError):
+        one.leagues.add(LeagueFactory())
 
 
 def test_deleting_a_league_removes_its_blocks(tournament, league):
@@ -122,6 +106,71 @@ def test_deleting_a_league_removes_its_blocks(tournament, league):
     assert list(EventBlock.objects.all()) == [kept]
 
 
+def test_deleting_a_league_only_narrows_a_block_for_several(tournament, league):
+    other = LeagueFactory(tournament=tournament)
+    several = block(tournament, leagues=[league, other])
+    league.delete()
+    assert EventBlock.objects.get().league_ids == {other.pk}
+    assert several.pk == EventBlock.objects.get().pk
+
+
+def test_lunches_clash_only_when_they_share_a_league(host_client, tournament):
+    a, b, c = (LeagueFactory(tournament=tournament, abbrev=x) for x in ("LA", "LB", "LC"))
+    create = url("event_block_create", tournament)
+    lunch = {"kind": "lunch", "name": "Lunch", "starts_at": "12:00", "ends_at": "13:00"}
+    assert (
+        host_client.post(create, payload(tournament, leagues=[a.pk, b.pk], **lunch)).status_code
+        == 302
+    )
+    assert host_client.post(create, payload(tournament, leagues=[c.pk], **lunch)).status_code == 302
+    assert host_client.post(create, payload(tournament, leagues=[b.pk], **lunch)).status_code == 400
+    # A lunch for every league may sit beside league lunches, but not beside another global one.
+    assert host_client.post(create, payload(tournament, **lunch)).status_code == 302
+    assert host_client.post(create, payload(tournament, **lunch)).status_code == 400
+
+
+def test_a_block_for_several_leagues_applies_to_each_and_the_list_names_them(
+    host_client, tournament
+):
+    a, b, c = (LeagueFactory(tournament=tournament, abbrev=x) for x in ("LA", "LB", "LC"))
+    response = host_client.post(
+        url("event_block_create", tournament), payload(tournament, leagues=[a.pk, c.pk])
+    )
+    assert response.status_code == 302
+    created = EventBlock.objects.get()
+    assert created.league_ids == {a.pk, c.pk}
+    assert created.applies_to(a.pk) and created.applies_to(c.pk) and not created.applies_to(b.pk)
+    html = host_client.get(url("event_block_list", tournament)).content.decode()
+    assert "LA, LC" in html and "LB" not in html.split("Applies to")[1]
+
+
+def test_committee_needs_every_league_of_a_multi_league_block(
+    client_for, tournament, soccer_league, rescue_league
+):
+    both = block(tournament, leagues=[soccer_league, rescue_league])
+    committee = client_for("soccer.committee")
+    assert committee.get(url("event_block_edit", tournament, pk=both.pk)).status_code == 403
+    assert committee.post(url("event_block_delete", tournament, pk=both.pk)).status_code == 403
+    create = url("event_block_create", tournament)
+    two = payload(tournament, leagues=[soccer_league.pk, rescue_league.pk])
+    assert committee.post(create, two).status_code == 400
+
+
+def test_the_form_offers_a_committee_only_its_leagues(
+    client_for, tournament, soccer_league, rescue_league
+):
+    html = (
+        client_for("soccer.committee").get(url("event_block_create", tournament)).content.decode()
+    )
+    assert f'value="{soccer_league.pk}"' in html
+    assert f'value="{rescue_league.pk}"' not in html
+
+
+def test_kind_choices_include_soft(host_client, tournament):
+    html = host_client.get(url("event_block_create", tournament)).content.decode()
+    assert 'value="soft"' in html
+
+
 # --- the list editor -----------------------------------------------------------------
 
 
@@ -129,7 +178,7 @@ def test_host_creates_edits_and_deletes_a_global_block(host_client, tournament):
     response = host_client.post(url("event_block_create", tournament), payload(tournament))
     assert response.status_code == 302
     created = EventBlock.objects.get()
-    assert created.league_id is None and created.grid_after == "restart"
+    assert created.is_global and created.grid_after == "restart"
 
     edit = url("event_block_edit", tournament, pk=created.pk)
     response = host_client.post(
@@ -235,7 +284,7 @@ def test_committee_creates_only_for_its_own_leagues(
     assert committee.post(create, payload(tournament, league=rescue_league.pk)).status_code == 400
     assert not EventBlock.objects.exists()
     assert committee.post(create, payload(tournament, league=soccer_league.pk)).status_code == 302
-    assert EventBlock.objects.get().league == soccer_league
+    assert EventBlock.objects.get().league_ids == {soccer_league.pk}
 
 
 def test_committee_cannot_move_its_block_to_another_scope(
@@ -247,7 +296,7 @@ def test_committee_cannot_move_its_block_to_another_scope(
     assert committee.post(edit, payload(tournament, league="")).status_code == 400
     assert committee.post(edit, payload(tournament, league=rescue_league.pk)).status_code == 400
     mine.refresh_from_db()
-    assert mine.league == soccer_league
+    assert mine.league_ids == {soccer_league.pk}
 
 
 def test_host_edits_every_block(host_client, tournament, soccer_league, rescue_league):

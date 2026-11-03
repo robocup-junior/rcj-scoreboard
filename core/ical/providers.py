@@ -3,9 +3,8 @@
 Each provider is a dotted path to ``export_items(request) -> Iterable[ExportItem]``. Sports own
 their rows (``soccer.ical``); ``core.ical.blocks`` owns event blocks.
 
-HOOK for #435 (team events): add ``"core.team_events_ical.export_items"`` here once that model
-exists. A team-event provider must return only events whose visibility is ``teams`` or
-``public`` (never staff-only), with their place, and nothing else of the event.
+``core.ical.team_events`` adds the team events of a team's and a referee's feed: only events
+visible to teams or public, not cancelled, with their place and nothing else of the event.
 """
 
 from __future__ import annotations
@@ -17,6 +16,7 @@ from core.ical.export import ExportItem, ExportRequest
 PROVIDER_PATHS = (
     "core.ical.blocks.export_items",
     "core.ical.team.export_items",
+    "core.ical.team_events.export_items",
     "soccer.ical.export_items",
 )
 

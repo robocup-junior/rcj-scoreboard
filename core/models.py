@@ -10,7 +10,7 @@ from django.core.exceptions import ValidationError
 from django.core.validators import RegexValidator
 from django.db import models
 from django.db.models.functions import Lower, Upper
-from django.db.models.signals import m2m_changed
+from django.db.models.signals import m2m_changed, pre_delete
 from django.dispatch import receiver
 from django.utils.timezone import now
 from django_countries.fields import CountryField
@@ -692,8 +692,8 @@ class EventBlock(models.Model):
     """A period on the event calendar: a hard block, a soft lunch window, or a note.
 
     ``date`` and the times are naive wall-clock values in the tournament's time zone, like
-    ``FieldAvailability``. ``league`` empty means the block applies to every league (the
-    default); a league limits it to that one. Only ``blocked`` stops auto-place; ``lunch``
+    ``FieldAvailability``. ``leagues`` empty means the block applies to every league (the
+    default); otherwise it applies to the leagues chosen. Only ``blocked`` stops auto-place; ``lunch``
     is a soft window for meal breaks; ``info`` is a calendar note with no effect.
     """
 
@@ -716,11 +716,9 @@ class EventBlock(models.Model):
     starts_at = models.TimeField()
     ends_at = models.TimeField()
     kind = models.CharField(max_length=10, choices=Kind.choices, default=Kind.BLOCKED)
-    league = models.ForeignKey(
+    leagues = models.ManyToManyField(
         "core.League",
-        null=True,
         blank=True,
-        on_delete=models.CASCADE,
         related_name="event_blocks",
         help_text="Leave empty for a block that applies to every league.",
     )
@@ -736,27 +734,6 @@ class EventBlock(models.Model):
         blank=True,
         help_text="Where the grid restarts. Only with a custom restart.",
     )
-    # Blocks imported from an iCal feed (#411). ``source_event`` is cleared when the occurrence
-    # disappears upstream and the block is kept because a host edited it.
-    source = models.ForeignKey(
-        "core.CalendarFeed",
-        null=True,
-        blank=True,
-        on_delete=models.CASCADE,
-        related_name="blocks",
-    )
-    source_event = models.ForeignKey(
-        "core.ImportedEvent",
-        null=True,
-        blank=True,
-        on_delete=models.SET_NULL,
-        related_name="blocks",
-    )
-    locally_edited = models.BooleanField(
-        default=False,
-        help_text="A host changed this imported block; the feed no longer updates it.",
-    )
-    source_note = models.CharField(max_length=200, blank=True)
     public = models.BooleanField(
         default=True,
         help_text="Public blocks may show on team calendars and public pages; turn off to keep this one staff-only.",
@@ -793,20 +770,6 @@ class EventBlock(models.Model):
                 ),
                 name="core_eventblock_custom_start_when_custom",
             ),
-            models.CheckConstraint(
-                condition=models.Q(source_event__isnull=True) | models.Q(source__isnull=False),
-                name="core_eventblock_source_event_needs_source",
-            ),
-            models.UniqueConstraint(
-                fields=["tournament", "date"],
-                condition=models.Q(kind="lunch", league__isnull=True),
-                name="core_eventblock_one_global_lunch_per_day",
-            ),
-            models.UniqueConstraint(
-                fields=["tournament", "date", "league"],
-                condition=models.Q(kind="lunch", league__isnull=False),
-                name="core_eventblock_one_league_lunch_per_day",
-            ),
         ]
 
     def __str__(self):
@@ -817,11 +780,18 @@ class EventBlock(models.Model):
         return self.kind == self.Kind.BLOCKED
 
     @property
-    def imported(self) -> bool:
-        return self.source_id is not None
+    def league_ids(self) -> frozenset:
+        """The leagues the block is limited to; empty means every league. Reads the prefetch
+        cache when there is one (``prefetch_related("leagues")``)."""
+        return frozenset(league.pk for league in self.leagues.all())
+
+    @property
+    def is_global(self) -> bool:
+        return not self.league_ids
 
     def applies_to(self, league_id) -> bool:
-        return self.league_id is None or self.league_id == league_id
+        ids = self.league_ids
+        return not ids or league_id in ids
 
     def clean(self):
         super().clean()
@@ -838,8 +808,6 @@ class EventBlock(models.Model):
                 f"The date must be within the tournament "
                 f"({tournament.start_date} to {tournament.end_date})."
             )
-        if self.league_id and tournament is not None and self.league.tournament_id != tournament.pk:
-            errors["league"] = "Choose a league of this tournament."
         if self.kind == self.Kind.BLOCKED:
             if not self.grid_after:
                 errors["grid_after"] = "Choose where the grid continues after this block."
@@ -854,6 +822,24 @@ class EventBlock(models.Model):
             errors["custom_start"] = "Only a custom restart has a start time."
         if errors:
             raise ValidationError(errors)
+
+
+@receiver(m2m_changed, sender=EventBlock.leagues.through)
+def _validate_event_block_leagues(sender, instance, action, pk_set, reverse, **kwargs):
+    if action != "pre_add" or not pk_set or reverse:
+        return
+    names = _names_outside(League.objects.filter(pk__in=pk_set), instance.tournament_id)
+    if names:
+        raise ValueError(f"Cannot limit an event block to leagues of another tournament: {names}")
+
+
+@receiver(pre_delete, sender=League)
+def _delete_blocks_of_a_deleted_league(sender, instance, **kwargs):
+    """A block limited to only this league goes with it (it must not turn into a block for
+    every league). A block that names other leagues too just loses this one."""
+    for block in EventBlock.objects.filter(leagues=instance).prefetch_related("leagues"):
+        if block.league_ids == {instance.pk}:
+            block.delete()
 
 
 class PendingToast(models.Model):
@@ -950,8 +936,7 @@ for _model, _path in (
     (TodoDismissal, "tournament"),
 ):
     audit_register(_model, tournament=_path)
-# ``source_event`` is plumbing: deleting a feed's staged events clears it by SET_NULL.
-audit_register(EventBlock, tournament="tournament", exclude_fields=["source_event"])
+audit_register(EventBlock, tournament="tournament", m2m_fields={"leagues"})
 audit_register(Field, tournament="tournament", m2m_fields={"leagues"})
 # Above any tournament: their entries are site-scoped (core.audit.SITE_MODELS). The password
 # hash never reaches the log, a login is not a change to the account, and the sidebar's
@@ -962,11 +947,6 @@ audit_register_site(RegionAdmin)
 # Bare imports so migration autodetection sees models living in feature modules.
 from core.ical_models import (  # noqa: E402
     CalendarExportLink,
-    CalendarFeed,
-    CalendarFeedRule,
-    CalendarSyncRun,  # noqa: F401
-    HandDeletedBlock,
-    ImportedEvent,  # noqa: F401
 )
 from core.mail_models import MailTemplate, OutboundEmail  # noqa: E402, F401
 from core.models_volunteer import (  # noqa: E402
@@ -976,7 +956,6 @@ from core.models_volunteer import (  # noqa: E402
     VolunteerRole,
 )
 from core.notification_models import (  # noqa: E402, F401
-    NotificationDelivery,
     NotificationOptIn,
     NotificationRecipientState,
     NotificationSettings,
@@ -995,15 +974,6 @@ audit_register(NotificationOptIn, tournament="tournament", exclude_fields=["mana
 audit_register(
     CalendarExportLink, tournament="tournament", exclude_fields=["token", "last_used_at"]
 )
-# The feed URL is a secret and the sync state is written by every sync: neither reaches the log.
-audit_register(
-    CalendarFeed,
-    tournament="tournament",
-    exclude_fields=list(CalendarFeed.AUDIT_EXCLUDED),
-    m2m_fields={"leagues"},
-)
-audit_register(CalendarFeedRule, tournament="feed__tournament")
-audit_register(HandDeletedBlock, tournament="feed__tournament", exclude_fields=["source_event"])
 audit_register(
     TeamEvent,
     tournament="tournament",

@@ -337,6 +337,10 @@ class StageGenerateFixturesView(StageActionView):
             return self.render_error(first_message_of(exc))
         except FixtureGenerationError as exc:
             return self.render_error(first_message_of(exc))
+        return self.generated(result)
+
+    def generated(self, result):
+        """The response after a commit; the Advance wizard continues to its Placement step."""
         fixtures_url = f"{self.url('tournament:entry_list')}#fixtures"
         notes = result.notes() if isinstance(result, GeneratedBracket) else ""
         self.flash_autoplace_link(

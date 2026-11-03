@@ -212,3 +212,19 @@ def volunteer_csv(*rows: dict, header: str | None = None) -> io.BytesIO:
     upload = io.BytesIO(("\n".join(lines) + "\n").encode("utf-8"))
     upload.name = "volunteers.csv"
     return upload
+
+
+def make_event_block(**kwargs):
+    """An ``EventBlock``; ``league=`` / ``leagues=`` name the leagues it is limited to (none:
+    every league)."""
+    from core.models import EventBlock
+
+    leagues = list(kwargs.pop("leagues", ()))
+    if kwargs.get("league") is not None:
+        leagues.append(kwargs.pop("league"))
+    else:
+        kwargs.pop("league", None)
+    block = EventBlock.objects.create(**kwargs)
+    if leagues:
+        block.leagues.set(leagues)
+    return block

@@ -192,9 +192,10 @@ class BlockProvider:
     def can_edit(ctx, block) -> bool:
         """The same rule as the block list: hosts change global blocks, a league's
         schedule editors change that league's."""
-        if block.league_id is None:
+        leagues = list(block.leagues.all())
+        if not leagues:
             return Cap.TOURNAMENT_SETTINGS in ctx.staff.caps()
-        return Cap.SCHEDULE_EDIT in ctx.staff.caps(block.league)
+        return all(Cap.SCHEDULE_EDIT in ctx.staff.caps(league) for league in leagues)
 
     def _edit_url(self, ctx, block):
         if not self.can_edit(ctx, block) or ctx.tournament.is_archived:
@@ -205,18 +206,17 @@ class BlockProvider:
         return f"{url}?{urlencode({'next': ctx.return_to})}" if ctx.return_to else url
 
     def items(self, ctx):
-        blocks = ctx.tournament.event_blocks.filter(date__in=ctx.dates).select_related("league")
+        blocks = ctx.tournament.event_blocks.filter(date__in=ctx.dates).prefetch_related("leagues")
         items = []
         for block in blocks:
             # A league filter hides the blocks of the other leagues, never the global ones.
-            if (
-                ctx.league_filter is not None
-                and block.league_id is not None
-                and block.league_id != ctx.league_filter.pk
-            ):
+            if ctx.league_filter is not None and not block.applies_to(ctx.league_filter.pk):
                 continue
+            leagues = sorted(block.leagues.all(), key=lambda lg: lg.abbrev)
             label = (
-                block.name if block.league_id is None else f"{block.name} · {block.league.abbrev}"
+                f"{block.name} · {', '.join(lg.abbrev for lg in leagues)}"
+                if leagues
+                else block.name
             )
             items.append(
                 CalItem(
@@ -229,7 +229,7 @@ class BlockProvider:
                     url=self._edit_url(ctx, block),
                     source=self.key,
                     obj_id=block.pk,
-                    state="" if block.league_id is None else "scoped",
+                    state="scoped" if block.league_ids else "",
                 )
             )
         return items
@@ -240,6 +240,7 @@ def _block_detail(block) -> str:
         EventBlock.Kind.BLOCKED: "Blocked: nothing is placed",
         EventBlock.Kind.LUNCH: "Lunch window",
         EventBlock.Kind.INFO: "Note",
+        EventBlock.Kind.SOFT: "Avoided time: placing here needs a confirmation",
     }
     return kinds.get(block.kind, "")
 

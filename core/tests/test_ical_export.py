@@ -15,7 +15,13 @@ from core.ical import links
 from core.ical.export import ExportItem, build_calendar, etag_for
 from core.ical_models import CalendarExportLink
 from core.models import EventBlock, Stage
-from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, TournamentFactory
+from core.tests.factories import (
+    LeagueFactory,
+    StageFactory,
+    TeamFactory,
+    TournamentFactory,
+    make_event_block,
+)
 from soccer.models import Match, ScheduleTemplate
 from soccer.tests.factories import MatchFactory
 
@@ -130,10 +136,10 @@ def test_league_feed_has_global_blocks_and_its_own_but_not_other_leagues_blocks(
     t = world["tournament"]
     common = {"tournament": t, "date": t.start_date, "kind": "info", "grid_after": ""}
     EventBlock.objects.create(name="Global", starts_at=dt.time(8), ends_at=dt.time(9), **common)
-    EventBlock.objects.create(
+    make_event_block(
         name="Mine", starts_at=dt.time(8), ends_at=dt.time(9), league=world["league"], **common
     )
-    EventBlock.objects.create(
+    make_event_block(
         name="Theirs", starts_at=dt.time(8), ends_at=dt.time(9), league=world["other"], **common
     )
     names = {str(e["SUMMARY"]) for e in events(fetch(league_link(t, world["league"])))}
