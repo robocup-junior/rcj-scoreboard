@@ -45,6 +45,7 @@
   <form method="post" class="match-edit-form" novalidate>
     {% csrf_token %}
     {{ form.version }}
+    <input type="hidden" name="device_submitted_at" value="{{ device_time }}" data-device-time data-device-time-keep>
 
     <div class="mb-3 d-flex flex-wrap gap-2">
       <button type="submit" name="resolution" value="keep_mine" class="btn btn-warning">Keep mine (overwrite current)</button>

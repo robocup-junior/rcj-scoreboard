@@ -451,6 +451,44 @@ def test_form_stores_the_device_time_and_clears_it_on_reopen(scorer_client, scor
     assert "data-device-time" in page
 
 
+def test_the_conflict_page_carries_the_device_time_through_keep_mine(scorer_client, scorer, match):
+    _write_elsewhere(match, scorer)
+    stale = _post(
+        scorer_client,
+        match,
+        home_goals="6",
+        away_goals="3",
+        device_submitted_at="2026-11-03T13:05:09+01:00",
+    )
+    assert stale.status_code == 409
+    page = stale.content.decode()
+    assert 'name="device_submitted_at" value="2026-11-03T12:05:09+00:00"' in page
+    assert "data-device-time-keep" in page
+    match.refresh_from_db()
+    assert match.device_submitted_at is None  # the lost entry stored nothing
+    # "Keep mine" posts the page's form: the first press's clock, not a new one.
+    response = _post(
+        scorer_client,
+        match,
+        home_goals="6",
+        away_goals="3",
+        resolution="keep_mine",
+        device_submitted_at="2026-11-03T12:05:09+00:00",
+    )
+    assert response.status_code == 302
+    match.refresh_from_db()
+    assert (match.home_goals, match.device_submitted_at.isoformat()) == (
+        6,
+        "2026-11-03T12:05:09+00:00",
+    )
+
+
+def test_the_conflict_page_drops_a_bad_device_time(scorer_client, scorer, match):
+    _write_elsewhere(match, scorer)
+    page = _post(scorer_client, match, device_submitted_at="junk").content.decode()
+    assert 'name="device_submitted_at" value=""' in page
+
+
 def test_form_ignores_a_bad_device_time(scorer_client, scorer, match):
     response = _post(scorer_client, match, device_submitted_at="not a time")
     assert response.status_code == 302

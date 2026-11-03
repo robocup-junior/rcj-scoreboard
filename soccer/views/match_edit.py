@@ -205,9 +205,12 @@ class MatchEditView(MatchEditAccessMixin, View):
         form = MatchResultForm(instance=current)
         form.initial.update({**user_submission, "version": current.version})
         other_editor, other_timestamp = self._last_editor_info(current, request.user)
+        # The clock of the press that lost the race goes along with "Keep mine" and the merge.
+        device_time = parse_device_time(request.POST.get("device_submitted_at"))
         context = self.get_context_data(
             match=current,
             form=form,
+            device_time=device_time.isoformat() if device_time else "",
             user_submission=user_submission,
             other_editor=other_editor,
             other_timestamp=other_timestamp,
