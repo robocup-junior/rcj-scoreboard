@@ -9,8 +9,8 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0035_eventblock'),
-        ('soccer', '0044_conflict_rules'),
+        ('core', '0036_eventblock'),
+        ('soccer', '0045_conflict_rules'),
     ]
 
     operations = [

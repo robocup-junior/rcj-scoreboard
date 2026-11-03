@@ -13,7 +13,7 @@ def mark_existing_rounds_paired(apps, schema_editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0035_eventblock'),
+        ('core', '0036_eventblock'),
     ]
 
     operations = [

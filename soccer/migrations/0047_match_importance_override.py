@@ -4,7 +4,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("soccer", "0045_referee_staffing_pins_plan_settings"),
+        ("soccer", "0046_referee_staffing_pins_plan_settings"),
     ]
 
     operations = [

@@ -5,7 +5,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("soccer", "0046_match_importance_override"),
+        ("soccer", "0048_referee_plan_draft"),
     ]
 
     operations = [

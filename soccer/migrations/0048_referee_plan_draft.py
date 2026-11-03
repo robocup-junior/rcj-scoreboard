@@ -8,8 +8,8 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0035_eventblock'),
-        ('soccer', '0046_match_importance_override'),
+        ('core', '0036_eventblock'),
+        ('soccer', '0047_match_importance_override'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 

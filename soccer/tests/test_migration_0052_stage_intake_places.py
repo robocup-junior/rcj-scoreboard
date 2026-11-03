@@ -5,11 +5,10 @@ from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 
 BEFORE = [
-    ("core", "0036_stageround_paired_at"),
-    ("soccer", "0046_merge_rest_strategies_importance_override"),
-    ("soccer", "0044_soccerstageconfig_knockout_format"),
+    ("core", "0037_stageround_paired_at"),
+    ("soccer", "0051_rest_strategies"),
 ]
-AFTER = [("soccer", "0047_stage_intake_places")]
+AFTER = [("core", "0037_stageround_paired_at"), ("soccer", "0052_stage_intake_places")]
 
 pytestmark = pytest.mark.django_db(transaction=True)
 

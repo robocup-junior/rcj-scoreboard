@@ -26,10 +26,7 @@ def receivers_to_cut(apps, schema_editor):
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("soccer", "0046_merge_rest_strategies_importance_override"),
-        # Also joins the knockout_format branch from collected, which the #378 stack has not
-        # merged yet (renumbered at the final merge).
-        ("soccer", "0044_soccerstageconfig_knockout_format"),
+        ("soccer", "0051_rest_strategies"),
     ]
 
     operations = [

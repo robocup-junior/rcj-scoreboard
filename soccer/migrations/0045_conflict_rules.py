@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('soccer', '0043_referees_per_match_max_5'),
+        ('soccer', '0044_soccerstageconfig_knockout_format'),
     ]
 
     operations = [
