@@ -150,10 +150,8 @@ def test_the_form_says_the_same_as_the_calendar_about_a_warning(host_client, tou
     assert first.status_code == 400 and first.context["schedule_needs_confirm"]
     mover.refresh_from_db()
     assert mover.scheduled_start is None
-    assert (
-        host_client.post(form_url(tournament, mover), {**data, "confirm_blocked": "1"}).status_code
-        == 302
-    )
+    shown = {"confirm_blocked": "1", "confirm_kinds": first.context["schedule_confirm_kinds"]}
+    assert host_client.post(form_url(tournament, mover), {**data, **shown}).status_code == 302
 
 
 def test_off_grid_needs_a_confirmation_and_is_logged(host_client, tournament, world):
@@ -168,10 +166,8 @@ def test_off_grid_needs_a_confirmation_and_is_logged(host_client, tournament, wo
     assert "not on the" in " ".join(first.context["schedule_errors"])
     mover.refresh_from_db()
     assert mover.scheduled_start is None
-    assert (
-        host_client.post(form_url(tournament, mover), {**data, "confirm_blocked": "1"}).status_code
-        == 302
-    )
+    shown = {"confirm_blocked": "1", "confirm_kinds": first.context["schedule_confirm_kinds"]}
+    assert host_client.post(form_url(tournament, mover), {**data, **shown}).status_code == 302
     mover.refresh_from_db()
     assert mover.scheduled_start == at(tournament, 9, 10)
     entry = LogEntry.objects.filter(object_pk=str(mover.pk), action=LogEntry.Action.UPDATE).latest(

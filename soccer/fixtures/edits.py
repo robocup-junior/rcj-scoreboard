@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from core.audit import audit_context
 from core.models import StageEntry, Team
 from soccer.fixtures.errors import FixtureGenerationError
-from soccer.fixtures.proposal import FixtureProposal, RosterRow
+from soccer.fixtures.proposal import FixtureProposal, RosterRow, StaleProposal
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM
 
 SEAT_PREFIX = "seat-"
@@ -231,6 +231,15 @@ def commit_review(stage, review_: EditReview, edits, fingerprint):
 
     if review_.errors:  # the host's own mistake first: it is what they need to fix
         raise FixtureGenerationError(" ".join(review_.errors))
+    if edits and edits.assignment and review_.notices:
+        # The seat changes the host reviewed no longer fit the team list (reset, or dropped
+        # in part). The preview may re-plan; a commit must not quietly write the default
+        # pairing instead of what was reviewed (U018). The view shows a fresh preview.
+        raise StaleProposal(
+            "The team list changed after these pairings were reviewed, so the seat changes "
+            "no longer fit. Nothing was generated; review the updated pairings and generate "
+            "again."
+        )
     check_fingerprint(review_.proposal, fingerprint)
     with edit_audit_context(stage, review_):
         if edits:

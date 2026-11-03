@@ -88,6 +88,17 @@ def test_my_matches_resolves_logged_in_referee(client, public_tournament):
     assert ref.last_name.encode() in response.content
 
 
+def test_my_matches_table_sits_in_a_scrolling_wrapper(client, public_tournament):
+    """U020: on a phone the table scrolls inside the page instead of widening the page."""
+    user = UserFactory()
+    ref = RefereeFactory(tournament=public_tournament, user=user)
+    assign(ref, at(3, 1))
+    client.force_login(user)
+    html = client.get(my_matches_url(public_tournament)).content.decode()
+    wrapper = html.index('<div class="table-responsive">')
+    assert wrapper < html.index("<table") < html.index("</table>") < html.index("</div>", wrapper)
+
+
 def test_my_matches_empty_state(client, public_tournament):
     user = UserFactory()
     RefereeFactory(tournament=public_tournament, user=user)
