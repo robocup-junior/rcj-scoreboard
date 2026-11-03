@@ -4,6 +4,7 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 from django.shortcuts import render
 from django.views import View
 
+from core.notifications.optin import own_toggle
 from core.team_contacts import linked_teams
 from core.team_schedule import team_schedule
 
@@ -22,6 +23,7 @@ class MyTeamsView(LoginRequiredMixin, View):
                         "team": team,
                         "tournament": team.league.tournament,
                         "schedule": team_schedule(team, include_results=True),
+                        "notify": own_toggle(request.user, team.league.tournament),
                     }
                     for team in teams
                 ],

@@ -25,6 +25,39 @@ open. Add an entry (with its date) whenever a decision is made or changed.
 - **Mail open and click tracking continues on archived tournaments.** Decided 2026-10-29:
   opens and clicks of mails sent for a tournament are still recorded after it is archived
   (the links are tracking links anyway). May change later (see Open).
+- **Notification mail is tracked, and says so** ([#184](https://github.com/robocup-junior/rcj-scoreboard/issues/184)).
+  Decided 2026-10-29: reminders, change notices and welcome mails record that they were
+  sent and, where the mail client allows, that they were opened (an image pixel) and that
+  the schedule link was clicked. The maintainer wants to be able to show that a person was
+  informed. Each message ends with a line saying this, and the delivery log (host-only)
+  shows the result per message. "Opened" is approximate: some clients preload images, some
+  block them, and a missing open proves nothing. No "delivered" signal exists without a
+  provider callback; none is wired up. Open and click data of mails sent for an archived
+  tournament keep being recorded, as for composed mail (see above).
+- **Schedule-email consent** ([#184](https://github.com/robocup-junior/rcj-scoreboard/issues/184)).
+  Decided 2026-10-29: a host may opt a team contact in on their behalf, minors included. The
+  team form needs a second tick ("the contact, or their guardian for a minor, agreed"), and
+  the record keeps the source, who recorded it, a note and the time. Each such address gets
+  one welcome mail with a one-click opt-out when notifications are switched on. People can
+  also opt in or out themselves (My teams, My matches) and through the link in every mail.
+  The opt-in is keyed by address and survives a contact re-import. Its secret manage token is
+  never written to the audit log; opt-outs through the link are logged without an actor and
+  marked `via: manage_link`. Withdrawing consent works on archived tournaments; switching it
+  on again there is refused.
+- **Who reads the notification log** (#184). Hosts see every delivery and the lookup for any
+  address; a sport committee sees deliveries about teams of its sport's leagues (plus referee
+  deliveries with `referees.manage` in soccer). The lookup shows the address's roles, consent
+  record (source, who recorded it, when) and the last 20 messages. Addresses of visitors who
+  follow a team are for hosts only.
+- **Following a team by email** ([#184](https://github.com/robocup-junior/rcj-scoreboard/issues/184)).
+  Decided 2026-10-29: visitors may follow a team once a host switches it on (off by default).
+  The address is confirmed by a link (opened with a button, so mail scanners cannot confirm),
+  every mail has a stop link, and followers get public schedule data only (no draft stages, no
+  results). The form answers the same whether or not the address is known or a limit was hit;
+  limits are 10 per hour per client, 3 per day per address and `FOLLOW_EMAILS_PER_HOUR` site
+  wide. Follow records are not audit-logged (a stranger's address, like volunteers; they carry
+  their own events trail), only hosts see follower addresses, and they are deleted when the
+  tournament is archived. Follow mails are tracked like all notification mail.
 - **Sport committees see volunteers' age, gender and preferences** on their sport's volunteer
   page. Decided 2026-10-29, intended: they plan the volunteers.
 
@@ -34,6 +67,10 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   entries are eventually deleted (see Decided, 2026-10-29).
 - **Mail tracking on archived tournaments.** Whether opens and clicks should stop being
   recorded once a tournament is archived (see Decided, 2026-10-29).
+- **Notification records.** The delivery log, its tracking events and (once built) opt-in
+  records are kept with the tournament and are not purged by the archive. Whether and when
+  to delete them is open. A visitor's follow-by-email address (once built) is deleted on
+  archive.
 - **Self-service team accounts.** "Anyone may start a team" does not exist yet; to be designed
   later.
 - **Audit log and deleted people.** Should entries of deleted volunteers or accounts be

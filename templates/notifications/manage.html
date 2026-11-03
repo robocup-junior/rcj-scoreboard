@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Schedule emails · RCJ Scoreboard{% endblock %}
+{% block content %}
+<div class="container" style="max-width: 36rem;">
+  <h1 class="h3 mt-4">Schedule emails</h1>
+  {% if unknown %}
+    <p>This link is not valid any more. If you still get emails you do not want, reply to one of them or ask the tournament organisers.</p>
+  {% elif limited %}
+    <p>Too many requests from your network. Please try again later.</p>
+  {% else %}
+    <p class="text-muted">{{ tournament.name }} &middot; {{ optin.email }}</p>
+    {% if saved %}<div class="alert alert-success" role="status">Saved.</div>{% endif %}
+    {% if archived_refused %}<div class="alert alert-warning" role="alert">This tournament is archived, so emails cannot be switched on again. You can still stop them.</div>{% endif %}
+    {% if optin.active %}
+      <p>You get emails about your matches for this tournament. Choose what you want:</p>
+      <form method="post">
+        <div class="form-check"><input class="form-check-input" type="checkbox" name="reminders" id="reminders" {% if optin.reminders %}checked{% endif %}><label class="form-check-label" for="reminders">Reminders shortly before a match</label></div>
+        <div class="form-check mb-3"><input class="form-check-input" type="checkbox" name="changes" id="changes" {% if optin.changes %}checked{% endif %}><label class="form-check-label" for="changes">Notices when a match is moved or cancelled</label></div>
+        <div class="d-flex gap-2">
+          <button class="btn btn-primary" type="submit">Save</button>
+          <button class="btn btn-outline-danger" type="submit" name="action" value="optout">Stop all schedule emails</button>
+        </div>
+      </form>
+    {% else %}
+      <p>You do not get schedule emails for this tournament.</p>
+      {% if not tournament.is_archived %}
+        <form method="post">
+          <input type="hidden" name="reminders" value="1"><input type="hidden" name="changes" value="1">
+          <button class="btn btn-primary" type="submit">Switch them back on</button>
+        </form>
+      {% endif %}
+    {% endif %}
+    <p class="form-text mt-4">We record when these emails are sent and whether they were opened, so the organisers can tell that you were informed. See the data protection notes of this site.</p>
+  {% endif %}
+</div>
+{% endblock %}

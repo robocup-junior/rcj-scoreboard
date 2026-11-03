@@ -218,6 +218,7 @@ class _TeamFormMixin(UniqueRaceMixin, FormPageMixin, _TeamMixin):
                 data=data,
                 instance=self.object,
                 prefix="contacts",
+                form_kwargs={"recorded_by": self.request.user},
             )
         return self.contact_formset
 
@@ -334,5 +335,13 @@ class TeamScheduleView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
 
         ctx = super().get_context_data(**kwargs)
         team = get_object_or_404(Team, pk=self.kwargs["team_pk"], league=self.league)
-        ctx.update(team=team, schedule=team_schedule(team, public=True))
+        from core.models import NotificationSettings
+
+        follow_on = (
+            not self.tournament.is_archived
+            and NotificationSettings.objects.filter(
+                tournament=self.tournament, enabled=True, public_follow_enabled=True
+            ).exists()
+        )
+        ctx.update(team=team, schedule=team_schedule(team, public=True), follow_enabled=follow_on)
         return ctx

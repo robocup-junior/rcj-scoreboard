@@ -22,6 +22,7 @@ from core.forms.tournament import (
 from core.mixins import CapabilityRequiredMixin, PublicOrMemberMixin, RegionAdminRequiredMixin
 from core.models import Team, Tournament, TournamentMembership
 from core.nav import NextUrlMixin
+from core.notifications.archive import purge_for_archive as purge_notifications_for_archive
 from core.roles import Cap
 from core.schedule import partition_assignments, referee_assignments_qs
 from core.scopes import tournaments_visible_to
@@ -210,6 +211,8 @@ class TournamentArchiveView(CapabilityRequiredMixin, TemplateView):
             if tournament.is_archived != target:
                 tournament.is_archived = target
                 tournament.save(update_fields=["is_archived", "updated_at"])
+                if target:
+                    purge_notifications_for_archive(tournament)
         messages.success(
             request,
             "Tournament archived; it is now read-only."

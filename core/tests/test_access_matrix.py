@@ -208,6 +208,9 @@ class CapabilityRule:
 CAPABILITIES = {
     "tournament:edit": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:schedule_settings": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:notification_settings": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:notification_log": CapabilityRule(Cap.MAIL_SEND, None),
+    "tournament:notification_lookup": CapabilityRule(Cap.MAIL_SEND, None),
     "tournament:event_block_list": CapabilityRule(Cap.SCHEDULE_VIEW, None, post=Cap.SCHEDULE_EDIT),
     "tournament:event_block_create": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     # A block's own league decides who may change it (a block for every league: hosts only,
@@ -392,6 +395,7 @@ PUBLIC = frozenset(
         "tournament:team_list",
         "tournament:team_list_all",
         "tournament:team_schedule",
+        "tournament:team_follow",
         "tournament:field_list",
         "tournament:field_detail",
         "tournament:field_list_all",
@@ -500,6 +504,12 @@ EXCEPTIONS: dict[str, Rule] = {
         denied=Outcome.NOT_FOUND,
         get_only=True,
     ),
+    "tournament:my_notifications": Rule(
+        # Contacts of a team here pass too; the matrix has no such caller, so only the linked
+        # referees show up as allowed. The view's own tests cover contacts.
+        lambda c, w: c.referee_linked,
+        "the caller is a contact of a team here or a linked referee (403 for everyone else)",
+    ),
     "rescue:my_reviews": Rule(
         lambda c, w: c.reviewer_rows,
         "the caller has a document reviewer row (404 for everyone else, hosts too)",
@@ -522,6 +532,9 @@ GLOBAL = {
     "core:home": G_PUBLIC,
     "core:mail_click": G_PUBLIC,  # tracking link, token in the URL
     "core:mail_open": G_PUBLIC,  # tracking pixel, token in the URL
+    "core:notify_manage": G_PUBLIC,  # notification manage link, token in the URL
+    "core:notify_confirm": G_PUBLIC,  # follow confirmation page, token in the URL
+    "core:notify_follow": G_PUBLIC,  # stop-following page, token in the URL
     "core:shortlink_redirect": G_PUBLIC,
     "referee_app_link": G_PUBLIC,  # app-store fallback page
     "android_assetlinks": G_PUBLIC,

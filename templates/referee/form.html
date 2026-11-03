@@ -19,6 +19,17 @@
     </div>
     {% include "soccer/_setup_field.html" with field=form.email %}
     <div class="setup-choice">
+      {{ form.notify|render_with_error_aria }}
+      <label for="{{ form.notify.id_for_label }}">Schedule emails</label>
+    </div>
+    {% if form.notify.errors %}<div class="invalid-feedback d-block">{{ form.notify.errors }}</div>{% endif %}
+    <div class="setup-choice">
+      {{ form.notify_consent|render_with_error_aria }}
+      <label for="{{ form.notify_consent.id_for_label }}">{{ form.notify_consent.label }}</label>
+    </div>
+    {% if form.notify_consent.errors %}<div class="invalid-feedback d-block">{{ form.notify_consent.errors }}</div>{% endif %}
+    <p class="setup-note">{{ form.notify_consent.help_text }}</p>
+    <div class="setup-choice">
       {{ form.active|render_with_error_aria }}
       <label for="{{ form.active.id_for_label }}">Active referee</label>
     </div>

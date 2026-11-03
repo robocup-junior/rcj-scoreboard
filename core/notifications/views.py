@@ -1,0 +1,514 @@
+"""Notification pages: settings, a person's own switch, and the token-gated manage page."""
+
+from datetime import timedelta
+
+from django.conf import settings
+from django.contrib import messages
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.validators import validate_email
+from django.db import transaction
+from django.http import HttpResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+from django.utils.decorators import method_decorator
+from django.utils.http import url_has_allowed_host_and_scheme
+from django.views import View
+from django.views.decorators.cache import never_cache
+from django.views.decorators.csrf import csrf_exempt
+from django.views.generic import TemplateView, UpdateView
+from django_ratelimit.core import is_ratelimited
+from django_ratelimit.decorators import ratelimit
+
+from core.archive import TournamentArchived, lock_tournament
+from core.archive_views import TournamentLockedPostMixin
+from core.audit import audit_context
+from core.crud import FormPageMixin
+from core.mail_views import _MailScopeMixin
+from core.mixins import (
+    CapabilityRequiredMixin,
+    LeagueScopedMixin,
+    LoginRequiredVisibleMixin,
+    PublicOrMemberMixin,
+)
+from core.models import (
+    NotificationDelivery,
+    NotificationOptIn,
+    NotificationSettings,
+    NotifierStatus,
+    Team,
+    TeamFollow,
+)
+from core.notifications import optin as optins
+from core.notifications.audience import enable_counts, has_extra_role
+from core.notifications.forms import NotificationSettingsForm
+from core.ratelimit import client_ip
+from core.roles import Cap
+from core.team_contacts import linked_teams
+
+CONFIRM_FIELD = "confirm_enable"
+
+
+class NotificationSettingsView(
+    TournamentLockedPostMixin, CapabilityRequiredMixin, FormPageMixin, UpdateView
+):
+    """The row is created by the first POST; a GET shows defaults and writes nothing."""
+
+    required_caps = Cap.TOURNAMENT_SETTINGS
+    form_class = NotificationSettingsForm
+    template_name = "notifications/settings.html"
+    submit_label = "Save"
+
+    def get_object(self, queryset=None):
+        return NotificationSettings.for_tournament(self.tournament)
+
+    def get_form_title(self):
+        return "Notifications"
+
+    def get_cancel_url(self):
+        return self.url("tournament:dashboard")
+
+    def get_success_url(self):
+        return self.url("tournament:notification_settings")
+
+    def form_valid(self, form):
+        conf = form.instance
+        conf.tournament = self.tournament
+        turning_on = conf.enabled and "enabled" in form.changed_data
+        if turning_on:
+            counts = enable_counts(self.tournament)
+            # Switching on mails people: show who it reaches first (every mass mail is
+            # confirmed). The count is re-read here, so a stale confirm is shown again.
+            if self.request.POST.get(CONFIRM_FIELD) != str(counts["addresses"]):
+                return render(
+                    self.request,
+                    "notifications/settings_confirm.html",
+                    {
+                        **self.get_context_data(form=form),
+                        "counts": counts,
+                        "confirm_field": CONFIRM_FIELD,
+                        "hidden_fields": [
+                            (key, value)
+                            for key, values in self.request.POST.lists()
+                            if key not in ("csrfmiddlewaretoken", CONFIRM_FIELD)
+                            for value in values
+                        ],
+                    },
+                )
+            conf.enabled_at = timezone.now()
+            conf.enabled_by = self.request.user
+        response = super().form_valid(form)
+        if turning_on:
+            optins.queue_pending_welcomes(self.tournament)
+        return response
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        status = NotifierStatus.objects.filter(pk=1).first()
+        ctx["notifier"] = status
+        ctx["notifier_stale"] = status is None or status.is_stale()
+        ctx["notifier_age"] = status.age_seconds() if status else None
+        return ctx
+
+
+def _safe_next(request, fallback: str) -> str:
+    target = request.POST.get("next", "")
+    ok = url_has_allowed_host_and_scheme(target, allowed_hosts={request.get_host()})
+    return target if target and ok else fallback
+
+
+class MyNotificationsView(TournamentLockedPostMixin, LoginRequiredVisibleMixin, View):
+    """POST only: the caller switches their own schedule emails on or off.
+
+    Only for a contact of a team here or a referee linked to this tournament, and only for
+    their own login address; anything else is a 403.
+    """
+
+    http_method_names = ["post"]
+
+    required_role = "a team contact, referee or staff member of this tournament"
+
+    def has_required_role(self, user, tournament) -> bool:
+        return (
+            linked_teams(user).filter(league__tournament=tournament).exists()
+            or tournament.referees.filter(user=user, active=True).exists()
+            or has_extra_role(user, tournament)
+        )
+
+    def post(self, request, *args, **kwargs):
+        posted = (request.POST.get("email") or "").strip().lower()
+        if posted and posted != request.user.email.lower():
+            raise PermissionDenied("You can only change your own notifications.")
+        if request.POST.get("action") == "off":
+            existing = NotificationOptIn.objects.filter(
+                tournament=self.tournament, email__iexact=request.user.email, channel="email"
+            ).first()
+            if existing is not None:
+                optins.opt_out(existing)
+        else:
+            optins.record_optin(
+                self.tournament, request.user.email, source=NotificationOptIn.Source.SELF
+            )
+        return redirect(_safe_next(request, self.url("tournament:dashboard")))
+
+
+@method_decorator(csrf_exempt, name="dispatch")
+@method_decorator(never_cache, name="dispatch")
+class NotifyManageView(View):
+    """``/notify/<token>/``: what one address receives; the token is the only credential.
+
+    The page shows nothing about anyone else. A POST body ``List-Unsubscribe=One-Click``
+    is the RFC 8058 one-click opt-out (hence csrf_exempt: the token is the authority).
+    Opting out works on archived tournaments; switching things back on there is refused.
+    """
+
+    template_name = "notifications/manage.html"
+
+    def _optin(self, token):
+        return (
+            NotificationOptIn.objects.select_related("tournament")
+            .filter(manage_token=token)
+            .first()
+        )
+
+    def get(self, request, token):
+        optin = self._optin(token)
+        if optin is None:
+            return render(request, self.template_name, {"unknown": True})
+        return render(request, self.template_name, {"optin": optin, "tournament": optin.tournament})
+
+    @method_decorator(ratelimit(key=client_ip, rate="30/h", method="POST", block=False))
+    def post(self, request, token):
+        optin = self._optin(token)
+        if getattr(request, "limited", False):
+            return render(request, self.template_name, {"limited": True}, status=429)
+        if optin is None:
+            return render(request, self.template_name, {"unknown": True})
+        body = request.POST
+        archived = optin.tournament.is_archived
+        with audit_context(additional_data={"via": "manage_link"}):
+            if body.get("List-Unsubscribe") == "One-Click" or body.get("action") == "optout":
+                optins.opt_out(optin)
+            else:
+                reminders, changes = bool(body.get("reminders")), bool(body.get("changes"))
+                switching_on = (
+                    not optin.active
+                    or (reminders and not optin.reminders)
+                    or (changes and not optin.changes)
+                )
+                if archived and switching_on:
+                    return render(
+                        request,
+                        self.template_name,
+                        {"optin": optin, "tournament": optin.tournament, "archived_refused": True},
+                        status=423,
+                    )
+                if not reminders and not changes:
+                    optins.opt_out(optin)
+                else:
+                    optin.reminders, optin.changes = reminders, changes
+                    if not optin.active:  # they chose to switch it back on themselves
+                        optin.opted_out_at = None
+                        optin.opted_in_at = timezone.now()
+                        optin.source = NotificationOptIn.Source.SELF
+                        optin.recorded_by = None
+                    optin.save()
+        if body.get("List-Unsubscribe") == "One-Click":
+            return HttpResponse("Unsubscribed.", content_type="text/plain")
+        optin.refresh_from_db()
+        return render(
+            request,
+            self.template_name,
+            {"optin": optin, "tournament": optin.tournament, "saved": True},
+        )
+
+
+class _NotificationScopeMixin(_MailScopeMixin):
+    """Who may read which deliveries: hosts all; a committee the deliveries about teams of
+    leagues it holds ``mail.send`` in, plus referee deliveries with ``referees.manage`` in
+    soccer. Addresses of visitors who follow a team are for hosts only."""
+
+    def sees_referees(self) -> bool:
+        from core.roles import Sport
+
+        return self.staff.everything or Cap.REFEREES_MANAGE in self.staff.caps(None, Sport.SOCCER)
+
+    def visible_deliveries(self):
+        from django.db.models import Q
+
+        from core.models import NotificationDelivery
+
+        qs = NotificationDelivery.objects.filter(tournament=self.tournament)
+        if self.staff.everything:
+            return qs
+        qs = qs.exclude(kind=NotificationDelivery.Kind.FOLLOW_CONFIRM)
+        scope = Q(teams__in=self.mail_teams())
+        if self.sees_referees():
+            scope |= Q(for_referee=True)
+        return qs.filter(scope).distinct()
+
+
+class NotificationLogView(_NotificationScopeMixin, TemplateView):
+    """Every notification queued or sent here: what, to whom, when and why (or why not)."""
+
+    template_name = "notifications/log.html"
+
+    def get_context_data(self, **kwargs):
+        from core.models import NotificationDelivery
+
+        ctx = super().get_context_data(**kwargs)
+        qs = self.visible_deliveries().select_related("outbound_email").prefetch_related("teams")
+        get = self.request.GET
+        status, kind = get.get("status", ""), get.get("kind", "")
+        team, q = get.get("team", ""), (get.get("q") or "").strip()
+        if status in NotificationDelivery.Status.values:
+            qs = qs.filter(status=status)
+        else:
+            status = ""
+        if kind in NotificationDelivery.Kind.values:
+            qs = qs.filter(kind=kind)
+        else:
+            kind = ""
+        if team.isdigit():
+            qs = qs.filter(teams__pk=int(team))
+        else:
+            team = ""
+        if q:
+            qs = qs.filter(email__icontains=q)
+        ctx.update(
+            deliveries=qs.order_by("-created_at", "-id")[:300],
+            statuses=NotificationDelivery.Status.choices,
+            kinds=NotificationDelivery.Kind.choices,
+            teams=self.mail_teams().order_by("name"),
+            selected={"status": status, "kind": kind, "team": team, "q": q},
+        )
+        return ctx
+
+
+class NotificationLookupView(_NotificationScopeMixin, TemplateView):
+    """ "Why wasn't I notified?" for one address, answered by the planner's own dry run."""
+
+    template_name = "notifications/lookup.html"
+
+    def get_context_data(self, **kwargs):
+        from core.notifications.planner import plan_tournament
+
+        ctx = super().get_context_data(**kwargs)
+        email = (self.request.GET.get("email") or "").strip().lower()
+        ctx["email"] = email
+        ctx["notifier"] = NotifierStatus.objects.filter(pk=1).first()
+        ctx["notifier_stale"] = ctx["notifier"] is None or ctx["notifier"].is_stale()
+        conf = NotificationSettings.objects.filter(tournament=self.tournament).first()
+        ctx["conf"] = conf
+        if not email:
+            return ctx
+        teams = self.mail_teams().filter(contacts__email__iexact=email).distinct()
+        referees = (
+            self.tournament.referees.filter(user__email__iexact=email)
+            if self.sees_referees()
+            else []
+        )
+        optin = NotificationOptIn.objects.filter(
+            tournament=self.tournament, email__iexact=email, channel="email"
+        ).first()
+        reasons = []
+        if conf is None or not conf.enabled:
+            reasons.append("Notifications are switched off for this tournament.")
+        if not teams and not referees:
+            reasons.append(
+                "This address is not a team contact or a referee login in this tournament "
+                "(a removed contact stops getting mail; a referee without a linked login gets "
+                "nothing until they sign in once)."
+            )
+        if optin is None:
+            reasons.append("They have not opted in: nobody recorded their consent.")
+        elif not optin.active:
+            reasons.append(f"They opted out on {optin.opted_out_at:%Y-%m-%d %H:%M}.")
+        rows, held = [], ""
+        if not reasons:
+            plans = plan_tournament(self.tournament, timezone.now(), only_email=email, dry_run=True)
+            for plan in plans:
+                held = plan.held
+                for state in plan.save:
+                    rows.append(
+                        {
+                            "title": state.title,
+                            "told": state.notified_fp,
+                            "now": state.current_fp,
+                            "pending": state.pending_since,
+                            "note": plan.notes.get(state.item_key, ""),
+                        }
+                    )
+        ctx.update(
+            teams=teams,
+            referees=referees,
+            optin=optin,
+            reasons=reasons,
+            rows=rows,
+            held=held,
+            deliveries=self.visible_deliveries().filter(email__iexact=email)[:20],
+        )
+        return ctx
+
+
+# --- public follow ----------------------------------------------------------------------------
+
+FOLLOW_NEUTRAL = (
+    "If this address can receive mail, we have sent it a confirmation link. "
+    "Following starts once you open it."
+)
+
+
+def _address_key(_group, request):
+    from core.views.auth import _rate_limit_email_key
+
+    return _rate_limit_email_key(_group, request)
+
+
+def _follow_conf(tournament):
+    conf = NotificationSettings.objects.filter(
+        tournament=tournament, enabled=True, public_follow_enabled=True
+    ).first()
+    return conf
+
+
+class TeamFollowView(PublicOrMemberMixin, LeagueScopedMixin, View):
+    """POST on the public team schedule: follow a team by email (double opt-in).
+
+    The answer never says whether the address is already subscribed, whether a limit was hit
+    or whether mail was sent. Limits: 10 per hour per client, 3 per day per address,
+    ``FOLLOW_EMAILS_PER_HOUR`` confirmations site-wide. The write runs under the tournament
+    lock, so an archive that lands first refuses it.
+    """
+
+    http_method_names = ["post"]
+
+    def post(self, request, *args, **kwargs):
+        team = get_object_or_404(Team, pk=self.kwargs["team_pk"], league=self.league)
+        back = self.url("tournament:team_schedule", team_pk=team.pk)
+        if _follow_conf(self.tournament) is None:  # off: same answer, nothing happens
+            messages.info(request, FOLLOW_NEUTRAL)
+            return redirect(back)
+        email = (request.POST.get("email") or "").strip().lower()
+        try:
+            validate_email(email)
+        except ValidationError:
+            messages.error(request, "Enter a valid email address.")
+            return redirect(back)
+        by_ip = is_ratelimited(
+            request, group="follow-ip", key=client_ip, rate="10/h", increment=True
+        )
+        by_address = is_ratelimited(
+            request, group="follow-address", key=_address_key, rate="3/d", increment=True
+        )
+        site_spent = (
+            NotificationDelivery.objects.filter(
+                kind=NotificationDelivery.Kind.FOLLOW_CONFIRM,
+                created_at__gt=timezone.now() - timedelta(hours=1),
+            ).count()
+            >= settings.FOLLOW_EMAILS_PER_HOUR
+        )
+        if not (by_ip or by_address or site_spent):
+            self._queue_confirmation(team, email)
+        messages.info(request, FOLLOW_NEUTRAL)
+        return redirect(back)
+
+    def _queue_confirmation(self, team, email):
+        import secrets
+
+        with transaction.atomic():
+            try:
+                lock_tournament(self.tournament.pk)
+            except TournamentArchived:
+                return
+            follow = TeamFollow.objects.filter(team=team, email__iexact=email).first()
+            if follow is not None and follow.active:
+                return  # already following: say nothing, send nothing
+            if follow is None:
+                follow = TeamFollow.objects.create(
+                    tournament=self.tournament, team=team, email=email
+                )
+                follow.record("requested")
+            else:
+                follow.unsubscribed_at = None
+                follow.record("requested again")
+            follow.save()
+            delivery = NotificationDelivery.objects.create(
+                tournament=self.tournament,
+                email=email,
+                kind=NotificationDelivery.Kind.FOLLOW_CONFIRM,
+                subject=f"Confirm: follow {team.name}",
+                payload={
+                    "heading": f"Follow {team.name}?",
+                    "lines": [
+                        f"Someone asked to follow {team.name} at {self.tournament.name} by email.",
+                        "If that was you, confirm below and you will get reminders and "
+                        "change notices about the team's schedule. If not, ignore this mail.",
+                    ],
+                    "link_path": f"/notify/confirm/{follow.token}/",
+                    "link_label": "Confirm following",
+                    "why": "this address was entered on the team's public schedule page",
+                },
+                dedupe_key=f"fc:{follow.pk}:{secrets.token_hex(4)}",
+            )
+            delivery.teams.add(team)
+
+
+@method_decorator(never_cache, name="dispatch")
+class NotifyConfirmView(View):
+    """``/notify/confirm/<token>/``: GET shows a button, POST confirms, so mail scanners that
+    prefetch links cannot confirm for the person."""
+
+    template_name = "notifications/confirm.html"
+
+    def _follow(self, token):
+        return TeamFollow.objects.select_related("team", "tournament").filter(token=token).first()
+
+    def get(self, request, token):
+        follow = self._follow(token)
+        return render(request, self.template_name, {"follow": follow})
+
+    @method_decorator(ratelimit(key=client_ip, rate="30/h", method="POST", block=False))
+    def post(self, request, token):
+        follow = self._follow(token)
+        if getattr(request, "limited", False):
+            return render(request, self.template_name, {"limited": True}, status=429)
+        if follow is None:
+            return render(request, self.template_name, {"follow": None})
+        if follow.tournament.is_archived or _follow_conf(follow.tournament) is None:
+            return render(
+                request, self.template_name, {"follow": follow, "refused": True}, status=423
+            )
+        if follow.confirmed_at is None or follow.unsubscribed_at is not None:
+            follow.confirmed_at, follow.unsubscribed_at = timezone.now(), None
+            follow.record("confirmed")
+            follow.save()
+        return render(request, self.template_name, {"follow": follow, "done": True})
+
+
+@method_decorator(csrf_exempt, name="dispatch")
+@method_decorator(never_cache, name="dispatch")
+class NotifyFollowManageView(View):
+    """``/notify/follow/<token>/``: stop following. Works without login; a POST body
+    ``List-Unsubscribe=One-Click`` is the RFC 8058 one-click. Allowed on archived
+    tournaments (withdrawing consent always is)."""
+
+    template_name = "notifications/follow_manage.html"
+
+    def _follow(self, token):
+        return TeamFollow.objects.select_related("team", "tournament").filter(token=token).first()
+
+    def get(self, request, token):
+        return render(request, self.template_name, {"follow": self._follow(token)})
+
+    @method_decorator(ratelimit(key=client_ip, rate="30/h", method="POST", block=False))
+    def post(self, request, token):
+        if getattr(request, "limited", False):
+            return render(request, self.template_name, {"limited": True}, status=429)
+        follow = self._follow(token)
+        if follow is not None and follow.unsubscribed_at is None:
+            follow.unsubscribed_at = timezone.now()
+            follow.record("unsubscribed")
+            follow.save()
+        if request.POST.get("List-Unsubscribe") == "One-Click":
+            return HttpResponse("Unsubscribed.", content_type="text/plain")
+        return render(request, self.template_name, {"follow": follow, "done": True})
