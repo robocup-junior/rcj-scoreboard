@@ -11,11 +11,12 @@ Forms pre-tick :func:`default_role_keys_for`; paths with no form call
 """
 
 from contextlib import nullcontext
+from dataclasses import dataclass
 
 from core.audit import audit_context
 from core.builtin_roles import add_grant, notify_grant
 from core.roles import ROLES
-from core.scopes import grantable_roles
+from core.scopes import grantable_roles, staff_snapshot
 
 HOST_ADDED = "host"
 SELF_ADDED = "self"  # open sign-up, peer invites: nothing uses it yet
@@ -45,8 +46,88 @@ def default_role_keys_for(tournament, actor=None, *, added_by=HOST_ADDED) -> lis
     return [key for key in keys if key in allowed]
 
 
+def assignable_keys(actor, tournament) -> frozenset[str]:
+    """The role keys ``actor`` may tick when adding a person (U007, Q11a).
+
+    A host (or admin) may give any staff role; "host" is a membership, not a role, so it is
+    never on offer. Anyone else may give at most the roles they hold themselves in this
+    tournament, never a committee role they merely hold, plus what the Users & roles panel
+    already lets a committee member hand out.
+    """
+    if staff_snapshot(actor, tournament).everything:
+        return frozenset(ROLES)
+    held = staff_snapshot(actor, tournament).grants
+    own = {key for key in held if key in ROLES and not ROLES[key].committee}
+    return frozenset(own | {role.key for role in grantable_roles(actor, tournament)})
+
+
+@dataclass(frozen=True)
+class RoleTick:
+    """One checkbox of a role tick list."""
+
+    key: str
+    label: str
+    summary: str
+    checked: bool
+    disabled: bool
+    reason: str = ""
+
+
+NOT_HELD_REASON = "You can only give roles you hold yourself."
+
+
+def role_ticks(
+    tournament, actor, *, ticked=None, added_by=HOST_ADDED, allowed=None
+) -> list[RoleTick]:
+    """The checkbox list for "these roles are granted": every role, the unavailable disabled.
+
+    Pre-ticked: the tournament's default roles (everything except host unless the tournament
+    excluded some) that ``actor`` may give, or ``ticked`` (a re-rendered form's own choice).
+    """
+    if allowed is None:
+        allowed = assignable_keys(actor, tournament)
+    if ticked is None:
+        defaults = (
+            []
+            if added_by == SELF_ADDED and not tournament.default_roles_for_self_added
+            else configured_keys(tournament)
+        )
+        ticked = defaults
+    ticked = set(ticked)
+    return [
+        RoleTick(
+            key=role.key,
+            label=role.label,
+            summary=role.summary,
+            checked=key in ticked and key in allowed,
+            disabled=key not in allowed,
+            reason="" if key in allowed else NOT_HELD_REASON,
+        )
+        for key, role in ROLES.items()
+    ]
+
+
+def chosen_role_keys(posted, tournament, actor) -> list[str]:
+    """The keys of a posted tick list that ``actor`` may give, in role order.
+
+    The server side of :func:`role_ticks`: a crafted post cannot add a role the form showed
+    disabled, nor an unknown key such as ``host``.
+    """
+    allowed = assignable_keys(actor, tournament)
+    posted = set(posted)
+    return [key for key in ROLES if key in posted and key in allowed]
+
+
 def grant_default_roles(
-    request, tournament, person, *, actor=None, added_by=HOST_ADDED, granted_by=None, reason=""
+    request,
+    tournament,
+    person,
+    *,
+    actor=None,
+    added_by=HOST_ADDED,
+    granted_by=None,
+    reason="",
+    keys=None,
 ) -> list[str]:
     """Give ``person`` the default roles and mail them once; returns the keys newly granted.
 
@@ -55,11 +136,18 @@ def grant_default_roles(
     they may grant). ``granted_by`` is recorded on each grant. An inactive account or an
     archived tournament gets nothing. No ``request``: no mail. ``reason`` is recorded on
     the audit entries (``additional_data["reason"]``): grants with no signed-in actor need
-    it to explain themselves in the Activity log.
+    it to explain themselves in the Activity log. ``keys`` is a tick list the caller chose
+    (U007): exactly those roles are granted (unknown keys dropped, and with an ``actor`` only
+    what they may give) instead of the tournament default.
     """
     if not person.is_active or tournament.is_archived:
         return []
-    keys = default_role_keys_for(tournament, actor, added_by=added_by)
+    if keys is None:
+        keys = default_role_keys_for(tournament, actor, added_by=added_by)
+    elif actor is not None:
+        keys = chosen_role_keys(keys, tournament, actor)
+    else:
+        keys = [key for key in ROLES if key in set(keys)]
     with audit_context(additional_data={"reason": reason}) if reason else nullcontext():
         newly = [key for key in keys if add_grant(tournament, person, key, granted_by)[1]]
     if newly and request is not None:

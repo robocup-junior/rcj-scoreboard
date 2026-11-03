@@ -1,0 +1,13 @@
+{# A role tick list (U007). Needs ticks (core.default_roles.role_ticks), name, shown_name, idp; optional form_id, legend, intro. #}
+<fieldset class="mt-2 mb-2 role-ticks">
+  <legend class="h6 mb-1">{{ legend|default:"Roles this person gets" }}</legend>
+  {% if intro %}<p class="form-text mt-0 mb-1">{{ intro }}</p>{% endif %}
+  <input type="hidden" name="{{ shown_name }}" value="1"{% if form_id %} form="{{ form_id }}"{% endif %}>
+  {% for tick in ticks %}
+    <div class="form-check form-check-inline">
+      <input class="form-check-input" type="checkbox" name="{{ name }}" id="{{ idp }}-{{ forloop.counter }}" value="{{ tick.key }}"{% if form_id %} form="{{ form_id }}"{% endif %}{% if tick.checked %} checked{% endif %}{% if tick.disabled %} disabled aria-describedby="{{ idp }}-{{ forloop.counter }}-why"{% endif %}>
+      <label class="form-check-label" for="{{ idp }}-{{ forloop.counter }}">{{ tick.label }}</label>
+      {% if tick.disabled %}<small class="text-muted" id="{{ idp }}-{{ forloop.counter }}-why">({{ tick.reason }})</small>{% endif %}
+    </div>
+  {% endfor %}
+</fieldset>

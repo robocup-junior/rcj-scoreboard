@@ -358,7 +358,7 @@ class TestDecide:
             last_name="Hopper",
         )
 
-    def test_host_only_and_post_only(self, client_for, tournament, req):
+    def test_deciders_only_and_post_only(self, client_for, tournament, req):
         url = _decide_url(req)
         assert_access(
             client_for,
@@ -367,7 +367,7 @@ class TestDecide:
             data={"action": "deny"},
             anon=404,
             viewer=403,
-            referee=403,
+            referee=302,  # Q11: referees decide too
             scorer=403,
             host=302,
             region_admin=302,
@@ -801,7 +801,7 @@ class TestWhoMayDecide:
             ("rescue.committee", False),
             ("soccer.scorekeeper", False),
             ("viewer", False),
-            ("referee", False),
+            ("referee", True),  # Q11: referees decide while the tournament allows it
         ],
     )
     def test_roles(self, tournament, pending, role, allowed):
@@ -848,7 +848,14 @@ class TestWhoMayDecide:
         assert client.post(_decide_url(pending), {"action": "approve"}).status_code == 403
 
     def test_a_peer_acceptance_follows_the_self_added_setting(self, tournament, pending):
-        self._as(tournament, volunteer=True).post(_decide_url(pending), {"action": "approve"})
+        # The peer holds a role, so there is something to pass on (Q11a).
+        peer = self._as(tournament, volunteer=True)
+        StaffGrant.objects.create(
+            user=Volunteer.objects.get(tournament=tournament).user,
+            tournament=tournament,
+            role="soccer.scorekeeper",
+        )
+        peer.post(_decide_url(pending), {"action": "approve"})
         assert pending.user.staff_grants.filter(tournament=tournament).exists()
         other = VolunteerRequestFactory(tournament=tournament, user=UserFactory())
         tournament.default_roles_for_self_added = False

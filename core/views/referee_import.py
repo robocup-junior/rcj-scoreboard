@@ -26,7 +26,7 @@ from core.archive import TournamentArchived, lock_tournament
 from core.audit import import_context
 from core.crud import FormPageMixin
 from core.csv_safe import csv_safe
-from core.default_roles import grant_default_roles
+from core.default_roles import chosen_role_keys, grant_default_roles, role_ticks
 from core.forms.referee import RefereeImportUploadForm
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import League, Team
@@ -155,8 +155,12 @@ def _display_rows(rows, tournament) -> list[dict]:
 
 
 def _preview_context(view, display_rows, summary, **extra) -> dict:
+    post = view.request.POST if view.request.method == "POST" else {}
+    ticked = post.getlist("grant_roles") if post.get("grant_roles_shown") else None
     return {
         **view.scope_context(),
+        # U007: the roles a row's login email grants once it links (default: all but host).
+        "role_ticks": role_ticks(view.tournament, view.request.user, ticked=ticked),
         "rows": display_rows,
         "summary": summary,
         "has_errors": summary["error"] > 0,
@@ -412,6 +416,13 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
         return redirect(self.url("tournament:referee_list"))
 
     def apply(self, rows, columns):
+        # The preview's role ticks; a post without them (an older page) keeps the default.
+        post = self.request.POST
+        self.chosen_roles = (
+            chosen_role_keys(post.getlist("grant_roles"), self.tournament, self.request.user)
+            if post.get("grant_roles_shown")
+            else None
+        )
         # Unchanged rows matched the referee as it was at preview: nothing to write.
         rows = [row for row in rows if row["action"] in ("create", "update")]
         # Serialise concurrent confirms on this tournament, then re-check everything
@@ -472,6 +483,8 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
                 # Like the referee form: an existing account is linked now, otherwise the
                 # referee is linked at their first login; clearing it unlinks.
                 fields["login_email"] = email
+                # For the login-time grant, when no account exists yet (U007).
+                fields["login_roles"] = self.chosen_roles if email else None
                 fields["user"] = (
                     get_user_model().objects.filter(email__iexact=email).first() if email else None
                 )
@@ -499,6 +512,7 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
                     referee.user,
                     actor=self.request.user,
                     granted_by=self.request.user,
+                    keys=self.chosen_roles,
                 )
             self.sync_children(referee, data, columns, is_new=is_new)
             if data.get("notify_consent") and (is_new or "notify_consent" in columns):

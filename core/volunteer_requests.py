@@ -3,9 +3,11 @@
 Hosts decide any request. A committee member decides requests for leagues of their own sport
 (``Cap.VOLUNTEERS_MANAGE`` in the league), or a request that names no league. If the tournament
 allows it (``volunteers_may_decide_requests``, on by default), any other volunteer of the
-tournament, one linked to a login account, may decide too. Nobody decides their own request.
+tournament, one linked to a login account, may decide too, and likewise every referee of the
+tournament when ``referees_may_decide_requests`` (on by default, Q11) is on. Nobody decides their own request.
 """
 
+from core.default_roles import HOST_ADDED, SELF_ADDED, assignable_keys, role_ticks
 from core.models import VolunteerRequest
 from core.roles import Cap, Sport
 
@@ -31,6 +33,8 @@ def decider_kind(user, tournament, staff, volunteer_request) -> str | None:
         and tournament.volunteers.filter(user=user).exists()
     ):
         return PEER
+    if tournament.referees_may_decide_requests and tournament.referees.filter(user=user).exists():
+        return PEER
     return None
 
 
@@ -42,4 +46,25 @@ def decidable_requests(user, tournament, staff) -> list[VolunteerRequest]:
         .prefetch_related("leagues")
         .order_by("created_at", "id")
     )
-    return [r for r in pending if decider_kind(user, tournament, staff, r)]
+    return add_role_ticks(
+        user, tournament, staff, [r for r in pending if decider_kind(user, tournament, staff, r)]
+    )
+
+
+def add_role_ticks(user, tournament, staff, requests) -> list[VolunteerRequest]:
+    """Give each request ``role_ticks`` (U007) and ``role_idp``: the roles ``user`` may hand out.
+
+    Pre-ticked: the tournament's default roles that ``user`` may give; a peer approver gets
+    none pre-ticked when the tournament switched the default off for peer additions.
+    """
+    allowed = assignable_keys(user, tournament)
+    for req in requests:
+        kind = decider_kind(user, tournament, staff, req)
+        req.role_ticks = role_ticks(
+            tournament,
+            user,
+            added_by=SELF_ADDED if kind == PEER else HOST_ADDED,
+            allowed=allowed,
+        )
+        req.role_idp = f"request-{req.pk}-role"
+    return list(requests)

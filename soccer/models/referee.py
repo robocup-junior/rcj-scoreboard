@@ -100,6 +100,15 @@ class Referee(models.Model):
             "they first log in with it; an existing account is linked at once."
         ),
     )
+    login_roles = models.JSONField(
+        null=True,
+        blank=True,
+        default=None,
+        help_text=(
+            "Staff role keys the host ticked for this person; granted when the login email "
+            "links to an account. Empty (null) means the tournament's default roles."
+        ),
+    )
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,

@@ -46,6 +46,7 @@ from core.saved_filters import (
 )
 from core.schedule import partition_assignments, referee_assignments_qs
 from core.views.join import join_link
+from core.volunteer_requests import add_role_ticks
 from soccer.assignments import UnassignNeedsConfirmation
 from soccer.conflicts import KIND_NOTE, conflict_map
 from soccer.models import Referee, RefereePlanSettings
@@ -146,12 +147,15 @@ class RefereeListView(NextUrlMixin, PublicOrMemberMixin, ListView):
             ctx["join_link"] = join_link(self.request, self.tournament)
             # A requester may have joined meanwhile (join link, a host linking them).
             already_referee = Exists(self.tournament.referees.filter(user=OuterRef("user")))
-            ctx["volunteer_requests"] = (
+            ctx["volunteer_requests"] = add_role_ticks(
+                self.request.user,
+                self.tournament,
+                self.staff,
                 self.tournament.volunteer_requests.filter(status=VolunteerRequest.Status.PENDING)
                 .annotate(already_referee=already_referee)
                 .select_related("user")
                 .prefetch_related("leagues")
-                .order_by("created_at", "id")
+                .order_by("created_at", "id"),
             )
         return ctx
 
@@ -338,6 +342,7 @@ class _RefereeFormMixin(
                         self.object.user,
                         actor=self.request.user,
                         granted_by=self.request.user,
+                        keys=form.chosen_roles,
                     )
         except UnassignNeedsConfirmation as exc:
             # Nothing was saved: show the matches and ask before unassigning.

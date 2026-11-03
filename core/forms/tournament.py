@@ -178,6 +178,7 @@ class TournamentUpdateForm(forms.ModelForm):
             "show_join_link_to_members",
             "accept_volunteer_requests",
             "volunteers_may_decide_requests",
+            "referees_may_decide_requests",
             "description",
             "default_roles_for_self_added",
         ]
