@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load tz %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
@@ -27,7 +28,7 @@
                 {% if cell.config %}
                   <span class="pill {% if cell.config.requirement == 'required' %}accent{% elif cell.config.requirement == 'optional' %}ok{% else %}mute{% endif %}">{{ cell.config.get_requirement_display }}</span>
                   <div>{{ cell.config.get_hand_in_display }}</div>
-                  <div class="muted">{% if cell.config.default_deadline %}Due {{ cell.config.default_deadline|date:"j M H:i" }}{% else %}No deadline{% endif %}</div>
+                  <div class="muted">{% if cell.config.default_deadline %}Due {% timezone tournament.timezone %}{{ cell.config.default_deadline|date:"j M H:i" }}{% endtimezone %}{% else %}No deadline{% endif %}</div>
                   <div class="muted">{% if cell.config.counts_toward_ranking %}{{ cell.config.ranking_points|default_if_none:0|floatformat:"-2" }} pts{% else %}Review only{% endif %} &middot; {{ cell.handed_in }} handed in</div>
                 {% else %}
                   <span class="pill mute">Not set up</span>
@@ -62,7 +63,7 @@
       <h3>{{ group.label }} <span class="pill {% if group.key == 'overdue' %}accent{% else %}mute{% endif %}">{{ group.items|length }}</span></h3>
       <ul>
         {% for item in group.items %}
-          <li><strong>{{ item.team.name }}</strong> <span class="muted">{{ item.league.abbrev }}</span> &middot; {{ item.config.get_kind_display }}{% if item.deadline %} &middot; due {{ item.deadline|date:"j M H:i" }}{% endif %}{% if item.closed %} <span class="pill mute">closed</span>{% endif %}</li>
+          <li><strong>{{ item.team.name }}</strong> <span class="muted">{{ item.league.abbrev }}</span> &middot; {{ item.config.get_kind_display }}{% if item.deadline %} &middot; due {% timezone tournament.timezone %}{{ item.deadline|date:"j M H:i" }}{% endtimezone %}{% endif %}{% if item.closed %} <span class="pill mute">closed</span>{% endif %}</li>
         {% endfor %}
       </ul>
     {% endfor %}
