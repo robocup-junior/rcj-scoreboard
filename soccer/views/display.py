@@ -13,8 +13,9 @@ REFRESH_SECONDS = 30
 
 
 def upcoming_matches(tournament, league=None):
-    """Scheduled, dated, non-bye matches in time order; undated bracket rows are left out."""
-    matches = Match.objects.filter(
+    """Published, scheduled, dated, non-bye matches in time order; undated bracket rows are
+    left out. The page is public, so internal matches never appear."""
+    matches = Match.objects.published().filter(
         status=Match.Status.SCHEDULED, is_bye=False, scheduled_start__isnull=False
     )
     if league is not None:

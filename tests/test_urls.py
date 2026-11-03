@@ -205,6 +205,7 @@ EXPECTED_GATES = {
         "soccer:stage_schedule",
         "soccer:stage_rest_clashes",
         "soccer:stage_ripple",
+        "soccer:stage_publish",
         "tournament:stage_autoplace_confirm",
         "tournament:stage_autoplace_report",
         "tournament:stage_generate_fixtures_confirm",
@@ -334,6 +335,7 @@ EXPECTED_GATES = {
         "tournament:setup_review",
         "tournament:setup_venue",
         "tournament:notification_settings",
+        "tournament:notification_welcome",
         "tournament:team_event_people",
     },
     "_VolunteerRequestDeciderMixin": {

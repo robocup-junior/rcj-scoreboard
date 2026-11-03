@@ -14,6 +14,13 @@ from soccer.tests.scheduling_helpers import open_field, slot_25
 pytestmark = pytest.mark.django_db
 
 
+def publish_stage(stage):
+    from soccer.models import Match
+    from soccer.publishing import publish_quietly
+
+    publish_quietly(Match.objects.filter(stage=stage))
+
+
 def _team_of(stage):
     return stage.entries.select_related("team").first().team
 
@@ -22,6 +29,9 @@ def test_unscheduled_planned_rounds_are_listed_as_not_yet_scheduled():
     stage, _ = make_soccer_stage(STAGE_TYPE_SWISS, entries=4, swiss_rounds=3)
     generate_swiss_round(stage)
     team = _team_of(stage)
+    # Planned rounds show once their matches are published; an internal round shows nothing.
+    assert team_schedule(team, include_results=True)["unscheduled"] == []
+    publish_stage(stage)
 
     schedule = team_schedule(team, include_results=True)
 
@@ -41,8 +51,7 @@ def test_scheduled_planned_round_shows_its_window_without_opponent():
     scheduling.autoplace_stage(stage, n_referees_per_match=0)
     team = _team_of(stage)
 
-    stage.status = "open"
-    stage.save()
+    publish_stage(stage)
     for public in (False, True):
         schedule = team_schedule(team, public=public)
         rows = [r for part in schedule.values() for r in part if r.round.startswith("Round 2")]

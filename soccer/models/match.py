@@ -6,6 +6,7 @@ from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 from core.models import Field, Stage, Team
+from core.visibility import Visibility
 from soccer.models.config import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS
 
 
@@ -13,6 +14,15 @@ def match_code(abbrev: str, order: int, sequence: int, is_bye: bool = False) -> 
     """The code a stage match gets by default: ``IR#2:07`` (``:BYE`` for a bye)."""
     base = f"{abbrev}#{order}:{sequence:02d}"
     return f"{base}:BYE" if is_bye else base
+
+
+class MatchQuerySet(models.QuerySet):
+    def published(self):
+        """Matches teams, notifications, calendar feeds and the public schedule may show."""
+        return self.filter(visibility=Visibility.PUBLISHED)
+
+    def internal(self):
+        return self.filter(visibility=Visibility.INTERNAL)
 
 
 class Match(models.Model):
@@ -147,14 +157,38 @@ class Match(models.Model):
         ),
     )
 
+    # Publication is per match (2026-11-03). Publishing a round or stage is a bulk action
+    # (``soccer.publishing``). ``published_at`` doubles as the change marker: it is set on
+    # publish and on republish and cleared on unpublish. Neither bumps ``version``.
+    visibility = models.CharField(
+        max_length=10, choices=Visibility.choices, default=Visibility.INTERNAL
+    )
+    published_at = models.DateTimeField(null=True, blank=True)
+    hide_placeholders = models.BooleanField(
+        default=False,
+        help_text=(
+            "Show an empty slot as 'Opponent to be decided' instead of its placeholder "
+            "('Winner SF1'). Only matters while a side has no team."
+        ),
+    )
+    # Set when a match was added to a round whose other matches are all published: the host
+    # is asked "Publish this one too?" (see ``soccer.publishing``) until they answer.
+    publish_prompt_pending = models.BooleanField(default=False)
+
     version = models.PositiveIntegerField(default=0)
     external_ref = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    objects = MatchQuerySet.as_manager()
+
     class Meta:
         ordering = ["stage", "sequence", "id"]
         constraints = [
+            models.CheckConstraint(
+                condition=models.Q(visibility__in=["internal", "published"]),
+                name="soccer_match_visibility_valid",
+            ),
             models.UniqueConstraint(
                 fields=["stage", "sequence"],
                 name="soccer_match_stage_sequence_uniq",
@@ -234,6 +268,28 @@ class Match(models.Model):
 
     NOT_SCHEDULED_LABEL = "Not scheduled"
     PAIRING_PENDING_LABEL = "Pairing pending"
+
+    @property
+    def is_published(self) -> bool:
+        return self.visibility == Visibility.PUBLISHED
+
+    def side_label_for_teams(self, side: str) -> str:
+        """The side as teams and the public see it: the team, else the placeholder text, or
+        "Opponent to be decided" when this match hides its placeholders."""
+        team = getattr(self, f"{side}_team")
+        if team is not None:
+            return team.name
+        return (
+            "Opponent to be decided" if self.hide_placeholders else getattr(self, f"{side}_label")
+        )
+
+    @property
+    def public_home_label(self) -> str:
+        return self.side_label_for_teams("home")
+
+    @property
+    def public_away_label(self) -> str:
+        return self.side_label_for_teams("away")
 
     @property
     def is_unscheduled(self) -> bool:

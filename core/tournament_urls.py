@@ -410,6 +410,11 @@ urlpatterns = [
         name="notification_log",
     ),
     path(
+        "notifications/welcome/",
+        notification_views.WelcomeEmailView.as_view(),
+        name="notification_welcome",
+    ),
+    path(
         "notifications/lookup/",
         notification_views.NotificationLookupView.as_view(),
         name="notification_lookup",

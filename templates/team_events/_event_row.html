@@ -16,7 +16,7 @@
   </td>
   <td data-label="Where">{% if event.place_label %}{{ event.place_label }}{% else %}<span class="text-muted">&ndash;</span>{% endif %}{% if event.field_id and event.place %}<div class="small text-muted">holds {{ event.field.name }}</div>{% endif %}</td>
   <td data-label="Shown to">
-    <span class="pill {% if event.visibility == 'public' %}ok{% elif event.visibility == 'teams' %}accent{% else %}mute{% endif %}">{{ event.get_visibility_display|truncatechars:12 }}</span>
+    <span class="pill {% if event.visibility == 'published' %}ok{% else %}mute{% endif %}">{{ event.get_visibility_display|truncatechars:12 }}</span>
   </td>
   <td data-label="Conflicts">{% if event.conflicts %}<span class="pill warn" title="Overlaps with games, runs or other events">{{ event.conflicts }}</span>{% else %}<span class="text-muted">&ndash;</span>{% endif %}</td>
   {% if can_add %}

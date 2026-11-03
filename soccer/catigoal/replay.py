@@ -57,6 +57,7 @@ from soccer.models import (
     RefereeLeagueEligibility,
     SoccerStageConfig,
 )
+from soccer.publishing import publish_quietly
 from soccer.scheduling import autoplace_stage
 from soccer.services.auto_seed import AutoSeedError, AutoSeedTieAtCut, auto_seed_from_source
 from soccer.services.match_writes import (
@@ -207,6 +208,8 @@ class Replay:
                 step()
             for lg in self.leagues.values():
                 self._final_ranking(lg)
+            # A replayed event was public in CatiGoal: its matches are published here.
+            publish_quietly(Match.objects.filter(stage__league__tournament=self.tournament))
         return self.report
 
     # -- setup ---------------------------------------------------------------------------
@@ -313,7 +316,6 @@ class Replay:
             name=name,
             league_app="soccer",
             stage_type=stage_type,
-            status=Stage.Status.OPEN,
         )
         SoccerStageConfig.objects.create(stage=stage, **config)
         if entries:

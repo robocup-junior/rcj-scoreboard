@@ -441,16 +441,16 @@ def _publishable(event) -> bool:
 
 
 class TeamEventPublishView(_EventAccessMixin, TemplateView):
-    """Show draft events to teams (or to everyone) after a counts page.
+    """Publish internal events after a counts page.
 
-    The scope is every draft the caller may edit, narrowed by ``?series=`` or ``?league=``.
+    The scope is every internal event the caller may edit, narrowed by ``?series=`` or ``?league=``.
     """
 
     template_name = "team_events/publish_confirm.html"
     required_caps = Cap.SCHEDULE_EDIT
 
     def scope_events(self):
-        events = self.event_queryset().filter(visibility=TeamEvent.Visibility.DRAFT)
+        events = self.event_queryset().filter(visibility=TeamEvent.Visibility.INTERNAL)
         series = self.request.GET.get("series") or self.request.POST.get("series")
         league = self.request.GET.get("league") or self.request.POST.get("league")
         if series:
@@ -459,10 +459,6 @@ class TeamEventPublishView(_EventAccessMixin, TemplateView):
             events = events.filter(Q(leagues=league) | Q(teams__league_id=league)).distinct()
         return [e for e in events.order_by("starts_at", "pk") if self.can_edit(e)]
 
-    def target(self) -> str:
-        wanted = self.request.POST.get("visibility") or self.request.GET.get("visibility")
-        return wanted if wanted in ("teams", "public") else TeamEvent.Visibility.TEAMS
-
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         events = self.scope_events()
@@ -470,14 +466,13 @@ class TeamEventPublishView(_EventAccessMixin, TemplateView):
         ready = [e for e in events if _publishable(e)]
         refused = [e for e in events if e not in ready]
         teams = set().union(*(members[e.pk] for e in ready)) if ready else set()
-        notify = publish_notice(self.tournament, ready, self.target()) if ready else None
+        notify = publish_notice(self.tournament, ready) if ready else None
         ctx.update(
             events=events,
             ready=ready,
             refused=refused,
             team_total=len(teams),
             notify=notify,
-            target=self.target(),
             series=self.request.GET.get("series", ""),
             league=self.request.GET.get("league", ""),
             cancel_url=self.url("tournament:team_event_list"),
@@ -487,7 +482,7 @@ class TeamEventPublishView(_EventAccessMixin, TemplateView):
     def post(self, request, *args, **kwargs):
         ready = [e for e in self.scope_events() if _publishable(e)]
         try:
-            published = set_visibility(self.tournament, ready, self.target())
+            published = set_visibility(self.tournament, ready, TeamEvent.Visibility.PUBLISHED)
         except TournamentArchived as exc:
             return _archived(request, exc)
         except TeamEventError as exc:

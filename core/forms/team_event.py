@@ -122,8 +122,8 @@ class TeamEventForm(_EventFormBase):
     )
     visibility = forms.ChoiceField(
         choices=TeamEvent.Visibility.choices,
-        initial=TeamEvent.Visibility.DRAFT,
-        help_text="Draft events block teams and tables but nobody outside staff sees them.",
+        initial=TeamEvent.Visibility.INTERNAL,
+        help_text="Internal events block teams and tables but nobody outside staff sees them.",
     )
     status = forms.ChoiceField(
         choices=TeamEvent.Status.choices, initial="scheduled", required=False

@@ -10,9 +10,13 @@ from django.conf import settings
 from django.db import models
 
 from core.models import Field, League, Team, Tournament
+from core.visibility import Visibility
 
 
 class TeamEvent(models.Model):
+    # The shared two-level vocabulary (core.visibility): internal or published.
+    Visibility = Visibility
+
     class Kind(models.TextChoices):
         INTERVIEW = "interview", "Interview"
         TECHNICAL_CHALLENGE = "technical_challenge", "Technical challenge"
@@ -20,11 +24,6 @@ class TeamEvent(models.Model):
         RECAP = "recap", "Recap"
         AWARD = "award", "Award ceremony"
         OTHER = "other", "Other"
-
-    class Visibility(models.TextChoices):
-        DRAFT = "draft", "Draft (staff only)"
-        TEAMS = "teams", "Teams (on the team's schedule, teams are told)"
-        PUBLIC = "public", "Public (also on the public schedule)"
 
     class Status(models.TextChoices):
         SCHEDULED = "scheduled", "Scheduled"
@@ -80,7 +79,7 @@ class TeamEvent(models.Model):
         help_text="An extra label for staff only, e.g. 'Jury 2'. Never shown to teams or the public.",
     )
     visibility = models.CharField(
-        max_length=10, choices=Visibility.choices, default=Visibility.DRAFT
+        max_length=10, choices=Visibility.choices, default=Visibility.INTERNAL
     )
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.SCHEDULED)
     reminder_lead_minutes = models.PositiveSmallIntegerField(
@@ -118,7 +117,7 @@ class TeamEvent(models.Model):
                 name="core_teamevent_kind_valid",
             ),
             models.CheckConstraint(
-                condition=models.Q(visibility__in=["draft", "teams", "public"]),
+                condition=models.Q(visibility__in=["internal", "published"]),
                 name="core_teamevent_visibility_valid",
             ),
             models.CheckConstraint(
@@ -136,7 +135,11 @@ class TeamEvent(models.Model):
 
     @property
     def is_draft(self) -> bool:
-        return self.visibility == self.Visibility.DRAFT
+        return self.visibility == Visibility.INTERNAL
+
+    @property
+    def is_published(self) -> bool:
+        return self.visibility == Visibility.PUBLISHED
 
     @property
     def place_label(self) -> str:

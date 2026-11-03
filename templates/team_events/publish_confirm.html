@@ -3,12 +3,12 @@
 
 {% block tournament_content %}
 {% include "_back_link.html" %}
-<h2 class="h4 mb-3">Publish draft events</h2>
+<h2 class="h4 mb-3">Publish internal events</h2>
 {% if ready %}
   <div class="alert alert-warning">
     <strong>Publishing {{ ready|length }} event{{ ready|length|pluralize }} for {{ team_total }} team{{ team_total|pluralize }}.</strong>
-    {% if target == "public" %}They will appear on the public schedule too.{% else %}They will appear on each team's schedule.{% endif %}
-    Draft events stay staff-only until you do this.
+    They will appear on each team's schedule, and on the public schedule while the tournament is public.
+    Internal events stay staff-only until you do this.
     {% if notify %}
       <span class="d-block mt-1"><strong>This notifies about {{ notify.addresses }} address{{ notify.addresses|pluralize:"es" }}</strong>
         ({{ notify.teams }} team{{ notify.teams|pluralize }}{% if notify.staff %}, {{ notify.staff }} running {{ notify.staff|pluralize:"it,them" }}{% endif %}), in one batched message each within about {{ notify.batch_minutes }} minutes{% if notify.reminders %}, and each gets a reminder before its event{% endif %}.</span>
@@ -17,7 +17,7 @@
     {% endif %}
   </div>
 {% else %}
-  <p class="text-muted">There are no drafts ready to publish.</p>
+  <p class="text-muted">There are no internal events ready to publish.</p>
 {% endif %}
 {% if refused %}
   <div class="alert alert-secondary">
@@ -29,15 +29,6 @@
   {% csrf_token %}
   <input type="hidden" name="series" value="{{ series }}">
   <input type="hidden" name="league" value="{{ league }}">
-  {% if ready %}
-    <div class="mb-3">
-      <label class="form-label" for="p-visibility">Show them to</label>
-      <select id="p-visibility" name="visibility" class="form-select" style="max-width:24rem">
-        <option value="teams"{% if target == "teams" %} selected{% endif %}>The teams (their schedule and portal)</option>
-        <option value="public"{% if target == "public" %} selected{% endif %}>Everyone (also the public schedule)</option>
-      </select>
-    </div>
-  {% endif %}
   <div class="d-flex gap-2">
     {% if ready %}<button type="submit" class="btn btn-primary">Publish {{ ready|length }} event{{ ready|length|pluralize }}</button>{% endif %}
     <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a>

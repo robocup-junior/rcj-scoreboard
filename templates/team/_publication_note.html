@@ -1,0 +1,7 @@
+{% comment %}U006: a host viewing a team whose matches are internal.{% endcomment %}
+{% if internal %}
+<p class="alert alert-info small" role="status" id="team-not-published">
+  Not published yet &ndash; teams can&rsquo;t see these matches ({{ internal }} match{{ internal|pluralize:"es" }}).
+  Publish them from a stage&rsquo;s <em>Publish</em> page (stage progress).
+</p>
+{% endif %}

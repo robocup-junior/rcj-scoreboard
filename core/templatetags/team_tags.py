@@ -78,3 +78,28 @@ def team_portal_actions(context, team):
         "can_create": not tournament.is_archived,
         "csrf_token": context.get("csrf_token"),
     }
+
+
+@register.inclusion_tag("team/_publication_note.html", takes_context=True)
+def team_publication_note(context, team):
+    """For a host viewing a Soccer team: its matches that are still internal (U006)."""
+    if team.league.league_type != League.Type.SOCCER:
+        return {}
+    from django.db.models import Q
+
+    from soccer.models import Match
+
+    internal = (
+        Match.objects.internal()
+        .filter(Q(home_team=team) | Q(away_team=team), is_bye=False)
+        .exclude(status=Match.Status.CANCELLED)
+        .count()
+    )
+    if not internal:
+        return {}
+    league = team.league
+    return {
+        "internal": internal,
+        "tournament": league.tournament,
+        "league": league,
+    }

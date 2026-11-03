@@ -1,9 +1,9 @@
 {# One match row: the field pill in the now-playing list, else the league abbrev when tournament-wide. #}
 <span class="upnext-time">{{ m.scheduled_start|date:"H:i" }}</span>
 <span class="upnext-match">
-  <span class="upnext-team">{{ m.home_label }}</span>
+  <span class="upnext-team">{{ m.public_home_label }}</span>
   <span class="upnext-vs">v</span>
-  <span class="upnext-team">{{ m.away_label }}</span>
+  <span class="upnext-team">{{ m.public_away_label }}</span>
 </span>
 <span class="upnext-meta">
   {% if field_pill %}

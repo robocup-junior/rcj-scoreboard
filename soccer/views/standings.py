@@ -11,11 +11,12 @@ from soccer.models import Match
 
 
 def _selectable_stages(league, current_stage=None):
-    """Non-draft stages plus drafts with a non-bye match; the page's own stage is always kept."""
+    """Stages with a non-bye match (standings are public, never gated by publication); the
+    page's own stage is always kept."""
     stages = list(
         Stage.objects.filter(league=league)
         .annotate(nonbye_match_count=Count("matches", filter=Q(matches__is_bye=False)))
-        .exclude(status=Stage.Status.DRAFT, nonbye_match_count=0)
+        .exclude(nonbye_match_count=0)
         .order_by("order")
     )
     if current_stage is not None and current_stage not in stages:

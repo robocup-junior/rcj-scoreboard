@@ -4,6 +4,7 @@ from django.contrib import messages
 from django.db import IntegrityError, transaction
 from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect
+from django.utils import timezone
 from django.views.generic import TemplateView, View
 from django.views.generic.edit import FormView, UpdateView
 
@@ -28,7 +29,13 @@ from core.mixins import (
     RegionAdminRequiredMixin,
     archived_response,
 )
-from core.models import Team, Tournament, TournamentMembership, VolunteerRequest
+from core.models import (
+    NotificationSettings,
+    Team,
+    Tournament,
+    TournamentMembership,
+    VolunteerRequest,
+)
 from core.nav import NextUrlMixin
 from core.notifications.archive import purge_for_archive as purge_notifications_for_archive
 from core.roles import Cap
@@ -234,6 +241,17 @@ def create_tournament(form: TournamentCreateForm, host) -> Tournament:
             TournamentMembership.objects.create(
                 user=host, tournament=tournament, role=TournamentMembership.Role.HOST
             )
+        # Notifications and public follow are ON for a new tournament (Q6, 2026-11-03). They only
+        # ever concern published items, and the welcome mail waits for the first publish.
+        NotificationSettings.objects.get_or_create(
+            tournament=tournament,
+            defaults={
+                "enabled": True,
+                "public_follow_enabled": True,
+                "enabled_at": timezone.now(),
+                "enabled_by": host,
+            },
+        )
         # The "Start from" template (#310): its tournament-level defaults, then the wizard.
         source_slug = form.cleaned_data.get("copy_from", "")
         template = setup_templates.load(form.cleaned_data.get("start_from", ""))

@@ -25,7 +25,7 @@ def make(tournament, *, teams=(), leagues=(), hour=10, **fields):
         "starts_at": datetime.datetime.combine(day, datetime.time(hour), tzinfo=tz),
         "ends_at": datetime.datetime.combine(day, datetime.time(hour, 15), tzinfo=tz),
         "place": "Room B",
-        "visibility": "public",
+        "visibility": "published",
         "staff": SECRET,
     }
     row = TeamEvent.objects.create(tournament=tournament, **{**defaults, **fields})
@@ -43,10 +43,10 @@ def titles(schedule):
     return [r.title for r in schedule["upcoming"] + schedule["unscheduled"] + schedule["past"]]
 
 
-def test_team_schedule_shows_teams_and_public_events_in_time_order(tournament, league, team):
-    make(tournament, teams=[team], name="Late", hour=14, visibility="teams")
-    make(tournament, leagues=[league], name="Early", hour=9, visibility="public")
-    make(tournament, teams=[team], name="Hidden", visibility="draft")
+def test_team_schedule_shows_published_events_in_time_order(tournament, league, team):
+    make(tournament, teams=[team], name="Late", hour=14, visibility="published")
+    make(tournament, leagues=[league], name="Early", hour=9, visibility="published")
+    make(tournament, teams=[team], name="Hidden", visibility="internal")
     other = TeamFactory(league=LeagueFactory(tournament=tournament))
     make(tournament, teams=[other], name="Someone else")
     rows = [
@@ -56,8 +56,9 @@ def test_team_schedule_shows_teams_and_public_events_in_time_order(tournament, l
     ]
     assert sorted(r.title for r in rows) == ["Early", "Late"]
     assert all(r.venue == "Room B" and r.stage == "Interview" for r in rows)
+    # Two levels only: published events are on the team's page and the public page alike.
     public = titles(team_schedule(team, public=True))
-    assert "Early" in public and "Late" not in public and "Hidden" not in public
+    assert "Early" in public and "Late" in public and "Hidden" not in public
 
 
 def test_cancelled_event_is_marked_for_teams_and_absent_publicly(tournament, team):
@@ -94,7 +95,7 @@ def test_dashboard_lists_only_public_scheduled_events_with_a_flat_query_count(
     tournament.is_public = True
     tournament.save(update_fields=["is_public"])
     make(tournament, leagues=[league], name="Ceremony", kind="award")
-    make(tournament, teams=[team], name="Teams only", visibility="teams")
+    make(tournament, teams=[team], name="Teams only", visibility="internal")
     make(tournament, teams=[team], name="Cancelled", status="cancelled")
     page = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
     client.get(page)
@@ -110,7 +111,7 @@ def test_dashboard_lists_only_public_scheduled_events_with_a_flat_query_count(
 def test_linked_referee_sees_the_event_on_their_own_schedule(client, tournament, team):
     user = UserFactory()
     referee = RefereeFactory(tournament=tournament, user=user)
-    row = make(tournament, teams=[team], name="Jury slot", visibility="draft")
+    row = make(tournament, teams=[team], name="Jury slot", visibility="internal")
     row.staff_referees.add(referee)
     other = RefereeFactory(tournament=tournament)
     client.force_login(user)
@@ -123,7 +124,7 @@ def test_linked_referee_sees_the_event_on_their_own_schedule(client, tournament,
         "tournament:referee_matches", kwargs={"slug": tournament.slug, "pk": referee.pk}
     )
     assert "Jury slot" not in client.get(listing).content.decode()
-    row.visibility = "teams"
+    row.visibility = "published"
     row.save()
     html = client.get(listing).content.decode()
     assert "Jury slot" in html and SECRET not in html
@@ -136,7 +137,7 @@ def test_linked_referee_sees_the_event_on_their_own_schedule(client, tournament,
 def test_linked_account_sees_events_it_runs(client, tournament, team):
     user = UserFactory()
     referee = RefereeFactory(tournament=tournament, user=user)
-    row = make(tournament, teams=[team], name="Award desk", visibility="teams")
+    row = make(tournament, teams=[team], name="Award desk", visibility="published")
     row.staff_users.add(user)
     client.force_login(user)
     html = client.get(

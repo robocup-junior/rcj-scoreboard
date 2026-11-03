@@ -7,7 +7,7 @@ from core.models import StageEntry
 from core.roles import Cap
 from core.team_reach import attach_reach
 from core.todo import TodoContext, league_todo, next_step
-from soccer import run_state
+from soccer import publishing, run_state
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
 from soccer.scoring import result_text
 from soccer.views import autoplace
@@ -164,6 +164,8 @@ class StageProgressView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
                 if state.total == 0
                 else None
             ),
+            # Matches added to a published round wait for "Publish this one too?".
+            prompts=publishing.pending_prompts(stage) if can_schedule else [],
             # The one primary action, from the to-do engine (#386).
             todo_next=self._todo_next(),
             **kwargs,

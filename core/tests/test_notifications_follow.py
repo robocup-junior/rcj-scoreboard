@@ -132,18 +132,18 @@ def test_followers_are_in_the_audience_only_when_confirmed_and_the_feature_is_on
     assert audience(world.tournament) == {}
 
 
-def test_followers_get_public_matches_and_never_draft_stage_matches(world):
+def test_followers_get_published_matches_and_never_internal_ones(world):
     TeamFollow.objects.create(
         tournament=world.tournament,
         team=world.team,
         email="v@example.test",
         confirmed_at=dt.datetime.now(dt.UTC),
     )
-    open_stage = StageFactory(league=world.league, status="open")
-    draft = StageFactory(league=world.league, status="draft")
-    for stage, name in ((open_stage, "PublicRival"), (draft, "DraftRival")):
+    stage = StageFactory(league=world.league)
+    for visibility, name in (("published", "PublicRival"), ("internal", "DraftRival")):
         MatchFactory(
             stage=stage,
+            visibility=visibility,
             home_team=world.team,
             away_team=TeamFactory(league=world.league, name=name),
             scheduled_start=dt.datetime(2030, 3, 14, 14, tzinfo=dt.UTC),
