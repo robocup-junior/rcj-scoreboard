@@ -9,8 +9,8 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0036_stageround_paired_at'),
-        ('soccer', '0044_team_rest'),
+        ('core', '0041_team_follow'),
+        ('soccer', '0050_team_rest'),
     ]
 
     operations = [

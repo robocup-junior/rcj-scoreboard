@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0038_calendar_feeds_soft_blocks'),
+        ('core', '0043_calendar_feeds_soft_blocks'),
     ]
 
     operations = [

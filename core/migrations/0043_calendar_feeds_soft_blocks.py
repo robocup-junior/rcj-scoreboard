@@ -8,7 +8,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0037_calendar_export_link'),
+        ('core', '0042_calendar_export_link'),
     ]
 
     operations = [
