@@ -23,4 +23,7 @@
     {% include "referee/_match_rows.html" with assignments=past %}
   </details>
 {% endif %}
+{% if calendar_action_url %}
+  {% include "ical/_personal_link.html" with cal=calendar action_url=calendar_action_url archived=tournament.is_archived heading="Subscribe" who="your" %}
+{% endif %}
 {% endblock %}

@@ -1,7 +1,7 @@
 """Read-only scan of a tournament's stored schedule for conflicts (#388).
 
 ``detect`` lists what is wrong right now: overlaps on a field, for a team or for a referee,
-a team with less than its rest between matches, a match in a blocked period, a pending
+a team with less than its rest between matches, a match in a blocked period (an error) or a soft one (a warning), a pending
 match before its feeders. Hand edits (confirmed warnings) and "leave flagged" ripple
 choices can leave such rows in a schedule, so the displays use this rather than assuming
 a clean schedule.
@@ -30,6 +30,10 @@ REFEREE_OVERLAP = "referee_overlap"
 BLOCKED_PERIOD = "blocked_period"
 BEFORE_FEEDERS = "before_feeders"
 OUTSIDE_WINDOW = "outside_window"
+SOFT_BLOCK = "soft_block"
+
+#: Problems a host may live with; everything else is an error.
+WARNING_KINDS = frozenset({SOFT_BLOCK})
 
 
 @dataclass(frozen=True)
@@ -38,6 +42,13 @@ class Problem:
     match: Match
     other: Match | None
     detail: str
+    # The event block behind a BLOCKED_PERIOD / SOFT_BLOCK problem.
+    block_id: int | None = None
+
+    @property
+    def severity(self) -> str:
+        """``"warning"`` for a soft block (avoided, allowed), else ``"error"``."""
+        return "warning" if self.kind in WARNING_KINDS else "error"
 
 
 def _span(match):
@@ -102,15 +113,18 @@ def _outside_window(tournament, matches) -> list[Problem]:
     A field with no windows at all is "unconfigured" and allowed (hand-scheduled), as in
     ``placement_conflicts``.
     """
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
     found = []
     for match in matches:
         if match.field is None:
             continue
         windows = [
             (
-                datetime.datetime.combine(w.date, w.starts_at, tzinfo=tz),
-                datetime.datetime.combine(w.date, w.ends_at, tzinfo=tz),
+                datetime.datetime.combine(
+                    w.date, w.starts_at, tzinfo=zoneinfo.ZoneInfo(tournament.timezone)
+                ),
+                datetime.datetime.combine(
+                    w.date, w.ends_at, tzinfo=zoneinfo.ZoneInfo(tournament.timezone)
+                ),
             )
             for w in match.field.availability.all()
         ]
@@ -122,9 +136,47 @@ def _outside_window(tournament, matches) -> list[Problem]:
     return found
 
 
-def _blocked(tournament, matches) -> list[Problem]:
+def detect_for_blocks(tournament, block_ids) -> list[Problem]:
+    """Blocked-period and soft-block problems for just these blocks during feed sync."""
+    block_ids = list(block_ids)
+    if not block_ids:
+        return []
+    days = {
+        block.date for block in EventBlock.objects.filter(pk__in=block_ids, tournament=tournament)
+    }
     tz = zoneinfo.ZoneInfo(tournament.timezone)
-    blocks = list(EventBlock.objects.filter(tournament=tournament, kind=EventBlock.Kind.BLOCKED))
+    low = datetime.datetime.combine(min(days), datetime.time.min, tzinfo=tz)
+    high = datetime.datetime.combine(
+        max(days) + datetime.timedelta(days=2), datetime.time.min, tzinfo=tz
+    )
+    matches = list(
+        Match.objects.filter(
+            stage__league__tournament=tournament,
+            scheduled_start__isnull=False,
+            scheduled_start__gte=low - datetime.timedelta(days=1),
+            scheduled_start__lt=high,
+            is_bye=False,
+        )
+        .exclude(status__in=[Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
+        .select_related(
+            "stage__league__tournament__schedule_template",
+            "stage__league__schedule_overrides",
+            "home_team",
+            "away_team",
+        )
+        .order_by("scheduled_start", "pk")
+    )
+    return _blocked(tournament, matches, only=set(block_ids))
+
+
+def _blocked(tournament, matches, only=None) -> list[Problem]:
+    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    blocks = EventBlock.objects.filter(
+        tournament=tournament, kind__in=[EventBlock.Kind.BLOCKED, EventBlock.Kind.SOFT]
+    )
+    if only is not None:
+        blocks = blocks.filter(pk__in=only)
+    blocks = list(blocks)
     found = []
     for match in matches:
         start, end = _span(match)
@@ -134,7 +186,8 @@ def _blocked(tournament, matches) -> list[Problem]:
             b_start = datetime.datetime.combine(block.date, block.starts_at, tzinfo=tz)
             b_end = datetime.datetime.combine(block.date, block.ends_at, tzinfo=tz)
             if start < b_end and b_start < end:
-                found.append(Problem(BLOCKED_PERIOD, match, None, block.name))
+                kind = SOFT_BLOCK if block.kind == EventBlock.Kind.SOFT else BLOCKED_PERIOD
+                found.append(Problem(kind, match, None, block.name, block_id=block.pk))
     return found
 
 

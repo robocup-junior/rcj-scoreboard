@@ -483,6 +483,10 @@ COMMANDS = {
         "allowed: reads archive state itself: it plans nothing for an archived tournament and "
         "drops its queued mail (core/tests/test_notifications_outbox.py)"
     ),
+    "sync_calendar_feeds": (
+        "allowed: skips archived tournaments itself and records nothing for them "
+        "(core/tests/test_ical_runner.py)"
+    ),
     "audit_schedule_templates": (
         "refused: --repair skips archived tournaments (reported) unless --force "
         "(soccer/tests/test_audit_schedule_templates_command.py)"

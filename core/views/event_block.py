@@ -15,6 +15,7 @@ from django.views.generic.edit import CreateView, UpdateView
 from core.archive_views import TournamentLockedPostMixin
 from core.crud import ConfirmDeleteView, FormPageMixin
 from core.forms.event_block import EventBlockForm
+from core.ical.apply import record_hand_deletion
 from core.mixins import CapabilityRequiredMixin, role_denied_message
 from core.nav import safe_next_url
 from core.roles import Cap
@@ -49,7 +50,7 @@ class EventBlockListView(_BlockAccessMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        blocks = list(self.tournament.event_blocks.select_related("league"))
+        blocks = list(self.tournament.event_blocks.select_related("league", "source"))
         for block in blocks:
             block.editable = self.can_edit(block)
         ctx["days"] = [(day, list(rows)) for day, rows in groupby(blocks, key=lambda b: b.date)]
@@ -151,7 +152,18 @@ class EventBlockDeleteView(_BlockObjectMixin, ConfirmDeleteView):
         return f"Delete block: {self.object.name}"
 
     def get_confirm_warning(self):
-        return (
+        text = (
             "Matches already placed stay where they are; the block just stops applying "
             "to automatic placement."
         )
+        if self.object.source_event_id:
+            text += (
+                " It was imported from a calendar: it stays deleted when the calendar syncs, "
+                "and you can bring it back from the calendar's page (Hidden by hand)."
+            )
+        return text
+
+    def form_valid(self, form):
+        # Runs inside the locked transaction of ``ConfirmDeleteView.post``.
+        record_hand_deletion(self.object, actor=self.request.user)
+        return super().form_valid(form)

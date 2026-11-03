@@ -19,6 +19,8 @@ dependencies = [
     "bleach>=6.4.0",
     "tinycss2>=1.5.1",
     "ortools>=9.15,<10",
+    "icalendar>=7.3.0",
+    "recurring-ical-events>=3.8.2",
 ]
 
 [dependency-groups]

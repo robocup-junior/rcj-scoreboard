@@ -3,4 +3,5 @@
   {% if card.schedule.upcoming %}{% include "team/_appointment.html" with row=card.schedule.upcoming.0 tournament=card.tournament next=True %}<p class="team-picker-zone">All times {{ card.tournament.timezone }}</p>{% elif card.schedule.unscheduled %}<p class="team-picker-empty">{{ card.schedule.unscheduled|length }} appointment{{ card.schedule.unscheduled|length|pluralize }} awaiting a time</p>{% else %}<p class="team-picker-empty">No upcoming appointments</p>{% endif %}
   {% if card.schedule.upcoming or card.schedule.unscheduled or card.schedule.past %}<details class="team-picker-schedule"><summary>View schedule</summary>{% include "team/_schedule.html" with schedule=card.schedule team=card.team tournament=card.tournament %}</details>{% endif %}
 {% include "notifications/_toggle.html" with notify=card.notify %}
+  {% include "ical/_personal_link.html" with cal=card.calendar action_url=card.calendar_action_url archived=card.tournament.is_archived heading="Add to your calendar" who="your team's" %}
 </article>

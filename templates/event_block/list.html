@@ -3,13 +3,16 @@
 {% block tournament_heading %}Event blocks{% endblock %}
 
 {% block tournament_actions %}
+  <a class="btn" href="{% url 'tournament:ical_links' slug=tournament.slug %}">Calendar links</a>
+  {% if "tournament.settings" in caps %}<a class="btn" href="{% url 'tournament:calendar_feeds' slug=tournament.slug %}">Calendar feeds</a>{% endif %}
   {% if can_add %}<a class="btn btn-primary" href="{% url 'tournament:event_block_create' slug=tournament.slug %}">Add block</a>{% endif %}
 {% endblock %}
 
 {% block tournament_content %}
 <p class="text-muted">
   Ceremonies, photos, lunch and notes for the whole event. Blocked periods keep auto-place away
-  (a hand edit asks you to confirm); lunch is a soft window; info blocks change nothing.
+  (a hand edit asks you to confirm); lunch is a soft window for meals; soft blocks are avoided
+  but auto-place may use them, with a warning; info blocks change nothing.
   A block with no league applies to every league.
 </p>
 {% for day, rows in days %}
@@ -24,8 +27,9 @@
           {% for block in rows %}
             <tr>
               <td>{{ block.starts_at|time:"H:i" }}&ndash;{{ block.ends_at|time:"H:i" }}</td>
-              <td class="stack-title">{{ block.name }}</td>
-              <td><span class="pill {% if block.kind == 'blocked' %}accent{% else %}mute{% endif %}">{{ block.kind|capfirst }}</span></td>
+              <td class="stack-title">{{ block.name }}
+                {% if block.source_id %}<div class="text-muted small">Imported from {{ block.source.name }}{% if block.locally_edited %}; edited here, no longer follows the feed{% endif %}{% if block.source_note %} &middot; {{ block.source_note }}{% endif %}</div>{% endif %}</td>
+              <td><span class="pill {% if block.kind == 'blocked' %}accent{% elif block.kind == 'soft' %}warn{% else %}mute{% endif %}">{{ block.kind|capfirst }}</span></td>
               <td>{% if block.league %}{{ block.league.abbrev }}{% else %}Every league{% endif %}</td>
               <td>{% if block.grid_after == 'custom' %}Restarts at {{ block.custom_start|time:"H:i" }}{% elif block.grid_after %}{{ block.get_grid_after_display }}{% else %}&ndash;{% endif %}</td>
               {% if can_add %}

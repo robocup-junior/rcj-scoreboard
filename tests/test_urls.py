@@ -48,6 +48,10 @@ EXPECTED_GATES = {
         "rescue:stage_schedule",
         "tournament:event_block_list",
     },
+    "CapabilityRequiredMixin(SCHEDULE_VIEW; has_required_role=_ObjectAction; capability_league=_ObjectAction)": {
+        "tournament:ical_link_revoke",
+        "tournament:ical_link_rotate",
+    },
     "CapabilityRequiredMixin(SCHEDULE_EDIT; has_required_role=_BlockObjectMixin; capability_league=_BlockObjectMixin)": {
         "tournament:event_block_delete",
         "tournament:event_block_edit",
@@ -172,6 +176,8 @@ EXPECTED_GATES = {
     },
     "CapabilityRequiredMixin(SCHEDULE_VIEW)": {
         "tournament:calendar",
+        "tournament:ical_link_create",
+        "tournament:ical_links",
         "soccer:stage_progress",
     },
     "CapabilityRequiredMixin(SOCCER_INSPECT)": {
@@ -268,6 +274,17 @@ EXPECTED_GATES = {
         "rescue:stage_map_save_as",
     },
     "CapabilityRequiredMixin(TOURNAMENT_SETTINGS)": {
+        "tournament:calendar_feed_block_resync",
+        "tournament:calendar_feed_create",
+        "tournament:calendar_feed_delete",
+        "tournament:calendar_feed_detail",
+        "tournament:calendar_feed_edit",
+        "tournament:calendar_feed_event_kind",
+        "tournament:calendar_feed_event_public",
+        "tournament:calendar_feed_restore_block",
+        "tournament:calendar_feed_preview",
+        "tournament:calendar_feed_sync",
+        "tournament:calendar_feeds",
         "rescue:team_portal_regenerate",
         "tournament:archive",
         "tournament:delete",
@@ -276,6 +293,7 @@ EXPECTED_GATES = {
         "tournament:notification_settings",
     },
     "LoginRequiredMixin": {
+        "core:my_team_calendar",
         "core:my_teams",
         "core:sport_order",
     },
@@ -284,6 +302,9 @@ EXPECTED_GATES = {
     },
     "LoginRequiredVisibleMixin(has_required_role=MyNotificationsView)": {
         "tournament:my_notifications",
+    },
+    "LoginRequiredVisibleMixin(has_required_role=MyMatchesCalendarView)": {
+        "tournament:my_matches_calendar",
     },
     "MatchEditAccessMixin": {
         "soccer:match_edit",
@@ -356,6 +377,7 @@ EXPECTED_GATES = {
         "accounts:verify",
         "android_assetlinks",
         "apple_app_site_association",
+        "core:ical_feed",  # the export token in the URL is the whole credential
         "core:home",
         "core:mail_click",
         "core:mail_open",

@@ -41,7 +41,7 @@ CONTEXTS = (GAMEPLAY, SETUP)
 #: Where a write came from. A marker may name one; otherwise ``source_of`` derives it.
 #: ``portal`` is reserved for writes made through a team or volunteer portal link; nothing
 #: sets it yet.
-SOURCES = ("web", "referee_app", "import", "cli", "portal", "system")
+SOURCES = ("web", "referee_app", "import", "cli", "portal", "system", "ical")
 
 #: Named events. A marker may name one (``match_reopen`` does); otherwise ``classify``
 #: derives it from the entry's changes.
@@ -173,6 +173,11 @@ TAGS: dict[str, Tags] = {
     # One query for the current leagues, on update entries only: a new field has no leagues
     # yet (they are set after the insert, by a link entry that names them).
     "core.EventBlock": Tags(SETUP, leagues=("league_id",)),
+    # Rotating or revoking a team link concerns that team; the whole-event link has neither.
+    "core.CalendarFeed": _none(SETUP, "an import feed applies to the event or to chosen leagues"),
+    "core.CalendarFeedRule": _none(SETUP, "a kind rule of a feed"),
+    "core.HandDeletedBlock": Tags(SETUP, leagues=("league_id",)),
+    "core.CalendarExportLink": Tags(SETUP, leagues=("league_id",), teams=("team_id",)),
     "core.Field": Tags(
         SETUP,
         leagues=("leagues__id",),

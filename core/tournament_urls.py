@@ -3,6 +3,8 @@
 from django.urls import include, path
 
 from core import mail_views
+from core.ical import feed_views as ical_feed_views
+from core.ical import views as ical_views
 from core.notifications import views as notification_views
 from core.views import (
     activity,
@@ -293,12 +295,80 @@ urlpatterns = [
         event_block.EventBlockDeleteView.as_view(),
         name="event_block_delete",
     ),
+    path("calendar/links/", ical_views.ICalLinksView.as_view(), name="ical_links"),
+    path("calendar/links/new/", ical_views.ICalLinkCreateView.as_view(), name="ical_link_create"),
+    path(
+        "calendar/links/<int:pk>/rotate/",
+        ical_views.ICalLinkRotateView.as_view(),
+        name="ical_link_rotate",
+    ),
+    path(
+        "calendar/links/<int:pk>/revoke/",
+        ical_views.ICalLinkRevokeView.as_view(),
+        name="ical_link_revoke",
+    ),
+    path("calendar/feeds/", ical_feed_views.FeedListView.as_view(), name="calendar_feeds"),
+    path(
+        "calendar/feeds/new/",
+        ical_feed_views.FeedCreateView.as_view(),
+        name="calendar_feed_create",
+    ),
+    path(
+        "calendar/feeds/preview/",
+        ical_feed_views.FeedPreviewView.as_view(),
+        name="calendar_feed_preview",
+    ),
+    path(
+        "calendar/feeds/<int:pk>/",
+        ical_feed_views.FeedDetailView.as_view(),
+        name="calendar_feed_detail",
+    ),
+    path(
+        "calendar/feeds/<int:pk>/edit/",
+        ical_feed_views.FeedEditView.as_view(),
+        name="calendar_feed_edit",
+    ),
+    path(
+        "calendar/feeds/<int:pk>/delete/",
+        ical_feed_views.FeedDeleteView.as_view(),
+        name="calendar_feed_delete",
+    ),
+    path(
+        "calendar/feeds/<int:pk>/sync/",
+        ical_feed_views.FeedSyncView.as_view(),
+        name="calendar_feed_sync",
+    ),
+    path(
+        "calendar/feeds/<int:pk>/events/<int:event_pk>/kind/",
+        ical_feed_views.FeedEventKindView.as_view(),
+        name="calendar_feed_event_kind",
+    ),
+    path(
+        "calendar/feeds/<int:pk>/events/<int:event_pk>/public/",
+        ical_feed_views.FeedEventPublicView.as_view(),
+        name="calendar_feed_event_public",
+    ),
+    path(
+        "calendar/feeds/<int:pk>/hidden-by-hand/<int:marker_pk>/restore/",
+        ical_feed_views.FeedRestoreBlockView.as_view(),
+        name="calendar_feed_restore_block",
+    ),
+    path(
+        "calendar/feeds/<int:pk>/blocks/<int:block_pk>/resync/",
+        ical_feed_views.FeedBlockResyncView.as_view(),
+        name="calendar_feed_block_resync",
+    ),
     path("teams/", team.TournamentTeamListView.as_view(), name="team_list_all"),
     path("fields/", include(tournament_field_patterns)),
     path("referees/", include(referee_patterns)),
     path("staff/", staff.StaffRolesView.as_view(), name="staff_roles"),
     path("volunteers/", include(volunteer_patterns)),
     path("my-matches/", referee.MyMatchesView.as_view(), name="my_matches"),
+    path(
+        "my-matches/calendar/",
+        ical_views.MyMatchesCalendarView.as_view(),
+        name="my_matches_calendar",
+    ),
     path("activity/", activity.ActivityListView.as_view(), name="activity"),
     path("activity.csv", activity.ActivityCsvView.as_view(), name="activity_csv"),
     path(

@@ -125,6 +125,9 @@ READ_ONLY = frozenset(
         "tournament:activity",
         "tournament:activity_csv",
         "tournament:event_block_list",
+        "tournament:ical_links",
+        "tournament:calendar_feeds",
+        "tournament:calendar_feed_detail",
         "soccer:landing",
         "soccer:volunteers",
         "rescue:volunteers",
@@ -273,6 +276,19 @@ LOCKED = frozenset(
         "tournament:event_block_create",
         "tournament:event_block_edit",
         "tournament:event_block_delete",
+        "tournament:ical_link_create",
+        "tournament:ical_link_rotate",
+        "tournament:ical_link_revoke",
+        "tournament:my_matches_calendar",
+        "tournament:calendar_feed_create",
+        "tournament:calendar_feed_edit",
+        "tournament:calendar_feed_delete",
+        "tournament:calendar_feed_sync",
+        "tournament:calendar_feed_preview",
+        "tournament:calendar_feed_event_kind",
+        "tournament:calendar_feed_event_public",
+        "tournament:calendar_feed_restore_block",
+        "tournament:calendar_feed_block_resync",
         "soccer:match_schedule",
         "soccer:stage_schedule",
         "soccer:stage_rest_clashes",
@@ -314,6 +330,7 @@ ROOT = {
     "core:shortlink_edit": R_NONE,
     "core:shortlink_delete": R_NONE,
     "core:shortlink_redirect": R_NONE,
+    "core:ical_feed": R_NONE,  # read-only; an archived tournament still serves its feed
     "referee_app_link": R_NONE,
     "android_assetlinks": R_NONE,
     "apple_app_site_association": R_NONE,
@@ -328,6 +345,10 @@ ROOT = {
     "core:notify_confirm": R_PRIVACY,
     "core:notify_follow": R_PRIVACY,
     "core:my_teams": R_NONE,  # lists the caller's teams; writes nothing
+    "core:my_team_calendar": (
+        "locks the team's tournament row and answers 423 when archived "
+        "(core/tests/test_ical_team_referee.py)"
+    ),
     "core:sport_order": R_NONE,  # the user's own sidebar order, not tournament rows
 }
 

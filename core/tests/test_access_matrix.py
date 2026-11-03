@@ -36,6 +36,8 @@ from django.test import Client
 from django.urls import URLPattern, URLResolver, get_resolver, reverse
 from PIL import Image
 
+from core.ical.links import get_or_create_link
+from core.ical_models import CalendarFeed, HandDeletedBlock, ImportedEvent
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
 from core.models import EventBlock, League
 from core.roles import REVIEWER_ROLE, ROLES, Cap, Sport
@@ -188,7 +190,15 @@ SOCCER_ONLY = frozenset(
 
 
 # Routes whose league is the one the object (an event block) belongs to, not one in the URL.
-BLOCK_OWNER_ROUTES = frozenset({"tournament:event_block_edit", "tournament:event_block_delete"})
+BLOCK_OWNER_ROUTES = frozenset(
+    {
+        "tournament:event_block_edit",
+        "tournament:event_block_delete",
+        # A calendar link is owned by its league the same way.
+        "tournament:ical_link_rotate",
+        "tournament:ical_link_revoke",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -215,6 +225,22 @@ CAPABILITIES = {
     "tournament:calendar": CapabilityRule(Cap.SCHEDULE_VIEW, None),
     "tournament:calendar_paint": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
     "tournament:event_block_create": CapabilityRule(Cap.SCHEDULE_EDIT, None),
+    "tournament:calendar_feeds": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:calendar_feed_create": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:calendar_feed_preview": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:calendar_feed_detail": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:calendar_feed_edit": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:calendar_feed_delete": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:calendar_feed_sync": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:calendar_feed_event_kind": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:calendar_feed_event_public": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:calendar_feed_restore_block": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:calendar_feed_block_resync": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:ical_links": CapabilityRule(Cap.SCHEDULE_VIEW, None),
+    "tournament:ical_link_create": CapabilityRule(Cap.SCHEDULE_VIEW, None),
+    # A link's own league decides (the whole-event link: hosts only, tested in test_ical_export.py).
+    "tournament:ical_link_rotate": CapabilityRule(Cap.SCHEDULE_VIEW, "league"),
+    "tournament:ical_link_revoke": CapabilityRule(Cap.SCHEDULE_VIEW, "league"),
     # A block's own league decides who may change it (a block for every league: hosts only,
     # tested in test_event_blocks.py); the matrix world's blocks are one per league.
     "tournament:event_block_edit": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
@@ -512,6 +538,11 @@ EXCEPTIONS: dict[str, Rule] = {
         lambda c, w: c.referee_linked,
         "the caller is a contact of a team here or a linked referee (403 for everyone else)",
     ),
+    "tournament:my_matches_calendar": Rule(
+        lambda c, w: c.referee_linked,
+        "the caller is a referee of this tournament (404 for everyone else, hosts too)",
+        denied=Outcome.NOT_FOUND,
+    ),
     "rescue:my_reviews": Rule(
         lambda c, w: c.reviewer_rows,
         "the caller has a document reviewer row (404 for everyone else, hosts too)",
@@ -532,6 +563,7 @@ G_DEBUG_MEDIA = "debug media"  # only mounted under DEBUG
 GLOBAL = {
     "healthz": G_PUBLIC,
     "core:home": G_PUBLIC,
+    "core:ical_feed": G_PUBLIC,  # the export token in the URL is the credential
     "core:mail_click": G_PUBLIC,  # tracking link, token in the URL
     "core:mail_open": G_PUBLIC,  # tracking pixel, token in the URL
     "core:notify_manage": G_PUBLIC,  # notification manage link, token in the URL
@@ -546,6 +578,7 @@ GLOBAL = {
     "accounts:verify": G_PUBLIC,
     "accounts:logout": G_LOGOUT,
     "core:my_teams": G_SIGNED_IN,  # the teams the user is a contact of
+    "core:my_team_calendar": G_SIGNED_IN,  # a non-contact is sent back with a message
     "core:sport_order": G_SIGNED_IN,  # the user's own sidebar order, any tournament
     "core:tournament_create": G_REGION_ADMIN,
     "core:catigoal_import": G_REGION_ADMIN,
@@ -670,6 +703,11 @@ class World:
     volunteer_role: object
     volunteer_event: object
     event_block: dict  # sport -> a block scoped to that sport's league
+    export_link: dict  # sport -> an active calendar link of that sport's league
+    calendar_feed: object
+    imported_event: object
+    feed_block: object
+    hand_deleted: object
 
 
 def _event_block(tournament, league):
@@ -684,8 +722,46 @@ def _event_block(tournament, league):
     )
 
 
+def _feed_world(tournament):
+    now = datetime.datetime(2026, 11, 1, tzinfo=datetime.UTC)
+    feed = CalendarFeed.objects.create(
+        tournament=tournament, name="Venue", url="https://calendar.example.org/private/x.ics"
+    )
+    event = ImportedEvent.objects.create(
+        feed=feed,
+        uid="u1",
+        summary="Thing",
+        starts_at=now,
+        ends_at=now + datetime.timedelta(hours=1),
+        source_hash="h",
+        kind="info",
+        last_seen_at=now,
+    )
+    block = EventBlock.objects.create(
+        tournament=tournament,
+        name="Thing",
+        date=tournament.start_date,
+        starts_at=datetime.time(9),
+        ends_at=datetime.time(10),
+        kind="info",
+        source=feed,
+        source_event=event,
+    )
+    marker = HandDeletedBlock.objects.create(
+        feed=feed,
+        source_event=event,
+        date=tournament.start_date + datetime.timedelta(days=1),
+        name="Thing",
+        starts_at=datetime.time(9),
+        ends_at=datetime.time(10),
+        kind="info",
+    )
+    return feed, event, block, marker
+
+
 def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
     tournament = TournamentFactory(is_public=public)
+    feed, imported_event, feed_block, hand_deleted = _feed_world(tournament)
     so = LeagueFactory(tournament=tournament, abbrev="SO", league_type=League.Type.SOCCER)
     rl = LeagueFactory(tournament=tournament, abbrev="RL", league_type=League.Type.RESCUE)
 
@@ -777,12 +853,22 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
             SOCCER: _event_block(tournament, so),
             RESCUE: _event_block(tournament, rl),
         },
+        calendar_feed=feed,
+        imported_event=imported_event,
+        feed_block=feed_block,
+        hand_deleted=hand_deleted,
+        export_link={
+            SOCCER: get_or_create_link(tournament, "league", league=so)[0],
+            RESCUE: get_or_create_link(tournament, "league", league=rl)[0],
+        },
     )
 
 
 # What a ``pk`` kwarg means, by where it sits in the pattern (first match wins).
 _PK_KINDS = [
     ("/blocks/<int:pk>/", "event_block"),
+    ("/calendar/links/<int:pk>/", "export_link"),
+    ("/calendar/feeds/<int:pk>/", "calendar_feed"),
     ("/volunteers/setup/roles/<int:pk>/", "volunteer_role"),
     ("/volunteers/setup/events/<int:pk>/", "volunteer_event"),
     ("/volunteers/<int:pk>/", "volunteer"),
@@ -830,6 +916,8 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "volunteer_role": world.volunteer_role,
             "volunteer_event": world.volunteer_event,
             "event_block": world.event_block[sport],
+            "export_link": world.export_link[sport],
+            "calendar_feed": world.calendar_feed,
         }[kind].pk
 
     def file_pk():
@@ -858,6 +946,9 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
         "slot_pk": world.slot.pk,
         "token": world.profile.access_token,
         "key": world.answer_image.access_key,
+        "event_pk": world.imported_event.pk,
+        "block_pk": world.feed_block.pk,
+        "marker_pk": world.hand_deleted.pk,
     }
     kwargs = {}
     for name in route.kwarg_names:
@@ -1356,6 +1447,9 @@ def _global_kwargs(route: Route, world: World) -> dict:
         "app_label": "core",
         "url": "nothing-here/",
     }
+    values["team_pk"] = world.team[SOCCER].pk
+    if route.name == "core:ical_feed":
+        values["token"] = world.export_link[SOCCER].token
     return {name: values[name] for name in route.kwarg_names}
 
 

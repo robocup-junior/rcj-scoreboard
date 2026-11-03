@@ -117,3 +117,17 @@ def test_portal_4xx_through_django_request_logs_no_token(client):
     assert "Not Found: /rescue/team/999999/[redacted]/document/" in output
     assert "<WSGIRequest: GET '/rescue/team/999999/[redacted]/document/'>" in output
     assert "tok-SECRET" not in output
+
+
+@pytest.mark.parametrize(
+    "msg, args",
+    [
+        ("Not Found: /ical/ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_abcde.ics", None),
+        ("%s", ("/ical/ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_abcde.ics",)),
+        ("%(path)s", ({"path": "/t/x/../ical/TOKEN-SECRET.ics"},)),
+    ],
+)
+def test_redacts_calendar_export_token(msg, args):
+    message = _filtered_message(msg, args)
+    assert "SECRET" not in message and "ABCDEF" not in message
+    assert "/ical/[redacted]" in message
