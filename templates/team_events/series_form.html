@@ -9,7 +9,7 @@
 <form method="post" novalidate>
   {% csrf_token %}
   {% include "_error_summary.html" %}
-  {% include "team_events/_warnings.html" with confirm_label="Create anyway" %}
+  {% include "team_events/_warnings.html" %}
   <div class="row g-3">
     <div class="col-12 col-lg-6">
       {% include "tournament/_form_field.html" with field=form.name %}
@@ -54,6 +54,7 @@
   {% endif %}
   <div class="d-flex gap-2 flex-wrap">
     <button type="submit" class="btn {% if plan %}btn-outline-secondary{% else %}btn-primary{% endif %}">{% if plan %}Update preview{% else %}Preview the slots{% endif %}</button>
+    {% if warnings %}<button type="submit" class="btn" name="confirm_overlaps" value="1">Create anyway</button>{% endif %}
     {% if plan and not warnings %}<button type="submit" class="btn btn-primary" name="create" value="1">Create {{ plan.slots|length }} draft events</button>{% endif %}
     <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a>
   </div>
