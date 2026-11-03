@@ -11,15 +11,18 @@ from core.default_roles import configured_keys
 from core.forms import RegionPickerMixin, TimezoneField
 from core.forms.team import PinnedParentUniqueMixin
 from core.models import (
+    SOCCER_GOAL_DIFF_CAP_DEFAULT,
     SOCCER_POINTS_DRAW_DEFAULT,
     SOCCER_POINTS_LOSS_DEFAULT,
     SOCCER_POINTS_WIN_DEFAULT,
+    TIEBREAK_ORDER_DEFAULT,
     League,
     OrganizerRequest,
     Stage,
     StageEntry,
     Team,
     Tournament,
+    validate_tiebreak_order,
 )
 from core.regions import timezone_aliases
 from core.roles import ROLES
@@ -291,6 +294,26 @@ def rescue_subleague_field():
     )
 
 
+class TiebreakOrderField(forms.Field):
+    """``goal_difference, head_to_head`` <-> the model's ordered list of criteria (#432)."""
+
+    def prepare_value(self, value):
+        return ", ".join(value) if isinstance(value, list | tuple) else value
+
+    def to_python(self, value):
+        if isinstance(value, list):
+            return value
+        parts = [
+            p.strip().lower().replace(" ", "_").replace("-", "_")
+            for p in str(value or "").split(",")
+        ]
+        return [p for p in parts if p] or list(TIEBREAK_ORDER_DEFAULT)
+
+    def validate(self, value):
+        super().validate(value)
+        validate_tiebreak_order(value)
+
+
 class LeagueForm(forms.ModelForm):
     """Create or edit a league; ``tournament`` and ``order`` are set by the view.
 
@@ -334,6 +357,26 @@ class LeagueForm(forms.ModelForm):
         label="Goals awarded for a bye",
         help_text="Credited to the team that gets a bye.",
     )
+    goal_diff_cap = forms.IntegerField(
+        initial=SOCCER_GOAL_DIFF_CAP_DEFAULT,
+        required=False,
+        min_value=1,
+        label="Goal difference cap",
+        help_text=(
+            "A game counts for at most this goal difference in the standings: with 10, "
+            "15:3 counts as 13:3. Results keep the actual score. Leave empty for no cap."
+        ),
+    )
+    tiebreak_order = TiebreakOrderField(
+        required=False,
+        initial=", ".join(TIEBREAK_ORDER_DEFAULT),
+        label="Tiebreak order",
+        help_text=(
+            "How teams level on points are separated, in order: goal_difference, "
+            "goals_scored, head_to_head. Teams still level share the place. Leave empty "
+            "for the default."
+        ),
+    )
     rescue_subleague = rescue_subleague_field()
     match_duration_minutes = forms.IntegerField(
         min_value=1,
@@ -367,6 +410,8 @@ class LeagueForm(forms.ModelForm):
             "bye_home_goals",
             "day_starts_at",
             "day_ends_at",
+            "tiebreak_order",
+            "goal_diff_cap",
             "table_type",
         ]
         labels = _DAY_WINDOW_LABELS

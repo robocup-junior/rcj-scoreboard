@@ -92,6 +92,23 @@ row CatiGoal re-published, and the committed result reports the rows
 that turned out unchanged as skipped. The bookkeeping-only write leaves
 no audit entry and does not touch `updated_at`.
 
+## Goal cap: actual vs counted scores (#433)
+
+A league's `goal_diff_cap` (default 10) decides what a game counts for in the standings;
+results store the actual goals. An imported or replayed score is stored exactly as the feed
+gives it and is treated as the **actual** score, so:
+
+- If CatiGoal published scores it had **already cut** to the cap (a 15:3 shown as 13:3), they
+  are stored as 13:3. They sit at the cap, so the standings count them unchanged, and the
+  original actual goals are lost. The replay's standings comparison is then correct, but the
+  match pages show 13:3 as the actual result.
+- If the feed carries the real scores, the standings count the capped score and can differ
+  from CatiGoal's own table when CatiGoal did not cap. The replay report shows such a team's
+  goals as a difference, which is the signal to check the league's cap.
+- The "points do not fit the score" and "score exactly at the cap" confirmations are for
+  hand entry (grid, match form, Ctrl+K popup, referee app warning). Import and replay do not
+  prompt; they write what the feed says.
+
 ## Replaying a past event (end-to-end check, #385)
 
 Two commands run a finished CatiGoal event through the scoreboard and report where the
@@ -115,6 +132,14 @@ missing from the feed are recovered from the published standings.
 `--anonymise` on the export replaces team, school and referee names. The anonymised German
 Open 2026 data is `soccer/tests/data/go2026_replay.json`; its slow test runs with
 `RUN_SLOW_TESTS=1 uv run pytest soccer/tests/test_replay_catigoal.py`.
+
+Tiebreaks (#432): each league has an ordered `tiebreak_order` (goal difference, goals
+scored, head-to-head; default goal difference then head-to-head). CatiGoal used different
+orders in different leagues, so a league entry in the replay JSON may carry
+`"tiebreak_order": [...]`; without it the default applies and the report lists the
+difference (German Open 1vs1 Lightweight: CatiGoal ranks the level top two by goals
+scored). A bye counts as the league's `bye_home_goals` (default 10, i.e. 10:0 and 3
+points); set it to 0 to reproduce CatiGoal's live 0:0 byes.
 
 ## Configuration
 

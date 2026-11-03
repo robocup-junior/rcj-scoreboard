@@ -66,22 +66,21 @@ class ConfirmedCutSnapshot(NamedTuple):
     qualifying_ids: frozenset[int]
 
 
-def _sporting_key(row):
-    return (row.points, row.goal_diff, row.h2h_points, row.h2h_goal_diff)
-
-
 def _detect_cut_tie(rows, *, n):
-    """Teams in the fallback-resolved run straddling ranks N / N+1, or ``[]`` if clean."""
-    if len(rows) <= n:
+    """Teams in the fallback-resolved run straddling ranks N / N+1, or ``[]`` if clean.
+
+    A row is fallback-resolved when it was level with the row above on every criterion of the
+    league's tiebreak order (#432), so the cut is a tie exactly when row N+1 is.
+    """
+    if len(rows) <= n or not rows[n].resolved_by_fallback:
         return []
-    key = _sporting_key(rows[n - 1])
-    if key != _sporting_key(rows[n]):
-        return []
-    # Ranked rows with an equal sporting key are always contiguous.
-    run = [r for r in rows if _sporting_key(r) == key]
-    if not any(r.resolved_by_fallback for r in run):
-        return []
-    return [r.team for r in run]
+    start = n - 1
+    while start > 0 and rows[start].resolved_by_fallback:
+        start -= 1
+    end = n + 1
+    while end < len(rows) and rows[end].resolved_by_fallback:
+        end += 1
+    return [r.team for r in rows[start:end]]
 
 
 def candidate_rows(stage_type: str, source: Stage, rows: list[standings.Row]):
