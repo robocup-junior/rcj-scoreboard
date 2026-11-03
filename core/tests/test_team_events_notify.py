@@ -9,7 +9,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
-from core.models import NotificationDelivery, NotificationSettings, TeamEvent
+from core.models import NotificationSettings, OutboundEmail, TeamEvent
 from core.notifications import optin as optins
 from core.notifications.planner import plan_tournament
 from core.team_events import set_cancelled
@@ -69,7 +69,7 @@ def plan(w, now):
 
 
 def deliveries(kind=None):
-    qs = NotificationDelivery.objects.all()
+    qs = OutboundEmail.objects.filter(kind__in=OutboundEmail.NOTIFICATION_KINDS)
     return qs.filter(kind=kind) if kind else qs
 
 
@@ -167,7 +167,7 @@ def test_other_teams_and_followers_of_a_teams_only_event(world):
     assert all(not i.public for i in items)
     plan(world, at(8))
     plan(world, at(13, 30))
-    assert {d.email for d in deliveries("reminder")} == {"a@example.test"}
+    assert {d.to_email for d in deliveries("reminder")} == {"a@example.test"}
 
 
 def test_public_events_are_flagged_public_for_followers(world):
@@ -271,7 +271,7 @@ def test_staff_get_the_reminder_and_the_change_notice_like_teams_do(world):
     row.staff_referees.add(referee)
     plan(world, at(8))
     plan(world, at(13, 30))
-    reminders = {d.email: d for d in deliveries("reminder")}
+    reminders = {d.to_email: d for d in deliveries("reminder")}
     assert set(reminders) == {"a@example.test", "ref@example.test"}
     mine = reminders["ref@example.test"]
     assert mine.for_referee and mine.subject == "Reminder: Interview in 30 minutes, Room B"
@@ -280,7 +280,7 @@ def test_staff_get_the_reminder_and_the_change_notice_like_teams_do(world):
     row.save()
     plan(world, at(13, 31))
     plan(world, at(13, 45))
-    notices = {d.email: d for d in deliveries("change")}
+    notices = {d.to_email: d for d in deliveries("change")}
     assert set(notices) == {"a@example.test", "ref@example.test"}
     assert "place changed from Room B to Room C" in notices["ref@example.test"].payload["lines"][0]
 
@@ -291,7 +291,7 @@ def test_staff_without_an_opt_in_get_nothing(world):
     row.staff_referees.add(referee)
     plan(world, at(8))
     plan(world, at(13, 30))
-    assert {d.email for d in deliveries("reminder")} == {"a@example.test"}
+    assert {d.to_email for d in deliveries("reminder")} == {"a@example.test"}
 
 
 def test_staff_who_switched_reminders_off_still_get_change_notices(world):
@@ -307,8 +307,8 @@ def test_staff_who_switched_reminders_off_still_get_change_notices(world):
     plan(world, at(9))
     plan(world, at(9, 11))
     plan(world, at(13, 30))
-    assert {d.email for d in deliveries("reminder")} == {"a@example.test"}
-    assert "ref@example.test" in {d.email for d in deliveries("change")}
+    assert {d.to_email for d in deliveries("reminder")} == {"a@example.test"}
+    assert "ref@example.test" in {d.to_email for d in deliveries("change")}
 
 
 def test_a_draft_or_cancelled_event_tells_staff_what_it_tells_teams(world):
@@ -322,7 +322,7 @@ def test_a_draft_or_cancelled_event_tells_staff_what_it_tells_teams(world):
     set_cancelled(world.tournament, draft, cancelled=True)
     plan(world, at(9))
     plan(world, at(9, 11))
-    assert {d.email for d in deliveries("change")} == {"a@example.test", "ref@example.test"}
+    assert {d.to_email for d in deliveries("change")} == {"a@example.test", "ref@example.test"}
     plan(world, at(13, 30))
     assert not deliveries("reminder")
 
@@ -359,8 +359,8 @@ def test_an_account_running_an_event_gets_reminders_and_changes_with_its_own_opt
     plan(world, at(9))
     plan(world, at(9, 11))
     plan(world, at(13, 30))
-    assert "vol@example.test" in {d.email for d in deliveries("change")}
-    assert "vol@example.test" in {d.email for d in deliveries("reminder")}
+    assert "vol@example.test" in {d.to_email for d in deliveries("change")}
+    assert "vol@example.test" in {d.to_email for d in deliveries("reminder")}
 
 
 def test_an_account_without_an_opt_in_is_not_told(world):
@@ -368,7 +368,7 @@ def test_an_account_without_an_opt_in_is_not_told(world):
     make(world).staff_users.add(user)
     plan(world, at(8))
     plan(world, at(13, 30))
-    assert {d.email for d in deliveries("reminder")} == {"a@example.test"}
+    assert {d.to_email for d in deliveries("reminder")} == {"a@example.test"}
 
 
 def test_the_account_may_toggle_its_own_emails_and_a_stranger_may_not(world, client):
@@ -394,5 +394,5 @@ def test_a_host_records_an_accounts_consent_and_it_welcomes_at_once(client, worl
     assert response.status_code == 302
     assert optins.has_active_optin(world.tournament, user.email)
     welcome = deliveries("welcome").get()
-    assert welcome.email == user.email and "log in" in " ".join(welcome.payload["lines"])
+    assert welcome.to_email == user.email and "log in" in " ".join(welcome.payload["lines"])
     assert client.get(url).status_code == 200

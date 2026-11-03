@@ -5,7 +5,7 @@ import datetime as dt
 
 import pytest
 
-from core.models import NotificationDelivery, NotificationSettings
+from core.models import NotificationSettings, OutboundEmail
 from core.notifications import items as items_module
 from core.notifications import optin as optins
 from core.notifications.audience import Audience, FollowerPrefs
@@ -54,7 +54,7 @@ def world(monkeypatch):
 
 
 def reminders():
-    return NotificationDelivery.objects.filter(kind="reminder")
+    return OutboundEmail.objects.filter(kind="reminder")
 
 
 def test_the_item_lead_overrides_the_tournament_lead(world):
