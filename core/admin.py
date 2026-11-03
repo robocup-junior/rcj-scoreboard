@@ -6,7 +6,7 @@ from django.core.exceptions import ValidationError
 
 from core.archive import TournamentArchived, lock_tournament
 from core.contact_retention import purge_unconsented_messaging
-from core.forms.team import TeamContactForm
+from core.forms.team import TeamContactForm, check_unique_contact_emails
 from core.forms.tournament import (
     TiebreakOrderField,
     clean_league_type_scoring,
@@ -251,6 +251,7 @@ class TeamContactInline(admin.TabularInline):
 
             def clean(self):
                 super().clean()
+                check_unique_contact_emails(self)
                 if not self._writes_messaging() or not self.instance.league_id:
                     return
                 # The admin changeform is one transaction, so the lock lasts until the save.

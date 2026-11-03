@@ -228,17 +228,22 @@ class TeamContactForm(forms.ModelForm):
             self._update_errors(error)
 
 
+def check_unique_contact_emails(formset) -> None:
+    """Refuse the same email on two kept rows; shared by the team form and the admin inline."""
+    seen = set()
+    for form in formset.forms:
+        if not form.cleaned_data or form.cleaned_data.get("DELETE"):
+            continue
+        email = form.cleaned_data.get("email", "")
+        if email in seen:
+            raise forms.ValidationError("Each contact email may appear only once per team.")
+        seen.add(email)
+
+
 class ContactFormSet(forms.BaseInlineFormSet):
     def clean(self):
         super().clean()
-        seen = set()
-        for form in self.forms:
-            if not form.cleaned_data or form.cleaned_data.get("DELETE"):
-                continue
-            email = form.cleaned_data.get("email", "")
-            if email in seen:
-                raise forms.ValidationError("Each contact email may appear only once per team.")
-            seen.add(email)
+        check_unique_contact_emails(self)
 
     def save(self, commit=True):
         instances = super().save(commit=False)

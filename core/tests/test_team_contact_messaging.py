@@ -468,3 +468,38 @@ def test_admin_still_saves_contact_names_on_an_archived_tournament(admin_client,
     response = admin_client.post(url, _admin_contact_data(team))
     assert response.status_code == 302
     assert team.contacts.get().email == "late@example.test"
+
+
+def test_admin_inline_refuses_the_same_email_twice(admin_client, team):
+    data = _admin_contact_data(team)
+    data.update(
+        {
+            "contacts-TOTAL_FORMS": "2",
+            "contacts-1-email": "Late@Example.test",
+            "contacts-1-kind": "mentor",
+        }
+    )
+    url = reverse("admin:core_team_change", args=[team.pk])
+    response = admin_client.post(url, data)
+    assert response.status_code == 200
+    assert "Each contact email may appear only once per team." in response.content.decode()
+    assert not team.contacts.exists()
+
+
+def test_admin_inline_allows_a_duplicate_on_a_row_that_is_being_deleted(admin_client, team):
+    kept = _contact(team, "same@example.test")
+    data = _admin_contact_data(team, email="same@example.test")
+    data.update(
+        {
+            "contacts-INITIAL_FORMS": "1",
+            "contacts-TOTAL_FORMS": "2",
+            "contacts-0-id": str(kept.pk),
+            "contacts-0-team": str(team.pk),
+            "contacts-0-DELETE": "on",
+            "contacts-1-email": "same@example.test",
+            "contacts-1-kind": "mentor",
+        }
+    )
+    url = reverse("admin:core_team_change", args=[team.pk])
+    response = admin_client.post(url, data)
+    assert response.status_code == 302, response.content.decode()[:500]
