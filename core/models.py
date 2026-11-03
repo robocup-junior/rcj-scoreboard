@@ -1425,11 +1425,6 @@ audit_register(
 audit_register(
     CalendarExportLink, tournament="tournament", exclude_fields=["token", "last_used_at"]
 )
-audit_register(
-    TeamEvent,
-    tournament="tournament",
-    m2m_fields={"leagues", "teams", "staff_referees", "staff_users"},
-)
 audit_register(VolunteerRole, tournament="tournament")
 audit_register(VolunteerEvent, tournament="tournament")
 audit_register(VolunteerAssignment, tournament="volunteer__tournament")
