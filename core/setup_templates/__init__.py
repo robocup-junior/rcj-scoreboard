@@ -76,13 +76,6 @@ class SoccerSpec:
 
 
 @dataclass(frozen=True)
-class RescueSpec:
-    fields_prefix: str
-    rounds: int | None
-    document_deadline_days_before_start: int | None
-
-
-@dataclass(frozen=True)
 class SetupTemplate:
     key: str
     version: int
@@ -91,7 +84,6 @@ class SetupTemplate:
     hours: tuple[datetime.time, datetime.time] | None
     blocks: tuple[BlockSpec, ...]
     soccer: SoccerSpec
-    rescue: RescueSpec
 
     @property
     def ref(self) -> str:
@@ -142,7 +134,7 @@ def _load_file(path: Path) -> SetupTemplate:
 
 def parse(raw: object, *, source: str = "template") -> SetupTemplate:
     """Build a template from decoded JSON, refusing anything it does not know."""
-    top = _obj(raw, source, {"key", "version", "label", "leagues", "days", "soccer", "rescue"})
+    top = _obj(raw, source, {"key", "version", "label", "leagues", "days", "soccer"})
     key = _str(top, "key", source)
     if not _KEY.fullmatch(key):
         raise TemplateError(f"{source}: key {key!r} must be lowercase letters, digits and dashes")
@@ -172,7 +164,6 @@ def parse(raw: object, *, source: str = "template") -> SetupTemplate:
         hours=hours,
         blocks=blocks,
         soccer=_soccer(top.get("soccer", {}), source),
-        rescue=_rescue(top.get("rescue", {}), source),
     )
 
 
@@ -279,19 +270,4 @@ def _soccer(raw, source: str) -> SoccerSpec:
         tables=tuple(tables),
         profile_name=_str(s, "profile_name", where) if "profile_name" in s else "",
         stage_plan=tuple(plan),
-    )
-
-
-def _rescue(raw, source: str) -> RescueSpec:
-    where = f"{source}: rescue"
-    r = _obj(raw, where, {"fields_prefix", "rounds", "document_deadline_days_before_start"})
-    rounds, deadline = r.get("rounds"), r.get("document_deadline_days_before_start")
-    return RescueSpec(
-        fields_prefix=r.get("fields_prefix", "Field"),
-        rounds=None if rounds is None else _int(rounds, source, "rescue.rounds", low=1),
-        document_deadline_days_before_start=(
-            None
-            if deadline is None
-            else _int(deadline, source, "rescue.document_deadline_days_before_start", low=0)
-        ),
     )

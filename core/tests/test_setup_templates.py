@@ -48,8 +48,6 @@ def test_the_standard_template_has_the_decided_defaults():
         ("Swiss", "swiss", "auto", None, None),
         ("Finals", "single_elim", None, "bracket", 4),
     ]
-    # Rescue values stay open until the rescue committee confirms them.
-    assert (t.rescue.rounds, t.rescue.document_deadline_days_before_start) == (None, None)
 
 
 def test_the_default_template_exists():
@@ -86,7 +84,6 @@ def _broken(mutate):
         (lambda r: r["soccer"]["stage_plan"][0].update(type="ladder"), "type must be"),
         (lambda r: r["soccer"]["stage_plan"][0].update(rounds="many"), "whole number"),
         (lambda r: r["soccer"]["stage_plan"][1].update(format="ladder"), "format must be"),
-        (lambda r: r["rescue"].update(rounds=0), "rescue.rounds"),
     ],
 )
 def test_the_loader_is_strict(mutate, message):

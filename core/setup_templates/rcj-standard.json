@@ -38,10 +38,5 @@
       {"name": "Swiss", "type": "swiss", "rounds": "auto"},
       {"name": "Finals", "type": "single_elim", "format": "bracket", "qualifiers": 4}
     ]
-  },
-  "rescue": {
-    "fields_prefix": "Field",
-    "rounds": null,
-    "document_deadline_days_before_start": null
   }
 }
