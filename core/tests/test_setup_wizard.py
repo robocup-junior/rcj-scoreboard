@@ -55,6 +55,20 @@ def test_the_leagues_step_preticks_the_templates_selectable_leagues(host_client,
     assert form.initial["slot_minutes"] == 40
 
 
+def test_the_leagues_step_offers_rescue_unticked_and_creates_it_when_ticked(host_client, templated):
+    response = host_client.get(_url("leagues", templated))
+    rows = {row["entry"].abbrev: row for row in response.context["form"].rows}
+    assert not rows["RL"]["checked"] and not rows["RSIM"]["checked"]
+    assert "ONSTAGE" not in rows
+    assert b"Rescue Line (RL)" in response.content
+    response = _post(host_client, templated, ["rescue_maze_entry"])
+    assert response.status_code == 302
+    league = templated.leagues.get()
+    assert (league.abbrev, league.league_type) == ("RME", "rescue")
+    assert league.rescue_config.subleague == "maze_entry"
+    assert league.stages.count() == 2
+
+
 def test_without_a_template_nothing_is_preticked(host_client, tournament):
     form = host_client.get(_url("leagues", tournament)).context["form"]
     assert form.initial["leagues"] == []

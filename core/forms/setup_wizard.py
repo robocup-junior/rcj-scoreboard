@@ -23,7 +23,7 @@ class LeaguesStepForm(forms.Form):
         label="Leagues",
         required=False,
         widget=forms.CheckboxSelectMultiple,
-        help_text="Tick the leagues this tournament runs. The others are coming later.",
+        help_text="Tick the leagues this tournament runs. OnStage is coming later.",
     )
     slot_minutes = forms.IntegerField(
         label="Soccer slot length (minutes)",
@@ -64,8 +64,13 @@ class LeaguesStepForm(forms.Form):
         schedule: ScheduleTemplate = tournament.schedule_template
         if not self.is_bound:
             # Only what the picker can create today; the template may list leagues still to come.
+            # Rescue leagues are offered, never pre-ticked.
             preticked = (
-                {k for k in template.preticked if BY_KEY[k].selectable}
+                {
+                    k
+                    for k in template.preticked
+                    if BY_KEY[k].selectable and BY_KEY[k].league_type == "soccer"
+                }
                 if template and not self.existing
                 else set()
             )

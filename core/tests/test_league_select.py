@@ -49,17 +49,17 @@ def _save(client, tournament, ticked=(), page=None):
     return client.post(_url(tournament), {**data, "leagues": list(ticked)})
 
 
-def test_catalog_lists_every_league_and_only_soccer_is_selectable():
+def test_catalog_lists_every_league_and_only_onstage_is_not_selectable():
     assert [(entry.abbrev, entry.selectable) for entry in CATALOG] == [
         ("SIR", True),
         ("SV", True),
         ("SESK", True),
         ("SEIR", True),
-        ("LINE", False),
-        ("LINEE", False),
-        ("MAZE", False),
-        ("MAZEE", False),
-        ("SIM", False),
+        ("RL", True),
+        ("RLE", True),
+        ("RM", True),
+        ("RME", True),
+        ("RSIM", True),
         ("ONSTAGE", False),
         ("ONSTAGEE", False),
     ]
@@ -74,12 +74,13 @@ def test_access(client_for, tournament):
     assert_access(client_for, url, method="post", anon=404, viewer=403, scorer=403, host=302)
 
 
-def test_get_shows_soccer_enabled_and_the_rest_coming_soon(host_client, tournament):
+def test_get_shows_soccer_and_rescue_enabled_and_onstage_coming_soon(host_client, tournament):
     response = host_client.get(_url(tournament))
     rows = _rows(response)
     assert not rows["SV"].disabled
     assert not rows["SV"].checked
-    assert rows["LINE"].disabled
+    assert not rows["RL"].disabled and not rows["RL"].checked
+    assert rows["ONSTAGE"].disabled and rows["ONSTAGEE"].disabled
     assert b"coming soon" in response.content
 
 
@@ -264,27 +265,27 @@ def test_a_taken_name_blocks_the_entry_and_a_forced_tick_creates_nothing(host_cl
 
 
 def test_tampered_ticks_for_disabled_or_unknown_entries_are_ignored(host_client, tournament):
-    host_client.post(_url(tournament), {"leagues": ["LINE", "ONSTAGE", "NOPE"]})
+    host_client.post(_url(tournament), {"leagues": ["ONSTAGE", "ONSTAGEE", "NOPE"]})
     assert _abbrevs(tournament) == []
 
 
 def test_a_coming_soon_league_that_exists_is_never_deleted(host_client, tournament):
-    LeagueFactory(tournament=tournament, abbrev="LINE", name="Rescue Line")
-    row = _rows(host_client.get(_url(tournament)))["LINE"]
+    LeagueFactory(tournament=tournament, abbrev="ONSTAGE", name="OnStage")
+    row = _rows(host_client.get(_url(tournament)))["ONSTAGE"]
     assert (row.checked, row.disabled) == (True, True)
     _save(host_client, tournament)
-    assert _abbrevs(tournament) == ["LINE"]
+    assert _abbrevs(tournament) == ["ONSTAGE"]
 
 
 def test_a_coming_soon_league_that_exists_says_where_to_change_it(host_client, tournament):
-    LeagueFactory(tournament=tournament, abbrev="LINE", name="Rescue Line")
+    LeagueFactory(tournament=tournament, abbrev="ONSTAGE", name="OnStage")
     response = host_client.get(_url(tournament))
     rows = _rows(response)
-    assert "Edit or delete it from the league list" in rows["LINE"].note
-    assert rows["LINEE"].note == ""
+    assert "Edit or delete it from the league list" in rows["ONSTAGE"].note
+    assert rows["ONSTAGEE"].note == ""
     body = response.content.decode()
-    line = body[body.index('id="league-LINE"') : body.index('id="league-LINEE"')]
-    assert 'aria-describedby="league-LINE-note"' in line
+    line = body[body.index('id="league-ONSTAGE"') : body.index('id="league-ONSTAGEE"')]
+    assert 'aria-describedby="league-ONSTAGE-note"' in line
     assert "coming soon" not in line
     assert "coming soon" in body  # still on the leagues that do not exist yet
 
@@ -316,3 +317,44 @@ def test_the_picker_is_the_primary_league_action(host_client, tournament, page):
     assert reverse("tournament:league_create", kwargs={"slug": tournament.slug}) not in (
         primary_links
     )
+
+
+@pytest.mark.parametrize(
+    ("abbrev", "subleague"),
+    [
+        ("RL", "line"),
+        ("RLE", "line_entry"),
+        ("RM", "maze"),
+        ("RME", "maze_entry"),
+        ("RSIM", "simulation"),
+    ],
+)
+def test_ticking_a_rescue_variant_creates_a_working_rescue_league(
+    host_client, tournament, abbrev, subleague
+):
+    response = host_client.post(_url(tournament), {"leagues": [abbrev]})
+    assert response.status_code == 302
+    league = tournament.leagues.get()
+    assert (league.abbrev, league.league_type) == (abbrev, "rescue")
+    assert league.catalog_key.startswith("rescue_")
+    assert league.rescue_config.subleague == subleague
+    assert sorted(league.stages.values_list("name", flat=True)) == [
+        "Main competition",
+        "Technical Challenge",
+    ]
+    page = host_client.get(
+        reverse("tournament:league_detail", kwargs={"slug": tournament.slug, "abbrev": abbrev})
+    )
+    assert page.status_code == 200
+    # Back on the picker the league is a real row, ticked and not "coming soon".
+    assert _rows(host_client.get(_url(tournament)))[abbrev].checked
+
+
+def test_a_created_rescue_league_is_locked_here_by_its_provisioned_stages(host_client, tournament):
+    """Its two stages count as use, as on any league with stages: delete it from its own page."""
+    host_client.post(_url(tournament), {"leagues": ["RL"]})
+    row = _rows(host_client.get(_url(tournament)))["RL"]
+    assert (row.checked, row.disabled) == (True, True)
+    assert "2 stages" in row.blocked
+    _save(host_client, tournament)
+    assert _abbrevs(tournament) == ["RL"]

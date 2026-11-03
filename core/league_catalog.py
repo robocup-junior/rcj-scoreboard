@@ -6,13 +6,17 @@ sharing) and the robot-inspection category that picks its checklist. The league 
 (``/t/<slug>/leagues/select/``) creates a league from a row, and the inspection setup, the
 tables and the retired-name rename command read the same rows.
 
-Only leagues whose type is in ``SELECTABLE_TYPES`` can be picked; the other rows are listed
-so hosts see what is coming, until their league app can be set up from the catalog.
+Only leagues whose type is in ``SELECTABLE_TYPES`` can be picked; the other rows (OnStage) are
+listed so hosts see what is coming, until their league app can be set up from the catalog.
 
-The league codes are PLACEHOLDERS for the soccer rows (``SIR``, ``SV``, ``SESK``, ``SEIR``):
-codes are part of URLs and match codes and never change once a league has one, and the agreed
-codes are still being decided (#379, #308). Change them here before they ship; nothing else
+The league codes are PLACEHOLDERS for the soccer rows (``SIR``, ``SV``, ``SESK``, ``SEIR``) and
+the Rescue rows (``RL``, ``RLE``, ``RM``, ``RME``, ``RSIM``): codes are part of URLs and match
+codes and never change once a league has one, and the agreed codes are still being decided
+(#379, #308; the Rescue people confirm theirs). Change them here before they ship; nothing else
 refers to them.
+
+A Rescue row carries its ``subleague``. Ticking it creates the league exactly as New league does
+(``rescue.league_provisioning``); there is no Rescue-specific setup in the wizard.
 
 A league is matched to its catalog row by ``League.catalog_key`` first, then by name, so a
 hand-made league called "Soccer Entry Lightweight" is still recognised. Retired names
@@ -24,7 +28,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 #: League types a host can create from the catalog today.
-SELECTABLE_TYPES = frozenset({"soccer"})
+SELECTABLE_TYPES = frozenset({"soccer", "rescue"})
 
 
 @dataclass(frozen=True)
@@ -37,6 +41,7 @@ class CatalogLeague:
     inspection_category: str = ""  # a LeagueInspectionProfile.Category value
     robots_per_team: int | None = None
     aliases: tuple[str, ...] = ()  # retired names that are still recognised
+    subleague: str = ""  # a RescueLeagueConfig.Subleague value (rescue)
 
     @property
     def selectable(self) -> bool:
@@ -91,18 +96,27 @@ SOCCER_LEAGUES = (
     ),
 )
 
+RESCUE_LEAGUES = (
+    CatalogLeague("rescue_line", "Rescue Line", "RL", "rescue", subleague="line"),
+    CatalogLeague(
+        "rescue_line_entry", "Rescue Line Entry", "RLE", "rescue", subleague="line_entry"
+    ),
+    CatalogLeague("rescue_maze", "Rescue Maze", "RM", "rescue", subleague="maze"),
+    CatalogLeague(
+        "rescue_maze_entry", "Rescue Maze Entry", "RME", "rescue", subleague="maze_entry"
+    ),
+    CatalogLeague(
+        "rescue_simulation", "Rescue Simulation", "RSIM", "rescue", subleague="simulation"
+    ),
+)
+
 #: Listed on the picker but not yet creatable from it.
 OTHER_LEAGUES = (
-    CatalogLeague("rescue_line", "Rescue Line", "LINE", "rescue"),
-    CatalogLeague("rescue_line_entry", "Rescue Line Entry", "LINEE", "rescue"),
-    CatalogLeague("rescue_maze", "Rescue Maze", "MAZE", "rescue"),
-    CatalogLeague("rescue_maze_entry", "Rescue Maze Entry", "MAZEE", "rescue"),
-    CatalogLeague("rescue_simulation", "Rescue Simulation", "SIM", "rescue"),
     CatalogLeague("onstage", "OnStage", "ONSTAGE", "onstage"),
     CatalogLeague("onstage_entry", "OnStage Entry", "ONSTAGEE", "onstage"),
 )
 
-CATALOG = SOCCER_LEAGUES + OTHER_LEAGUES
+CATALOG = SOCCER_LEAGUES + RESCUE_LEAGUES + OTHER_LEAGUES
 BY_KEY = {entry.key: entry for entry in CATALOG}
 BY_ABBREV = {entry.abbrev: entry for entry in CATALOG}
 

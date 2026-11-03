@@ -28,7 +28,7 @@
   {% include "_error_summary.html" %}
   <fieldset class="mb-3">
     <legend class="h6">{{ form.leagues.label }}</legend>
-    <p class="form-text">These are the standard RoboCupJunior Soccer leagues, and all four start ticked. Untick any that your event does not run. A league that already has teams, stages or fields stays ticked here. You will be asked to confirm before a league is left out.</p>
+    <p class="form-text">The four Soccer leagues start ticked; untick any that your event does not run. The Rescue leagues are there to tick if you run them. Their codes are placeholders until the Rescue organisers confirm them. A league that already has teams, stages or fields stays ticked here. You will be asked to confirm before a league is left out.</p>
     {% for field_error in form.leagues.errors %}<div class="invalid-feedback d-block">{{ field_error }}</div>{% endfor %}
     {% for row in form.rows %}
       <div class="form-check">
