@@ -1,5 +1,5 @@
 /**
- * Visual block/question builder for RescueDocumentConfig, replacing the
+ * Visual block/question builder for DocumentConfig, replacing the
  * v1 raw-JSON textarea with add/remove/reorder controls and per-type
  * fields -- mirrors the source CMS's Angular block/question editor
  * (rcj-rescue-cms-1/views/document/form_editor.pug) minus the pieces
@@ -35,7 +35,7 @@
   const questionTemplate = document.querySelector("template[data-question-template]");
   const optionTemplate = document.querySelector("template[data-option-template]");
 
-  const FILE_TYPES = new Set(["picture", "movie", "pdf", "zip"]);
+  const FILE_TYPES = new Set(["picture", "movie", "pdf", "zip", "file"]);
 
   function uid() {
     if (window.crypto && crypto.randomUUID) return crypto.randomUUID();

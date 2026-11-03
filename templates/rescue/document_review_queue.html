@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load document_tags %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
@@ -7,9 +8,9 @@
 
 {% block tournament_actions %}
   {% if is_host %}
-    <a class="btn btn-outline-secondary" href="{% url 'rescue:document_review_config' slug=tournament.slug abbrev=league.abbrev %}">Review config</a>
-    <a class="btn btn-outline-secondary" href="{% url 'rescue:document_review_assignments' slug=tournament.slug abbrev=league.abbrev %}">Assignments</a>
-    <a class="btn btn-outline-secondary" href="{% url 'rescue:document_review_status' slug=tournament.slug abbrev=league.abbrev %}">Review status</a>
+    <a class="btn btn-outline-secondary" href="{% review_url 'config' league %}">Review config</a>
+    <a class="btn btn-outline-secondary" href="{% review_url 'assignments' league %}">Assignments</a>
+    <a class="btn btn-outline-secondary" href="{% review_url 'status' league %}">Review status</a>
   {% endif %}
 {% endblock %}
 
@@ -38,7 +39,7 @@
         <tbody>
           {% for row in rows %}
             <tr>
-              <td>{{ row.team.name }}</td>
+              <td>{{ row.team.name }}{% if row.conflict %} <span class="pill mute" title="{{ row.conflict|join:'; ' }}">Conflict of interest</span>{% endif %}</td>
               <td>
                 {% if row.document.answers or row.document.has_files %}<span class="pill accent">Has answers</span>
                 {% else %}<span class="pill mute">No submission</span>{% endif %}
@@ -49,7 +50,7 @@
                 {% else %}<span class="pill mute">Not started</span>{% endif %}
               </td>
               <td style="text-align:right">
-                <a class="btn btn-sm" href="{% url 'rescue:document_review_team' slug=tournament.slug abbrev=league.abbrev team_pk=row.team.pk %}">Review</a>
+                {% if not row.conflict %}<a class="btn btn-sm" href="{% review_url 'team' league team_pk=row.team.pk %}">Review</a>{% endif %}
               </td>
             </tr>
           {% endfor %}

@@ -24,6 +24,9 @@ _VOLUNTEERS = Section("volunteers", "Volunteers", "tournament:volunteer_list")
 _RESCUE = Section("rescue", "Rescue", "rescue:landing")
 _SOCCER = Section("soccer", "Soccer", "soccer:landing")
 _MY_REVIEWS = Section("my_reviews", "My reviews", "rescue:my_reviews")
+_MY_MATERIAL_REVIEWS = Section(
+    "my_material_reviews", "My materials reviews", "materials:my_reviews"
+)
 _STAFF = Section("staff", "Users & roles", "tournament:staff_roles")
 _MAIL = Section("mail", "Mail", "tournament:mail_sent_log")
 _ACTIVITY = Section("activity", "Activity", "tournament:activity")
@@ -46,6 +49,7 @@ _EXACT: dict[str, Section] = {
     "tournament:staff_roles": _STAFF,
     "tournament:activity": _ACTIVITY,
     "rescue:my_reviews": _MY_REVIEWS,
+    "materials:my_reviews": _MY_MATERIAL_REVIEWS,
     "soccer:results_entry": _RESULTS,
     "soccer:dashboard_jump_to_match": _RESULTS,
     "soccer:landing": _SOCCER,
@@ -68,6 +72,7 @@ _PREFIXES: tuple[tuple[str, Section], ...] = (
     ("tournament:ical_", _EVENT_BLOCKS),
     ("tournament:calendar_feed", _EVENT_BLOCKS),
     ("rescue:", _RESCUE),
+    ("materials:", _SOCCER),
     # Field time windows, not referee ones (those are ``referee_availability_*``).
     ("tournament:field_", _FIELDS),
     ("tournament:availability_", _FIELDS),

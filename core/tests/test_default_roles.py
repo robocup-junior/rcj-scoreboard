@@ -27,7 +27,7 @@ from tests.audit_guard import unlogged_writes
 pytestmark = pytest.mark.django_db
 
 ALL = set(ROLES)
-SOCCER_PEER = {"soccer.scorekeeper", "soccer.inspector"}
+SOCCER_PEER = {"soccer.scorekeeper", "soccer.inspector", "soccer.reviewer"}
 
 
 def _url(name, tournament, **kwargs):

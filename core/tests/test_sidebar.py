@@ -144,10 +144,11 @@ def test_nav_query_count(public_tournament, django_assert_num_queries):
     user = UserFactory()
     nav_for(user, dashboard(public_tournament))
     # visible tournaments, region admin, membership, leagues, stages, teams, filtered
-    # lists, referee, staff grants (no rescue league here, so no reviewer lookup).
+    # lists, referee, staff grants, reviewer rows (a league to review in: soccer reviewers
+    # exist since #402).
     # A fresh user object: the referee lookup is remembered per request (shared with the view).
     user = type(user).objects.get(pk=user.pk)
-    with django_assert_num_queries(9):
+    with django_assert_num_queries(10):
         ctx = nav_for(user, dashboard(public_tournament))
         for league in ctx["nav_tournament_leagues"]:
             list(league.nav_stages)

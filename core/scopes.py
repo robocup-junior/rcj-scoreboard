@@ -14,11 +14,11 @@ from core.models import (
     User,
 )
 from core.roles import (
-    REVIEWER_ROLE,
+    REVIEWER_CAPS,
+    REVIEWER_ROLES,
     ROLES,
     Cap,
     Role,
-    Sport,
 )
 
 
@@ -82,7 +82,8 @@ class StaffSnapshot:
 
     everything: bool = False  # site admin, region admin or host
     grants: frozenset[str] = frozenset()  # role keys
-    reviewed: frozenset[int] = frozenset()  # league ids with a RescueDocumentReviewer row
+    reviewed: frozenset[int] = frozenset()  # league ids with a DocumentReviewer row
+    reviewed_sports: frozenset[str] = frozenset()  # the sports of those leagues
 
     def caps(self, league: League | None = None, sport: str | None = None) -> frozenset[Cap]:
         """Capabilities in ``league`` (or anywhere in ``sport``, or anywhere at all)."""
@@ -98,9 +99,9 @@ class StaffSnapshot:
         if league is not None:
             reviews = league.pk in self.reviewed
         else:
-            reviews = bool(self.reviewed) and sport in (None, Sport.RESCUE)
+            reviews = bool(self.reviewed) and (sport is None or sport in self.reviewed_sports)
         if reviews:
-            caps |= ROLES[REVIEWER_ROLE].caps
+            caps |= REVIEWER_CAPS
         return frozenset(caps)
 
     @property
@@ -110,8 +111,7 @@ class StaffSnapshot:
 
     def role_labels(self) -> list[str]:
         keys = set(self.grants)
-        if self.reviewed:
-            keys.add(REVIEWER_ROLE)
+        keys |= {REVIEWER_ROLES[s] for s in self.reviewed_sports if s in REVIEWER_ROLES}
         return [role.label for key, role in ROLES.items() if key in keys]
 
 
@@ -153,19 +153,23 @@ def staff_snapshot(
         grants=frozenset(
             StaffGrant.objects.filter(user=user, **where).values_list("role", flat=True)
         ),
-        reviewed=_reviewed_leagues(user, **where) if with_reviews else frozenset(),
+        **(_reviewed_leagues(user, **where) if with_reviews else {}),
     )
 
 
-def _reviewed_leagues(user: User, **where) -> frozenset[int]:
-    from rescue.models import RescueDocumentReviewer
+def _reviewed_leagues(user: User, **where) -> dict:
+    from rescue.models import DocumentReviewer
 
     where = {f"league__{key}": value for key, value in where.items()}
-    return frozenset(
-        RescueDocumentReviewer.objects.filter(user=user, **where).values_list(
-            "league_id", flat=True
+    rows = list(
+        DocumentReviewer.objects.filter(user=user, **where).values_list(
+            "league_id", "league__league_type"
         )
     )
+    return {
+        "reviewed": frozenset(pk for pk, _ in rows),
+        "reviewed_sports": frozenset(sport for _, sport in rows),
+    }
 
 
 def can(
@@ -178,9 +182,7 @@ def can(
 ) -> bool:
     """Whether the caller holds ``cap`` in ``league`` (or anywhere in ``sport``, or
     anywhere in the tournament when neither is given)."""
-    snapshot = staff_snapshot(
-        user_or_token, tournament, with_reviews=cap in ROLES[REVIEWER_ROLE].caps
-    )
+    snapshot = staff_snapshot(user_or_token, tournament, with_reviews=cap in REVIEWER_CAPS)
     return cap in snapshot.caps(league, sport)
 
 

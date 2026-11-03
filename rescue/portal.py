@@ -16,6 +16,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.generic import View
 
 from core.archive import lock_tournament
+from core.audit import audit_context
 from core.mixins import CapabilityRequiredMixin, archive_lock
 from core.models import League, Team, Tournament
 from core.roles import Cap, Sport
@@ -38,6 +39,20 @@ class TeamServicesRequiredMixin(CapabilityRequiredMixin):
         return Cap.RESCUE_TEAM_SERVICES in self.staff.caps(league)
 
 
+class TeamResourcesRequiredMixin(CapabilityRequiredMixin):
+    """Staff pages for the Cabinet and surveys (#402): hosts and the committee of any sport.
+
+    ``Cap.TEAM_RESOURCES`` is checked anywhere in the tournament; pages that show or change
+    one league's data narrow it with ``can_use_league``, so a committee only reaches the
+    leagues of its own sport. Rescue's committee holds it as before."""
+
+    required_caps = Cap.TEAM_RESOURCES
+    capability_sport = None
+
+    def can_use_league(self, league):
+        return Cap.TEAM_RESOURCES in self.staff.caps(league)
+
+
 def get_or_create_team_profile(team):
     """Lazily create a RescueTeamProfile the first time a self-service
     feature needs one for ``team``. Teams created through the normal Team
@@ -48,19 +63,24 @@ def get_or_create_team_profile(team):
     return profile
 
 
+def portal_home_path(team, token):
+    """The portal home of ``team``: the neutral ``materials:`` path for every sport but Rescue,
+    whose own ``rescue/team/...`` links keep working."""
+    name = (
+        "rescue:team_portal_home"
+        if team.league.league_type == League.Type.RESCUE
+        else "materials:team_portal_home"
+    )
+    return reverse(
+        name, kwargs={"slug": team.league.tournament.slug, "team_pk": team.pk, "token": token}
+    )
+
+
 def team_portal_url(request, team):
     """Absolute portal-home URL for ``team``. Creates the profile on first use, so only
     call it from a write (a POST); GET pages read tokens themselves."""
     profile = get_or_create_team_profile(team)
-    path = reverse(
-        "rescue:team_portal_home",
-        kwargs={
-            "slug": team.league.tournament.slug,
-            "team_pk": team.pk,
-            "token": profile.access_token,
-        },
-    )
-    return request.build_absolute_uri(path)
+    return request.build_absolute_uri(portal_home_path(team, profile.access_token))
 
 
 class TeamPortalMixin:
@@ -82,12 +102,13 @@ class TeamPortalMixin:
                 raise Http404
             # The address is checked afresh for each read, upload and download.
             contact_access = linked_teams(request.user).filter(pk=self.team.pk).exists()
-            staff_access = can(
-                request.user, self.tournament, Cap.RESCUE_TEAM_SERVICES, league=self.team.league
+            # Every team has a portal. Staff of the team's sport: Rescue team services, or the
+            # documents capability (soccer materials).
+            staff_access = any(
+                can(request.user, self.tournament, cap, league=self.team.league)
+                for cap in (Cap.RESCUE_TEAM_SERVICES, Cap.TEAM_RESOURCES, Cap.DOCS_CONFIGURE)
             )
-            if self.team.league.league_type != League.Type.RESCUE or not (
-                contact_access or staff_access
-            ):
+            if not (contact_access or staff_access):
                 raise Http404
             self.profile = self._account_profile()
         else:
@@ -99,17 +120,18 @@ class TeamPortalMixin:
                 raise Http404 from None
         # The credential (private link or account) is the role check here, so the archive
         # lock comes right after it, for both.
-        home = reverse(
-            "rescue:team_portal_home",
-            kwargs={
-                "slug": self.tournament.slug,
-                "team_pk": self.team.pk,
-                "token": self.portal_token,
-            },
-        )
+        home = portal_home_path(self.team, self.portal_token)
         if locked := archive_lock(self, request, self.tournament, back_url=home):
             return locked
-        return super().dispatch(request, *args, **kwargs)
+        # Every write of a portal request names the team's portal; the actor stays the
+        # signed-in contact in account mode, and is nobody on a private link.
+        with audit_context(
+            additional_data={
+                "source": "portal",
+                "via_portal": {"team": self.team.pk, "name": self.team.name},
+            }
+        ):
+            return super().dispatch(request, *args, **kwargs)
 
     #: A view that renders without touching the profile sets this, so a first visit
     #: through an account does not write on a GET (see ``TeamPortalHomeView``).
@@ -175,13 +197,14 @@ class TeamPortalCreateView(TeamServicesRequiredMixin, View):
     """
 
     http_method_names = ["post", "options"]
+    league_type = League.Type.RESCUE
 
     def post(self, request, *args, **kwargs):
         team = get_object_or_404(
             Team,
             pk=self.kwargs["team_pk"],
             league__tournament=self.tournament,
-            league__league_type=League.Type.RESCUE,
+            league__league_type=self.league_type,
         )
         if not self.can_use_league(team.league):
             raise PermissionDenied(
@@ -202,6 +225,17 @@ class TeamPortalCreateView(TeamServicesRequiredMixin, View):
         )
 
 
+class SoccerTeamPortalCreateView(TeamPortalCreateView):
+    """The same for soccer teams: hosts and anyone who sets up the materials."""
+
+    required_caps = Cap.DOCS_CONFIGURE
+    capability_sport = Sport.SOCCER
+    league_type = League.Type.SOCCER
+
+    def can_use_league(self, league):
+        return Cap.DOCS_CONFIGURE in self.staff.caps(league)
+
+
 class TeamPortalRegenerateView(CapabilityRequiredMixin, View):
     """Only hosts can revoke private links. Rotation leaves account access intact."""
 
@@ -212,7 +246,6 @@ class TeamPortalRegenerateView(CapabilityRequiredMixin, View):
             Team,
             pk=self.kwargs["team_pk"],
             league__tournament=self.tournament,
-            league__league_type=League.Type.RESCUE,
         )
 
     def get(self, request, *args, **kwargs):

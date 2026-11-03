@@ -278,6 +278,27 @@ TAGS: dict[str, Tags] = {
     "rescue.RescueField": _none(SETUP, "a Rescue field, not a core Field (plan Q6)"),
     "rescue.RescueMap": Tags(SETUP, leagues=("stage__league_id",)),
     "rescue.RescueRun": Tags(GAMEPLAY, leagues=("stage__league_id",), teams=("team_id",)),
+    "soccer.AwardScore": Tags(SETUP, leagues=("team__league_id",), teams=("team_id",)),
+    "rescue.DocumentConfig": Tags(SETUP, leagues=("league_id",)),
+    "rescue.TeamDocument": Tags(
+        SETUP, leagues=("profile__team__league_id",), teams=("profile__team_id",)
+    ),
+    "rescue.DocumentFile": Tags(
+        SETUP,
+        leagues=("document__profile__team__league_id",),
+        teams=("document__profile__team_id",),
+    ),
+    "rescue.DocumentReviewer": Tags(ACCESS, leagues=("league_id",)),
+    "rescue.DocumentReview": Tags(
+        SETUP,
+        leagues=("document__profile__team__league_id",),
+        teams=("document__profile__team_id",),
+    ),
+    "rescue.ReviewBlock": Tags(SETUP, leagues=("league_id",)),
+    "rescue.ReviewQuestion": Tags(SETUP, leagues=("review_block__league_id",)),
+    "rescue.ReviewAssignment": Tags(
+        ACCESS, leagues=("review_block__league_id",), teams=("team_id",)
+    ),
     "rescue.RescueTeamProfile": Tags(ACCESS, leagues=("team__league_id",), teams=("team_id",)),
 }
 

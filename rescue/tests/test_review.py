@@ -1,6 +1,6 @@
 """Regression tests for the review-rubric slice (rescue/review.py).
 
-Scope: ``RescueReviewBlock``/``RescueReviewQuestion``/``RescueReviewAssignment``
+Scope: ``ReviewBlock``/``ReviewQuestion``/``ReviewAssignment``
 model constraints and ``clean()`` validation, the
 ``validate_review_blocks_payload``/``sync_review_blocks`` config-builder
 pair, ``compute_document_scores``
@@ -24,12 +24,12 @@ from django.utils import timezone
 
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
 from rescue.models import (
-    RescueDocumentReviewer,
+    DocumentReviewer,
     RescueRankingConfig,
-    RescueReviewAssignment,
-    RescueReviewBlock,
-    RescueReviewQuestion,
     RescueRun,
+    ReviewAssignment,
+    ReviewBlock,
+    ReviewQuestion,
 )
 from rescue.portal import get_or_create_team_profile
 from rescue.ranking import compute_ranking
@@ -59,15 +59,15 @@ pytestmark = pytest.mark.django_db
 
 
 def _document_for(team, **kwargs):
-    """A saved RescueTeamDocument for `team`, via the same
+    """A saved TeamDocument for `team`, via the same
     get_or_create_team_profile() path the portal views use."""
     profile = get_or_create_team_profile(team)
     return RescueTeamDocumentFactory(profile=profile, **kwargs)
 
 
 def _score_setup(weight=1):
-    """One league with a single RescueReviewBlock (given `weight`) holding
-    one 0-10 scale RescueReviewQuestion -- the fixed rubric shape items
+    """One league with a single ReviewBlock (given `weight`) holding
+    one 0-10 scale ReviewQuestion -- the fixed rubric shape items
     (6)(a)-(g) below score against."""
     league = LeagueFactory()
     block = RescueReviewBlockFactory(league=league, weight=weight)
@@ -128,7 +128,7 @@ def test_review_block_same_client_key_allowed_across_leagues():
     RescueReviewBlockFactory(client_key="b1")
     other_league = LeagueFactory()
     RescueReviewBlockFactory(league=other_league, client_key="b1")  # must not raise
-    assert RescueReviewBlock.objects.filter(client_key="b1").count() == 2
+    assert ReviewBlock.objects.filter(client_key="b1").count() == 2
 
 
 def test_review_question_block_client_key_must_be_unique():
@@ -142,7 +142,7 @@ def test_review_question_same_client_key_allowed_across_blocks():
     RescueReviewQuestionFactory(client_key="q1")
     other_block = RescueReviewBlockFactory()
     RescueReviewQuestionFactory(review_block=other_block, client_key="q1")  # must not raise
-    assert RescueReviewQuestion.objects.filter(client_key="q1").count() == 2
+    assert ReviewQuestion.objects.filter(client_key="q1").count() == 2
 
 
 def test_review_assignment_team_scoped_duplicate_rejected():
@@ -175,7 +175,7 @@ def test_review_assignment_same_reviewer_block_different_teams_allowed():
     RescueReviewAssignmentFactory(
         review_block=block, reviewer=reviewer, team=team_b
     )  # must not raise
-    assert RescueReviewAssignment.objects.filter(review_block=block, reviewer=reviewer).count() == 2
+    assert ReviewAssignment.objects.filter(review_block=block, reviewer=reviewer).count() == 2
 
 
 # ---------------------------------------------------------------------------
@@ -185,7 +185,7 @@ def test_review_assignment_same_reviewer_block_different_teams_allowed():
 
 def test_review_question_clean_rejects_scale_least_equal_to_scale_most():
     block = RescueReviewBlockFactory()
-    question = RescueReviewQuestion(
+    question = ReviewQuestion(
         review_block=block, client_key="q1", title="Q", scale_least=5, scale_most=5
     )
     with pytest.raises(ValidationError) as exc:
@@ -195,7 +195,7 @@ def test_review_question_clean_rejects_scale_least_equal_to_scale_most():
 
 def test_review_question_clean_rejects_scale_least_greater_than_scale_most():
     block = RescueReviewBlockFactory()
-    question = RescueReviewQuestion(
+    question = ReviewQuestion(
         review_block=block, client_key="q1", title="Q", scale_least=10, scale_most=1
     )
     with pytest.raises(ValidationError) as exc:
@@ -205,7 +205,7 @@ def test_review_question_clean_rejects_scale_least_greater_than_scale_most():
 
 def test_review_question_clean_accepts_valid_scale_range():
     block = RescueReviewBlockFactory()
-    question = RescueReviewQuestion(
+    question = ReviewQuestion(
         review_block=block, client_key="q1", title="Q", scale_least=1, scale_most=6
     )
     question.full_clean()  # must not raise
@@ -215,7 +215,7 @@ def test_review_assignment_clean_rejects_team_from_different_league():
     block = RescueReviewBlockFactory()
     reviewer = RescueDocumentReviewerFactory(league=block.league)
     other_team = TeamFactory()  # own LeagueFactory -> different league
-    assignment = RescueReviewAssignment(review_block=block, reviewer=reviewer, team=other_team)
+    assignment = ReviewAssignment(review_block=block, reviewer=reviewer, team=other_team)
     with pytest.raises(ValidationError) as exc:
         assignment.full_clean()
     assert "team" in exc.value.error_dict
@@ -224,7 +224,7 @@ def test_review_assignment_clean_rejects_team_from_different_league():
 def test_review_assignment_clean_rejects_reviewer_granted_for_different_league():
     block = RescueReviewBlockFactory()
     other_reviewer = RescueDocumentReviewerFactory()  # own LeagueFactory -> different league
-    assignment = RescueReviewAssignment(review_block=block, reviewer=other_reviewer)
+    assignment = ReviewAssignment(review_block=block, reviewer=other_reviewer)
     with pytest.raises(ValidationError) as exc:
         assignment.full_clean()
     assert "reviewer" in exc.value.error_dict
@@ -234,7 +234,7 @@ def test_review_assignment_clean_accepts_matching_league_team_and_reviewer():
     block = RescueReviewBlockFactory()
     reviewer = RescueDocumentReviewerFactory(league=block.league)
     team = TeamFactory(league=block.league)
-    assignment = RescueReviewAssignment(review_block=block, reviewer=reviewer, team=team)
+    assignment = ReviewAssignment(review_block=block, reviewer=reviewer, team=team)
     assignment.full_clean()  # must not raise
 
 
@@ -349,7 +349,7 @@ def test_sync_creates_blocks_and_questions_with_correct_field_values():
 
     sync_review_blocks(league, payload)
 
-    blocks = list(RescueReviewBlock.objects.filter(league=league).order_by("order"))
+    blocks = list(ReviewBlock.objects.filter(league=league).order_by("order"))
     assert [b.client_key for b in blocks] == ["b1", "b2"]
     b1, b2 = blocks
     assert b1.title == "Block One"
@@ -394,8 +394,8 @@ def test_sync_again_updates_in_place_deletes_dropped_cascades_and_adds_new():
     ]
     sync_review_blocks(league, initial_payload)
 
-    keep_block = RescueReviewBlock.objects.get(league=league, client_key="b1")
-    drop_block = RescueReviewBlock.objects.get(league=league, client_key="b2")
+    keep_block = ReviewBlock.objects.get(league=league, client_key="b1")
+    drop_block = ReviewBlock.objects.get(league=league, client_key="b2")
     keep_pk = keep_block.pk
     drop_block_pk = drop_block.pk
     drop_question_pk = drop_block.questions.get().pk
@@ -421,14 +421,12 @@ def test_sync_again_updates_in_place_deletes_dropped_cascades_and_adds_new():
     assert keep_block.pk == keep_pk  # updated in place, not recreated
     assert keep_block.title == "Renamed"
 
-    assert not RescueReviewBlock.objects.filter(pk=drop_block_pk).exists()
-    assert not RescueReviewQuestion.objects.filter(pk=drop_question_pk).exists()
-    assert not RescueReviewAssignment.objects.filter(pk=assignment_pk).exists()
+    assert not ReviewBlock.objects.filter(pk=drop_block_pk).exists()
+    assert not ReviewQuestion.objects.filter(pk=drop_question_pk).exists()
+    assert not ReviewAssignment.objects.filter(pk=assignment_pk).exists()
 
-    assert RescueReviewBlock.objects.filter(
-        league=league, client_key="b3", title="New Block"
-    ).exists()
-    assert RescueReviewBlock.objects.filter(league=league).count() == 2
+    assert ReviewBlock.objects.filter(league=league, client_key="b3", title="New Block").exists()
+    assert ReviewBlock.objects.filter(league=league).count() == 2
 
 
 # ---------------------------------------------------------------------------
@@ -481,7 +479,7 @@ def test_document_score_ignores_review_from_reviewer_since_revoked():
     team = TeamFactory(league=league)
     document = _document_for(team)
     reviewer_user = _submit_review(document, question, 10, league=league)
-    RescueDocumentReviewer.objects.filter(user=reviewer_user, league=league).delete()
+    DocumentReviewer.objects.filter(user=reviewer_user, league=league).delete()
 
     result = compute_document_scores(league)[team.id]
     assert result["block_titles"][0]["raw_score"] == Decimal(0)
@@ -538,7 +536,7 @@ def test_document_score_applies_penalty_percent_multiplier():
 
 
 def test_document_scores_for_league_returns_zero_row_per_team_with_no_blocks():
-    """No RescueReviewBlock at all for the league -> every team still
+    """No ReviewBlock at all for the league -> every team still
     gets a well-formed zero row, never a KeyError/crash."""
     league = LeagueFactory()
     team = TeamFactory(league=league)

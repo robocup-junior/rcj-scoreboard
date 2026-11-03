@@ -89,6 +89,7 @@ READ_ONLY = frozenset(
         "soccer:next_matches",
         "soccer:league_next_matches",
         "soccer:league_standings",
+        "soccer:award_ranking",
         "soccer:stage_standings",
         "soccer:results_entry",
         "soccer:stage_progress",
@@ -107,12 +108,16 @@ READ_ONLY = frozenset(
         "rescue:my_reviews",
         "rescue:document_review_queue",
         "rescue:document_review_file",
+        "materials:review_queue",
+        "materials:review_file",
+        "materials:my_reviews",
         "rescue:document_answer_image",
         "rescue:cabinet_browse",
         "rescue:cabinet_file",
         "rescue:survey_answer_file",
         "rescue:reservation_bookings",
         "rescue:team_portal_home",
+        "materials:team_portal_home",
         "rescue:team_cabinet",
         "rescue:team_cabinet_file",
         "tournament:team_schedule",
@@ -238,6 +243,18 @@ LOCKED = frozenset(
         "rescue:stage_run_judge_simulation",
         "rescue:stage_technical_challenge",
         "rescue:stage_ranking",
+        "materials:hub",
+        "materials:config",
+        "materials:team_portal_create",
+        "soccer:award_ranking_settings",
+        "soccer:award_scores",
+        "materials:league_setup",
+        "materials:review_config",
+        "materials:review_assignments",
+        "materials:review_status",
+        "materials:review_team",
+        "materials:team_material",
+        "materials:team_material_upload_image",
         "rescue:document_config",
         "rescue:document_config_teams",
         "rescue:document_review_config",
@@ -432,7 +449,7 @@ def test_inventory_sees_the_whole_resolver():
     prefixes = {r.pattern.split("/", 1)[0] for r in GLOBAL_ROUTES}
     assert {"admin", "api", "accounts"} <= prefixes
     namespaces = {r.name.split(":", 1)[0] for r in TOURNAMENT_ROUTES}
-    assert namespaces == {"tournament", "soccer", "rescue"}
+    assert namespaces == {"tournament", "soccer", "rescue", "materials"}
     assert sum(r.pattern.startswith("admin/") for r in GLOBAL_ROUTES) > 20
 
 
@@ -851,15 +868,21 @@ def test_a_valid_write_is_refused_when_archived_and_lands_when_live(name, settin
 
 
 def _drop_document_config(world):
-    from rescue.documents import RescueDocumentConfig
+    from rescue.documents import DocumentConfig
 
-    RescueDocumentConfig.objects.filter(league=world.league["rescue"]).delete()
+    DocumentConfig.objects.filter(league=world.league["rescue"]).delete()
+
+
+def _drop_material_config(world):
+    from rescue.documents import DocumentConfig
+
+    DocumentConfig.objects.filter(league=world.league["soccer"], kind="tdp").delete()
 
 
 def _drop_team_document(world):
-    from rescue.documents import RescueTeamDocument
+    from rescue.documents import TeamDocument
 
-    RescueTeamDocument.objects.filter(profile=world.profile).delete()
+    TeamDocument.objects.filter(profile=world.profile).delete()
 
 
 def _drop_survey_answer(world):
@@ -870,6 +893,7 @@ def _drop_survey_answer(world):
 
 LAZY_READS = {
     "rescue:document_config": _drop_document_config,
+    "materials:config": _drop_material_config,
     "rescue:team_document": _drop_team_document,
     "rescue:team_survey": _drop_survey_answer,
 }
@@ -888,7 +912,7 @@ def _first_read(name, settings, tmp_path, *, archived):
 
 
 def _is_read_only(name, response):
-    if name == "rescue:document_config":
+    if name in ("rescue:document_config", "materials:config"):
         return response.context["read_only"] and b"Save</button>" not in response.content
     return response.context["editable"] is False
 

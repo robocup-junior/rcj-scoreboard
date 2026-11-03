@@ -2,7 +2,7 @@
 
 Hosts (and site/region admins) grant any role, including tournament host; a committee
 member grants the non-committee roles of their own sport. The reviewer role is written to
-``rescue.RescueDocumentReviewer`` because review assignments hang off that row. Grants go
+``rescue.DocumentReviewer`` because review assignments hang off that row. Grants go
 through ``core.builtin_roles`` so a linked volunteer's assignments follow.
 """
 
@@ -20,7 +20,7 @@ from core.builtin_roles import add_grant, notify_grant, remove_grant
 from core.default_roles import default_role_keys_for
 from core.mixins import CapabilityRequiredMixin
 from core.models import RegionAdmin, StaffGrant, TournamentMembership
-from core.roles import CAP_LABELS, REVIEWER_ROLE, ROLES, Cap, Role, Sport
+from core.roles import CAP_LABELS, REVIEWER_ROLES, ROLES, Cap, Role, Sport
 from core.scopes import grantable_roles
 from core.views.auth import _get_or_create_user
 
@@ -38,7 +38,7 @@ def _known_accounts(tournament) -> list:
     from django.contrib.auth import get_user_model
     from django.db.models import Q
 
-    from rescue.models import RescueDocumentReviewer
+    from rescue.models import DocumentReviewer
     from soccer.models import Referee
 
     in_scope = Q(tournament=tournament)
@@ -49,7 +49,7 @@ def _known_accounts(tournament) -> list:
     ids = (
         set(TournamentMembership.objects.filter(in_scope).values_list("user", flat=True))
         | set(StaffGrant.objects.filter(in_scope).values_list("user", flat=True))
-        | set(RescueDocumentReviewer.objects.filter(reviewer_scope).values_list("user", flat=True))
+        | set(DocumentReviewer.objects.filter(reviewer_scope).values_list("user", flat=True))
         | set(Referee.objects.filter(in_scope, user__isnull=False).values_list("user", flat=True))
         | set(RegionAdmin.objects.filter(region=tournament.region).values_list("user", flat=True))
     )
@@ -77,7 +77,7 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
         return {r.key: r for r in grantable_roles(self.request.user, self.tournament)}
 
     def get_context_data(self, **kwargs):
-        from rescue.models import RescueDocumentReviewer
+        from rescue.models import DocumentReviewer
 
         ctx = super().get_context_data(**kwargs)
         tournament = self.tournament
@@ -105,7 +105,7 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
         # Older per-league reviewer rows added by hand (no grant behind them); rows
         # mirrored from a reviewer grant are covered by that grant's own row.
         for reviewer in (
-            RescueDocumentReviewer.objects.filter(league__tournament=tournament, via_grant=False)
+            DocumentReviewer.objects.filter(league__tournament=tournament, via_grant=False)
             .select_related("user", "league")
             .order_by("league__order", "user__email")
         ):
@@ -114,10 +114,10 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
                     "kind": "reviewer",
                     "pk": reviewer.pk,
                     "user": reviewer.user,
-                    "role": ROLES[REVIEWER_ROLE],
+                    "role": ROLES[REVIEWER_ROLES[reviewer.league.league_type]],
                     "league": reviewer.league,
                     "granted_by": None,
-                    "can_revoke": Cap.RESCUE_DOCS_CONFIGURE in self.staff.caps(reviewer.league),
+                    "can_revoke": Cap.DOCS_CONFIGURE in self.staff.caps(reviewer.league),
                 }
             )
         grant_rows.sort(key=lambda r: (r["role"].sport, not r["role"].committee, r["role"].label))
@@ -259,7 +259,7 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
         return redirect(self.url("tournament:staff_roles"))
 
     def _revoke(self, request):
-        from rescue.models import RescueDocumentReviewer
+        from rescue.models import DocumentReviewer
 
         tournament = self.tournament
         kind = request.POST.get("kind")
@@ -275,9 +275,9 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
             remove_grant(tournament, grant)
         elif kind == "reviewer":
             reviewer = get_object_or_404(
-                RescueDocumentReviewer, pk=pk, league__tournament=tournament, via_grant=False
+                DocumentReviewer, pk=pk, league__tournament=tournament, via_grant=False
             )
-            if Cap.RESCUE_DOCS_CONFIGURE not in self.staff.caps(reviewer.league):
+            if Cap.DOCS_CONFIGURE not in self.staff.caps(reviewer.league):
                 raise PermissionDenied("You cannot revoke this role.")
             reviewer.delete()
         else:

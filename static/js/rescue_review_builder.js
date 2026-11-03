@@ -1,6 +1,6 @@
 /**
- * Visual block/rubric-question builder for RescueReviewBlock/
- * RescueReviewQuestion (rescue.review's RescueReviewConfigView),
+ * Visual block/rubric-question builder for ReviewBlock/
+ * ReviewQuestion (rescue.review's RescueReviewConfigView),
  * mirroring rescue_document_builder.js's add/remove/reorder pattern --
  * see that file's docstring for the shared conventions (plain text, no
  * i18n, JSON-fallback escape hatch). Simpler than the document builder:

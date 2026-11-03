@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static %}
+{% load static document_tags %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
@@ -9,9 +9,9 @@
 {% block tournament_heading %}Review config &middot; {{ league.abbrev }}{% endblock %}
 
 {% block tournament_actions %}
-  <a class="btn btn-outline-secondary" href="{% url 'rescue:document_review_assignments' slug=tournament.slug abbrev=league.abbrev %}">Assignments</a>
-  <a class="btn btn-outline-secondary" href="{% url 'rescue:document_review_status' slug=tournament.slug abbrev=league.abbrev %}">Review status</a>
-  <a class="btn btn-outline-secondary" href="{% url 'rescue:document_review_queue' slug=tournament.slug abbrev=league.abbrev %}">Review queue</a>
+  <a class="btn btn-outline-secondary" href="{% review_url 'assignments' league %}">Assignments</a>
+  <a class="btn btn-outline-secondary" href="{% review_url 'status' league %}">Review status</a>
+  <a class="btn btn-outline-secondary" href="{% review_url 'queue' league %}">Review queue</a>
 {% endblock %}
 
 {% block tournament_content %}
