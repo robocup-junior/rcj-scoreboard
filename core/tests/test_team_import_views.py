@@ -412,15 +412,72 @@ def test_reimport_without_the_new_cells_keeps_existing_values(host_client, host,
     _upload(
         host_client,
         league,
-        body=_contacts_body(_messaging_row(contact_name="Pat Renamed"), columns=narrow),
+        body=_contacts_body(_messaging_row(), columns=narrow),
     )
     host_client.post(_url("team_import_confirm", league))
     contact = TeamContact.objects.get()
-    assert contact.name == "Pat Renamed"
     assert (contact.discord_handle, contact.phone) == ("pat.m", "+491512345678")
     assert contact.keep_after_archive is True
     assert contact.consent_by == other
     assert contact.consent_at == first.consent_at
+
+
+def test_reimport_under_another_name_is_another_person_and_clears_consent(host_client, league):
+    _upload(
+        host_client,
+        league,
+        body=_contacts_body(
+            _messaging_row(
+                contact_name="Pat Old",
+                contact_discord="pat.m",
+                contact_phone="+491512345678",
+                contact_consent="yes",
+                contact_keep="yes",
+            )
+        ),
+    )
+    host_client.post(_url("team_import_confirm", league))
+    narrow = tuple(
+        c
+        for c in COLUMNS
+        if c not in {"contact_discord", "contact_phone", "contact_consent", "contact_keep"}
+    )
+    _upload(
+        host_client,
+        league,
+        body=_contacts_body(_messaging_row(contact_name="Pat New"), columns=narrow),
+    )
+    host_client.post(_url("team_import_confirm", league))
+    contact = TeamContact.objects.get()
+    assert contact.name == "Pat New"
+    assert contact.consent_at is None and contact.consent_by is None
+    assert contact.consent_source == ""
+    assert (contact.discord_handle, contact.phone, contact.keep_after_archive) == ("", "", False)
+
+
+def test_reimport_under_another_name_with_consent_in_the_file_is_fresh_consent(
+    host_client, host, league
+):
+    _upload(
+        host_client,
+        league,
+        body=_contacts_body(
+            _messaging_row(contact_name="Pat Old", contact_discord="pat.m", contact_consent="yes")
+        ),
+    )
+    host_client.post(_url("team_import_confirm", league))
+    first = TeamContact.objects.get()
+    _upload(
+        host_client,
+        league,
+        body=_contacts_body(
+            _messaging_row(contact_name="Pat New", contact_discord="new.pat", contact_consent="yes")
+        ),
+    )
+    host_client.post(_url("team_import_confirm", league))
+    contact = TeamContact.objects.get()
+    assert (contact.name, contact.discord_handle) == ("Pat New", "new.pat")
+    assert contact.consent_at > first.consent_at and contact.consent_source == "csv_import"
 
 
 def test_reimport_consent_no_clears_the_stored_values(host_client, league):

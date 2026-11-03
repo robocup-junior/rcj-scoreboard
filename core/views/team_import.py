@@ -273,6 +273,7 @@ class TeamImportConfirmView(CapabilityRequiredMixin, LeagueScopedMixin, View):
                 c["email"]: c
                 for c in team.contacts.values(
                     "email",
+                    "name",
                     "discord_handle",
                     "phone",
                     "consent_at",

@@ -96,11 +96,15 @@ def clean_contact(kind, name, email, discord="", phone="", consent="", keep=""):
 def contact_fields(contact: dict, old: dict | None, importer) -> dict:
     """The ``TeamContact`` field values to store for imported ``contact``.
 
-    ``old`` is the same address's stored messaging and consent fields, snapshotted before
-    the team's contacts are replaced; blank cells carry them over. Consent given in the
+    ``old`` is the same address's stored name, messaging and consent fields, snapshotted before
+    the team's contacts are replaced; blank cells carry them over, unless the name changed. Consent given in the
     file is recorded as ``csv_import`` by ``importer``, unless the contact already had it.
     """
     old = old or {}
+    if "name" in old and old["name"] != contact["name"]:
+        # The same address under another name is another person (the form's rule): the old
+        # consent, keep flag and details do not carry over. Consent in the file still counts.
+        old = {}
     fields = {"email": contact["email"], "name": contact["name"], "kind": contact["kind"]}
     consent = contact.get("consent")
     if consent is False:
