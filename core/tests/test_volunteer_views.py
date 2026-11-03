@@ -3,6 +3,7 @@ from urllib.parse import quote
 
 import pytest
 from django.db import IntegrityError
+from django.test import Client
 from django.urls import reverse
 
 from core.csv_import_volunteer import COLUMN_ORDER
@@ -832,3 +833,16 @@ def test_a_committee_cannot_move_its_volunteer_to_another_sport(client, tour, vo
         assert "Only a host can move" in response.json()["message"]
         volunteer.refresh_from_db()
         assert volunteer.league_type == "rescue"
+
+
+def test_a_committee_sees_the_league_select_read_only(client, host, tour, vocabulary):
+    volunteer = VolunteerFactory(tournament=tour, league_type="rescue")
+    name = f'name="row_type_{volunteer.pk}"'
+    committee_html = _committee_client(client, tour, "rescue").get(_sport_url("rescue", tour))
+    committee_html = committee_html.content.decode()
+    select = committee_html[committee_html.index(name) :].split(">", 1)[0]
+    assert "disabled" in select
+    host_client = Client()  # `client` is now logged in as the committee
+    host_client.force_login(host)
+    host_html = host_client.get(_sport_url("rescue", tour)).content.decode()
+    assert "disabled" not in host_html[host_html.index(name) :].split(">", 1)[0]
