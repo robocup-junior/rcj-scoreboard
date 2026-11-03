@@ -180,7 +180,7 @@ def test_manual_move_into_a_soft_block_warns_then_confirms_and_logs(stage, host)
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 12)
 
-    change_schedule([_move(match, field, 9, 30)], actor=host, confirm_blocked=True)
+    change_schedule([_move(match, field, 9, 30)], actor=host, confirmed_kinds={problems.SOFT_BLOCK})
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 9, 30)
     entry = LogEntry.objects.filter(object_pk=str(match.pk), actor=host).latest("pk")
@@ -194,7 +194,7 @@ def test_a_real_clash_is_not_waved_through_by_the_soft_confirmation(stage):
     scheduled_match(stage, field=field, start=at(tournament, 9, 30))
     soft(tournament, T(9), T(9, 45))
     with pytest.raises(ScheduleChangeError) as error:
-        change_schedule([_move(match, field, 9, 30)], confirm_blocked=True)
+        change_schedule([_move(match, field, 9, 30)], confirmed_kinds={problems.SOFT_BLOCK})
     assert not error.value.needs_confirm
 
 
@@ -223,3 +223,22 @@ def test_a_soft_block_is_not_a_lunch_window(tournament, league, stage):
     soft(tournament, T(12), T(13), name="Lunch")
     state = _build_preload(stage)
     assert state.lunches == [] and len(state.soft_blocks) == 1 and state.blocks == []
+
+
+def test_a_soft_confirmation_does_not_cover_a_blocked_period_it_never_showed(stage, host):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = scheduled_match(stage, field=field, start=at(tournament, 12))
+    soft(tournament, T(9), T(9, 45))
+    hard(tournament, T(10), T(10, 30))
+
+    with pytest.raises(ScheduleChangeError) as asked:
+        change_schedule([_move(match, field, 9, 30)])
+    assert asked.value.confirm_kinds == {problems.SOFT_BLOCK}
+
+    with pytest.raises(ScheduleChangeError) as again:
+        change_schedule([_move(match, field, 10, 10)], confirmed_kinds={problems.SOFT_BLOCK})
+    assert again.value.needs_confirm
+    assert again.value.confirm_kinds == {problems.SOFT_BLOCK, problems.BLOCKED_PERIOD}
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 12)
