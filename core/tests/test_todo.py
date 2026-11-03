@@ -311,7 +311,7 @@ def rescue(tournament):
 
 
 def test_rescue_document_deadline_drives_urgency(rescue):
-    from rescue.documents import RescueDocumentConfig
+    from rescue.documents import DocumentConfig
 
     item = _by_step(_items(rescue), "documents")
     assert item.required
@@ -324,7 +324,7 @@ def test_rescue_document_deadline_drives_urgency(rescue):
     assert not item.done
     late = _by_step(_items(rescue, now=deadline + datetime.timedelta(days=1)), "documents")
     assert late.done
-    assert RescueDocumentConfig.objects.filter(league=rescue).count() == 1
+    assert DocumentConfig.objects.filter(league=rescue).count() == 1
 
 
 def test_rescue_setup_items_and_main_stage_map(rescue):
