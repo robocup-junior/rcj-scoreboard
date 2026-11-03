@@ -20,7 +20,7 @@ from django.utils.http import content_disposition_header
 from django.views.generic import TemplateView, View
 from django.views.generic.edit import CreateView
 
-from core.archive import lock_tournament
+from core.archive import TournamentArchived, lock_tournament
 from core.audit import created_changes, import_context, log_bulk
 from core.crud import FailedSaveStatusMixin
 from core.csv_import import ParsedImport, decode_upload
@@ -29,6 +29,7 @@ from core.mixins import (
     LeagueScopedMixin,
     PublicOrMemberMixin,
     StageScopedMixin,
+    archived_response,
     role_denied_message,
 )
 from core.models import League, Stage, tournament_tz
@@ -136,11 +137,17 @@ class RescueRoundListView(CapabilityRequiredMixin, TemplateView):
         return ctx
 
     def post(self, request, *args, **kwargs):
-        form = RescueRoundForm(request.POST, tournament=self.tournament)
-        if form.is_valid():
-            form.save()
-            messages.success(request, "Round added.")
-            return redirect("rescue:rounds", slug=self.tournament.slug)
+        # Re-checks the archive on the locked tournament row (#213).
+        with transaction.atomic():
+            try:
+                lock_tournament(self.tournament.pk)
+            except TournamentArchived as exc:
+                return archived_response(request, exc.tournament)
+            form = RescueRoundForm(request.POST, tournament=self.tournament)
+            if form.is_valid():
+                form.save()
+                messages.success(request, "Round added.")
+                return redirect("rescue:rounds", slug=self.tournament.slug)
         return self.render_to_response(self.get_context_data(form=form), status=400)
 
 
@@ -175,11 +182,17 @@ class RescueFieldListView(CapabilityRequiredMixin, TemplateView):
         return ctx
 
     def post(self, request, *args, **kwargs):
-        form = RescueFieldForm(request.POST, tournament=self.tournament)
-        if form.is_valid():
-            form.save()
-            messages.success(request, "Field added.")
-            return redirect("rescue:fields", slug=self.tournament.slug)
+        # Re-checks the archive on the locked tournament row (#213).
+        with transaction.atomic():
+            try:
+                lock_tournament(self.tournament.pk)
+            except TournamentArchived as exc:
+                return archived_response(request, exc.tournament)
+            form = RescueFieldForm(request.POST, tournament=self.tournament)
+            if form.is_valid():
+                form.save()
+                messages.success(request, "Field added.")
+                return redirect("rescue:fields", slug=self.tournament.slug)
         return self.render_to_response(self.get_context_data(form=form), status=400)
 
 
@@ -908,52 +921,52 @@ class RescueScheduleView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
             messages.error(request, "Nothing to execute -- generate or import a schedule first.")
             return self._schedule_redirect(stage)
 
-        tournament_id = stage.league.tournament_id
-        rounds_by_name = {
-            r.name: r for r in RescueRound.objects.filter(tournament_id=tournament_id)
-        }
-        fields_by_name = {
-            f.name: f for f in RescueField.objects.filter(tournament_id=tournament_id)
-        }
-        maps_by_name = {m.name: m for m in stage.rescue_maps.all()}
-        teams_by_name = {t.name: t for t in stage.league.teams.all()}
-        stage_needs_map = _is_map_stage(stage)
-
-        to_create = []
-        skipped = []
-        for row in preview:
-            field = fields_by_name.get(row["field"])
-            map_ = maps_by_name.get(row["map"]) if row["map"] else None
-            round_ = rounds_by_name.get(row["round"]) if row["round"] else None
-            team = teams_by_name.get(row["team"]) if row["team"] else None
-            reasons = []
-            if field is None:
-                reasons.append(f"unknown field '{row['field']}'")
-            if stage_needs_map and map_ is None:
-                reasons.append(f"unknown map '{row['map']}'")
-            if row["round"] and round_ is None:
-                reasons.append(f"unknown round '{row['round']}'")
-            if row["team"] and team is None:
-                reasons.append(f"unknown team '{row['team']}'")
-            if reasons:
-                skipped.append(f"row {len(skipped) + len(to_create) + 1}: {', '.join(reasons)}")
-                continue
-            to_create.append(
-                RescueRun(
-                    stage=stage,
-                    round=round_,
-                    team=team,
-                    field=field,
-                    map=map_,
-                    start_time=row["start_time"],
-                    normalization_group=str(row["normalization_group"]),
-                )
-            )
-
         imported = request.session.get(self._imported_key(stage), False)
         marker = import_context("rescue_csv") if imported else nullcontext()
         with marker, transaction.atomic():
             lock_tournament(self.tournament.pk)  # re-checks the archive (#213)
+            tournament_id = stage.league.tournament_id
+            rounds_by_name = {
+                r.name: r for r in RescueRound.objects.filter(tournament_id=tournament_id)
+            }
+            fields_by_name = {
+                f.name: f for f in RescueField.objects.filter(tournament_id=tournament_id)
+            }
+            maps_by_name = {m.name: m for m in stage.rescue_maps.all()}
+            teams_by_name = {t.name: t for t in stage.league.teams.all()}
+            stage_needs_map = _is_map_stage(stage)
+
+            to_create = []
+            skipped = []
+            for row in preview:
+                field = fields_by_name.get(row["field"])
+                map_ = maps_by_name.get(row["map"]) if row["map"] else None
+                round_ = rounds_by_name.get(row["round"]) if row["round"] else None
+                team = teams_by_name.get(row["team"]) if row["team"] else None
+                reasons = []
+                if field is None:
+                    reasons.append(f"unknown field '{row['field']}'")
+                if stage_needs_map and map_ is None:
+                    reasons.append(f"unknown map '{row['map']}'")
+                if row["round"] and round_ is None:
+                    reasons.append(f"unknown round '{row['round']}'")
+                if row["team"] and team is None:
+                    reasons.append(f"unknown team '{row['team']}'")
+                if reasons:
+                    skipped.append(f"row {len(skipped) + len(to_create) + 1}: {', '.join(reasons)}")
+                    continue
+                to_create.append(
+                    RescueRun(
+                        stage=stage,
+                        round=round_,
+                        team=team,
+                        field=field,
+                        map=map_,
+                        start_time=row["start_time"],
+                        normalization_group=str(row["normalization_group"]),
+                    )
+                )
+
             RescueRun.objects.bulk_create(to_create)
             log_bulk(
                 to_create,

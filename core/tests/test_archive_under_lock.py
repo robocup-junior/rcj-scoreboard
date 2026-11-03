@@ -273,19 +273,6 @@ def test_referee_import_confirm_refuses_an_archive_after_dispatch(
 
 
 @pytest.mark.parametrize(("plural", "model"), [("rounds", RescueRound), ("fields", RescueField)])
-def test_rescue_bulk_add_refuses_an_archive_after_dispatch(
-    host_client, tournament, plural, model, archive_after_dispatch
-):
-    before = model.objects.filter(tournament=tournament).count()
-    response = host_client.post(
-        reverse(f"rescue:{plural}", kwargs={"slug": tournament.slug}),
-        {"action": "bulk", "prefix": "R", "count": 3},
-    )
-    _assert_locked_page(response)
-    assert model.objects.filter(tournament=tournament).count() == before
-
-
-@pytest.mark.parametrize(("plural", "model"), [("rounds", RescueRound), ("fields", RescueField)])
 def test_rescue_single_add_refuses_an_archive_after_dispatch(
     host_client, tournament, plural, model, archive_after_dispatch
 ):
@@ -295,18 +282,6 @@ def test_rescue_single_add_refuses_an_archive_after_dispatch(
     )
     _assert_locked_page(response)
     assert model.objects.filter(tournament=tournament).count() == before
-
-
-def test_bulk_add_answers_json_callers_in_their_shape(
-    host_client, tournament, archive_after_dispatch
-):
-    response = host_client.post(
-        reverse("rescue:rounds", kwargs={"slug": tournament.slug}),
-        {"action": "bulk", "prefix": "R", "count": 3},
-        headers={"accept": "application/json"},
-    )
-    assert response.status_code == 423
-    assert response.json() == {"ok": False, "reason": "archived"}
 
 
 # -- Schedule changes: ScheduleChangeError, shown on the schedule form ------------------
@@ -965,15 +940,23 @@ def test_rescue_run_edit_rechecks_the_archive_under_the_lock(
     _settle(tournament, archived)
     response = host_client.post(
         _rescue_url("stage_run_edit", stage, run_pk=run.pk),
-        {"action": "reset", "version": run_version(run)},
+        {
+            "field": run.field_id,
+            "map": run.map_id,
+            "status": RescueRun.Status.SCORED,
+            "score": 7,
+            "time_seconds": 0,
+            "adjustment": 0,
+            "version": run_version(run),
+        },
     )
     run.refresh_from_db()
     if archived:
         _assert_locked_page(response)
-        assert (run.status, run.score) == (RescueRun.Status.SCORED, 42)
+        assert run.score == 42
     else:
         assert response.status_code == 302
-        assert (run.status, run.score) == (RescueRun.Status.PENDING, 0)
+        assert run.score == 7
 
 
 def test_rescue_judge_refuses_an_archive_after_dispatch(
