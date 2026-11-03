@@ -18,14 +18,17 @@ def _migrate(targets):
     return executor.loader.project_state(targets).apps
 
 
+def _rescue_leaf():
+    """The latest rescue migration, computed so the teardown never goes stale."""
+    executor = MigrationExecutor(connection)
+    return [n for n in executor.loader.graph.leaf_nodes() if n[0] == "rescue"]
+
+
 @pytest.fixture
 def at_before():
     apps = _migrate(BEFORE)
     yield apps
-    _migrate(AFTER_LEAF)
-
-
-AFTER_LEAF = [("rescue", "0008_rename_document_models")]
+    _migrate(_rescue_leaf())
 
 
 @pytest.mark.django_db(transaction=True)
