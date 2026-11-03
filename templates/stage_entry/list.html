@@ -16,37 +16,38 @@
 {% block tournament_actions %}
   {% if "league.configure" in caps %}
     {% if is_frozen %}
-      <span class="btn btn-primary disabled" aria-disabled="true" aria-describedby="frozen-help">+ Add team</span>
+      <span class="btn disabled" aria-disabled="true" aria-describedby="frozen-help">+ Add team</span>
     {% else %}
-      <a class="btn btn-primary"
+      <a class="btn"
          href="{% url 'tournament:entry_create' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">+ Add team</a>
-    {% endif %}
-  {% endif %}
-  {% if stage.league_app == "soccer" and "schedule.edit" in caps and not is_frozen %}
-    {% if entries %}
-      <a class="btn btn-primary"
-         href="{% url 'tournament:stage_generate_fixtures_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
-        Generate fixtures
-      </a>
-    {% else %}
-      <span class="btn btn-primary disabled" aria-disabled="true" aria-describedby="generate-help">Generate fixtures</span>
-      <span id="generate-help" class="form-actions-help">Add at least one team to generate fixtures.</span>
     {% endif %}
   {% endif %}
   {% if "league.configure" in caps and is_frozen %}
     <a class="btn btn-outline-warning"
        href="{% url 'tournament:stage_unfreeze' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Unfreeze…</a>
   {% endif %}
-  {% if stage.league_app == "soccer" and "schedule.edit" in caps and is_frozen and unplaced_count %}
-    <a class="btn btn-primary"
-       href="{% url 'tournament:stage_autoplace_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
-      Auto-place schedule
-    </a>
-  {% elif stage.league_app == "soccer" and "schedule.edit" in caps and is_frozen and rerunnable_count %}
+  {% if stage.league_app == "soccer" and "schedule.edit" in caps and is_frozen and not unplaced_count and rerunnable_count %}
     <a class="btn"
        href="{% url 'tournament:stage_autoplace_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
       Re-run auto-place
     </a>
+  {% endif %}
+{% endblock %}
+
+{% block page_actions %}
+  {% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev as league_url %}
+  {% if stage.league_app == "soccer" and "schedule.edit" in caps and not is_frozen %}
+    {% url 'tournament:stage_generate_fixtures_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk as generate_url %}
+    {% if entries %}
+      {% include "_page_actions.html" with back_url=league_url back_label="Back" primary_label="Generate fixtures" primary_url=generate_url %}
+    {% else %}
+      {% include "_page_actions.html" with back_url=league_url back_label="Back" primary_label="Generate fixtures" primary_disabled=True status="Add at least one team to generate fixtures." status_id="generate-help" %}
+    {% endif %}
+  {% elif stage.league_app == "soccer" and "schedule.edit" in caps and is_frozen and unplaced_count %}
+    {% url 'tournament:stage_autoplace_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk as autoplace_url %}
+    {% include "_page_actions.html" with back_url=league_url back_label="Back" primary_label="Auto-place schedule" primary_url=autoplace_url %}
+  {% else %}
+    {% include "_page_actions.html" with back_url=league_url back_label="Back" %}
   {% endif %}
 {% endblock %}
 

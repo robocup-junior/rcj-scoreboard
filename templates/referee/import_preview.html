@@ -33,7 +33,7 @@
   <div class="alert alert-danger" role="alert">{{ confirm_error }}</div>
 {% endif %}
 
-<form method="post" action="{% url 'tournament:referee_import_confirm' slug=tournament.slug %}">
+<form id="import-form" method="post" action="{% url 'tournament:referee_import_confirm' slug=tournament.slug %}">
   {% csrf_token %}
   <input type="hidden" name="preview_id" value="{{ preview_id }}">
   {% if overwrites %}
@@ -127,23 +127,29 @@
   </table>
   </div>
 
-  <div class="form-actions">
-    {% if not has_errors and importable %}
-      <button type="submit" class="btn btn-primary" id="import-go"{% if overwrites %} disabled{% endif %}>Import {{ importable }} referee{{ importable|pluralize }}</button>
-    {% endif %}
-    <a class="btn btn-outline-secondary" href="{% url 'tournament:referee_import' slug=tournament.slug %}">Upload a different file</a>
-    <a class="btn btn-outline-secondary" href="{% url 'tournament:referee_list' slug=tournament.slug %}">Cancel</a>
-  </div>
+  <p style="margin:12px 0 0"><a class="btn" href="{% url 'tournament:referee_import' slug=tournament.slug %}">Upload a different file</a></p>
 </form>
+{% endblock %}
 
-<script>
-  (function () {
-    var box = document.getElementById("confirm-overwrite");
-    var go = document.getElementById("import-go");
-    if (box && go) {
-      go.disabled = !box.checked;  // a browser may restore the box ticked
-      box.addEventListener("change", function () { go.disabled = !box.checked; });
-    }
-  })();
-</script>
+{% block page_actions %}
+  {% url 'tournament:referee_list' slug=tournament.slug as cancel %}
+  {% if not has_errors and importable %}
+    <div class="page-actions" role="group" aria-label="Page actions">
+      <a class="btn btn-outline-secondary page-actions-back" href="{{ cancel }}">Cancel</a>
+      <button type="submit" form="import-form" class="btn btn-primary page-actions-primary" id="import-go"{% if overwrites %} disabled{% endif %}>Import {{ importable }} referee{{ importable|pluralize }}</button>
+    </div>
+  {% else %}
+    {% include "_page_actions.html" with back_url=cancel %}
+  {% endif %}
+  {# After the button: page_actions renders after the content block. #}
+  <script>
+    (function () {
+      var box = document.getElementById("confirm-overwrite");
+      var go = document.getElementById("import-go");
+      if (box && go) {
+        go.disabled = !box.checked;  // a browser may restore the box ticked
+        box.addEventListener("change", function () { go.disabled = !box.checked; });
+      }
+    })();
+  </script>
 {% endblock %}

@@ -20,22 +20,6 @@
   </div>
   {% endif %}
   {% if rows %}
-  <form id="batch-shift" method="post" class="soccer-batch" aria-label="Shift selected matches" data-batch-form>
-    {% csrf_token %}
-    <div class="soccer-batch-selection">
-      <label class="soccer-select-all" hidden data-select-all-control><input type="checkbox" data-select-all aria-label="Select all matches that can be shifted"><span>Select all</span></label>
-      <span class="soccer-selection-count" aria-live="polite" aria-atomic="true" data-selection-count>{{ selected_count }} selected</span>
-      <button type="button" class="soccer-text-button" data-clear-selection hidden>Clear</button>
-    </div>
-    <div class="soccer-batch-shift">
-      <label for="{{ batch_form.minutes.id_for_label }}">Shift by</label>
-      {{ batch_form.minutes|render_with_error_aria }}<span>minutes</span>
-      <button class="btn btn-primary" type="submit" data-batch-submit{% if schedule_stale %} disabled{% endif %}>Shift selected</button>
-      {% if schedule_needs_confirm %}<button class="btn" type="submit" name="confirm_blocked" value="1">Confirm: shift into the blocked period anyway</button>{% endif %}
-    </div>
-    <p id="{{ batch_form.minutes.auto_id }}_helptext" class="soccer-batch-hint" data-selection-hint>Select scheduled matches below. Use a negative number to start earlier. All selected matches move together.</p>
-    {% if batch_form.minutes.errors %}<div id="{{ batch_form.minutes.id_for_label }}_errors" class="soccer-field-error">{{ batch_form.minutes.errors }}</div>{% endif %}
-  </form>
   <div class="soccer-timetable">
     <div class="soccer-timetable-head" aria-hidden="true"><span></span><span>Time</span><span>Field</span><span>Match</span><span>Status</span><span></span></div>
     {% for row in rows %}{% with m=row.match %}
@@ -72,4 +56,26 @@
 </div>
 <script src="{% static 'js/schedule_preview.js' %}" defer></script>
 <script src="{% static 'js/soccer-schedule-board.js' %}" defer></script>
+{% endblock %}
+
+{% block page_actions %}
+<link rel="stylesheet" href="{% static 'css/soccer-scheduling.css' %}">
+{% if rows %}
+  <form id="batch-shift" method="post" class="page-actions soccer-batch" aria-label="Shift selected matches" data-batch-form>
+    {% csrf_token %}
+    <div class="soccer-batch-selection">
+      <label class="soccer-select-all" hidden data-select-all-control><input type="checkbox" data-select-all aria-label="Select all matches that can be shifted"><span>Select all</span></label>
+      <span class="soccer-selection-count" aria-live="polite" aria-atomic="true" data-selection-count>{{ selected_count }} selected</span>
+      <button type="button" class="soccer-text-button" data-clear-selection hidden>Clear</button>
+    </div>
+    <div class="soccer-batch-shift">
+      <label for="{{ batch_form.minutes.id_for_label }}">Shift by</label>
+      {{ batch_form.minutes|render_with_error_aria }}<span>minutes</span>
+      <button class="btn btn-primary" type="submit" data-batch-submit{% if schedule_stale %} disabled{% endif %}>Shift selected</button>
+      {% if schedule_needs_confirm %}<button class="btn" type="submit" name="confirm_blocked" value="1">Confirm: shift into the blocked period anyway</button>{% endif %}
+    </div>
+    <p id="{{ batch_form.minutes.auto_id }}_helptext" class="soccer-batch-hint" data-selection-hint>Select scheduled matches below. Use a negative number to start earlier. All selected matches move together.</p>
+    {% if batch_form.minutes.errors %}<div id="{{ batch_form.minutes.id_for_label }}_errors" class="soccer-field-error">{{ batch_form.minutes.errors }}</div>{% endif %}
+  </form>
+{% endif %}
 {% endblock %}

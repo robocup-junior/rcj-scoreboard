@@ -207,6 +207,20 @@ def test_overwrite_requires_tick(host_client, tournament, league, vis):
     ] == [("14:00", "16:00")]
 
 
+def test_overwrite_tick_script_runs_after_the_import_button(host_client, tournament, league, vis):
+    # The button lives in the sticky bar, which renders after the content block. The
+    # script that enables it on tick must come later, or it finds no button and the
+    # overwrite can never be confirmed.
+    _existing_mia(tournament, league, vis)
+    day = _day(tournament)
+    html = _upload(
+        host_client, tournament, f'Mia,Schulz,yes,3,IR,"{day} 14:00-16:00",'
+    ).content.decode()
+    button = html.index('id="import-go"')
+    assert html.index('getElementById("import-go")') > button
+    assert 'form="import-form"' in html[button - 200 : button + 200]
+
+
 def test_overwrite_keeps_user_link_and_absent_columns(host_client, tournament, league, vis):
     mia = _existing_mia(tournament, league, vis)
     mia.user = UserFactory()
