@@ -11,10 +11,10 @@
     </div>
     {% if unplaced_count %}
       <div class="alert alert-info" role="status" style="margin:0 0 10px">
-        {{ unplaced_count }} match{{ unplaced_count|pluralize:"es" }} {{ unplaced_count|pluralize:"has,have" }}
-        no time or field yet: fixture generation only pairs teams.
+        {{ unplaced_count }} match{{ unplaced_count|pluralize:"es" }} {{ unplaced_count|pluralize:"is,are" }}
+        not scheduled yet. Generating fixtures only pairs the teams; it does not set times or fields.
         {% if stage.league_app == "soccer" and "schedule.edit" in caps %}
-          <a href="{{ autoplace_url }}">Auto-place schedule</a> to assign times, fields, and referees.
+          <a href="{{ autoplace_url }}">Auto-place schedule</a> places all {{ unplaced_count }} in the schedule (times, fields and referees).
         {% endif %}
       </div>
     {% elif rerunnable_count and stage.league_app == "soccer" and "schedule.edit" in caps %}
