@@ -27,7 +27,7 @@ pytestmark = pytest.mark.django_db
 
 def _rest(tournament, **flags):
     template = tournament.schedule_template
-    template.rest_free_slots = 1
+    template.rest_threshold_minutes = 25
     for name, value in flags.items():
         setattr(template, name, value)
     template.save()
@@ -231,7 +231,7 @@ def test_accepting_a_rest_clash_does_not_wave_a_blocked_period(tournament, stage
     with pytest.raises(ScheduleChangeError) as caught:
         change_schedule([change], accepted_problems={(match.pk, TEAM_REST)})
     assert caught.value.needs_confirm and "blocked period" in caught.value.errors[0]
-    assert "minimum rest" not in " ".join(caught.value.errors)
+    assert "dangerously close" not in " ".join(caught.value.errors)
 
     change_schedule([change], accepted_problems={(match.pk, TEAM_REST), (match.pk, BLOCKED_PERIOD)})
     match.refresh_from_db()

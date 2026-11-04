@@ -303,9 +303,21 @@ def rest_shortfalls(placement, state) -> list[str]:
     return short
 
 
-def rest_slots_label(match) -> str:
-    slots = match.stage.league.tournament.schedule_template.rest_free_slots
-    return f"{slots} free slot{'s' if slots != 1 else ''}"
+def rest_minutes(match) -> int:
+    return match.stage.league.tournament.schedule_template.rest_threshold_minutes
+
+
+def short_notice(placement, now=None) -> bool:
+    """The match is created, moved or swapped to start less than the threshold from now.
+
+    The same number as the rest between a team's matches. A start already in the past is not
+    "short notice": it is a late record, not a surprise for the teams.
+    """
+    threshold = rest_gap(placement.match.stage.league)
+    if threshold <= datetime.timedelta(0) or not slot_changes(placement):
+        return False
+    now = now or timezone.now()
+    return now <= placement.start < now + threshold
 
 
 def off_grid_label(placement, state) -> str | None:
@@ -353,6 +365,8 @@ def _apply_changes(
     )
     errors = []
     rest_short = {}
+    soon = set()
+    now = timezone.now()
     flagged: dict[int, list[str]] = {}
     # Red: a team in two places at once. Asked about, not refused (M-C4b), unless the red
     # confirmation was posted back for it.
@@ -371,6 +385,8 @@ def _apply_changes(
             rest_short[placement.match.pk] = " and ".join(short).lower() + (
                 " teams" if len(short) > 1 else " team"
             )
+        if short_notice(placement, now):
+            soon.add(pk)
         state.add_placement(placement)
     if errors:
         raise ScheduleChangeError(errors)
@@ -400,13 +416,14 @@ def _apply_changes(
         pk: label for pk, label in confirmed.items() if not _accepted(BLOCKED_PERIOD, pk)
     }
     open_rest = {pk: who for pk, who in rest_confirmed.items() if not _accepted(TEAM_REST, pk)}
+    open_soon = {pk for pk in soon if not _accepted(registry.SHORT_NOTICE, pk)}
     open_grid = {} if confirm_grid or OFF_GRID in confirmed_kinds else dict(grid_confirmed)
     open_double = (
         {}
         if TEAM_OVERLAP in confirmed_kinds
         else {pk: sorted(set(found)) for pk, found in double_booked.items()}
     )
-    if open_blocked or open_rest or open_grid or open_double:
+    if open_blocked or open_rest or open_grid or open_double or open_soon:
         by_pk = {p.match.pk: p.match for p in placements}
         warnings = (
             [f"{by_pk[pk].code}: {line}" for pk, lines in open_double.items() for line in lines]
@@ -416,8 +433,13 @@ def _apply_changes(
             ]
             + [
                 f"{by_pk[pk].code}: "
-                f"{registry.sentence(TEAM_REST, who=who, slots=rest_slots_label(by_pk[pk]))}"
+                f"{registry.sentence(TEAM_REST, who=who, minutes=rest_minutes(by_pk[pk]))}"
                 for pk, who in open_rest.items()
+            ]
+            + [
+                f"{by_pk[pk].code}: "
+                f"{registry.sentence(registry.SHORT_NOTICE, minutes=rest_minutes(by_pk[pk]))}"
+                for pk in sorted(open_soon)
             ]
             + [f"{by_pk[pk].code}: {label}." for pk, label in open_grid.items()]
         )
@@ -427,6 +449,7 @@ def _apply_changes(
                 (BLOCKED_PERIOD, open_blocked),
                 (TEAM_REST, open_rest),
                 (OFF_GRID, open_grid),
+                (registry.SHORT_NOTICE, open_soon),
                 (TEAM_OVERLAP, open_double),
             )
             if found
@@ -476,6 +499,8 @@ def _apply_changes(
                 slot_change["confirmed_blocked_period"] = ["", confirmed[match.pk]]
             if match.pk in rest_confirmed:
                 slot_change["confirmed_team_rest"] = ["", rest_confirmed[match.pk]]
+            if match.pk in soon:
+                slot_change["confirmed_short_notice"] = ["", str(placement.start)]
             if match.pk in grid_confirmed:
                 slot_change["confirmed_off_grid"] = ["", grid_confirmed[match.pk]]
             if match.pk in double_booked:
