@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load static %}
 {% comment %}
   Generic create / edit page. Context from core.crud.FormPageMixin:
   form, form_title, submit_label, cancel_url, breadcrumbs; optional next_url
@@ -23,5 +24,6 @@
     <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a>
   </div>
 </form>
+{% if form.uses_date_range %}<script src="{% static 'js/date_range.js' %}" defer></script>{% endif %}
 {% block form_after %}{% endblock %}
 {% endblock %}

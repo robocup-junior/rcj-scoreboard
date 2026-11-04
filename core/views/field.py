@@ -19,6 +19,7 @@ from functools import cached_property
 
 from auditlog.models import LogEntry
 from django.contrib import messages
+from django.db import IntegrityError, transaction
 from django.db.models import Count
 from django.shortcuts import get_object_or_404, redirect
 from django.template.defaultfilters import pluralize
@@ -29,6 +30,14 @@ from core.archive_views import TournamentLockedPostMixin
 from core.audit import created_changes, log_bulk
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.field_routes import FIELD_ROUTES
+from core.field_setup import (
+    DEFAULT_PREFIX,
+    MAX_BULK,
+    NamesError,
+    existing_prefix,
+    numbered_names,
+    save_names,
+)
 from core.forms.field import FieldAvailabilityForm, FieldForm
 from core.mixins import (
     CapabilityRequiredMixin,
@@ -153,7 +162,10 @@ def _sorted_fields(queryset):
     return sorted(fields, key=natural_name_key)
 
 
-class _FieldListBase(NextUrlMixin, PublicOrMemberMixin):
+class _FieldListContent:
+    """What a Fields list page shows, whoever may open it (the tournament page's names editor
+    shows the same list again after a refused save)."""
+
     template_name = "field/list.html"
     context_object_name = "fields"
 
@@ -167,6 +179,10 @@ class _FieldListBase(NextUrlMixin, PublicOrMemberMixin):
         league = getattr(self, "league", None)
         window = (league or self.tournament).time_window()
         return super().get_context_data(time_window=window, **kwargs)
+
+
+class _FieldListBase(_FieldListContent, NextUrlMixin, PublicOrMemberMixin):
+    pass
 
 
 #: Fill availability refuses longer tournaments: a mistyped end date (a year or
@@ -244,8 +260,51 @@ class FieldListView(_FieldListBase, _LeagueFieldScope, ListView):
     pass
 
 
-class TournamentFieldListView(_FieldListBase, _TournamentFieldScope, ListView):
+class _TournamentListEditor(_FieldListContent):
     template_name = "field/list_all.html"
+
+    #: The names editor's unsaved state, set by ``TournamentFieldNamesView`` when it shows the
+    #: page again (the typed names, the draft rows, a refusal).
+    editor_state: dict | None = None
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        if Cap.TOURNAMENT_FIELDS_MANAGE in self.staff.caps():
+            ctx["editor"] = self.editor_context(ctx["fields"])
+        return ctx
+
+    def editor_context(self, fields) -> dict:
+        """What ``field/_names_editor.html`` shows: one text input per field, the draft rows
+        (new names, created on Save) and the "several at once" form."""
+        state = self.editor_state or {}
+        typed = state.get("renames", {})
+        return {
+            "rows": [
+                {
+                    "field": f,
+                    "value": typed.get(f.pk, f.name),
+                    "writable": f.writable,
+                }
+                for f in fields
+            ],
+            "drafts": state.get("drafts", []),
+            "error": state.get("error", ""),
+            "prefix": state.get("prefix") or existing_prefix(self.tournament),
+            "count": state.get("count", ""),
+            "leagues": (
+                self._tournament_leagues
+                if self.writable_leagues() is None
+                else self.writable_leagues()
+            ),
+            "league": state.get("league", ""),
+            "max_bulk": MAX_BULK,
+        }
+
+
+class TournamentFieldListView(
+    _TournamentListEditor, _FieldListBase, _TournamentFieldScope, ListView
+):
+    pass
 
 
 class _FieldDetailBase(NextUrlMixin, PublicOrMemberMixin):
@@ -375,6 +434,110 @@ class TournamentFieldCreateView(_FieldCreateBase, _TournamentFieldScope, CreateV
 
 class TournamentFieldUpdateView(_FieldUpdateBase, _TournamentFieldScope, UpdateView):
     pass
+
+
+class TournamentFieldNamesView(
+    TournamentLockedPostMixin,
+    _FieldWriteGate,
+    _TournamentListEditor,
+    _TournamentFieldScope,
+    ListView,
+):
+    """``fields/names/``: POST of the names editor on the tournament Fields page, the same
+    form whether the host got there from the sidebar or from the setup wizard.
+
+    The editor shows every field as a text input plus the draft rows. ``add=one`` adds an empty
+    draft row, ``add=bulk`` adds ``bulk_count`` names numbered after ``bulk_prefix`` (and shows
+    them for editing); neither saves. Without ``add`` the page is saved: renamed fields are
+    renamed, draft rows are created, all or nothing, and a name already in use is refused.
+    Saving again never duplicates: a draft row named like a saved field is refused.
+    """
+
+    http_method_names = ["get", "post", "head", "options"]
+
+    def get(self, request, *args, **kwargs):
+        return redirect(self.field_list_url())
+
+    def post(self, request, *args, **kwargs):
+        post = request.POST
+        writable = {f.pk for f in _sorted_fields(self.scope_fields()) if self.may_write(f)}
+        renames = {
+            int(key.removeprefix("existing_")): value
+            for key, value in post.items()
+            if key.startswith("existing_") and key.removeprefix("existing_").isdigit()
+        }
+        drafts = post.getlist("new")
+        league = post.get("league", "")
+        state = {
+            "renames": renames,
+            "drafts": drafts,
+            "league": league,
+            "prefix": post.get("bulk_prefix", "").strip(),
+            "count": post.get("bulk_count", ""),
+        }
+        add = post.get("add")
+        if add:
+            state["error"] = self._add_drafts(add, state)
+            return self._show(state)
+        leagues = self._chosen_leagues(league)
+        if leagues is None:
+            state["error"] = "Pick a league you manage for the new fields."
+            return self._show(state)
+        try:
+            with transaction.atomic():
+                renamed, made = save_names(
+                    self.tournament,
+                    renames=renames,
+                    new_names=drafts,
+                    leagues=leagues,
+                    allowed=writable,
+                )
+        except NamesError as exc:
+            state["error"] = str(exc)
+            return self._show(state)
+        except IntegrityError:
+            state["error"] = "A name is already in use in this tournament. Try different names."
+            return self._show(state)
+        parts = []
+        if made:
+            parts.append(f"created {len(made)} field{pluralize(len(made))}")
+        if renamed:
+            parts.append(f"renamed {len(renamed)}")
+        messages.success(request, f"Saved: {', '.join(parts)}." if parts else "Nothing changed.")
+        return redirect(self.field_list_url())
+
+    def _show(self, state):
+        self.editor_state = state
+        self.object_list = self.get_queryset()
+        return self.render_to_response(self.get_context_data())
+
+    def _chosen_leagues(self, value):
+        """The league the new fields serve: none (any league), one the caller may use, or None
+        when the caller has to pick one (a committee cannot create "any league" fields)."""
+        allowed = self.writable_leagues()
+        if not value:
+            return [] if allowed is None else None
+        league = next(
+            (lg for lg in allowed or self._tournament_leagues if str(lg.pk) == value), None
+        )
+        return None if league is None else [league]
+
+    def _add_drafts(self, add, state) -> str:
+        if add == "one":
+            state["drafts"] = [*state["drafts"], ""]
+            return ""
+        prefix = state["prefix"] or DEFAULT_PREFIX
+        state["prefix"] = prefix
+        try:
+            count = int(state["count"])
+        except ValueError:
+            count = 0
+        if not 1 <= count <= MAX_BULK:
+            return f"How many: enter a number from 1 to {MAX_BULK}."
+        names = numbered_names(self.tournament, prefix, count, pending=state["drafts"])
+        state["drafts"] = [*state["drafts"], *names]
+        state["count"] = ""
+        return ""
 
 
 class _FieldDeleteBase(TournamentLockedPostMixin, _FieldWriteGate):

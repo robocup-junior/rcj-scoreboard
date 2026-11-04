@@ -1,11 +1,20 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load team_tags %}{% load form_extras %}
+{% load team_tags %}{% load form_extras %}{% load wizard_extras %}
 
 {% block tournament_heading %}
   Teams <span class="muted">· {{ total_count }}</span>
 {% endblock %}
 
 {% block tournament_content %}
+{% wizard_on_page "teams" as in_teams_step %}
+{% if in_teams_step %}
+  <div class="alert alert-info" role="note" data-wizard-teams-note>
+    <strong>You do not need teams to finish setup.</strong>
+    Teams can be added now, by hand or by CSV import, or after setup. Registration with a landing
+    page, sign-up with an existing account and a limit to teams qualified in earlier tournaments
+    is planned (issue #524). Until then, teams are added by import or by hand.
+  </div>
+{% endif %}
 {% include "_saved_filter_bar.html" with controls="team/_filter_controls.html" %}
 {% if teams_by_league %}
   {% for league, teams, league_caps in teams_by_league %}

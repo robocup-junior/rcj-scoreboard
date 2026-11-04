@@ -10,9 +10,11 @@ from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.http import FileResponse, Http404, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.generic import FormView, TemplateView, View
 
+from core import wizard
 from core.archive import lock_tournament
 from core.crud import FormPageMixin
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
@@ -86,6 +88,9 @@ class LeagueInspectionProfileView(
         return super().form_valid(form)
 
     def get_success_url(self):
+        # Opened from the wizard's Inspection step: go back to it.
+        if wizard.on_step(self.request, self.tournament, "inspect"):
+            return reverse("tournament:setup_inspection", kwargs={"slug": self.tournament.slug})
         return self.url("tournament:league_detail")
 
 

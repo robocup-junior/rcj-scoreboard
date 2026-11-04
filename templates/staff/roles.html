@@ -9,6 +9,8 @@
   {% if not is_host %}As a committee member you can grant your sport's other roles.{% endif %}
 </p>
 
+{% if join_panel %}{% include "staff/_join_panel.html" with join_panel=join_panel %}{% endif %}
+
 <section class="card mb-4">
   <div class="card-body">
     <h3 class="h6">Give someone a role</h3>

@@ -1,0 +1,87 @@
+/* The setup wizard bar: asks before Continue / Back / a step pill leaves a page with unsaved
+ * changes (S24). Only asks when something actually changed. "Save and continue" posts the
+ * page's own form in the background, then makes the move; if the page refuses the save (errors,
+ * a confirmation page) the answer replaces the page and the move is not made. */
+(function () {
+  var bar = document.querySelector('[data-wizard-bar]');
+  if (!bar) return;
+  var dialog = bar.querySelector('[data-wizard-dialog]');
+  var watched = [];
+  var pending = null;
+
+  function serialize(form) {
+    return new URLSearchParams(new FormData(form)).toString();
+  }
+
+  function isEditable(form) {
+    if (bar.contains(form) || form.hasAttribute('data-wizard-ignore')) return false;
+    if ((form.getAttribute('method') || 'get').toLowerCase() !== 'post') return false;
+    return Array.prototype.some.call(form.elements, function (el) {
+      var type = (el.type || '').toLowerCase();
+      return el.name && ['hidden', 'submit', 'button', 'reset', 'image'].indexOf(type) < 0;
+    });
+  }
+
+  function snapshot() {
+    watched = Array.prototype.filter.call(document.querySelectorAll('form'), isEditable).map(
+      function (form) { return { form: form, before: serialize(form) }; }
+    );
+  }
+
+  function dirty() {
+    // A form that starts from defaults nothing has saved yet (the leagues ticked for you) counts
+    // as changed.
+    return watched.filter(function (w) {
+      return w.form.hasAttribute('data-wizard-unsaved') || serialize(w.form) !== w.before;
+    });
+  }
+
+  window.addEventListener('load', function () { setTimeout(snapshot, 0); });
+
+  function saveThen(entry, move) {
+    var form = entry.form;
+    fetch(form.getAttribute('action') || window.location.href, {
+      method: 'POST',
+      body: new FormData(form),
+      credentials: 'same-origin',
+      headers: { 'X-Requested-With': 'wizard' }
+    }).then(function (response) {
+      if (response.redirected && response.ok) {
+        move.submit();
+        return null;
+      }
+      return response.text().then(function (html) {
+        document.open();
+        document.write(html);
+        document.close();
+      });
+    }).catch(function () { move.submit(); });
+  }
+
+  bar.addEventListener('submit', function (event) {
+    var move = event.target;
+    if (!move.hasAttribute('data-wizard-guard')) return;
+    var changed = dirty();
+    if (!changed.length || !dialog || typeof dialog.showModal !== 'function') return;
+    event.preventDefault();
+    pending = { entry: changed[0], move: move };
+    dialog.showModal();
+  });
+
+  if (dialog) {
+    var save = dialog.querySelector('[data-wizard-save]');
+    var stay = dialog.querySelector('[data-wizard-stay]');
+    if (save) save.addEventListener('click', function () {
+      var p = pending;
+      dialog.close();
+      // Skip asks too: once the page is saved the step is not skipped, it is done.
+      if (p && p.move.hasAttribute('data-wizard-skip')) {
+        var action = p.move.querySelector('input[name="action"]');
+        if (action) action.value = 'continue';
+      }
+      if (p) saveThen(p.entry, p.move);
+    });
+    if (stay) stay.addEventListener('click', function () { pending = null; dialog.close(); });
+    dialog.addEventListener('cancel', function () { pending = null; });
+  }
+})();

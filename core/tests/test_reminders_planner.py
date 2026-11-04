@@ -5,6 +5,7 @@ import pytest
 from core import reminders
 from core.models import NotificationSettings
 from core.notifications.planner import plan_tournament
+from core.notifications.views import reminder_defaults
 from core.tests.test_notifications_planner import at, deliveries, raw, world  # noqa: F401
 
 pytestmark = pytest.mark.django_db
@@ -12,10 +13,6 @@ pytestmark = pytest.mark.django_db
 
 def plan(w, now):
     return plan_tournament(w.tournament, now)
-
-
-def default_offsets():
-    return {kind: list(minutes) for kind, minutes in reminders.DEFAULTS.items()}
 
 
 def set_plan(w, **plan_):
@@ -29,6 +26,9 @@ def test_the_defaults_are_the_decided_ones():
         "shift": (12,),
         "match": (15, 10, 5),
     }
+    plan_ = reminder_defaults()
+    assert plan_["offsets"] == {"briefing": [1440, 360, 15], "shift": [12], "match": [15, 10, 5]}
+    assert plan_["minimum"] == {} and plan_["once"] == {}
 
 
 def test_without_a_plan_the_old_single_lead_time_still_applies(world):  # noqa: F811
@@ -40,7 +40,7 @@ def test_without_a_plan_the_old_single_lead_time_still_applies(world):  # noqa: 
 
 
 def test_a_match_gets_three_reminders_at_15_10_and_5_minutes(world):  # noqa: F811
-    set_plan(world, offsets=default_offsets())
+    set_plan(world, offsets=reminder_defaults()["offsets"])
     plan(world, at(8))
     plan(world, at(13, 44))
     assert not deliveries("reminder")
@@ -59,7 +59,7 @@ def test_a_match_gets_three_reminders_at_15_10_and_5_minutes(world):  # noqa: F8
 
 
 def test_reminders_that_fall_due_together_go_out_once(world):  # noqa: F811
-    set_plan(world, offsets=default_offsets())
+    set_plan(world, offsets=reminder_defaults()["offsets"])
     plan(world, at(8))
     plan(world, at(13, 56))  # all three are overdue
     assert deliveries("reminder").count() == 1
@@ -68,7 +68,7 @@ def test_reminders_that_fall_due_together_go_out_once(world):  # noqa: F811
 
 
 def test_a_team_can_set_its_own_reminders(world):  # noqa: F811
-    set_plan(world, offsets=default_offsets())
+    set_plan(world, offsets=reminder_defaults()["offsets"])
     world.home.reminder_minutes = [60]
     world.home.save(update_fields=["reminder_minutes"])
     plan(world, at(8))

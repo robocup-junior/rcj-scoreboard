@@ -23,6 +23,7 @@ from core.archive import TournamentArchived, lock_tournament
 from core.audit import created_changes, log_bulk
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import PendingToast, Tournament, TournamentMembership, normalize_join_code
+from core.nav import safe_next_url
 from core.ratelimit import client_ip
 from core.roles import Cap
 from soccer.models import Referee, RefereeLeagueEligibility
@@ -269,4 +270,8 @@ class JoinCodeActionView(CapabilityRequiredMixin, View):
         elif action == "disable" and tournament.join_code:
             tournament.disable_join()
             messages.success(request, "Join link disabled. The link and QR code no longer work.")
-        return redirect("tournament:referee_list", slug=tournament.slug)
+        # The Users & roles panel (and the setup wizard) send ``next`` to come back to.
+        return redirect(
+            safe_next_url(request)
+            or reverse("tournament:referee_list", kwargs={"slug": tournament.slug})
+        )

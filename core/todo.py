@@ -234,14 +234,22 @@ def tournament_todo(
     ctx = ctx or TodoContext.load(tournament, staff=staff, now=now)
     grouped: dict[League | None, list[TodoItem]] = {}
     shared: dict[str, TodoItem] = {}
+    from core import wizard
+
     for league in ctx.leagues:
         own = []
         for item in league_todo(league, ctx=ctx):
             if item.league is None:
                 shared.setdefault(item.key, item)
-            else:
+            elif not wizard.covers_league_item(tournament, item.key):
                 own.append(item)
         grouped[league] = own
+    if ctx.setup:
+        # The setup wizard's steps are to-dos too (S20); a skipped step's stays open.
+        from core import wizard
+
+        for item in wizard.todo_items(ctx):
+            shared.setdefault(item.key, item)
     if shared:
         grouped = {None: sorted(shared.values(), key=lambda item: item.phase), **grouped}
     return grouped

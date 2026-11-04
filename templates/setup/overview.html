@@ -1,30 +1,48 @@
 {% extends "tournament/_base_tournament.html" %}
 
-{% block tournament_heading %}Set up {{ tournament.name }}{% endblock %}
+{% block tournament_heading %}Setup wizard{% endblock %}
 
 {% block tournament_content %}
 {% include "_back_link.html" %}
 <p class="text-muted">
-  {% if template %}Started from <strong>{{ template.label }}</strong>.{% else %}Started from nothing.{% endif %}
-  Each step saves as you go, can be skipped and can be revisited; everything it makes is edited on its usual page afterwards.
+  {% if tournament.setup_template == "" %}Started from nothing.{% endif %}
+  The wizard walks through the normal pages of the app, one step at a time, with a bar on top.
+  Every step can be skipped and revisited; nothing here blocks anything else.
 </p>
-{% include "setup/_stepper.html" with current="" %}
+{% if wizard_enabled %}
+  {% if pending %}
+    <div class="alert alert-warning" role="status">
+      <strong>Setup wizard incomplete:</strong> {{ pending|length }} step{{ pending|length|pluralize }} not done or skipped yet.
+    </div>
+  {% else %}
+    <div class="alert alert-success" role="status">Every step is done or skipped.</div>
+  {% endif %}
+{% endif %}
 <div class="panel">
   <div class="panel-head"><div class="panel-title">Steps</div></div>
   <ol class="setup-steps">
-    {% for item in steps %}
-      <li class="setup-step{% if item.done %} done{% endif %}">
-        <span class="setup-step-mark" aria-hidden="true">{% if item.done %}✓{% else %}{{ forloop.counter }}{% endif %}</span>
+    {% for row in rows %}
+      <li class="setup-step{% if row.status == 'done' %} done{% endif %}">
+        <span class="setup-step-mark" aria-hidden="true">{% if row.status == 'done' %}✓{% else %}{{ row.number }}{% endif %}</span>
         <div class="setup-step-body">
-          <div class="setup-step-title"><a href="{{ item.url }}">{{ item.step.label }}</a>{% if item.done %}<span class="visually-hidden"> (done)</span>{% endif %}</div>
-          <div class="setup-step-hint">{{ item.step.hint }}</div>
+          <div class="setup-step-title"><a href="{{ row.url }}">{{ row.step.label }}</a>
+            {% if row.status == 'done' %}<span class="visually-hidden">(done)</span>{% elif row.status == 'skipped' %}<span class="pill warn">skipped</span>{% endif %}
+          </div>
+          <div class="setup-step-hint">{{ row.step.lead }}</div>
+          {% for need, reason in row.blockers %}
+            <div class="setup-step-hint"><strong>Needs step &ldquo;{{ need.label }}&rdquo;:</strong> {{ reason }}.</div>
+          {% endfor %}
         </div>
       </li>
     {% endfor %}
   </ol>
 </div>
 <div class="d-flex gap-2 mt-3">
-  {% if resume %}<a class="btn btn-primary" href="{{ resume.url }}">Continue with {{ resume.step.label }}</a>{% endif %}
-  <a class="btn btn-outline-secondary" href="{% url 'tournament:dashboard' slug=tournament.slug %}">{% if resume %}Back to the dashboard{% else %}Finish{% endif %}</a>
+  <form method="post" action="{% url 'tournament:setup_move' slug=tournament.slug %}">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="open">
+    <button type="submit" class="btn btn-primary">{% if wizard_enabled %}Continue with the wizard{% else %}Start the setup wizard{% endif %}</button>
+  </form>
+  <a class="btn btn-outline-secondary" href="{% url 'tournament:dashboard' slug=tournament.slug %}">Back to the dashboard</a>
 </div>
 {% endblock %}
