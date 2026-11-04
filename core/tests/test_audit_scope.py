@@ -69,6 +69,7 @@ UNAUDITED = {
     "rescue.RescueRankingConfig": "not yet decided: per-stage ranking settings",
     "rescue.CabinetFile": "uploaded file store",
     "rescue.DocumentAnswerImage": "inline image upload; the answer change itself is logged",
+    "rescue.TeamDocumentVersion": "a copy of each hand-in save; the document change itself is logged",
     "rescue.Survey": "not yet decided: survey setup",
     "rescue.SurveyAnswer": "team-authored answers",
     "rescue.SurveyFileAnswer": "team-authored upload",
