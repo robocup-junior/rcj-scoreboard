@@ -252,8 +252,9 @@ def test_query_count_does_not_grow_per_match(scorer_client, stage, django_assert
     # plus 1: the teams' Discord/phone for "Reach team" (#384),
     # plus 1: the hand-in links to-do (R52),
     # plus 1: the team-overlap to-do (warning registry),
-    # plus 1: the next round to publish (D-W-34).
-    with django_assert_max_num_queries(43):
+    # plus 1: the next round to publish (D-W-34),
+    # plus 1: a schedule viewer reads the published matches only (Q6).
+    with django_assert_max_num_queries(44):
         scorer_client.get(progress_url(stage))
 
 
