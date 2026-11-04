@@ -1184,3 +1184,48 @@ def test_a_csv_yes_never_reactivates_an_address_that_opted_out(host_client, tour
     optin.refresh_from_db()
     assert not optin.active and optin.source == "self"
     assert not OutboundEmail.objects.filter(kind="welcome").exists()
+
+
+# --- V2-7: a blank login email does not unlink a linked account without the tick ----------
+
+
+def test_blank_login_email_keeps_a_linked_account_without_the_unlink_tick(host_client, tournament):
+    account = UserFactory(email="mia@example.test")
+    mia = RefereeFactory(
+        tournament=tournament,
+        first_name="Mia",
+        last_name="Schulz",
+        login_email="mia@example.test",
+        user=account,
+    )
+    response = _login_upload(host_client, tournament, "Mia,Schulz,,")
+    assert "would be unlinked" in response.content.decode()
+    _confirm(host_client, tournament, confirm_overwrite="on")
+    mia.refresh_from_db()
+    assert mia.user == account and mia.login_email == "mia@example.test"
+
+
+def test_the_unlink_tick_unlinks_the_account(host_client, tournament):
+    account = UserFactory(email="mia@example.test")
+    mia = RefereeFactory(
+        tournament=tournament,
+        first_name="Mia",
+        last_name="Schulz",
+        login_email="mia@example.test",
+        user=account,
+    )
+    _login_upload(host_client, tournament, "Mia,Schulz,,")
+    _confirm(host_client, tournament, confirm_overwrite="on", confirm_unlink="on")
+    mia.refresh_from_db()
+    assert mia.user is None and mia.login_email == ""
+
+
+def test_a_blank_cell_for_an_unlinked_referee_needs_no_tick(host_client, tournament):
+    mia = RefereeFactory(
+        tournament=tournament, first_name="Mia", last_name="Schulz", login_email="old@example.test"
+    )
+    response = _login_upload(host_client, tournament, "Mia,Schulz,,")
+    assert "would be unlinked" not in response.content.decode()
+    _confirm(host_client, tournament, confirm_overwrite="on")
+    mia.refresh_from_db()
+    assert mia.login_email == ""
