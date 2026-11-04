@@ -89,7 +89,7 @@ def test_advance_pick_table_opts_in():
             "source": SimpleNamespace(name="Src"),
         },
     )
-    assert "<tbody data-select-list>" in html
+    assert "<tbody data-select-list data-select-list-keep-order>" in html
 
 
 def test_bench_and_bring_in_lists_opt_in():

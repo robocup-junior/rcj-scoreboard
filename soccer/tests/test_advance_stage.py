@@ -61,14 +61,14 @@ class TestPreview:
         assert 'data-qualifies="true"' in html
         assert 'data-qualifies="false"' in html
         assert 'data-cut="true"' in html
-        assert 'name="confirm"' in html
+        assert 'id="advance-form"' in html
         assert 'name="confirmed_cut_token"' not in html
         assert html.count("checked") == 4  # the qualifiers are pre-ticked, nothing else
         assert 'name="advance"' in html
 
     def test_under_supply_does_not_hide_the_form(self, host_client, advanceable):
         html = _preview(host_client, advanceable(n=4, size=8))
-        assert 'name="confirm"' in html
+        assert 'id="advance-form"' in html
         assert "Under-supply" not in html
         assert 'id="advance-note"' in html and "8 places" in html
         assert html.count("checked") == 4
@@ -86,7 +86,7 @@ class TestPreview:
         assert "Source stage has 6 matches outstanding." in html
         source = target.soccer_config.seed_source_stage
         assert _url(source, "soccer:stage_progress") in html
-        assert 'name="confirm"' not in html
+        assert 'id="advance-form"' not in html
 
 
 class TestConfirm:
@@ -235,7 +235,7 @@ class TestHostSelection:
         assert _ticked(html) == ["Team1", "Team3", "Team4"]
         assert "4 qualify, 1 withdrawn (Team2): pick a replacement or continue with 3." in html
         assert "withdrawn from" in html
-        assert 'name="confirm"' in html  # never blocks
+        assert 'id="advance-form"' in html  # never blocks
 
     def test_continuing_with_fewer_after_a_withdrawal_advances_them(self, host_client, advanceable):
         target = advanceable(n=6, size=4)
@@ -348,7 +348,7 @@ class TestHostSelection:
         _withdraw(target, "Team2")
         html = _preview(host_client, target)
         assert "Team2" not in _ticked(html) and len(_ticked(html)) == pre_ticked - 1
-        assert 'name="confirm"' in html and "1 withdrawn (Team2)" in html
+        assert 'id="advance-form"' in html and "1 withdrawn (Team2)" in html
 
         names = [n for n in _ticked(html)]
         if not withdrawn_leaves_ok:

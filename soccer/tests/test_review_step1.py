@@ -158,7 +158,9 @@ def test_v1_15_the_teams_step_keeps_the_sources_planned_swiss_rounds_until_gener
     _play(round_one)
     planned = Match.objects.filter(stage=source, stage_round__paired_at__isnull=True)
     assert planned.count() == 4
-    target = StageFactory(league=source.league, stage_type=STAGE_TYPE_SINGLE_ELIM, order=99)
+    target = StageFactory(
+        league=source.league, stage_type=STAGE_TYPE_SINGLE_ELIM, order=source.order + 1
+    )
     SoccerStageConfigFactory(stage=target, se_bracket_size=2, seed_source_stage=source)
     ids = [t.pk for t in Team.objects.filter(league=source.league).order_by("start_number")[:2]]
 
@@ -205,7 +207,9 @@ class TestFillingAPlannedRowChecksItsTeams:
         planned = list(Match.objects.filter(stage=stage, stage_round__index=2).order_by("sequence"))
         assert all(m.scheduled_start for m in planned)
         # Every team also plays elsewhere at the first planned row's time.
-        other = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM, order=98)
+        other = StageFactory(
+            league=league, stage_type=STAGE_TYPE_SINGLE_ELIM, order=stage.order + 1
+        )
         teams = list(Team.objects.filter(league=league).order_by("pk"))
         extra = open_field(tournament, end=datetime.time(18))
         for sequence, (home, away) in enumerate(((teams[0], teams[1]), (teams[2], teams[3]))):
