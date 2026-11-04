@@ -320,8 +320,11 @@ class TeamEventCancelView(_EventConfirmView):
 class TeamEventDeleteView(_EventConfirmView):
     heading = "Delete this event"
     warning = (
-        "The event disappears for good (the change stays in the Activity log). Teams that were "
-        "told about it are not told it is gone: cancel it instead if they have seen it."
+        "The event disappears for good (the change stays in the Activity log). If it was "
+        "published to teams or the public, the people who were told about it and have schedule "
+        'change notices on get a "No longer on your schedule" notice (drafts, lunch and '
+        "blocked periods tell nobody). If they have seen it, cancel it instead: it then stays "
+        "on the schedule as cancelled."
     )
     submit_label = "Delete the event"
     danger = True

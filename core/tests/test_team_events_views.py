@@ -480,3 +480,12 @@ def test_v3_4_a_committee_deleting_or_cancelling_another_leagues_event_confirms_
         b"confirm_leagues" not in host.get(url("team_event_cancel", tournament, pk=mine.pk)).content
     )
     assert host.post(url("team_event_cancel", tournament, pk=mine.pk)).status_code == 302
+
+
+def test_v3_21_the_delete_page_says_notified_people_get_a_no_longer_on_your_schedule_notice(
+    host_client, tournament, soccer_league
+):
+    mine = event(tournament, leagues=[soccer_league], name="Mine")
+    page = host_client.get(url("team_event_delete", tournament, pk=mine.pk))
+    assert b"No longer on your" in page.content
+    assert b"are not told it is gone" not in page.content
