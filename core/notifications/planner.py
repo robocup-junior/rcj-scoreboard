@@ -25,6 +25,7 @@ run the very same code.
 """
 
 import datetime
+import hashlib
 import logging
 from dataclasses import dataclass, field
 from zoneinfo import ZoneInfo
@@ -164,6 +165,18 @@ def _link_path(ctx: TournamentContext, aud: Audience, teams_by_id: dict[int, Tea
     return reverse("tournament:my_matches", kwargs={"slug": slug})
 
 
+TITLE_MAX = 200  # NotifiedItemState.title
+KEY_MAX = 255  # OutboundEmail.dedupe_key
+
+
+def fit_key(key: str) -> str:
+    """A dedupe key that fits the column. Short keys stay as they are (so rows already queued
+    keep deduplicating); a long one (long address, long item key) is cut and hashed."""
+    if len(key) <= KEY_MAX:
+        return key
+    return f"{key[:200]}#{hashlib.sha256(key.encode()).hexdigest()[:40]}"
+
+
 def plan_recipient(
     ctx: TournamentContext,
     aud: Audience,
@@ -199,7 +212,7 @@ def plan_recipient(
     for key, item in live.items():
         existed = key in states
         st = state_for(item)
-        st.title, st.current_fp = item.title, item.fp
+        st.title, st.current_fp = item.title[:TITLE_MAX], item.fp
         if is_new:
             st.notified_fp, st.pending_since = item.fp, None
         elif not existed:
@@ -227,6 +240,7 @@ def plan_recipient(
     team_ids = set(aud.all_team_ids)
 
     def make(kind, key, subject, lines, heading, expires=None):
+        key = fit_key(key)
         payload = {
             "heading": heading,
             "lines": lines,
@@ -479,11 +493,16 @@ def _write(tournament, plans, known, now) -> None:
 # --- all tournaments -------------------------------------------------------------------------
 
 
+class PlanningFailed(Exception):
+    """Raised after every tournament was tried, so the heartbeat records the failure."""
+
+
 def plan_all(now=None) -> int:
     """The pass's planner: every enabled, unarchived tournament within its dates (one day of
     slack either side). Returns the number of deliveries queued."""
     now = now or timezone.now()
     queued = 0
+    failed: list[str] = []
     candidates = Tournament.objects.filter(
         is_archived=False, notification_settings__enabled=True
     ).select_related("notification_settings")
@@ -495,8 +514,11 @@ def plan_all(now=None) -> int:
         try:
             queued += sum(len(p.deliveries) for p in plan_tournament(tournament, now))
         except Exception:
+            # One broken tournament must not stop the others: go on, report at the end.
             logger.exception("Planning notifications for %s failed", tournament.slug)
-            raise
+            failed.append(tournament.slug)
+    if failed:
+        raise PlanningFailed("planning failed for: " + ", ".join(failed))
     return queued
 
 
