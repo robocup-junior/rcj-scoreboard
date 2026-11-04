@@ -169,3 +169,85 @@ def test_v1_15_the_teams_step_keeps_the_sources_planned_swiss_rounds_until_gener
 
     assert Match.objects.filter(stage=target).exists()
     assert not Match.objects.filter(stage=source, stage_round__paired_at__isnull=True).exists()
+
+
+class TestFillingAPlannedRowChecksItsTeams:
+    """V1-16: the teams paired into a planned row get the usual overlap and rest checks."""
+
+    def _world(self, league):
+        import datetime
+
+        from soccer import scheduling
+        from soccer.fixtures import commit_proposal, plan_fixtures
+        from soccer.tests.factories import make_soccer_stage
+        from soccer.tests.scheduling_helpers import (
+            eligible_referee,
+            open_field,
+            scheduled_match,
+            slot_25,
+        )
+        from soccer.tests.test_swiss_fixtures import _play
+
+        stage, _ = make_soccer_stage(STAGE_TYPE_SWISS, entries=4, swiss_rounds=2, league=league)
+        tournament = league.tournament
+        slot_25(tournament)
+        template = tournament.schedule_template
+        template.rest_threshold_minutes = 0
+        template.save(update_fields=["rest_threshold_minutes"])
+        open_field(tournament, end=datetime.time(18))
+        eligible_referee(league)
+        commit_proposal(stage, fingerprint=plan_fixtures(stage).fingerprint())
+        scheduling.autoplace_stage(stage)
+        _play(StageRound.objects.get(stage=stage, index=1))
+        planned = list(Match.objects.filter(stage=stage, stage_round__index=2).order_by("sequence"))
+        assert all(m.scheduled_start for m in planned)
+        # Every team also plays elsewhere at the first planned row's time.
+        other = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM, order=98)
+        teams = list(Team.objects.filter(league=league).order_by("pk"))
+        extra = open_field(tournament, end=datetime.time(18))
+        for sequence, (home, away) in enumerate(((teams[0], teams[1]), (teams[2], teams[3]))):
+            scheduled_match(
+                other,
+                sequence=sequence + 1,
+                start=planned[0].scheduled_start,
+                field=extra,
+                home_team=home,
+                away_team=away,
+            )
+        return stage, planned
+
+    def _post(self, client, stage, **extra):
+        from soccer.fixtures import plan_fixtures
+        from soccer.tests.test_advance_wizard import _url
+
+        body = {"fingerprint": plan_fixtures(stage).fingerprint(), **extra}
+        return client.post(_url(stage, "tournament:stage_next_round"), body)
+
+    def test_a_team_in_two_places_asks_for_the_red_confirmation(self, host_client, league):
+        stage, planned = self._world(league)
+
+        refused = self._post(host_client, stage)
+
+        assert refused.status_code == 200
+        assert b"confirm_red" in refused.content and b"Generate anyway" in refused.content
+        assert StageRound.objects.get(stage=stage, index=2).paired_at is None
+        amber_only = self._post(
+            host_client, stage, confirm_blocked="1", confirm_kinds=["team_overlap"]
+        )
+        assert amber_only.status_code == 200  # the amber button does not cover a red kind
+        assert StageRound.objects.get(stage=stage, index=2).paired_at is None
+
+        ok = self._post(host_client, stage, confirm_red="1", confirm_kinds=["team_overlap"])
+
+        assert ok.status_code == 302
+        assert StageRound.objects.get(stage=stage, index=2).paired_at is not None
+        assert Match.objects.get(pk=planned[0].pk).scheduled_start == planned[0].scheduled_start
+
+    def test_the_automatic_pairing_never_asks(self, league, host):
+        from soccer.fixtures import generate_swiss_round
+
+        stage, _planned = self._world(league)
+
+        round_ = generate_swiss_round(stage, keep_planned=True)
+
+        assert round_.paired_at is not None

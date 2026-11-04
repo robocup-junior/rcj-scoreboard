@@ -24,6 +24,7 @@ from soccer.fixtures import (
     DELETED_ROW_COUNT_ATTR,
     NEEDS_SLOT_COUNT_ATTR,
     UNASSIGNED_REFEREE_COUNT_ATTR,
+    FillNeedsConfirmation,
     FixtureGenerationError,
     first_message_of,
     generate_swiss_round,
@@ -35,7 +36,14 @@ from soccer.fixtures.edits import FixtureEdits
 from soccer.fixtures.proposal import require_fingerprint
 from soccer.fixtures.swiss import _rank_roster
 from soccer.models import STAGE_TYPE_SWISS, max_rounds_for
-from soccer.views.fixture_preview import PreviewData, build_preview, parse_edits, roster_for_checks
+from soccer.views.fixture_preview import (
+    PreviewData,
+    build_preview,
+    confirmed_kinds,
+    fill_confirm_context,
+    parse_edits,
+    roster_for_checks,
+)
 from soccer.views.fixtures import generated_match_count
 
 logger = logging.getLogger(__name__)
@@ -245,6 +253,11 @@ class StageNextRoundView(StageActionView):
                 actor=request.user,
                 fingerprint=require_fingerprint(request.POST.get("fingerprint")),
                 edits=edits,
+                confirmed_kinds=confirmed_kinds(request.POST),
+            )
+        except FillNeedsConfirmation as exc:
+            return self.render_error(
+                "Nothing was generated.", plan=plan, fill_confirm=fill_confirm_context(exc)
             )
         except ValidationError as exc:
             # A plain ValidationError (not the domain FixtureGenerationError) is a

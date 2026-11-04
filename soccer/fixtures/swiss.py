@@ -180,7 +180,7 @@ def plan_swiss_round(stage, config, roster=None, *, keep_planned=False) -> Fixtu
 
 
 def generate_swiss_round(
-    stage, *, actor=None, fingerprint=None, edits=None, keep_planned=False
+    stage, *, actor=None, fingerprint=None, edits=None, keep_planned=False, confirmed_kinds=None
 ) -> StageRound:
     """Generate the next Swiss round for ``stage`` inside one locked transaction.
 
@@ -195,7 +195,7 @@ def generate_swiss_round(
             return plan_swiss_round(stage, config, roster, keep_planned=keep_planned)
 
         result = review(stage, config, planner, load_roster(stage, for_update=True), edits)
-        written = commit_review(stage, result, edits, fingerprint)
+        written = commit_review(stage, result, edits, fingerprint, confirmed_kinds)
         proposal = result.proposal
         round_ = proposal.written_round
         round_.paired_at = timezone.now()
