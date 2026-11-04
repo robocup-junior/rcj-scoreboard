@@ -251,3 +251,41 @@ class TestFillingAPlannedRowChecksItsTeams:
         round_ = generate_swiss_round(stage, keep_planned=True)
 
         assert round_.paired_at is not None
+
+
+def test_v1_18_the_indexed_conflict_map_equals_comparing_every_pair(league):
+    from core.tests.factories import TeamFactory
+    from soccer.conflicts import ConflictRules, affiliation_kinds, conflict_map
+    from soccer.tests.factories import RefereeFactory
+
+    tournament = league.tournament
+    specs = [
+        (["Alpha School"], ["germany"]),
+        (["alpha  school"], []),
+        ([], ["germany", "japan"]),
+        (["Beta", "Gamma"], ["japan"]),
+        ([], []),
+        ([" "], []),
+    ]
+    referees = [
+        RefereeFactory(tournament=tournament, organizations=orgs, regions=regions)
+        for orgs, regions in specs
+    ]
+    teams = [
+        TeamFactory(league=league, organizations=orgs, regions=regions)
+        for orgs, regions in [*specs, (["Gamma"], ["germany"])]
+    ]
+    rules = ConflictRules(team=False)
+
+    found = conflict_map([r.pk for r in referees], [t.pk for t in teams], rules)
+
+    expected = {}
+    for ref in referees:
+        for team in teams:
+            kinds = affiliation_kinds(
+                ref.organizations, ref.regions, team.organizations, team.regions, rules
+            )
+            if kinds:
+                expected.setdefault(ref.pk, {})[team.pk] = kinds
+    assert found == expected
+    assert len(found) >= 3

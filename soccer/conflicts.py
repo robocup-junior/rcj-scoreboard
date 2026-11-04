@@ -103,13 +103,24 @@ def conflict_map(
         teams = list(
             Team.objects.filter(pk__in=team_ids).values_list("pk", "organizations", "regions")
         )
+        # Index the teams by organization key and region once, so each referee only meets
+        # the teams that share one of its values (not every referee against every team).
+        by_organization: dict[str, list[int]] = {}
+        by_region: dict[str, list[int]] = {}
+        for team_id, team_orgs, team_regions in teams:
+            for key in organization_keys(team_orgs):
+                by_organization.setdefault(key, []).append(team_id)
+            for region in set(team_regions or ()):
+                by_region.setdefault(region, []).append(team_id)
         for referee_id, ref_orgs, ref_regions in referees:
-            for team_id, team_orgs, team_regions in teams:
-                add(
-                    referee_id,
-                    team_id,
-                    affiliation_kinds(ref_orgs, ref_regions, team_orgs, team_regions, rules),
-                )
+            if rules.organization:
+                for key in organization_keys(ref_orgs):
+                    for team_id in by_organization.get(key, ()):
+                        add(referee_id, team_id, {KIND_ORGANIZATION})
+            if rules.region:
+                for region in set(ref_regions or ()):
+                    for team_id in by_region.get(region, ()):
+                        add(referee_id, team_id, {KIND_REGION})
     return {
         referee_id: {team_id: frozenset(kinds) for team_id, kinds in teams_.items()}
         for referee_id, teams_ in found.items()
