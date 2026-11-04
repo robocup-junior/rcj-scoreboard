@@ -239,12 +239,14 @@ def tournament_todo(
     shared: dict[str, TodoItem] = {}
     from core import wizard
 
+    # The wizard's steps are host to-dos: for anyone else the league's own item stays (V5-26).
+    host = ctx.staff is None or Cap.TOURNAMENT_SETTINGS in ctx.staff.caps()
     for league in ctx.leagues:
         own = []
         for item in league_todo(league, ctx=ctx):
             if item.league is None:
                 shared.setdefault(item.key, item)
-            elif not wizard.covers_league_item(tournament, item.key):
+            elif not (host and wizard.covers_league_item(tournament, item.key)):
                 own.append(item)
         grouped[league] = own
     if ctx.setup:

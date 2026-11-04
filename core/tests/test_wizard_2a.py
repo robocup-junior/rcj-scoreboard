@@ -389,3 +389,22 @@ def test_close_is_guarded_and_every_move_names_its_save_button(host_client, star
     script = Path("static/js/wizard.js").read_text()
     assert "data-wizard-label" in script and "saveAllThen" in script
     assert "(needs an earlier step first)" in html or 'class="wizard-pill' in html
+
+
+def test_league_todos_stay_for_staff_who_are_not_the_host(started):
+    # V5-26: the covering wizard to-do is the host's, so a committee member keeps the league's.
+    from core.scopes import staff_snapshot
+    from core.todo import TodoContext, tournament_todo
+    from tests.helpers import make_caller
+
+    league = LeagueFactory(tournament=started, abbrev="SV")
+    committee = staff_snapshot(make_caller("soccer.committee", started), started)
+    host = staff_snapshot(make_caller("host", started), started)
+
+    def keys(staff):
+        ctx = TodoContext.load(started, staff=staff)
+        grouped = tournament_todo(started, staff=staff, ctx=ctx)
+        return {item.key for items in grouped.values() for item in items}
+
+    assert f"league:{league.pk}:teams" in keys(committee)
+    assert f"league:{league.pk}:teams" not in keys(host)
