@@ -256,7 +256,8 @@ def test_schedule_change_audit_entry_is_displayable(stage, host):
         assert isinstance(row.changes_display_dict, dict)
 
 
-@pytest.mark.parametrize("problem", ["field", "team", "referee", "window", "foreign", "league"])
+# A team in two places at once is not here: it is confirmed, not refused (test_warning_registry).
+@pytest.mark.parametrize("problem", ["field", "referee", "window", "foreign", "league"])
 def test_manual_rejects_conflicts_without_writing(stage, problem):
     tournament = stage.league.tournament
     field = open_field(tournament)
@@ -268,9 +269,6 @@ def test_manual_rejects_conflicts_without_writing(stage, problem):
         field=field if problem == "field" else other_field,
     )
     refs = None
-    if problem == "team":
-        match.home_team = existing.home_team
-        match.save()
     if problem == "referee":
         ref = eligible_referee(stage.league)
         MatchRefereeFactory(match=existing, referee=ref)

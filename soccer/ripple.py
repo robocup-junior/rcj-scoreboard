@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from django.core import signing
 
 from soccer import schedule_problems as kinds
+from soccer import warnings as registry
 from soccer.models import Match
 from soccer.schedule_changes import (
     ScheduleChange,
@@ -34,7 +35,7 @@ from soccer.scheduling import _build_preload, effective_match_duration, rest_gap
 TOKEN_SALT = "soccer.ripple"
 TOKEN_MAX_AGE = 60 * 60
 MAX_ROUNDS = 100
-OFF_GRID = "off_grid"
+OFF_GRID = registry.OFF_GRID
 
 
 @dataclass(frozen=True)
@@ -62,6 +63,11 @@ class Ripple:
     @property
     def has_off_grid(self) -> bool:
         return any(c.kind == OFF_GRID for c in self.collisions)
+
+    @property
+    def level(self) -> str | None:
+        """``red`` if a team would play twice at once, ``amber`` for other warnings, else None."""
+        return registry.level_of(c.kind for c in self.collisions)
 
     @property
     def pullable(self) -> list[Match]:
@@ -203,19 +209,8 @@ def preview(stage, selection: dict[int, int], minutes: int) -> Ripple:
     return ripple
 
 
-_LABELS = {
-    kinds.FIELD_OVERLAP: "uses the same field at the same time as",
-    kinds.TEAM_OVERLAP: "has a team that also plays in",
-    kinds.TEAM_REST: "puts a team below minimum rest around",
-    kinds.REFEREE_OVERLAP: "has a referee who is on",
-    kinds.BLOCKED_PERIOD: "is during a blocked period",
-    kinds.OUTSIDE_WINDOW: "ends outside the field's availability",
-    OFF_GRID: "starts off the schedule grid",
-}
-
-
 def _label(kind, other) -> str:
-    text = _LABELS.get(kind, kind)
+    text = registry.collision(kind)
     return f"{text} {other.code}" if other is not None else text
 
 

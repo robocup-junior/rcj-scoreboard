@@ -1,0 +1,206 @@
+"""The one list of schedule warnings: a key, a short name, the sentences and a level.
+
+Every schedule editor (match edit, stage board, ripple, rest clashes, auto-place, referee
+plan, Advance placement) and ``schedule_problems.Problem.detail`` read their words from
+here, so a sentence is changed in one place. This module imports nothing from ``soccer`` so
+that any module can use it.
+
+Levels (decision M-C4b):
+
+* ``AMBER``: a soft warning. The host confirms with a "... anyway" button.
+* ``RED``: a stronger confirmation. The same team in two places at once. Saved only with an
+  explicit red confirmation (``confirm_red``), which an amber confirmation never covers.
+
+``refused`` marks what the server still stops, because it cannot physically happen (two
+matches on one field at one time) or is not decided yet (see the report's open questions).
+A refused kind is listed red: it is the strongest thing the screens can say.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+AMBER = "amber"
+RED = "red"
+
+FIELD_OVERLAP = "field_overlap"
+TEAM_OVERLAP = "team_overlap"
+TEAM_REST = "team_rest"
+REFEREE_OVERLAP = "referee_overlap"
+BLOCKED_PERIOD = "blocked_period"
+BEFORE_FEEDERS = "before_feeders"
+OUTSIDE_WINDOW = "outside_window"
+# The grid warning is not a stored schedule problem, only a placement warning.
+OFF_GRID = "off_grid"
+# The referee plan is not a placement: applying it can move referees that are not pinned.
+REFEREE_MOVES = "referee_moves"
+
+
+@dataclass(frozen=True)
+class WarningKind:
+    key: str
+    #: Short name: table labels, headings.
+    name: str
+    level: str
+    #: The sentence for a proposed placement (``{placeholders}`` filled by ``sentence``).
+    sentence: str
+    #: The sentence for a problem already in the stored schedule (``Problem.detail``).
+    detail: str = ""
+    #: The phrase before a match code in a ripple preview ("... M3").
+    collision: str = ""
+    #: Auto-place: why a match was left unplaced / what its only slot would cost.
+    unplaced: str = ""
+    only_fits: str = ""
+    #: The server stops it; it is not a confirmation.
+    refused: bool = False
+    #: A kind of a proposed match placement (the confirm kinds posted back); False for others.
+    placement: bool = True
+
+
+REGISTRY: dict[str, WarningKind] = {
+    kind.key: kind
+    for kind in (
+        WarningKind(
+            FIELD_OVERLAP,
+            "Field used by two matches at once",
+            RED,
+            "The field is already used by another match at this time. "
+            "Choose another field or time.",
+            detail="the field is used by both matches at the same time",
+            collision="uses the same field at the same time as",
+            refused=True,
+        ),
+        WarningKind(
+            TEAM_OVERLAP,
+            "Team plays two matches at once",
+            RED,
+            "The {side} team already plays at this time.",
+            detail="a team plays in both matches at the same time",
+            collision="has a team that also plays in",
+        ),
+        WarningKind(
+            REFEREE_OVERLAP,
+            "Referee is on two matches at once",
+            RED,
+            "{referee} cannot take this match at this time (inactive, unavailable, ineligible "
+            "or already assigned). Choose another referee or time.",
+            detail="a referee is on both matches at the same time",
+            collision="has a referee who is on",
+            refused=True,
+        ),
+        WarningKind(
+            OUTSIDE_WINDOW,
+            "Outside the field's availability",
+            RED,
+            "The whole match must fit inside one field availability window. "
+            "Choose a time when the field is open.",
+            detail="the match is outside the hours the field is open",
+            collision="ends outside the field's availability",
+            refused=True,
+        ),
+        WarningKind(
+            TEAM_REST,
+            "Team below minimum rest",
+            AMBER,
+            "the {who} would be below minimum rest ({slots} between matches).",
+            detail="the team is below minimum rest",
+            collision="puts a team below minimum rest around",
+            unplaced="A team would be below minimum rest",
+            only_fits="only fits if a team is below minimum rest",
+        ),
+        WarningKind(
+            BLOCKED_PERIOD,
+            "During a blocked period",
+            AMBER,
+            "this is during a blocked period: {label}.",
+            detail="{label}",
+            collision="is during a blocked period",
+        ),
+        WarningKind(
+            BEFORE_FEEDERS,
+            "Starts before the match that feeds it ends",
+            AMBER,
+            "this starts before the match that feeds it ends.",
+            detail="starts before the match that feeds it has ended",
+        ),
+        WarningKind(
+            OFF_GRID,
+            "Unaligned slot",
+            AMBER,
+            "{time} is an unaligned slot: {league} slots start at {anchor} in {minutes} min steps",
+            collision="starts off the schedule grid",
+        ),
+        WarningKind(
+            REFEREE_MOVES,
+            "Assigned referees will be moved",
+            AMBER,
+            "{moves} assigned referee{s} that {are} not pinned will be moved.",
+            placement=False,
+        ),
+    )
+}
+
+#: Kinds a host may confirm when placing: amber ones (one button) and red ones (stronger).
+AMBER_KINDS = frozenset(
+    k.key for k in REGISTRY.values() if k.level == AMBER and k.placement and not k.refused
+)
+RED_CONFIRMABLE_KINDS = frozenset(
+    k.key for k in REGISTRY.values() if k.level == RED and k.placement and not k.refused
+)
+CONFIRMABLE_KINDS = AMBER_KINDS | RED_CONFIRMABLE_KINDS
+
+HEADINGS = {
+    AMBER: "This needs your confirmation",
+    RED: "This needs a stronger confirmation",
+}
+#: The red button says why it is stronger.
+RED_BUTTON_SUFFIX = ": a team is in two places at once"
+LOGGED_NOTE = "the confirmation is logged"
+
+
+def get(key: str) -> WarningKind:
+    return REGISTRY[key]
+
+
+def name(key: str) -> str:
+    kind = REGISTRY.get(key)
+    return kind.name if kind else key
+
+
+def sentence(key: str, **values) -> str:
+    return REGISTRY[key].sentence.format(**values)
+
+
+def referee_moves(moves: int) -> str:
+    return sentence(
+        REFEREE_MOVES,
+        moves=moves,
+        s="" if moves == 1 else "s",
+        are="is" if moves == 1 else "are",
+    )
+
+
+def detail(key: str, **values) -> str:
+    return REGISTRY[key].detail.format(**values)
+
+
+def collision(key: str) -> str:
+    kind = REGISTRY.get(key)
+    return (kind.collision or kind.name) if kind else key
+
+
+def level_of(keys) -> str | None:
+    """``RED`` if any key is red, ``AMBER`` if any is amber, else ``None``."""
+    levels = {REGISTRY[k].level for k in keys if k in REGISTRY}
+    return RED if RED in levels else AMBER if AMBER in levels else None
+
+
+def legend() -> str:
+    """One sentence on what the two levels mean, built from the registry's names."""
+    amber = ", ".join(
+        k.name.lower() for k in REGISTRY.values() if k.level == AMBER and k.key in AMBER_KINDS
+    )
+    return (
+        f"A placement with a warning ({amber}) asks you to confirm it; a team in two places at "
+        f"once asks for a stronger confirmation. Nothing is lost: {LOGGED_NOTE}."
+    )

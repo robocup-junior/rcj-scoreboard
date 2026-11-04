@@ -42,13 +42,14 @@
       </table>
       </div>
       {% if moves %}
-        <div class="form-check mb-3">
-          <input class="form-check-input" type="checkbox" name="confirm_moves" id="confirm_moves" value="on">
-          <label class="form-check-label" for="confirm_moves">{{ moves }} assigned referee{{ moves|pluralize }} that {{ moves|pluralize:"is,are" }} not pinned will be moved. Tick to apply anyway.</label>
-        </div>
+        {% include "soccer/_warning_confirm.html" with part="banner" errors=moves_lines needs_confirm=True level="amber" verb_phrase="apply it" change_phrase="Untick the matches you do not want to change" %}
       {% endif %}
       <button type="submit" class="btn btn-primary">Apply selected</button>
       <button type="submit" name="all" value="1" class="btn btn-outline-primary">Apply all</button>
+      {% if moves %}
+        {% include "soccer/_warning_confirm.html" with part="buttons" level="amber" name="confirm_moves" value="on" verb="Apply selected" %}
+        {% include "soccer/_warning_confirm.html" with part="buttons" level="amber" name="confirm_all" value="1" verb="Apply all" %}
+      {% endif %}
     {% else %}
       <p>The plan changes nothing: every match already has what the plan would give it.</p>
     {% endif %}
