@@ -90,7 +90,10 @@
     const keep = row.querySelector('[name$="-keep_after_archive"]');
     const people = [name, email];
     const saved = people.map(field => field.defaultValue);
-    let reset = false;
+    // A new row has no saved person yet: its first keystrokes must not undo ticks the host made.
+    const id = row.querySelector('[name$="-id"]');
+    const isSaved = !!(id && id.value);
+    let reset = !isSaved;
     people.forEach(field => field.addEventListener('input', () => {
       if (reset || !people.some((f, i) => f.value.trim().toLowerCase() !== saved[i].trim().toLowerCase())) return;
       reset = true;

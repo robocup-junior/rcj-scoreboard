@@ -403,12 +403,16 @@ def test_a_new_person_can_be_kept_after_archive_when_consent_is_ticked_with_it(h
     assert contact.consent_at is not None and contact.keep_after_archive is True
 
 
-def test_the_contact_editor_unticks_consent_and_keep_when_the_person_is_edited(host_client, team):
-    _contact(team, "old@example.test", name="Old")
+def test_the_contact_editor_arms_the_person_reset_only_for_saved_rows(host_client, team):
+    # No DOM runner in the suite: the script reads the row's hidden id, and the page renders one
+    # only for a saved contact, so a new row never resets what the host just ticked.
+    saved = _contact(team, "old@example.test", name="Old")
     page = host_client.get(_edit_url(team)).content.decode()
     assert "static/js/team_contacts.js" in page
+    assert f'name="contacts-0-id" value="{saved.pk}"' in page
+    assert 'name="contacts-1-id" value=' not in page  # the empty extra row has no id
     js = (settings.BASE_DIR / "static/js/team_contacts.js").read_text()
-    assert "-keep_after_archive" in js and "consent.checked = false" in js
+    assert "let reset = !isSaved;" in js
 
 
 def test_changing_only_the_phone_keeps_consent(host_client, team):
