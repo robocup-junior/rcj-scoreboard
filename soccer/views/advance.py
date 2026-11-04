@@ -7,6 +7,7 @@ the target stage's own entries, so the host can leave and come back. Whether a s
 advanced into at all comes from ``services.advance.advance_state`` for the league page and every
 step alike. Each write commits on its own, so a later failure keeps earlier writes."""
 
+from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from urllib.parse import urlencode
 
@@ -28,6 +29,7 @@ from soccer.services.advance import (
     AdvanceState,
     active_entries,
     advance_state,
+    discard_source_planned_rounds,
     placement_summary,
     ranked_order,
     save_seed_order,
@@ -480,6 +482,10 @@ class AdvanceGenerateView(_Wizard, StageGenerateFixturesView):
         return ctx
 
     def generated(self, result):
+        # The source's Swiss rounds that were planned ahead and will not be played go now. The
+        # fixtures are written already: if this fails, the source's planned rows can wait.
+        with suppress(AutoSeedError):
+            discard_source_planned_rounds(self.stage, actor=self.request.user)
         count = generated_match_count(result)
         notes = result.notes() if isinstance(result, GeneratedBracket) else ""
         messages.success(

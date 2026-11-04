@@ -140,3 +140,32 @@ def test_v1_13_a_second_advance_post_keeps_the_first_report(host_client, advance
     page = host_client.get(second.url)
     assert b"already has fixtures" not in page.content
     assert b"Generated" in page.content or b"match" in page.content
+
+
+def test_v1_15_the_teams_step_keeps_the_sources_planned_swiss_rounds_until_generate(
+    host_client, league
+):
+    from soccer.fixtures import generate_swiss_round
+    from soccer.tests.factories import make_soccer_stage
+    from soccer.tests.test_advance_wizard import _hidden, _url
+    from soccer.tests.test_swiss_fixtures import _play
+
+    source, _ = make_soccer_stage(STAGE_TYPE_SWISS, entries=4, swiss_rounds=3, league=league)
+    round_one = generate_swiss_round(source)
+    _play(round_one)
+    planned = Match.objects.filter(stage=source, stage_round__paired_at__isnull=True)
+    assert planned.count() == 4
+    target = StageFactory(league=source.league, stage_type=STAGE_TYPE_SINGLE_ELIM, order=99)
+    SoccerStageConfigFactory(stage=target, se_bracket_size=2, seed_source_stage=source)
+    ids = [t.pk for t in Team.objects.filter(league=source.league).order_by("start_number")[:2]]
+
+    host_client.post(_url(target, "soccer:advance_teams"), {"selection": "1", "advance": ids})
+
+    assert target.entries.count() == 2
+    assert planned.count() == 4  # still planned: the host may leave the wizard here
+
+    html = host_client.get(_url(target, "soccer:advance_generate")).content.decode()
+    host_client.post(_url(target, "soccer:advance_generate"), _hidden(html))
+
+    assert Match.objects.filter(stage=target).exists()
+    assert not Match.objects.filter(stage=source, stage_round__paired_at__isnull=True).exists()
