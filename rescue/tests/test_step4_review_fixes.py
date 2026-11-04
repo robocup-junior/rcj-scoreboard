@@ -70,3 +70,47 @@ def test_a_review_file_is_only_served_under_its_own_material_url(client, host, l
     kwargs = {"team_pk": team.pk, "file_pk": stored.pk}
     assert client.get(_review_url(league, "file", "tdp", **kwargs)).status_code == 200
     assert client.get(_review_url(league, "file", "poster", **kwargs)).status_code == 404
+
+
+# V4-2 ------------------------------------------------------------------------------------
+
+
+def test_switching_the_hand_in_swaps_the_questions_after_a_visual_save(client, host, league):
+    """The builder serialises extra keys (weight, description, ...): that is not an edit."""
+    config, _ = ensure_material(league, "poster")
+    visual = [
+        {
+            "block_id": block["block_id"],
+            "title": block["title"],
+            "weight": 1,
+            "questions": [
+                {
+                    **q,
+                    "description": "",
+                    "max_length": None,
+                    "teamvote_leagues": [],
+                }
+                for q in block["questions"]
+            ],
+        }
+        for block in config.blocks
+    ]
+    data = {
+        "requirement": "required",
+        "hand_in": "link",
+        "formats": "",
+        "late_policy": "accept_late",
+        "late_penalty_percent": "0",
+        "blocks_json": json.dumps(visual),
+        "counts_toward_ranking": "on",
+        "ranking_points": "5",
+        "scoring_max_points": "5",
+        "scoring_bonus_points": "0",
+    }
+    url = reverse(
+        "materials:config",
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "kind": "poster"},
+    )
+    assert client.post(url, data).status_code == 302
+    config.refresh_from_db()
+    assert config.blocks[0]["questions"][0]["type"] == "url"

@@ -325,6 +325,24 @@ class MaterialsHubView(CapabilityRequiredMixin, TemplateView):
         return redirect("materials:hub", slug=self.tournament.slug)
 
 
+def _question_shape(blocks):
+    """What the host can have changed in the team-facing questions: titles, ids, types and
+    the required flag. The visual builder adds keys the catalogue questions lack (block
+    weight, description, max length), so a plain ``==`` never matched after a visual save
+    and a hand-in mode change kept the old mode's questions (V4-2)."""
+    return [
+        (
+            block.get("block_id"),
+            block.get("title") or "",
+            [
+                (q.get("question_id"), q.get("type"), q.get("title") or "", bool(q.get("required")))
+                for q in block.get("questions") or []
+            ],
+        )
+        for block in blocks or []
+    ]
+
+
 class MaterialConfigForm(RescueDocumentConfigForm):
     """One material's settings; the rubric points are the tournament's own copy of the
     published numbers."""
@@ -395,7 +413,9 @@ class MaterialConfigForm(RescueDocumentConfigForm):
         previous_hand_in = (
             DocumentConfig.objects.filter(pk=instance.pk).values_list("hand_in", flat=True).first()
         )
-        unchanged_blocks = self.cleaned_data["blocks_json"] == (instance.blocks or [])
+        unchanged_blocks = _question_shape(self.cleaned_data["blocks_json"]) == _question_shape(
+            instance.blocks
+        )
         instance.file_formats = self.cleaned_data["formats"]
         instance.enabled = self.cleaned_data["requirement"] != DocumentConfig.Requirement.OFF
         scoring = dict(instance.scoring or {})
