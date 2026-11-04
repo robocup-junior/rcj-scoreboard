@@ -375,3 +375,11 @@ def test_a_rescue_tournament_made_from_the_catalog_is_copied_whole():
     # The copy is its own: the source keeps its league, stages and config.
     assert RescueLeagueConfig.objects.filter(league__tournament=src).count() == 2
     assert Stage.objects.filter(league__tournament=src).count() == 4
+
+
+def test_setup_template_holds_a_copy_of_the_longest_slug():
+    # V5-16: "copy:<slug>" with a 200-character slug must fit (Postgres enforces the length).
+    from core.models import Tournament
+
+    longest = len("copy:") + Tournament._meta.get_field("slug").max_length
+    assert Tournament._meta.get_field("setup_template").max_length >= longest
