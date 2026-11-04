@@ -60,7 +60,7 @@
       <form method="post" action="{% url 'core:catigoal_import_confirm' %}">
         {% csrf_token %}
         <input type="hidden" name="preview_slug" value="{{ raw_slug }}">
-        <button type="submit" class="btn btn-primary">Confirm import</button>
+        {% include "_replace_confirm.html" with label="Confirm import" replaces=replace_confirm.replaces by=replace_confirm.by confirm="Yes, import" kind="primary" %}
       </form>
     {% endif %}
     <a class="btn btn-outline-secondary" href="{% url 'core:catigoal_import' %}">Start over</a>

@@ -120,3 +120,13 @@ def test_revoke_button_survives_a_form_error_rerender(scorer_client, match):
     )
     assert resp.status_code == 400
     assert _url("match_referee_app_revoke", match).encode() in resp.content
+
+
+def test_edit_page_confirmation_names_links_and_owner(scorer_client, scorer, match):
+    mint_scorer_token(match)
+    mint_scorer_token(match)
+    resp = scorer_client.get(_url("match_edit", match))
+    html = resp.content.decode()
+    assert "Revoke referee app links" in html
+    assert "2 referee app links for this match, created by" in html
+    assert "<strong>With:</strong>" in html and "stop working at once" in html
