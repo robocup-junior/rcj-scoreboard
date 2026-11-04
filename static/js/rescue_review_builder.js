@@ -213,7 +213,7 @@
     node.querySelector('[data-move-block="-1"]').addEventListener("click", () => moveItem(blocks, bi, -1));
     node.querySelector('[data-move-block="1"]').addEventListener("click", () => moveItem(blocks, bi, 1));
     node.querySelector("[data-remove-block]").addEventListener("click", () => {
-      if (!confirm("Remove this block and all its rubric questions?")) return;
+      if (!confirm("Remove this block, all its rubric questions and the reviewer assignments for it? Scores already given for it stop counting.")) return;
       blocks.splice(bi, 1);
       render();
     });

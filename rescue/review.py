@@ -518,7 +518,15 @@ class RescueReviewConfigView(
     @locks_tournament
     def post(self, request, *args, **kwargs):
         league = _require_review_league(self.league)
-        raw = request.POST.get("blocks_json") or "[]"
+        raw = request.POST.get("blocks_json") or ""
+        if not raw.strip():
+            # No payload at all (the builder script did not run): not "remove every block",
+            # which would also delete their reviewer assignments (V4-13).
+            ctx = self._context(
+                league,
+                errors=["Nothing was sent for the rubric, so nothing was changed. Reload the page."],
+            )
+            return render(request, self.template_name, ctx, status=400)
         try:
             payload = json.loads(raw)
         except json.JSONDecodeError as exc:

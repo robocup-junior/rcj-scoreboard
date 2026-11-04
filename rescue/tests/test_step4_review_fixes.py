@@ -259,3 +259,16 @@ def test_the_flat_builder_fallback_runs_even_when_the_seed_cannot_be_read():
         Path(__file__).resolve().parents[2] / "static/js/rescue_document_builder.js"
     ).read_text()
     assert source.index("if (flat && !blocks.length)") > source.index("} catch (e) {")
+
+
+# V4-13 -----------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("posted", [{}, {"blocks_json": ""}, {"blocks_json": "  \n"}])
+def test_a_blank_rubric_payload_deletes_nothing(client, host, league, posted):
+    config, _ = ensure_material(league, "tdp")
+    blocks = config.review_blocks.count()
+    response = client.post(_review_url(league, "config", "tdp"), posted)
+    assert response.status_code == 400
+    assert "nothing was changed" in response.content.decode()
+    assert config.review_blocks.count() == blocks > 0
