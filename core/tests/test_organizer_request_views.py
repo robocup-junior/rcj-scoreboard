@@ -234,3 +234,18 @@ class TestHome:
         OrganizerRequestFactory.create_batch(2, region=region)
         client.force_login(reviewer)
         assert b"2 tournament requests awaiting your review" in client.get("/").content
+
+
+def test_a_user_cannot_pile_up_pending_requests(client, region):
+    # V5-25: each request toasts and mails every admin of the region.
+    from core.views.organizer_request import MAX_PENDING_PER_USER
+
+    user = UserFactory()
+    client.force_login(user)
+    for i in range(MAX_PENDING_PER_USER):
+        OrganizerRequestFactory(requester=user, region=region, slug=f"open-{i}")
+    mail.outbox.clear()
+    response = client.post(REQUEST_URL, _request_payload(region, slug="one-too-many"))
+    assert response.status_code == 200  # the form again, with the reason
+    assert not OrganizerRequest.objects.filter(slug="one-too-many").exists()
+    assert mail.outbox == []
