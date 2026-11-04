@@ -452,7 +452,7 @@ class TestModeGate:
         assert body["home_inspection_robots"][0]["needs"] == ["pregame_inspection"]
         assert "Robot 1 may not play" in scorer_client.get(edit_url(match)).content.decode()
         url = reverse("soccer:results_entry", kwargs={"slug": match.stage.league.tournament.slug})
-        assert "Needs inspection before this match" in scorer_client.get(url).content.decode()
+        assert "Inspection due: robot" in scorer_client.get(url).content.decode()
 
     def test_one_inspected_robot_lets_the_team_play(self, client, bare):
         match = bare("daily")
@@ -493,4 +493,4 @@ class TestModeGate:
         match = bare("every_game")
         url = reverse("soccer:results_entry", kwargs={"slug": match.stage.league.tournament.slug})
         page = scorer_client.get(url).content.decode()
-        assert "Needs inspection before this match" in page
+        assert "Inspection due: robot" in page
