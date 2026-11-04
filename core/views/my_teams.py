@@ -5,7 +5,7 @@ from django.shortcuts import render
 from django.urls import reverse
 from django.views import View
 
-from core.ical.views import team_calendar
+from core.ical.views import is_host, team_calendar
 from core.notifications.optin import own_toggle
 from core.team_contacts import linked_teams
 from core.team_schedule import team_schedule
@@ -28,6 +28,7 @@ class MyTeamsView(LoginRequiredMixin, View):
                         "notify": own_toggle(request.user, team.league.tournament),
                         "calendar": team_calendar(request, team),
                         "calendar_action_url": reverse("core:my_team_calendar", args=[team.pk]),
+                        "calendar_is_host": is_host(request.user, team.league.tournament),
                     }
                     for team in teams
                 ],

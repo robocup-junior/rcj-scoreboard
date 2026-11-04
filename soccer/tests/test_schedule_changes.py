@@ -676,13 +676,14 @@ def test_field_deleted_after_the_form_is_refused_under_the_lock(stage, host):
     type(field).objects.filter(pk=field.pk).delete()  # between form validation and the lock
     with pytest.raises(ScheduleChangeError) as exc:
         change_schedule([stale], actor=host)
-    assert "accepts this league" in exc.value.errors[0] and not exc.value.stale
+    assert "Choose a field in this tournament" in exc.value.errors[0] and not exc.value.stale
     match.refresh_from_db()
     assert match.scheduled_start is None
 
 
-def test_field_restricted_to_other_leagues_after_the_form_is_refused(stage, host):
+def test_q3_field_restricted_to_other_leagues_asks_for_a_red_confirmation(stage, host):
     from core.tests.factories import LeagueFactory
+    from soccer import warnings as registry
 
     match = pending_match(stage)
     field = FieldFactory(tournament=stage.league.tournament)
@@ -690,9 +691,14 @@ def test_field_restricted_to_other_leagues_after_the_form_is_refused(stage, host
     field.leagues.set([LeagueFactory(tournament=stage.league.tournament)])
     with pytest.raises(ScheduleChangeError) as exc:
         change_schedule([stale], actor=host)
-    assert "accepts this league" in exc.value.errors[0]
+    assert exc.value.needs_confirm and exc.value.level == registry.RED
+    assert "is not set up for" in exc.value.errors[0]
+    assert registry.WRONG_LEAGUE_TABLE in exc.value.confirm_kinds
     match.refresh_from_db()
     assert match.scheduled_start is None
+    change_schedule([stale], actor=host, confirmed_kinds=exc.value.confirm_kinds)
+    match.refresh_from_db()
+    assert match.field_id == field.pk and match.scheduled_start is not None
 
 
 def test_importance_is_set_kept_and_cleared_from_the_match_editor(stage, host_client):
@@ -976,3 +982,52 @@ def test_an_out_of_window_refusal_names_the_hours_the_field_is_open(stage):
         change_schedule([change(match, field, at(tournament, 20))])
     text = str(caught.value)
     assert f"{field.name} is open" in text and "10:00-12:00" in text
+
+
+def test_q3_match_form_offers_every_table_and_a_wrong_league_one_asks_in_red(host_client, stage):
+    from core.tests.factories import LeagueFactory
+
+    tournament = stage.league.tournament
+    own = open_field(tournament, name="Table 1")
+    other_league = LeagueFactory(tournament=tournament, abbrev="OTH", league_type="soccer")
+    foreign = open_field(tournament, name="Table 9")
+    foreign.leagues.set([other_league])
+    match = pending_match(stage)
+    page = host_client.get(url(match)).content.decode()
+    assert f"does not serve {stage.league.abbrev}" in page and "Table 9" in page
+    payload = data(match, foreign, hour=9)
+    asked = host_client.post(url(match), payload)
+    body = asked.content.decode()
+    assert asked.status_code == 400
+    assert "is not set up for" in body and 'data-confirm-level="red"' in body
+    assert "the table does not serve this league" in body
+    match.refresh_from_db()
+    assert match.scheduled_start is None
+    # The amber button never covers it; the red one does, and it is logged.
+    amber = host_client.post(
+        url(match), {**payload, "confirm_blocked": "1", "confirm_kinds": "wrong_league_table"}
+    )
+    assert amber.status_code == 400
+    done = host_client.post(
+        url(match), {**payload, "confirm_red": "1", "confirm_kinds": "wrong_league_table"}
+    )
+    assert done.status_code == 302, re.findall(r"<li>(.*?)</li>", done.content.decode())
+    match.refresh_from_db()
+    assert match.field_id == foreign.pk
+    entry = LogEntry.objects.filter(object_pk=str(match.pk)).latest("pk")
+    assert "wrong_league_table" in entry.changes_dict["confirmed_red"][1]
+    assert own.pk != foreign.pk
+
+
+def test_q3_a_match_outside_the_tournament_dates_asks_in_red(host_client, stage):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = pending_match(stage)
+    late = tournament.end_date + datetime.timedelta(days=5)
+    payload = {
+        **data(match, field),
+        "scheduled_start": f"{late.isoformat()}T10:00",
+    }
+    asked = host_client.post(url(match), payload)
+    assert asked.status_code == 400 and 'data-confirm-level="red"' in asked.content.decode()
+    assert "tournament dates" in asked.content.decode()

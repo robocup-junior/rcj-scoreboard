@@ -36,12 +36,18 @@ from core.mixins import (
 )
 from core.ratelimit import client_ip
 from core.roles import Cap
+from core.scopes import staff_snapshot
 from core.team_contacts import linked_teams
 
 #: Scopes the feed builder serves. Team and referee feeds are enabled with their own pages.
 SERVED_SCOPES = frozenset({"event", "league", "team", "referee"})
 #: Scopes managed from the tournament links page (the others are held by their own people).
 STAFF_SCOPES = frozenset({"event", "league"})
+#: Public-facing links a host may rotate or revoke from the links page.
+MANAGED_SCOPES = frozenset({"event", "league", "team"})
+NEW_LINK_WARNING = (
+    "Everyone subscribed to the old link stops getting updates until they add the new one."
+)
 TOKEN_RATE = "120/h"  # generous for a calendar app that polls every 15 minutes
 ADDRESS_RATE = "600/h"  # bounds the lookups an unauthenticated flood can cause
 BODY_CACHE_SECONDS = 60
@@ -183,6 +189,7 @@ class ICalLinksView(_LinksAccess, TemplateView):
                 )
             )
         ctx["rows"] = rows
+        ctx["is_host"] = self.is_host
         if self.is_host:
             ctx["team_links"] = [
                 {"link": link, "url": links.feed_url(link, self.request)}
@@ -201,10 +208,8 @@ class ICalLinksView(_LinksAccess, TemplateView):
             "league": league,
             "label": label,
             "link": link,
-            # Rotating and revoking need the schedule edit right in the league (host: the event).
-            "manage": self.is_host
-            if league is None
-            else Cap.SCHEDULE_EDIT in self.staff.caps(league),
+            # Rotating or revoking a link people subscribed to is for hosts only (D-V3-8).
+            "manage": self.is_host,
             "url": url,
             "webcal": links.webcal_url(url) if url else "",
         }
@@ -245,34 +250,25 @@ class ICalLinkCreateView(_LinkAction):
 
 
 class _ObjectAction(_LinkAction):
-    """Rotate and revoke: the link's own scope decides who may act, like an event block. A league
-    link asks for ``schedule.edit`` in that league (a read-only viewer must not break every
-    subscriber's calendar); the whole-event link asks for a host."""
+    """Rotate and revoke: tournament hosts only (decision D-V3-8, 2026-11-05). These links are
+    public-facing (league, team and whole-event feeds): subscribers lose the old one, so it is
+    never done by accident or by a schedule editor. A referee's own link is rotated from
+    their My matches page, not here."""
 
-    required_caps = Cap.SCHEDULE_EDIT
+    required_caps = Cap.TOURNAMENT_SETTINGS
 
     @cached_property
     def link(self):
         return get_object_or_404(
-            CalendarExportLink.objects.select_related("league"),
+            CalendarExportLink.objects.select_related("league", "team"),
             pk=self.kwargs["pk"],
             tournament=self.tournament,
-            scope__in=STAFF_SCOPES,
+            scope__in=MANAGED_SCOPES,
             revoked_at__isnull=True,
         )
 
-    def capability_league(self):
-        return self.link.league
-
-    def has_required_role(self, user, tournament) -> bool:
-        if self.link.scope == "event":
-            return self.is_host
-        return super().has_required_role(user, tournament)
-
     def permission_denied_message(self) -> str:
-        if self.link.scope == "event":
-            return role_denied_message("hosts", self.tournament)
-        return super().permission_denied_message()
+        return role_denied_message("hosts", self.tournament)
 
 
 class ICalLinkRotateView(_ObjectAction):
@@ -300,6 +296,10 @@ def _personal_link(request, tournament, scope, **target):
     return {"link": link, "url": url, "webcal": links.webcal_url(url)}
 
 
+def is_host(user, tournament) -> bool:
+    return Cap.TOURNAMENT_SETTINGS in staff_snapshot(user, tournament).caps()
+
+
 def team_calendar(request, team):
     return _personal_link(request, team.league.tournament, "team", team=team)
 
@@ -320,6 +320,15 @@ class MyTeamCalendarView(LoginRequiredMixin, View):
         team = linked_teams(request.user).filter(pk=team_pk).first()
         if team is None:
             messages.error(request, "That team is not linked to your account.")
+            return redirect("core:my_teams")
+        action = request.POST.get("action")
+        if action in ("rotate", "revoke") and not is_host(request.user, team.league.tournament):
+            # D-V3-8: a team's feed is public-facing; only a host replaces or turns it off.
+            messages.error(
+                request,
+                "Only the organizers can replace or turn off a team's calendar link, because "
+                "other people may be subscribed to it. Ask them if it has leaked.",
+            )
             return redirect("core:my_teams")
         with transaction.atomic():
             try:

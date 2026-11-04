@@ -6,11 +6,12 @@
     <span class="row-actions">
       <button type="button" class="btn btn-sm btn-outline-secondary" onclick="navigator.clipboard.writeText('{{ cal.url|escapejs }}')">Copy link</button>
       <a class="btn btn-sm btn-outline-secondary" href="{{ cal.webcal }}">Open in calendar app</a>
-      {% if not archived %}
+      {% if not archived and not host_only or not archived and is_host %}
         <form method="post" action="{{ action_url }}" class="d-inline">{% csrf_token %}<input type="hidden" name="action" value="rotate"><button type="submit" class="btn btn-sm btn-outline-secondary">Make a new link</button></form>
         <form method="post" action="{{ action_url }}" class="d-inline">{% csrf_token %}<input type="hidden" name="action" value="revoke"><button type="submit" class="btn btn-sm btn-outline-danger">Turn off</button></form>
       {% endif %}
     </span>
+    {% if host_only and not is_host %}<p class="text-muted small mt-2 mb-0">This link is shared with everyone who subscribed, so only the organizers can replace it or turn it off. Ask them if it has leaked.</p>{% endif %}
   {% elif not archived %}
     <p class="text-muted small mb-1">Get {{ who }} times in your phone or desktop calendar, kept up to date.</p>
     <form method="post" action="{{ action_url }}">{% csrf_token %}<input type="hidden" name="action" value="create"><button type="submit" class="btn btn-sm btn-outline-secondary">Create calendar link</button></form>
