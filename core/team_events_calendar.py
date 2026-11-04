@@ -24,7 +24,13 @@ from django.urls import reverse
 from core.calendar import ALL_LANES, CalendarContext, CalItem, Lane, register
 from core.models import Team
 from core.team_event_models import TeamEvent
-from core.team_events import audiences, can_edit_event, editable_leagues, scope_league_ids
+from core.team_events import (
+    audiences,
+    can_edit_event,
+    can_see_drafts,
+    editable_leagues,
+    scope_league_ids,
+)
 
 ROOMS = "Rooms"
 WEEK_LANE = "team_events"
@@ -67,6 +73,8 @@ class TeamEventCalendar:
             )
         )
         mine = editable_leagues(ctx.staff, ctx.tournament)
+        if not can_see_drafts(ctx.staff, editable=mine):
+            rows = [event for event in rows if not event.is_draft]
         visible = []
         for event in rows:
             event.scope_leagues = scope_league_ids(event, all_leagues)  # None: everyone

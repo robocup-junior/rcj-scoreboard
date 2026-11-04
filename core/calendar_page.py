@@ -29,6 +29,7 @@ from core.team_events import (
     audiences,
     calendar_events,
     can_edit_event,
+    can_see_drafts,
     conflict_count,
     editable_leagues,
     scope_league_ids,
@@ -330,12 +331,15 @@ class CalendarData:
         return out
 
     def events(self):
+        mine = editable_leagues(self.staff, self.tournament)
         rows = list(
             calendar_events(self.tournament)
             .exclude(status=TeamEvent.Status.CANCELLED)
             .prefetch_related("staff_referees", "staff_users")
         )
-        mine = editable_leagues(self.staff, self.tournament)
+        if not can_see_drafts(self.staff, editable=mine):
+            # Viewers see published events only: no name, place, time or count of a draft.
+            rows = [event for event in rows if not event.is_draft]
         team_league = {}
         for event in rows:
             for team in event.teams.all():

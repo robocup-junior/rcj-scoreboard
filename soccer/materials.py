@@ -26,6 +26,9 @@ class MaterialSpec:
     ranking_points: int  # points when it counts toward the ranking
     counts_toward_ranking: bool
     order: int
+    #: Collected and reviewed (reviewed / not reviewed) but gives no number and never feeds the
+    #: ranking (V4-16).
+    unscored: bool = False
 
 
 #: TDP and poster required, video optional, engineering journal review-only (not scored in
@@ -37,7 +40,7 @@ CATALOGUE: dict[str, MaterialSpec] = {
         MaterialSpec("poster", "Poster", "required", "file", ("pdf", "png", "jpg"), 20, 5, True, 2),
         MaterialSpec("video", "Short-form video", "optional", "link", (), None, 1, True, 3),
         MaterialSpec(
-            "journal", "Engineering journal", "optional", "file", ("pdf",), 20, 0, False, 4
+            "journal", "Engineering journal", "optional", "file", ("pdf",), 20, 0, False, 4, True
         ),
     ]
 }
