@@ -152,22 +152,6 @@ class ActivityFilter:
     event: str | None = None  # created / updated / deleted, or a named event
     categories: tuple[str, ...] = ()
 
-    #: ``from_query`` reads these GET names, in this order (the saved-filter spec reuses it).
-    NAMES = (
-        "who",
-        "what",
-        "from",
-        "to",
-        "league",
-        "team",
-        "referee",
-        "field",
-        "match",
-        "source",
-        "event",
-        "cat",
-    )
-
     @classmethod
     def cleaners(cls, tournament: Tournament) -> dict[str, Callable[[str], str | None]]:
         """Per GET name, a function from a raw string to its canonical string, or ``None`` if

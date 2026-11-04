@@ -131,7 +131,7 @@ class ActivityListView(_ActivityMixin, ListView):
             chips=filter_chips(self.filter_spec, self._active_chips(flt, choices)),
             count_label=self._count_label(ctx["paginator"].count, flt),
             unindexed=unindexed_entries_exist(self.tournament),
-            gameplay_only=("gameplay",),
+            gameplay_only=flt.categories == ("gameplay",),
         )
         return ctx
 
