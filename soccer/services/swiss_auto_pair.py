@@ -45,7 +45,7 @@ def auto_pair_next_round(match: Match, *, actor) -> StageRound | None:
         return None
     try:
         # Pairs "whatever the stage plans now": the preview is not shown to anyone.
-        return generate_swiss_round(stage, actor=actor)
+        return generate_swiss_round(stage, actor=actor, keep_planned=True)
     except Exception:
         logger.exception("Automatic pairing of the next Swiss round failed for stage %s", stage.pk)
         return None
