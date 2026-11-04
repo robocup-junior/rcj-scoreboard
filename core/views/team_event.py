@@ -274,14 +274,28 @@ class _EventConfirmView(_EventObjectMixin, _EventAccessMixin, TemplateView):
             warning=self.warning,
             submit_label=self.submit_label,
             danger=self.danger,
+            foreign_leagues=self.foreign_leagues,
             cancel_url=self.url("tournament:team_event_list"),
         )
         return ctx
+
+    @cached_property
+    def foreign_leagues(self):
+        """C-CAL-1: the leagues of this event whose schedule the caller may not edit."""
+        return unschedulable_leagues(
+            self.staff,
+            self.tournament,
+            event_league_ids(self.event),
+            editable=self.editable_leagues,
+        )
 
     def apply(self):
         raise NotImplementedError
 
     def post(self, request, *args, **kwargs):
+        if self.foreign_leagues and request.POST.get("confirm_leagues") != "1":
+            context = self.get_context_data(leagues_unconfirmed=True)
+            return self.render_to_response(context, status=400)
         try:
             self.apply()
         except TournamentArchived as exc:
