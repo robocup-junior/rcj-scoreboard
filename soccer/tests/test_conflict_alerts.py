@@ -1,0 +1,110 @@
+"""D-V1-14: a referee conflict that stands after a change is a to-do, a toast and a notice."""
+
+import pytest
+from django.urls import reverse
+
+from core.models import PendingToast, StaffGrant
+from core.scopes import StaffSnapshot
+from core.tests.factories import TournamentMembershipFactory, UserFactory
+from core.todo import TodoContext, league_todo
+from soccer import assignments
+from soccer.conflict_alerts import (
+    NOTICE,
+    notify_new_conflicts,
+    open_conflicts,
+    plan_conflict_alerts,
+    referee_managers,
+    referee_notices,
+)
+from soccer.models import RefereeTeamConflict
+from soccer.tests.scheduling_helpers import eligible_referee, scheduled_match
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture
+def match(stage):
+    return scheduled_match(stage)
+
+
+def _conflicted(match, **kwargs):
+    """An assigned referee, then a conflict recorded behind the assignment's back."""
+    ref = eligible_referee(match.stage.league, **kwargs)
+    assignments.assign_referee(match, ref)
+    RefereeTeamConflict.objects.create(referee=ref, team=match.home_team)
+    return ref
+
+
+def _todo(match):
+    league = match.stage.league
+    ctx = TodoContext.load(
+        league.tournament, staff=StaffSnapshot(everything=True), leagues=[league]
+    )
+    return [i for i in league_todo(league, ctx=ctx) if i.step == "referee_conflict"]
+
+
+def test_a_conflict_created_by_a_change_is_open_and_a_to_do(match):
+    ref = _conflicted(match)
+    [conflict] = open_conflicts(tournament_id=match.stage.league.tournament_id)
+    assert conflict.referee == ref and conflict.match == match
+    [item] = _todo(match)
+    assert match.code in item.title and item.required and not item.done
+
+
+def test_a_confirmed_conflict_is_not_new(match):
+    ref = eligible_referee(match.stage.league)
+    RefereeTeamConflict.objects.create(referee=ref, team=match.home_team)
+    assignments.assign_referee(match, ref, confirm_conflict=True)
+    assert open_conflicts(tournament_id=match.stage.league.tournament_id) == []
+    assert _todo(match) == []
+
+
+def test_swapping_the_referee_clears_the_to_do(match):
+    _conflicted(match)
+    row = match.match_referees.get()
+    assignments.remove_referee(match, row.pk)
+    assert _todo(match) == []
+
+
+def test_referee_managers_are_hosts_and_roles_that_assign(match):
+    tournament = match.stage.league.tournament
+    host = TournamentMembershipFactory(tournament=tournament).user
+    committee = UserFactory()
+    StaffGrant.objects.create(user=committee, tournament=tournament, role="soccer.committee")
+    scorer = UserFactory()
+    StaffGrant.objects.create(user=scorer, tournament=tournament, role="soccer.scorekeeper")
+    found = set(referee_managers(tournament))
+    assert host in found and committee in found and scorer not in found
+
+
+def test_managers_are_toasted_once_per_conflict(match):
+    tournament = match.stage.league.tournament
+    host = TournamentMembershipFactory(tournament=tournament).user
+    _conflicted(match)
+    assert notify_new_conflicts(tournament) == 1
+    toast = PendingToast.objects.get(recipient=host)
+    assert match.code in toast.text and toast.level == PendingToast.Level.WARNING
+    assert notify_new_conflicts(tournament) == 0
+    assert plan_conflict_alerts() == 0
+    assert PendingToast.objects.filter(recipient=host).count() == 1
+
+
+def test_the_referee_sees_the_notice_on_their_own_matches(match, client):
+    user = UserFactory()
+    ref = _conflicted(match, user=user)
+    assert referee_notices(ref) == [NOTICE.format(code=match.code)]
+    client.force_login(user)
+    resp = client.get(
+        reverse("tournament:my_matches", kwargs={"slug": match.stage.league.tournament.slug})
+    )
+    assert (
+        f"A conflict was detected for match {match.code}. Please contact" in resp.content.decode()
+    )
+    assert "swap with someone who has no conflict" in resp.content.decode()
+
+
+def test_no_conflict_no_notice(match, client):
+    user = UserFactory()
+    ref = eligible_referee(match.stage.league, user=user)
+    assignments.assign_referee(match, ref)
+    assert referee_notices(ref) == []

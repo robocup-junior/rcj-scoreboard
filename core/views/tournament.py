@@ -333,6 +333,15 @@ class ScheduleSettingsView(CapabilityRequiredMixin, NextUrlMixin, FormPageMixin,
     def get_object(self, queryset=None):
         return self.tournament.schedule_template
 
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        if any(name in form.changed_data for name in form.CONFLICT_RULE_FIELDS):
+            # Switching a conflict rule on can put assigned referees in conflict (D-V1-14).
+            from soccer.conflict_alerts import notify_new_conflicts
+
+            notify_new_conflicts(self.tournament)
+        return response
+
     def get_form_title(self):
         return "Schedule settings"
 

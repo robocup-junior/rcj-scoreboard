@@ -27,6 +27,7 @@ class NotificationSettingsForm(forms.ModelForm):
             "batch_minutes",
             "quiet_start",
             "quiet_end",
+            "email_unactivated_referees",
             "public_follow_enabled",
             "reply_to",
         ]

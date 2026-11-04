@@ -48,6 +48,7 @@ from core.schedule import partition_assignments, referee_assignments_qs
 from core.views.join import join_links, link_role_ticks
 from core.volunteer_requests import add_role_ticks
 from soccer.assignments import UnassignNeedsConfirmation
+from soccer.conflict_alerts import notify_new_conflicts, referee_notices
 from soccer.conflicts import KIND_NOTE, conflict_map
 from soccer.models import Referee, RefereePlanSettings
 from soccer.past_events import counts_for
@@ -304,6 +305,7 @@ class MyMatchesView(_ScheduleMixin, LoginRequiredVisibleMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
+        ctx["conflict_notices"] = referee_notices(ctx["referee"])
         ctx["notify"] = own_toggle(self.request.user, self.tournament)
         ctx["calendar"] = referee_calendar(self.request, ctx["referee"])
         ctx["calendar_action_url"] = self.url("tournament:my_matches_calendar")
@@ -356,6 +358,7 @@ class _RefereeFormMixin(
             # Nothing was saved: show the matches and ask before unassigning.
             form.ask_unassign(exc)
             return self.render_to_response(self.get_context_data(form=form))
+        notify_new_conflicts(self.tournament)
         return redirect(self.get_success_url())
 
     def get_success_url(self):

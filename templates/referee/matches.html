@@ -3,6 +3,10 @@
 {% include "_back_link.html" %}
 <h2 class="h4 mb-3">Schedule · {{ schedule_title }}</h2>
 
+{% for notice in conflict_notices %}
+  <div class="alert alert-danger" role="alert" data-conflict-notice>{{ notice }}</div>
+{% endfor %}
+
 {% include "notifications/_toggle.html" %}
 
 <h3 class="h5 mb-2 mt-3">Upcoming</h3>

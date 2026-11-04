@@ -127,6 +127,126 @@ def contact_fields(contact: dict, old: dict | None, importer) -> dict:
     return fields
 
 
+REPLACE, ADD, CHANGE, SKIP = "replace", "add", "change", "skip"
+
+
+def _fold(name: str) -> str:
+    return (name or "").strip().casefold()
+
+
+def import_decisions(stored: list[dict], contacts: list[dict]) -> list[dict]:
+    """The stored contacts whose consent the import would drop, each with the host's options.
+
+    ``stored`` holds a team's contacts (``email``, ``name``, ``consent_at``); ``contacts`` is
+    the file's list for the team. The compare stays exact (the decided rule), so every entry
+    here is a contact that loses its consent and details unless the host picks another way:
+
+    * ``name``: the same address under another name. Replace (the default), change (it is the
+      same person: keep the record and its consent, take the new name) or skip (leave the
+      stored record, ignore the line).
+    * ``email``: the file has a contact with the stored name under another address. Replace,
+      add as new (keep the stored record and add the line), change (keep the record and its
+      consent, take the new address) or skip.
+    * ``removed``: nothing in the file matches. Replace (the default: the record goes) or
+      skip (keep it).
+
+    Every entry's default is ``replace``; applying nothing but defaults is the old behaviour.
+    """
+    by_email = {c["email"]: c for c in contacts}
+    stored_emails = {s["email"] for s in stored}
+    claimed: set[str] = set()
+    found = []
+    for old in stored:
+        if not old.get("consent_at"):
+            continue
+        entry = {"stored_email": old["email"], "stored_name": old["name"]}
+        incoming = by_email.get(old["email"])
+        if incoming is not None:
+            if incoming["name"] == old["name"] or incoming.get("consent") is False:
+                continue  # unchanged, or consent withdrawn in the file itself
+            entry |= {
+                "kind": "name",
+                "incoming_email": incoming["email"],
+                "incoming_name": incoming["name"],
+                "choices": [REPLACE, CHANGE, SKIP],
+            }
+        else:
+            twin = next(
+                (
+                    c
+                    for c in contacts
+                    if _fold(c["name"])
+                    and _fold(c["name"]) == _fold(old["name"])
+                    and c["email"] not in stored_emails
+                    and c["email"] not in claimed
+                ),
+                None,
+            )
+            if twin is None:
+                entry |= {"kind": "removed", "choices": [REPLACE, SKIP]}
+            else:
+                claimed.add(twin["email"])
+                entry |= {
+                    "kind": "email",
+                    "incoming_email": twin["email"],
+                    "incoming_name": twin["name"],
+                    "choices": [REPLACE, ADD, CHANGE, SKIP],
+                }
+        found.append(entry)
+    return found
+
+
+def decision_labels(decision: dict) -> dict[str, str]:
+    """Each option's effect, in words, so no choice replaces data without saying what."""
+    old = f"{decision['stored_name'] or decision['stored_email']} <{decision['stored_email']}>"
+    new = (
+        f"{decision.get('incoming_name') or decision.get('incoming_email', '')} "
+        f"<{decision.get('incoming_email', '')}>"
+    )
+    lost = "its consent, Discord handle and phone are deleted"
+    if decision["kind"] == "removed":
+        return {
+            REPLACE: f"Remove {old}: {lost}",
+            SKIP: f"Keep {old} unchanged",
+        }
+    labels = {
+        REPLACE: f"Replace {old} with {new}: {lost}; {new} starts with no consent",
+        CHANGE: f"Change {old} into {new}: consent and details are kept",
+        SKIP: f"Skip {new}: keep {old} unchanged",
+    }
+    if decision["kind"] == "email":
+        labels[ADD] = f"Add {new} as a new record: {old} stays as it is"
+    return labels
+
+
+def apply_decisions(contacts: list[dict], carried: dict, decisions: list[dict], chosen: list[str]):
+    """Resolve ``decisions`` (with the host's ``chosen`` option for each) against the file.
+
+    Returns ``(contacts, olds, keep)``: the contacts to write, the stored record each one
+    carries over from (by email), and the stored emails that stay untouched. Every other stored
+    contact is deleted, as before.
+    """
+    contacts = [dict(c) for c in contacts]
+    olds = dict(carried)
+    keep: set[str] = set()
+    for decision, choice in zip(decisions, chosen, strict=True):
+        if choice not in decision["choices"] or decision["stored_email"] not in carried:
+            continue
+        stored_email = decision["stored_email"]
+        incoming_email = decision.get("incoming_email")
+        if choice == SKIP:
+            keep.add(stored_email)
+            contacts = [c for c in contacts if c["email"] != incoming_email]
+        elif choice == ADD:
+            keep.add(stored_email)
+            olds.pop(incoming_email, None)
+        elif choice == CHANGE:
+            record = dict(carried[stored_email])
+            record["name"] = decision["incoming_name"]
+            olds[incoming_email] = record
+    return contacts, olds, keep
+
+
 def parse_contact_lines(text):
     """CSV contacts cell: one ``kind | optional name | email`` row per line."""
     contacts = []
