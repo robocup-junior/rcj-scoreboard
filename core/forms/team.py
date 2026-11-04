@@ -94,17 +94,23 @@ class TeamContactForm(forms.ModelForm):
         self.recorded_by = recorded_by
         self._had_optin = False
         if self.instance.pk:
-            from core.models import NotificationOptIn
-
-            self._had_optin = NotificationOptIn.objects.filter(
-                tournament=self.instance.team.league.tournament_id,
-                email__iexact=self.instance.email,
-                opted_out_at__isnull=True,
-            ).exists()
+            self._had_optin = self._optin_exists(self.instance.email)
             self.initial["notify"] = self._had_optin
+
+    def _optin_exists(self, email) -> bool:
+        from core.models import NotificationOptIn
+
+        return NotificationOptIn.objects.filter(
+            tournament=self.instance.team.league.tournament_id,
+            email__iexact=email or "",
+            opted_out_at__isnull=True,
+        ).exists()
 
     def clean(self):
         cleaned = super().clean()
+        if self.instance.pk and cleaned.get("email"):
+            # Consent belongs to the address being saved, not to the one it replaces.
+            self._had_optin = self._optin_exists(cleaned["email"])
         if cleaned.get("notify") and not self._had_optin and not cleaned.get("notify_consent"):
             self.add_error(
                 "notify_consent",

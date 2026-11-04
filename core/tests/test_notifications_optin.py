@@ -461,3 +461,31 @@ def test_token_forms_are_csrf_exempt_by_design(client):
 
     for name in ("notifications/manage.html", "notifications/follow_manage.html"):
         assert "csrf_exempt" in get_template(name).template.source
+
+
+def test_changing_a_contacts_email_needs_the_consent_tick_for_the_new_address(host_client, world):
+    """V2-9: the old address's opt-in must not stand in for the new one."""
+    tournament, _, team = world
+    team_post(host_client, team, notify=True, consent=True)
+    contact = team.contacts.get()
+    url = reverse(
+        "tournament:team_edit",
+        kwargs={"slug": tournament.slug, "abbrev": team.league.abbrev, "pk": team.pk},
+    )
+    data = {
+        "name": team.name,
+        "country": "SK",
+        "contacts-TOTAL_FORMS": "1",
+        "contacts-INITIAL_FORMS": "1",
+        "contacts-0-id": contact.pk,
+        "contacts-0-team": team.pk,
+        "contacts-0-kind": "member",
+        "contacts-0-name": "Kid",
+        "contacts-0-email": "other@example.test",
+        "contacts-0-notify": "on",
+    }
+    assert host_client.post(url, data).status_code == 400
+    assert not NotificationOptIn.objects.filter(email="other@example.test").exists()
+    data["contacts-0-notify_consent"] = "on"
+    assert host_client.post(url, data).status_code == 302
+    assert NotificationOptIn.objects.get(email="other@example.test").source == "host"
