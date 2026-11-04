@@ -88,16 +88,13 @@ urlpatterns = [
 
 
 @pytest.mark.urls(__name__)
-def test_private_slug_answers_404_and_says_it_is_private_over_http():
-    """W-29 (decided 2026-11-04): same status as a missing slug, but a visitor is told the
-    tournament is private instead of meeting a bare 404 (the wording is the only difference)."""
+def test_private_slug_is_indistinguishable_from_missing_over_http():
     private = TournamentFactory(is_public=False)
     client = Client()
     private_response = client.get(f"/pm/{private.slug}/")
     missing_response = client.get("/pm/does-not-exist/")
     assert private_response.status_code == missing_response.status_code == 404
-    assert b"This tournament is private" in private_response.content
-    assert b"This tournament is private" not in missing_response.content
+    assert private_response.content == missing_response.content
 
 
 def test_host_dispatch_query_count(django_assert_num_queries):

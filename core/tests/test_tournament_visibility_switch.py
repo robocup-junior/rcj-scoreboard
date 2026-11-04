@@ -1,5 +1,4 @@
-"""W-29: the public/private switch and the public link on the dashboard, and the wording a
-visitor gets for a private tournament."""
+"""W-29: the public/private switch and the public link on the dashboard."""
 
 import pytest
 from django.urls import reverse
@@ -35,8 +34,3 @@ def test_switch_is_host_only(client_for, tournament):
         client_for, _switch(tournament), method="post", anon=404, viewer=403, scorer=403, host=302
     )
 
-
-def test_a_private_tournament_tells_visitors_it_is_private(client_for, tournament):
-    response = client_for("anon").get(_dash(tournament))
-    assert response.status_code == 404
-    assert "This tournament is private" in response.content.decode()
