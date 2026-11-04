@@ -112,6 +112,17 @@ def test_ranked_rows_with_last_updated_header(client, public_tournament, stage):
     assert "data-cut=" not in html
 
 
+def test_counted_goals_note_shows_once_with_the_cap_example(client, public_tournament, stage):
+    alpha, bravo = entered_teams(stage, "Alpha", "Bravo")
+    completed(stage, alpha, bravo, 15, 3)
+    stage.league.goal_diff_cap = 10
+    stage.league.save()
+    html = body(client, stage)
+    assert html.count('id="st-cap-note"') == 1
+    assert "(for example 15:3 counts as 13:3)" in html
+    assert 'style="margin:0' not in html  # the padding lives in the stylesheet
+
+
 def test_stage_without_matches_explains_no_fixtures(client, public_tournament, stage):
     html = body(client, stage)
     assert "No fixtures yet" in html
