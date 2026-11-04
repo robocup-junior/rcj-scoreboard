@@ -16,6 +16,7 @@ from core.nav import safe_next_url
 from core.roles import Cap
 from soccer import warnings as registry
 from soccer.assignments import needs_referee, required_referees
+from soccer.field_hours import field_hours
 from soccer.schedule_changes import (
     KEEP_SLOT,
     ScheduleChange,
@@ -24,7 +25,6 @@ from soccer.schedule_changes import (
     overlapping_matches,
     resolve_match,
 )
-from soccer.field_hours import field_hours
 from soccer.schedule_forms import BatchShiftForm, MatchScheduleForm
 from soccer.scheduling import effective_match_duration
 from soccer.services.match_writes import parse_version

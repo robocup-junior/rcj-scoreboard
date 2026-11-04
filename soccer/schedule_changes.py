@@ -99,7 +99,7 @@ class ScheduleChange:
 
 
 def _open_hours_hint(pitch, windows, start) -> str:
-    """" The field is open Sat 14 Mar 09:20-12:40." for the day of ``start`` (W-9), or ``""``."""
+    """ " The field is open Sat 14 Mar 09:20-12:40." for the day of ``start`` (W-9), or ``""``."""
     tz = zoneinfo.ZoneInfo(pitch.tournament.timezone)
     day = start.astimezone(tz).date()
     same_day = sorted((ws, we) for ws, we in windows if ws.astimezone(tz).date() == day)

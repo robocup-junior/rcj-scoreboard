@@ -60,7 +60,7 @@ def test_cells_and_all_days_on_one_field(host_client, world):
 
 
 def test_emptying_a_cell_closes_that_day_and_other_windows_stay(host_client, world):
-    t, (a, b, c) = world
+    t, (a, _b, _c) = world
     d0, d1 = t.start_date, t.start_date + datetime.timedelta(days=1)
     FieldAvailabilityFactory(
         field=a, date=d0, starts_at=datetime.time(9), ends_at=datetime.time(12)
@@ -95,7 +95,7 @@ def test_a_day_with_several_windows_is_left_alone(host_client, world):
 
 
 def test_a_half_filled_cell_saves_nothing(host_client, world):
-    t, (a, b, c) = world
+    t, (a, b, _c) = world
     day = t.start_date
     response = host_client.post(
         url(t),
@@ -111,7 +111,7 @@ def test_a_half_filled_cell_saves_nothing(host_client, world):
 
 
 def test_a_closing_time_before_the_opening_time_is_refused(host_client, world):
-    t, fields = world
+    t, _fields = world
     day = t.start_date.isoformat()
     response = host_client.post(url(t), {f"all_start_{day}": "18:00", f"all_end_{day}": "09:00"})
     assert response.status_code == 400
