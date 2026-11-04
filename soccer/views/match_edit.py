@@ -32,6 +32,7 @@ from soccer.assignments import (
     assign_choices,
     assign_referee,
     assignment_warnings,
+    conflict_label,
     ensure_user_assigned,
     needs_referee,
     remove_referee,
@@ -559,17 +560,18 @@ class MatchCapabilityTokenCreateView(MatchEditAccessMixin, View):
                 },
             )
         # The referee who opens a match in the app is assigned to it (D-W-3), through the normal
-        # assignment write path. A conflict of interest is shown, never silently overridden.
-        try:
-            added = ensure_user_assigned(match, request.user)
-        except ConflictNeedsConfirmation as exc:
-            messages.warning(
-                request,
-                f"You were not added as a referee of {match.code}: you have a {exc.label} there. "
-                "Ask the organizing committee to assign you.",
-            )
-        else:
-            if added is not None:
+        # assignment write path. A conflict of interest never blocks: they are added, flagged,
+        # and told the committee will resolve it.
+        added = ensure_user_assigned(match, request.user)
+        if added is not None:
+            label = conflict_label(added.referee, match)
+            if label:
+                messages.warning(
+                    request,
+                    f"You were added as a referee of {match.code}, but you have a {label} "
+                    "there. The conflict is flagged for the organizing committee to resolve.",
+                )
+            else:
                 messages.info(request, f"You were added as a referee of {match.code}.")
         # Reversed so the link keeps its trailing slash: a CommonMiddleware 301 would log
         # the token and drop the no-store/no-referrer headers.

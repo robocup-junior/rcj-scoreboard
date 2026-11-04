@@ -170,7 +170,9 @@ def test_a_user_who_is_no_referee_is_not_assigned(scorer_client, match):
     assert not MatchReferee.objects.exists()
 
 
-def test_a_conflicted_referee_is_told_not_assigned(scorer_client, scorer, match):
+def test_a_conflicted_referee_is_added_and_flagged(scorer_client, scorer, match):
+    from auditlog.models import LogEntry
+
     from soccer.models import MatchReferee
     from soccer.tests.factories import RefereeTeamConflictFactory
 
@@ -178,5 +180,11 @@ def test_a_conflicted_referee_is_told_not_assigned(scorer_client, scorer, match)
     RefereeTeamConflictFactory(referee=ref, team=match.home_team)
     resp = scorer_client.post(_url("match_referee_app", match))
     assert resp.status_code == 200
-    assert not MatchReferee.objects.exists()
-    assert b"not added as a referee" in resp.content
+    row = MatchReferee.objects.get()
+    assert row.referee == ref
+    assert b"flagged for the organizing committee" in resp.content
+    entry = LogEntry.objects.filter(
+        object_pk=str(row.pk), additional_data__opened_in_app=True
+    ).get()
+    # Recorded as a conflict, but not as one a host confirmed.
+    assert entry.additional_data["conflict"]

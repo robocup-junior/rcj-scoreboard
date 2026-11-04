@@ -127,12 +127,16 @@ def assign_referee(
     actor=None,
     confirm_conflict=False,
     confirm_played=False,
+    opened_in_app=False,
 ) -> MatchReferee:
     """Assign with the hard guards; ``bulk_create`` bypasses the soft ``clean()`` checks.
 
     A conflict of interest raises :class:`ConflictNeedsConfirmation` unless
     ``confirm_conflict``; a confirmed one is marked in the audit entry. It is checked under
     the tournament lock that ``update_conflicts`` also takes, so the two cannot interleave.
+
+    ``opened_in_app`` marks an assignment the referee made by opening the match in the app
+    (D-W-3): the conflict is recorded but *not* confirmed by a host, so it stays flagged.
     """
     if role not in MatchReferee.Role.values:
         raise AssignmentError(f"Unknown referee role {role!r}.")
@@ -154,6 +158,8 @@ def assign_referee(
                 [MatchReferee(match=match, referee=referee, role=role, pinned=True)]
             )
             override = {"event": CONFLICT_OVERRIDE_EVENT, "conflict": conflict}
+            if opened_in_app:
+                override["opened_in_app"] = True
             log_bulk(
                 rows,
                 action=LogEntry.Action.CREATE,
@@ -172,8 +178,10 @@ def ensure_user_assigned(match, user, *, actor=None):
 
     Goes through :func:`assign_referee`, so the audit log and guards apply. Returns the new
     ``MatchReferee``, or ``None`` when ``user`` is no active referee of the tournament (a host
-    opening the match) or is already assigned. A conflict of interest is not overridden:
-    :class:`ConflictNeedsConfirmation` is raised for the caller to present.
+    opening the match) or is already assigned. A conflict of interest does not stop it (never
+    block): the referee is added and the assignment is flagged (``opened_in_app``) so that it
+    stays an open conflict for the committee to resolve. Use :func:`conflict_label` for the
+    caller's message.
     """
     if user is None or not user.is_authenticated:
         return None
@@ -185,9 +193,9 @@ def ensure_user_assigned(match, user, *, actor=None):
     has_main = MatchReferee.objects.filter(match=match, role=MatchReferee.Role.MAIN).exists()
     role = MatchReferee.Role.ASSISTANT if has_main else MatchReferee.Role.MAIN
     try:
-        return assign_referee(match, referee, role, actor=actor or user)
-    except ConflictNeedsConfirmation:
-        raise
+        return assign_referee(
+            match, referee, role, actor=actor or user, confirm_conflict=True, opened_in_app=True
+        )
     except AssignmentError:
         return None
 
