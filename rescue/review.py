@@ -920,6 +920,41 @@ class RescueReviewStatusView(MaterialKindMixin, CapabilityRequiredMixin, LeagueS
                 rows.append({"team": team, "block": blocks_by_id[block_id]})
         return rows
 
+    @staticmethod
+    def _conflicted_reviews(league):
+        """Submitted reviews whose reviewer has a conflict with the team now (V4-15). They keep
+        counting in the score; this only makes them visible. A host's confirmed assignment
+        lifts the conflict, as it does for new reviews. Rescue's ``document`` has no conflict
+        rules, so it never lists anything."""
+        documents = {
+            d.pk: d.profile.team for d in _league_documents(league).select_related("profile__team")
+        }
+        if not documents:
+            return []
+        by_reviewer = defaultdict(dict)
+        for review in DocumentReview.objects.filter(
+            document_id__in=list(documents), submitted_at__isnull=False
+        ).select_related("reviewer"):
+            by_reviewer[review.reviewer].update(
+                {documents[review.document_id].pk: documents[review.document_id]}
+            )
+        authorized = {r.user_id: r for r in DocumentReviewer.objects.filter(league=league)}
+        flagged = []
+        for user, teams in by_reviewer.items():
+            if user.pk not in authorized:
+                continue  # their reviews do not count at all
+            conflicts = _conflicts(user, league, list(teams.values()))
+            confirmed = set(
+                _material_assignments(league)
+                .filter(reviewer__user=user, conflict_confirmed=True)
+                .values_list("team_id", flat=True)
+            )
+            for team_id, team in teams.items():
+                if conflicts.get(team_id) and team_id not in confirmed:
+                    flagged.append({"reviewer": user, "team": team, "reasons": conflicts[team_id]})
+        flagged.sort(key=lambda f: (f["reviewer"].email, f["team"].name))
+        return flagged
+
     def _context(self, league):
         reviewers = list(DocumentReviewer.objects.filter(league=league).select_related("user"))
         rows = []
@@ -935,7 +970,12 @@ class RescueReviewStatusView(MaterialKindMixin, CapabilityRequiredMixin, LeagueS
                 }
             )
         rows.sort(key=lambda row: row["reviewer"].user.email)
-        return {"tournament": self.tournament, "league": league, "rows": rows}
+        return {
+            "tournament": self.tournament,
+            "league": league,
+            "rows": rows,
+            "conflicted_reviews": self._conflicted_reviews(league),
+        }
 
 
 class _ReviewerOrHostRequiredMixin(MaterialKindMixin, RoleRequiredMixin):
@@ -1537,10 +1577,15 @@ def _question_average(ratings):
 
 
 def material_max_points(config) -> Decimal:
-    """The most the material can give: the config's points, else the rubric's own maximum."""
+    """The most the material can give: the "Maximum points" setting is the source of truth
+    (V4-6); ``ranking_points`` is only the weight derived from it, and the fallback for rows
+    that never had a maximum."""
+    maximum = (config.scoring or {}).get("max_points")
+    if maximum is not None:
+        return Decimal(str(maximum))
     if config.ranking_points is not None:
         return Decimal(config.ranking_points)
-    return Decimal(str((config.scoring or {}).get("max_points", 0)))
+    return Decimal(0)
 
 
 def _compute_absolute_scores(config):

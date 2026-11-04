@@ -361,6 +361,12 @@ class DocumentConfig(models.Model):
         if errors:
             raise ValidationError({"blocks": errors})
 
+    @property
+    def is_unscored(self) -> bool:
+        """An unscored submission (V4-16): collected and reviewed, but it gives no number and
+        does not feed the ranking. Stored in ``scoring`` so Rescue's rows are untouched."""
+        return bool((self.scoring or {}).get("unscored"))
+
 
 def document_config_for(league, kind=DocumentConfig.Kind.DOCUMENT):
     """The league's config of ``kind``, or None. Replaces ``league.rescue_document_config``."""

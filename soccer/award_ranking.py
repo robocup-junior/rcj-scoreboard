@@ -89,6 +89,7 @@ class AwardRow:
     gameplay: Decimal
     materials: dict = field(default_factory=dict)  # kind -> Decimal
     review_only: dict = field(default_factory=dict)  # kind -> Decimal, not in the total
+    unscored: dict = field(default_factory=dict)  # kind -> reviewed (bool), no number
     hand_entered: dict = field(default_factory=dict)  # criterion -> Decimal
     total: Decimal = Decimal(0)
     rank: int = 0
@@ -99,6 +100,7 @@ class AwardRanking:
     rows: list[AwardRow]
     material_columns: list  # configs that count toward the ranking
     review_only_columns: list
+    unscored_columns: list
     criteria: list[str]
     scoring: dict
     has_gameplay: bool
@@ -114,8 +116,9 @@ def award_ranking(league: League) -> AwardRanking:
         .exclude(requirement=DocumentConfig.Requirement.OFF)
         .order_by("order", "id")
     )
-    counted = [c for c in configs if c.counts_toward_ranking]
-    review_only = [c for c in configs if not c.counts_toward_ranking]
+    unscored = [c for c in configs if c.is_unscored]
+    counted = [c for c in configs if c.counts_toward_ranking and not c.is_unscored]
+    review_only = [c for c in configs if not c.counts_toward_ranking and not c.is_unscored]
     scores = {c.pk: compute_material_scores(c) for c in configs}
     criteria = [c.value for c in AwardScore.Criterion]
     hand = {}
@@ -132,6 +135,8 @@ def award_ranking(league: League) -> AwardRanking:
             row.materials[config.kind] = scores[config.pk][team.pk]["score"]
         for config in review_only:
             row.review_only[config.kind] = scores[config.pk][team.pk]["score"]
+        for config in unscored:
+            row.unscored[config.kind] = scores[config.pk][team.pk]["reviewed"]
         row.hand_entered = {c: Decimal(hand.get(team.pk, {}).get(c, 0)) for c in criteria}
         row.total = (
             row.gameplay + sum(row.materials.values(), Decimal(0)) + sum(row.hand_entered.values())
@@ -147,4 +152,4 @@ def award_ranking(league: League) -> AwardRanking:
         if key != previous:
             rank, previous = index, key
         row.rank = rank
-    return AwardRanking(rows, counted, review_only, criteria, scoring, bool(places))
+    return AwardRanking(rows, counted, review_only, unscored, criteria, scoring, bool(places))

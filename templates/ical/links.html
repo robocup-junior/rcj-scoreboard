@@ -9,9 +9,13 @@
 {% block tournament_content %}
 <p class="text-muted">
   Subscribe from a phone or desktop calendar and the times follow the schedule. <strong>Anyone with a
-  link can see these times, so don't post it.</strong> If one gets out, rotate it: the old link stops
-  working at once. Links are never put in mails.
+  link can see these times, so don't post it.</strong> Links are never put in mails.
 </p>
+{% if is_host %}
+<div role="note" class="mb-3" style="border-left:4px solid #b45309;background:#fef3c7;padding:.5rem .75rem;color:#451a03"><p><strong>Rotating or revoking a link affects everyone subscribed to it.</strong> These links are public-facing: the old link stops working at once and subscribers stop getting updates until they add the new one. Only tournament hosts can do this.</p></div>
+{% else %}
+<p class="text-muted">Only tournament hosts can rotate or revoke these links, because everyone subscribed loses the old one. Ask a host if a link has leaked.</p>
+{% endif %}
 <div class="panel mb-3">
   <div class="table-wrap">
     <table class="table table-sm table-borderless stack" aria-label="Calendar links">
@@ -33,8 +37,7 @@
                 <button type="button" class="btn btn-sm btn-outline-secondary" onclick="navigator.clipboard.writeText('{{ row.url|escapejs }}')">Copy</button>
                 <a class="btn btn-sm btn-outline-secondary" href="{{ row.webcal }}">Open in calendar app</a>
                 {% if row.manage %}
-                <form method="post" action="{% url 'tournament:ical_link_rotate' slug=tournament.slug pk=row.link.pk %}" class="d-inline">{% csrf_token %}<button type="submit" class="btn btn-sm btn-outline-secondary">Rotate</button></form>
-                <form method="post" action="{% url 'tournament:ical_link_revoke' slug=tournament.slug pk=row.link.pk %}" class="d-inline">{% csrf_token %}<button type="submit" class="btn btn-sm btn-outline-danger">Revoke</button></form>
+                {% include "ical/_link_confirm.html" with link=row.link label=row.label %}
                 {% endif %}
               </td>
             {% else %}
@@ -61,7 +64,7 @@
   <p class="text-muted px-3">Made by the teams' own contacts from My teams. Listed here so you can print or hand them out; each is private to that team.</p>
   <div class="table-wrap">
     <table class="table table-sm table-borderless stack" aria-label="Team calendar links">
-      <thead><tr><th>Team</th><th>League</th><th>Link</th><th>Last used</th></tr></thead>
+      <thead><tr><th>Team</th><th>League</th><th>Link</th><th>Last used</th><th style="text-align:right">Actions</th></tr></thead>
       <tbody>
         {% for row in team_links %}
           <tr>
@@ -69,6 +72,7 @@
             <td>{{ row.link.team.league.abbrev }}</td>
             <td><input type="text" class="form-control form-control-sm" readonly value="{{ row.url }}" aria-label="Calendar link for {{ row.link.team.name }}" onfocus="this.select()" style="min-width:16rem"></td>
             <td>{% if row.link.last_used_at %}{{ row.link.last_used_at|date:"j M, H:i" }}{% else %}<span class="text-muted">Never</span>{% endif %}</td>
+            <td class="stack-actions" style="text-align:right">{% if is_host %}{% include "ical/_link_confirm.html" with link=row.link label=row.link.team.name %}{% endif %}</td>
           </tr>
         {% endfor %}
       </tbody>

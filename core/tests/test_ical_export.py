@@ -464,23 +464,30 @@ def test_viewers_and_visitors_are_refused(world, client_for):
     )
 
 
-def test_v3_8_a_read_only_viewer_of_a_league_cannot_rotate_or_revoke_its_link(world, client_for):
+def test_d_v3_8_only_hosts_rotate_or_revoke_public_links(world, client_for, host_client):
     t = world["tournament"]
     link = league_link(t, world["league"])
     token = link.token
-    viewer = client_for("soccer.scorekeeper")  # schedule.view, not schedule.edit
-    assert viewer.get(url("ical_links", t)).status_code == 200
-    page = viewer.get(url("ical_links", t)).content
-    assert token in page.decode() and b"Rotate" not in page and b"Revoke" not in page
-    assert viewer.post(url("ical_link_rotate", t, pk=link.pk)).status_code == 403
-    assert viewer.post(url("ical_link_revoke", t, pk=link.pk)).status_code == 403
+    # A viewer and a schedule editor (committee) both see the link, never the controls.
+    for who in ("soccer.scorekeeper", "soccer.committee"):
+        who_client = client_for(who)
+        page = who_client.get(url("ical_links", t)).content
+        assert token in page.decode() and b"Rotate" not in page and b"Revoke" not in page
+        assert b"Only tournament hosts" in page
+        assert who_client.post(url("ical_link_rotate", t, pk=link.pk)).status_code == 403
+        assert who_client.post(url("ical_link_revoke", t, pk=link.pk)).status_code == 403
     link.refresh_from_db()
     assert link.token == token and link.revoked_at is None
-    committee = client_for("soccer.committee")
-    assert b"Rotate" in committee.get(url("ical_links", t)).content
-    assert committee.post(url("ical_link_rotate", t, pk=link.pk)).status_code == 302
+    # The host sees both controls with what subscribers lose, and may use them.
+    page = host_client.get(url("ical_links", t)).content.decode()
+    assert "Rotate..." in page and "Revoke..." in page
+    assert "Everyone subscribed to the old link stops getting updates" in page
+    assert host_client.post(url("ical_link_rotate", t, pk=link.pk)).status_code == 302
     link.refresh_from_db()
     assert link.token != token
+    assert host_client.post(url("ical_link_revoke", t, pk=link.pk)).status_code == 302
+    link.refresh_from_db()
+    assert link.revoked_at is not None
 
 
 def test_another_tournaments_link_cannot_be_rotated(world, host_client):
