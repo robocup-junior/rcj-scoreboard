@@ -174,6 +174,7 @@ def _valid(**over):
         "w_lunch": "50",
         "w_long_run": "30",
         "w_stability": "10",
+        "w_preference": "100",
         "time_limit_seconds": "10",
     }
     return {**data, **over}
