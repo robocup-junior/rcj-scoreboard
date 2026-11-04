@@ -76,6 +76,10 @@ a.cal-overlay .cal-item-title { pointer-events: auto; }
 .cal-overlay .cal-item-time, .cal-overlay .cal-item-detail { display: none; }
 .cal-blocked { background: repeating-linear-gradient(135deg, rgba(77,11,24,.16) 0 8px, rgba(77,11,24,.07) 8px 16px); border: 1px solid var(--emphasis); color: var(--emphasis); }
 .cal-lunch { background: rgba(251,239,210,.7); border: 1px solid var(--warn); color: var(--warn); }
+/* A lunch window spans the day like a ceremony, but reads as a block: inset like the other
+   items, its title and time at the top, and matches drawn over it (#R42). */
+.cal-lunch.cal-overlay { z-index: 2; justify-content: flex-start; margin: 1px 2px; border-radius: 4px; }
+.cal-lunch.cal-overlay .cal-item-time { display: block; }
 .cal-team_event { border-left: 4px solid var(--ink-2); background: var(--surface-2); }
 .cal-team_event_band { border-left: 4px solid var(--ink-2); background: var(--surface-2); }
 .cal-team_event.is-draft, .cal-team_event_band.is-draft { border: 2px dashed var(--ink-2); background: transparent; }
@@ -96,6 +100,7 @@ a.cal-overlay .cal-item-title { pointer-events: auto; }
 .cal-agenda-list li.cal-pending { border-left-style: dashed; }
 .cal-agenda-list li.is-flagged { border: 2px solid var(--danger); }
 .cal-agenda-time { font-variant-numeric: tabular-nums; font-weight: 600; min-width: 6.5rem; }
+.cal-agenda-field { min-width: 9rem; font-weight: 600; }
 .cal-agenda-warn { color: var(--danger); font-size: 0.85rem; }
 
 @media (max-width: 575.98px) {
