@@ -26,6 +26,7 @@ from django.utils import timezone
 
 from core.audit import log_bulk, updated_changes
 from soccer import schedule_problems as kinds
+from soccer import warnings as registry
 from soccer.fixtures.common import actor_context
 from soccer.models import Match, MatchReferee
 from soccer.schedule_changes import (
@@ -33,6 +34,7 @@ from soccer.schedule_changes import (
     ScheduleChange,
     ScheduleChangeError,
     _block_label,
+    _changes_played_record,
     _fresh_changes,
     _lock_schedule,
     blocked_overlaps,
@@ -54,7 +56,13 @@ from soccer.scheduling import (
 
 #: Hard clashes the stronger confirmation accepts.
 STRONG_KINDS = frozenset(
-    {kinds.FIELD_OVERLAP, kinds.TEAM_OVERLAP, kinds.REFEREE_OVERLAP, kinds.OUTSIDE_WINDOW}
+    {
+        kinds.FIELD_OVERLAP,
+        kinds.TEAM_OVERLAP,
+        kinds.REFEREE_OVERLAP,
+        kinds.OUTSIDE_WINDOW,
+        registry.PLAYED_MATCH,
+    }
 )
 TERMINAL = (Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT)
 
@@ -91,6 +99,14 @@ def hard_problems(changes) -> list[tuple[int, str | None, str]]:
     for placement in placements:
         for kind, message in placement_problems(placement, state, allow_unconfigured_field=True):
             found.append((placement.match.pk, kind, f"{placement.match.code}: {message}"))
+        if _changes_played_record(placement):
+            found.append(
+                (
+                    placement.match.pk,
+                    registry.PLAYED_MATCH,
+                    f"{placement.match.code}: {registry.sentence(registry.PLAYED_MATCH)}",
+                )
+            )
         state.add_placement(placement)
     return found
 
@@ -305,6 +321,13 @@ def unplace_match(match, version, *, actor):
         if fresh is None or fresh.version != version:
             raise ScheduleChangeError(
                 ["This match changed since you loaded the page. Reload."], stale=True
+            )
+        if fresh.is_played:
+            raise ScheduleChangeError(
+                [
+                    f"{fresh.code} has already been played, so it cannot be taken off the "
+                    "calendar. Its result stays; move it to another slot instead."
+                ]
             )
         if fresh.status != Match.Status.SCHEDULED:
             raise ScheduleChangeError([f"{fresh.code} is not a scheduled match any more."])

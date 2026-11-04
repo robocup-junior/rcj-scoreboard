@@ -6,6 +6,7 @@
 {% endcomment %}
 {% block tournament_actions %}
   {% if "tournament.fields.manage" in caps %}
+    <a class="btn btn-sm" href="{% url 'tournament:field_hours' slug=tournament.slug %}">Opening hours for all fields</a>
     <a class="btn btn-primary btn-sm" href="{% field_url 'create' True %}">New field</a>
   {% endif %}
 {% endblock %}

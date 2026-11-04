@@ -39,7 +39,7 @@
       <div class="panel-body">
         {% for question in block.questions %}
           <div class="mb-3">
-            <label class="form-label">
+            <label class="form-label"{% if editable and question.type != "explanationOnly" %} for="q-{{ question.question_id }}"{% endif %}>
               {{ question.title }}{% if question.required %} <span class="text-danger">*</span>{% endif %}
             </label>
 
@@ -66,26 +66,26 @@
 
             {% else %}
               {% if question.type == "input" %}
-                <textarea name="{{ question.question_id }}" class="form-control" rows="4"
+                <textarea name="{{ question.question_id }}" id="q-{{ question.question_id }}" class="form-control" rows="4"
                   data-rich-text="true"
                   data-question-id="{{ question.question_id }}"
                   data-image-upload-url="{{ upload_image_url }}"
                   {% if question.max_length %}data-placeholder="Max {{ question.max_length }} characters"{% endif %}
                 >{{ question.answer }}</textarea>
               {% elif question.type == "select" %}
-                <select name="{{ question.question_id }}" class="form-select">
+                <select name="{{ question.question_id }}" id="q-{{ question.question_id }}" class="form-select">
                   <option value="">&mdash;</option>
                   {% for opt in question.options %}
                     <option value="{{ opt.key }}" {% if opt.key == question.answer %}selected{% endif %}>{{ opt.label }}</option>
                   {% endfor %}
                 </select>
               {% elif question.type == "url" %}
-                <input type="url" name="{{ question.question_id }}" class="form-control" placeholder="https://" value="{{ question.answer }}">
+                <input type="url" name="{{ question.question_id }}" id="q-{{ question.question_id }}" class="form-control" placeholder="https://" value="{{ question.answer }}">
               {% elif question.type == "scale" %}
-                <input type="number" name="{{ question.question_id }}" class="form-control"
+                <input type="number" name="{{ question.question_id }}" id="q-{{ question.question_id }}" class="form-control"
                   min="{{ question.scale.least }}" max="{{ question.scale.most }}" value="{{ question.answer }}">
               {% elif question.type == "picture" or question.type == "movie" or question.type == "pdf" or question.type == "zip" or question.type == "file" %}
-                <input type="file" name="{{ question.question_id }}" class="form-control">
+                <input type="file" name="{{ question.question_id }}" id="q-{{ question.question_id }}" class="form-control">
                 {% if question.file %}<div class="form-text">Current file: {{ question.file.original_name }}</div>{% endif %}
               {% endif %}
             {% endif %}

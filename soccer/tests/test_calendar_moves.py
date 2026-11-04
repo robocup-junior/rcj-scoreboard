@@ -564,3 +564,95 @@ def test_v3_15_a_swap_target_that_is_gone_is_a_404_not_a_500(host_client, w):
     payload = swap_payload(w.m, w.o)
     payload["b"] = w.o.pk + 9999
     assert post(host_client, api("calendar_swap", w.t), payload).status_code == 404
+
+
+# --- W-3: a played match can be dragged, shifted and swapped, with the red confirmation ---------
+
+PLAYED_SENTENCE = (
+    "This match has already been played. Its result stays; only the schedule record changes."
+)
+
+
+def _played(match):
+    from tests.audit_guard import unlogged_writes
+
+    with unlogged_writes("test data: a played match"):
+        Match.objects.filter(pk=match.pk).update(
+            status=Match.Status.COMPLETED, home_goals=3, away_goals=1, home_points=3, away_points=0
+        )
+    match.refresh_from_db()
+    return match
+
+
+def test_marks_are_offered_for_a_played_match(host_client, w):
+    _played(w.m)
+    _data, found = marks(host_client, w, w.m)
+    assert found  # not a 403: a played match can be dragged
+
+
+def test_dragging_a_played_match_asks_the_red_question_then_moves_it(host_client, w):
+    _played(w.m)
+    url = api("calendar_move", w.t)
+    payload = move_payload(w, w.m, "11:05", w.f2)
+    r = post(host_client, url, payload)
+    assert r.status_code == 409
+    asked = r.json()
+    assert asked["strong"] and asked["needs_confirm"]
+    assert asked["warnings"] == [f"{w.m.code}: {PLAYED_SENTENCE}"]
+    w.m.refresh_from_db()
+    assert w.m.scheduled_start == at(w.t, 9)  # nothing written by the question
+
+    # The amber kinds alone do not cover it.
+    payload["confirm"] = {"kinds": asked["kinds"]}
+    assert post(host_client, url, payload).status_code == 409
+    payload["confirm"] = {"kinds": asked["kinds"], "accepted": asked["accepted"]}
+    assert post(host_client, url, payload).status_code == 200
+    w.m.refresh_from_db()
+    assert w.m.scheduled_start == at(w.t, 11, 5)
+    assert (w.m.status, w.m.home_goals, w.m.away_goals) == (Match.Status.COMPLETED, 3, 1)
+    assert LogEntry.objects.filter(
+        object_pk=str(w.m.pk), changes__has_key="confirmed_played_match"
+    ).exists()
+
+
+def test_swapping_with_a_played_match_is_a_red_confirmation(host_client, w):
+    _played(w.o)
+    url = api("calendar_swap", w.t)
+    payload = {
+        "a": w.m.pk,
+        "b": w.o.pk,
+        "versions": {"a": w.m.version, "b": w.o.version},
+        "confirm": {"swap": True},
+    }
+    r = post(host_client, url, payload)
+    assert r.status_code == 409 and r.json()["strong"]
+    assert any(PLAYED_SENTENCE in line for line in r.json()["warnings"])
+    payload["confirm"] = {
+        "swap": True,
+        "kinds": r.json()["kinds"],
+        "accepted": r.json()["accepted"],
+    }
+    assert post(host_client, url, payload).status_code == 200
+    w.m.refresh_from_db()
+    w.o.refresh_from_db()
+    assert w.m.field_id == w.f1.pk and w.o.field_id == w.f2.pk
+
+
+def test_a_played_match_cannot_be_taken_off_the_calendar_and_the_message_says_why(host_client, w):
+    _played(w.m)
+    r = post(
+        host_client,
+        api("calendar_unplace", w.t),
+        {"match": w.m.pk, "version": w.m.version},
+    )
+    assert r.status_code == 400
+    assert "has already been played" in r.json()["error"]
+    w.m.refresh_from_db()
+    assert w.m.scheduled_start == at(w.t, 9)
+
+
+def test_the_calendar_page_marks_a_played_match_as_editable(host_client, w):
+    _played(w.m)
+    data = host_client.get(api("calendar_data", w.t)).json()
+    item = next(m for m in data["matches"] if m["id"] == w.m.pk)
+    assert item["done"] and item["edit"]

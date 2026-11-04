@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 
 from core.models import League, Stage, Team
+from core.stage_summary import fixture_summaries
 from rescue.documents import DocumentConfig
 from rescue.review import compute_material_scores
 from soccer.models import SOCCER_LEAGUE_APP, AwardScore
@@ -66,11 +67,15 @@ def gameplay_places(league: League) -> dict[int, int]:
     The one seam to the league's final ranking (#373, shared places from #432): the final
     ranking of the last finished stage (``soccer.ranking.stage_ranking``). Teams without a
     place (nothing finished yet) are left out and score no gameplay points."""
-    stages = list(
-        Stage.objects.filter(
-            league=league, league_app=SOCCER_LEAGUE_APP, status=Stage.Status.COMPLETE
-        ).order_by("-order")[:1]
+    # Completion is derived from the results (no stored status): every round generated and
+    # every non-bye match closed (``core.stage_summary``).
+    candidates = list(
+        Stage.objects.filter(league=league, league_app=SOCCER_LEAGUE_APP).order_by("-order")
     )
+    summaries = fixture_summaries(candidates)
+    stages = [
+        stage for stage in candidates if stage.pk in summaries and summaries[stage.pk].is_complete
+    ][:1]
     if not stages:
         return {}
     stage = stages[0]

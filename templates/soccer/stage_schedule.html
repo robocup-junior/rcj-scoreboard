@@ -3,7 +3,7 @@
 {% block title %}{{ stage.name }} schedule · {{ tournament.name }}{% endblock %}
 {% block topbar_crumbs %}<a href="{% url 'tournament:dashboard' slug=tournament.slug %}">{{ tournament.slug }}</a><span class="sep">/</span><a href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">{{ league.abbrev }}</a><span class="sep">/</span><span class="cur">Schedule</span>{% endblock %}
 {% block tournament_heading %}{{ stage.name }} schedule{% endblock %}
-{% block tournament_actions %}<a class="btn" href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Stage progress</a> <a class="btn" href="{% url 'soccer:stage_rest_clashes' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Dangerously close matches</a> <a class="btn" href="{% url 'tournament:calendar' slug=tournament.slug %}?view=day&amp;stage={{ stage.pk }}&amp;league={{ league.pk }}">Open in calendar</a> <a class="btn" href="{% url 'tournament:team_event_list' slug=tournament.slug %}">Events</a>{% endblock %}
+{% block tournament_actions %}<a class="btn" href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Stage progress</a> <a class="btn" href="{% url 'soccer:stage_rest_clashes' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Dangerously close matches</a> <a class="btn" href="{% url 'tournament:calendar' slug=tournament.slug %}?view=day&amp;stage={{ stage.pk }}&amp;league={{ league.pk }}">Open in calendar</a>{% endblock %}
 {% block tournament_content %}
 <link rel="stylesheet" href="{% static 'css/soccer-scheduling.css' %}">
 <div class="soccer-scheduling" data-schedule-board{% if schedule_stale %} data-stale-schedule{% endif %}>
@@ -11,6 +11,7 @@
     <div><strong>{{ league.name }}</strong><p>{{ rows|length }} match{{ rows|length|pluralize:"es" }}{% if unscheduled_count %} <span class="soccer-needs-time">{{ unscheduled_count }} not scheduled</span>{% endif %}{% if needs_referee_count %} <span class="soccer-needs-time">{{ needs_referee_count }} need{{ needs_referee_count|pluralize:"s," }} a referee</span>{% endif %}</p></div>
     <p class="soccer-timezone">All times in <strong>{{ tournament.timezone }}</strong></p>
   </div>
+  {% include "soccer/_field_hours.html" %}
   {% include "soccer/_warning_confirm.html" with part="banner" errors=schedule_errors stale=schedule_stale needs_confirm=schedule_needs_confirm level=schedule_level verb_phrase="shift them" change_phrase="Change the selection or the shift" stale_title="The schedule has changed" refused_title="The matches could not be shifted" stale_help="Review the current times below before trying again." refused_help="Change the selection or the shift to remove the conflicts, then try again." kept="Your selection and shift are kept below." %}
   {% if rows %}
   <div class="soccer-timetable">
@@ -20,7 +21,7 @@
       <article class="soccer-fixture{% if row.selected %} is-selected{% endif %}" data-schedule-row data-match-code="{{ m.code }}">
         <div class="soccer-fixture-row">
           <div class="soccer-fixture-select">
-            {% if m.status == "scheduled" %}
+            {% if m.is_reschedulable %}
             <label class="soccer-row-select"><input type="checkbox" name="matches" value="{{ m.pk }}" form="batch-shift" aria-label="Select {{ m.code }}" {% if row.can_shift %}data-match-select{% else %}disabled title="Set a time and field before shifting this match"{% endif %}{% if row.selected %} checked{% endif %}><span class="visually-hidden">Select {{ m.code }}</span></label>
             {% if row.can_shift %}<input type="hidden" name="version_{{ m.pk }}" value="{{ row.submitted_version }}" form="batch-shift">{% endif %}
             {% else %}<span class="soccer-finished-mark" title="Result recorded" aria-label="Result recorded">✓</span>{% endif %}
@@ -29,9 +30,9 @@
           <div class="soccer-fixture-field"><span class="soccer-mobile-label">Field</span>{{ m.field.name|default:"Not set" }}</div>
           <div class="soccer-fixture-teams"><span class="soccer-fixture-code">{{ m.code }}</span><h3>{{ m.home_label }} <span class="soccer-vs">vs</span> {{ m.away_label }}</h3><p>{% for assignment in m.match_referees.all %}{{ assignment.referee.first_name }} {{ assignment.referee.last_name }}{% if not forloop.last %}, {% endif %}{% empty %}No referees assigned{% endfor %}{% if row.needs_referee %} <strong class="soccer-missing" data-needs-referee>Needs a referee</strong>{% endif %}</p></div>
           <div class="soccer-fixture-status">{% if m.is_unscheduled %}<a class="soccer-status" data-status="unscheduled" href="{{ row.url }}" aria-label="{{ m.code }} is not scheduled: schedule it">{{ m.status_label }}</a>{% else %}<span class="soccer-status" data-status="{{ m.status }}">{{ m.status_label }}</span>{% endif %}</div>
-          <div class="soccer-fixture-action">{% if m.status == "scheduled" %}<a class="btn" href="{{ row.url }}" data-quick-edit-toggle aria-controls="editor-{{ m.pk }}" aria-expanded="false" aria-label="Schedule {{ m.code }}">Schedule<span aria-hidden="true"> ↓</span></a>{% endif %}</div>
+          <div class="soccer-fixture-action">{% if m.is_reschedulable %}<a class="btn" href="{{ row.url }}" data-quick-edit-toggle aria-controls="editor-{{ m.pk }}" aria-expanded="false" aria-label="Schedule {{ m.code }}">Schedule<span aria-hidden="true"> ↓</span></a>{% endif %}</div>
         </div>
-        {% if m.status == "scheduled" %}
+        {% if m.is_reschedulable %}
         <div id="editor-{{ m.pk }}" class="soccer-quick-editor" data-quick-editor hidden>
           <div class="soccer-editor-heading"><h3>Schedule {{ m.code }}</h3><a href="{{ row.url }}">Full match editor &amp; automatic placement</a></div>
           <form method="post" action="{{ row.url }}" data-schedule-form>
@@ -42,7 +43,7 @@
       </article>
     {% endwith %}{% endfor %}
   </div>
-  <p class="soccer-footer-help">Completed matches stay in the timetable. Add a time and field to a match before selecting it for a shift.</p>
+  <p class="soccer-footer-help">Completed matches stay in the timetable and can be moved too, with the stronger confirmation. Add a time and field to a match before selecting it for a shift.</p>
   {% else %}
   <div class="soccer-empty"><svg width="40" height="40" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5" y="8" width="30" height="27" rx="3"/><path d="M5 16h30M13 4v8M27 4v8M12 23h6M22 23h6M12 29h6"/></svg><h2>No matches to schedule yet</h2><p>Generate this stage's fixtures first. Then set times and fields here, or place them automatically.</p><a class="btn btn-primary" href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Go to stage progress</a></div>
   {% endif %}

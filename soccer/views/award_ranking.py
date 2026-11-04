@@ -10,7 +10,7 @@ from django.shortcuts import redirect
 from django.utils.functional import cached_property
 from django.views.generic import TemplateView, View
 
-from core.archive import lock_tournament
+from core.archive import lock_tournament, locks_tournament
 from core.audit import audit_context
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
 from core.models import League
@@ -30,13 +30,22 @@ class AwardRankingView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
         if self.league.league_type != League.Type.SOCCER:
             raise Http404
         ctx = super().get_context_data(**kwargs)
-        ranking = award_ranking(self.league)
         caps = self.staff.caps(self.league)
-        if not ranking.scoring["disclosed"] and Cap.RANKING_VIEW_UNDISCLOSED not in caps:
+        # Refuse before computing: an undisclosed ranking is the full work for a 404 (V4-12).
+        if (
+            not scoring_for(self.tournament)["disclosed"]
+            and Cap.RANKING_VIEW_UNDISCLOSED not in caps
+        ):
             raise Http404
+        ranking = award_ranking(self.league)
         ctx.update(
             {
                 "ranking": ranking,
+                # rank, team, gameplay and total, plus every material and criterion column
+                "column_count": 4
+                + len(ranking.material_columns)
+                + len(ranking.criteria)
+                + len(ranking.review_only_columns),
                 "can_configure": Cap.DOCS_CONFIGURE in caps,
                 "can_enter_scores": Cap.DOCS_REVIEW in caps,
                 "top_points_text": ", ".join(f"{p:g}" for p in ranking.scoring["top_points"]),
@@ -45,12 +54,17 @@ class AwardRankingView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
         return ctx
 
 
+#: The largest value a ranking point setting may take (a typo guard, far above any real use).
+MAX_POINTS = 1000
+
+
 class AwardRankingSettingsView(CapabilityRequiredMixin, LeagueScopedMixin, View):
     """Table 1 conversion and disclosure of the tournament's award ranking."""
 
     required_caps = Cap.DOCS_CONFIGURE
     http_method_names = ["post", "options"]
 
+    @locks_tournament
     def post(self, request, *args, **kwargs):
         if self.league.league_type != League.Type.SOCCER:
             raise Http404
@@ -65,8 +79,14 @@ class AwardRankingSettingsView(CapabilityRequiredMixin, LeagueScopedMixin, View)
         except InvalidOperation:
             messages.error(request, "Points must be numbers, the first places comma-separated.")
             return self._back()
+        if not base.is_finite() or not all(p.is_finite() for p in top):
+            messages.error(request, "Points must be numbers, the first places comma-separated.")
+            return self._back()
         if base < 0 or any(p < 0 for p in top):
             messages.error(request, "Points cannot be negative.")
+            return self._back()
+        if base > MAX_POINTS or any(p > MAX_POINTS for p in top):
+            messages.error(request, f"Points cannot be above {MAX_POINTS}.")
             return self._back()
         maxima = {}
         for criterion in DEFAULT_MAXIMA:

@@ -151,13 +151,25 @@ def test_an_info_block_does_not_stop_placement(tournament, league, stage):
     assert starts(match) == [at(tournament, 9)]
 
 
-def test_a_lunch_block_steers_placement_but_never_stops_it(tournament, league, stage):
-    # Lunch 09:00-10:00 and a 40-minute slot: playing at 09:00 would leave 20 free minutes, so
-    # the match goes to 09:40 and the team keeps 09:00-09:40 for lunch.
+def test_a_lunch_block_is_avoided_but_never_stops_placement(tournament, league, stage):
+    # W-4: lunch 09:00-10:00 is a warning event. The first pass keeps matches out of it, so the
+    # match goes to the first grid point after it (10:20 on the 40-minute grid).
     open_field(tournament)
     block(tournament, T(9), T(10), kind="lunch")
     (match,) = place(stage, 1)
-    assert starts(match) == [at(tournament, 9, 40)]
+    assert starts(match) == [at(tournament, 10, 20)]
+
+
+def test_matches_do_not_fill_a_lunch_block_while_other_slots_exist(tournament, league, stage):
+    # W-4: several matches on several fields; none may start inside the lunch window.
+    for _ in range(3):
+        open_field(tournament, end=T(13))
+    block(tournament, T(9, 40), T(10, 20), kind="lunch")
+    matches = place(stage, 7)
+    window = (at(tournament, 9, 40), at(tournament, 10, 20))
+    for start in starts(*matches):
+        end = start + datetime.timedelta(minutes=40)
+        assert end <= window[0] or start >= window[1], start
 
 
 def test_a_lunch_block_does_not_move_a_match_that_cannot_avoid_it(tournament, league, stage):

@@ -42,6 +42,13 @@ TEST_TABLE = "test_table"
 FIELD_EVENT_OVERLAP = "field_event_overlap"
 # The referee plan is not a placement: applying it can move referees that are not pinned.
 REFEREE_MOVES = "referee_moves"
+# A played match moved or given referees (W-3): never blocked, always the red confirmation.
+PLAYED_MATCH = "played_match"
+
+
+PLAYED_MATCH_SENTENCE = (
+    "This match has already been played. Its result stays; only the schedule record changes."
+)
 
 
 @dataclass(frozen=True)
@@ -182,6 +189,14 @@ REGISTRY: dict[str, WarningKind] = {
             collision="is on a test table",
         ),
         WarningKind(
+            PLAYED_MATCH,
+            "Match already played",
+            RED,
+            PLAYED_MATCH_SENTENCE,
+            detail=PLAYED_MATCH_SENTENCE,
+            collision="has already been played, and is",
+        ),
+        WarningKind(
             REFEREE_MOVES,
             "Assigned referees will be moved",
             AMBER,
@@ -222,6 +237,17 @@ HEADINGS = {
 }
 #: The red button says why it is stronger.
 RED_BUTTON_SUFFIX = ": a team is in two places at once"
+PLAYED_BUTTON_SUFFIX = ": the match was already played"
+
+
+def button_suffix(level, kinds=()) -> str:
+    """The red button's reason: the played-match one when that is the only red kind shown."""
+    if level != RED:
+        return ""
+    red = {k for k in kinds if k in REGISTRY and REGISTRY[k].level == RED}
+    return PLAYED_BUTTON_SUFFIX if red == {PLAYED_MATCH} else RED_BUTTON_SUFFIX
+
+
 LOGGED_NOTE = "the confirmation is logged"
 
 

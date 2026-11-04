@@ -31,6 +31,9 @@ from core.views import (
     volunteer,
     volunteer_request,
 )
+from core.views import (
+    field_hours as field_hours_views,
+)
 from soccer.views import autoplace, fixtures, swiss
 
 app_name = "tournament"
@@ -395,6 +398,7 @@ urlpatterns = [
         name="team_event_people",
     ),
     path("teams/", team.TournamentTeamListView.as_view(), name="team_list_all"),
+    path("fields/hours/", field_hours_views.FieldHoursView.as_view(), name="field_hours"),
     path("fields/", include(tournament_field_patterns)),
     path("referees/", include(referee_patterns)),
     path("staff/", staff.StaffRolesView.as_view(), name="staff_roles"),

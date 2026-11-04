@@ -5,7 +5,7 @@
 {% block tournament_heading %}Calendar{% endblock %}
 {% block tournament_actions %}
   {% if block_add_url %}<a class="btn" href="{{ block_add_url }}">Add an event</a>{% endif %}
-  <a class="btn" href="{% url 'tournament:team_event_list' slug=tournament.slug %}">Events</a>
+  <a class="btn" href="{% url 'tournament:calendar' slug=tournament.slug %}">Calendar</a>
 {% endblock %}
 
 {% block tournament_content %}
