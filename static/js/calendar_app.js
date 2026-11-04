@@ -1,0 +1,813 @@
+/* The tournament calendar: days by tables, an Events lane, chip filters, drag and drop,
+ * group blocks, selection and a list view. Vanilla JS, no libraries.
+ *
+ * The page gives it one JSON dataset (#cal-data, see core/calendar_page.py) and the first state
+ * (#cal-state). Every write is a POST to a server endpoint (core/views/calendar_api.py), which
+ * runs the schedule checks, the archive lock and the audit log; this file only asks, shows what
+ * the server says (amber, red, swap) and sends the confirmation back. The filter rules mirror
+ * core/calendar_filters.py: keep the two in step.
+ *
+ * Step 8 hook: publishing actions register with window.RCJCalendar.addBulkAction({id, label,
+ * enabled(selection), run(selection)}); selection is a list of {key, kind, id, item}. They show
+ * in [data-bulk-actions] and run on the current selection, matches and events alike.
+ */
+(() => {
+  'use strict';
+  const root = document.getElementById('cal-app');
+  if (!root) return;
+  const $ = (s, r = root) => r.querySelector(s);
+  const $$ = (s, r = root) => [...r.querySelectorAll(s)];
+  const STAGE = root.dataset.stage ? +root.dataset.stage : null; // an embed on a stage page
+  const PXM = root.dataset.compact ? 1.1 : 1.5; // pixels per minute
+  const CSRF = root.dataset.csrf;
+  let D = JSON.parse(document.getElementById('cal-data').textContent);
+  const INIT = JSON.parse(document.getElementById('cal-state').textContent);
+
+  const S = {
+    view: INIT.view, level: INIT.level, day: INIT.day,
+    chips: Object.assign({}, INIT.chips), teams: new Set(INIT.teams), hideOthers: !!INIT.hideOthers,
+    sel: new Set(), area: false, drag: null, silentUntil: 0,
+  };
+  const ORDER = { show: 0, grey: 1, hide: 2 };
+  const bulk = [];
+
+  const pad = (n) => String(n).padStart(2, '0');
+  const hhmm = (m) => pad(Math.floor(m / 60)) + ':' + pad(m % 60);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  function h(tag, attrs, ...kids) {
+    const e = document.createElement(tag);
+    for (const k in attrs || {}) {
+      const v = attrs[k];
+      if (v == null || v === false) continue;
+      if (k === 'class') e.className = v;
+      else if (k === 'style') e.style.cssText = v;
+      else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+      else e.setAttribute(k, v === true ? '' : v);
+    }
+    for (const c of kids.flat()) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(c));
+    return e;
+  }
+
+  /* ---- data indexes ---- */
+  let LG, TEAM, TBL, MATCH, EVENT;
+  const byId = (rows) => Object.fromEntries(rows.map((r) => [r.id, r]));
+  function index() {
+    LG = byId(D.leagues); TEAM = byId(D.teams); TBL = byId(D.tables); EVENT = byId(D.events);
+    MATCH = {};
+    for (const m of D.matches.concat(D.unplaced)) MATCH[m.kind + ':' + m.id] = m;
+  }
+  index();
+  const mkey = (m) => m.kind + ':' + m.id;
+  const hue = (m) => (LG[m.league] ? LG[m.league].hue : 0);
+
+  /* ---- filters: shown / greyed / hidden ---- */
+  const worst = (list) => list.reduce((a, b) => (ORDER[b] > ORDER[a] ? b : a), 'show');
+  const best = (list) => list.reduce((a, b) => (ORDER[b] < ORDER[a] ? b : a), 'hide');
+  const chip = (key) => S.chips[key] || 'show';
+  function stateOf(disc, lg, teamIds) {
+    const s = [chip('d:' + disc), chip('l:' + lg)];
+    if (S.teams.size && !teamIds.some((t) => S.teams.has(t))) s.push(S.hideOthers ? 'hide' : 'grey');
+    return worst(s);
+  }
+  /* In an embed on a stage page, what is not that stage's own is faded (state 'grey'). */
+  const matchState = (m) => (STAGE != null && m.stage !== STAGE ? 'grey'
+    : stateOf(LG[m.league].discipline, m.league, [m.homeTeam, m.awayTeam].filter(Boolean)));
+  function covered(scope) {
+    return D.teams.filter((t) => scope.teams.includes(t.id) || scope.leagues.includes(t.league) ||
+      scope.disciplines.includes(LG[t.league].discipline));
+  }
+  function eventState(e) {
+    const sc = e.scope;
+    if (sc.kind === 'competition') return 'show';
+    const teams = covered(sc);
+    if (teams.length) return best(teams.map((t) => stateOf(LG[t.league].discipline, t.league, [t.id])));
+    const found = sc.leagues.filter((id) => LG[id]).map((id) => stateOf(LG[id].discipline, id, []))
+      .concat(sc.disciplines.map((d) => stateOf(d, null, [])));
+    return found.length ? best(found) : 'show';
+  }
+  const itemState = (it) => (it.scope ? eventState(it) : matchState(it));
+  function selLeague() {
+    const shown = D.leagues.filter((l) => worst([chip('d:' + l.discipline), chip('l:' + l.id)]) === 'show');
+    return shown.length === 1 ? shown[0] : null;
+  }
+  const gridFor = (league, day) => (league
+    ? { step: league.slot, anchor: league.anchors[day] != null ? league.anchors[day] : D.from }
+    : { step: 15, anchor: 0 });
+  const snap = (t, g) => g.anchor + Math.round((t - g.anchor) / g.step) * g.step;
+
+  /* ---- state in the URL ---- */
+  function syncUrl() {
+    if (STAGE != null) return; // an embed keeps its state to itself; the page owns the URL
+    const p = new URLSearchParams();
+    p.set('view', S.view);
+    if (S.level === 'blocks') p.set('detail', 'blocks');
+    if (S.day !== 'tour') p.set('day', S.day);
+    const hide = Object.keys(S.chips).filter((k) => S.chips[k] === 'hide');
+    const grey = Object.keys(S.chips).filter((k) => S.chips[k] === 'grey');
+    if (hide.length) p.set('hide', hide.join(','));
+    if (grey.length) p.set('grey', grey.join(','));
+    [...S.teams].forEach((t) => p.append('team', t));
+    if (S.hideOthers) p.set('others', 'hide');
+    try { history.replaceState(null, '', location.pathname + '?' + p.toString()); } catch (e) { /* ignore */ }
+  }
+
+  /* ---- toast and confirmation ---- */
+  let toastTimer;
+  function toast(msg, type) {
+    const t = $('[data-toast]');
+    t.textContent = msg; t.className = 'cal2-toast ' + (type || 'ok'); t.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.hidden = true; }, type === 'bad' ? 6000 : 2500);
+  }
+  function ask(lines, o) {
+    const dlg = $('#cal2-confirm');
+    return new Promise((resolve) => {
+      const list = $('[data-confirm-list]'); list.replaceChildren(...lines.map((l) => h('li', {}, l)));
+      $('#cal2-confirm-h').textContent = o.title;
+      $('[data-confirm-box]').className = 'cal2-banner ' + (o.strong ? 'bad' : o.neutral ? 'info' : 'warn');
+      const yes = $('[data-confirm-yes]');
+      yes.textContent = o.button; yes.className = 'btn ' + (o.strong ? 'btn-danger' : 'btn-primary');
+      $('[data-silence-row]').hidden = !o.silence; $('[data-silence]').checked = false;
+      const done = (ok) => { const s = o.silence && $('[data-silence]').checked; dlg.close(); resolve({ ok, silence: ok && s }); };
+      yes.onclick = () => done(true);
+      $('[data-confirm-no]').onclick = () => done(false);
+      dlg.oncancel = (e) => { e.preventDefault(); done(false); };
+      dlg.showModal(); yes.focus();
+    });
+  }
+  async function post(url, body) {
+    const r = await fetch(url, {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF, Accept: 'application/json' },
+      body: JSON.stringify(body),
+    });
+    let json = {};
+    try { json = await r.json(); } catch (e) { json = { error: 'The server answered ' + r.status + '.' }; }
+    return { status: r.status, json };
+  }
+  /* Send a write; answer 409 "needs_confirm" with the dialog, then send it again confirmed. */
+  async function write(url, payload) {
+    let confirm = {};
+    for (let round = 0; round < 6; round++) {
+      const r = await post(url, Object.assign({}, payload, { confirm }));
+      if (r.status === 200 && r.json.ok) { toast(r.json.message || 'Saved', 'ok'); await reload(); return true; }
+      const j = r.json;
+      if (r.status === 409 && j.needs_confirm) {
+        const quiet = j.swap && !j.strong && !j.faded && j.warnings.length === 1 && Date.now() < S.silentUntil;
+        let ok = quiet;
+        if (!quiet) {
+          const neutral = j.swap && !j.strong && j.warnings.length === 1;
+          const res = await ask(j.warnings, {
+            strong: j.strong, neutral, silence: neutral,
+            title: j.strong ? 'Needs confirmation' : j.swap && neutral ? 'Swap these matches?' : 'Place it anyway?',
+            button: j.swap && neutral ? 'Swap' : j.strong ? 'Place it anyway (red)' : 'Place it anyway',
+          });
+          ok = res.ok;
+          if (res.silence) S.silentUntil = Date.now() + 300000;
+        }
+        if (!ok) return false;
+        confirm = {
+          kinds: j.kinds || [], strong: !!j.strong, faded: !!j.faded, swap: !!j.swap,
+          leagues: !!j.leagues || !!confirm.leagues, overlaps: !!j.overlaps || !!confirm.overlaps,
+        };
+        continue;
+      }
+      toast((j.errors && j.errors.join(' ')) || j.error || 'That did not work.', 'bad');
+      if (j.stale) await reload();
+      return false;
+    }
+    return false;
+  }
+  async function reload() {
+    try {
+      const r = await fetch(D.urls.data, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+      if (r.ok) D = await r.json();
+    } catch (e) { /* keep what we have */ }
+    index();
+    for (const k of [...S.sel]) if (!MATCH[k] && !(k.startsWith('event:') && EVENT[k.slice(6)])) S.sel.delete(k);
+    renderAll();
+    root.dispatchEvent(new CustomEvent('rcj-calendar-reload', { detail: { data: D } }));
+  }
+
+  /* ---- geometry ---- */
+  const shownDays = () => (S.day === 'tour' ? D.days : D.days.filter((d) => d.date === S.day));
+  const Y = (min) => (min - D.from) * PXM;
+  const LW = 112;
+  function columns(days, hostW) {
+    const hidden = {}, visible = {};
+    if (S.level === 'every') {
+      for (const m of D.matches) {
+        if (m.table == null || !days.some((d) => d.date === m.day)) continue;
+        (matchState(m) === 'hide' ? hidden : visible)[m.table] = true;
+      }
+    }
+    const n = D.tables.length || 1;
+    const cw = days.length === 1
+      ? clamp(Math.floor((hostW - 50 - LW) / n), 70, 130)
+      : clamp(Math.floor((hostW - 50 - days.length * LW) / (days.length * n)), 38, 100);
+    let x = LW;
+    return D.tables.map((t) => {
+      const col = !!hidden[t.id] && !visible[t.id];
+      const w = col ? 12 : cw, g = { id: t.id, x, w, col };
+      x += w; return g;
+    });
+  }
+  function laneLayout(list) {
+    const out = new Map(), sorted = [...list].sort((a, b) => a.s - b.s);
+    let cluster = [], end = 0;
+    const flush = () => {
+      const tracks = [];
+      cluster.forEach((e) => {
+        let i = tracks.findIndex((t) => t <= e.s);
+        if (i < 0) { i = tracks.length; tracks.push(0); }
+        tracks[i] = e.e; out.set(e.k, { i });
+      });
+      cluster.forEach((e) => { out.get(e.k).n = tracks.length; });
+      cluster = [];
+    };
+    for (const e of sorted) {
+      if (cluster.length && e.s >= end) flush();
+      cluster.push(e); end = cluster.length === 1 ? e.e : Math.max(end, e.e);
+    }
+    if (cluster.length) flush();
+    return out;
+  }
+
+  /* ---- scope text ---- */
+  function scopeText(sc) {
+    if (sc.kind === 'competition') return 'Whole competition';
+    const parts = sc.disciplines.map((d) => (D.disciplines.find((x) => x.key === d) || { label: d }).label)
+      .concat(sc.leagues.filter((i) => LG[i]).map((i) => LG[i].name))
+      .concat(sc.teams.length === 1 ? [(TEAM[sc.teams[0]] || { name: 'a team' }).name] : sc.teams.length ? [sc.teams.length + ' teams'] : []);
+    return parts.join(' + ');
+  }
+  function badge(e, big) {
+    const sc = e.scope;
+    const parts = sc.disciplines.map((d) => d.toUpperCase()).concat(sc.leagues.filter((i) => LG[i]).map((i) => LG[i].abbrev));
+    if (sc.teams.length === 1) parts.push('TEAM'); else if (sc.teams.length) parts.push('GROUP ' + sc.teams.length);
+    return h('span', { class: 'cal2-sb k-' + sc.kind + (big ? ' lg' : ''), title: scopeText(sc) }, parts.length ? parts.join('+') : 'ALL');
+  }
+  function eventStyle(e) {
+    let hh = 260, ss = '25%';
+    if (e.kind === 'lunch') { hh = 38; ss = '85%'; }
+    else if (e.kind === 'ceremony' || e.kind === 'award') { hh = 330; ss = '45%'; }
+    else if (e.kind === 'briefing' || e.kind === 'recap') { hh = 205; ss = '50%'; }
+    else if (e.kind === 'blocked') { hh = 0; ss = '0%'; }
+    else if (e.scope.teams.length) { const t = TEAM[e.scope.teams[0]]; hh = t ? LG[t.league].hue : 20; ss = '55%'; }
+    else if (e.scope.leagues.length && LG[e.scope.leagues[0]]) { hh = LG[e.scope.leagues[0]].hue; ss = '50%'; }
+    return '--eh:' + hh + ';--es:' + ss;
+  }
+  const wide = (e) => ['competition', 'discipline', 'league'].includes(e.scope.kind) && !e.info;
+
+  /* ---- rendering the grid ---- */
+  const host = () => $('[data-calendar-host]');
+  let G = null; // geometry of the last render
+  function renderGrid() {
+    const el = host();
+    const sl = el.scrollLeft, st = el.scrollTop;
+    el.replaceChildren();
+    const days = shownDays();
+    const cols = columns(days, el.clientWidth || 1000);
+    const total = LW + cols.reduce((a, c) => a + c.w, 0);
+    const rows = (D.to - D.from), height = rows * PXM;
+    const league = selLeague();
+    G = { days, cols, league, lw: LW };
+    const cal = h('div', { class: 'cal2-cal' });
+    const gut = h('div', { class: 'cal2-gut' }, h('div', { class: 'cal2-ghd' }));
+    const gb = h('div', { class: 'cal2-gbody', style: 'height:' + height + 'px' });
+    for (let m = Math.ceil(D.from / 60) * 60; m <= D.to; m += 60) gb.append(h('div', { class: 'cal2-tick' + (m === D.from ? ' first' : ''), style: 'top:' + Y(m) + 'px' }, hhmm(m)));
+    gut.append(gb); cal.append(gut);
+    for (const day of days) cal.append(renderDay(day, cols, total, height, league));
+    el.append(cal);
+    el.scrollLeft = sl; el.scrollTop = st;
+  }
+  function renderDay(day, cols, total, height, league) {
+    const g = h('div', { class: 'cal2-dg', style: 'width:' + total + 'px' });
+    const test = (t) => TBL[t.id] && TBL[t.id].test;
+    g.append(h('div', { class: 'cal2-dhead' },
+      h('div', { class: 'cal2-dtitle' }, day.full),
+      h('div', { class: 'cal2-lhead', style: 'grid-template-columns:' + LW + 'px ' + cols.map((c) => c.w + 'px').join(' ') },
+        h('div', { class: 'cal2-lh lane' }, 'Events'),
+        cols.map((c) => {
+          const t = TBL[c.id];
+          return h('div', { class: 'cal2-lh' + (test(c) ? ' test' : '') + (c.col ? ' coll' : ''),
+            title: c.col ? t.name + ': everything is hidden by the filter' : t.name + (test(c) ? ' (test table)' : '') },
+          c.col ? '' : t.short || t.name, c.col ? null : h('small', {}, test(c) ? 'test' : t.badge));
+        }))));
+    const body = h('div', { class: 'cal2-dbody', 'data-day': day.date, style: 'height:' + height + 'px' });
+    body.append(h('div', { class: 'cal2-lanebg', style: 'width:' + LW + 'px' }));
+    // grid lines: the selected league's slot length, else 15 minutes
+    const grid = gridFor(league, day.date);
+    const first = grid.anchor + Math.ceil((D.from - grid.anchor) / grid.step) * grid.step;
+    for (let t = first; t <= D.to; t += grid.step) {
+      body.append(h('div', { class: 'cal2-gl' + (t % 60 === 0 ? ' hr' : ''), style: 'top:' + Y(t) + 'px' }));
+    }
+    for (const c of cols) {
+      const t = TBL[c.id];
+      body.append(h('div', { class: 'cal2-col' + (test(c) ? ' test' : '') + (c.col ? ' coll' : ''), style: 'left:' + c.x + 'px;width:' + c.w + 'px' }));
+      if (c.col) continue;
+      const spans = t.windows[day.date];
+      if (Object.keys(t.windows).length) { // closed outside the playing times
+        const open = (spans || []).slice().sort((a, b) => a[0] - b[0]);
+        let at = D.from;
+        for (const [a, b] of open.concat([[D.to, D.to]])) {
+          if (a > at) body.append(h('div', { class: 'cal2-closed', style: 'left:' + c.x + 'px;width:' + c.w + 'px;top:' + Y(at) + 'px;height:' + (Math.min(a, D.to) - at) * PXM + 'px' }));
+          at = Math.max(at, b);
+        }
+      }
+    }
+    const colOf = (id) => cols.find((c) => c.id === id);
+    const events = D.events.map((e) => ({ e, seg: e.segments.find((s) => s.day === day.date) }))
+      .filter((x) => x.seg && eventState(x.e) !== 'hide');
+    for (const { e, seg } of events) { // a band across all tables for a wide scope
+      if (!wide(e)) continue;
+      const big = e.kind === 'lunch';
+      body.append(h('div', { class: 'cal2-band ' + (big ? 'big' : 'hatch') + (eventState(e) === 'grey' ? ' dim' : ''),
+        style: eventStyle(e) + ';left:' + LW + 'px;width:' + (cols[cols.length - 1].x + cols[cols.length - 1].w - LW) + 'px;top:' + Y(seg.start) + 'px;height:' + (seg.end - seg.start) * PXM + 'px' },
+      h('div', {}, e.name, h('small', {}, scopeText(e.scope)))));
+    }
+    for (const { e, seg } of events) { // a table an event holds: a blocked range on its column
+      const c = e.table != null ? colOf(e.table) : null;
+      if (!c || c.col) continue;
+      body.append(h('div', { class: 'cal2-blk', title: TBL[c.id].name + ': ' + e.name,
+        style: 'left:' + c.x + 'px;width:' + c.w + 'px;top:' + Y(seg.start) + 'px;height:' + (seg.end - seg.start) * PXM + 'px' }, c.w > 60 ? e.name : ''));
+    }
+    const lay = laneLayout(events.map(({ e, seg }) => ({ k: e.id, s: seg.start, e: seg.end })));
+    for (const { e, seg } of events) {
+      const L = lay.get(e.id), w = (LW - 4) / L.n, ed = e.edit && e.segments.length === 1;
+      const el = h('div', { class: 'cal2-ev' + (ed ? '' : ' fixed') + (eventState(e) === 'grey' ? ' dim' : '') + (e.draft ? ' draft' : '') + (S.sel.has('event:' + e.id) ? ' sel' : ''),
+        role: 'button', tabindex: '0', 'data-key': 'event:' + e.id, draggable: ed ? 'true' : null,
+        'aria-label': e.name + ', ' + scopeText(e.scope) + ', ' + hhmm(seg.start) + ' to ' + hhmm(seg.end),
+        title: e.name + ' · ' + scopeText(e.scope) + ' · ' + hhmm(seg.start) + '-' + hhmm(seg.end) + (e.info ? ' · info only' : ''),
+        style: eventStyle(e) + ';left:' + (2 + L.i * w) + 'px;width:' + (w - 2) + 'px;top:' + Y(seg.start) + 'px;height:' + ((seg.end - seg.start) * PXM - 1) + 'px' },
+      badge(e), h('b', {}, e.name), h('span', { class: 'tm' }, hhmm(seg.start) + '-' + hhmm(seg.end)));
+      wireItem(el, 'event:' + e.id, e.url, e.edit);
+      if (ed) {
+        el.addEventListener('dragstart', (x) => startDrag(x, { kind: 'event', obj: e, grab: x.offsetY, dur: seg.end - seg.start, key: 'event:' + e.id }, el));
+        el.addEventListener('dragend', endDrag);
+      }
+      body.append(el);
+    }
+    const items = D.matches.filter((m) => m.day === day.date && m.table != null && matchState(m) !== 'hide' && colOf(m.table) && !colOf(m.table).col);
+    if (S.level === 'blocks') renderBlocks(body, items, cols, day);
+    else {
+      for (const m of items) {
+        const c = colOf(m.table), st = matchState(m);
+        const el = h('div', { class: 'cal2-m' + (m.done ? ' done' : '') + (m.pending ? ' pend' : '') + (m.kind === 'run' ? ' run' : '') + (S.sel.has(mkey(m)) ? ' sel' : '') + (st === 'grey' ? ' dim' : ''),
+          role: 'button', tabindex: '0', 'data-key': mkey(m), draggable: m.edit ? 'true' : null,
+          'aria-label': m.code + ', ' + m.home + (m.away ? ' versus ' + m.away : '') + ', ' + TBL[m.table].name + ' ' + hhmm(m.start),
+          title: m.code + ' · ' + m.home + (m.away ? ' - ' + m.away : '') + ' · ' + TBL[m.table].name + ' ' + hhmm(m.start),
+          style: '--lh:' + hue(m) + ';left:' + (c.x + 1) + 'px;width:' + (c.w - 2) + 'px;top:' + Y(m.start) + 'px;height:' + (m.dur * PXM - 1) + 'px' },
+        h('div', { class: 'm1' }, m.code), h('div', { class: 'm2' }, m.home + (m.away ? ' - ' + m.away : '')));
+        wireItem(el, mkey(m), m.url, !!m.url);
+        if (m.edit) {
+          el.addEventListener('dragstart', (x) => startDrag(x, { kind: 'match', obj: m, grab: x.offsetY, dur: m.dur, key: mkey(m) }, el));
+          el.addEventListener('dragend', endDrag);
+        }
+        body.append(el);
+      }
+    }
+    body.addEventListener('dragover', (x) => onOver(x, body));
+    body.addEventListener('dragleave', (x) => { if (!body.contains(x.relatedTarget)) clearGhost(); });
+    body.addEventListener('drop', (x) => onDrop(x, body));
+    body.addEventListener('mousedown', (x) => (S.area ? startArea(x, body) : startDraw(x, body, day)));
+    g.append(body);
+    return g;
+  }
+  function renderBlocks(body, items, cols, day) {
+    const groups = new Map();
+    for (const m of items) {
+      if (!groups.has(m.groupKey)) groups.set(m.groupKey, { name: m.group, league: m.league, ms: [] });
+      groups.get(m.groupKey).ms.push(m);
+    }
+    for (const [gk, g] of groups) {
+      const s = Math.min(...g.ms.map((m) => m.start)), e = Math.max(...g.ms.map((m) => m.start + m.dur));
+      const ix = g.ms.map((m) => cols.findIndex((c) => c.id === m.table));
+      const a = cols[Math.min(...ix)], z = cols[Math.max(...ix)];
+      const editable = g.ms.every((m) => m.edit);
+      const grey = g.ms.every((m) => matchState(m) === 'grey');
+      const el = h('div', { class: 'cal2-gb' + (grey ? ' dim' : '') + (g.ms.every((m) => S.sel.has(mkey(m))) ? ' sel' : ''), role: 'button', tabindex: '0',
+        draggable: editable ? 'true' : null, 'data-block': gk, 'data-key': 'block:' + gk,
+        'aria-label': g.name + ': ' + g.ms.length + ' matches, ' + hhmm(s) + ' to ' + hhmm(e) + '. Enter zooms in.',
+        title: g.name + ': ' + g.ms.length + ' matches, ' + hhmm(s) + '-' + hhmm(e) + '. Click to zoom in; drag to move the whole round (you see a preview first).',
+        style: '--lh:' + (LG[g.league] ? LG[g.league].hue : 0) + ';left:' + (a.x + 1) + 'px;width:' + (z.x + z.w - a.x - 2) + 'px;top:' + Y(s) + 'px;height:' + ((e - s) * PXM - 1) + 'px' },
+      h('b', {}, g.name), h('div', {}, g.ms.length + ' matches · ' + hhmm(s) + '-' + hhmm(e)),
+      h('div', {}, TBL[a.id].name + (a === z ? '' : ' - ' + TBL[z.id].name)));
+      const zoom = () => { S.sel.clear(); g.ms.forEach((m) => S.sel.add(mkey(m))); setLevel('every'); toast('Zoomed in: ' + g.ms.length + ' matches of ' + g.name + ' selected', 'ok'); };
+      el.addEventListener('click', zoom);
+      el.addEventListener('keydown', (x) => { if (x.key === 'Enter') { x.preventDefault(); zoom(); } });
+      if (editable) {
+        el.addEventListener('dragstart', (x) => startDrag(x, { kind: 'block', obj: g, grab: 0, startY: x.clientY, top: s, dur: e - s, key: 'block:' + gk }, el));
+        el.addEventListener('dragend', endDrag);
+      }
+      body.append(el);
+    }
+  }
+  /* click, Ctrl/Cmd/Shift-click, Enter and Space on a calendar item */
+  function wireItem(el, key, url, openable) {
+    const open = () => { if (url) location.href = url + (url.includes('?') ? '&' : '?') + 'next=' + encodeURIComponent(location.pathname + location.search); };
+    el.addEventListener('click', (x) => {
+      if (S.area) return;
+      if (x.shiftKey || x.ctrlKey || x.metaKey) { toggleSel(key); return; }
+      if (openable) open();
+    });
+    el.addEventListener('keydown', (x) => {
+      if (x.key === 'Enter' && openable) { x.preventDefault(); open(); }
+      else if (x.key === ' ') { x.preventDefault(); toggleSel(key); }
+    });
+  }
+
+  /* ---- selection ---- */
+  function selection() {
+    return [...S.sel].map((k) => { const [kind, id] = k.split(':'); return { key: k, kind, id: +id, item: kind === 'event' ? EVENT[id] : MATCH[k] }; }).filter((s) => s.item);
+  }
+  function toggleSel(key) { S.sel.has(key) ? S.sel.delete(key) : S.sel.add(key); refreshSel(); }
+  function selectable() {
+    const keys = [];
+    for (const m of D.matches) if (m.edit && matchState(m) === 'show') keys.push(mkey(m));
+    for (const e of D.events) if (e.edit && eventState(e) === 'show') keys.push('event:' + e.id);
+    return keys;
+  }
+  function refreshSel() {
+    for (const el of $$('[data-key]')) {
+      const k = el.dataset.key;
+      if (k.startsWith('block:')) continue;
+      el.classList.toggle('sel', S.sel.has(k));
+    }
+    for (const el of $$('.cal2-gb')) {
+      const g = (D.matches.filter((m) => m.groupKey === el.dataset.block && m.day));
+      el.classList.toggle('sel', g.length > 0 && g.every((m) => S.sel.has(mkey(m))));
+    }
+    for (const li of $$('[data-item]')) {
+      const box = $('[data-row-select]', li);
+      if (box) box.checked = S.sel.has(li.dataset.item);
+      li.classList.toggle('sel', S.sel.has(li.dataset.item));
+    }
+    const n = S.sel.size;
+    $('[data-sel-count]').textContent = n ? n + ' selected' : 'Nothing selected';
+    $('[data-select-none]').disabled = !n;
+    const ms = selection().filter((s) => s.kind === 'match' || s.kind === 'run');
+    const stages = new Set(ms.map((s) => s.item.stage));
+    const okShift = ms.length > 0 && ms.every((s) => s.kind === 'match' && s.item.edit) && stages.size === 1 && D.stages.some((x) => x.id === [...stages][0]);
+    const sb = $('[data-shift-btn]');
+    sb.disabled = !okShift;
+    sb.title = okShift ? 'Move the selected matches earlier or later, with a preview of what it collides with (events in the selection stay where they are)'
+      : 'Select matches of one stage that you may move to shift them';
+    for (const b of bulk) {
+      const btn = $('[data-bulk="' + b.id + '"]');
+      if (btn) btn.disabled = b.enabled ? !b.enabled(selection()) : n === 0;
+    }
+    root.dispatchEvent(new CustomEvent('rcj-calendar-selection', { detail: { selection: selection() } }));
+  }
+
+  /* ---- drag and drop ---- */
+  function startDrag(e, d, el) {
+    if (S.area) { e.preventDefault(); return; }
+    S.drag = d; d.el = el; d.marks = null; d.idx = null;
+    e.dataTransfer.setData('text/plain', d.key);
+    e.dataTransfer.effectAllowed = 'move';
+    setTimeout(() => { el.classList.add('src'); }, 0);
+    if (d.kind !== 'block') loadMarks(d);
+  }
+  function endDrag() { S.drag = null; clearGhost(); $$('.cal2-mark').forEach((x) => x.remove()); $$('.src').forEach((x) => x.classList.remove('src')); }
+  let ghost = null;
+  const clearGhost = () => { if (ghost) { ghost.remove(); ghost = null; } };
+  async function loadMarks(d) {
+    const p = new URLSearchParams({ kind: d.kind === 'event' ? 'event' : 'match', id: d.obj.id, days: shownDays().map((x) => x.date).join(','), from: D.from, to: D.to });
+    try {
+      const r = await fetch(D.urls.marks + '?' + p, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+      if (!r.ok) return;
+      const j = await r.json();
+      if (S.drag !== d) return;
+      d.marks = j; d.idx = new Map();
+      for (const m of j.marks) d.idx.set(d.kind === 'event' ? m.day + '|' + m.start : m.table + '|' + m.day + '|' + m.start, m);
+      paintMarks(d);
+      if (d.last && ghost) { const t = target(d.last.e, d.last.body); if (t && t.takes !== false) showGhost(t, d.last.body); }
+    } catch (e) { /* the server still checks at the drop */ }
+  }
+  function paintMarks(d) {
+    if (!d.marks) return;
+    for (const body of $$('.cal2-dbody')) {
+      const day = body.dataset.day;
+      if (d.kind === 'event') {
+        const ms = d.marks.marks.filter((m) => m.day === day).sort((a, b) => a.start - b.start);
+        let run = null;
+        const flush = () => { if (run) { body.append(h('div', { class: 'cal2-mark amber', style: 'left:0;width:' + LW + 'px;top:' + Y(run.s) + 'px;height:' + (run.e - run.s) * PXM + 'px' })); run = null; } };
+        for (const m of ms) {
+          const end = m.start + (d.dur || 5);
+          if (run && m.start <= run.e) run.e = Math.max(run.e, end); else { flush(); run = { s: m.start, e: end }; }
+        }
+        flush();
+        continue;
+      }
+      const step = d.marks.step;
+      for (const c of G.cols) {
+        if (c.col) continue;
+        const ms = d.marks.marks.filter((m) => String(m.table) === String(c.id) && m.day === day).sort((a, b) => a.start - b.start);
+        let run = null;
+        const flush = () => { if (run) { body.append(h('div', { class: 'cal2-mark ' + run.l, style: 'left:' + c.x + 'px;width:' + c.w + 'px;top:' + Y(run.s) + 'px;height:' + (run.e - run.s) * PXM + 'px' })); run = null; } };
+        for (const m of ms) {
+          if (run && run.l === m.level && m.start <= run.e) run.e = m.start + step; else { flush(); run = { l: m.level, s: m.start, e: m.start + step }; }
+        }
+        flush();
+      }
+    }
+  }
+  function target(e, body) {
+    const d = S.drag;
+    if (!d || S.view !== 'calendar') return null;
+    const r = body.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    const day = body.dataset.day;
+    if (d.kind === 'block') {
+      const league = LG[d.obj.league];
+      const step = Math.max(5, league ? league.slot : 15);
+      const delta = Math.round((e.clientY - d.startY) / PXM / step) * step;
+      return { day, delta, start: d.top + delta, end: d.top + delta + d.dur };
+    }
+    if (d.kind === 'event') {
+      if (x >= LW) return null;
+      const g = gridFor(selLeague(), day);
+      const start = clamp(snap(D.from + (y - d.grab) / PXM, g), D.from, D.to - d.dur);
+      return { day, start, end: start + d.dur, lane: true };
+    }
+    const col = G.cols.find((c) => x >= c.x && x < c.x + c.w);
+    if (!col || col.col) return null;
+    const m = d.obj, g = gridFor(LG[m.league], day);
+    const raw = D.from + (y - (d.grab || 0)) / PXM;
+    const start = clamp(snap(raw, g), D.from, D.to - m.dur);
+    const table = TBL[col.id], takes = !table.leagues.length || table.leagues.includes(m.league);
+    const mark = d.idx ? d.idx.get(col.id + '|' + day + '|' + start) : null;
+    return { day, col, start, end: start + m.dur, mark, takes };
+  }
+  function onOver(e, body) {
+    const t = target(e, body);
+    if (!t || t.takes === false) { clearGhost(); return; }
+    e.preventDefault(); e.dataTransfer.dropEffect = 'move';
+    S.drag.last = { e: { clientX: e.clientX, clientY: e.clientY }, body };
+    showGhost(t, body);
+  }
+  function showGhost(t, body) {
+    if (!ghost || ghost.parentNode !== body) { clearGhost(); ghost = h('div', { class: 'cal2-ghost' }); body.append(ghost); }
+    const d = S.drag;
+    let cls = 'ok', text = hhmm(t.start);
+    if (d.kind === 'block') {
+      ghost.className = 'cal2-ghost ok';
+      ghost.style.cssText = 'left:' + (d.el.offsetLeft) + 'px;width:' + d.el.offsetWidth + 'px;top:' + Y(t.start) + 'px;height:' + d.dur * PXM + 'px';
+      ghost.textContent = (t.delta >= 0 ? '+' : '') + t.delta + ' min: ' + hhmm(t.start);
+      return;
+    }
+    if (d.kind === 'event') {
+      const hit = d.idx && d.idx.get(t.day + '|' + t.start);
+      if (hit) { cls = 'warn'; text += ' ' + hit.reasons[0]; }
+      ghost.style.cssText = 'left:2px;width:' + (LW - 4) + 'px;top:' + Y(t.start) + 'px;height:' + d.dur * PXM + 'px';
+    } else {
+      const mk = t.mark;
+      if (mk) {
+        cls = mk.level === 'red' ? 'bad' : mk.level === 'swap' ? 'swap' : 'warn';
+        text += ' ' + TBL[t.col.id].name + ' ' + (mk.level === 'red' ? 'NEEDS CONFIRMATION: ' : mk.level === 'swap' ? '' : 'WARN: ') + mk.reasons[0] + (mk.reasons.length > 1 ? ' (+' + (mk.reasons.length - 1) + ')' : '');
+      } else text += ' ' + TBL[t.col.id].name + (d.marks ? ' OK' : ' (checking...)');
+      ghost.style.cssText = 'left:' + t.col.x + 'px;width:' + t.col.w + 'px;top:' + Y(t.start) + 'px;height:' + d.obj.dur * PXM + 'px';
+    }
+    ghost.className = 'cal2-ghost ' + cls;
+    ghost.textContent = text;
+  }
+  async function onDrop(e, body) {
+    const t = target(e, body), d = S.drag;
+    e.preventDefault();
+    clearGhost();
+    if (!t || !d || t.takes === false) return;
+    const when = t.day + 'T' + hhmm(t.start);
+    if (d.kind === 'event') {
+      if (d.obj.segments[0].day === t.day && d.obj.segments[0].start === t.start) return;
+      await write(D.urls.eventMove, { event: d.obj.id, start: when });
+    } else if (d.kind === 'block') {
+      if (!t.delta) return;
+      shiftPost(d.obj.ms, t.delta);
+    } else {
+      const m = d.obj;
+      if (m.day === t.day && m.start === t.start && m.table === t.col.id) return;
+      const faded = matchState(m) === 'grey';
+      if (t.mark && t.mark.level === 'swap' && t.mark.swap) {
+        const other = MATCH['match:' + t.mark.swap];
+        await write(D.urls.swap, { a: m.id, b: other.id, versions: { a: m.version, b: other.version }, faded: faded || (other && matchState(other) === 'grey') });
+      } else {
+        await write(D.urls.move, { match: m.id, version: m.version, start: when, table: t.col.id, faded, stage: STAGE });
+      }
+    }
+  }
+
+  /* ---- drawing a new event in the Events lane; selecting an area ---- */
+  function startDraw(e, body, day) {
+    if (e.button !== 0 || !D.canAdd || D.archived || S.view !== 'calendar') return;
+    const r = body.getBoundingClientRect();
+    if (e.clientX - r.left >= LW || e.target.closest('.cal2-ev')) return;
+    e.preventDefault();
+    const rowAt = (cy) => D.from + Math.round((cy - r.top) / PXM);
+    const a0 = rowAt(e.clientY); let a1 = a0;
+    const band = h('div', { class: 'cal2-drawsel', style: 'width:' + (LW - 4) + 'px' }); body.append(band);
+    const upd = () => { const s = Math.min(a0, a1), z = Math.max(a0, a1); band.style.top = Y(s) + 'px'; band.style.height = Math.max(6, (z - s) * PXM) + 'px'; };
+    upd();
+    const mm = (x) => { a1 = clamp(rowAt(x.clientY), D.from, D.to); upd(); };
+    const mu = () => {
+      removeEventListener('mousemove', mm); removeEventListener('mouseup', mu); band.remove();
+      let s = clamp(Math.min(a0, a1), D.from, D.to - 5), z = Math.max(a0, a1);
+      if (z - s < 5) z = s + 60;
+      const league = selLeague();
+      if (league) { // snap to the selected league's slot grid; the form still takes any time
+        const g = gridFor(league, day.date);
+        s = Math.max(D.from, Math.floor((s - g.anchor) / g.step) * g.step + g.anchor);
+        z = Math.max(s + g.step, Math.ceil((z - g.anchor) / g.step) * g.step + g.anchor);
+      }
+      const p = new URLSearchParams({ date: day.date, start: hhmm(s), end: hhmm(Math.min(z, 1439)), next: location.pathname + location.search });
+      if (league) p.append('leagues', league.id);
+      location.href = D.urls.eventNew + '?' + p;
+    };
+    addEventListener('mousemove', mm); addEventListener('mouseup', mu);
+  }
+  function startArea(e, body) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const hostEl = host(), hr = hostEl.getBoundingClientRect();
+    const x0 = e.clientX, y0 = e.clientY;
+    const box = h('div', { class: 'cal2-areasel' }); document.body.append(box);
+    const upd = (x) => { box.style.cssText = 'left:' + Math.min(x0, x.clientX) + 'px;top:' + Math.min(y0, x.clientY) + 'px;width:' + Math.abs(x.clientX - x0) + 'px;height:' + Math.abs(x.clientY - y0) + 'px'; };
+    const mm = (x) => upd(x);
+    const mu = (x) => {
+      removeEventListener('mousemove', mm); removeEventListener('mouseup', mu); box.remove();
+      const L = Math.min(x0, x.clientX), T = Math.min(y0, x.clientY), R = Math.max(x0, x.clientX), B = Math.max(y0, x.clientY);
+      if (!(e.ctrlKey || e.metaKey || e.shiftKey)) S.sel.clear();
+      let n = 0;
+      for (const el of $$('.cal2-m, .cal2-ev, .cal2-gb', hostEl)) {
+        const b = el.getBoundingClientRect();
+        if (b.right < L || b.left > R || b.bottom < T || b.top > B || b.right < hr.left) continue;
+        const k = el.dataset.key;
+        if (k.startsWith('block:')) { D.matches.filter((m) => m.groupKey === el.dataset.block && m.edit).forEach((m) => { S.sel.add(mkey(m)); n++; }); continue; }
+        const item = k.startsWith('event:') ? EVENT[k.slice(6)] : MATCH[k];
+        if (item && item.edit && itemState(item) === 'show') { S.sel.add(k); n++; }
+      }
+      setArea(false); refreshSel(); toast(n + ' selected', 'ok');
+    };
+    addEventListener('mousemove', mm); addEventListener('mouseup', mu);
+  }
+  function setArea(on) {
+    S.area = on;
+    const b = $('[data-select-area]'); b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    host().classList.toggle('areamode', on);
+  }
+
+  /* ---- shifting matches through the existing ripple preview ---- */
+  function shiftPost(ms, minutes) {
+    const stages = new Set(ms.map((m) => m.stage));
+    const stage = D.stages.find((s) => stages.size === 1 && s.id === [...stages][0]);
+    if (!stage) { toast('Select matches of one stage that you may move.', 'bad'); return; }
+    const f = h('form', { method: 'post', action: stage.ripple, hidden: true });
+    f.append(h('input', { name: 'csrfmiddlewaretoken', value: CSRF }), h('input', { name: 'minutes', value: minutes }), h('input', { name: 'action', value: 'preview' }));
+    for (const m of ms) { f.append(h('input', { name: 'matches', value: m.id }), h('input', { name: 'version_' + m.id, value: m.version })); }
+    document.body.append(f); f.submit();
+  }
+  function openShift() {
+    const ms = selection().filter((s) => s.kind === 'match').map((s) => s.item);
+    const dlg = $('#cal2-shift');
+    $('[data-shift-what]').textContent = ms.length + ' match' + (ms.length === 1 ? '' : 'es') + ' of one stage. Events in the selection are not shifted.';
+    $('[data-shift-go]').onclick = () => {
+      const minutes = parseInt($('[data-shift-minutes]').value, 10);
+      if (!minutes || minutes % 5) { toast('Enter a shift in steps of 5 minutes.', 'bad'); return; }
+      dlg.close(); shiftPost(ms, minutes);
+    };
+    $('[data-shift-no]').onclick = () => dlg.close();
+    dlg.showModal();
+  }
+
+  /* ---- the unplaced tray ---- */
+  /* Dropping a placed match on the tray (or on the fixtures box of the stage page) takes it off the calendar. */
+  function unplace(m) {
+    return write(D.urls.unplace, { match: m.id, version: m.version, stage: STAGE });
+  }
+  function renderTray() {
+    const tray = $('[data-tray]'), list = $('[data-tray-list]');
+    if (!tray.dataset.wired) {
+      tray.dataset.wired = '1';
+      tray.addEventListener('dragover', (x) => { if (S.drag && S.drag.kind === 'match' && S.drag.obj.day) { x.preventDefault(); tray.classList.add('over'); } });
+      tray.addEventListener('dragleave', () => tray.classList.remove('over'));
+      tray.addEventListener('drop', (x) => {
+        x.preventDefault(); tray.classList.remove('over');
+        const d = S.drag; endDrag();
+        if (d && d.kind === 'match' && d.obj.day) unplace(d.obj);
+      });
+    }
+    const items = D.unplaced.filter((m) => m.edit && matchState(m) !== 'hide');
+    tray.hidden = !items.length || S.view !== 'calendar';
+    list.replaceChildren(...items.map((m) => {
+      const el = h('li', { class: 'cal2-tm', draggable: 'true', tabindex: '0', style: '--lh:' + hue(m), title: 'Drag onto the calendar' },
+        h('b', {}, m.code), ' ', m.home + ' - ' + m.away, m.url ? h('a', { href: m.url + '?next=' + encodeURIComponent(location.pathname + location.search), class: 'cal2-small' }, ' form') : null);
+      el.addEventListener('dragstart', (x) => startDrag(x, { kind: 'match', obj: Object.assign({ day: null, start: null, table: null }, m), grab: 0, dur: m.dur, key: mkey(m) }, el));
+      el.addEventListener('dragend', endDrag);
+      return el;
+    }));
+  }
+
+  /* ---- filters, toggles, list view ---- */
+  function renderChips() {
+    for (const b of $$('[data-chip]')) {
+      const st = chip(b.dataset.chip);
+      b.dataset.state = st;
+      b.setAttribute('aria-label', b.dataset.label + ': ' + { show: 'shown', grey: 'greyed out', hide: 'hidden' }[st] + '. Click to change.');
+    }
+    $('[data-team-summary]').textContent = 'Teams: ' + (S.teams.size ? S.teams.size + ' highlighted' : 'all');
+    $('[data-clear-filters]').disabled = !(Object.keys(S.chips).length || S.teams.size);
+  }
+  function applyList() {
+    for (const li of $$('[data-item]')) {
+      const it = li.dataset.item.startsWith('event:') ? EVENT[li.dataset.item.slice(6)] : MATCH[li.dataset.item];
+      if (!it) continue;
+      const st = itemState(it);
+      li.hidden = st === 'hide'; li.classList.toggle('is-grey', st === 'grey'); li.dataset.state = st;
+    }
+    for (const day of $$('[data-list-day]')) {
+      const rows = $$('[data-item]', day);
+      const shown = rows.filter((r) => !r.hidden).length;
+      day.hidden = rows.length > 0 && shown === 0 && S.teams.size + Object.keys(S.chips).length > 0;
+    }
+  }
+  function counts() {
+    const ms = D.matches.filter((m) => matchState(m) !== 'hide').length;
+    const es = D.events.filter((e) => eventState(e) !== 'hide').length;
+    $('[data-count]').textContent = ms + ' match' + (ms === 1 ? '' : 'es') + ' · ' + es + ' event' + (es === 1 ? '' : 's') + ' shown';
+  }
+  function setLevel(level) { S.level = level; renderAll(); }
+  function renderAll() {
+    $$('[data-view-btn]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.viewBtn === S.view ? 'true' : 'false'));
+    $$('[data-level-btn]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.levelBtn === S.level ? 'true' : 'false'));
+    $$('[data-calendar-only]').forEach((x) => { x.hidden = S.view !== 'calendar'; });
+    host().hidden = S.view !== 'calendar';
+    $('[data-list-host]').hidden = S.view !== 'list';
+    renderChips(); counts(); renderTray(); applyList();
+    if (S.view === 'calendar') renderGrid();
+    refreshSel(); syncUrl();
+  }
+
+  function wire() {
+    $$('[data-view-btn]').forEach((b) => b.addEventListener('click', () => { S.view = b.dataset.viewBtn; renderAll(); }));
+    $$('[data-level-btn]').forEach((b) => b.addEventListener('click', () => setLevel(b.dataset.levelBtn)));
+    $('[data-day-select]').addEventListener('change', (e) => { S.day = e.target.value; renderAll(); });
+    $$('[data-chip]').forEach((b) => b.addEventListener('click', () => {
+      const k = b.dataset.chip, n = { show: 'grey', grey: 'hide', hide: 'show' }[chip(k)];
+      if (n === 'show') delete S.chips[k]; else S.chips[k] = n;
+      renderAll();
+    }));
+    $$('[data-team]').forEach((b) => b.addEventListener('change', () => {
+      const id = +b.value; b.checked ? S.teams.add(id) : S.teams.delete(id);
+      const list = $('[data-team-list]');
+      [...$$('[data-team-row]', list)].sort((a, c) => ($('input', c).checked - $('input', a).checked) || a.dataset.name.localeCompare(c.dataset.name)).forEach((r) => list.append(r));
+      renderAll();
+    }));
+    $('[data-hide-others]').addEventListener('change', (e) => { S.hideOthers = e.target.checked; renderAll(); });
+    $('[data-team-search]').addEventListener('input', (e) => {
+      const q = e.target.value.toLowerCase();
+      $$('[data-team-row]').forEach((r) => { r.hidden = !!q && !r.dataset.name.includes(q) && !$('input', r).checked; });
+    });
+    $('[data-clear-filters]').addEventListener('click', () => {
+      S.chips = {}; S.teams.clear(); S.hideOthers = false;
+      $$('[data-team]').forEach((b) => { b.checked = false; }); $('[data-hide-others]').checked = false;
+      renderAll();
+    });
+    $('[data-select-all]').addEventListener('click', () => { selectable().forEach((k) => S.sel.add(k)); refreshSel(); });
+    $('[data-select-none]').addEventListener('click', () => { S.sel.clear(); refreshSel(); });
+    $('[data-select-area]').addEventListener('click', () => setArea(!S.area));
+    $('[data-shift-btn]').addEventListener('click', openShift);
+    root.addEventListener('change', (e) => {
+      if (!e.target.matches('[data-row-select]')) return;
+      const k = e.target.closest('[data-item]').dataset.item;
+      e.target.checked ? S.sel.add(k) : S.sel.delete(k); refreshSel();
+    });
+    let t; addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { if (S.view === 'calendar') renderGrid(); }, 150); });
+    addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.area) setArea(false); });
+  }
+
+  /* ---- the step 8 hook ---- */
+  window.RCJCalendar = {
+    addBulkAction(def) {
+      bulk.push(def);
+      const btn = h('button', { type: 'button', class: 'btn btn-sm', 'data-bulk': def.id, disabled: true }, def.label);
+      btn.addEventListener('click', () => def.run(selection()));
+      $('[data-bulk-actions]').append(' ', btn);
+      refreshSel();
+    },
+    selection, reload, data: () => D, stage: STAGE, unplace,
+    /* The stage page's fixture cards start a drag of a match (placed or not) onto the grid. */
+    dragMatch(e, key, el) {
+      const m = MATCH[key];
+      if (!m || !m.edit) { e.preventDefault(); return; }
+      startDrag(e, { kind: 'match', obj: Object.assign({ day: null, start: null, table: null }, m), grab: 0, dur: m.dur, key }, el);
+    },
+    dragging: () => (S.drag && S.drag.kind === 'match' ? S.drag.obj : null),
+    endDrag,
+    match: (key) => MATCH[key] || null,
+    setSelected(key, on) { on ? S.sel.add(key) : S.sel.delete(key); refreshSel(); },
+    isSelected: (key) => S.sel.has(key),
+    state: (key) => (MATCH[key] ? matchState(MATCH[key]) : null),
+  };
+
+  wire();
+  renderAll();
+})();

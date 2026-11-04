@@ -107,7 +107,7 @@ class TestDashboard:
         assert "optional</span>" not in body
         assert "The hours play runs each day" in body
         assert "The people who referee matches" in body
-        assert ">Breaks and ceremonies</a>" in body
+        assert ">Events</a>" in body
 
     def test_stages_step_opens_the_stages_panel(self, tournament):
         LeagueFactory(tournament=tournament, abbrev="AAA", order=1)

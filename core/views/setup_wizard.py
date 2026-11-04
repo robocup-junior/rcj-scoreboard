@@ -6,6 +6,7 @@ picker's ``create_catalog_leagues``, the schedule settings, ...), so what it mak
 there afterwards. Steps are listed in ``STEPS``; each later wizard PR adds its route and entry.
 """
 
+import zoneinfo
 from dataclasses import dataclass
 
 from django.contrib import messages
@@ -19,7 +20,7 @@ from django.views.generic.edit import FormView
 from core import setup_templates
 from core.archive_views import TournamentLockedPostMixin
 from core.crud import FailedSaveStatusMixin
-from core.event_block_setup import create_blocks, event_days, plan_blocks
+from core.event_block_setup import create_blocks, event_days, plan_blocks, venue_events
 from core.field_setup import create_table_batch, fill_window_availability
 from core.forms.setup_wizard import (
     DaysStepForm,
@@ -66,7 +67,7 @@ def step_done(tournament, key: str) -> bool:
     if key == "leagues":
         return tournament.leagues.exists()
     if key == "days":
-        return tournament.event_blocks.exists() or tournament.time_window() is not None
+        return venue_events(tournament).exists() or tournament.time_window() is not None
     if key == "venue":
         return tournament.fields.exists()
     if key == "plans":
@@ -257,10 +258,12 @@ class SetupDaysView(TournamentLockedPostMixin, _SetupMixin, FailedSaveStatusMixi
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["current"] = "days"
-        blocks = self.tournament.event_blocks.order_by("date", "starts_at")
+        tz = zoneinfo.ZoneInfo(self.tournament.timezone)
         by_day = {day: [] for day in event_days(self.tournament)}
-        for block in blocks:
-            by_day.setdefault(block.date, []).append(block)
+        for block in venue_events(self.tournament):
+            start, end = block.starts_at.astimezone(tz), block.ends_at.astimezone(tz)
+            block.local_start, block.local_end = start.time(), end.time()
+            by_day.setdefault(start.date(), []).append(block)
         ctx["days"] = [
             {
                 "date": day,
@@ -422,7 +425,7 @@ class SetupReviewView(_SetupMixin, TemplateView):
         ctx["tables"] = list(t.fields.order_by("name"))
         ctx["teams"] = Team.objects.filter(league__tournament=t).count()
         ctx["referees"] = t.referees.count()
-        ctx["blocks"] = t.event_blocks.count()
+        ctx["blocks"] = venue_events(t).count()
         ctx["stages"] = Stage.objects.filter(league__tournament=t).count()
         ctx["open_step"] = next_open_step(t)
         ctx["notifications"] = NotificationSettings.for_tournament(t)

@@ -4,12 +4,11 @@
 {% block tournament_actions %}
   {% if "schedule.view" in caps %}<a class="btn" href="{% url 'tournament:calendar' slug=tournament.slug %}">Calendar</a>{% endif %}
   <a class="btn" href="{% url 'tournament:field_list_all' slug=tournament.slug %}">Fields</a>
-  {% if "schedule.view" in caps %}<a class="btn" href="{% url 'tournament:team_event_list' slug=tournament.slug %}">Team events</a>{% endif %}
+  {% if "schedule.view" in caps %}<a class="btn" href="{% url 'tournament:team_event_list' slug=tournament.slug %}">Events</a>{% endif %}
   {% if "tournament.settings" in caps %}
     <a class="btn" href="{% url 'tournament:edit' slug=tournament.slug %}">Edit</a>
     <a class="btn" href="{% url 'tournament:schedule_settings' slug=tournament.slug %}">Schedule</a>
     <a class="btn" href="{% url 'tournament:setup' slug=tournament.slug %}">Setup wizard</a>
-    <a class="btn" href="{% url 'tournament:event_block_list' slug=tournament.slug %}">Breaks and ceremonies</a>
     {% if setup_incomplete and not setup_steps %}
       <form method="post" action="{% url 'tournament:setup_checklist_toggle' slug=tournament.slug %}"
             class="d-inline">

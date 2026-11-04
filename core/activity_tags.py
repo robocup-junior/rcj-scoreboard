@@ -170,14 +170,6 @@ TAGS: dict[str, Tags] = {
     "core.StageEntry": Tags(SETUP, leagues=("stage__league_id",), teams=("team_id",)),
     "core.Team": Tags(SETUP, leagues=("league_id",), teams=("pk",)),
     "core.TeamContact": Tags(SETUP, leagues=("team__league_id",), teams=("team_id",)),
-    # One query for the current leagues, on update entries only: a new field has no leagues
-    # yet (they are set after the insert, by a link entry that names them).
-    "core.EventBlock": Tags(
-        SETUP,
-        leagues=("leagues__id",),
-        on_update=frozenset({"leagues__id"}),
-        links={"leagues": "league_ids"},
-    ),
     # Rotating or revoking a team link concerns that team; the whole-event link has neither.
     "core.CalendarExportLink": Tags(SETUP, leagues=("league_id",), teams=("team_id",)),
     "core.Field": Tags(

@@ -77,7 +77,7 @@ class StageRestClashesView(CapabilityRequiredMixin, SoccerStageMixin, StageScope
                 clash_error=error,
                 clash_errors=errors,
                 template=template,
-                rest_slots=template.rest_free_slots,
+                rest_minutes=template.rest_threshold_minutes,
                 tz_name=self.tournament.timezone,
                 settings_url=reverse(
                     "tournament:schedule_settings", kwargs={"slug": self.tournament.slug}
@@ -122,5 +122,7 @@ class StageRestClashesView(CapabilityRequiredMixin, SoccerStageMixin, StageScope
             return self.render_page(errors=exc.errors, status=409 if exc.stale else 400)
         except ValueError as exc:
             return self.render_page(errors=[str(exc)], status=400)
-        messages.success(request, f"{match.code} placed, below minimum rest for the teams named.")
+        messages.success(
+            request, f"{match.code} placed, dangerously close to another match for the teams named."
+        )
         return redirect(rest_clashes_url(self.stage))

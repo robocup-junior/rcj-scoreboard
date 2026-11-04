@@ -68,13 +68,15 @@ class ScheduleTemplate(models.Model):
         verbose_name="Minimum referees per match",
         help_text="Referees auto-place assigns to each match (0-5). Zero allows scheduling without referees.",
     )
-    rest_free_slots = models.PositiveSmallIntegerField(
-        default=1,
-        validators=[MaxValueValidator(5)],
-        verbose_name="Rest between matches (slots)",
+    rest_threshold_minutes = models.PositiveSmallIntegerField(
+        default=30,
+        validators=[MaxValueValidator(240)],
+        verbose_name="Dangerously close scheduling warning threshold (minutes)",
         help_text=(
-            "Free slots a team gets between two of its matches. Auto-place keeps to it and "
-            "asking to break it by hand needs a confirmation. 0 turns the rule off."
+            "Warn when a team would play two matches less than this many minutes apart, or "
+            "when a match is created or moved to start less than this many minutes from now. "
+            "Auto-place keeps teams this far apart. A warning never refuses anything: you "
+            'confirm it with "anyway". 0 turns both warnings off.'
         ),
     )
     referees_per_match_max = models.PositiveSmallIntegerField(
@@ -112,7 +114,7 @@ class ScheduleTemplate(models.Model):
     )
     rest_suggest_candidates = models.BooleanField(
         default=True,
-        verbose_name="Suggest other slots when a match is below minimum rest",
+        verbose_name="Suggest other slots when a match is dangerously close to another",
         help_text=(
             "When a match only fits by breaking a team's rest, list several slots to choose "
             "from, not just the earliest."
@@ -120,7 +122,7 @@ class ScheduleTemplate(models.Model):
     )
     rest_spread_evenly = models.BooleanField(
         default=True,
-        verbose_name="Spread below-minimum-rest matches evenly",
+        verbose_name="Spread dangerously close matches evenly",
         help_text="Prefer the slot that hits teams with the fewest back-to-back matches so far.",
     )
     rest_prefer_low_stakes = models.BooleanField(
