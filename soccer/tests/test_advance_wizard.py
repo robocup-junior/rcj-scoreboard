@@ -109,7 +109,7 @@ class TestWalkThrough:
         teams = [TeamFactory(league=league, name=f"T{i}", start_number=i) for i in range(1, 9)]
         for team in teams:
             StageEntryFactory(stage=source, team=team)
-        round_ = StageRound.objects.create(stage=source, index=1)
+        round_ = StageRound.objects.create(stage=source, index=1, paired_at=timezone.now())
         seq = 0
         for i, home in enumerate(teams):
             for away in teams[i + 1 :]:
@@ -662,3 +662,38 @@ class TestArchived:
         resp = _teams_step(host_client, target, "Team1", "Team2", "Team3", "Team4")
         assert resp.status_code == 423
         assert not target.entries.exists()
+
+
+class TestSeedingMoveDown:
+    def test_v1_8_a_larger_number_puts_the_team_exactly_there(self, host_client, advanceable):
+        target = advanceable(n=6, size=4)
+        _teams_step(host_client, target, "Team1", "Team2", "Team3", "Team4")
+        entry = StageEntry.objects.get(stage=target, team=_team(target, "Team1"))
+
+        resp = host_client.post(_url(target, "soccer:advance_seeding"), {f"seed-{entry.pk}": 3})
+
+        assert resp.url == _url(target, "soccer:advance_pairings")
+        assert _seeds(target) == {"Team2": 1, "Team3": 2, "Team1": 3, "Team4": 4}
+
+
+class TestSeedingStaleForm:
+    def test_v1_26_a_form_rendered_for_other_entries_is_refused(self, host_client, advanceable):
+        target = advanceable(n=6, size=4)
+        _teams_step(host_client, target, "Team1", "Team2", "Team3", "Team4")
+        url = _url(target, "soccer:advance_seeding")
+        html = host_client.get(url).content.decode()
+        token = re.search(r'name="entries_token" value="([^"]+)"', html).group(1)
+        # Meanwhile the team list changes in another tab.
+        _teams_step(host_client, target, "Team1", "Team2", "Team3", "Team5")
+        before = _seeds(target)
+        entry = StageEntry.objects.get(stage=target, team=_team(target, "Team1"))
+
+        resp = host_client.post(url, {"entries_token": token, f"seed-{entry.pk}": 3})
+
+        assert resp.url == url and _seeds(target) == before
+        assert any("changed since" in m for m in _flashes(resp))
+        fresh = re.search(
+            r'name="entries_token" value="([^"]+)"', host_client.get(url).content.decode()
+        )
+        ok = host_client.post(url, {"entries_token": fresh.group(1), f"seed-{entry.pk}": 3})
+        assert ok.url == _url(target, "soccer:advance_pairings")

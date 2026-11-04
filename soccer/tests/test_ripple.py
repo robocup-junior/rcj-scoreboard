@@ -90,7 +90,9 @@ def test_apply_moves_everything_and_logs_one_entry_per_moved_match(host_client, 
 def test_leave_flagged_applies_and_shows_in_the_schedule_scan(host_client, stage, chain):
     result = ripple.preview(stage, _select(chain[:1]), 25)
 
-    host_client.post(_url(stage), {"action": "apply", "token": result.token})
+    host_client.post(
+        _url(stage), {"action": "apply", "token": result.token, "confirm_blocked": "1"}
+    )
 
     chain[0].refresh_from_db()
     assert chain[0].scheduled_start == at(stage.league.tournament, 9, 25)
@@ -128,7 +130,9 @@ def test_a_flagged_match_that_changed_since_the_preview_refuses_the_shift(
         Match.objects.filter(pk=chain[1].pk).update(version=chain[1].version + 1)
 
     response = host_client.post(
-        _url(stage), {"action": "apply", "token": result.token}, follow=True
+        _url(stage),
+        {"action": "apply", "token": result.token, "confirm_blocked": "1"},
+        follow=True,
     )
 
     chain[0].refresh_from_db()
@@ -185,7 +189,9 @@ def test_an_off_grid_shift_is_previewed_and_confirmed_when_applied(host_client, 
     assert response.status_code == 200
     assert b"Unaligned slot" in response.content
     assert b"Confirm with Shift anyway" in response.content
-    applied = host_client.post(_url(stage), {"action": "apply", "token": result.token})
+    applied = host_client.post(
+        _url(stage), {"action": "apply", "token": result.token, "confirm_blocked": "1"}
+    )
     assert applied.status_code == 302
     chain[0].refresh_from_db()
     assert chain[0].scheduled_start == at(stage.league.tournament, 9, 5)
@@ -252,7 +258,9 @@ def test_a_ripple_into_lunch_warns_amber_and_confirming_applies_it(host_client, 
         and "Shift anyway" in html
     )
 
-    host_client.post(_url(stage), {"action": "apply", "token": result.token})
+    host_client.post(
+        _url(stage), {"action": "apply", "token": result.token, "confirm_blocked": "1"}
+    )
     chain[0].refresh_from_db()
     assert chain[0].scheduled_start == at(tournament, 9, 25)
 
@@ -286,3 +294,55 @@ def test_a_team_event_only_warns_for_that_team(stage, chain):
     assert len(_event_rows(ripple.preview(stage, _select(chain[:1]), 25))) == 1
     event.teams.set([chain[2].home_team])
     assert _event_rows(ripple.preview(stage, _select(chain[:1]), 25)) == []
+
+
+def test_a_shift_to_under_the_threshold_from_now_is_previewed_and_can_be_applied(
+    host_client, tournament, stage, monkeypatch
+):
+    """V1-1: short notice is a collision in the preview, so the token accepts it."""
+    from django.utils import timezone
+
+    from soccer import warnings as registry
+
+    slot_25(tournament)
+    template = tournament.schedule_template
+    template.rest_threshold_minutes = 30
+    template.grid_anchor = datetime.time(9)
+    template.save(update_fields=["rest_threshold_minutes", "grid_anchor"])
+    field = open_field(tournament, start=datetime.time(9), end=datetime.time(13))
+    match = scheduled_match(stage, sequence=1, start=at(tournament, 9, 50), field=field)
+    from soccer import schedule_changes
+
+    monkeypatch.setattr(
+        schedule_changes,
+        "timezone",
+        type(
+            "Clock",
+            (),
+            {
+                "now": staticmethod(lambda: at(tournament, 8, 45)),
+                "is_naive": staticmethod(timezone.is_naive),
+            },
+        ),
+    )
+
+    result = ripple.preview(stage, _select([match]), -50)
+
+    assert not result.errors
+    assert registry.SHORT_NOTICE in [c.kind for c in result.collisions]
+    assert [match.pk, registry.SHORT_NOTICE] in ripple.load_token(result.token)["accepted"]
+    response = host_client.post(
+        _url(stage), {"action": "apply", "token": result.token, "confirm_blocked": "1"}
+    )
+    assert response.status_code == 302
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 9)
+
+
+def test_v1_12_leaving_a_problem_flagged_needs_the_confirm_button(host_client, stage, chain):
+    result = ripple.preview(stage, _select(chain[:1]), 25)
+
+    host_client.post(_url(stage), {"action": "apply", "token": result.token})
+
+    chain[0].refresh_from_db()
+    assert chain[0].scheduled_start == at(stage.league.tournament, 9)  # nothing moved

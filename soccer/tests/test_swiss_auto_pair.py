@@ -145,3 +145,21 @@ def test_the_todo_asks_the_host_to_place_and_publish_the_paired_round(host):
     assert len(items) == 1
     assert "Round 2 is paired" in items[0].title
     assert "place and publish" in items[0].title
+
+
+def test_v1_6_a_failing_plan_is_logged_and_swallowed(host, monkeypatch):
+    from soccer.fixtures import FixtureGenerationError
+    from soccer.views import swiss as swiss_views
+
+    stage = _stage(auto=True)
+    round_one = generate_swiss_round(stage)
+    last = _finish_round(round_one)
+    report_match(last, 1, 0)
+
+    def boom(_stage):
+        raise FixtureGenerationError("cannot be paired")
+
+    monkeypatch.setattr(swiss_views, "build_next_round_plan", boom)
+
+    assert auto_pair_next_round(last, actor=host) is None
+    assert _paired(stage) == 1

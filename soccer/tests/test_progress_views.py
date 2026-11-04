@@ -107,8 +107,8 @@ def test_round_robin_sections_by_group_then_sequence(scorer_client, stage):
 
 def test_swiss_sections_by_round(scorer_client, league):
     stage = make_stage(league, STAGE_TYPE_SWISS)
-    round1 = stage.stage_rounds.create(index=1)
-    round2 = stage.stage_rounds.create(index=2)
+    round1 = stage.stage_rounds.create(index=1, paired_at=timezone.now())
+    round2 = stage.stage_rounds.create(index=2, paired_at=timezone.now())
     MatchFactory(stage=stage, stage_round=round2, sequence=1, code="R2-A")
     MatchFactory(stage=stage, stage_round=round1, sequence=2, code="R1-A")
     html = get_html(scorer_client, stage)

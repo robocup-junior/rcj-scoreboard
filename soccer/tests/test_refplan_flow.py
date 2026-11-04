@@ -599,3 +599,18 @@ def test_the_plan_page_links_to_the_planning_settings(host_client, world):
     assert (
         reverse("tournament:referee_plan_settings", kwargs={"slug": world.tournament.slug}) in page
     )
+
+
+def test_v1_11_a_plan_with_moves_offers_only_the_anyway_buttons(host_client, world):
+    match = world.match(0)
+    gone = world.referee(3)
+    MatchRefereeFactory(match=match, referee=gone)
+    gone.availability.all().delete()
+    world.referee(3.5)
+    draft = run_plan(world.tournament, world.scope, REPLAN, workers=1)
+
+    page = host_client.get(_url("referee_plan_preview", world.tournament, draft_pk=draft.pk))
+
+    html = page.content.decode()
+    assert 'name="confirm_moves"' in html and 'name="confirm_all"' in html
+    assert ">Apply selected</button>" not in html and ">Apply all</button>" not in html

@@ -130,6 +130,15 @@ class StageRippleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixi
                 raise ScheduleChangeError(
                     ["A team would play two matches at once. Preview the shift again to confirm."]
                 )
+            if data["accepted"] and "1" not in (
+                request.POST.get("confirm_blocked"),
+                request.POST.get("confirm_red"),
+            ):
+                # Whatever is left flagged was shown with a confirm button: a scripted POST
+                # does not skip it.
+                raise ScheduleChangeError(
+                    ["Some problems are left flagged. Preview the shift again and confirm it."]
+                )
             changes = []
             for pk, version, start, field_pk in data["moves"]:
                 match = rows.get(pk)
