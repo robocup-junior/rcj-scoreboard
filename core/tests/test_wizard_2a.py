@@ -348,3 +348,14 @@ def test_a_setup_step_to_do_cannot_be_dismissed(host_client, started):
     response = host_client.post(_url("todo_dismiss", started), {"key": "wizard:teams"})
     assert response.status_code == 403
     assert not started.todo_dismissals.exists()
+
+
+def test_only_a_host_moves_the_wizard_cursor(started, rf):
+    # V5-14: a committee member saving a page the cursor is on must not advance it.
+    from tests.helpers import make_caller
+
+    _at(started, "leagues")
+    for role, moves in (("host", True), ("soccer.committee", False), ("scorer", False)):
+        request = rf.get("/")
+        request.user = make_caller(role, started)
+        assert wizard.on_step(request, started, "leagues") is moves, role

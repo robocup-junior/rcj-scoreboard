@@ -392,8 +392,25 @@ def on_step(request, tournament, key: str, *, league: str = "") -> bool:
     (and, in the walk, on this league). A view calls it to decide whether saving goes on."""
     if not bar_open(tournament):
         return False
+    if not _is_host_request(request, tournament):
+        return False  # only a host moves the wizard: a committee member's save stays put
     here = position(tournament)
     return here.step == key and (key != WALK or here.league == league)
+
+
+def _is_host_request(request, tournament) -> bool:
+    """Whether the request's user holds ``Cap.TOURNAMENT_SETTINGS`` (the wizard is the
+    host's). Remembered on the request: a page calls ``on_step`` several times."""
+    from core.roles import Cap
+    from core.scopes import staff_snapshot
+
+    user = getattr(request, "user", None)
+    if user is None or not user.is_authenticated:
+        return False
+    cache = request.__dict__.setdefault("_wizard_host", {})
+    if tournament.pk not in cache:
+        cache[tournament.pk] = Cap.TOURNAMENT_SETTINGS in staff_snapshot(user, tournament).caps()
+    return cache[tournament.pk]
 
 
 def step_for_page(view_name: str | None, kwargs: dict | None = None) -> str | None:
