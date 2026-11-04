@@ -9,7 +9,17 @@
 {% if upcoming %}
   {% include "referee/_match_rows.html" with assignments=upcoming %}
 {% else %}
-  <p class="text-muted">No upcoming matches.</p>
+  <p class="text-muted" data-empty-reason>
+    {% if past and unscheduled %}
+      Nothing is scheduled for you right now: {{ past|length }} of your matches {{ past|length|pluralize:"is,are" }} played, and {{ unscheduled|length }} still {{ unscheduled|length|pluralize:"has,have" }} no time yet.
+    {% elif past %}
+      No upcoming matches: all {{ past|length }} {{ past|length|pluralize:"match,matches" }} assigned to you {{ past|length|pluralize:"is,are" }} played (see Past matches below).
+    {% elif unscheduled %}
+      No upcoming matches yet: {{ unscheduled|length }} {{ unscheduled|length|pluralize:"match,matches" }} assigned to you {{ unscheduled|length|pluralize:"has,have" }} no time yet.
+    {% else %}
+      No matches are assigned to you yet. The host assigns referees to matches; they will show up here once that is done.
+    {% endif %}
+  </p>
 {% endif %}
 
 {% if events %}
