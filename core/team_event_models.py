@@ -15,10 +15,12 @@ Hosts and committees write events through ``core.team_events``, which takes the 
 lock; the model only holds the rules that hold for every row.
 """
 
+import threading
+
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
-from django.db.models.signals import m2m_changed, pre_delete
+from django.db.models.signals import m2m_changed, post_delete, pre_delete
 from django.dispatch import receiver
 
 from core.models import Field, League, Team, Tournament
@@ -280,25 +282,52 @@ def _validate_event_leagues(sender, instance, action, pk_set, reverse, **kwargs)
         raise ValueError(f"Cannot scope an event to leagues of another tournament: {names}")
 
 
-def _delete_events_scoped_only_to(**scope):
-    """An event whose whole scope is the row being deleted goes with it: losing its only
-    league or team must not widen it into an event for the whole competition."""
-    ((name, row),) = scope.items()
-    for event in TeamEvent.objects.filter(**{name: row}).prefetch_related("leagues", "teams"):
+_pending = threading.local()
+
+
+def _remember_events_scoped_to(**scope):
+    """Before a league or team goes: note the events that name it (and have no discipline).
+
+    Django sends every ``pre_delete`` before any row is removed, so the scope cannot be judged
+    here: an event for teams {a, b} still sees the other team while each is being deleted."""
+    pks = set(TeamEvent.objects.filter(disciplines="", **scope).values_list("pk", flat=True))
+    if pks:
+        _pending.pks = getattr(_pending, "pks", set()) | pks
+
+
+def _sweep_emptied_events(final: bool):
+    """After the rows are gone: an event whose whole scope went with them goes too, instead of
+    widening into an event for the whole competition. A pass after a team keeps the events that
+    still name a league (its row may go later in the same cascade); a league ends the cascade."""
+    pks = getattr(_pending, "pks", None)
+    if not pks:
+        return
+    keep = set()
+    for event in TeamEvent.objects.filter(pk__in=pks).prefetch_related("leagues", "teams"):
         if event.disciplines:
             continue
-        leagues = {lg.pk for lg in event.leagues.all()}
-        teams = {t.pk for t in event.teams.all()}
-        only = {"leagues": (leagues, teams), "teams": (teams, leagues)}[name]
-        if only[0] == {row.pk} and not only[1]:
+        if event.is_competition_wide:
             event.delete()
+        elif not final and event.leagues.all():
+            keep.add(event.pk)
+    _pending.pks = keep
 
 
 @receiver(pre_delete, sender=League)
-def _delete_events_of_a_deleted_league(sender, instance, **kwargs):
-    _delete_events_scoped_only_to(leagues=instance)
+def _note_events_of_a_deleted_league(sender, instance, **kwargs):
+    _remember_events_scoped_to(leagues=instance)
 
 
 @receiver(pre_delete, sender=Team)
-def _delete_events_of_a_deleted_team(sender, instance, **kwargs):
-    _delete_events_scoped_only_to(teams=instance)
+def _note_events_of_a_deleted_team(sender, instance, **kwargs):
+    _remember_events_scoped_to(teams=instance)
+
+
+@receiver(post_delete, sender=Team)
+def _sweep_after_a_deleted_team(sender, instance, **kwargs):
+    _sweep_emptied_events(final=False)
+
+
+@receiver(post_delete, sender=League)
+def _sweep_after_a_deleted_league(sender, instance, **kwargs):
+    _sweep_emptied_events(final=True)

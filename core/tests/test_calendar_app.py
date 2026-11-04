@@ -333,3 +333,77 @@ def test_old_view_links_still_work(host_client, w):
 def test_the_events_page_redirects_to_the_list(host_client, w):
     r = host_client.get(reverse("tournament:team_event_list", kwargs={"slug": w.t.slug}))
     assert r.status_code == 302 and r["Location"] == page(w.t, view="list")
+
+
+def test_v3_6_a_match_with_a_start_but_no_table_waits_in_the_tray(host_client, w, stage):
+    loose = MatchFactory(
+        stage=stage,
+        home_team=w.alpha,
+        away_team=w.beta,
+        field=None,
+        scheduled_start=at(w.t, 11),
+        duration=MIN25,
+    )
+    data = data_of(host_client.get(page(w.t)))
+    assert loose.pk not in {m["id"] for m in data["matches"]}
+    tray = next(m for m in data["unplaced"] if m["id"] == loose.pk)
+    assert (tray["table"], tray["start"], tray["day"]) == (None, None, None) and tray["edit"]
+    assert w.m1.pk in {m["id"] for m in data["matches"]}
+
+
+def test_v3_23_the_grid_range_follows_the_playing_times_not_where_the_matches_are(
+    host_client, w, stage
+):
+    before = data_of(host_client.get(page(w.t)))
+    assert (before["from"], before["to"]) == (8 * 60, 13 * 60)  # tables 09:00-12:00 + 1 hour
+    MatchFactory(
+        stage=stage,
+        home_team=w.alpha,
+        away_team=w.beta,
+        field=w.f1,
+        scheduled_start=at(w.t, 11, 30),
+        duration=MIN25,
+    )
+    inside = data_of(host_client.get(page(w.t)))
+    assert (inside["from"], inside["to"]) == (before["from"], before["to"])
+    # A match beyond the margin still widens it: nothing is cut off.
+    MatchFactory(
+        stage=stage,
+        home_team=w.alpha,
+        away_team=w.beta,
+        field=w.f1,
+        scheduled_start=at(w.t, 14, 10),
+        duration=MIN25,
+    )
+    beyond = data_of(host_client.get(page(w.t)))
+    assert beyond["from"] == 8 * 60 and beyond["to"] == 15 * 60
+
+
+def test_v3_7_the_dataset_names_the_whole_round_and_the_ripple_preview_takes_all_of_it(
+    host_client, w, stage
+):
+    """The block drag moves every editable match of the group key, hidden or not: the data carries
+    the key and the edit flag of each, and the preview the page posts to names them all."""
+    later = MatchFactory(
+        stage=stage,
+        home_team=w.alpha,
+        away_team=w.beta,
+        field=w.f2,
+        scheduled_start=at(w.t, 11),
+        duration=MIN25,
+    )
+    data = data_of(host_client.get(page(w.t)))
+    ours = [m for m in data["matches"] if m["stage"] == stage.pk]
+    assert {m["id"] for m in ours} == {w.m1.pk, later.pk}
+    assert len({m["groupKey"] for m in ours}) == 1 and all(m["edit"] for m in ours)
+    ripple = reverse(
+        "soccer:stage_ripple",
+        kwargs={"slug": w.t.slug, "abbrev": w.ir.abbrev, "pk": stage.pk},
+    )
+    body = {"minutes": "25", "action": "preview", "matches": [w.m1.pk, later.pk]}
+    for m in (w.m1, later):
+        body[f"version_{m.pk}"] = m.version
+    response = host_client.post(ripple, body)
+    assert response.status_code == 200
+    html = response.content.decode()
+    assert w.m1.code in html and later.code in html

@@ -62,6 +62,10 @@ class NotificationSettings(models.Model):
         help_text="Adds a follow form to the public team schedule; addresses are confirmed first.",
     )
     reply_to = models.EmailField(blank=True, help_text="Optional Reply-To for notification mail.")
+    # Several reminders per kind (S16, S26): ``{"offsets": {kind: [minutes before]},
+    # "minimum": {kind: [minutes before]}, "once": {event pk: [ISO times]}}``. Empty: every
+    # reminder uses ``reminder_lead_minutes``. Read and written by ``core.reminders``.
+    reminder_plan = models.JSONField(default=dict, blank=True, editable=False)
     enabled_at = models.DateTimeField(null=True, blank=True, editable=False)
     enabled_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -243,6 +247,8 @@ class NotifiedItemState(models.Model):
     title = models.CharField(max_length=200, blank=True)
     pending_since = models.DateTimeField(null=True, blank=True)
     reminded_for = models.DateTimeField(null=True, blank=True)
+    # With several reminders per item: ``{"start": ISO, "sent": [point keys]}`` (S16).
+    reminded_points = models.JSONField(default=dict, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:

@@ -156,21 +156,26 @@
         const quiet = j.swap && !j.strong && !j.faded && j.warnings.length === 1 && Date.now() < S.silentUntil;
         let ok = quiet;
         if (!quiet) {
-          const neutral = j.swap && !j.strong && j.warnings.length === 1;
+          const neutral = j.swap && !j.strong && !j.faded && j.warnings.length === 1;
           const res = await ask(j.warnings, {
             strong: j.strong, neutral, silence: neutral,
-            title: j.strong ? 'Needs confirmation' : j.swap && neutral ? 'Swap these matches?' : 'Place it anyway?',
-            button: j.swap && neutral ? 'Swap' : j.strong ? 'Place it anyway (red)' : 'Place it anyway',
+            title: j.strong ? 'Needs confirmation' : j.swap ? 'Swap these matches?' : 'Place it anyway?',
+            button: j.swap && neutral ? 'Swap' : j.swap && !j.strong ? 'Swap anyway' : j.strong ? 'Place it anyway (red)' : 'Place it anyway',
           });
           ok = res.ok;
           if (res.silence) S.silentUntil = Date.now() + 300000;
         }
         if (!ok) return false;
         confirm = {
-          kinds: j.kinds || [], strong: !!j.strong, faded: !!j.faded, swap: !!j.swap,
+          kinds: j.kinds || [], strong: !!j.strong, accepted: j.accepted || [], faded: !!j.faded, swap: !!j.swap,
           leagues: !!j.leagues || !!confirm.leagues, overlaps: !!j.overlaps || !!confirm.overlaps,
         };
         continue;
+      }
+      if (r.status === 423 || j.reason === 'archived') {
+        toast('This tournament has been archived, so the calendar is read-only now. Nothing was changed.', 'bad');
+        await reload();
+        return false;
       }
       toast((j.errors && j.errors.join(' ')) || j.error || 'That did not work.', 'bad');
       if (j.stale) await reload();
@@ -397,7 +402,7 @@
       el.addEventListener('click', zoom);
       el.addEventListener('keydown', (x) => { if (x.key === 'Enter') { x.preventDefault(); zoom(); } });
       if (editable) {
-        el.addEventListener('dragstart', (x) => startDrag(x, { kind: 'block', obj: g, grab: 0, startY: x.clientY, top: s, dur: e - s, key: 'block:' + gk }, el));
+        el.addEventListener('dragstart', (x) => startDrag(x, { kind: 'block', obj: Object.assign({ key: gk }, g), grab: 0, startY: x.clientY, top: s, dur: e - s, key: 'block:' + gk }, el));
         el.addEventListener('dragend', endDrag);
       }
       body.append(el);
@@ -582,14 +587,15 @@
       await write(D.urls.eventMove, { event: d.obj.id, start: when });
     } else if (d.kind === 'block') {
       if (!t.delta) return;
-      shiftPost(d.obj.ms, t.delta);
+      await moveRound(d.obj, t.delta);
     } else {
       const m = d.obj;
       if (m.day === t.day && m.start === t.start && m.table === t.col.id) return;
       const faded = matchState(m) === 'grey';
       if (t.mark && t.mark.level === 'swap' && t.mark.swap) {
         const other = MATCH['match:' + t.mark.swap];
-        await write(D.urls.swap, { a: m.id, b: other.id, versions: { a: m.version, b: other.version }, faded: faded || (other && matchState(other) === 'grey') });
+        if (!other) { toast('The match in that slot is gone. The calendar was reloaded.', 'bad'); await reload(); return; }
+        await write(D.urls.swap, { a: m.id, b: other.id, versions: { a: m.version, b: other.version }, faded: faded || matchState(other) === 'grey' });
       } else {
         await write(D.urls.move, { match: m.id, version: m.version, start: when, table: t.col.id, faded, stage: STAGE });
       }
@@ -653,6 +659,24 @@
     S.area = on;
     const b = $('[data-select-area]'); b.setAttribute('aria-pressed', on ? 'true' : 'false');
     host().classList.toggle('areamode', on);
+  }
+
+  /* A block stands for a whole round: dragging it moves every match of the round you may edit,
+     including those a filter hides, those in a collapsed column and those on other days. */
+  async function moveRound(g, delta) {
+    const all = D.matches.filter((m) => m.kind === 'match' && m.groupKey === g.key && m.edit);
+    const shown = new Set(g.ms.map((m) => m.id));
+    const hidden = all.filter((m) => !shown.has(m.id));
+    if (hidden.length) {
+      const names = hidden.slice(0, 12).map((m) => m.code + (m.day ? ' (' + m.day + ' ' + hhmm(m.start) + ')' : '')).join(', ') + (hidden.length > 12 ? ' and ' + (hidden.length - 12) + ' more' : '');
+      const res = await ask([
+        'Moving ' + g.name + ' by ' + (delta > 0 ? '+' : '') + delta + ' minutes moves the whole round: ' + all.length + ' matches.',
+        hidden.length + ' of them are not shown in this block (hidden by a filter, in a collapsed column or on another day): ' + names + '.',
+        'You see a preview of the collisions before anything is saved.',
+      ], { title: 'Move the whole round?', button: 'Preview the move', neutral: true });
+      if (!res.ok) return;
+    }
+    shiftPost(all, delta);
   }
 
   /* ---- shifting matches through the existing ripple preview ---- */
