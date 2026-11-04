@@ -15,12 +15,12 @@
     {% for block in reminder_blocks %}
       <fieldset class="border rounded p-2 mb-3">
         <legend class="h6 px-1">{{ block.title }} <small class="text-muted">{{ block.hint }}</small></legend>
-        {% include "notifications/_reminder_rows.html" with name="offsets_"|add:block.kind rows=block.offsets units=reminder_units %}
+        {% include "notifications/_reminder_rows.html" with name="offsets_"|add:block.kind rows=block.offsets units=reminder_units label=block.title %}
         {% if block.teams_can_set %}
           <div class="mt-2">
             <strong class="small">The least a team may be sent</strong>
             <p class="text-muted small mb-1">A team can set its own match reminders on its team page, but never below this set: these reminders are always sent, whatever the team chose. Leave empty for no minimum.</p>
-            {% include "notifications/_reminder_rows.html" with name="minimum_"|add:block.kind rows=block.minimum units=reminder_units %}
+            {% include "notifications/_reminder_rows.html" with name="minimum_"|add:block.kind rows=block.minimum units=reminder_units label="Least a team may be sent" %}
           </div>
         {% endif %}
       </fieldset>
@@ -40,7 +40,7 @@
       {% endfor %}
     </fieldset>
     <button type="submit" class="btn btn-primary">Save reminders</button>
-    <button type="submit" class="btn" name="action" value="defaults" formnovalidate>Back to the suggested reminders</button>
+    <button type="submit" class="btn" name="action" value="defaults" formnovalidate data-confirm-button="Go back to the suggested reminders? Your changes to these lists are dropped.">Back to the suggested reminders</button>
   </form>
 </section>
 <script src="{% static 'js/reminder_rows.js' %}" defer></script>

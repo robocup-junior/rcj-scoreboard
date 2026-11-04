@@ -411,3 +411,13 @@ def test_first_time_wording_has_no_issue_numbers_or_commands(host_client, starte
     _at(started, "blocks")
     html = host_client.get(_url("setup_step", started, key="blocks")).content.decode()
     assert "waiting for a decision" not in html and "not available yet" in html
+
+
+def test_reminder_lists_are_labelled_by_what_they_are_for(host_client, started):
+    # V5-23 and V5-24
+    _at(started, "remind")
+    html = host_client.get(_url("notification_settings", started)).content.decode()
+    assert 'aria-label="Number"' not in html and 'aria-label="Unit"' not in html
+    assert "Remove Match reminders" in html or "reminder 1, number" in html
+    assert "Add a reminder to" in html
+    assert "data-confirm-button=" in html  # the suggested-reminders reset asks first
