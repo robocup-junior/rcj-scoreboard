@@ -931,3 +931,22 @@ def test_the_backfill_copies_sport_and_name_from_the_team(two_sports):
     soccer = OutboundEmail.objects.get(subject="To soccer")
     assert (rescue.sport, rescue.team_name) == ("rescue", "Rescuers")
     assert (soccer.sport, soccer.team_name) == ("soccer", "Kickers")
+
+
+def test_compose_blank_plain_body_sends_text_part_with_link_url(host_client, tournament):
+    league = LeagueFactory(tournament=tournament)
+    team = TeamFactory(league=league, name="Team One", mentor_email="one@example.test")
+    host_client.post(
+        _compose_url(tournament),
+        {
+            "teams": [team.pk],
+            "subject": "Hello",
+            "html_body": '<p>Hi ${team_name}</p><p><a href="https://portal.test/x">Open portal</a></p>',
+            "plain_body": "",
+        },
+    )
+    row = OutboundEmail.objects.get(tournament=tournament)
+    assert row.plain_body == "Hi Team One\n\nOpen portal (https://portal.test/x)"
+    sent = mail.outbox[-1]
+    assert sent.body == row.plain_body
+    assert sent.alternatives[0][1] == "text/html"
