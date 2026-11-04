@@ -1429,8 +1429,10 @@ class RescueDocumentFormView(TeamPortalMixin, View):
                 DocumentFile.objects.create(
                     document=document, question_id=qid, file=upload, original_name=upload.name
                 )
+            # Who saved it, when known: staff, or the signed-in contact in account mode (V4-26).
+            known = request.user.is_authenticated and (staff or self.portal_token == "account")
             document.record_version(
-                saved_by=request.user if staff and request.user.is_authenticated else None,
+                saved_by=request.user if known else None,
                 late=document.is_late(config, at=now),
                 at=now,
             )

@@ -490,3 +490,26 @@ def test_a_late_archive_refuses_a_team_hand_in(client, league, monkeypatch):
     response = client.post(_portal(league, team, "video"), {"link": "https://example.org/v"})
     assert response.status_code == 423
     assert not TeamDocument.objects.filter(submitted_at__isnull=False).exists()
+
+
+def test_the_version_names_the_signed_in_contact_in_account_mode(client, league):
+    ensure_material(league, "video")
+    team = TeamFactory(league=league)
+    contact = UserFactory()
+    team.contacts.create(email=contact.email, kind="mentor")
+    client.force_login(contact)
+    assert (
+        client.post(
+            _portal(league, team, "video", token="account"), {"link": "https://example.org/v"}
+        ).status_code
+        == 302
+    )
+    version = TeamDocument.objects.get(config__league=league).versions.get()
+    assert version.saved_by == contact
+
+
+def test_a_private_link_save_stays_anonymous(client, league):
+    ensure_material(league, "video")
+    team = TeamFactory(league=league)
+    client.post(_portal(league, team, "video"), {"link": "https://example.org/v"})
+    assert TeamDocument.objects.get(config__league=league).versions.get().saved_by is None
