@@ -244,7 +244,7 @@ class Tournament(models.Model):
     )
     # The setup template this tournament was started from, e.g. "rcj-standard@1" (#310), or
     # "copy:<slug>" for a copy of an earlier tournament. Blank: started from nothing.
-    setup_template = models.CharField(max_length=60, blank=True, default="", editable=False)
+    setup_template = models.CharField(max_length=210, blank=True, default="", editable=False)
     # The setup wizard's state (``core.wizard``): empty for a tournament that never had one.
     # Keys: ``enabled``, ``closed`` (the bar was closed), ``current``, ``league`` (the league
     # being walked in the league-settings step) and ``steps`` ({step key: "done" | "skipped"}).
@@ -1040,12 +1040,11 @@ class StageRound(models.Model):
     stage = models.ForeignKey(Stage, on_delete=models.CASCADE, related_name="stage_rounds")
     index = models.PositiveIntegerField(help_text="1-based round index within the stage.")
     created_at = models.DateTimeField(auto_now_add=True)
-    # Defaults to now: a round created with its matches is paired. Only a round planned ahead
-    # (pairing-pending rows) is created with ``paired_at=None``.
+    # No default: whoever creates a round says whether it is paired (a round created with its
+    # matches is, so it gets ``timezone.now()``) or only planned ahead (``None``).
     paired_at = models.DateTimeField(
         null=True,
         blank=True,
-        default=now,
         help_text="When the teams of this round were paired; empty while it is only planned.",
     )
 

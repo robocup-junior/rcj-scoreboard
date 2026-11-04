@@ -64,8 +64,9 @@
     render();
   }
 
-  function button(text, label, handler) {
+  function button(text, label, handler, key) {
     var b = document.createElement('button');
+    if (key) b.setAttribute('data-key', key);
     b.type = 'button';
     b.textContent = text;
     if (label) b.setAttribute('aria-label', label);
@@ -74,6 +75,17 @@
   }
 
   function render() {
+    // Every press rebuilds the buttons: put the keyboard focus back on the same one (V5-13).
+    var focused = document.activeElement;
+    var focusKey = focused && box.contains(focused) ? focused.getAttribute('data-key') : null;
+    draw();
+    if (focusKey) {
+      var again = box.querySelector('[data-key="' + focusKey + '"]');
+      if (again) again.focus();
+    }
+  }
+
+  function draw() {
     var a = parse(startInput.value);
     var z = parse(endInput.value) || a;
     box.textContent = '';
@@ -84,9 +96,9 @@
     title.textContent = view.toLocaleDateString('en-GB', {
       month: 'long', year: 'numeric', timeZone: 'UTC'
     });
-    head.appendChild(button('‹', 'Previous month', function () { shift(-1); }));
+    head.appendChild(button('‹', 'Previous month', function () { shift(-1); }, 'prev'));
     head.appendChild(title);
-    head.appendChild(button('›', 'Next month', function () { shift(1); }));
+    head.appendChild(button('›', 'Next month', function () { shift(1); }, 'next'));
     box.appendChild(head);
 
     var grid = document.createElement('div');
@@ -107,7 +119,7 @@
         if (a && z && day > a && day < z) cls.push('in');
         if (a && +day === +a) cls.push('s');
         if (z && +day === +z) cls.push('e');
-        var cell = button(String(day.getUTCDate()), pretty(day), function () { click(day); });
+        var cell = button(String(day.getUTCDate()), pretty(day), function () { click(day); }, 'd' + (+day));
         cell.className = cls.join(' ');
         if (cls.indexOf('s') >= 0 || cls.indexOf('e') >= 0) cell.setAttribute('aria-pressed', 'true');
         grid.appendChild(cell);

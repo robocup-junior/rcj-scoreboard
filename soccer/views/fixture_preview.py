@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 
 from core.actions import manage_teams_fix
 from core.models import Team
+from soccer import warnings as registry
 from soccer.fixtures import FixtureEdits, FixtureGenerationError, first_message_of, review_fixtures
 from soccer.fixtures.edits import EditReview, build_roster, warnings_for
 from soccer.fixtures.proposal import load_roster
@@ -49,6 +50,21 @@ class PreviewData:
     @property
     def general_warnings(self):
         return [text for code, text in self.warnings if not code]
+
+
+def confirmed_kinds(post):
+    """The kinds the host confirmed on a generate page (empty: none, so checks are on)."""
+    return registry.confirmed_from_post(post)
+
+
+def fill_confirm_context(exc) -> dict:
+    """What ``stage/_fill_confirm.html`` shows for a fill that needs a confirmation."""
+    return {
+        "lines": [p.line for p in exc.problems],
+        "kinds": exc.kinds,
+        "level": exc.level,
+        "button": "confirm_red" if exc.level == registry.RED else "confirm_blocked",
+    }
 
 
 def parse_edits(params):

@@ -156,6 +156,8 @@ class PlannedPlacement:
     required: int = 0
     # What a host should know: "placed in a soft block: Lunch meeting" (second pass, #411).
     warnings: tuple[str, ...] = ()
+    # Referees a hand change adds are pinned; a machine pick (rest clashes) is not.
+    pin_new: bool = True
 
     @property
     def understaffed(self) -> bool:

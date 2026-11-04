@@ -184,11 +184,12 @@ def build_snapshot(tournament, scope: dict, mode: str) -> Snapshot:
     # Existing rows: "fill" keeps all of them; "replan" keeps pinned rows and rows whose
     # conflict a host confirmed (they conflict now and are still assigned).
     kept, roles, movable = {}, {}, set()
+    matches_by_pk = {x.pk: x for x in matches}
     row_conflicts = conflict_map(
         {row.referee_id for row in rows}, team_ids, tournament_id=tournament.pk
     )
     for row in rows:
-        m = next(x for x in matches if x.pk == row.match_id)
+        m = matches_by_pk[row.match_id]
         hit = row_conflicts.get(row.referee_id, {})
         confirmed_conflict = m.home_team_id in hit or m.away_team_id in hit
         keep = mode == RefereePlanDraft.Mode.FILL or row.pinned or confirmed_conflict

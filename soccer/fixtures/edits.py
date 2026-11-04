@@ -9,9 +9,12 @@ proposal from the database plus the same parameters. Planning with edits writes 
 from contextlib import nullcontext
 from dataclasses import dataclass, field
 
-from core.audit import audit_context
+from auditlog.models import LogEntry
+
+from core.audit import audit_context, log_change
 from core.models import StageEntry, Team
 from soccer.fixtures.errors import FixtureGenerationError
+from soccer.fixtures.fill_checks import FillNeedsConfirmation, fill_problems
 from soccer.fixtures.proposal import FixtureProposal, RosterRow, StaleProposal
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM
 
@@ -214,6 +217,7 @@ def warnings_for(stage, review_: EditReview) -> list[tuple[str | None, str]]:
     if stage.stage_type == STAGE_TYPE_SINGLE_ELIM:
         for seat, team in moved_seats(proposal):
             found.append((None, f"{team.name} now sits at seed {seat.seed}, out of seed order."))
+    found += [(p.code, p.text) for p in fill_problems(stage, proposal)]
     if review_.brought and (expected := expected_team_ids(stage)):
         ids, source = expected
         found += [
@@ -224,8 +228,14 @@ def warnings_for(stage, review_: EditReview) -> list[tuple[str | None, str]]:
     return found
 
 
-def commit_review(stage, review_: EditReview, edits, fingerprint):
-    """The locked commit shared by the generators: check, write the edits, matches, freeze."""
+def commit_review(stage, review_: EditReview, edits, fingerprint, confirmed_kinds=None):
+    """The locked commit shared by the generators: check, write the edits, matches, freeze.
+
+    ``confirmed_kinds`` (the warning kinds the host confirmed): when given, a planned row
+    whose new teams overlap, break the rest threshold or hear very late is refused with
+    ``FillNeedsConfirmation`` unless its kind is confirmed. ``None`` (automatic pairing,
+    service callers) checks nothing and never blocks; the schedule scan still flags them.
+    """
     from soccer.fixtures.common import freeze_active_entries
     from soccer.fixtures.proposal import check_fingerprint, write_matches
 
@@ -241,11 +251,24 @@ def commit_review(stage, review_: EditReview, edits, fingerprint):
             "again."
         )
     check_fingerprint(review_.proposal, fingerprint)
+    problems = []
+    if confirmed_kinds is not None:
+        problems = fill_problems(stage, review_.proposal)
+        if open_problems := [p for p in problems if p.kind not in confirmed_kinds]:
+            raise FillNeedsConfirmation(open_problems)
     with edit_audit_context(stage, review_):
         if edits:
             apply_entry_edits(stage, review_)
         matches = write_matches(stage, review_.proposal)
         freeze_active_entries(stage)
+        by_code = {m.code: m for m in matches}
+        for problem in problems:
+            if problem.code in by_code:  # the confirmation is logged on the match
+                log_change(
+                    by_code[problem.code],
+                    action=LogEntry.Action.UPDATE,
+                    changes={f"confirmed_{problem.kind}": ["", problem.text]},
+                )
     return matches
 
 

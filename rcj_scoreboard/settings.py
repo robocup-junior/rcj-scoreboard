@@ -58,6 +58,8 @@ MIDDLEWARE = [
     "auditlog.middleware.AuditlogMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    # Innermost, so it sees the messages a view queued (the wizard's background save).
+    "core.wizard_middleware.WizardSaveMiddleware",
 ]
 
 ROOT_URLCONF = "rcj_scoreboard.urls"

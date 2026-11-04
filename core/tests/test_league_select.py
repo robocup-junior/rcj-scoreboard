@@ -45,7 +45,7 @@ def _messages(response):
 _HIDDEN = re.compile(r'<input type="hidden" name="(shown|removable)" value="([^"]*)">')
 
 
-def _save(client, tournament, ticked=(), page=None):
+def _save(client, tournament, ticked=(), page=None, confirm=False):
     """Submit the picker as a browser would: ``page``'s hidden inputs plus ``ticked``.
 
     ``page`` defaults to a fresh GET; pass an earlier one to submit a stale form.
@@ -54,7 +54,8 @@ def _save(client, tournament, ticked=(), page=None):
     data = defaultdict(list)
     for name, value in _HIDDEN.findall(page.content.decode()):
         data[name].append(value)
-    return client.post(_url(tournament), {**data, "leagues": list(ticked)})
+    extra = {"confirm_removal": "1"} if confirm else {}
+    return client.post(_url(tournament), {**data, "leagues": list(ticked), **extra})
 
 
 def test_catalog_lists_every_league_and_only_onstage_is_not_selectable():
@@ -236,7 +237,10 @@ def test_unticking_a_soccer_league_whose_stages_the_wizard_made_removes_it_with_
         league,
         [StageSpec("Swiss", "swiss", swiss_rounds=3), knockout_spec("Finals", None, 4)],
     )
-    response = _save(host_client, tournament, ["SIR"])
+    asked = _save(host_client, tournament, ["SIR"])
+    assert _abbrevs(tournament) == ["SIR", "SV"] or _abbrevs(tournament) == ["SV", "SIR"]
+    assert "2 stages" in asked.content.decode()
+    response = _save(host_client, tournament, ["SIR"], confirm=True)
     assert _abbrevs(tournament) == ["SIR"]
     assert _messages(response) == ["Removed SV."]
     assert not Stage.objects.filter(pk__in=[s.pk for s in stages]).exists()
@@ -259,7 +263,10 @@ def test_unticking_a_planned_bracket_with_no_team_in_it_removes_the_league(host_
     league = LeagueFactory(tournament=tournament, abbrev="SV", name="Soccer Vision")
     stage = StageFactory(league=league)
     MatchFactory(stage=stage, home_team=None, away_team=None, code="SOC#2:F")
-    response = _save(host_client, tournament)
+    asked = _save(host_client, tournament)
+    assert _abbrevs(tournament) == ["SV"]  # V5-4: a stage means setup, so it asks first
+    assert "1 stage" in asked.content.decode()
+    response = _save(host_client, tournament, confirm=True)
     assert _abbrevs(tournament) == []
     assert _messages(response) == ["Removed SV."]
 
@@ -300,6 +307,8 @@ def test_referee_eligibility_does_not_lock(host_client, tournament):
     league = LeagueFactory(tournament=tournament, abbrev="SV", name="Soccer Vision")
     RefereeFactory(tournament=tournament).league_eligibilities.create(league=league)
     _save(host_client, tournament)
+    assert _abbrevs(tournament) == ["SV"]  # it asks first (V5-4)
+    _save(host_client, tournament, confirm=True)
     assert _abbrevs(tournament) == []
 
 
@@ -447,3 +456,20 @@ def test_a_created_rescue_league_is_not_locked_by_its_provisioned_stages(host_cl
     host_client.post(_url(tournament), {"leagues": ["RL"]})
     row = _rows(host_client.get(_url(tournament)))["RL"]
     assert (row.checked, row.disabled) == (True, False)
+
+
+def test_unticking_a_league_with_referee_setup_asks_and_lists_it_first(host_client, tournament):
+    # V5-4: a plain league (no stages) with a custom inspection item still asks.
+    from soccer.models import InspectionCustomItem
+
+    league = LeagueFactory(tournament=tournament, abbrev="SV", name="Soccer Vision")
+    InspectionCustomItem.objects.create(
+        tournament=tournament, league=league, label="Bring a spare ball"
+    )
+    asked = _save(host_client, tournament)
+    body = asked.content.decode()
+    assert _abbrevs(tournament) == ["SV"]
+    assert "1 custom inspection item" in body
+    assert "Remove and save" in body
+    assert _messages(_save(host_client, tournament, confirm=True)) == ["Removed SV."]
+    assert _abbrevs(tournament) == []

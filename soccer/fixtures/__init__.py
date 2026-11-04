@@ -2,6 +2,7 @@
 
 from soccer.fixtures.edits import EditReview, FixtureEdits, review
 from soccer.fixtures.errors import FixtureGenerationError
+from soccer.fixtures.fill_checks import FillNeedsConfirmation
 from soccer.fixtures.proposal import (
     FixtureProposal,
     StaleProposal,
@@ -79,14 +80,22 @@ def review_fixtures(stage, edits=None):
     return review(stage, config, _for_type(_PLANNERS, stage), load_roster(stage), edits)
 
 
-def generate_fixtures(stage, *, actor=None, fingerprint=None, edits=None):
+def generate_fixtures(stage, *, actor=None, fingerprint=None, edits=None, confirmed_kinds=None):
     """Returns ``list[Match]`` for RR / SE and a ``StageRound`` for Swiss.
 
     ``fingerprint`` (from a shown preview) makes the commit refuse with ``StaleProposal``
     when the stage changed since; ``None`` commits whatever the stage plans now.
+    ``confirmed_kinds`` (a set, possibly empty) turns on the checks of planned rows being
+    filled: a problem whose kind is not in it raises ``FillNeedsConfirmation``.
     """
     generator = _for_type(_GENERATORS, stage)
-    return generator(stage, actor=actor, fingerprint=fingerprint, edits=edits)
+    return generator(
+        stage,
+        actor=actor,
+        fingerprint=fingerprint,
+        edits=edits,
+        confirmed_kinds=confirmed_kinds,
+    )
 
 
 commit_proposal = generate_fixtures
@@ -103,6 +112,7 @@ __all__ = [
     "NEEDS_SLOT_COUNT_ATTR",
     "UNASSIGNED_REFEREE_COUNT_ATTR",
     "EditReview",
+    "FillNeedsConfirmation",
     "FixtureEdits",
     "FixtureGenerationError",
     "FixtureProposal",

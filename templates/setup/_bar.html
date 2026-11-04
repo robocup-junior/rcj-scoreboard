@@ -14,7 +14,7 @@
       {% url 'tournament:setup_move' slug=tournament.slug as move_url %}
       {% if on_step %}
         {% if previous %}
-          <form method="post" action="{{ move_url }}" data-wizard-guard>
+          <form method="post" action="{{ move_url }}" data-wizard-guard data-wizard-label="Save and go back">
             {% csrf_token %}
             <input type="hidden" name="action" value="back">
             <input type="hidden" name="step" value="{{ here.step }}"><input type="hidden" name="league" value="{{ here.league }}">
@@ -22,13 +22,13 @@
           </form>
         {% endif %}
         {% if not is_last %}
-          <form method="post" action="{{ move_url }}" data-wizard-guard data-wizard-skip>
+          <form method="post" action="{{ move_url }}" data-wizard-guard data-wizard-skip data-wizard-label="Save and continue">
             {% csrf_token %}
             <input type="hidden" name="action" value="skip">
             <input type="hidden" name="step" value="{{ here.step }}"><input type="hidden" name="league" value="{{ here.league }}">
             <button type="submit" class="btn btn-sm">Skip for now</button>
           </form>
-          <form method="post" action="{{ move_url }}" data-wizard-guard data-wizard-continue>
+          <form method="post" action="{{ move_url }}" data-wizard-guard data-wizard-continue data-wizard-label="Save and continue">
             {% csrf_token %}
             <input type="hidden" name="action" value="continue">
             <input type="hidden" name="step" value="{{ here.step }}"><input type="hidden" name="league" value="{{ here.league }}">
@@ -49,7 +49,7 @@
           <button type="submit" class="btn btn-sm btn-primary">&larr; Return to step {{ number }}</button>
         </form>
       {% endif %}
-      <form method="post" action="{{ move_url }}">
+      <form method="post" action="{{ move_url }}" data-wizard-guard data-wizard-label="Save and close">
         {% csrf_token %}
         <input type="hidden" name="action" value="close">
         <input type="hidden" name="next" value="{{ path }}">
@@ -60,23 +60,23 @@
   <ol class="wizard-pills" aria-label="Setup steps">
     {% for pill in pills %}
       <li>
-        <form method="post" action="{{ move_url }}" data-wizard-guard>
+        <form method="post" action="{{ move_url }}" data-wizard-guard data-wizard-label="Save and open this step">
           {% csrf_token %}
           <input type="hidden" name="action" value="go">
           <input type="hidden" name="key" value="{{ pill.step.key }}"><input type="hidden" name="league" value="{{ pill.league }}">
           <button type="submit" class="wizard-pill{% if pill.current %} current{% endif %}{% if pill.status == 'done' %} done{% elif pill.status == 'skipped' %} skipped{% endif %}{% if pill.locked %} locked{% endif %}"{% if pill.current %} aria-current="step"{% endif %}>
-            {{ pill.number }} {{ pill.step.label }}{% if pill.status == 'done' %}<span class="visually-hidden"> (done)</span>{% elif pill.status == 'skipped' %}<span class="visually-hidden"> (skipped)</span>{% endif %}
+            {{ pill.number }} {{ pill.step.label }}{% if pill.status == 'done' %}<span class="visually-hidden"> (done)</span>{% elif pill.status == 'skipped' %}<span class="visually-hidden"> (skipped)</span>{% endif %}{% if pill.locked %}<span class="visually-hidden"> (needs an earlier step first)</span>{% endif %}
           </button>
         </form>
       </li>
     {% endfor %}
   </ol>
   {% if page_step and page_step.part2 %}
-    <p class="wizard-note">This step is not built yet: it waits for a decision. Skip it or continue.</p>
+    <p class="wizard-note">Not available yet. Skip it; you can place matches in the Stages step.</p>
   {% endif %}
   <dialog class="wizard-dialog" data-wizard-dialog aria-labelledby="wizard-dialog-title">
     <h2 class="h6" id="wizard-dialog-title">This page has changes you have not saved</h2>
-    <p>Save them and go on, or stay here and keep editing.</p>
+    <p>Save them first, or stay here and keep editing.</p>
     <div class="wizard-dialog-actions">
       <button type="button" class="btn btn-primary" data-wizard-save>Save and continue</button>
       <button type="button" class="btn" data-wizard-stay>Stay here</button>

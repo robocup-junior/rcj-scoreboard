@@ -115,7 +115,7 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             # A tournament with a setup wizard shows its banner and to-dos instead of the
             # older getting-started checklist.
             ctx["wizard_enabled"] = wizard.enabled(self.tournament)
-            ctx["wizard_open"] = len(wizard.pending(self.tournament))
+            ctx["wizard_open"] = wizard.open_count(self.tournament)
             if not ctx["wizard_enabled"]:
                 steps = setup_checklist.checklist(self.tournament)
                 if not setup_checklist.is_complete(steps):

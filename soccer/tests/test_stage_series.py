@@ -204,3 +204,32 @@ def test_a_clean_cut_inside_the_groups_is_not_flagged(soccer_league):
     _play_groups(groups_stage)
     plan = auto_seed.selection_plan(finals)
     assert not plan.tied_run and plan.snapshot is None
+
+
+def test_a_group_less_entry_does_not_rank_every_team_twice(soccer_league):
+    # V5-6: group None used to mean "no filter" and ranked every team again.
+    _teams(soccer_league, 8)
+    series.apply_series(soccer_league, _groups())
+    groups_stage = soccer_league.stages.get(order=1)
+    _play_groups(groups_stage)
+    extra = TeamFactory(league=soccer_league, name="Late", seed=9)
+    StageEntry.objects.create(stage=groups_stage, team=extra, group=None)
+    rows, _ = auto_seed.source_ranking(groups_stage)
+    teams = [row.team.pk for row in rows]
+    assert len(teams) == len(set(teams)) == 8
+    assert [r.rank for r in rows] == list(range(1, 9))
+
+
+def test_a_locked_stage_keeps_its_stored_intake_and_says_so(soccer_league):
+    # V5-5: the page must not show an intake the stage does not use.
+    _teams(soccer_league, 8)
+    series.apply_series(soccer_league, _groups())
+    _groups_stage, finals = soccer_league.stages.order_by("order")
+    assert finals.matches.exists()  # the planned bracket locks it
+    rows = series.rows_for(soccer_league)
+    rows[1].intake, rows[1].n = series.BEST_N, 4
+    result = series.apply_series(soccer_league, rows)
+    finals.soccer_config.refresh_from_db()
+    assert finals.soccer_config.takes_to_place == 4
+    assert series.rows_for(soccer_league)[1].intake == series.GROUP_TOP
+    assert any("intake" in note for note in result.notes)
