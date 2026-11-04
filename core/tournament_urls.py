@@ -163,6 +163,7 @@ league_patterns = [
     path("teams/new/", team.TeamCreateView.as_view(), name="team_create"),
     path("teams/<int:pk>/edit/", team.TeamUpdateView.as_view(), name="team_edit"),
     path("teams/<int:pk>/delete/", team.TeamDeleteView.as_view(), name="team_delete"),
+    path("teams/<int:pk>/reminders/", team.TeamRemindersView.as_view(), name="team_reminders"),
     path("teams/import/", team_import.TeamImportUploadView.as_view(), name="team_import"),
     path(
         "teams/import/template.csv",
@@ -305,7 +306,9 @@ urlpatterns = [
     path("setup/", setup_wizard.SetupOverviewView.as_view(), name="setup"),
     path("setup/move/", setup_wizard.SetupMoveView.as_view(), name="setup_move"),
     path("setup/step/<slug:key>/", setup_wizard.SetupStepView.as_view(), name="setup_step"),
-    path("setup/inspection/", setup_inspection.SetupInspectionView.as_view(), name="setup_inspection"),
+    path(
+        "setup/inspection/", setup_inspection.SetupInspectionView.as_view(), name="setup_inspection"
+    ),
     path("setup/breaks/add/", setup_breaks.SetupBreaksAddView.as_view(), name="setup_breaks_add"),
     # The addresses of the old wizard's pages, now steps inside the normal pages.
     path("setup/leagues/", setup_wizard.SetupLeaguesRedirect.as_view(), name="setup_leagues"),
@@ -419,6 +422,11 @@ urlpatterns = [
         "notifications/settings/",
         notification_views.NotificationSettingsView.as_view(),
         name="notification_settings",
+    ),
+    path(
+        "notifications/reminders/",
+        notification_views.NotificationRemindersView.as_view(),
+        name="notification_reminders",
     ),
     path(
         "notifications/",

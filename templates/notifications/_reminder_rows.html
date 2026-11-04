@@ -1,0 +1,30 @@
+{% comment %}
+  One list of relative reminders ("15 minutes before"), with Add and remove. Shared by the
+  tournament's reminders editor and the team's own list (and the future registration form).
+  Parameters: name (the posted field prefix), rows (core.reminders.rows), units.
+{% endcomment %}
+<div class="reminder-rows" data-reminder-rows data-name="{{ name }}">
+  <ul class="list-unstyled mb-1" data-reminder-list>
+    {% for row in rows %}
+      <li class="d-flex gap-2 align-items-center mb-1" data-reminder-row>
+        <input type="number" min="1" name="{{ name }}__value" value="{{ row.value }}" class="form-control form-control-sm" style="width: 5.5rem" aria-label="Number">
+        <select name="{{ name }}__unit" class="form-select form-select-sm" style="width: 7rem" aria-label="Unit">
+          {% for unit in units %}<option value="{{ unit }}"{% if unit == row.unit %} selected{% endif %}>{{ unit }}</option>{% endfor %}
+        </select>
+        <span>before</span>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-reminder-remove>Remove</button>
+      </li>
+    {% endfor %}
+  </ul>
+  <button type="button" class="btn btn-sm" data-reminder-add>Add</button>
+  <template data-reminder-template>
+    <li class="d-flex gap-2 align-items-center mb-1" data-reminder-row>
+      <input type="number" min="1" name="{{ name }}__value" value="10" class="form-control form-control-sm" style="width: 5.5rem" aria-label="Number">
+      <select name="{{ name }}__unit" class="form-select form-select-sm" style="width: 7rem" aria-label="Unit">
+        {% for unit in units %}<option value="{{ unit }}"{% if unit == "minutes" %} selected{% endif %}>{{ unit }}</option>{% endfor %}
+      </select>
+      <span>before</span>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-reminder-remove>Remove</button>
+    </li>
+  </template>
+</div>

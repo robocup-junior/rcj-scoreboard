@@ -56,7 +56,9 @@ class SetupInspectionView(TournamentLockedPostMixin, CapabilityRequiredMixin, Te
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["rows"] = self._rows()
-        ctx["modules_url"] = reverse("soccer:inspection_modules", kwargs={"slug": self.tournament.slug})
+        ctx["modules_url"] = reverse(
+            "soccer:inspection_modules", kwargs={"slug": self.tournament.slug}
+        )
         return ctx
 
     def post(self, request, *args, **kwargs):
@@ -80,7 +82,8 @@ class SetupInspectionView(TournamentLockedPostMixin, CapabilityRequiredMixin, Te
                 )
                 if not form.is_valid():
                     problems.append(
-                        f"{league.abbrev}: " + "; ".join(e for es in form.errors.values() for e in es)
+                        f"{league.abbrev}: "
+                        + "; ".join(e for es in form.errors.values() for e in es)
                     )
                     continue
                 form.instance.league = league
