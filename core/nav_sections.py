@@ -32,7 +32,6 @@ _INSPECTION = Section("inspection", "Inspection", None)
 _RESULTS = Section("results", "Enter results", "soccer:results_entry")
 _SETTINGS = Section("settings", "Settings", "tournament:edit")
 _CALENDAR = Section("calendar", "Calendar", "tournament:calendar")
-_TEAM_EVENTS = Section("team_events", "Events", "tournament:team_event_list")
 
 # Exact names that their prefix would file under the wrong section.
 _EXACT: dict[str, Section] = {
@@ -56,7 +55,7 @@ _PREFIXES: tuple[tuple[str, Section], ...] = (
     ("tournament:league_", _LEAGUES),
     ("tournament:stage_", _LEAGUES),
     ("tournament:entry_", _LEAGUES),
-    ("tournament:team_event_", _TEAM_EVENTS),
+    ("tournament:team_event_", _CALENDAR),  # events are made on, and shown in, the Calendar (W-8)
     ("tournament:team_", _TEAMS),
     ("tournament:referee_", _REFEREES),
     ("tournament:volunteer_", _VOLUNTEERS),
