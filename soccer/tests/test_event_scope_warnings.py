@@ -238,3 +238,20 @@ def test_a_soccer_event_warns_on_soccer_leagues_not_on_rescue_or_onstage(tournam
     # A league event warns only on that league.
     league_texts = warned_matches(tournament, leagues=[world["other"]])
     assert mentions(league_texts, world["ma"], world["mb"]) == {world["mb"].code}
+
+
+def test_the_autoplace_report_names_a_lunch_overlap_and_an_avoided_event(tournament, world):
+    from core.tests.factories import make_event_block
+
+    open_field(tournament, start=datetime.time(9), end=datetime.time(13))
+    make_event_block(
+        tournament=tournament,
+        date=tournament.start_date,
+        kind="lunch",
+        name="Lunch",
+        starts_at=datetime.time(9),
+        ends_at=datetime.time(13),
+    )
+    match = pending_match(world["stage"], home_team=world["a1"], away_team=world["a2"])
+    report = autoplace_stage(world["stage"], n_referees_per_match=0)
+    assert any(match.code in note and "overlaps Lunch" in note for note in report.event_notes)

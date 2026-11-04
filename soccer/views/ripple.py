@@ -16,6 +16,7 @@ from django.views import View
 from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
 from core.roles import Cap
 from soccer import ripple
+from soccer import schedule_problems as kinds
 from soccer.models import Match
 from soccer.schedule_changes import ScheduleChange, ScheduleChangeError, change_schedule
 from soccer.schedule_forms import BatchShiftForm
@@ -25,6 +26,7 @@ from soccer.views.schedule import stage_schedule_url
 
 PROBLEM_LABELS = {
     **PROBLEM_LABELS,
+    kinds.TEAM_EVENT_OVERLAP: "Overlaps an event",
     "outside_window": "Outside the field's availability",
     ripple.OFF_GRID: "Unaligned slot",
 }

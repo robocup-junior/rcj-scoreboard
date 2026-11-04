@@ -14,6 +14,7 @@ changed in between.
 from __future__ import annotations
 
 import datetime
+import zoneinfo
 from dataclasses import dataclass, field
 
 from django.core import signing
@@ -25,6 +26,7 @@ from soccer.schedule_changes import (
     ScheduleChangeError,
     _fresh_changes,
     blocked_overlaps,
+    event_overlap_labels,
     off_grid_label,
     placement_problems,
     rest_shortfalls,
@@ -44,6 +46,11 @@ class Collision:
     message: str
     other: Match | None = None  # the match that is not moving, when there is one
 
+    @property
+    def warning(self) -> bool:
+        """Amber, not red: events and soft blocks warn the way the schedule scan does."""
+        return self.kind in kinds.WARNING_KINDS
+
 
 @dataclass(frozen=True)
 class Move:
@@ -62,6 +69,10 @@ class Ripple:
     @property
     def has_off_grid(self) -> bool:
         return any(c.kind == OFF_GRID for c in self.collisions)
+
+    @property
+    def has_warnings(self) -> bool:
+        return any(c.warning for c in self.collisions)
 
     @property
     def pullable(self) -> list[Match]:
@@ -178,6 +189,7 @@ def preview(stage, selection: dict[int, int], minutes: int) -> Ripple:
         return ripple
     state = _build_preload(stage, exclude_match_ids=list(selection), include_all_fields=True)
     others = _others(tournament, set(selection))
+    tz = zoneinfo.ZoneInfo(tournament.timezone)
     old = {m.pk: m.scheduled_start for m in rows.values()}
     for placement in placements:
         match = placement.match
@@ -195,6 +207,8 @@ def preview(stage, selection: dict[int, int], minutes: int) -> Ripple:
         for kind in sorted(problems | set(by_kind)):
             for other in by_kind.get(kind) or [None]:
                 ripple.collisions.append(Collision(match, kind, _label(kind, other), other))
+        for label in event_overlap_labels(placement, state, tz):
+            ripple.collisions.append(Collision(match, kinds.TEAM_EVENT_OVERLAP, label))
         if label := off_grid_label(placement, state):
             ripple.collisions.append(Collision(match, OFF_GRID, label))
         state.add_placement(placement)
@@ -210,6 +224,7 @@ _LABELS = {
     kinds.REFEREE_OVERLAP: "has a referee who is on",
     kinds.BLOCKED_PERIOD: "is during a blocked period",
     kinds.OUTSIDE_WINDOW: "ends outside the field's availability",
+    kinds.TEAM_EVENT_OVERLAP: "overlaps an event",
     OFF_GRID: "starts off the schedule grid",
 }
 

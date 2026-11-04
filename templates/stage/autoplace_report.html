@@ -61,6 +61,13 @@
     <p class="muted" style="padding:0 18px 8px">{% for name, count in report.referee_loads %}{{ name }}: {{ count }}{% if not forloop.last %} · {% endif %}{% endfor %}</p>
   {% endif %}
 
+  {% if report.event_notes %}
+    <div class="panel-subhead">Events · {{ report.event_notes|length }}</div>
+    <ul style="padding:0 18px 12px 34px" data-event-notes>
+      {% for line in report.event_notes %}<li>{{ line }}</li>{% endfor %}
+    </ul>
+  {% endif %}
+
   {% if report.lunch_missed %}
     <div class="panel-subhead">No lunch break · {{ report.lunch_missed|length }}</div>
     <ul style="padding:0 18px 12px 34px">

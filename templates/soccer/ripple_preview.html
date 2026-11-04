@@ -44,8 +44,8 @@
               {% for row in rows %}
                 <tr data-collision="{{ row.collision.kind }}">
                   <td class="mono">{{ row.collision.match.code }}</td>
-                  <td>{{ row.label }}: {{ row.collision.message }}</td>
-                  <td>{% if row.can_pull %}<button class="btn btn-sm" type="submit" name="action" value="add:{{ row.collision.other.pk }}">Shift {{ row.collision.other.code }} too</button>{% elif row.foreign %}<span class="muted">Another league: ask its committee</span>{% elif row.collision.kind == "off_grid" %}<span class="muted">Confirm with Shift anyway</span>{% else %}<span class="muted">Can only be left flagged</span>{% endif %}</td>
+                  <td>{% if row.collision.warning %}<span class="pill warn" data-severity="warning">{{ row.label }}</span> {{ row.collision.message }}{% else %}{{ row.label }}: {{ row.collision.message }}{% endif %}</td>
+                  <td>{% if row.can_pull %}<button class="btn btn-sm" type="submit" name="action" value="add:{{ row.collision.other.pk }}">Shift {{ row.collision.other.code }} too</button>{% elif row.foreign %}<span class="muted">Another league: ask its committee</span>{% elif row.collision.kind == "off_grid" or row.collision.warning %}<span class="muted">Confirm with Shift anyway</span>{% else %}<span class="muted">Can only be left flagged</span>{% endif %}</td>
                 </tr>
               {% endfor %}
             </tbody>
@@ -65,7 +65,7 @@
       {% csrf_token %}
       <input type="hidden" name="action" value="apply">
       <input type="hidden" name="token" value="{{ ripple.token }}">
-      <button class="btn btn-primary" type="submit">{% if ripple.has_off_grid %}Shift anyway{% elif rows %}Apply and leave {{ rows|length }} problem{{ rows|length|pluralize }} flagged{% else %}Apply the shift{% endif %}</button>
+      <button class="btn btn-primary" type="submit">{% if ripple.has_off_grid or ripple.has_warnings %}Shift anyway{% elif rows %}Apply and leave {{ rows|length }} problem{{ rows|length|pluralize }} flagged{% else %}Apply the shift{% endif %}</button>
     </form>
   {% endif %}
 </div>

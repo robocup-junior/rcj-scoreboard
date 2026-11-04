@@ -166,6 +166,8 @@ class AutoplaceReport:
     placed: list[PlannedPlacement] = field(default_factory=list)
     # Who has no free meal slot in a lunch window after this run ("Name · Sat: ...").
     lunch_missed: list[str] = field(default_factory=list)
+    # Event overlaps the run accepted (a match in a lunch window) or avoided (an event moved it).
+    event_notes: list[str] = field(default_factory=list)
     # ``(referee name, matches in the tournament after this run)`` for the referees used.
     referee_loads: list[tuple[str, int]] = field(default_factory=list)
 
@@ -326,6 +328,15 @@ def lunch_window(league, day, state) -> Interval | None:
     return windows.get(league.pk) or windows.get(None)
 
 
+def lunch_overlaps(match, start, state) -> list[tuple[datetime.datetime, datetime.datetime]]:
+    """The lunch windows that apply to the match's league and overlap its slot at ``start``."""
+    end = start + effective_match_duration(match)
+    league_id = match.stage.league_id
+    return [
+        (s, e) for lid, s, e in state.lunches if lid in (None, league_id) and start < e and s < end
+    ]
+
+
 def lunch_need(league, window) -> datetime.timedelta:
     """The free gap a lunch asks for: one slot, or the whole block when that is shorter."""
     return min(league_slot(league), window[1] - window[0])
@@ -421,6 +432,8 @@ def _load_blocks(tournament, tz, kind=TeamEvent.Kind.BLOCKED) -> list[Block]:
     one for every league."""
     blocks = []
     for row, league_id in venue_events(tournament, [kind]):
+        if row.info_only and kind != TeamEvent.Kind.BLOCKED:
+            continue  # Info only never warns, so a soft block of that kind says nothing
         custom = row.custom_start
         blocks.append(
             Block(
@@ -512,6 +525,7 @@ def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
         lunches=[
             (league_id, row.starts_at.astimezone(tz), row.ends_at.astimezone(tz))
             for row, league_id in venue_events(tournament, [TeamEvent.Kind.LUNCH])
+            if not row.info_only
         ],
     )
 
@@ -925,12 +939,13 @@ def _fill(stage, n_referees_per_match, mode, persist) -> AutoplaceReport:
                     outcome = None
             else:
                 outcome = None
+            floor = _floor_with_rest(match, team_ends) if ordered else None
             if outcome is None:
                 outcome = _attempt_match(
                     match,
                     state,
                     n_referees_per_match,
-                    not_before=_floor_with_rest(match, team_ends) if ordered else None,
+                    not_before=floor,
                     allow_soft=allow_soft,
                 )
             if isinstance(outcome, Unplaced):
@@ -944,6 +959,7 @@ def _fill(stage, n_referees_per_match, mode, persist) -> AutoplaceReport:
                 )
                 report.unplaced.append(outcome)
                 continue
+            report.event_notes += _event_notes(match, outcome, state, floor, allow_soft=allow_soft)
             if persist:
                 _place_match(outcome)
             state.add_placement(outcome)
@@ -967,6 +983,29 @@ def _fill(stage, n_referees_per_match, mode, persist) -> AutoplaceReport:
         key=lambda item: (-item[1], item[0]),
     )
     return report
+
+
+def _event_notes(match, outcome, state, not_before, *, allow_soft) -> list[str]:
+    """What the report says about events for one placement: an overlap it accepted (lunch) or
+    an event it kept the match clear of. Nothing is blocked either way."""
+    tz = outcome.start.tzinfo
+    notes = [
+        f"{match.code} overlaps Lunch ({s.astimezone(tz):%H:%M}-{e.astimezone(tz):%H:%M})"
+        for s, e in lunch_overlaps(match, outcome.start, state)
+    ]
+    teams = (match.home_team_id, match.away_team_id)
+    if any(state.team_events.get(t) for t in teams) or state.field_events:
+        free = _earliest_slot(
+            match, state, not_before=not_before, events=False, allow_soft=allow_soft
+        )
+        if free is not None and free[0] < outcome.start:
+            names = _event_names_at(match, state, free[0], free[1])
+            if names:
+                notes.append(
+                    f"{match.code} kept clear of {', '.join(names)} "
+                    f"(would have started {free[0].astimezone(tz):%H:%M} on {free[1].name})"
+                )
+    return notes
 
 
 class _TeamBusy:
