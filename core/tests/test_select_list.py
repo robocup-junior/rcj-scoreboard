@@ -146,3 +146,11 @@ def test_team_event_and_series_team_lists_opt_in(tour):
         assert isinstance(form.fields["teams"].widget, SelectListMultiple)
         html = str(form["teams"])
         assert _attr_count(html) == 1 and "Alpha" in html
+
+
+def test_checkbox_widget_renders_like_the_project_checkbox_group(tour):
+    """Same Bootstrap rows as the default group; only the wrapper marker is added."""
+    choices = [(1, "Alpha"), (2, "Beta")]
+    plain = str(forms.CheckboxSelectMultiple(choices=choices).render("teams", [], {"id": "id_t"}))
+    marked = str(SelectListCheckboxes(choices=choices).render("teams", [], {"id": "id_t"}))
+    assert marked.replace(" data-select-list", "", 1) == plain
