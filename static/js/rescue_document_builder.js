@@ -102,10 +102,11 @@
     if (Array.isArray(seed) && seed.length) {
       blocks = normalizeBlocks(seed);
     }
-    if (flat && !blocks.length) blocks = normalizeBlocks([]);
   } catch (e) {
     /* malformed existing JSON -- start from an empty builder rather than crash */
   }
+  // Flat mode always has its one implicit block, also when the seed could not be read (V4-23).
+  if (flat && !blocks.length) blocks = normalizeBlocks([]);
 
   // Swap arr[i] with its neighbour at i + delta (no-op at either end).
   function moveItem(arr, i, delta) {

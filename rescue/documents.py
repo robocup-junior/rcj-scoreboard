@@ -901,6 +901,10 @@ class RescueDocumentConfigView(CapabilityRequiredMixin, LeagueScopedMixin, Templ
         # any extra keys the host typed on the next save.
         builder_blocks = config.blocks
         raw_blocks_json = None
+        if not form.is_bound and not _builder_can_load(config.blocks):
+            # Saved blocks the builder cannot read open in the raw editor, not as a blank
+            # builder whose next save would write ``[]`` (V4-23).
+            raw_blocks_json = json.dumps(config.blocks, indent=2)
         if form.is_bound:
             raw = form.data.get("blocks_json") or ""
             try:

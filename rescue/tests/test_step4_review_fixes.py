@@ -12,6 +12,7 @@ from rescue.documents import DocumentConfig, TeamDocument
 from rescue.materials import ensure_material, set_up_materials
 from rescue.portal import get_or_create_team_profile
 from rescue.tests.factories import RescueDocumentFileFactory
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -229,3 +230,32 @@ def test_a_level_needs_a_label(label):
         _rubric([{"label": "No", "points": 0}, {"label": label, "points": 2}])
     )
     assert any("needs a label" in e for e in errors)
+
+
+# V4-23 -----------------------------------------------------------------------------------
+
+
+def test_saved_blocks_the_builder_cannot_load_open_in_the_raw_editor(client, host, league):
+    config, _ = ensure_material(league, "tdp")
+    with unlogged_writes("seeding blocks that fail validation, as an older save may have left"):
+        DocumentConfig.objects.filter(pk=config.pk).update(
+            blocks=[{"block_id": "main", "title": "T", "questions": [None]}]
+        )
+    url = reverse(
+        "materials:config",
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "kind": "tdp"},
+    )
+    response = client.get(url)
+    assert response.context["raw_blocks_json"]
+    assert "data-start-json" in response.content.decode()
+
+
+def test_the_flat_builder_fallback_runs_even_when_the_seed_cannot_be_read():
+    """No JS test runner here: guard the order in the source. The fallback must sit after the
+    try/catch that swallows the seed error, or a bad seed leaves flat mode without its block."""
+    from pathlib import Path
+
+    source = (
+        Path(__file__).resolve().parents[2] / "static/js/rescue_document_builder.js"
+    ).read_text()
+    assert source.index("if (flat && !blocks.length)") > source.index("} catch (e) {")
