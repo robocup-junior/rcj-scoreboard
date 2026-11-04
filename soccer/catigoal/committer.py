@@ -208,7 +208,9 @@ def _sync_stages(plan, league_by_abbrev):
         _ensure_soccer_config(stage, ps)
         if ps.stage_type == SWISS:
             for idx in ps.stage_round_indexes:
-                sr, _ = StageRound.objects.get_or_create(stage=stage, index=idx)
+                sr, _ = StageRound.objects.get_or_create(
+                    stage=stage, index=idx, defaults={"paired_at": djtz.now()}
+                )
                 round_by_stage_idx[(stage.pk, idx)] = sr
     return stage_by_key, round_by_stage_idx
 

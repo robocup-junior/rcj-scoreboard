@@ -109,7 +109,7 @@ class TestWalkThrough:
         teams = [TeamFactory(league=league, name=f"T{i}", start_number=i) for i in range(1, 9)]
         for team in teams:
             StageEntryFactory(stage=source, team=team)
-        round_ = StageRound.objects.create(stage=source, index=1)
+        round_ = StageRound.objects.create(stage=source, index=1, paired_at=timezone.now())
         seq = 0
         for i, home in enumerate(teams):
             for away in teams[i + 1 :]:

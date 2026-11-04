@@ -275,7 +275,9 @@ def write_matches(stage, proposal: FixtureProposal) -> GeneratedBracket:
             .first()
         )
         if stage_round is None:
-            stage_round = StageRound.objects.create(stage=stage, index=proposal.round_index)
+            stage_round = StageRound.objects.create(
+                stage=stage, index=proposal.round_index, paired_at=timezone.now()
+            )
     result = GeneratedBracket()
     locked = {}
     if proposal.planned or proposal.dropped or proposal.kept:

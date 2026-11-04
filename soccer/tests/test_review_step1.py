@@ -2,6 +2,7 @@
 
 import pytest
 from django.urls import reverse
+from django.utils import timezone
 
 from core.models import Stage, StageRound, Team
 from core.tests.factories import StageFactory
@@ -29,7 +30,7 @@ def test_v1_3_unpaired_planned_swiss_rows_do_not_block_an_early_end():
         Stage.objects.filter(pk=source.pk).update(stage_type=STAGE_TYPE_SWISS)
         SoccerStageConfig.objects.filter(stage=source).update(rr_legs=None, swiss_rounds=3)
     source = Stage.objects.get(pk=source.pk)
-    paired = StageRound.objects.create(stage=source, index=1)
+    paired = StageRound.objects.create(stage=source, index=1, paired_at=timezone.now())
     with unlogged_writes("test data: put the played matches into round 1"):
         Match.objects.filter(stage=source).update(stage_round=paired)
     for index in (2, 3):  # planned ahead, never paired
