@@ -250,3 +250,23 @@ def test_an_old_confirm_link_does_not_resubscribe_after_unsubscribe(client, worl
     client.post(reverse("core:notify_confirm", args=[f.token]))
     f.refresh_from_db()
     assert f.unsubscribed_at is not None and not f.active
+
+
+def test_archiving_blanks_a_followers_address_in_mail_rows_but_not_an_opted_in_one(world):
+    """V2-16."""
+    from core.models import NotificationOptIn
+    from core.notifications.archive import purge_for_archive
+
+    t = world.tournament
+    for email in ("v@example.test", "both@example.test"):
+        TeamFollow.objects.create(tournament=t, team=world.team, email=email)
+    NotificationOptIn.objects.create(tournament=t, email="both@example.test", source="self")
+    for email in ("v@example.test", "both@example.test"):
+        OutboundEmail.objects.create(
+            tournament=t, to_email=email, kind="reminder", subject="r", status="sent"
+        )
+    purge_for_archive(t)
+    assert sorted(OutboundEmail.objects.values_list("to_email", flat=True)) == [
+        "",
+        "both@example.test",
+    ]
