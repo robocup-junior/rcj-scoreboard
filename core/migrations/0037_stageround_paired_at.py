@@ -26,6 +26,7 @@ class Migration(migrations.Migration):
             model_name='stageround',
             name='paired_at',
             field=models.DateTimeField(blank=True, help_text='When the teams of this round were paired; empty while it is only planned.', null=True, default=django.utils.timezone.now),
+            preserve_default=False,
         ),
         migrations.RunPython(mark_existing_rounds_paired, migrations.RunPython.noop),
     ]

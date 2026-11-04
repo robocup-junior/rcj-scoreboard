@@ -61,7 +61,10 @@ KINDS = [
 ]
 BEST_N = "best_n"
 GROUP_TOP = "group_top"
-INTAKES = [(BEST_N, "Best N of the previous stage"), (GROUP_TOP, "Top K of each group")]
+INTAKES = [
+    (BEST_N, "The best N teams overall"),
+    (GROUP_TOP, "The top K of each group"),
+]
 MAX_GROUPS = 8
 DEFAULT_SWISS_ROUNDS = 5
 
@@ -83,7 +86,7 @@ class Row:
     size: str = "4"  # knockout: a value of ``knockout_choices``
     intake: str = BEST_N
     n: int | None = None  # best N, or K per group
-    locked: bool = False  # the stage has fixtures: only its name and intake can change
+    locked: bool = False  # the stage has fixtures: only its name can change
     errors: list[str] = field(default_factory=list)
 
 
@@ -268,7 +271,17 @@ def apply_series(league, rows: list[Row], *, actor=None, with_teams: bool = True
             result.created.append(stage)
         else:
             _edit(stage, row, source, takes(row, previous), result)
-        meta[str(stage.pk)] = _meta(row, previous)
+        new_meta = _meta(row, previous)
+        if stage.pk in existing and stage.matches.exists():
+            # A stage with fixtures keeps its intake and group count: the page must not show
+            # a value the stage does not use (V5-5).
+            if new_meta != meta.get(str(stage.pk), new_meta):
+                result.notes.append(
+                    f"{stage.name} already has fixtures: its intake and groups were not "
+                    "changed. Change them on the stage page."
+                )
+            new_meta = meta.get(str(stage.pk), new_meta)
+        meta[str(stage.pk)] = new_meta
         stages.append(stage)
     wizard.save_series_meta(league.tournament, meta)
     for stage, row in zip(stages, rows, strict=True):

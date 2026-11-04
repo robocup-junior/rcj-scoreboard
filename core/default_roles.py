@@ -28,7 +28,9 @@ def configured_keys(tournament) -> list[str]:
     return [key for key in ROLES if key not in excluded]
 
 
-def default_role_keys_for(tournament, actor=None, *, added_by=HOST_ADDED) -> list[str]:
+def default_role_keys_for(
+    tournament, actor=None, *, added_by=HOST_ADDED, limit_to=None
+) -> list[str]:
     """The staff role keys a newly added person gets by default.
 
     Only roles ``actor`` may grant: a committee member never hands out the other
@@ -36,10 +38,14 @@ def default_role_keys_for(tournament, actor=None, *, added_by=HOST_ADDED) -> lis
     committee roles included: the automatic grants (a referee's login linking) follow a
     host's entry, and the tournament's default-roles setting is the control.
     ``added_by=SELF_ADDED`` yields nothing when the tournament switched that off.
+    ``limit_to`` (a set of role keys) narrows the result: a peer approver grants at most the
+    roles they hold themselves.
     """
     if added_by == SELF_ADDED and not tournament.default_roles_for_self_added:
         return []
     keys = configured_keys(tournament)
+    if limit_to is not None:
+        keys = [key for key in keys if key in limit_to]
     if actor is None:
         return keys
     allowed = {role.key for role in grantable_roles(actor, tournament)}
@@ -150,6 +156,7 @@ def grant_default_roles(
     granted_by=None,
     reason="",
     keys=None,
+    limit_to=None,
 ) -> list[str]:
     """Give ``person`` the default roles and mail them once; returns the keys newly granted.
 
@@ -165,7 +172,7 @@ def grant_default_roles(
     if not person.is_active or tournament.is_archived:
         return []
     if keys is None:
-        keys = default_role_keys_for(tournament, actor, added_by=added_by)
+        keys = default_role_keys_for(tournament, actor, added_by=added_by, limit_to=limit_to)
     elif actor is not None:
         keys = chosen_role_keys(keys, tournament, actor)
     else:

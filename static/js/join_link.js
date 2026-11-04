@@ -1,6 +1,6 @@
-// Referee join link: a copy button for the URL field and a confirm step on
-// forms marked data-confirm (rotating or turning off the link breaks printed QR codes).
-// Without JS the URL field stays selectable and the forms submit directly.
+// Referee join link: a copy button for the URL field. (The confirm step on forms marked
+// data-confirm is in confirm_forms.js, loaded on every page.)
+// Without JS the URL field stays selectable.
 (function () {
   "use strict";
 
@@ -23,11 +23,6 @@
       });
     });
   }
-
-  document.addEventListener("submit", function (e) {
-    var form = e.target.closest("form[data-confirm]");
-    if (form && !window.confirm(form.getAttribute("data-confirm"))) e.preventDefault();
-  });
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", initCopyButtons);

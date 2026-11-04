@@ -40,16 +40,22 @@ DELETED_ROW_COUNT_ATTR = "_deleted_row_count"
 #: Attribute on the returned StageRound: referees taken off planned rows because of a
 #: conflict of interest with a team just paired into the row.
 UNASSIGNED_REFEREE_COUNT_ATTR = "_unassigned_referee_count"
+#: Attribute on the returned StageRound: planned rows an automatic pairing did not need and
+#: kept (cancelled, with their time, table and referees) instead of deleting.
+KEPT_ROW_COUNT_ATTR = "_kept_row_count"
 
 # Bounds the DFS on pathological (hand-mutated) played-pairs sets.
 _DFS_PAIR_CALL_LIMIT = 100_000
 
 
-def plan_swiss_round(stage, config, roster=None) -> FixtureProposal:
+def plan_swiss_round(stage, config, roster=None, *, keep_planned=False) -> FixtureProposal:
     """The next Swiss round of ``stage``, without writing anything.
 
     One seat per match side plus a bye seat. ``roster`` defaults to the active entries; a
     row without an entry yet (a team brought in) is ranked after every team with results.
+
+    ``keep_planned`` (the automatic pairing, which nobody previews): planned rows the pairings
+    do not need are kept (cancelled) instead of deleted, and referees on planned rows stay.
     """
     if roster is None:
         roster = load_roster(stage)
@@ -107,7 +113,7 @@ def plan_swiss_round(stage, config, roster=None) -> FixtureProposal:
             .order_by("sequence")
         )
         slots, surplus = _slots_for_pairings(rows, len(pairs))
-    dropped_pks = {m.pk for m in surplus}
+    dropped_pks = {m.pk for m in surplus} if not keep_planned else set()
     last = (
         Match.objects.filter(stage=stage).exclude(pk__in=dropped_pks).order_by("-sequence").first()
     )
@@ -161,16 +167,9 @@ def plan_swiss_round(stage, config, roster=None) -> FixtureProposal:
         roster=list(roster),
         round_index=next_index,
         planned=planned,
-        dropped=[
-            PlannedRow(
-                pk=m.pk,
-                code=m.code,
-                label=m.code,
-                planned_as=(m.home_placeholder, m.away_placeholder),
-                note=describe_planned(m, tz),
-            )
-            for m in surplus
-        ],
+        keep_planned=keep_planned,
+        dropped=[] if keep_planned else _planned_rows(surplus, tz),
+        kept=_planned_rows(surplus, tz) if keep_planned else [],
         # Round 1 paired from scratch: rounds 2..R are planned ahead as pending rows (#378).
         later_rounds=(
             max(0, (config.swiss_rounds or 0) - 1)
@@ -180,16 +179,23 @@ def plan_swiss_round(stage, config, roster=None) -> FixtureProposal:
     )
 
 
-def generate_swiss_round(stage, *, actor=None, fingerprint=None, edits=None) -> StageRound:
+def generate_swiss_round(
+    stage, *, actor=None, fingerprint=None, edits=None, keep_planned=False, confirmed_kinds=None
+) -> StageRound:
     """Generate the next Swiss round for ``stage`` inside one locked transaction.
 
     A round planned ahead (#378) is filled instead of created: its pending rows take the
-    pairings and keep their times, tables and referees.
+    pairings and keep their times, tables and referees. ``keep_planned`` is for the automatic
+    pairing: planned rows left over are cancelled, not deleted, and no referee is unassigned.
     """
     with transaction.atomic(), actor_context(actor):
         stage, config = lock_stage(stage, STAGE_TYPE_SWISS, lock_parents=("league",))
-        result = review(stage, config, plan_swiss_round, load_roster(stage, for_update=True), edits)
-        written = commit_review(stage, result, edits, fingerprint)
+
+        def planner(stage, config, roster):
+            return plan_swiss_round(stage, config, roster, keep_planned=keep_planned)
+
+        result = review(stage, config, planner, load_roster(stage, for_update=True), edits)
+        written = commit_review(stage, result, edits, fingerprint, confirmed_kinds)
         proposal = result.proposal
         round_ = proposal.written_round
         round_.paired_at = timezone.now()
@@ -200,6 +206,7 @@ def generate_swiss_round(stage, *, actor=None, fingerprint=None, edits=None) -> 
         setattr(round_, NEEDS_SLOT_COUNT_ATTR, written.needs_slot)
         setattr(round_, DELETED_ROW_COUNT_ATTR, len(written.deleted))
         setattr(round_, UNASSIGNED_REFEREE_COUNT_ATTR, written.unassigned)
+        setattr(round_, KEPT_ROW_COUNT_ATTR, len(written.kept))
     return round_
 
 
@@ -244,6 +251,19 @@ def _slot_order(match):
         natural_name_key(match.field) if match.field_id else (),
         match.sequence,
     )
+
+
+def _planned_rows(surplus, tz):
+    return [
+        PlannedRow(
+            pk=m.pk,
+            code=m.code,
+            label=m.code,
+            planned_as=(m.home_placeholder, m.away_placeholder),
+            note=describe_planned(m, tz),
+        )
+        for m in surplus
+    ]
 
 
 def _slots_for_pairings(rows, count):

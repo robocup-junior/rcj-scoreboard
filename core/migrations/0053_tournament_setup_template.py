@@ -11,6 +11,6 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='tournament',
             name='setup_template',
-            field=models.CharField(blank=True, default='', editable=False, max_length=60),
+            field=models.CharField(blank=True, default='', editable=False, max_length=210),
         ),
     ]

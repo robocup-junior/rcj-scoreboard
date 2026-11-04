@@ -143,7 +143,7 @@ def test_names_editor_access(client_for, tournament):
 def test_teams_step_says_registration_comes_and_can_be_completed_with_none(host_client, started):
     _at(started, "teams")
     html = host_client.get(_url("team_list_all", started)).content.decode()
-    assert "data-wizard-teams-note" in html and "#524" in html
+    assert "data-wizard-teams-note" in html and "#524" not in html and "is planned" in html
     # Continue with no teams marks the step done.
     host_client.post(
         _url("setup_move", started), {"action": "continue", "step": "teams", "league": ""}
@@ -313,3 +313,97 @@ def test_league_todos_covered_by_a_wizard_step_show_once(started):
 def test_the_old_get_set_up_checklist_is_hidden_for_wizard_tournaments(host_client, started):
     html = host_client.get(_url("dashboard", started)).content.decode()
     assert "Get set up" not in html
+
+
+def test_every_page_loads_the_data_confirm_handler(host_client, started):
+    # V5-8: the join panel's "New link" / "Turn off" forms use data-confirm and the Participants
+    # step does not load join_link.js, so the handler must come from the base page.
+    _at(started, "people")
+    host_client.post(_url("referee_join_code", started), {"action": "enable"})
+    html = host_client.get(_url("staff_roles", started)).content.decode()
+    assert "data-confirm=" in html
+    assert "js/confirm_forms.js" in html
+
+
+def test_banner_badge_and_todo_list_share_one_count(host_client, started):
+    # V5-12: a skipped step stays open in the to-do list, so it stays in the count too.
+    from core.todo import TodoContext, tournament_todo
+
+    wizard.mark(started, "teams", wizard.SKIPPED)
+    started.refresh_from_db()
+    ctx = TodoContext.load(started, staff=None)
+    listed = [
+        item
+        for items in tournament_todo(started, staff=None, ctx=ctx).values()
+        for item in items
+        if item.key.startswith("wizard:") and item.state == "open"
+    ]
+    assert wizard.open_count(started) == len(listed)
+    page = host_client.get(_url("dashboard", started))
+    assert page.context["wizard_open"] == len(listed)
+
+
+def test_a_setup_step_to_do_cannot_be_dismissed(host_client, started):
+    response = host_client.post(_url("todo_dismiss", started), {"key": "wizard:teams"})
+    assert response.status_code == 403
+    assert not started.todo_dismissals.exists()
+
+
+def test_only_a_host_moves_the_wizard_cursor(started, rf):
+    # V5-14: a committee member saving a page the cursor is on must not advance it.
+    from tests.helpers import make_caller
+
+    _at(started, "leagues")
+    for role, moves in (("host", True), ("soccer.committee", False), ("scorer", False)):
+        request = rf.get("/")
+        request.user = make_caller(role, started)
+        assert wizard.on_step(request, started, "leagues") is moves, role
+
+
+def test_a_change_builds_on_the_stored_state_not_a_stale_copy(started):
+    # V5-15: two tabs: the second tab's tournament object is older than the row.
+    from core.models import Tournament
+
+    stale = Tournament.objects.get(pk=started.pk)
+    wizard.mark(started, "teams", wizard.DONE)  # another tab saved
+    wizard.save_series_meta(stale, {"7": {"groups": 3}})
+    fresh = Tournament.objects.get(pk=started.pk)
+    assert wizard.status(fresh, "teams") == wizard.DONE
+    assert wizard.series_meta(fresh) == {"7": {"groups": 3}}
+
+
+def test_close_is_guarded_and_every_move_names_its_save_button(host_client, started):
+    # V5-21 (and the save-every-form script of V5-20).
+    _at(started, "tables")
+    html = host_client.get(_url("field_list_all", started)).content.decode()
+    bar = html[html.index("data-wizard-bar") : html.index("<dialog")]
+    for action, label in (
+        ("back", "Save and go back"),
+        ("continue", "Save and continue"),
+        ("close", "Save and close"),
+    ):
+        at = bar.index(f'value="{action}"')
+        form = bar[bar.rindex("<form", 0, at) : at]
+        assert "data-wizard-guard" in form and f'data-wizard-label="{label}"' in form, action
+    script = Path("static/js/wizard.js").read_text()
+    assert "data-wizard-label" in script and "saveAllThen" in script
+    assert "(needs an earlier step first)" in html or 'class="wizard-pill' in html
+
+
+def test_league_todos_stay_for_staff_who_are_not_the_host(started):
+    # V5-26: the covering wizard to-do is the host's, so a committee member keeps the league's.
+    from core.scopes import staff_snapshot
+    from core.todo import TodoContext, tournament_todo
+    from tests.helpers import make_caller
+
+    league = LeagueFactory(tournament=started, abbrev="SV")
+    committee = staff_snapshot(make_caller("soccer.committee", started), started)
+    host = staff_snapshot(make_caller("host", started), started)
+
+    def keys(staff):
+        ctx = TodoContext.load(started, staff=staff)
+        grouped = tournament_todo(started, staff=staff, ctx=ctx)
+        return {item.key for items in grouped.values() for item in items}
+
+    assert f"league:{league.pk}:teams" in keys(committee)
+    assert f"league:{league.pk}:teams" not in keys(host)

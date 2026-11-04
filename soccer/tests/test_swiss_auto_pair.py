@@ -163,3 +163,21 @@ def test_an_automatically_paired_round_stays_internal_even_when_round_one_is_pub
     assert new.exists()
     assert not new.exclude(visibility=Visibility.INTERNAL).exists()
     assert not new.filter(publish_prompt_pending=True).exists()
+
+
+def test_v1_6_a_failing_plan_is_logged_and_swallowed(host, monkeypatch):
+    from soccer.fixtures import FixtureGenerationError
+    from soccer.views import swiss as swiss_views
+
+    stage = _stage(auto=True)
+    round_one = generate_swiss_round(stage)
+    last = _finish_round(round_one)
+    report_match(last, 1, 0)
+
+    def boom(_stage):
+        raise FixtureGenerationError("cannot be paired")
+
+    monkeypatch.setattr(swiss_views, "build_next_round_plan", boom)
+
+    assert auto_pair_next_round(last, actor=host) is None
+    assert _paired(stage) == 1

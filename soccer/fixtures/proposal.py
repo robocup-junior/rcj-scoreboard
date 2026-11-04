@@ -111,6 +111,10 @@ class FixtureProposal:
     # Planned rows the commit fills (by ``ProposedMatch.fills``), and those it deletes.
     planned: dict[int, PlannedRow] = field(default_factory=dict)
     dropped: list[PlannedRow] = field(default_factory=list)
+    # Automatic Swiss pairing (nobody previews it): rows it does not need are kept, cancelled,
+    # and referees stay on the rows it fills.
+    keep_planned: bool = False
+    kept: list[PlannedRow] = field(default_factory=list)
     # Swiss: later rounds the commit plans ahead as pairing-pending rows (round 1 only).
     later_rounds: int = 0
 
@@ -238,6 +242,7 @@ class GeneratedBracket(list):
         self.changed: list[str] = []
         self.needs_slot = 0
         self.unassigned = 0
+        self.kept: list[str] = []
 
     def notes(self) -> str:
         """A sentence for the host's flash; empty when the plan was kept as it was."""
@@ -270,10 +275,12 @@ def write_matches(stage, proposal: FixtureProposal) -> GeneratedBracket:
             .first()
         )
         if stage_round is None:
-            stage_round = StageRound.objects.create(stage=stage, index=proposal.round_index)
+            stage_round = StageRound.objects.create(
+                stage=stage, index=proposal.round_index, paired_at=timezone.now()
+            )
     result = GeneratedBracket()
     locked = {}
-    if proposal.planned or proposal.dropped:
+    if proposal.planned or proposal.dropped or proposal.kept:
         # The tournament lock is held; take the stage's match rows in pk order, the order
         # every schedule writer uses.
         locked = {
@@ -288,6 +295,13 @@ def write_matches(stage, proposal: FixtureProposal) -> GeneratedBracket:
         if row.pk in locked:
             locked.pop(row.pk).delete()
             result.deleted.append(row.described)
+    for row in proposal.kept:
+        # Not deleted: it keeps its time, table and referees, and no longer waits for teams.
+        if row.pk in locked:
+            kept = locked.pop(row.pk)
+            kept.status = Match.Status.CANCELLED
+            kept.save(update_fields=["status"])
+            result.kept.append(row.described)
     seats = {seat.key: seat for seat in proposal.seats}
     new_rows = []
     for m in proposal.matches:
@@ -327,7 +341,8 @@ def write_matches(stage, proposal: FixtureProposal) -> GeneratedBracket:
                 )
             # A referee on a planned row may have a conflict against a team just placed there.
             team_ids = {t.pk for t in (home, away) if t}
-            result.unassigned += len(unassign_conflicted_referees(match, team_ids))
+            if not proposal.keep_planned:
+                result.unassigned += len(unassign_conflicted_referees(match, team_ids))
         match.home_team, match.away_team = home, away
         match.home_placeholder = m.home_placeholder
         match.away_placeholder = m.away_placeholder

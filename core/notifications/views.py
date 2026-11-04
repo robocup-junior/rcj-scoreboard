@@ -590,13 +590,16 @@ class NotificationRemindersView(TournamentLockedPostMixin, CapabilityRequiredMix
             message = "The default reminders are back."
         else:
             try:
-                plan = plan_from_post(request.POST, tournament)
+                plan = plan_from_post(request.POST, tournament, previous=reminders.plan_of(conf))
             except reminders.ReminderError as exc:
                 messages.error(request, f"Nothing was saved. {exc}")
                 return redirect(_safe_next(request, self.url("tournament:notification_settings")))
             message = "Reminders saved."
         conf.reminder_plan = plan
-        conf.save()
+        if conf.pk is None:
+            conf.save()
+        else:
+            conf.save(update_fields=["reminder_plan"])
         messages.success(request, message)
         return redirect(_safe_next(request, self.url("tournament:notification_settings")))
 
@@ -610,11 +613,21 @@ def reminder_defaults() -> dict:
     }
 
 
-def plan_from_post(post, tournament) -> dict:
+def _listed_events(tournament):
+    """The one-off events the editor lists (at most 40): no series, venue or briefing."""
+    from core.team_event_models import VENUE_KINDS, TeamEvent
+
+    return (
+        TeamEvent.objects.filter(tournament=tournament, series="")
+        .exclude(kind__in=[*VENUE_KINDS, TeamEvent.Kind.BRIEFING])
+        .order_by("starts_at")[:40]
+    )
+
+
+def plan_from_post(post, tournament, previous=None) -> dict:
     """The plan a posted editor describes. ``offsets_<kind>``, ``minimum_<kind>`` (rows of
     ``__value``/``__unit``) and ``once_<event pk>`` (datetime-local inputs, tournament time)."""
     from core.models import tournament_tz
-    from core.team_event_models import TeamEvent
 
     offsets, floor = {}, {}
     for kind in reminders.KINDS:
@@ -623,18 +636,21 @@ def plan_from_post(post, tournament) -> dict:
         if low:
             floor[kind] = low
     tz = tournament_tz(tournament)
-    once = {}
-    for pk in TeamEvent.objects.filter(tournament=tournament).values_list("pk", flat=True):
+    listed = {str(event.pk) for event in _listed_events(tournament)}
+    # Events the editor did not show keep their stored times; only listed ones are replaced.
+    once = {
+        pk: times for pk, times in ((previous or {}).get("once") or {}).items() if pk not in listed
+    }
+    for pk in listed:
         times = reminders.parse_once(post, f"once_{pk}", tz)
         if times:
-            once[str(pk)] = times
+            once[pk] = times
     return {"offsets": offsets, "minimum": floor, "once": once}
 
 
 def reminder_context(tournament, conf) -> dict:
     """What the reminders editor shows: a block per kind, the one-off events, the minimum."""
     from core.models import tournament_tz
-    from core.team_event_models import VENUE_KINDS, TeamEvent
 
     plan_empty = not reminders.plan_of(conf)
     tz = tournament_tz(tournament)
@@ -662,9 +678,7 @@ def reminder_context(tournament, conf) -> dict:
                 for t in reminders.once_times(conf, event.pk)
             ],
         }
-        for event in TeamEvent.objects.filter(tournament=tournament, series="")
-        .exclude(kind__in=[*VENUE_KINDS, TeamEvent.Kind.BRIEFING])
-        .order_by("starts_at")[:40]
+        for event in _listed_events(tournament)
     ]
     return {
         "reminder_blocks": blocks,

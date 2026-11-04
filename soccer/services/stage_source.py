@@ -15,6 +15,7 @@ from soccer.services.auto_seed import (
     candidate_rows,
     capacity_for,
     preview_auto_seed,
+    source_played_matches,
     source_ranking,
 )
 
@@ -66,7 +67,7 @@ def default_source(stage: Stage) -> Stage | None:
 
 def source_has_results(source: Stage) -> bool:
     """No scheduled match left, and at least one result to rank by (an early end is allowed)."""
-    matches = Match.objects.filter(stage=source, is_bye=False)
+    matches = source_played_matches(source)
     return matches.exists() and not matches.filter(status=Match.Status.SCHEDULED).exists()
 
 
@@ -199,6 +200,6 @@ def expected_team_ids(stage: Stage):
     candidates = candidate_rows(stage.stage_type, source, rows)
     config = getattr(stage, "soccer_config", None)
     capacity = capacity_for(
-        stage.stage_type, config.se_bracket_size if config else None, source, candidates
+        stage.stage_type, config.se_bracket_size if config else None, config, candidates
     )
-    return {row.team.pk for row in candidates[:capacity]}, source
+    return {row.team.pk for row in take(config, candidates, capacity)}, source

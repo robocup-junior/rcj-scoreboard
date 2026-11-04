@@ -632,3 +632,18 @@ def test_the_snapshot_marks_can_only_pairs_as_unwanted(world):
     snap = build_snapshot(world.tournament, world.scope, FILL)
     assert snap.input.unwanted == {(only_can.pk, match.pk)}
     assert (wants.pk, match.pk) in snap.input.allowed
+
+
+def test_v1_11_a_plan_with_moves_offers_only_the_anyway_buttons(host_client, world):
+    match = world.match(0)
+    gone = world.referee(3)
+    MatchRefereeFactory(match=match, referee=gone)
+    gone.availability.all().delete()
+    world.referee(3.5)
+    draft = run_plan(world.tournament, world.scope, REPLAN, workers=1)
+
+    page = host_client.get(_url("referee_plan_preview", world.tournament, draft_pk=draft.pk))
+
+    html = page.content.decode()
+    assert 'name="confirm_moves"' in html and 'name="confirm_all"' in html
+    assert ">Apply selected</button>" not in html and ">Apply all</button>" not in html

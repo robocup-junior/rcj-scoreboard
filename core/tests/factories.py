@@ -2,6 +2,7 @@ import datetime
 import io
 
 import factory
+from django.utils import timezone
 
 from core.regions import RCJ_REGIONS
 
@@ -122,6 +123,7 @@ class StageRoundFactory(factory.django.DjangoModelFactory):
 
     stage = factory.SubFactory(StageFactory)
     index = factory.Sequence(lambda n: n + 1)
+    paired_at = factory.LazyFunction(timezone.now)
 
 
 class VolunteerRoleFactory(factory.django.DjangoModelFactory):

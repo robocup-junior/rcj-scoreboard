@@ -5,6 +5,13 @@ from django.conf import settings
 from django.db import migrations, models
 
 
+def switch_off_for_existing(apps, schema_editor):
+    # V5-2: existing tournaments did not choose volunteer requests, so they start with them
+    # off; only tournaments created from now on get the model defaults.
+    Tournament = apps.get_model("core", "Tournament")
+    Tournament.objects.update(accept_volunteer_requests=False, volunteers_may_decide_requests=False)
+
+
 class Migration(migrations.Migration):
 
     dependencies = [
@@ -22,6 +29,7 @@ class Migration(migrations.Migration):
             name='volunteers_may_decide_requests',
             field=models.BooleanField(default=True, help_text="Besides hosts and the committees of the requested leagues' sports, the tournament's other volunteers may accept or decline a volunteer request.", verbose_name='Volunteers may decide volunteer requests'),
         ),
+        migrations.RunPython(switch_off_for_existing, migrations.RunPython.noop),
         migrations.CreateModel(
             name='VolunteerRequest',
             fields=[
