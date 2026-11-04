@@ -131,6 +131,14 @@ class NotifierStatus(models.Model):
         age = self.age_seconds(now)
         return age is None or age > settings.NOTIFIER_STALE_SECONDS
 
+    def planning_failed(self) -> bool:
+        """The latest pass hit a planner error (not a normal "Stopped: ..." early stop)."""
+        return (
+            self.last_error_at is not None
+            and self.last_error_at == self.last_pass_at
+            and not self.last_error.startswith("Stopped:")
+        )
+
 
 def _new_manage_token() -> str:
     return secrets.token_urlsafe(32)

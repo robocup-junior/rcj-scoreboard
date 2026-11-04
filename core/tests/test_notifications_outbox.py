@@ -267,3 +267,29 @@ def test_two_passes_in_a_row_send_once(tourney):
     run_pass()
     run_pass()
     assert len(mail.outbox) == 1
+
+
+def test_check_fails_while_the_last_pass_had_a_planner_error(tourney):
+    """V2-13: a green heartbeat is not enough when planning is broken."""
+
+    def planner(now):
+        raise RuntimeError("planner broke")
+
+    PLANNERS.append(planner)
+    try:
+        run_pass()
+    finally:
+        PLANNERS.remove(planner)
+    with pytest.raises(SystemExit):
+        call_command("send_due_notifications", "--check")
+    run_pass()  # healthy pass: the check is green again
+    call_command("send_due_notifications", "--check")
+
+
+@override_settings(NOTIFY_EMAILS_PER_HOUR=1)
+def test_check_stays_green_when_only_the_hourly_fuse_stopped_the_pass(tourney):
+    queue(tourney, email="r1@example.test")
+    queue(tourney, email="r2@example.test")
+    run_pass()
+    assert "Stopped" in NotifierStatus.get().last_error
+    call_command("send_due_notifications", "--check")
