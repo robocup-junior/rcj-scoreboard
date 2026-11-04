@@ -31,6 +31,14 @@
   {% include "referee/_match_rows.html" with assignments=unscheduled %}
 {% endif %}
 
+{% if league_rounds %}
+  <h3 class="h5 mt-4 mb-2" id="round-schedule">Round schedule</h3>
+  <p class="small text-muted">When each round of your league{{ league_rounds|length|pluralize }} runs, from its matches.</p>
+  {% for entry in league_rounds %}
+    {% include "referee/_round_schedule.html" %}
+  {% endfor %}
+{% endif %}
+
 {% if past %}
   <details class="mt-4">
     <summary class="h5">Past matches ({{ past|length }})</summary>

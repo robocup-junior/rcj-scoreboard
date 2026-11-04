@@ -43,6 +43,7 @@ from soccer.models import (
     Match,
     ScheduleTemplate,
 )
+from soccer.overall_results import final_ranking_context
 from soccer.published import published_view
 from soccer.scoring import counted_note_context
 from soccer.services.advance import advance_state
@@ -240,6 +241,8 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
             if featured.stage_type == STAGE_TYPE_SINGLE_ELIM:
                 featured_ranking = ranking.final_ranking(featured)
                 ctx["featured_ranking"] = featured_ranking if featured_ranking.has_results else None
+                ctx["final_ready"] = bool(featured_ranking.complete and featured is stages[-1])
+                ctx.update(final_ranking_context(self.league, self.staff.caps(self.league)))
             else:
                 ctx["featured_standings_rows"] = standings.compute(featured)
                 ctx.update(

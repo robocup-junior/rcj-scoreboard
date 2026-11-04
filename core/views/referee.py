@@ -271,8 +271,17 @@ class _ScheduleMixin:
             unscheduled=unscheduled,
             past=past,
             events=self.staff_events(referee),
+            league_rounds=self.league_rounds(assignments),
         )
         return ctx
+
+    def league_rounds(self, assignments):
+        """The overall round schedule of the leagues this referee works in (D-W-20)."""
+        from soccer.round_schedule import league_round_schedules
+
+        leagues = {a.match.stage.league_id: a.match.stage.league for a in assignments}
+        ordered = sorted(leagues.values(), key=lambda lg: (lg.order, lg.abbrev))
+        return league_round_schedules(ordered, working=self.sees_working_values())
 
     def sees_working_values(self) -> bool:
         """A referee's own list follows the published version (P-3); only the staff pages do not."""

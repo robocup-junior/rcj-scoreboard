@@ -338,12 +338,15 @@
   <div class="panel">
     <div class="panel-head">
       <div class="panel-title">
-        {% if featured_ranking.complete %}Final ranking{% else %}Ranking so far{% endif %} <span class="muted">· {{ featured_stage.name }}</span>
+        {% if featured_ranking.complete and final_visible %}Final ranking{% else %}Ranking so far{% endif %} <span class="muted">· {{ featured_stage.name }}</span>
       </div>
-      <a class="btn btn-sm"
-         href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=featured_stage.pk %}">
-        Full ranking
-      </a>
+      <span class="d-inline-flex gap-2 align-items-center">
+        {% include "soccer/standings/_publish_final.html" %}
+        <a class="btn btn-sm"
+           href="{% url 'soccer:stage_standings' slug=tournament.slug abbrev=league.abbrev pk=featured_stage.pk %}">
+          Full ranking
+        </a>
+      </span>
     </div>
     {% include "soccer/standings/_ranking_table.html" with ranking=featured_ranking only %}
   </div>

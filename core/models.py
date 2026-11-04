@@ -748,6 +748,15 @@ class League(models.Model):
         default="",
         help_text="Which standard league of the catalog this is (core.league_catalog).",
     )
+    final_ranking_published_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        editable=False,
+        help_text=(
+            "When a host published the league's final ranking (D-V4-14); empty means internal: "
+            "the public sees live standings only."
+        ),
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

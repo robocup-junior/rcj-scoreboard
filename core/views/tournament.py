@@ -131,9 +131,10 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         ctx["dates_in_past"] = (
             self.tournament.end_date < datetime.now(tournament_tz(self.tournament)).date()
         )
-        ctx["is_catigoal_import"] = bool(
-            (self.tournament.external_ref or {}).get("catigoal", {}).get("slug")
-        )
+        catigoal_slug = (self.tournament.external_ref or {}).get("catigoal", {}).get("slug")
+        ctx["is_catigoal_import"] = bool(catigoal_slug)
+        if catigoal_slug and Cap.TOURNAMENT_CATIGOAL_REFRESH in self.staff.caps():
+            ctx["catigoal_refresh_note"] = catigoal_refresh_note_for(self.tournament, catigoal_slug)
         if Cap.TOURNAMENT_SETTINGS in self.staff.caps():
             # A tournament with a setup wizard shows its banner and to-dos instead of the
             # older getting-started checklist.
@@ -220,6 +221,25 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         except ImportError:
             return None
         return own_toggle(user, self.tournament) if has_extra_role(user, self.tournament) else None
+
+
+def catigoal_refresh_note_for(tournament, slug) -> str:
+    """What the dashboard's "Refresh from CatiGoal" replaces, in numbers (D-V1-15): only
+    matches that came from CatiGoal and are still scheduled are overwritten from the feed."""
+    from soccer.models import Match
+
+    matches = Match.objects.filter(stage__league__tournament=tournament)
+    imported = matches.filter(external_ref__has_key="catigoal")
+    overwritable = imported.filter(status=Match.Status.SCHEDULED).count()
+    played = imported.exclude(status=Match.Status.SCHEDULED).count()
+    own = matches.exclude(external_ref__has_key="catigoal").count()
+    return (
+        f"Refresh from CatiGoal ({slug})? Times, tables and teams of {overwritable} "
+        f"imported match{'es' if overwritable != 1 else ''} that are still scheduled are replaced "
+        f"with the current CatiGoal values. {played} played or closed imported "
+        f"match{'es' if played != 1 else ''} and {own} match{'es' if own != 1 else ''} added here "
+        "are not touched. New CatiGoal matches are added. You see the counts of what changed afterwards."
+    )
 
 
 class SetupChecklistToggleView(CapabilityRequiredMixin, View):

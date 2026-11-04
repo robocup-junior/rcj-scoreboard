@@ -46,6 +46,12 @@ class SoccerData:
     hand_in_links: dict[int, HandInLinks]
     #: ``(team id, earlier match, later match)``: a team in two places at once (red, M-C4b).
     double_booked: list = field(default_factory=list)
+    #: ``{league_id: NextRound}``: the next upcoming round with matches still internal (D-W-34).
+    next_rounds: dict = field(default_factory=dict)
+    #: ``{league_id: published}`` of the final ranking (D-V4-14).
+    final_ranking_state: dict = field(default_factory=dict)
+    #: ``{league_id: disclosed}`` of the award ranking (D-V4-14).
+    awards_published: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -73,6 +79,50 @@ def _hand_in_links(league_ids) -> dict[int, HandInLinks]:
         info.required |= requirement == DocumentConfig.Requirement.REQUIRED
         if deadline and (info.earliest_deadline is None or deadline < info.earliest_deadline):
             info.earliest_deadline = deadline
+    return out
+
+
+@dataclass
+class NextRound:
+    stage: Stage
+    title: str
+    internal: int
+    total: int
+    first_start: datetime | None
+
+
+def next_rounds_to_publish(stages_by_league) -> dict[int, NextRound]:
+    """For each league the first round (stage order, then round order) that still has an
+    internal match a host could publish and is not completely played yet. Whether times,
+    tables or opponents are known does not matter: the host decides (D-W-34)."""
+    from soccer.models import Match
+    from soccer.stage_sections import sections
+
+    stages = [s for group in stages_by_league.values() for s in group]
+    if not stages:
+        return {}
+    by_stage: dict[int, list] = {}
+    for match in (
+        Match.objects.filter(stage__in=stages, is_bye=False)
+        .select_related("stage_round")
+        .order_by("sequence", "id")
+    ):
+        by_stage.setdefault(match.stage_id, []).append(match)
+    out: dict[int, NextRound] = {}
+    for league_id, group in stages_by_league.items():
+        for stage in group:
+            for title, matches in sections(stage, by_stage.get(stage.pk, [])):
+                live = [m for m in matches if m.status != Match.Status.CANCELLED]
+                internal = [m for m in live if not m.is_published]
+                if not internal or all(m.status in Match.REPORTED_STATUSES for m in live):
+                    continue
+                starts = [m.scheduled_start for m in live if m.scheduled_start]
+                out[league_id] = NextRound(
+                    stage, title, len(internal), len(live), min(starts) if starts else None
+                )
+                break
+            if league_id in out:
+                break
     return out
 
 
@@ -130,7 +180,16 @@ def load(ctx: TodoContext) -> SoccerData:
         .values_list("referees_per_match", flat=True)
         .first()
     )
+    from soccer.overall_results import awards_published, final_ranking_published
+
+    soccer_stages = {
+        league.pk: [s for s in ctx.stages_by_league.get(league.pk, []) if s.league_app == "soccer"]
+        for league in leagues
+    }
     return SoccerData(
+        next_rounds=next_rounds_to_publish(soccer_stages),
+        final_ranking_state={league.pk: final_ranking_published(league) for league in leagues},
+        awards_published={league.pk: awards_published(ctx.tournament) for league in leagues},
         double_booked=team_overlaps(ctx.tournament),
         # Only people with a role read the unpublished-changes count (V8-20).
         summaries=fixture_summaries(stages, with_changes=ctx.staff is None or ctx.staff.has_role),
@@ -271,7 +330,119 @@ def _with_stages(out, league, ctx, data, stages) -> list[TodoItem]:
     for index, stage in enumerate(stages):
         out.extend(_stage_items(league, stage, index, follower.get(stage), stages, ctx, data))
     out.extend(_double_booked_items(league, stages, ctx, data))
+    out.extend(_publish_next_round_items(league, stages, ctx, data))
+    out.extend(_overall_results_items(league, stages, ctx, data))
     return out
+
+
+def _publish_next_round_items(league, stages, ctx, data) -> list[TodoItem]:
+    """D-W-34: always a to-do to publish the next upcoming round, even when its information is
+    not complete (a match without a time reads "to be scheduled" to teams)."""
+    if not stages:
+        return []
+    nxt = data.next_rounds.get(league.pk)
+    kw = {"slug": ctx.tournament.slug, "abbrev": league.abbrev}
+    if nxt is None:
+        if not any(data.summaries.get(s.pk) for s in stages):
+            return []
+        return [
+            ctx.item(
+                key=f"league:{league.pk}:publish_next_round",
+                league=league,
+                stage=None,
+                phase=PHASE_STAGES + len(stages) * PHASE_STAGE_STEP,
+                step="publish_next_round",
+                title="No upcoming round is waiting to be published",
+                hint="Every upcoming round is published. A new round shows up here once it exists.",
+                url=reverse("soccer:stage_publish", kwargs={**kw, "pk": stages[-1].pk}),
+                cap=Cap.SCHEDULE_EDIT,
+                required=False,
+                due=None,
+                done=True,
+            )
+        ]
+    index = stages.index(nxt.stage) if nxt.stage in stages else 0
+    return [
+        ctx.item(
+            key=f"league:{league.pk}:publish_next_round",
+            league=league,
+            stage=nxt.stage,
+            phase=PHASE_STAGES + index * PHASE_STAGE_STEP + 3,
+            step="publish_next_round",
+            title=f"Publish the next round ({nxt.title})",
+            hint=(
+                f"{nxt.internal} of {nxt.total} match{'es' if nxt.total != 1 else ''} in "
+                f"{nxt.stage.name} {'is' if nxt.internal == 1 else 'are'} internal. You can "
+                "publish before everything is known: a match without a time reads "
+                "\u201cto be scheduled\u201d."
+            ),
+            url=reverse("soccer:stage_publish", kwargs={**kw, "pk": nxt.stage.pk}),
+            cap=Cap.SCHEDULE_EDIT,
+            required=False,
+            due=nxt.first_start,
+            done=False,
+            ready=True,
+        )
+    ]
+
+
+def _overall_results_items(league, stages, ctx, data) -> list[TodoItem]:
+    """D-V4-14: the final ranking and the awards stay internal until a host publishes them."""
+    if not stages:
+        return []
+    last = stages[-1]
+    summary = data.summaries.get(last.pk)
+    complete = summary is not None and summary.is_complete
+    index = len(stages) - 1
+    kw = {"slug": ctx.tournament.slug, "abbrev": league.abbrev}
+    published = data.final_ranking_state.get(league.pk, False)
+    awards = data.awards_published.get(league.pk, False)
+    return [
+        ctx.item(
+            key=f"league:{league.pk}:publish_final_ranking",
+            league=league,
+            stage=last,
+            phase=PHASE_STAGES + index * PHASE_STAGE_STEP + 8,
+            step="publish_final_ranking",
+            title="Publish the final ranking",
+            hint=(
+                "Published: everyone sees it as the final ranking."
+                if published
+                else (
+                    "Review it on the standings page, fix results if needed, then publish. "
+                    "Until then the public sees the live standings only."
+                    if complete
+                    else "Ready once the last stage is complete."
+                )
+            ),
+            url=reverse("soccer:stage_standings", kwargs={**kw, "pk": last.pk}),
+            cap=Cap.SCHEDULE_EDIT,
+            required=True,
+            due=None,
+            done=published,
+            ready=complete,
+        ),
+        ctx.item(
+            key=f"league:{league.pk}:publish_awards",
+            league=league,
+            stage=last,
+            phase=PHASE_STAGES + index * PHASE_STAGE_STEP + 9,
+            step="publish_awards",
+            title="Publish the awards",
+            hint=(
+                "Published: the award ranking is visible to everyone."
+                if awards
+                else "Review the award ranking and the entered scores, then publish. "
+                "Internal until you do."
+            ),
+            url=reverse("soccer:award_ranking", kwargs=kw),
+            cap=Cap.DOCS_CONFIGURE,
+            required=True,
+            due=None,
+            done=awards,
+            ready=complete,
+        ),
+    ]
 
 
 def _double_booked_items(league, stages, ctx, data) -> list[TodoItem]:

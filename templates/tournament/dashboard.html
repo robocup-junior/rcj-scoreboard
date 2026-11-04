@@ -4,7 +4,6 @@
 {% block tournament_actions %}
   {% if "schedule.view" in caps %}<a class="btn" href="{% url 'tournament:calendar' slug=tournament.slug %}">Calendar</a>{% endif %}
   <a class="btn" href="{% url 'tournament:field_list_all' slug=tournament.slug %}">Fields</a>
-  {% if "schedule.view" in caps %}<a class="btn" href="{% url 'tournament:calendar' slug=tournament.slug %}">Calendar</a>{% endif %}
   {% if "tournament.settings" in caps %}
     <a class="btn" href="{% url 'tournament:edit' slug=tournament.slug %}">Edit</a>
     <a class="btn" href="{% url 'tournament:schedule_settings' slug=tournament.slug %}">Schedule</a>
@@ -13,15 +12,15 @@
       <form method="post" action="{% url 'tournament:setup_checklist_toggle' slug=tournament.slug %}"
             class="d-inline">
         {% csrf_token %}
-        <button type="submit" class="btn">Setup checklist</button>
+        <button type="submit" class="btn btn-sm btn-link" title="Shortcut. The same switch is in Edit: Hide the setup checklist on the dashboard.">Show the setup checklist</button>
       </form>
     {% endif %}
   {% endif %}
   {% if is_catigoal_import and "tournament.catigoal.refresh" in caps %}
     <form method="post" action="{% url 'tournament:catigoal_refresh' slug=tournament.slug %}"
-          class="d-inline">
+          class="d-inline" data-confirm="{{ catigoal_refresh_note }}">
       {% csrf_token %}
-      <button type="submit" class="btn"
+      <button type="submit" class="btn" data-catigoal-refresh
               title="Re-fetch the latest data from CatiGoal and sync it here">
         ↻ Refresh from CatiGoal
       </button>
@@ -56,6 +55,7 @@
           {% endif %}
         </form>
       {% endif %}
+      <div class="small text-muted w-100">A shortcut: the same setting is in <a href="{% url 'tournament:edit' slug=tournament.slug %}">Edit</a> (Public).</div>
       <div class="mt-1"><span class="small text-muted">Public link</span>
         <input class="form-control form-control-sm d-inline-block mono" style="width:min(28rem,100%)" readonly aria-label="Public link" data-public-link value="{{ request.scheme }}://{{ request.get_host }}{% url 'tournament:dashboard' slug=tournament.slug %}" onfocus="this.select()">
         {% if not tournament.is_public %}<span class="small text-muted">(works for visitors once the tournament is public)</span>{% endif %}
@@ -84,7 +84,7 @@
 
 {% if decidable_requests %}
   <div class="panel" aria-labelledby="decide-title">
-    <div class="panel-head"><div class="panel-title" id="decide-title">Volunteer requests <span class="muted">· {{ decidable_requests|length }}</span></div></div>
+    <div class="panel-head"><div class="panel-title" id="decide-title">Volunteer requests <span class="muted">· {{ decidable_requests|length }}</span></div><a class="btn btn-sm" href="{% url 'tournament:referee_list' slug=tournament.slug %}#volunteer-requests" title="The requests live on the Referees page; this is a shortcut">Open on Referees</a></div>
     <div class="panel-body">
       {% for req in decidable_requests %}
         {% url 'tournament:volunteer_request_decide' slug=tournament.slug pk=req.pk as decide_action %}

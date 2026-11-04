@@ -140,7 +140,7 @@ class TestDashboard:
         assert tournament.setup_checklist_hidden
         body = client.get(self._url(tournament)).content
         assert b"Get set up" not in body
-        assert b"Setup checklist" in body
+        assert b"Show the setup checklist" in body
         client.post(toggle)
         tournament.refresh_from_db()
         assert not tournament.setup_checklist_hidden

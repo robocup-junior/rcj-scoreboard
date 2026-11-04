@@ -156,6 +156,10 @@ def test_the_last_stage_table_is_labelled_final_ranking_once_complete(
 ):
     """W-32: with no finals stage the table is the final ranking, and the page says so."""
     completed(stage, *entered_teams(stage, "Alpha", "Bravo"), 2, 0)
+    # Published by hand (D-V4-14): the public reads live standings until then.
+    assert "Final ranking" not in body(client, stage)
+    stage.league.final_ranking_published_at = timezone.now()
+    stage.league.save(update_fields=["final_ranking_published_at"])
     assert "Final ranking" in body(client, stage)
 
 
@@ -300,6 +304,8 @@ def _played_final(public_tournament, *, finish=True):
 
 def test_finished_knockout_shows_its_final_ranking(client, public_tournament):
     stage = _played_final(public_tournament)
+    stage.league.final_ranking_published_at = timezone.now()
+    stage.league.save(update_fields=["final_ranking_published_at"])
     html = body(client, stage)
     assert "Final ranking" in html and "Ranking so far" not in html
     assert "No standings to show" not in html

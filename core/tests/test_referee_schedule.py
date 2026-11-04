@@ -163,3 +163,34 @@ def test_home_upcoming_lists_all_tournaments_soonest_first(client):
     assert ref_b.tournament.name in html
     assert field.short_name in html
     assert html.index("2027-01-01 09:00") < html.index("2027-02-01 09:00")
+
+
+def test_my_matches_shows_the_leagues_round_schedule(client, public_tournament):
+    """D-W-20: besides the referee's own matches, each round's time span of the league."""
+    from core.tests.factories import StageFactory as _Stage
+    from soccer.models import STAGE_TYPE_SWISS
+    from soccer.tests.factories import SoccerStageConfigFactory
+
+    user = UserFactory()
+    ref = RefereeFactory(tournament=public_tournament, user=user)
+    league = LeagueFactory(tournament=public_tournament)
+    stage = _Stage(league=league, stage_type=STAGE_TYPE_SWISS, name="Swiss")
+    SoccerStageConfigFactory(stage=stage, swiss_rounds=2)
+    from core.models import StageRound
+
+    round1, round2 = (StageRound.objects.create(stage=stage, index=i) for i in (1, 2))
+    ten = datetime.timedelta(minutes=10)
+    mine = MatchFactory(stage=stage, stage_round=round1, scheduled_start=at(3, 1, 9), duration=ten)
+    MatchFactory(stage=stage, stage_round=round1, scheduled_start=at(3, 1, 11), duration=ten)
+    MatchFactory(stage=stage, stage_round=round2, scheduled_start=None)
+    MatchFactory(
+        stage=stage, stage_round=round2, scheduled_start=at(3, 2, 14), visibility="internal"
+    )
+    MatchRefereeFactory(referee=ref, match=mine)
+    client.force_login(user)
+    page = client.get(my_matches_url(public_tournament)).content.decode()
+    assert "Round schedule" in page
+    assert "2027-03-01 09:00 &ndash; 11:10" in page
+    # Round 2 has only an unscheduled published match; the internal one stays hidden.
+    assert "Round 2" in page and "to be scheduled" in page
+    assert "2027-03-02" not in page

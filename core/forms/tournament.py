@@ -195,6 +195,7 @@ class TournamentUpdateForm(forms.ModelForm):
             "referees_may_decide_requests",
             "description",
             "default_roles_for_self_added",
+            "setup_checklist_hidden",
         ]
         widgets = {
             "start_date": _DATE_RANGE_START,
@@ -204,6 +205,7 @@ class TournamentUpdateForm(forms.ModelForm):
         }
         labels = {
             **_DAY_WINDOW_LABELS,
+            "setup_checklist_hidden": "Hide the setup checklist on the dashboard",
             "default_roles_for_self_added": (
                 "Also apply to people who added themselves or were added by another volunteer"
             ),
