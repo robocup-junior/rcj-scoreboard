@@ -9,6 +9,7 @@ from core.affiliation import OrganizationsField, add_regions_fields, clean_regio
 from core.csv_import import MAX_ROWS
 from core.forms.datetime import TournamentDateTimeField
 from core.models import League, Team
+from core.widgets import SelectListCheckboxes
 from soccer.assignments import (
     conflicted_assignments,
     settle_affiliation_conflicts,
@@ -66,7 +67,7 @@ class ConflictTeamsField(forms.TypedMultipleChoiceField):
     """Team checkboxes; ``also_valid`` ids (existing conflicts) pass without being offered."""
 
     def __init__(self, **kwargs):
-        super().__init__(coerce=int, widget=forms.CheckboxSelectMultiple, **kwargs)
+        super().__init__(coerce=int, widget=SelectListCheckboxes, **kwargs)
         self.also_valid: frozenset[str] = frozenset()
 
     def valid_value(self, value):
