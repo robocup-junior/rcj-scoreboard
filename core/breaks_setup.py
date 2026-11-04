@@ -4,7 +4,8 @@ Ticking a line makes ordinary calendar events (``TeamEvent``), which the host th
 moves on the calendar. Lines: lunch every day, the opening and the closing ceremony, and a
 referee briefing for each discipline that has a league. Each line has an editable start time;
 the opening ceremony defaults to one hour after the day starts. Adding never deletes and never
-duplicates: a line whose event (same name, same day) is already there is shown as present.
+duplicates: a line whose event (same name and day, or made by this step for that day and since
+renamed or moved) is already there is shown as present.
 """
 
 from __future__ import annotations
@@ -16,6 +17,9 @@ from dataclasses import dataclass
 from django.db import transaction
 
 from core.models import League, TeamEvent
+
+#: The ``external_ref`` key that marks an event this step made: ``{"line": key, "day": ISO}``.
+TAG = "setup_line"
 
 #: The day when the tournament gives no hours.
 FALLBACK_START = datetime.time(9, 0)
@@ -127,6 +131,15 @@ def lines(tournament) -> list[Line]:
             for e in existing
             if e.name == name and e.kind == kind
         }
+        # Events this step made carry a tag, so one the host renamed or moved still counts as
+        # there on the day it was made for, and a re-run skips it (V5-17).
+        for e in existing:
+            tag = (e.external_ref or {}).get(TAG)
+            if isinstance(tag, dict) and tag.get("line") == key:
+                try:
+                    have.add(datetime.date.fromisoformat(tag.get("day", "")))
+                except ValueError:
+                    pass
         out.append(
             Line(
                 key,
@@ -186,6 +199,7 @@ def create(tournament, chosen: dict[str, str]) -> tuple[list[TeamEvent], list[st
                 starts_at=starts,
                 ends_at=ends,
                 disciplines=line.discipline,
+                external_ref={TAG: {"line": line.key, "day": starts.date().isoformat()}},
                 visibility=(
                     TeamEvent.Visibility.DRAFT
                     if line.kind == TeamEvent.Kind.BRIEFING

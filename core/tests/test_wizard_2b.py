@@ -374,3 +374,20 @@ def test_reminders_that_are_only_suggested_count_as_unsaved(host_client, started
     )
     html = host_client.get(_url("notification_settings", started)).content.decode()
     assert "data-wizard-unsaved" not in html[html.index("reminders-title") :][:400]
+
+
+def test_a_renamed_or_moved_event_is_not_made_again(host_client, started):
+    # V5-17: a re-run matches the events this step made by their tag, not only by name.
+    data = {"line": ["opening", "lunch"]}
+    host_client.post(_url("setup_breaks_add", started), data)
+    opening = started.team_events.get(name="Opening ceremony")
+    lunch = started.team_events.filter(name="Lunch").first()
+    opening.name = "Welcome"
+    opening.save()
+    lunch.starts_at += datetime.timedelta(days=1)
+    lunch.ends_at += datetime.timedelta(days=1)
+    lunch.save()
+    count = started.team_events.count()
+    host_client.post(_url("setup_breaks_add", started), data)
+    assert started.team_events.count() == count
+    assert not started.team_events.filter(name="Opening ceremony").exists()
