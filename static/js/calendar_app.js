@@ -923,7 +923,24 @@
     verb.addEventListener('change', sync);
     root.addEventListener('rcj-calendar-selection', sync);
     go.type = 'button';
-    go.addEventListener('click', async () => {
+    // D-V1-15: publishing changes or taking matches back says which matches it replaces.
+    const names = (list) => (list.length > 8 ? list.slice(0, 8).map((s) => s.item.code).join(', ') + ` and ${list.length - 8} more`
+      : list.map((s) => s.item.code).join(', '));
+    const warning = () => {
+      const sel = picked(), changed = sel.filter((s) => s.item.pub === 'changed'), live = sel.filter((s) => s.item.pub !== 'internal');
+      if (verb.value === 'publish' && changed.length) {
+        return `Publishing replaces what teams and the public see for ${changed.length} match${changed.length === 1 ? '' : 'es'} (${names(changed)}) with their current times, tables and teams. Teams and followers are told about the changes.`;
+      }
+      if (verb.value === 'unpublish' && live.length) {
+        return `${live.length} published match${live.length === 1 ? '' : 'es'} (${names(live)}) become internal: teams and the public no longer see ${live.length === 1 ? 'it' : 'them'} and the published version is dropped.`;
+      }
+      return '';
+    };
+    go.addEventListener('click', () => {
+      const ask = warning();
+      if (ask && window.rcjConfirm) window.rcjConfirm(ask, run); else run();
+    });
+    const run = async () => {
       const ids = picked().map((s) => s.id);
       if (!ids.length) return;
       go.disabled = true;
@@ -936,7 +953,7 @@
         toast('Could not reach the server. Nothing was changed; try again.', 'bad');
       }
       sync();
-    });
+    };
     sync();
   })();
 

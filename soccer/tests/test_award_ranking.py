@@ -210,3 +210,34 @@ def test_query_count_is_fixed_per_league(league):
     few = count()
     TeamFactory.create_batch(20, league=league)
     assert count() == few
+
+
+def test_organizer_override_needs_a_reason_shows_and_resets(client, league):
+    from auditlog.models import LogEntry
+
+    host = UserFactory()
+    TournamentMembership.objects.create(user=host, tournament=league.tournament, role="host")
+    client.force_login(host)
+    team = TeamFactory(league=league)
+    kw = {"slug": league.tournament.slug, "abbrev": "SOC"}
+    url = reverse("soccer:award_ranking_override", kwargs=kw)
+    client.post(url, {"team": team.pk, "total": "42", "reason": "", "action": "set"})
+    league.tournament.refresh_from_db()
+    assert "overrides" not in league.tournament.award_scoring  # a reason is required
+    client.post(url, {"team": team.pk, "total": "42", "reason": "Jury recount", "action": "set"})
+    page = client.get(reverse("soccer:award_ranking", kwargs=kw)).content.decode()
+    assert "overridden" in page and "Jury recount" in page and "42" in page
+    assert ar.award_ranking(league).rows[0].computed_total is not None
+    assert any(
+        "Jury recount" in (entry.additional_data or {}).get("override", "")
+        for entry in LogEntry.objects.all()
+    )
+    # saving the points keeps it
+    client.post(
+        reverse("soccer:award_ranking_settings", kwargs=kw), {"top_points": "10", "base": "20"}
+    )
+    league.tournament.refresh_from_db()
+    assert str(team.pk) in league.tournament.award_scoring["overrides"]
+    client.post(url, {"team": team.pk, "action": "reset"})
+    league.tournament.refresh_from_db()
+    assert league.tournament.award_scoring["overrides"] == {}

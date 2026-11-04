@@ -56,6 +56,9 @@
     no.focus();
   }
 
+  // For scripts that act without a form (the calendar's publish button).
+  window.rcjConfirm = ask;
+
   document.addEventListener("submit", function (e) {
     var form = e.target;
     if (approved.has(form)) {

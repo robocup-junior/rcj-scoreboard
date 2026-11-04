@@ -176,11 +176,9 @@ def test_my_matches_shows_the_leagues_round_schedule(client, public_tournament):
     league = LeagueFactory(tournament=public_tournament)
     stage = _Stage(league=league, stage_type=STAGE_TYPE_SWISS, name="Swiss")
     SoccerStageConfigFactory(stage=stage, swiss_rounds=2)
-    from core.models import StageRound  # noqa: PLC0415
+    from core.models import StageRound
 
-    round1, round2 = (
-        StageRound.objects.create(stage=stage, index=i) for i in (1, 2)
-    )
+    round1, round2 = (StageRound.objects.create(stage=stage, index=i) for i in (1, 2))
     ten = datetime.timedelta(minutes=10)
     mine = MatchFactory(stage=stage, stage_round=round1, scheduled_start=at(3, 1, 9), duration=ten)
     MatchFactory(stage=stage, stage_round=round1, scheduled_start=at(3, 1, 11), duration=ten)

@@ -12,6 +12,27 @@
 
   // One place that reads the ticks: the apply button, and each section header (ticked when all
   // its matches are, half-way when some are).
+  // D-V1-15: an action that replaces what teams see says what it replaces, with the names.
+  function names(list) {
+    var labels = list.map(function (c) { return c.dataset.label; });
+    return labels.length > 8 ? labels.slice(0, 8).join(", ") + " and " + (labels.length - 8) + " more" : labels.join(", ");
+  }
+  function confirmText(verb) {
+    var ticked = boxes().filter(function (c) { return c.checked; });
+    var changed = ticked.filter(function (c) { return c.dataset.state === "changed"; });
+    var published = ticked.filter(function (c) { return c.dataset.state !== "internal"; });
+    if (verb === "publish" && changed.length) {
+      return "Publishing replaces what teams and the public see for " + changed.length + " match" +
+        (changed.length === 1 ? "" : "es") + " (" + names(changed) + ") with their current times, tables and teams. " +
+        "Teams and followers are told about the changes.";
+    }
+    if (verb === "unpublish" && published.length) {
+      return published.length + " published match" + (published.length === 1 ? "" : "es") + " (" + names(published) +
+        ") become internal: teams and the public no longer see " + (published.length === 1 ? "it" : "them") +
+        " and the published version is dropped.";
+    }
+    return "";
+  }
   function sync() {
     var n = boxes().filter(function (c) { return c.checked; }).length;
     var verb = document.getElementById("publish-verb");
@@ -19,6 +40,9 @@
     button.disabled = n === 0;
     // W-28: the button names what it will do and how many matches it covers.
     if (name) button.textContent = n ? name + " (" + n + " selected)" : name + " (tick matches first)";
+    button.removeAttribute("data-confirm-button");
+    var ask = confirmText(verb ? verb.value : "");
+    if (ask && n) button.setAttribute("data-confirm-button", ask);
     heads().forEach(function (head) {
       var rows = group(head), n = rows.filter(function (c) { return c.checked; }).length;
       head.checked = rows.length > 0 && n === rows.length;

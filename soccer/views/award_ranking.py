@@ -104,6 +104,11 @@ class AwardRankingSettingsView(CapabilityRequiredMixin, LeagueScopedMixin, View)
             "base": float(base),
             # Publishing is its own action (D-V4-14): saving points never changes it.
             "disclosed": current["disclosed"],
+            **(
+                {"overrides": self.tournament.award_scoring["overrides"]}
+                if (self.tournament.award_scoring or {}).get("overrides")
+                else {}
+            ),
             "maxima": maxima,
         }
         self.tournament.save(update_fields=["award_scoring"])
@@ -284,3 +289,57 @@ class AwardScoreEntryView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateVi
                 + ". Check the values shown now and enter yours again if needed.",
             )
         return redirect("soccer:award_scores", slug=self.tournament.slug, abbrev=self.league.abbrev)
+
+
+class AwardOverrideView(CapabilityRequiredMixin, LeagueScopedMixin, View):
+    """An organizer sets a team's award total by hand, with a required reason, or resets it to
+    the computed value (D-V4-14). Audited through the tournament row; the reason is in the entry."""
+
+    required_caps = Cap.DOCS_CONFIGURE
+    http_method_names = ["post", "options"]
+
+    def _back(self):
+        return redirect(
+            "soccer:award_ranking", slug=self.tournament.slug, abbrev=self.league.abbrev
+        )
+
+    @locks_tournament
+    def post(self, request, *args, **kwargs):
+        if self.league.league_type != League.Type.SOCCER:
+            raise Http404
+        try:
+            team = self.league.teams.get(pk=int(request.POST.get("team", "")))
+        except ValueError, self.league.teams.model.DoesNotExist:
+            messages.error(request, "Choose a team of this league.")
+            return self._back()
+        stored = dict(self.tournament.award_scoring or {})
+        overrides = dict(stored.get("overrides") or {})
+        if request.POST.get("action") == "reset":
+            if overrides.pop(str(team.pk), None) is None:
+                messages.info(request, f"{team.name} was not overridden.")
+                return self._back()
+            note, text = (
+                {"override": f"reset {team.name} to computed"},
+                "is back to the computed value.",
+            )
+        else:
+            reason = request.POST.get("reason", "").strip()
+            try:
+                total = Decimal(request.POST.get("total", "").strip().replace(",", "."))
+            except InvalidOperation:
+                total = None
+            if total is None or not total.is_finite() or total < 0 or total > MAX_POINTS:
+                messages.error(request, "The total must be a number from 0 up.")
+                return self._back()
+            if not reason:
+                messages.error(request, "Say why in a short reason. Nothing was changed.")
+                return self._back()
+            overrides[str(team.pk)] = {"total": float(total), "reason": reason[:200]}
+            note = {"override": f"{team.name}: {total:g} ({reason[:200]})"}
+            text = f"is overridden to {total:g}."
+        stored["overrides"] = overrides
+        self.tournament.award_scoring = stored
+        with audit_context(additional_data=note):
+            self.tournament.save(update_fields=["award_scoring"])
+        messages.success(request, f"{team.name} {text}")
+        return self._back()

@@ -134,6 +134,7 @@ EXPECTED_GATES = {
         "materials:review_assignments",
         "soccer:award_ranking_settings",
         "soccer:award_ranking_publish",
+        "soccer:award_ranking_override",
         "materials:review_config",
         "materials:review_status",
         "materials:config",

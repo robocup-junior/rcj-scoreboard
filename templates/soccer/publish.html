@@ -72,7 +72,7 @@
           {% for row in rows %}
             {% with m=row.match %}
             <tr>
-              <td>{% if row.publishable %}<input type="checkbox" name="match_ids" value="{{ m.pk }}" class="g{{ forloop.parentloop.counter }}" aria-label="Select {{ row.label }}">{% endif %}</td>
+              <td>{% if row.publishable %}<input type="checkbox" name="match_ids" value="{{ m.pk }}" class="g{{ forloop.parentloop.counter }}" data-state="{{ row.state }}" data-label="{{ row.label }}" aria-label="Select {{ row.label }}">{% endif %}</td>
               <td><span class="mono">{{ row.label }}</span> {{ row.home }} vs {{ row.away }}</td>
               <td>{% if m.scheduled_start %}{% timezone tournament.timezone %}{{ m.scheduled_start|date:"D H:i" }}{% endtimezone %}{% else %}<span class="text-muted">no time yet</span>{% endif %}</td>
               <td>{% if m.field %}{{ m.field.name }}{% else %}<span class="text-muted">&ndash;</span>{% endif %}</td>
