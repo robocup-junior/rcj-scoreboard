@@ -330,3 +330,28 @@ def test_calendar_and_team_event_editors_use_the_shared_words():
         text = (root / "team_events" / name).read_text()
         assert "soccer/_warning_confirm.html" in text
     assert "anyway</button>" not in (root / "team_events" / "form.html").read_text()
+
+
+def test_q3_what_was_refused_is_red_and_confirmable_except_the_same_table_clash():
+    for key in (
+        registry.WRONG_LEAGUE_TABLE,
+        registry.OUTSIDE_TOURNAMENT_DATES,
+        registry.REFEREE_CONFLICT,
+        registry.REFEREE_OVERLAP,
+        registry.OUTSIDE_WINDOW,
+    ):
+        assert registry.get(key).level == registry.RED and not registry.get(key).refused
+        assert key in registry.RED_CONFIRMABLE_KINDS
+    assert registry.get(registry.FIELD_OVERLAP).refused  # two matches, one table: a swap
+
+
+def test_the_red_button_names_its_own_reason():
+    assert "does not serve this league" in registry.button_suffix(
+        registry.RED, [registry.WRONG_LEAGUE_TABLE]
+    )
+    assert registry.button_suffix(registry.RED, [registry.TEAM_OVERLAP]) == (
+        ": a team is in two places at once"
+    )
+    assert "more than one" in registry.button_suffix(
+        registry.RED, [registry.WRONG_LEAGUE_TABLE, registry.TEAM_OVERLAP]
+    )

@@ -1,0 +1,16 @@
+{% comment %}Rotate / revoke a public-facing calendar link: each asks in the page first and says what
+subscribers lose (D-V3-8). Works without JavaScript. Needs: link, label, tournament.{% endcomment %}
+<details class="d-inline cal-link-confirm">
+  <summary class="btn btn-sm btn-outline-secondary">Rotate...</summary>
+  <div class="panel p-2 mt-1" role="group" aria-label="Rotate the link for {{ label }}">
+    <p class="small mb-2"><strong>Replace the link for {{ label }}?</strong> A new link is made and the old one stops working at once. Everyone subscribed to the old link stops getting updates until they add the new one.</p>
+    <form method="post" action="{% url 'tournament:ical_link_rotate' slug=tournament.slug pk=link.pk %}">{% csrf_token %}<button type="submit" class="btn btn-sm btn-danger">Replace the link; subscribers lose the old one</button></form>
+  </div>
+</details>
+<details class="d-inline cal-link-confirm">
+  <summary class="btn btn-sm btn-outline-danger">Revoke...</summary>
+  <div class="panel p-2 mt-1" role="group" aria-label="Revoke the link for {{ label }}">
+    <p class="small mb-2"><strong>Turn off the link for {{ label }}?</strong> It stops working at once and no new link is made. Everyone subscribed stops getting updates.</p>
+    <form method="post" action="{% url 'tournament:ical_link_revoke' slug=tournament.slug pk=link.pk %}">{% csrf_token %}<button type="submit" class="btn btn-sm btn-danger">Turn the link off; subscribers lose it</button></form>
+  </div>
+</details>

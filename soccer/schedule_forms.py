@@ -59,11 +59,24 @@ class MatchScheduleForm(forms.Form):
         ].help_text = f"Local time in {tournament.timezone}, in steps of 5 minutes."
         self.fields["scheduled_start"].widget.attrs["step"] = 300
         # The same rule as the Fields page and auto-place.
-        fields = sorted(Field.usable_by(match.stage.league), key=natural_name_key)
+        # Every table of the tournament is offered (decision Q3, 2026-11-05): one that does not
+        # serve this league is marked, and choosing it asks for a red confirmation, not a refusal.
+        league = match.stage.league
+        usable = {f.pk for f in Field.usable_by(league)}
+        fields = sorted(
+            Field.objects.filter(tournament_id=league.tournament_id), key=natural_name_key
+        )
         self.fields["field"].queryset = Field.objects.filter(pk__in=[f.pk for f in fields])
         self.fields["field"].choices = [
             ("", "---------"),
-            *((f.pk, table_label(f)) for f in fields),
+            *(
+                (
+                    f.pk,
+                    table_label(f)
+                    + ("" if f.pk in usable else f" (does not serve {league.abbrev})"),
+                )
+                for f in fields
+            ),
         ]
         self.fields["referees"].queryset = tournament.referees.all()
         self.fields["referees"].disabled = not can_manage_referees
