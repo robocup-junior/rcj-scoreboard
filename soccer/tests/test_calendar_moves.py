@@ -359,6 +359,14 @@ def test_moving_an_event_keeps_its_length_and_asks_about_overlaps(host_client, w
     assert r.status_code == 200
 
 
+def test_v3_13_a_non_object_confirm_on_an_event_move_is_a_400(host_client, w, interview):
+    url = api("calendar_event_move", w.t)
+    day = w.t.start_date.isoformat()
+    for bad in ("yes", 3, [1]):
+        r = post(host_client, url, {"event": interview.pk, "start": f"{day}T11:00", "confirm": bad})
+        assert r.status_code == 400, (bad, r.status_code)
+
+
 def test_event_moves_follow_who_may_edit_the_event(client_for, host_client, w, tournament):
     everyone = TeamEvent.objects.create(
         tournament=tournament,

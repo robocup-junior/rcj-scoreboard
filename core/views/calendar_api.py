@@ -182,6 +182,8 @@ def _confirm(body) -> dict:
         "strong": bool(confirm.get("strong")),
         "faded": bool(confirm.get("faded")),
         "swap": bool(confirm.get("swap")),
+        "leagues": bool(confirm.get("leagues")),
+        "overlaps": bool(confirm.get("overlaps")),
     }
 
 
@@ -368,11 +370,11 @@ class CalendarEventMoveView(TournamentLockedPostMixin, _Api):
         if not can_edit_event(self.staff, event, editable=mine):
             return _json({"error": "You may not change this event."}, 403)
         starts_at = self.local_time(body.get("start"))
-        confirm = body.get("confirm") or {}
+        confirm = _confirm(body)
         foreign = unschedulable_leagues(
             self.staff, self.tournament, event_league_ids(event), editable=mine
         )
-        if foreign and not confirm.get("leagues"):
+        if foreign and not confirm["leagues"]:
             names = ", ".join(lg.abbrev for lg in foreign)
             return _json(
                 {
@@ -387,9 +389,7 @@ class CalendarEventMoveView(TournamentLockedPostMixin, _Api):
                 409,
             )
         try:
-            move_event(
-                self.tournament, event, starts_at=starts_at, confirm=bool(confirm.get("overlaps"))
-            )
+            move_event(self.tournament, event, starts_at=starts_at, confirm=confirm["overlaps"])
         except TournamentArchived as exc:
             from core.mixins import archived_response
 
@@ -400,7 +400,7 @@ class CalendarEventMoveView(TournamentLockedPostMixin, _Api):
                     "needs_confirm": True,
                     "strong": False,
                     "overlaps": True,
-                    "leagues": bool(confirm.get("leagues")),
+                    "leagues": confirm["leagues"],
                     "warnings": summarise(exc.warnings),
                 },
                 409,
