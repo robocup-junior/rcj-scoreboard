@@ -7,6 +7,7 @@
     <input type="hidden" name="next" value="{{ request.path }}">
     {% if final_published %}
       <span class="pill ok">Final ranking published</span>
+      {% if unpublished_ranking_change %}<span class="pill warn" data-unpublished-change>Places changed since publishing</span>{% endif %}
       <button type="submit" class="btn btn-sm" name="action" value="unpublish">Make internal again</button>
     {% else %}
       <span class="pill mute">Final ranking internal</span>
@@ -14,4 +15,13 @@
       <button type="submit" class="btn btn-sm btn-primary" name="action" value="publish">Publish final ranking</button>
     {% endif %}
   </form>
+  {% if final_published and unpublished_ranking_change %}
+    <form method="post" action="{% url 'soccer:final_ranking_publish' slug=tournament.slug abbrev=league.abbrev %}"
+          class="d-inline-flex" data-final-ranking-republish
+          data-confirm="Publish the changes to the final ranking of {{ league.name }}? The public will see the places as they are now, replacing the ones published before.">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ request.path }}">
+      <button type="submit" class="btn btn-sm btn-primary" name="action" value="publish">Publish the changes</button>
+    </form>
+  {% endif %}
 {% endif %}

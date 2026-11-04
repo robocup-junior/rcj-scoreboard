@@ -757,6 +757,16 @@ class League(models.Model):
             "the public sees live standings only."
         ),
     )
+    final_ranking_published_places = models.JSONField(
+        null=True,
+        blank=True,
+        editable=False,
+        help_text=(
+            "The place overrides of the last stage as they were when the final ranking was "
+            'published, {"stage": stage id, "places": {team id: place}}. The public sees '
+            "these; a later change is an unpublished change."
+        ),
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -1294,8 +1304,36 @@ class TodoDismissal(models.Model):
         return f"TodoDismissal({self.tournament_id}, {self.key})"
 
 
+class PlaceOverride(models.Model):
+    """An organizer's hand-set place for a team in a stage's table (override of a computed
+    outcome, 2026-11-05): the standings position or, for a knockout, the final-ranking place.
+
+    The computed ranking is never changed; this row only changes what is *shown*, next to an
+    "overridden" mark. A reason is required; deleting the row is "Reset to computed". Both are
+    audit-logged (the reason is in the entry).
+    """
+
+    stage = models.ForeignKey(Stage, on_delete=models.CASCADE, related_name="place_overrides")
+    team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name="place_overrides")
+    place = models.PositiveIntegerField(validators=[MinValueValidator(1)])
+    reason = models.CharField(max_length=200)
+    set_by = models.ForeignKey(
+        "core.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    set_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["stage", "team"], name="core_placeoverride_stage_team")
+        ]
+
+    def __str__(self):
+        return f"PlaceOverride({self.stage_id}, {self.team_id}, {self.place})"
+
+
 for _model, _path in (
     (Tournament, "self"),
+    (PlaceOverride, "stage__league__tournament"),
     (League, "tournament"),
     (Stage, "league__tournament"),
     (Team, "league__tournament"),

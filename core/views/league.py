@@ -35,7 +35,7 @@ from core.stage_summary import fixture_summaries
 from core.todo import TodoContext, build_panel, league_todo, next_step, stage_step
 from core.views.ordering import AppendOrderMixin, ReorderMixin
 from rescue.league_provisioning import provision_rescue_league
-from soccer import ranking, standings
+from soccer import place_overrides, ranking, standings
 from soccer.format_suggestions import format_minutes, suggest_formats
 from soccer.models import (
     STAGE_TYPE_SINGLE_ELIM,
@@ -240,11 +240,23 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
             ctx["featured_stage"] = featured
             if featured.stage_type == STAGE_TYPE_SINGLE_ELIM:
                 featured_ranking = ranking.final_ranking(featured)
+                featured_ranking = place_overrides.apply_to_ranking(
+                    featured_ranking,
+                    place_overrides.shown_for(featured, self.staff.caps(self.league)),
+                )
                 ctx["featured_ranking"] = featured_ranking if featured_ranking.has_results else None
                 ctx["final_ready"] = bool(featured_ranking.complete and featured is stages[-1])
                 ctx.update(final_ranking_context(self.league, self.staff.caps(self.league)))
+                ctx["unpublished_ranking_change"] = (
+                    ctx["can_publish_overall"]
+                    and featured is stages[-1]
+                    and place_overrides.unpublished_change(self.league, featured.pk)
+                )
             else:
-                ctx["featured_standings_rows"] = standings.compute(featured)
+                ctx["featured_standings_rows"] = place_overrides.apply_to_standings(
+                    standings.compute(featured),
+                    place_overrides.shown_for(featured, self.staff.caps(self.league)),
+                )
                 ctx.update(
                     counted_note_context(
                         self.league.goal_diff_cap if self.league.league_type == "soccer" else None,

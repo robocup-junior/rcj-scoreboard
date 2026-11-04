@@ -37,6 +37,10 @@ class Row:
     #: the forced total order that the cut and Swiss pairing need.
     place: int = 0
     shared: bool = False
+    #: An organizer set ``place`` by hand (place_overrides); ``computed_place`` is what it was.
+    overridden: bool = False
+    computed_place: int = 0
+    override_reason: str = ""
 
 
 def compute(stage: Stage, group: int | None = None) -> list[Row]:

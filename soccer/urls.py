@@ -161,6 +161,11 @@ league_patterns = [
         name="award_ranking_settings",
     ),
     path(
+        "stages/<int:pk>/standings/override/",
+        overall_results.PlaceOverrideView.as_view(),
+        name="place_override",
+    ),
+    path(
         "final-ranking/publish/",
         overall_results.FinalRankingPublishView.as_view(),
         name="final_ranking_publish",

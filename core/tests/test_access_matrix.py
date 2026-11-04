@@ -403,6 +403,7 @@ CAPABILITIES = {
     "soccer:advance_preview": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "soccer:advance_report": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "soccer:advance_teams": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
+    "soccer:place_override": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "soccer:advance_seeding": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "soccer:advance_pairings": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "soccer:advance_generate": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),

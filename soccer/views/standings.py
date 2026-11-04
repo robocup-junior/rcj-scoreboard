@@ -2,11 +2,13 @@
 
 from django.db.models import Count, Max, Q
 from django.shortcuts import redirect
+from django.urls import reverse
 from django.views.generic import TemplateView
 
 from core.mixins import LeagueScopedMixin, PublicOrMemberMixin, SoccerStageMixin, StageScopedMixin
 from core.models import Stage
-from soccer import run_state
+from core.roles import Cap
+from soccer import place_overrides, run_state
 from soccer.models import Match
 from soccer.overall_results import final_ranking_context
 from soccer.scoring import counted_note_context
@@ -36,6 +38,11 @@ def _standings_context(league, stage, caps=frozenset()):
         "stages_for_selector": _selectable_stages(league, stage),
         "last_updated_at": None,
         "final_ready": False,
+        "overall_rows": [],
+        "ranking": None,
+        "can_override": False,
+        "override_url": "",
+        "unpublished_ranking_change": False,
     }
     context.update(final_ranking_context(league, caps))
     context.update(
@@ -61,6 +68,21 @@ def _standings_context(league, stage, caps=frozenset()):
         # The wording "Final ranking" is the declaration: published by hand (D-V4-14); the
         # table itself stays public as the live standings.
         context["is_final_table"] = context["final_ready"] and context["final_visible"]
+        # Organizer overrides of the shown places (computed outcomes stay as they are).
+        shown = place_overrides.shown_for(stage, caps)
+        context["overall_rows"] = place_overrides.apply_to_standings(state.standings_overall, shown)
+        if state.final_ranking is not None:
+            context["ranking"] = place_overrides.apply_to_ranking(state.final_ranking, shown)
+        context["can_override"] = Cap.SCHEDULE_EDIT in caps and not league.tournament.is_archived
+        context["override_url"] = reverse(
+            "soccer:place_override",
+            kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
+        )
+        context["unpublished_ranking_change"] = Cap.SCHEDULE_EDIT in caps and (
+            place_overrides.unpublished_change(
+                league, stage.pk if place_overrides.is_final_stage(stage) else None
+            )
+        )
     return context
 
 

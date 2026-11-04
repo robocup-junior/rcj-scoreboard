@@ -56,17 +56,17 @@
             {% endif %}
           </div>
         {% endif %}
-        {% if run_state.final_ranking and has_results %}
-          <div class="panel-subhead">{% if run_state.final_ranking.complete and final_visible %}Final ranking{% else %}Ranking so far{% endif %}</div>
-          {% include "soccer/standings/_ranking_table.html" with ranking=run_state.final_ranking only %}
-        {% elif has_results or run_state.standings_overall %}
+        {% if ranking and has_results %}
+          <div class="panel-subhead">{% if ranking.complete and final_visible %}Final ranking{% else %}Ranking so far{% endif %}</div>
+          {% include "soccer/standings/_ranking_table.html" with ranking=ranking can_override=can_override override_url=override_url csrf_token=csrf_token only %}
+        {% elif has_results or overall_rows %}
           {% if is_final_table %}<div class="panel-subhead">Final ranking <span class="muted">· this is the last stage, so this table decides the places</span></div>{% endif %}
           {% for group_num, group_rows in run_state.standings_by_group.items %}
             <div class="panel-subhead">Group {{ group_num }}</div>
             {% include "soccer/standings/_table.html" with rows=group_rows cut=None tie_phrase=tie_phrase only %}
             {% if forloop.last %}<div class="panel-subhead">Overall</div>{% endif %}
           {% endfor %}
-          {% include "soccer/standings/_table.html" with rows=run_state.standings_overall cut=run_state.cut tie_phrase=tie_phrase only %}
+          {% include "soccer/standings/_table.html" with rows=overall_rows cut=run_state.cut tie_phrase=tie_phrase can_override=can_override override_url=override_url csrf_token=csrf_token only %}
           {% include "soccer/standings/_cap_note.html" %}
         {% endif %}
       {% endif %}

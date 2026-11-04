@@ -1,0 +1,171 @@
+"""Organizer overrides of shown places: set, show, audit, reset, publish interplay."""
+
+import pytest
+from auditlog.models import LogEntry
+from django.urls import reverse
+
+from core.models import PlaceOverride, TournamentMembership
+from core.tests.factories import StageFactory, TeamFactory, UserFactory
+from soccer import place_overrides
+from soccer.ranking import FinalRanking, PlaceRow
+from soccer.tests.test_overall_results import _finished_stage, _items, _urls
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture
+def host(public_tournament):
+    user = UserFactory()
+    TournamentMembership.objects.create(user=user, tournament=public_tournament, role="host")
+    return user
+
+
+def _override_url(stage):
+    kw = {"slug": stage.league.tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk}
+    return reverse("soccer:place_override", kwargs=kw)
+
+
+def _team(stage, name):
+    return stage.league.teams.get(name=name)
+
+
+def _set(client, stage, name, place, reason="Referee error, replay agreed"):
+    return client.post(
+        _override_url(stage),
+        {"team": _team(stage, name).pk, "place": place, "reason": reason, "action": "set"},
+        follow=True,
+    )
+
+
+def test_a_reason_is_required_and_nothing_changes_without_one(
+    client, public_tournament, league, host
+):
+    stage = _finished_stage(public_tournament, league)
+    client.force_login(host)
+    response = _set(client, stage, "Bravo", 1, reason="  ")
+    assert "Say why" in response.content.decode()
+    assert not PlaceOverride.objects.exists()
+    assert "1 up" in _set(client, stage, "Bravo", 0).content.decode()
+    assert not PlaceOverride.objects.exists()
+
+
+def test_set_shows_the_mark_the_computed_place_and_reorders(
+    client, public_tournament, league, host
+):
+    stage = _finished_stage(public_tournament, league)
+    page, _publish = _urls(stage)
+    client.force_login(host)
+    html = _set(client, stage, "Bravo", 1).content.decode()
+    assert "overridden" in html and "computed 2" in html and "Referee error" in html
+    assert html.index("Bravo") < html.index("Alpha")
+    assert "Reset to computed" in html
+    # Points stay computed from the results.
+    from soccer import standings
+
+    assert [r.team.name for r in standings.compute(stage)] == ["Alpha", "Bravo"]
+    # An earlier (non-final) table is live standings: the public sees the mark at once, not the reason.
+    StageFactory(league=league, order=stage.order + 1)
+    client.logout()
+    public = client.get(page).content.decode()
+    assert "data-overridden" in public and "Referee error" not in public
+
+
+def test_set_and_reset_are_audit_logged_with_the_reason(client, public_tournament, league, host):
+    stage = _finished_stage(public_tournament, league)
+    client.force_login(host)
+    _set(client, stage, "Bravo", 1, reason="Jury decision")
+    entries = [
+        e.additional_data.get("override", "") for e in LogEntry.objects.all() if e.additional_data
+    ]
+    assert any("Bravo" in e and "Jury decision" in e for e in entries)
+    html = client.post(
+        _override_url(stage), {"team": _team(stage, "Bravo").pk, "action": "reset"}, follow=True
+    ).content.decode()
+    assert not PlaceOverride.objects.exists()
+    assert "back to the computed place" in html and "data-overridden" not in html
+    entries = [
+        e.additional_data.get("override", "") for e in LogEntry.objects.all() if e.additional_data
+    ]
+    assert any("reset Bravo to computed" in e for e in entries)
+
+
+def test_only_schedule_editors_may_override(client, public_tournament, league):
+    stage = _finished_stage(public_tournament, league)
+    response = client.post(
+        _override_url(stage),
+        {"team": _team(stage, "Bravo").pk, "place": 1, "reason": "x", "action": "set"},
+    )
+    assert response.status_code in (302, 403, 404)
+    assert not PlaceOverride.objects.exists()
+
+
+def test_the_final_ranking_override_reaches_the_public_only_when_published(
+    client, public_tournament, league, host
+):
+    stage = _finished_stage(public_tournament, league)
+    page, publish = _urls(stage)
+    client.force_login(host)
+    _set(client, stage, "Bravo", 1)
+    assert _items(league)["publish_final_ranking"].done is False
+    client.logout()
+    # Before publishing: the public sees computed live standings only.
+    assert "data-overridden" not in client.get(page).content.decode()
+
+    client.force_login(host)
+    client.post(publish, {"action": "publish", "next": page})
+    league.refresh_from_db()
+    assert league.final_ranking_published_places["places"] == {str(_team(stage, "Bravo").pk): 1}
+    assert "data-unpublished-change" not in client.get(page).content.decode()
+    league.refresh_from_db()
+    assert _items(league)["publish_final_ranking"].done is True
+    client.logout()
+    assert "data-overridden" in client.get(page).content.decode()
+
+    # A change after publishing: hosts are told, the public keeps the published places.
+    client.force_login(host)
+    _set(client, stage, "Bravo", 2, reason="Corrected")
+    html = client.get(page).content.decode()
+    assert "Places changed since publishing" in html and "Publish the changes" in html
+    league.refresh_from_db()
+    assert _items(league)["publish_final_ranking"].done is False
+    client.logout()
+    public = client.get(page).content.decode()
+    assert "data-overridden" in public and "computed 2" in public
+    client.force_login(host)
+    client.post(publish, {"action": "publish", "next": page})
+    html = client.get(page).content.decode()
+    assert "Places changed since publishing" not in html
+    league.refresh_from_db()
+    assert _items(league)["publish_final_ranking"].done is True
+
+
+def test_resetting_after_publishing_is_an_unpublished_change_too(
+    client, public_tournament, league, host
+):
+    stage = _finished_stage(public_tournament, league)
+    page, publish = _urls(stage)
+    client.force_login(host)
+    _set(client, stage, "Bravo", 1)
+    client.post(publish, {"action": "publish", "next": page})
+    client.post(_override_url(stage), {"team": _team(stage, "Bravo").pk, "action": "reset"})
+    assert "Places changed since publishing" in client.get(page).content.decode()
+    client.post(publish, {"action": "publish", "next": page})
+    league.refresh_from_db()
+    assert league.final_ranking_published_places["places"] == {}
+
+
+def test_a_knockout_ranking_applies_the_override_in_display_order():
+    from core.tests.factories import LeagueFactory
+
+    league = LeagueFactory()
+    first, second = TeamFactory(league=league, name="One"), TeamFactory(league=league, name="Two")
+    ranking = FinalRanking(
+        rows=[PlaceRow(1, first, "Won the final"), PlaceRow(2, second, "Lost the final")],
+        complete=True,
+        has_results=True,
+    )
+    shown = {second.pk: place_overrides.Shown(1, "Disqualified opponent")}
+    out = place_overrides.apply_to_ranking(ranking, shown)
+    assert [(r.team.name, r.place) for r in out.rows] == [("Two", 1), ("One", 1)]
+    assert out.rows[0].overridden and out.rows[0].computed_place == 2
+    assert not out.rows[1].overridden

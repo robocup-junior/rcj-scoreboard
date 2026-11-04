@@ -184,14 +184,26 @@ def load(ctx: TodoContext) -> SoccerData:
         .first()
     )
     from soccer.overall_results import awards_published, final_ranking_published
+    from soccer.place_overrides import leagues_with_unpublished_change
 
     soccer_stages = {
         league.pk: [s for s in ctx.stages_by_league.get(league.pk, []) if s.league_app == "soccer"]
         for league in leagues
     }
+    changed_places = leagues_with_unpublished_change(
+        {
+            league: stages[-1].pk
+            for league, stages in ((lg, soccer_stages[lg.pk]) for lg in leagues)
+            if stages
+        }
+    )
     return SoccerData(
         next_rounds=next_rounds_to_publish(soccer_stages),
-        final_ranking_state={league.pk: final_ranking_published(league) for league in leagues},
+        # Published, and no place changed by hand since (a change reopens the item).
+        final_ranking_state={
+            league.pk: final_ranking_published(league) and league.pk not in changed_places
+            for league in leagues
+        },
         awards_published={league.pk: awards_published(ctx.tournament) for league in leagues},
         double_booked=team_overlaps(ctx.tournament),
         referee_conflicts=open_conflicts(tournament_id=ctx.tournament.pk),
