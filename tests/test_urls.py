@@ -165,6 +165,7 @@ EXPECTED_GATES = {
         "tournament:calendar_marks",
         "tournament:calendar_move",
         "tournament:calendar_swap",
+        "tournament:calendar_unplace",
         "tournament:calendar_event_move",
         "tournament:team_event_create",
         "tournament:team_event_publish",
@@ -193,6 +194,7 @@ EXPECTED_GATES = {
         "tournament:ical_link_create",
         "tournament:ical_links",
         "soccer:stage_progress",
+        "tournament:stage_continue_checks",
     },
     "CapabilityRequiredMixin(SOCCER_INSPECT)": {
         "soccer:inspection_dashboard",

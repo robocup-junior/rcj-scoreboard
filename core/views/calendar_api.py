@@ -6,6 +6,7 @@ tournament answers 423), with the audit log and the per-kind confirmations:
 * ``calendar/move/`` moves one match: ``soccer.calendar_moves`` evaluates it with the schedule
   checks and ``change_schedule`` writes it;
 * ``calendar/swap/`` swaps two matches' slots in one ``swap_match_slots`` call (always asks);
+* ``calendar/unplace/`` takes a match off the calendar (``calendar_moves.unplace_match``);
 * ``calendar/event-move/`` moves an event through ``save_team_event``.
 
 Nothing is refused for a soft or hard clash (amber / red): the answer is ``409`` with
@@ -309,6 +310,38 @@ class CalendarSwapView(TournamentLockedPostMixin, _Api):
     def _when(self, match) -> str:
         tz = zoneinfo.ZoneInfo(self.tournament.timezone)
         return f"{match.scheduled_start.astimezone(tz):%H:%M}"
+
+
+class CalendarUnplaceView(TournamentLockedPostMixin, _Api):
+    """Take one match off the calendar: dropping it back on the fixtures box (``schedule.edit``).
+
+    A match of another stage than the one the page works on is faded there, so it asks first."""
+
+    required_caps = Cap.SCHEDULE_EDIT
+
+    def post(self, request, *args, **kwargs):
+        body = self.body()
+        match = self.match(body.get("match"))
+        if not self.may_move(match):
+            return _json({"error": "You may not move this match."}, 403)
+        version = body.get("version")
+        if not isinstance(version, int):
+            raise _BadRequest("Name the match's version.")
+        stage_hint = body.get("stage")
+        faded = isinstance(stage_hint, int) and stage_hint != match.stage_id
+        if faded and not _confirm(body)["faded"]:
+            return _ask(
+                [
+                    f"{match.code} belongs to {match.stage.league.abbrev} {match.stage.name}, "
+                    "which is not what you are working on here. Take it off the calendar?"
+                ],
+                faded=True,
+            )
+        try:
+            calendar_moves.unplace_match(match, version, actor=request.user)
+        except ScheduleChangeError as exc:
+            return _refuse(exc.errors, stale=exc.stale)
+        return _json({"ok": True, "message": f"{match.code} is unplaced."})
 
 
 class CalendarEventMoveView(TournamentLockedPostMixin, _Api):

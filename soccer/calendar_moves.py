@@ -19,16 +19,22 @@ import datetime
 import zoneinfo
 from dataclasses import dataclass, field
 
-from django.db.models import prefetch_related_objects
+from auditlog.models import LogEntry
+from django.db import transaction
+from django.db.models import F, prefetch_related_objects
+from django.utils import timezone
 
+from core.audit import log_bulk, updated_changes
 from soccer import schedule_problems as kinds
-from soccer.models import Match
+from soccer.fixtures.common import actor_context
+from soccer.models import Match, MatchReferee
 from soccer.schedule_changes import (
     CONFIRMABLE_KINDS,
     ScheduleChange,
     ScheduleChangeError,
     _block_label,
     _fresh_changes,
+    _lock_schedule,
     blocked_overlaps,
     change_schedule,
     placement_problems,
@@ -284,3 +290,37 @@ def swap_match_slots_check(a, b) -> None:
             raise ScheduleChangeError(
                 [f"{match.code} has no slot yet, so there is nothing to swap."]
             )
+
+
+def unplace_match(match, version, *, actor):
+    """Take a match off the calendar: no start, no table, no referees (a drop back to unplaced).
+
+    One audited write under the tournament and stage locks (an archived tournament refuses, a
+    stale version refuses). Raises ``ScheduleChangeError``. The assignments go with the slot,
+    as in the auto-placer's clear: a referee needs a time to be assigned at.
+    """
+    with transaction.atomic(), actor_context(actor):
+        _lock_schedule(match.stage)
+        fresh = Match.objects.select_for_update().filter(pk=match.pk).first()
+        if fresh is None or fresh.version != version:
+            raise ScheduleChangeError(
+                ["This match changed since you loaded the page. Reload."], stale=True
+            )
+        if fresh.status != Match.Status.SCHEDULED:
+            raise ScheduleChangeError([f"{fresh.code} is not a scheduled match any more."])
+        if fresh.scheduled_start is None and fresh.field_id is None:
+            return fresh
+        MatchReferee.objects.filter(match=fresh).delete()
+        changes = updated_changes(fresh, scheduled_start=None, field=None)
+        Match.objects.filter(pk=fresh.pk).update(
+            scheduled_start=None, field=None, version=F("version") + 1, updated_at=timezone.now()
+        )
+        log_bulk(
+            [fresh],
+            action=LogEntry.Action.UPDATE,
+            actor=actor,
+            changes_for=lambda _m: changes,
+            extra={"unplaced": True},
+        )
+        fresh.refresh_from_db()
+        return fresh

@@ -17,7 +17,8 @@
   if (!root) return;
   const $ = (s, r = root) => r.querySelector(s);
   const $$ = (s, r = root) => [...r.querySelectorAll(s)];
-  const PXM = 1.5; // pixels per minute
+  const STAGE = root.dataset.stage ? +root.dataset.stage : null; // an embed on a stage page
+  const PXM = root.dataset.compact ? 1.1 : 1.5; // pixels per minute
   const CSRF = root.dataset.csrf;
   let D = JSON.parse(document.getElementById('cal-data').textContent);
   const INIT = JSON.parse(document.getElementById('cal-state').textContent);
@@ -68,7 +69,9 @@
     if (S.teams.size && !teamIds.some((t) => S.teams.has(t))) s.push(S.hideOthers ? 'hide' : 'grey');
     return worst(s);
   }
-  const matchState = (m) => stateOf(LG[m.league].discipline, m.league, [m.homeTeam, m.awayTeam].filter(Boolean));
+  /* In an embed on a stage page, what is not that stage's own is faded (state 'grey'). */
+  const matchState = (m) => (STAGE != null && m.stage !== STAGE ? 'grey'
+    : stateOf(LG[m.league].discipline, m.league, [m.homeTeam, m.awayTeam].filter(Boolean)));
   function covered(scope) {
     return D.teams.filter((t) => scope.teams.includes(t.id) || scope.leagues.includes(t.league) ||
       scope.disciplines.includes(LG[t.league].discipline));
@@ -94,6 +97,7 @@
 
   /* ---- state in the URL ---- */
   function syncUrl() {
+    if (STAGE != null) return; // an embed keeps its state to itself; the page owns the URL
     const p = new URLSearchParams();
     p.set('view', S.view);
     if (S.level === 'blocks') p.set('detail', 'blocks');
@@ -182,6 +186,7 @@
     index();
     for (const k of [...S.sel]) if (!MATCH[k] && !(k.startsWith('event:') && EVENT[k.slice(6)])) S.sel.delete(k);
     renderAll();
+    root.dispatchEvent(new CustomEvent('rcj-calendar-reload', { detail: { data: D } }));
   }
 
   /* ---- geometry ---- */
@@ -586,7 +591,7 @@
         const other = MATCH['match:' + t.mark.swap];
         await write(D.urls.swap, { a: m.id, b: other.id, versions: { a: m.version, b: other.version }, faded: faded || (other && matchState(other) === 'grey') });
       } else {
-        await write(D.urls.move, { match: m.id, version: m.version, start: when, table: t.col.id, faded });
+        await write(D.urls.move, { match: m.id, version: m.version, start: when, table: t.col.id, faded, stage: STAGE });
       }
     }
   }
@@ -674,8 +679,22 @@
   }
 
   /* ---- the unplaced tray ---- */
+  /* Dropping a placed match on the tray (or on the fixtures box of the stage page) takes it off the calendar. */
+  function unplace(m) {
+    return write(D.urls.unplace, { match: m.id, version: m.version, stage: STAGE });
+  }
   function renderTray() {
     const tray = $('[data-tray]'), list = $('[data-tray-list]');
+    if (!tray.dataset.wired) {
+      tray.dataset.wired = '1';
+      tray.addEventListener('dragover', (x) => { if (S.drag && S.drag.kind === 'match' && S.drag.obj.day) { x.preventDefault(); tray.classList.add('over'); } });
+      tray.addEventListener('dragleave', () => tray.classList.remove('over'));
+      tray.addEventListener('drop', (x) => {
+        x.preventDefault(); tray.classList.remove('over');
+        const d = S.drag; endDrag();
+        if (d && d.kind === 'match' && d.obj.day) unplace(d.obj);
+      });
+    }
     const items = D.unplaced.filter((m) => m.edit && matchState(m) !== 'hide');
     tray.hidden = !items.length || S.view !== 'calendar';
     list.replaceChildren(...items.map((m) => {
@@ -774,7 +793,19 @@
       $('[data-bulk-actions]').append(' ', btn);
       refreshSel();
     },
-    selection, reload, data: () => D,
+    selection, reload, data: () => D, stage: STAGE, unplace,
+    /* The stage page's fixture cards start a drag of a match (placed or not) onto the grid. */
+    dragMatch(e, key, el) {
+      const m = MATCH[key];
+      if (!m || !m.edit) { e.preventDefault(); return; }
+      startDrag(e, { kind: 'match', obj: Object.assign({ day: null, start: null, table: null }, m), grab: 0, dur: m.dur, key }, el);
+    },
+    dragging: () => (S.drag && S.drag.kind === 'match' ? S.drag.obj : null),
+    endDrag,
+    match: (key) => MATCH[key] || null,
+    setSelected(key, on) { on ? S.sel.add(key) : S.sel.delete(key); refreshSel(); },
+    isSelected: (key) => S.sel.has(key),
+    state: (key) => (MATCH[key] ? matchState(MATCH[key]) : null),
   };
 
   wire();

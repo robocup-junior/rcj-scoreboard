@@ -29,7 +29,7 @@ from core.actions import (
 )
 from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
 from core.models import Field
-from core.nav import append_next
+from core.nav import append_next, safe_next_url
 from core.roles import Cap
 from soccer.importance import ImportanceContext, match_importance
 from soccer.models import Match, Referee, ScheduleTemplate, SoccerStageConfig
@@ -496,6 +496,14 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
                 ).count(),
             )
         )
+        if back := safe_next_url(request):
+            # Sent here from the stage's fixtures page: say what happened there, and go back.
+            n_left = len(result.unplaced)
+            text = f"Auto-placed {result.placed_count} match{pluralize(result.placed_count, 'es')}."
+            if n_left:
+                text += f" {n_left} could not be placed; place them by hand or see Progress."
+            (messages.warning if n_left else messages.success)(request, text)
+            return redirect(back)
         # Progress shows what was placed and what's next; no flash, the report panel says it.
         return redirect(self.url("soccer:stage_progress"))
 

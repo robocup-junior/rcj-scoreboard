@@ -53,6 +53,11 @@ stage_patterns = [
     path("entries/", include(entry_patterns)),
     path("unfreeze/", stage_entry.StageUnfreezeView.as_view(), name="stage_unfreeze"),
     path(
+        "fixtures/checks/",
+        stage_entry.StageContinueChecksView.as_view(),
+        name="stage_continue_checks",
+    ),
+    path(
         "fixtures/new/",
         fixtures.StageGenerateFixturesView.as_view(),
         name="stage_generate_fixtures_confirm",
@@ -290,6 +295,7 @@ urlpatterns = [
     path("calendar/marks/", calendar_api.CalendarMarksView.as_view(), name="calendar_marks"),
     path("calendar/move/", calendar_api.CalendarMoveView.as_view(), name="calendar_move"),
     path("calendar/swap/", calendar_api.CalendarSwapView.as_view(), name="calendar_swap"),
+    path("calendar/unplace/", calendar_api.CalendarUnplaceView.as_view(), name="calendar_unplace"),
     path(
         "calendar/event-move/",
         calendar_api.CalendarEventMoveView.as_view(),

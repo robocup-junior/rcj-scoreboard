@@ -416,6 +416,7 @@ class CalendarData:
             "marks": self._url("tournament:calendar_marks"),
             "move": self._url("tournament:calendar_move"),
             "swap": self._url("tournament:calendar_swap"),
+            "unplace": self._url("tournament:calendar_unplace"),
             "eventMove": self._url("tournament:calendar_event_move"),
             "eventNew": self._url("tournament:team_event_create"),
             "eventEditTemplate": self._url("tournament:team_event_edit", pk=0).replace(
