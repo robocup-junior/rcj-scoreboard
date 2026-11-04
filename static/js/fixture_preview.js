@@ -73,12 +73,54 @@
     select.parentNode.insertBefore(chip, select);
   });
 
-  function resubmit() {
+  // Changing the bench or the bring-in list reloads the preview from the server. Keep the
+  // reader where they were: remember the scroll position and the control that had focus, and
+  // put both back on the new page.
+  var KEY = "fixture-preview-position";
+  function controlKey(control) {
+    return control && control.name ? control.name + "=" + control.value : "";
+  }
+  function restore() {
+    var saved = null;
+    try {
+      saved = JSON.parse(window.sessionStorage.getItem(KEY) || "null");
+      window.sessionStorage.removeItem(KEY);
+    } catch (e) {
+      return;
+    }
+    if (!saved || saved.path !== window.location.pathname) return;
+    window.scrollTo(0, saved.y || 0);
+    var match = Array.prototype.find.call(
+      document.querySelectorAll('#fixture-roster input[name="bench"], #bring-select'),
+      function (control) {
+        return control.tagName === "SELECT" ? saved.key === "bring" : controlKey(control) === saved.key;
+      }
+    );
+    if (match) match.focus({ preventScroll: true });
+    announce("Preview updated.");
+  }
+  function resubmit(control) {
+    try {
+      window.sessionStorage.setItem(
+        KEY,
+        JSON.stringify({
+          path: window.location.pathname,
+          y: window.scrollY,
+          key: control.tagName === "SELECT" ? "bring" : controlKey(control),
+        })
+      );
+    } catch (e) {
+      /* storage can be blocked: the preview still reloads */
+    }
+    announce("Updating the preview.");
     if (update && update.form) update.form.requestSubmit(update);
   }
+  restore();
   document.querySelectorAll('#fixture-roster input[name="bench"], #bring-select').forEach(
     function (control) {
-      control.addEventListener("change", resubmit);
+      control.addEventListener("change", function () {
+        resubmit(control);
+      });
     }
   );
 })();

@@ -207,18 +207,8 @@ class MatchScheduleView(MatchMixin, CapabilityRequiredMixin, View):
 
 
 def _confirmed_kinds(post):
-    """The warning kinds a confirmation covers: those posted back with the confirm button.
-
-    The amber button (``confirm_blocked``) covers amber kinds only. A red kind (a team in two
-    places at once) needs the stronger button (``confirm_red``). A bare confirmation without
-    posted kinds accepts nothing, so only warnings the host was shown are ever waved through.
-    """
-    posted = frozenset(post.getlist("confirm_kinds"))
-    if post.get("confirm_red") == "1":
-        return posted & registry.CONFIRMABLE_KINDS
-    if post.get("confirm_blocked") == "1":
-        return posted & registry.AMBER_KINDS
-    return frozenset()
+    """The warning kinds a confirmation covers (see ``registry.confirmed_from_post``)."""
+    return registry.confirmed_from_post(post)
 
 
 class StageScheduleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, View):

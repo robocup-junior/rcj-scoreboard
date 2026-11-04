@@ -10,8 +10,9 @@ import datetime
 import pytest
 from django.urls import reverse
 
-from core.models import StageRound
+from core.models import StageRound, Team
 from soccer import scheduling
+from soccer.assignments import assign_referee
 from soccer.fixtures import (
     FixtureGenerationError,
     StaleProposal,
@@ -21,7 +22,7 @@ from soccer.fixtures import (
 )
 from soccer.fixtures.single_elim import plan_single_elim
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match, MatchReferee
-from soccer.tests.factories import make_soccer_stage
+from soccer.tests.factories import RefereeFactory, RefereeTeamConflictFactory, make_soccer_stage
 from soccer.tests.scheduling_helpers import eligible_referee, open_field, slot_25
 from soccer.tests.test_swiss_fixtures import _play
 from tests.audit_guard import unlogged_writes
@@ -292,3 +293,28 @@ class TestSwissWithPlannedRoundsThroughTheProposal:
         generate_swiss_round(direct)
 
         assert pairing(via_proposal, _rows(via_proposal, 2)) == pairing(direct, _rows(direct, 2))
+
+    def test_v1_5_the_automatic_round_keeps_surplus_rows_and_referees(self):
+        stage = self._paired_round_one(n=6)
+        rows = _rows(stage, 2)
+        surplus = rows[-1]
+        kept_slots = {m.pk: _kept(m) for m in rows}
+        referee = RefereeFactory(tournament=stage.league.tournament, last_name="Conflicted")
+        for team in Team.objects.filter(league=stage.league):
+            RefereeTeamConflictFactory(referee=referee, team=team, reason="Private")
+        for match in rows:
+            assign_referee(match, referee)
+        entry = stage.entries.order_by("-id").first()
+        with unlogged_writes("test data: a team drops out"):
+            entry.status = "withdrawn"
+            entry.save()
+
+        round_ = generate_swiss_round(stage, keep_planned=True)
+
+        surplus.refresh_from_db()  # not deleted: cancelled, with its time, table and referee
+        assert surplus.status == Match.Status.CANCELLED
+        assert _kept(surplus) == kept_slots[surplus.pk]
+        assert round_._kept_row_count == 1 and round_._deleted_row_count == 0
+        assert round_._unassigned_referee_count == 0
+        assert MatchReferee.objects.filter(match__in=rows, referee=referee).count() == len(rows)
+        assert {m.pk: _kept(m) for m in _rows(stage, 2) if m.pk in kept_slots} == kept_slots

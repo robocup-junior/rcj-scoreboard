@@ -130,7 +130,9 @@ class TeamImportUploadView(FormPageMixin, CapabilityRequiredMixin, LeagueScopedM
             []
             if has_errors
             else affiliation_conflicts_if(
-                self.tournament.pk, lambda: _write_affiliations(self.league, parsed.rows)
+                self.tournament.pk,
+                lambda: _write_affiliations(self.league, parsed.rows),
+                team_ids=[row.existing_pk for row in parsed.rows if row.existing_pk],
             )
         )
         if not has_errors:

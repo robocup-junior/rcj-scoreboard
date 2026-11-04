@@ -435,7 +435,10 @@ def _rounds(stage, n):
     """StageRound rows 1..n for a Swiss stage (other stage types get ``None``)."""
     if stage.stage_type != "swiss":
         return [None] * n
-    return [StageRound.objects.create(stage=stage, index=i) for i in range(1, n + 1)]
+    return [
+        StageRound.objects.create(stage=stage, index=i, paired_at=timezone.now())
+        for i in range(1, n + 1)
+    ]
 
 
 @pytest.mark.parametrize(
