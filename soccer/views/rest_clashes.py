@@ -40,23 +40,17 @@ class StageRestClashesView(CapabilityRequiredMixin, SoccerStageMixin, StageScope
     required_caps = Cap.SCHEDULE_EDIT
 
     def stage_problems(self):
-        rows = []
-        for problem in schedule_problems.detect(self.tournament):
-            mine = problem.match.stage_id == self.stage.pk or (
-                problem.other is not None and problem.other.stage_id == self.stage.pk
-            )
-            if mine:
-                rows.append(
-                    {
-                        "label": registry.name(problem.kind),
-                        "kind": problem.kind,
-                        "match": problem.match,
-                        "other": problem.other,
-                        "detail": problem.detail,
-                        "url": schedule_url(problem.match),
-                    }
-                )
-        return rows
+        return [
+            {
+                "label": registry.name(problem.kind),
+                "kind": problem.kind,
+                "match": problem.match,
+                "other": problem.other,
+                "detail": problem.detail,
+                "url": schedule_url(problem.match),
+            }
+            for problem in schedule_problems.detect(self.tournament, self.stage)
+        ]
 
     def render_page(self, *, errors=(), status=200):
         error = ""

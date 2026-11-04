@@ -51,8 +51,25 @@ def _overlap(a, b) -> bool:
     return a_start < b_end and b_start < a_end
 
 
-def detect(tournament) -> list[Problem]:
-    """Every problem in the tournament's scheduled, unplayed and played matches with a time."""
+def _candidate_pairs(matches) -> list[tuple[int, int]]:
+    """Index pairs ``(i, j)``, ``i < j``, of matches that share a field, a team or a referee:
+    the only pairs that can overlap or crowd each other, in the order ``combinations`` gave."""
+    groups: dict[tuple[str, int], list[int]] = {}
+    for index, match in enumerate(matches):
+        if match.field_id is not None:
+            groups.setdefault(("field", match.field_id), []).append(index)
+        for team_id in {match.home_team_id, match.away_team_id} - {None}:
+            groups.setdefault(("team", team_id), []).append(index)
+        for referee_id in {row.referee_id for row in match.match_referees.all()}:
+            groups.setdefault(("referee", referee_id), []).append(index)
+    return sorted({pair for group in groups.values() for pair in combinations(group, 2)})
+
+
+def detect(tournament, stage=None) -> list[Problem]:
+    """Every problem in the tournament's scheduled, unplayed and played matches with a time.
+
+    ``stage`` keeps only the problems that involve one of its matches.
+    """
     matches = list(
         Match.objects.filter(
             stage__league__tournament=tournament, scheduled_start__isnull=False, is_bye=False
@@ -65,7 +82,11 @@ def detect(tournament) -> list[Problem]:
         .order_by("scheduled_start", "pk")
     )
     problems: list[Problem] = []
-    for first, second in combinations(matches, 2):
+    in_stage = (lambda m: m.stage_id == stage.pk) if stage is not None else (lambda m: True)
+    for i, j in _candidate_pairs(matches):
+        first, second = matches[i], matches[j]
+        if not (in_stage(first) or in_stage(second)):
+            continue
         if (
             first.field_id is not None
             and first.field_id == second.field_id
@@ -109,7 +130,7 @@ def detect(tournament) -> list[Problem]:
     problems += _outside_window(tournament, matches)
     problems += _blocked(tournament, matches)
     problems += _before_feeders(matches)
-    return problems
+    return [p for p in problems if in_stage(p.match) or (p.other is not None and in_stage(p.other))]
 
 
 def _outside_window(tournament, matches) -> list[Problem]:
