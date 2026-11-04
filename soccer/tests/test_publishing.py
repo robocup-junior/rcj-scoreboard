@@ -334,6 +334,7 @@ def test_a_match_added_to_a_fully_published_round_asks_and_yes_publishes(world, 
     progress = host_client.get(reverse("soccer:stage_progress", kwargs=kwargs)).content.decode()
     assert "Everything else in this round is published." in progress
     assert "Publish this one too?" in progress and "prompt_yes" in progress
+    assert "<dialog" in progress and "publish_prompt.js" in progress  # V8-17: a real modal dialog
 
     page = reverse("soccer:stage_publish", kwargs=kwargs)
     assert host_client.post(page, {"action": "prompt_yes"}).status_code == 302

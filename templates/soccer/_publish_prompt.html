@@ -1,10 +1,11 @@
 {% comment %}
   The "Publish this one too?" question (V2). Context: prompts (matches waiting), tournament,
-  league, stage. There is no confirm() in the viewer, so it is part of the page: a dialog
-  that stays until the host answers. The match stays internal if the answer is no.
+  league, stage. There is no confirm() in the viewer, so it is part of the page: a modal
+  dialog that stays until the host answers (the blocking is intended, V2). The match stays internal if the answer is no.
 {% endcomment %}
 {% if prompts %}
-<div class="publish-prompt" role="alertdialog" aria-modal="true" aria-labelledby="publish-prompt-title" id="publish-prompt">
+{% load static %}
+<dialog class="publish-prompt" role="alertdialog" open aria-labelledby="publish-prompt-title" id="publish-prompt">
   <div class="publish-prompt-box">
     <h2 class="h5" id="publish-prompt-title">Publish {{ prompts|length|yesno:"this one,these" }} too?</h2>
     <p>Everything else in this round is published. {% if prompts|length == 1 %}Publish this one too?{% else %}Publish these {{ prompts|length }} too?{% endif %}</p>
@@ -15,9 +16,13 @@
       <button type="submit" name="action" value="prompt_no" class="btn btn-outline-secondary">No, keep internal</button>
     </form>
   </div>
-</div>
+</dialog>
+<script src="{% static 'js/publish_prompt.js' %}" defer></script>
 <style>
-  .publish-prompt { position: fixed; inset: 0; z-index: 1050; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .45); }
+  /* A modal <dialog> (publish_prompt.js): the page behind is inert, focus stays inside, and it
+     stays until the host answers (Escape does not close it): the question must not be skipped. */
+  .publish-prompt { border: 0; padding: 0; background: transparent; max-width: none; }
+  .publish-prompt::backdrop { background: rgba(0, 0, 0, .45); }
   .publish-prompt-box { background: var(--bs-body-bg, #fff); color: var(--bs-body-color, inherit); padding: 1.25rem 1.5rem; border-radius: .5rem; max-width: 32rem; width: calc(100% - 2rem); box-shadow: 0 .5rem 2rem rgba(0, 0, 0, .3); }
 </style>
 {% endif %}
