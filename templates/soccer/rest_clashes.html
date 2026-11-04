@@ -10,12 +10,7 @@
     {% if "tournament.settings" in caps %}<a href="{{ settings_url }}">Change the rest rule and how the options are ranked</a>.{% endif %}</p>
 
   {% if clash_error %}<div class="alert alert-error" role="alert">{{ clash_error }}</div>{% endif %}
-  {% if clash_errors %}
-    <div class="alert alert-error" role="alert">
-      <strong>Nothing was placed.</strong> Choose another option, or schedule the match by hand on its schedule form.
-      <ul>{% for error in clash_errors %}<li>{{ error }}</li>{% endfor %}</ul>
-    </div>
-  {% endif %}
+  {% include "soccer/_warning_confirm.html" with part="banner" errors=clash_errors stale=False needs_confirm=False refused_title="Nothing was placed" refused_help="Choose another option, or schedule the match by hand on its schedule form." %}
 
   <div class="panel">
     <div class="panel-head"><div class="panel-title">Matches that only fit below minimum rest · {{ clashes|length }}</div></div>
@@ -40,7 +35,7 @@
                       <input type="hidden" name="version" value="{{ m.version }}">
                       <input type="hidden" name="start" value="{{ option.start.isoformat }}">
                       <input type="hidden" name="field" value="{{ option.field.pk }}">
-                      <button class="btn btn-sm" type="submit" name="confirm" value="1" aria-label="Place {{ m.code }} at {{ option.start|date:'H:i' }} on {{ option.field.name }} below minimum rest anyway">Place it anyway</button>
+                      {% include "soccer/_warning_confirm.html" with part="buttons" level="amber" name="confirm" verb="Place it" small=True aria="Place "|add:m.code|add:" below minimum rest anyway" %}
                     </form>
                   </td>
                 </tr>

@@ -184,7 +184,15 @@ class VolunteerListView(_VolunteerAccessMixin, ListView):
         not_set = Case(
             When(league_type="", then=Value(1)), default=Value(0), output_field=IntegerField()
         )
-        return qs.distinct().order_by(not_set, "league_type", "last_name", "first_name", "id")
+        by_type = Case(
+            *(
+                When(league_type=key, then=Value(position))
+                for position, (key, _label) in enumerate(League.Type.ordered_choices())
+            ),
+            default=Value(99),
+            output_field=IntegerField(),
+        )
+        return qs.distinct().order_by(not_set, by_type, "last_name", "first_name", "id")
 
     @cached_property
     def layout(self) -> str:
@@ -201,7 +209,7 @@ class VolunteerListView(_VolunteerAccessMixin, ListView):
         )
         ctx["filters"] = self.filters
         ctx["filter_roles"] = self.options
-        ctx["filter_league_types"] = League.Type.choices
+        ctx["filter_league_types"] = League.Type.ordered_choices()
         ctx["layout"] = self.layout
         ctx["layout_queries"] = self.layout_queries()
         tokens = assigned_tokens(self.tournament, ctx["volunteers"])

@@ -18,6 +18,7 @@ from core.archive import TournamentArchived, lock_tournament
 from core.audit import created_changes, log_bulk, updated_changes
 from core.models import EventBlock, Field, Stage, User
 from core.numbering import natural_name_key
+from soccer import warnings as registry
 from soccer.breaks import assess, keeps_lunch
 from soccer.conflicts import conflicts_for_tournament
 from soccer.fixtures.common import actor_context
@@ -693,7 +694,7 @@ def _attempt_match(
                 "field_id": without_rest[1].pk,
                 "field_name": without_rest[1].name,
                 "not_before_iso": not_before.isoformat() if not_before else "",
-                "message": f"only fits if a team is below minimum rest "
+                "message": f"{registry.get(registry.TEAM_REST).only_fits} "
                 f"({without_rest[0]:%H:%M} on {without_rest[1].name})",
             },
         )
