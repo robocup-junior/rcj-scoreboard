@@ -59,6 +59,19 @@ def test_a_confirmed_conflict_is_not_new(match):
     assert _todo(match) == []
 
 
+def test_a_conflicted_referee_who_opened_the_match_in_the_app_is_an_open_conflict(match):
+    # D-W-3: added by themselves, flagged, never confirmed by a host: to-do, toast and notice.
+    ref = eligible_referee(match.stage.league, user=UserFactory())
+    RefereeTeamConflict.objects.create(referee=ref, team=match.home_team)
+    row = assignments.ensure_user_assigned(match, ref.user)
+    assert row is not None
+    [conflict] = open_conflicts(tournament_id=match.stage.league.tournament_id)
+    assert conflict.referee == ref
+    [item] = _todo(match)
+    assert match.code in item.title and item.required
+    assert referee_notices(ref) == [NOTICE.format(code=match.code)]
+
+
 def test_swapping_the_referee_clears_the_to_do(match):
     _conflicted(match)
     row = match.match_referees.get()

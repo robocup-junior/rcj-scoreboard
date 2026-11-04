@@ -3,7 +3,8 @@
 A conflict is *derived* (see :mod:`soccer.conflicts`): a team moved into a match, an
 organization or region edit, a switched-on rule. Hosts who knowingly assign a conflicted
 referee confirm it (``assign_referee(confirm_conflict=True)``), and that is not a new
-conflict. Every other upcoming assignment that conflicts now is *open*:
+conflict; a referee who added themselves by opening the match in the app (D-W-3) is flagged
+and stays open. Every other upcoming assignment that conflicts now is *open*:
 
 - the to-do list shows it to the people who can change referee assignments
   (:mod:`soccer.todo`);
@@ -56,8 +57,9 @@ def _confirmed(rows) -> set[int]:
         action=LogEntry.Action.CREATE,
         additional_data__event=CONFLICT_OVERRIDE_EVENT,
         additional_data__has_key="conflict",  # only a confirmed conflict carries its label
-    ).values_list("object_pk", flat=True)
-    return {int(pk) for pk in entries}
+    ).values_list("object_pk", "additional_data")
+    # A referee who opened the match in the app added themselves (D-W-3): nobody confirmed it.
+    return {int(pk) for pk, data in entries if not data.get("opened_in_app")}
 
 
 def open_conflicts(*, tournament_id=None, referee=None) -> list[OpenConflict]:
