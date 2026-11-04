@@ -515,7 +515,8 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
     def record_notify_consent(self, referee):
         """The file's "yes": the referee agreed to schedule emails (recorded as a CSV import)."""
         email = referee_email(referee)
-        if not email:
+        if not email or optin.has_opted_out(self.tournament, email):
+            # A re-import never re-activates an opt-out: the host does that on the person's page.
             return
         optin.apply_host_choice(
             self.tournament,

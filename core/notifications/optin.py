@@ -97,6 +97,13 @@ def has_active_optin(tournament, email: str) -> bool:
     ).exists()
 
 
+def has_opted_out(tournament, email: str) -> bool:
+    """An opt-in row exists for this address and was withdrawn (by them or a host)."""
+    return NotificationOptIn.objects.filter(
+        tournament=tournament, email__iexact=(email or "").strip(), opted_out_at__isnull=False
+    ).exists()
+
+
 def apply_host_choice(tournament, email: str, *, notify: bool, recorded_by, note: str) -> None:
     """A host ticked or unticked "Schedule emails" for an address (team contact or referee).
 

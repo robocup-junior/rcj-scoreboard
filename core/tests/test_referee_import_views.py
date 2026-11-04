@@ -1159,3 +1159,28 @@ def test_login_email_overwrite_shows_the_change_and_blank_clears_but_absent_keep
     _confirm(host_client, tournament, confirm_overwrite="on")
     mia.refresh_from_db()
     assert mia.login_email == "" and mia.user is None
+
+
+# --- V2-5: a re-import never re-activates an opt-out --------------------------------------
+
+
+def test_a_csv_yes_never_reactivates_an_address_that_opted_out(host_client, tournament):
+    from django.utils import timezone
+
+    from core.models import NotificationOptIn, OutboundEmail
+
+    RefereeFactory(
+        tournament=tournament, first_name="Mia", last_name="Schulz", login_email="mia@example.test"
+    )
+    optin = NotificationOptIn.objects.create(
+        tournament=tournament,
+        email="mia@example.test",
+        source="self",
+        opted_out_at=timezone.now(),
+    )
+    response = _consent_upload(host_client, tournament, "Mia,Schulz,yes")
+    assert "opted out" in response.content.decode()
+    _confirm(host_client, tournament, confirm_overwrite="on")
+    optin.refresh_from_db()
+    assert not optin.active and optin.source == "self"
+    assert not OutboundEmail.objects.filter(kind="welcome").exists()

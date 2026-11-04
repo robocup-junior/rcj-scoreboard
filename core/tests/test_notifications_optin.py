@@ -554,3 +554,17 @@ def test_reopting_in_drops_queued_reminders_and_changes_but_keeps_sent_mail(worl
     assert OutboundEmail.objects.filter(pk=queued_welcome.pk).exists()
     assert OutboundEmail.objects.filter(pk=sent_reminder.pk).exists()
     assert not NotificationRecipientState.objects.filter(email=optin.email).exists()
+
+
+def test_a_host_switching_emails_on_again_on_the_persons_page_reactivates(world):
+    tournament, _, team = world
+    team.contacts.create(email="back@example.test", kind="mentor")
+    optins.record_optin(tournament, "back@example.test", source="host")
+    optins.apply_host_choice(
+        tournament, "back@example.test", notify=False, recorded_by=None, note=""
+    )
+    assert not optins.has_active_optin(tournament, "back@example.test")
+    optins.apply_host_choice(
+        tournament, "back@example.test", notify=True, recorded_by=None, note="agreed again"
+    )
+    assert optins.has_active_optin(tournament, "back@example.test")
