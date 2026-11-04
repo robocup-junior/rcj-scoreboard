@@ -23,10 +23,17 @@
 </head>
 <body>
 <main>
+  {% if exception == "private-tournament" %}
+  <div class="eyebrow">Private tournament</div>
+  <h1>This tournament is private</h1>
+  <p>Its organisers have not made it public. If you are a host, referee, volunteer or team member, sign in; otherwise ask the organisers for the right link.</p>
+  <a class="btn" href="{% url 'accounts:login' %}">Sign in</a>
+  {% else %}
   <div class="eyebrow">404 &middot; not found</div>
   <h1>Page not found</h1>
   <p>There is no page at this address. The link may be old, or the tournament or item it pointed to may have been removed.</p>
   <a class="btn" href="/">Back to the home page</a>
+  {% endif %}
 </main>
 </body>
 </html>
