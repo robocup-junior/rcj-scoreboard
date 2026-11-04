@@ -581,3 +581,59 @@ def test_a_host_switching_emails_on_again_on_the_persons_page_reactivates(world)
         tournament, "back@example.test", notify=True, recorded_by=None, note="agreed again"
     )
     assert optins.has_active_optin(tournament, "back@example.test")
+
+
+# --- D-W2b-1: referees who have not activated their account yet -------------------------------
+
+
+def _enable(tournament, **fields):
+    return NotificationSettings.objects.update_or_create(
+        tournament=tournament, defaults={"enabled": True, **fields}
+    )[0]
+
+
+def test_unactivated_referees_are_left_out_while_the_setting_is_off(world):
+    tournament, _league, _team = world
+    _enable(tournament)
+    RefereeFactory(tournament=tournament, login_email="new@example.org")
+    assert optins.enroll_unactivated_referees(tournament) == 0
+    assert not NotificationOptIn.objects.exists()
+
+
+def test_the_setting_is_off_by_default():
+    assert NotificationSettings().email_unactivated_referees is False
+
+
+def test_unactivated_referees_get_a_welcome_when_the_setting_is_on(world):
+    tournament, _league, _team = world
+    _enable(tournament, email_unactivated_referees=True)
+    RefereeFactory(tournament=tournament, login_email="New@Example.org")
+    assert optins.enroll_unactivated_referees(tournament) == 1
+    assert NotificationOptIn.objects.get().email == "new@example.org"
+    assert OutboundEmail.objects.filter(to_email="new@example.org").count() == 1
+    assert optins.enroll_unactivated_referees(tournament) == 0  # once
+    assert "new@example.org" in audience(tournament)
+
+
+def test_disabled_rejected_activated_and_opted_out_referees_are_never_emailed(world):
+    from core.models import VolunteerRequest
+
+    tournament, _league, _team = world
+    _enable(tournament, email_unactivated_referees=True)
+    RefereeFactory(tournament=tournament, login_email="off@example.org", active=False)
+    denied = UserFactory(email="no@example.org")
+    VolunteerRequest.objects.create(
+        tournament=tournament,
+        user=denied,
+        first_name="N",
+        last_name="O",
+        status=VolunteerRequest.Status.DENIED,
+    )
+    RefereeFactory(tournament=tournament, login_email="no@example.org")
+    RefereeFactory(tournament=tournament, login_email="in@example.org", user=UserFactory())
+    RefereeFactory(tournament=tournament, login_email="out@example.org")
+    row, _ = optins.record_optin(tournament, "out@example.org", source="host")
+    optins.opt_out(row)
+    assert optins.enroll_unactivated_referees(tournament) == 0
+    assert set(NotificationOptIn.objects.values_list("email", flat=True)) == {"out@example.org"}
+    assert NotificationOptIn.objects.get().opted_out_at is not None

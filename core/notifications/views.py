@@ -101,6 +101,16 @@ class NotificationSettingsView(
         response = super().form_valid(form)
         if turning_on:
             optins.queue_pending_welcomes(self.tournament)
+        if conf.enabled and "email_unactivated_referees" in form.changed_data:
+            added = optins.enroll_unactivated_referees(
+                self.tournament, recorded_by=self.request.user
+            )
+            if added:
+                messages.info(
+                    self.request,
+                    f"{added} referee{'s' if added != 1 else ''} without an account yet will get "
+                    "a welcome mail and then the schedule emails.",
+                )
         return response
 
     def get_context_data(self, **kwargs):

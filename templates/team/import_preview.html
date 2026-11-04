@@ -14,6 +14,14 @@
   <div class="alert alert-warning" role="status">{{ note }}</div>
 {% endfor %}
 
+{% if consent_losses %}
+  <div class="alert alert-warning" role="status">
+    <strong>{{ consent_losses }} contact{{ consent_losses|pluralize }} lose{{ consent_losses|pluralize:"s," }} consent</strong>
+    if you confirm as is: the names are compared exactly, so a changed name or address, or a contact
+    missing from the file, counts as another person. Choose per contact below what should happen.
+  </div>
+{% endif %}
+
 {% if has_errors %}
   <div class="alert alert-danger" role="alert">
     Fix the errors in your CSV and re-upload. You cannot confirm
@@ -71,6 +79,23 @@
           {% endfor %}
         </td>
       </tr>
+      {% if r.decisions %}
+        <tr class="table-warning">
+          <td colspan="9">
+            <strong class="small">Contacts of {{ r.data.name }} that would lose their consent</strong>
+            {% for d in r.decisions %}
+              <div class="small mt-1">
+                <label class="d-flex gap-2 align-items-center flex-wrap">
+                  <span>{{ d.stored_name|default:d.stored_email }} &lt;{{ d.stored_email }}&gt;{% if d.incoming_email %} &rarr; {{ d.incoming_name|default:d.incoming_email }} &lt;{{ d.incoming_email }}&gt;{% else %}: not in the file{% endif %}</span>
+                  <select name="decision-{{ r.row_number }}-{{ forloop.counter0 }}" form="import-confirm-form" class="form-select form-select-sm w-auto mw-100">
+                    {% for o in d.options %}<option value="{{ o.value }}">{{ o.label }}</option>{% endfor %}
+                  </select>
+                </label>
+              </div>
+            {% endfor %}
+          </td>
+        </tr>
+      {% endif %}
       {% if r.warnings and not r.errors %}
         <tr class="table-warning">
           <td colspan="9">
@@ -102,7 +127,7 @@
   {% if not has_errors and summary.create|add:summary.update > 0 %}
     <form method="post"
           action="{% url 'tournament:team_import_confirm' slug=tournament.slug abbrev=league.abbrev %}"
-          class="d-inline">
+          class="d-inline" id="import-confirm-form">
       {% csrf_token %}
       {% if affiliation_conflicts %}
         <div class="confirm-box mb-3" role="alert">

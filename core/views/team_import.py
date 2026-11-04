@@ -22,13 +22,20 @@ from core.forms.team import CsvUploadForm
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
 from core.models import League, Team
 from core.roles import Cap
-from core.team_contacts import contact_fields, legacy_contacts
+from core.team_contacts import (
+    apply_decisions,
+    contact_fields,
+    decision_labels,
+    import_decisions,
+    legacy_contacts,
+)
 from soccer.assignments import (
     ImportNeedsConfirmation,
     affiliation_conflicts_if,
     conflicted_assignments,
     settle_affiliation_conflicts,
 )
+from soccer.conflict_alerts import notify_new_conflicts
 
 logger = logging.getLogger(__name__)
 
@@ -163,6 +170,7 @@ class TeamImportUploadView(FormPageMixin, CapabilityRequiredMixin, LeagueScopedM
             )
 
         has_errors = any(row.action == "error" for row in parsed.rows)
+        _add_decisions(self.league, parsed.rows)
         # New organizations or regions can put assigned referees in conflict with the team.
         affiliation_conflicts = (
             []
@@ -181,6 +189,7 @@ class TeamImportUploadView(FormPageMixin, CapabilityRequiredMixin, LeagueScopedM
                         "action": row.action,
                         "data": row.data,
                         "existing_pk": row.existing_pk,
+                        "decisions": row.decisions,
                     }
                     for row in parsed.rows
                     if row.action in ("create", "update")
@@ -195,10 +204,30 @@ class TeamImportUploadView(FormPageMixin, CapabilityRequiredMixin, LeagueScopedM
                 "rows": parsed.rows,
                 "summary": parsed.summary,
                 "has_errors": has_errors,
+                "consent_losses": sum(len(row.decisions) for row in parsed.rows),
                 "file_warnings": parsed.file_warnings,
                 "affiliation_conflicts": affiliation_conflicts,
             },
         )
+
+
+def _add_decisions(league, rows) -> None:
+    """Per update row with a contact list: the stored contacts that lose consent (V7-10)."""
+    for row in rows:
+        contacts = row.data.get("contacts")
+        if row.action != "update" or contacts is None or not row.existing_pk:
+            continue
+        stored = list(
+            Team.objects.get(pk=row.existing_pk, league=league).contacts.values(
+                "email", "name", "consent_at"
+            )
+        )
+        row.decisions = import_decisions(stored, contacts)
+        for decision in row.decisions:
+            decision["options"] = [
+                {"value": choice, "label": label}
+                for choice, label in decision_labels(decision).items()
+            ]
 
 
 def _write_affiliations(league, rows) -> None:
@@ -273,6 +302,8 @@ class TeamImportConfirmView(CapabilityRequiredMixin, LeagueScopedMixin, View):
                 "No rows were committed. Please re-upload your CSV."
             )
 
+        # New affiliations can leave confirmed-away conflicts standing: tell the committee.
+        notify_new_conflicts(self.tournament)
         summary = stash["summary"]
         logger.info(
             "team_import_confirm_success",
@@ -304,6 +335,7 @@ class TeamImportConfirmView(CapabilityRequiredMixin, LeagueScopedMixin, View):
         team.full_clean()
         team.save()
         carried = {}
+        keep = set()
         if contacts is not None:
             # Blank messaging/consent cells keep what a contact already had (#384).
             carried = {
@@ -317,15 +349,25 @@ class TeamImportConfirmView(CapabilityRequiredMixin, LeagueScopedMixin, View):
                     "consent_by_id",
                     "consent_source",
                     "keep_after_archive",
+                    "kind",
                 )
             }
-            team.contacts.all().delete()
+            chosen = [
+                self.request.POST.get(f"decision-{row['row_number']}-{n}", "replace")
+                for n, _ in enumerate(row.get("decisions", []))
+            ]
+            contacts, carried, keep = apply_decisions(
+                contacts, carried, row.get("decisions", []), chosen
+            )
+            team.contacts.exclude(email__in=keep).delete()
         else:
             contacts = legacy_contacts(
                 data.get("mentor_email", ""), data.get("mentor_name", ""), data.get("members", "")
             )
         for contact in contacts:
             email = contact["email"]
+            if email in keep:
+                continue
             # Legacy columns add addresses without overwriting contact details
             # that a host already edited in the structured form.
             team.contacts.get_or_create(

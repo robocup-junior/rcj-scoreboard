@@ -179,8 +179,16 @@ House style matches `rcj-slot-manager`.
   region are lost and appear once each in the migrate log at `WARNING`
   ("Team.country dropped without a region"). The write is not audited. Referee conflicts
   follow team regions, so after deploy check each tournament's referee conflicts.
-- **Activity index:** core `0058` builds a GIN index concurrently on PostgreSQL; on a large
-  log table `migrate` (and so startup) waits for it. After deploy run
+- **Activity index:** core `0058` builds a GIN index concurrently on PostgreSQL, inside
+  `migrate`, so inside startup. It never makes a start hang: it waits at most 5 s for a lock
+  and builds for at most 180 s. If either runs out, the migration logs a warning
+  ("the core_logentry_involves_gin index was not built"), drops the half-built index and the
+  start goes on without it. The Activity filters then work, only slower on a large log.
+  Build it later, on a quiet day, by hand (no timeout, the table stays writable):
+  `CREATE INDEX CONCURRENTLY IF NOT EXISTS core_logentry_involves_gin ON auditlog_logentry
+  USING gin ((additional_data -> 'involves') jsonb_path_ops);` If a restart cut a manual build
+  short, drop the invalid leftover first (`DROP INDEX CONCURRENTLY core_logentry_involves_gin;`).
+  Expected build time is seconds for tens of thousands of entries. After deploy run
   `python manage.py backfill_activity_tags --apply` to tag old entries.
 
 ## Operational notes
