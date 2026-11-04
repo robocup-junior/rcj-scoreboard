@@ -112,6 +112,7 @@
         label.type = "text";
         label.className = "form-control form-control-sm";
         label.placeholder = "Level name";
+        label.required = true;
         label.value = level.label || "";
         label.addEventListener("input", () => { level.label = label.value; });
         const points = document.createElement("input");

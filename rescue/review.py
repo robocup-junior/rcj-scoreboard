@@ -410,6 +410,8 @@ def validate_review_blocks_payload(blocks):
                     errors.append(
                         f"{qprefix}: 'levels' must be a list of {{label, points}} objects."
                     )
+                elif not all(level["label"].strip() for level in levels):
+                    errors.append(f"{qprefix}: every level needs a label.")
                 elif not all(_is_whole_number(level["points"]) for level in levels):
                     # A reviewer's score is a whole number, so a level worth 0.5 could never
                     # be picked (V4-10).

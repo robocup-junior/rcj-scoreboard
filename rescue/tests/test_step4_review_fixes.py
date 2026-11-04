@@ -216,3 +216,16 @@ def test_whole_level_points_are_valid_including_json_floats():
 
     levels = [{"label": "No", "points": 0}, {"label": "Yes", "points": 3.0}]
     assert validate_review_blocks_payload(_rubric(levels)) == []
+
+
+# V4-21 -----------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("label", ["", "   "])
+def test_a_level_needs_a_label(label):
+    from rescue.review import validate_review_blocks_payload
+
+    errors = validate_review_blocks_payload(
+        _rubric([{"label": "No", "points": 0}, {"label": label, "points": 2}])
+    )
+    assert any("needs a label" in e for e in errors)
