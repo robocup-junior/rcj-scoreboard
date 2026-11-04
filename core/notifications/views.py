@@ -222,6 +222,9 @@ class NotifyManageView(View):
         )
 
 
+LOG_LIMIT = 300
+
+
 class _NotificationScopeMixin(_MailScopeMixin):
     """Who may read which deliveries: hosts all; a committee the deliveries about teams of
     leagues it holds ``mail.send`` in, plus referee deliveries with ``referees.manage`` in
@@ -269,8 +272,18 @@ class NotificationLogView(_NotificationScopeMixin, TemplateView):
             team = ""
         if q:
             qs = qs.filter(to_email__icontains=q)
+        shown = list(qs.order_by("-created_at", "-id")[: LOG_LIMIT + 1])
+        truncated = len(shown) > LOG_LIMIT
+        shown = shown[:LOG_LIMIT]
+        openable = set(
+            self.detail_emails().filter(pk__in=[d.pk for d in shown]).values_list("pk", flat=True)
+        )
+        for d in shown:
+            d.can_open = bool(d.sent_at) and d.pk in openable
         ctx.update(
-            deliveries=qs.order_by("-created_at", "-id")[:300],
+            deliveries=shown,
+            truncated=truncated,
+            limit=LOG_LIMIT,
             statuses=OutboundEmail.Status.choices,
             kinds=[(v, label) for v, label in OutboundEmail.Kind.choices if v != "compose"],
             teams=self.mail_teams().order_by("name"),
