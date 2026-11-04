@@ -37,6 +37,31 @@
 {% endblock %}
 
 {% block tournament_content %}
+{% if "tournament.settings" in caps %}
+<div class="d-flex flex-wrap gap-2 align-items-center mb-3" data-visibility-strip>
+      {% if tournament.is_public %}
+        <span class="pill ok">public</span>
+        <span class="small text-muted">Anyone with the link can see the published schedule and the results.</span>
+      {% else %}
+        <span class="pill mute">private</span>
+        <span class="small text-muted">Only signed-in people can see it. Visitors without an account are told it is private.</span>
+      {% endif %}
+      {% if "tournament.settings" in caps and not tournament.is_archived %}
+        <form method="post" action="{% url 'tournament:visibility' slug=tournament.slug %}" class="d-inline">
+          {% csrf_token %}
+          {% if tournament.is_public %}
+            <button class="btn btn-sm" type="submit" name="public" value="0" data-make-private>Make private</button>
+          {% else %}
+            <button class="btn btn-sm btn-primary" type="submit" name="public" value="1" data-make-public>Make public</button>
+          {% endif %}
+        </form>
+      {% endif %}
+      <div class="mt-1"><span class="small text-muted">Public link</span>
+        <input class="form-control form-control-sm d-inline-block mono" style="width:min(28rem,100%)" readonly aria-label="Public link" data-public-link value="{{ request.scheme }}://{{ request.get_host }}{% url 'tournament:dashboard' slug=tournament.slug %}" onfocus="this.select()">
+        {% if not tournament.is_public %}<span class="small text-muted">(works for visitors once the tournament is public)</span>{% endif %}
+      </div>
+</div>
+{% endif %}
 {% if wizard_open %}
   <div class="alert alert-warning wizard-banner" role="status" id="wizard-banner">
     <strong>Setup wizard incomplete</strong>
@@ -209,27 +234,7 @@
 
     <dt>Visibility</dt>
     <dd>
-      {% if tournament.is_public %}
-        <span class="pill ok">public</span>
-        <span class="small text-muted">Anyone with the link can see the published schedule and the results.</span>
-      {% else %}
-        <span class="pill mute">private</span>
-        <span class="small text-muted">Only signed-in people can see it. Visitors without an account are told it is private.</span>
-      {% endif %}
-      {% if "tournament.settings" in caps and not tournament.is_archived %}
-        <form method="post" action="{% url 'tournament:visibility' slug=tournament.slug %}" class="d-inline">
-          {% csrf_token %}
-          {% if tournament.is_public %}
-            <button class="btn btn-sm" type="submit" name="public" value="0" data-make-private>Make private</button>
-          {% else %}
-            <button class="btn btn-sm btn-primary" type="submit" name="public" value="1" data-make-public>Make public</button>
-          {% endif %}
-        </form>
-      {% endif %}
-      <div class="mt-1"><span class="small text-muted">Public link</span>
-        <input class="form-control form-control-sm d-inline-block mono" style="width:min(28rem,100%)" readonly aria-label="Public link" data-public-link value="{{ request.scheme }}://{{ request.get_host }}{% url 'tournament:dashboard' slug=tournament.slug %}" onfocus="this.select()">
-        {% if not tournament.is_public %}<span class="small text-muted">(works for visitors once the tournament is public)</span>{% endif %}
-      </div>
+      {% if tournament.is_public %}<span class="pill ok">public</span>{% else %}<span class="pill mute">private</span>{% endif %}
       {% if tournament.is_archived %}
         <span class="pill mute" title="Archived {% timezone tournament.timezone %}{{ tournament.archived_at|date:'Y-m-d' }}{% endtimezone %}">archived</span>
       {% endif %}
