@@ -761,6 +761,9 @@ class Team(models.Model):
             "shown publicly."
         ),
     )
+    # The team's own match reminders, minutes before each match (S16, S26). ``None``: the
+    # tournament's. The tournament's minimum set is added on top (``core.reminders``).
+    reminder_minutes = models.JSONField(null=True, blank=True, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
