@@ -54,14 +54,18 @@ def _referee_items(referee) -> list[ExportItem]:
 
     The feed is a link, so like the notifications it carries published matches only (the pages
     show a referee every assigned match; see ``docs/visibility-matrix.md``)."""
-    from core.schedule import referee_assignments_qs
+    from core.schedule import published_assignments, referee_assignments_qs
 
     items = []
-    for assignment in referee_assignments_qs([referee.pk]).select_related(
-        "match__stage__league__schedule_overrides",
-        "match__stage__league__tournament__schedule_template",
-    ):
-        match = published_view([assignment.match])[0]
+    # One batch for the snapshot's teams and fields, not two queries per assignment (V8-7).
+    assignments = published_assignments(
+        referee_assignments_qs([referee.pk]).select_related(
+            "match__stage__league__schedule_overrides",
+            "match__stage__league__tournament__schedule_template",
+        )
+    )
+    for assignment in assignments:
+        match = assignment.match
         if (
             match.scheduled_start is None
             or match.is_bye
