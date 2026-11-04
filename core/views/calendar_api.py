@@ -1,7 +1,8 @@
 """The tournament calendar's JSON endpoints: the data, the drag marks and the writes.
 
-Every write goes through the services the forms use, under the tournament lock (an archived
-tournament answers 423), with the audit log and the per-kind confirmations:
+Every write goes through the services the forms use, which take the tournament lock (an archived
+tournament answers 423 from the dispatch check, and again from the locked row), with the audit
+log and the per-kind confirmations:
 
 * ``calendar/move/`` moves one match: ``soccer.calendar_moves`` evaluates it with the schedule
   checks and ``change_schedule`` writes it;
@@ -24,7 +25,6 @@ from django.http import Http404, JsonResponse
 from django.views import View
 
 from core.archive import TournamentArchived
-from core.archive_views import TournamentLockedPostMixin
 from core.calendar_moves import event_marks, move_event
 from core.calendar_page import build_calendar_data, event_days
 from core.mixins import CapabilityRequiredMixin
@@ -179,13 +179,26 @@ def _confirm(body) -> dict:
     kinds = confirm.get("kinds") or []
     return {
         "kinds": frozenset(k for k in kinds if isinstance(k, str)),
-        "strong": bool(confirm.get("strong")),
+        "accepted": frozenset(k for k in (confirm.get("accepted") or []) if isinstance(k, str)),
         "faded": bool(confirm.get("faded")),
         "swap": bool(confirm.get("swap")),
+        "leagues": bool(confirm.get("leagues")),
+        "overlaps": bool(confirm.get("overlaps")),
     }
 
 
-def _ask(lines, *, strong=False, kinds=(), faded=False, swap=False):
+def _accepted_keys(verdict) -> list[str]:
+    """The red clashes a verdict shows, as ``"<match pk>:<kind>"`` (what the user is asked about)."""
+    return sorted(f"{pk}:{kind}" for pk, kind in verdict.accepted)
+
+
+def _strong_confirmed(verdict, confirm) -> bool:
+    """Red needs the strong confirmation for exactly the clashes the user was shown: one that
+    appeared after the question was asked asks again (the same per-kind rule as the amber ones)."""
+    return set(_accepted_keys(verdict)) <= confirm["accepted"]
+
+
+def _ask(lines, *, strong=False, kinds=(), faded=False, swap=False, accepted=()):
     return _json(
         {
             "needs_confirm": True,
@@ -193,6 +206,7 @@ def _ask(lines, *, strong=False, kinds=(), faded=False, swap=False):
             "faded": faded,
             "swap": swap,
             "kinds": sorted(kinds),
+            "accepted": list(accepted),
             "warnings": lines,
         },
         409,
@@ -206,7 +220,7 @@ def _refuse(errors, *, stale=False):
     )
 
 
-class CalendarMoveView(TournamentLockedPostMixin, _Api):
+class CalendarMoveView(_Api):
     """Move one match to a table and start (``schedule.edit`` in its league)."""
 
     required_caps = Cap.SCHEDULE_EDIT
@@ -238,13 +252,14 @@ class CalendarMoveView(TournamentLockedPostMixin, _Api):
                 f"{match.code} belongs to {match.stage.league.abbrev} {match.stage.name}, which "
                 "is not what you are working on here. It is only shown faded as context."
             )
-        need_strong = bool(verdict.hard) and not confirm["strong"]
+        need_strong = bool(verdict.hard) and not _strong_confirmed(verdict, confirm)
         if need_faded or need_strong or verdict.soft:
             return _ask(
                 lines + verdict.hard + verdict.soft,
                 strong=bool(verdict.hard),
                 kinds=verdict.soft_kinds | confirm["kinds"],
                 faded=faded,
+                accepted=_accepted_keys(verdict),
             )
         try:
             calendar_moves.commit(
@@ -257,7 +272,7 @@ class CalendarMoveView(TournamentLockedPostMixin, _Api):
         return _json({"ok": True, "message": f"Moved {match.code}."})
 
 
-class CalendarSwapView(TournamentLockedPostMixin, _Api):
+class CalendarSwapView(_Api):
     """Swap the slots of two matches in one audited operation. It always asks first."""
 
     required_caps = Cap.SCHEDULE_EDIT
@@ -268,12 +283,14 @@ class CalendarSwapView(TournamentLockedPostMixin, _Api):
         for match in (a, b):
             if not self.may_move(match):
                 return _json({"error": f"You may not move {match.code}."}, 403)
-        versions = body.get("versions") or {}
+        versions = body.get("versions")
         if (
-            isinstance(versions, dict)
-            and versions
-            and (versions.get("a") != a.version or versions.get("b") != b.version)
+            not isinstance(versions, dict)
+            or type(versions.get("a")) is not int
+            or type(versions.get("b")) is not int
         ):
+            raise _BadRequest("Name both matches' versions.")
+        if versions["a"] != a.version or versions["b"] != b.version:
             return _refuse(["A match changed since you loaded the page. Reload."], stale=True)
         confirm = _confirm(body)
         try:
@@ -285,17 +302,28 @@ class CalendarSwapView(TournamentLockedPostMixin, _Api):
         if verdict.refused:
             return _refuse(verdict.refused, stale=verdict.stale)
         faded = bool(body.get("faded")) and not confirm["faded"]
-        if not confirm["swap"] or (verdict.hard and not confirm["strong"]) or verdict.soft or faded:
+        if (
+            not confirm["swap"]
+            or (verdict.hard and not _strong_confirmed(verdict, confirm))
+            or verdict.soft
+            or faded
+        ):
             lines = [
                 f"{a.code} and {b.code} swap slots: {b.code} goes to {a.field} "
                 f"{self._when(a)}, {a.code} to {b.field} {self._when(b)}."
             ]
+            if faded:
+                lines.append(
+                    "One of these matches is not what you are working on here. "
+                    "It is only shown faded as context."
+                )
             return _ask(
                 lines + verdict.hard + verdict.soft,
                 strong=bool(verdict.hard),
                 kinds=verdict.soft_kinds | confirm["kinds"],
                 faded=bool(body.get("faded")),
                 swap=True,
+                accepted=_accepted_keys(verdict),
             )
         try:
             calendar_moves.commit(
@@ -312,7 +340,7 @@ class CalendarSwapView(TournamentLockedPostMixin, _Api):
         return f"{match.scheduled_start.astimezone(tz):%H:%M}"
 
 
-class CalendarUnplaceView(TournamentLockedPostMixin, _Api):
+class CalendarUnplaceView(_Api):
     """Take one match off the calendar: dropping it back on the fixtures box (``schedule.edit``).
 
     A match of another stage than the one the page works on is faded there, so it asks first."""
@@ -344,7 +372,7 @@ class CalendarUnplaceView(TournamentLockedPostMixin, _Api):
         return _json({"ok": True, "message": f"{match.code} is unplaced."})
 
 
-class CalendarEventMoveView(TournamentLockedPostMixin, _Api):
+class CalendarEventMoveView(_Api):
     """Move one event, keeping its length (anyone who may edit it, C-CAL-1)."""
 
     required_caps = Cap.SCHEDULE_EDIT
@@ -366,11 +394,11 @@ class CalendarEventMoveView(TournamentLockedPostMixin, _Api):
         if not can_edit_event(self.staff, event, editable=mine):
             return _json({"error": "You may not change this event."}, 403)
         starts_at = self.local_time(body.get("start"))
-        confirm = body.get("confirm") or {}
+        confirm = _confirm(body)
         foreign = unschedulable_leagues(
             self.staff, self.tournament, event_league_ids(event), editable=mine
         )
-        if foreign and not confirm.get("leagues"):
+        if foreign and not confirm["leagues"]:
             names = ", ".join(lg.abbrev for lg in foreign)
             return _json(
                 {
@@ -385,9 +413,7 @@ class CalendarEventMoveView(TournamentLockedPostMixin, _Api):
                 409,
             )
         try:
-            move_event(
-                self.tournament, event, starts_at=starts_at, confirm=bool(confirm.get("overlaps"))
-            )
+            move_event(self.tournament, event, starts_at=starts_at, confirm=confirm["overlaps"])
         except TournamentArchived as exc:
             from core.mixins import archived_response
 
@@ -398,7 +424,7 @@ class CalendarEventMoveView(TournamentLockedPostMixin, _Api):
                     "needs_confirm": True,
                     "strong": False,
                     "overlaps": True,
-                    "leagues": bool(confirm.get("leagues")),
+                    "leagues": confirm["leagues"],
                     "warnings": summarise(exc.warnings),
                 },
                 409,
