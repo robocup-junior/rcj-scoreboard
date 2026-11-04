@@ -33,3 +33,18 @@ def partition_assignments(assignments):
         reverse=True,
     )
     return upcoming, unscheduled, past
+
+
+def published_assignments(assignments) -> list:
+    """The assignments with their matches as teams see them (the published snapshot, P-3).
+
+    What a referee reads as "my next matches" follows the published version; the staff
+    scheduling pages keep the working values. Matches without a snapshot read as they are.
+    """
+    from soccer.published import published_view
+
+    assignments = list(assignments)
+    views = {v.pk: v for v in published_view([a.match for a in assignments])}
+    for assignment in assignments:
+        assignment.match = views[assignment.match_id]
+    return assignments

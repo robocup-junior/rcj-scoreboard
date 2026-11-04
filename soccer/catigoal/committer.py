@@ -30,7 +30,6 @@ from core.models import (
 from core.team_events import write_imported_event
 from core.visibility import Visibility
 from soccer.models import Match, MatchReferee, Referee, SoccerStageConfig
-from soccer.published import PUBLISHED as PUBLISHED_STATE
 from soccer.published import snapshot_of
 
 from .dto import parse_duration
@@ -404,12 +403,10 @@ def commit_plan(plan, params, *, actor):
                 incoming = {**fixture, **(result if completed else {})}
                 if refused:
                     warnings.append(_field_refused(pm, league))
-            in_step = obj.publish_state == PUBLISHED_STATE
             if _apply_changes(obj, incoming):
+                # An import only updates the working values; the published snapshot stays
+                # (P-5), so a changed match reads "published, with unpublished changes".
                 obj.external_ref = ext
-                if in_step:
-                    # The feed is public elsewhere: a synced match stays as published as it was.
-                    obj.published_snapshot = snapshot_of(obj)
                 obj.save()
                 counts[Action.UPDATE] += 1
                 continue
@@ -443,6 +440,7 @@ def commit_plan(plan, params, *, actor):
             **fixture,
             **result,
         )
+        imported.fix_duration()
         imported.published_snapshot = snapshot_of(imported)
         new_objs.append(imported)
         counts[Action.CREATE] += 1

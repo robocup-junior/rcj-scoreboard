@@ -44,17 +44,16 @@
   <form method="post" id="publish-form">
     {% csrf_token %}
     <div class="d-flex flex-wrap gap-2 mb-3 align-items-center" role="group" aria-label="Publishing actions">
-      <button type="submit" name="action" value="publish" class="btn btn-primary">Publish selected</button>
+      <button type="submit" name="action" value="publish_all" class="btn btn-primary"{% if not pending_count %} disabled{% endif %} title="Publish every pending change in this stage: internal matches and unpublished changes">Publish all{% if pending_count %} ({{ pending_count }}){% endif %}</button>
+      <button type="submit" name="action" value="publish" class="btn btn-outline-primary" id="publish-selected" disabled>Publish selected</button>
       <button type="submit" name="action" value="unpublish" class="btn btn-outline-secondary">Unpublish selected</button>
       <button type="submit" name="action" value="republish" class="btn btn-outline-secondary" title="Mark the published matches as changed again">Republish selected</button>
-      <button type="submit" name="action" value="publish_changes_stage" class="btn btn-warning"{% if not changes_count %} disabled{% endif %}>Publish changes ({{ changes_count }})</button>
-      {% if tournament_changes_count != changes_count %}<button type="submit" name="action" value="publish_changes_tournament" class="btn btn-outline-secondary">Publish changes in the whole tournament ({{ tournament_changes_count }})</button>{% endif %}
       <button type="submit" name="action" value="hide_placeholders" class="btn btn-outline-secondary" title="Save the placeholder switches below">Save placeholder settings</button>
     </div>
     {% for title, rows in sections %}
       <div class="panel mb-3">
         <div class="panel-head"><div class="panel-title">{{ title }}</div>
-          {% for index, round_title, count in round_changes %}{% if index == forloop.parentloop.counter0 and count %}<button type="submit" name="action" value="publish_changes_round_{{ index }}" class="btn btn-sm btn-warning">Publish changes ({{ count }})</button>{% endif %}{% endfor %}
+          {% for index, round_title, count in round_changes %}{% if index == forloop.parentloop.counter0 and count %}<button type="submit" name="action" value="publish_all_round_{{ index }}" class="btn btn-sm btn-warning">Publish all ({{ count }})</button>{% endif %}{% endfor %}
         </div>
         <table class="table align-middle mb-0">
           <thead>
@@ -95,6 +94,14 @@
     {% endfor %}
   </form>
   <script>
+    (function () {
+      var button = document.getElementById('publish-selected');
+      function sync() { button.disabled = !document.querySelector('input[name=matches]:checked'); }
+      document.querySelectorAll('input[name=matches], .publish-all').forEach(function (c) {
+        c.addEventListener('change', sync);
+      });
+      sync();
+    })();
     document.querySelectorAll('.publish-all').forEach(function (box) {
       box.addEventListener('change', function () {
         document.querySelectorAll('input.' + box.dataset.group).forEach(function (c) { c.checked = box.checked; });

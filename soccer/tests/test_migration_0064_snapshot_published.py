@@ -96,3 +96,46 @@ def test_nothing_reads_as_changed_after_the_migration(old_apps):
 
     match = RealMatch.objects.get(pk=pk)
     assert match.published_snapshot is not None and match.publish_state == "published"
+
+
+def test_matches_without_a_duration_get_the_effective_default_first(old_apps):
+    Tournament = old_apps.get_model("core", "Tournament")
+    League = old_apps.get_model("core", "League")
+    Stage = old_apps.get_model("core", "Stage")
+    Match = old_apps.get_model("soccer", "Match")
+    Template = old_apps.get_model("soccer", "ScheduleTemplate")
+    Overrides = old_apps.get_model("soccer", "LeagueScheduleOverrides")
+    tournament = Tournament.objects.create(
+        name="T", slug="t3", start_date="2026-01-01", end_date="2026-01-02"
+    )
+    Template.objects.update_or_create(
+        tournament=tournament,
+        defaults={"default_match_duration": datetime.timedelta(minutes=40)},
+    )
+    plain = League.objects.create(
+        tournament=tournament, name="A", abbrev="AA", league_type="soccer", order=0
+    )
+    special = League.objects.create(
+        tournament=tournament, name="B", abbrev="BB", league_type="soccer", order=1
+    )
+    Overrides.objects.create(league=special, match_duration=datetime.timedelta(minutes=30))
+    made = {}
+    for key, league in (("plain", plain), ("special", special)):
+        stage = Stage.objects.create(
+            league=league, name="S", order=0, league_app="soccer", stage_type="swiss", status="open"
+        )
+        made[key] = Match.objects.create(
+            stage=stage, sequence=1, code=key, visibility="published"
+        ).pk
+        made[key + "_own"] = Match.objects.create(
+            stage=stage, sequence=2, code=key + "o", duration=datetime.timedelta(minutes=7)
+        ).pk
+
+    new_apps = _migrate(AFTER)
+
+    Match = new_apps.get_model("soccer", "Match")
+    got = {k: Match.objects.get(pk=pk) for k, pk in made.items()}
+    assert got["plain"].duration == datetime.timedelta(minutes=40)
+    assert got["special"].duration == datetime.timedelta(minutes=30)
+    assert got["plain_own"].duration == datetime.timedelta(minutes=7)
+    assert got["plain"].published_snapshot["duration"] == 2400.0

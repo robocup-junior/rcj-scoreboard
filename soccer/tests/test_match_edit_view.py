@@ -198,6 +198,21 @@ def test_cancel_clears_result_fields(scorer_client, match):
     assert match.home_points is match.away_points is None
 
 
+def test_cancelling_a_published_match_reminds_the_host_to_publish_in_the_page(scorer_client, stage):
+    published = MatchFactory(stage=stage, visibility="published")
+    response = _post(scorer_client, published, status="cancelled", home_goals="", away_goals="")
+    page = scorer_client.get(response["Location"]).content.decode()
+    assert "Remember to publish this change so teams get notified." in page
+    published.refresh_from_db()
+    assert published.status == Match.Status.CANCELLED
+
+
+def test_cancelling_an_internal_match_shows_no_publish_reminder(scorer_client, stage):
+    match = MatchFactory(stage=stage, visibility="internal")
+    response = _post(scorer_client, match, status="cancelled", home_goals="", away_goals="")
+    assert "Remember to publish" not in scorer_client.get(response["Location"]).content.decode()
+
+
 @pytest.mark.parametrize(("side", "home_wins"), [("home", False), ("away", True)])
 def test_forfeit_awards_points_to_the_other_side(scorer_client, match, tournament, side, home_wins):
     response = _post(

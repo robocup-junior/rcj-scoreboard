@@ -3,6 +3,7 @@ teams and the public see; saving changes the working values only; "Publish chang
 over, and that is the only moment followers are told."""
 
 import datetime as dt
+import re
 
 import icalendar
 import pytest
@@ -12,7 +13,7 @@ from django.test import Client
 from django.urls import reverse
 
 from core.ical import links
-from core.models import NotificationSettings, OutboundEmail, TeamContact
+from core.models import NotificationSettings, OutboundEmail, Stage, TeamContact
 from core.notifications import optin as optins
 from core.notifications.items import soccer_team_items
 from core.notifications.planner import plan_tournament
@@ -237,7 +238,7 @@ def test_a_save_without_publish_shows_old_values_to_the_public_new_ones_to_staff
             kwargs={"slug": world.t.slug, "abbrev": "SO", "pk": world.stage.pk},
         )
     ).content.decode()
-    assert "Published, with unpublished changes" in table and "Publish changes (1)" in table
+    assert "Published, with unpublished changes" in table and "Publish all (1)" in table
     assert "start time, table, home team" in table
 
 
@@ -323,23 +324,44 @@ def test_publish_changes_by_stage_round_and_tournament(world):
     assert publishing.changed_count(world.t) == 0
 
 
-def test_the_publish_table_buttons_publish_changes(host_client, world):
+def test_the_publish_table_has_publish_all_and_a_greyed_publish_selected(host_client, world):
     a = world.match(1, home_team=world.mine, away_team=world.rival)
     b = world.match(2, home_team=world.mine, away_team=world.third)
+    internal = world.match(3, home_team=world.rival, away_team=world.third)
     publish(world, a, b)
     resave(a, scheduled_start=at(18))
     resave(b, scheduled_start=at(19))
     page = reverse(
         "soccer:stage_publish", kwargs={"slug": world.t.slug, "abbrev": "SO", "pk": world.stage.pk}
     )
-    host_client.post(page, {"action": "publish_changes_round_0"})
-    assert publishing.changed_count(world.t) in (0, 1)
-    host_client.post(page, {"action": "publish_changes_tournament"})
-    assert publishing.changed_count(world.t) == 0
+    html = host_client.get(page).content.decode()
+    assert 'value="publish_all"' in html and "Publish all (3)" in html
+    assert "Publish changes" not in html
+    selected = re.search(r'<button[^>]*id="publish-selected"[^>]*>', html).group(0)
+    assert " disabled" in selected  # nothing ticked
+    host_client.post(page, {"action": "publish_all_round_0"})
+    for m in (a, b, internal):
+        m.refresh_from_db()
+        assert m.publish_state == PUBLISHED
     resave(a, scheduled_start=at(20))
-    host_client.post(page, {"action": "publish_changes_stage"})
+    host_client.post(page, {"action": "publish_all"})
     a.refresh_from_db()
     assert a.publish_state == PUBLISHED
+
+
+def test_publish_all_covers_internal_matches_and_changes(host_client, world):
+    a = world.match(1, home_team=world.mine, away_team=world.rival)
+    internal = world.match(2, home_team=world.mine, away_team=world.third)
+    publish(world, a)
+    resave(a, scheduled_start=at(18))
+    page = reverse(
+        "soccer:stage_publish", kwargs={"slug": world.t.slug, "abbrev": "SO", "pk": world.stage.pk}
+    )
+    host_client.post(page, {"action": "publish_all"})
+    a.refresh_from_db()
+    internal.refresh_from_db()
+    assert a.publish_state == PUBLISHED and a.published_snapshot["start"] == at(18).isoformat()
+    assert internal.publish_state == PUBLISHED
 
 
 def test_hide_placeholders_is_a_change_to_publish(world, host_client):
@@ -499,3 +521,81 @@ def test_the_stage_summary_counts_changed_matches_without_extra_queries(world):
     assert fixture_summaries([world.stage])[world.stage.pk].changed_count == 0
     resave(a, field=world.t5)
     assert fixture_summaries([world.stage])[world.stage.pk].changed_count == 1
+
+
+# --- durations are fixed at creation (P-2) -------------------------------------------------
+
+
+def test_a_new_match_gets_the_default_duration_of_that_moment(world):
+    first = world.match(1)
+    assert first.duration == dt.timedelta(minutes=40)
+    template = ScheduleTemplate.objects.get(tournament=world.t)
+    template.default_match_duration = dt.timedelta(minutes=50)
+    template.save()
+    first.refresh_from_db()
+    assert first.duration == dt.timedelta(minutes=40)  # never changes retroactively
+    fresh = Stage.objects.get(pk=world.stage.pk)  # no cached template
+    assert MatchFactory(stage=fresh, sequence=2, code="SO#1:02").duration == dt.timedelta(
+        minutes=50
+    )
+
+
+def test_a_league_override_is_copied_at_creation_and_an_explicit_value_is_kept(world):
+    from soccer.models import LeagueScheduleOverrides
+
+    LeagueScheduleOverrides.objects.create(
+        league=world.league, match_duration=dt.timedelta(minutes=12)
+    )
+    assert world.match(1).duration == dt.timedelta(minutes=12)
+    assert world.match(2, duration=dt.timedelta(minutes=9)).duration == dt.timedelta(minutes=9)
+
+
+def test_a_published_match_does_not_move_when_the_default_changes(world):
+    m = world.match(1, home_team=world.mine, away_team=world.rival)
+    publish(world, m)
+    template = ScheduleTemplate.objects.get(tournament=world.t)
+    template.default_match_duration = dt.timedelta(minutes=45)
+    template.save()
+    m.refresh_from_db()
+    assert m.published_snapshot["duration"] == 2400.0
+    assert m.publish_state == PUBLISHED
+
+
+def test_generated_matches_get_a_duration(world):
+    from core.tests.factories import StageEntryFactory
+    from soccer.fixtures import generate_single_elim
+    from soccer.models import STAGE_TYPE_SINGLE_ELIM
+    from soccer.tests.factories import SoccerStageConfigFactory
+
+    stage = StageFactory(league=world.league, name="KO", stage_type=STAGE_TYPE_SINGLE_ELIM)
+    SoccerStageConfigFactory(stage=stage, se_bracket_size=4)
+    for seed in range(1, 5):
+        StageEntryFactory(stage=stage, seed=seed)
+    made = generate_single_elim(stage)
+    assert made and all(m.duration == dt.timedelta(minutes=40) for m in made)
+    assert not stage.matches.filter(duration__isnull=True).exists()
+
+
+# --- a referee's own list follows the published version (P-3) -------------------------------
+
+
+def test_a_referees_own_list_reads_the_published_version(world):
+    from soccer.tests.factories import MatchRefereeFactory, RefereeFactory
+
+    m = world.match(1, home_team=world.mine, away_team=world.rival)
+    user = UserFactory(email="ref@example.test")
+    ref = RefereeFactory(tournament=world.t, user=user, login_email="ref@example.test")
+    MatchRefereeFactory(match=m, referee=ref)
+    publish(world, m)
+    resave(m, field=world.t5)
+    client = Client()
+    client.force_login(user)
+    html = client.get(
+        reverse("tournament:my_matches", kwargs={"slug": world.t.slug})
+    ).content.decode()
+    assert "Table 3" in html and "Table 5" not in html
+    publishing.publish_changes(world.t)
+    html = client.get(
+        reverse("tournament:my_matches", kwargs={"slug": world.t.slug})
+    ).content.decode()
+    assert "Table 5" in html

@@ -24,6 +24,7 @@ from core.audit import log_change
 from core.mixins import CapabilityRequiredMixin, RoleRequiredMixin
 from core.models import League
 from core.roles import Cap, Sport
+from core.visibility import Visibility
 from soccer.assignments import (
     AssignmentError,
     ConflictNeedsConfirmation,
@@ -57,6 +58,7 @@ from soccer.views.referee_app import no_store
 
 logger = logging.getLogger(__name__)
 
+CANCEL_PUBLISH_REMINDER = "Remember to publish this change so teams get notified."
 TERMINAL_STATUSES = frozenset({Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT})
 RESOLUTIONS = frozenset({"manual", "keep_mine", "use_theirs"})
 
@@ -263,6 +265,9 @@ class MatchEditView(MatchEditAccessMixin, View):
                 f"bracket after {match.code} was not updated. Ask the host to unarchive it."
             )
         messages.success(request, f"Result saved for {match.code}.")
+        if cleaned["status"] == Match.Status.CANCELLED and match.visibility == Visibility.PUBLISHED:
+            # A cancel stays a working change until published (P-4): remind the host in the page.
+            messages.warning(request, CANCEL_PUBLISH_REMINDER)
         if blocks:
             messages.warning(request, f"Inspection: {block_message(blocks)}")
         return self.dashboard()

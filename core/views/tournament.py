@@ -39,7 +39,7 @@ from core.models import (
 from core.nav import NextUrlMixin
 from core.notifications.archive import purge_for_archive as purge_notifications_for_archive
 from core.roles import Cap
-from core.schedule import partition_assignments, referee_assignments_qs
+from core.schedule import partition_assignments, published_assignments, referee_assignments_qs
 from core.scopes import (
     can_create_tournaments,
     reviewable_requests,
@@ -77,7 +77,7 @@ class HomeView(TemplateView):
             referee_ids = list(user.referee_records.values_list("pk", flat=True))
             if referee_ids:
                 upcoming, _unscheduled, _past = partition_assignments(
-                    referee_assignments_qs(referee_ids)
+                    published_assignments(list(referee_assignments_qs(referee_ids)))
                 )
                 ctx["my_upcoming"] = upcoming
         return ctx

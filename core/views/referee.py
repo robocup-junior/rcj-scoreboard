@@ -44,7 +44,7 @@ from core.saved_filters import (
     league_cleaner,
     resolve_filters,
 )
-from core.schedule import partition_assignments, referee_assignments_qs
+from core.schedule import partition_assignments, published_assignments, referee_assignments_qs
 from core.views.join import join_link
 from core.volunteer_requests import add_role_ticks
 from soccer.assignments import UnassignNeedsConfirmation
@@ -252,7 +252,10 @@ class _ScheduleMixin:
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         referee = self.get_referee()
-        upcoming, unscheduled, past = partition_assignments(referee_assignments_qs([referee.pk]))
+        assignments = list(referee_assignments_qs([referee.pk]))
+        if not self.sees_working_values():
+            assignments = published_assignments(assignments)
+        upcoming, unscheduled, past = partition_assignments(assignments)
         ctx.update(
             referee=referee,
             schedule_title=self.title_prefix + _full_name(referee),
@@ -262,6 +265,10 @@ class _ScheduleMixin:
             events=self.staff_events(referee),
         )
         return ctx
+
+    def sees_working_values(self) -> bool:
+        """A referee's own list follows the published version (P-3); only the staff pages do not."""
+        return False
 
     def staff_events(self, referee):
         """Events this referee runs, linked on the event; drafts only on their own page."""
@@ -281,6 +288,10 @@ class _ScheduleMixin:
 class RefereeMatchesView(_ScheduleMixin, PublicOrMemberMixin, _RefereeScopedMixin, TemplateView):
     def get_referee(self):
         return self.referee
+
+    def sees_working_values(self) -> bool:
+        """Someone who can edit the schedule sees what the scheduling pages show."""
+        return Cap.SCHEDULE_EDIT in self.staff.caps(None, Sport.SOCCER)
 
 
 class MyMatchesView(_ScheduleMixin, LoginRequiredVisibleMixin, TemplateView):

@@ -1,6 +1,10 @@
 """Data step for the published snapshot (2026-11-04).
 
-Every match that is published now gets a snapshot of its current values, so nothing reads as
+First, every match without an explicit duration gets the effective default of its league (league
+override, else the tournament's schedule template) as of now, so nothing shifts and later
+changes to a default no longer move existing matches (decision P-2, 2026-11-04).
+
+Then every match that is published now gets a snapshot of its current values, so nothing reads as
 "changed" after the migration. The snapshot is written inline (a migration must not depend on
 app code that may change): keep it in step with ``soccer.published.snapshot_of`` as it is
 here. Forward-only; the reverse is a no-op (the column is dropped by 0063's reverse).
@@ -11,6 +15,33 @@ import datetime as dt
 from django.db import migrations
 
 BATCH = 500
+
+
+def fix_durations(apps, schema_editor):
+    Match = apps.get_model("soccer", "Match")
+    League = apps.get_model("core", "League")
+    Overrides = apps.get_model("soccer", "LeagueScheduleOverrides")
+    Template = apps.get_model("soccer", "ScheduleTemplate")
+    league_ids = (
+        Match.objects.filter(duration__isnull=True).values_list("stage__league_id", flat=True)
+    ).distinct()
+    for league in League.objects.filter(pk__in=list(league_ids)):
+        default = (
+            Overrides.objects.filter(league=league)
+            .exclude(match_duration__isnull=True)
+            .values_list("match_duration", flat=True)
+            .first()
+        )
+        if default is None:
+            default = (
+                Template.objects.filter(tournament_id=league.tournament_id)
+                .values_list("default_match_duration", flat=True)
+                .first()
+            )
+        if default is not None:
+            Match.objects.filter(stage__league=league, duration__isnull=True).update(
+                duration=default
+            )
 
 
 def snapshot_published_matches(apps, schema_editor):
@@ -41,4 +72,7 @@ def snapshot_published_matches(apps, schema_editor):
 class Migration(migrations.Migration):
     dependencies = [("soccer", "0063_match_published_snapshot")]
 
-    operations = [migrations.RunPython(snapshot_published_matches, migrations.RunPython.noop)]
+    operations = [
+        migrations.RunPython(fix_durations, migrations.RunPython.noop),
+        migrations.RunPython(snapshot_published_matches, migrations.RunPython.noop),
+    ]
