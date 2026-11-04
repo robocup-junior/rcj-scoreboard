@@ -46,7 +46,7 @@
   </div>
   <div class="d-flex gap-2">
     <button type="submit" class="btn btn-primary">{% if event %}Save event{% else %}Add event{% endif %}</button>
-    {% if foreign_leagues %}<button type="submit" class="btn" name="confirm_leagues" value="1">Save anyway</button>{% endif %}
+    {% if foreign_leagues %}{% include "soccer/_warning_confirm.html" with part="buttons" level="amber" verb="Save" name="confirm_leagues" %}{% endif %}
     {% if warnings %}{% include "soccer/_warning_confirm.html" with part="buttons" level="amber" verb="Save" name="confirm_overlaps" %}{% endif %}
     <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a>
   </div>
