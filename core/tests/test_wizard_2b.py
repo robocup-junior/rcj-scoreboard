@@ -240,13 +240,13 @@ def test_choosing_a_mode_saves_the_leagues_profile_with_the_profile_form(host_cl
     assert LeagueInspectionProfile.objects.filter(league=sv).count() == 1
 
 
-def test_not_inspected_leaves_no_profile_and_keeps_an_existing_one(host_client, started, two):
+def test_not_inspected_switches_inspection_off_also_when_a_profile_exists(host_client, started, two):
     sv, _ = two
     host_client.post(_url("setup_inspection", started), {"mode__SV": "none"})
     assert not LeagueInspectionProfile.objects.filter(league=sv).exists()
     host_client.post(_url("setup_inspection", started), {"mode__SV": "infrared"})
     host_client.post(_url("setup_inspection", started), {"mode__SV": "none"})
-    assert LeagueInspectionProfile.objects.filter(league=sv).exists()
+    assert not LeagueInspectionProfile.objects.filter(league=sv).exists()  # V5-19
 
 
 def test_the_profile_page_goes_back_to_the_step_inside_the_wizard(host_client, started, two):
