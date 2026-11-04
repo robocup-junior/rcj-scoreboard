@@ -42,6 +42,13 @@
     {% endif %}
     <div class="team-edit-footer"><button type="submit" class="btn btn-primary">{% if object %}Save changes{% else %}Create team{% endif %}</button><a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a></div>
   </form>
+  {% if object %}
+    <section class="team-edit-section" aria-labelledby="team-reminders-title">
+      <div class="team-edit-section-head"><div><h2 id="team-reminders-title">Match reminders</h2><p>When the team's contacts are reminded before each match, if they opted in to schedule emails.</p></div></div>
+      {% url 'tournament:team_reminders' slug=object.league.tournament.slug abbrev=object.league.abbrev pk=object.pk as reminders_url %}
+      {% include "notifications/_team_reminders.html" with team=object action=reminders_url %}
+    </section>
+  {% endif %}
   <details class="team-access-note"><summary>How contact access works</summary><p>Removing an address ends its account access when you save. Private links keep working until a host regenerates them.</p>{% if object %}{% team_portal_actions object %}{% endif %}</details>
   {% if object.mentor_name or object.mentor_email or object.members %}<details class="team-access-note"><summary>Previous contact details (read only)</summary><p>These details are kept for reference. Use Team contacts above to manage mail and sign-in access.</p><p>{{ object.mentor_name }} {{ object.mentor_email }}</p><div>{{ object.members|linebreaksbr }}</div></details>{% endif %}
 </div>

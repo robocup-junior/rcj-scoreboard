@@ -27,6 +27,8 @@ from __future__ import annotations
 
 from django.utils import timezone
 
+from core import reminders
+from core.models import NotificationSettings
 from core.notifications.audience import audience, audience_source, role_check
 from core.notifications.items import Item, provider
 from core.team_event_models import VENUE_KINDS, TeamEvent
@@ -109,6 +111,7 @@ def team_event_items(tournament) -> list[Item]:
     members = audiences(events)
     staff = staff_referee_ids(events)
     now = timezone.now()
+    conf = NotificationSettings.objects.filter(tournament=tournament).first()
     items = []
     for event in events:
         fp = {
@@ -117,11 +120,14 @@ def team_event_items(tournament) -> list[Item]:
             "name": event.name,
             "status": event.status,
         }
-        scopes = [("team", team_id) for team_id in sorted(members[event.pk])]
+        # A referee briefing is for the referees running it, not for the teams in its scope.
+        briefing = event.kind == TeamEvent.Kind.BRIEFING
+        scopes = [] if briefing else [("team", team_id) for team_id in sorted(members[event.pk])]
         scopes += [("referee", referee_id) for referee_id in sorted(staff[event.pk])]
         scopes += [
             ("user", user.pk) for user in sorted(event.staff_users.all(), key=lambda u: u.pk)
         ]
+        once = tuple(reminders.once_times(conf, event.pk)) if conf is not None else ()
         for scope in scopes:
             items.append(
                 Item(
@@ -135,6 +141,8 @@ def team_event_items(tournament) -> list[Item]:
                     extra={"kind_label": event.get_kind_display()},
                     lead_minutes=event.reminder_lead_minutes,
                     public=event.visibility == TeamEvent.Visibility.PUBLIC,
+                    kind=reminders.BRIEFING if briefing else "",
+                    absolute=once,
                 )
             )
     return items

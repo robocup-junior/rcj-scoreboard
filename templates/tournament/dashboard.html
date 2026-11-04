@@ -37,9 +37,15 @@
 {% endblock %}
 
 {% block tournament_content %}
-{% if continue_setup %}
-  <div class="alert alert-info" role="status">
-    <a href="{% url 'tournament:setup' slug=tournament.slug %}">Continue setup: {{ continue_setup.label }} →</a>
+{% if wizard_open %}
+  <div class="alert alert-warning wizard-banner" role="status" id="wizard-banner">
+    <strong>Setup wizard incomplete</strong>
+    <span>{{ wizard_open }} step{{ wizard_open|pluralize }} not done or skipped yet. The same items are in the to-do list below.</span>
+    <form method="post" action="{% url 'tournament:setup_move' slug=tournament.slug %}">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="open">
+      <button type="submit" class="btn btn-sm btn-primary">Continue setup</button>
+    </form>
   </div>
 {% endif %}
 
@@ -67,7 +73,7 @@
   </div>
 {% endif %}
 
-{% if setup_steps %}
+{% if setup_steps and not wizard_enabled %}
   <div class="panel" aria-labelledby="setup-title">
     <div class="panel-head">
       <div class="panel-title" id="setup-title">

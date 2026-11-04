@@ -201,6 +201,10 @@ class ICalLinksView(_LinksAccess, TemplateView):
             "league": league,
             "label": label,
             "link": link,
+            # Rotating and revoking need the schedule edit right in the league (host: the event).
+            "manage": self.is_host
+            if league is None
+            else Cap.SCHEDULE_EDIT in self.staff.caps(league),
             "url": url,
             "webcal": links.webcal_url(url) if url else "",
         }
@@ -242,7 +246,10 @@ class ICalLinkCreateView(_LinkAction):
 
 class _ObjectAction(_LinkAction):
     """Rotate and revoke: the link's own scope decides who may act, like an event block. A league
-    link asks for ``schedule.view`` in that league; the whole-event link asks for a host."""
+    link asks for ``schedule.edit`` in that league (a read-only viewer must not break every
+    subscriber's calendar); the whole-event link asks for a host."""
+
+    required_caps = Cap.SCHEDULE_EDIT
 
     @cached_property
     def link(self):

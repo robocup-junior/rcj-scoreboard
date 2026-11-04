@@ -999,11 +999,38 @@ textarea.form-control { line-height: 1.5; }
 .panel-empty { padding: 22px 16px; color: var(--mute); text-align: center; font-size: 13px; }
 
 /* Setup checklist (tournament dashboard) */
-/* Setup wizard stepper: a row of steps; one line of text on phones */
-.setup-steps-nav { list-style: none; margin: 0 0 16px; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
-.setup-steps-nav li a { display: inline-flex; gap: 8px; align-items: center; padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink-2); text-decoration: none; }
-.setup-steps-nav li[aria-current="step"] a { border-color: var(--ink); color: var(--ink); font-weight: 600; }
-.setup-steps-nav li.done a { color: var(--ink); }
+/* Setup wizard bar: above the normal page of the current step */
+.wizard-bar { border: 1px solid var(--line-2); border-radius: 8px; background: var(--accent-soft); padding: 10px 14px; margin: 0 0 16px; }
+.wizard-row { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.wizard-name { font-size: 13px; }
+.wizard-title { flex: 1 1 260px; min-width: 0; font-size: 13px; color: var(--ink-2); }
+.wizard-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.wizard-actions form, .wizard-pills form { margin: 0; }
+.wizard-pills { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.wizard-pill { font: inherit; font-size: 12px; padding: 3px 9px; border: 1px solid var(--line-2); border-radius: 999px; background: transparent; color: var(--ink-2); cursor: pointer; }
+.wizard-pill:hover { border-color: var(--ink-2); }
+.wizard-pill.current { border-color: var(--ink); color: var(--ink); font-weight: 600; background: var(--panel, #fff); }
+.wizard-pill.done { color: var(--ok); border-color: rgba(21,128,61,.35); background: var(--ok-soft); }
+.wizard-pill.skipped { color: var(--warn); border-color: rgba(138,90,0,.35); border-style: dashed; }
+.wizard-pill.locked::after { content: " \26A0"; }
+.wizard-note { margin: 8px 0 0; font-size: 12px; color: var(--mute); }
+.wizard-warning { font-size: 14px; border-width: 2px; }
+.wizard-dialog { max-width: 420px; border: 1px solid var(--line-2); border-radius: 8px; padding: 18px; }
+.wizard-dialog::backdrop { background: rgba(0, 0, 0, .35); }
+.wizard-dialog-actions { display: flex; gap: 8px; }
+.wizard-banner { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.wizard-banner form { margin: 0; }
+.side-badge { margin-left: auto; min-width: 18px; padding: 0 6px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
+/* The first and last day picker: a small month, the range highlighted */
+.date-range { max-width: 280px; margin: -4px 0 16px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; }
+.date-range-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.date-range-head button { border: 0; background: transparent; font-size: 18px; line-height: 1; padding: 2px 8px; cursor: pointer; color: var(--ink-2); }
+.date-range-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; font-size: 12px; }
+.date-range-grid .dn { color: var(--mute); padding: 2px 0; }
+.date-range-grid button { border: 0; background: transparent; padding: 4px 0; border-radius: 4px; font: inherit; color: var(--ink); cursor: pointer; }
+.date-range-grid button:hover { background: var(--line); }
+.date-range-grid button.in { background: var(--accent-soft); }
+.date-range-grid button.s, .date-range-grid button.e { background: var(--accent); color: #fff; }
 .setup-steps { list-style: none; margin: 0; padding: 0; }
 .setup-step {
   display: flex;

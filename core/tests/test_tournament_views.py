@@ -256,7 +256,7 @@ class TestTournamentCreateView:
     ):
         client.force_login(region_admin)
         response = client.post(CREATE_URL, _create_payload(tournament.region))
-        assert response["Location"] == "/t/my-tournament/"
+        assert response["Location"] == "/t/my-tournament/leagues/select/"
         created = Tournament.objects.get(slug="my-tournament")
         assert created.region == tournament.region
         assert TournamentMembership.objects.filter(

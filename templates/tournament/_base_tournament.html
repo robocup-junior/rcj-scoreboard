@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load tz %}
+{% load tz wizard_extras %}
 
 {# Tournament frame: blocks tournament_heading, tournament_actions, tournament_content. #}
 
@@ -35,6 +35,7 @@
         {% endif %}
       </div>
     {% endif %}
+    {% wizard_bar %}
     {% block tournament_content %}{% endblock %}
   </div>
 {% endblock %}

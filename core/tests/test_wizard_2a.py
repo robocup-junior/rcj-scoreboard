@@ -1,0 +1,315 @@
+"""Setup wizard part 2a: Fields and tables, Teams, Participants, Stages, and the follow-ups
+(Skip asks when there are unsaved changes; the to-dos are coherent)."""
+
+import re
+from pathlib import Path
+
+import pytest
+from django.urls import reverse
+
+from core import field_setup, setup_templates, wizard
+from core.models import Field
+from core.setup_apply import apply_template
+from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory
+from tests.helpers import assert_access
+
+pytestmark = pytest.mark.django_db
+
+
+def _url(name, tournament, **kwargs):
+    return reverse(f"tournament:{name}", kwargs={"slug": tournament.slug, **kwargs})
+
+
+@pytest.fixture
+def started(tournament):
+    apply_template(tournament, setup_templates.load("rcj-standard"))
+    wizard.enable(tournament, steps={"basics": wizard.DONE})
+    return tournament
+
+
+def _at(tournament, step):
+    wizard.go(tournament, wizard.Position(step))
+
+
+# -- Fields and tables ------------------------------------------------------------------------
+
+
+def test_the_fields_page_shows_the_names_editor_with_the_existing_fields(host_client, started):
+    FieldFactory(tournament=started, name="Table 1", short_name="T1")
+    FieldFactory(tournament=started, name="Table 2", short_name="T2")
+    _at(started, "tables")
+    html = host_client.get(_url("field_list_all", started)).content.decode()
+    assert "data-field-names" in html and 'value="Table 1"' in html and 'value="Table 2"' in html
+    assert 'value="Table"' in html  # an existing prefix is prefilled for the next batch
+    assert "data-wizard-bar" in html
+
+
+def test_the_editor_is_the_same_component_inside_and_outside_the_wizard(host_client, started):
+    FieldFactory(tournament=started, name="Table 1", short_name="T1")
+    wizard.close(started)
+    plain = host_client.get(_url("field_list_all", started)).content.decode()
+    _at(started, "tables")
+    inside = host_client.get(_url("field_list_all", started)).content.decode()
+    assert "data-wizard-bar" not in plain and "data-wizard-bar" in inside
+
+    def editor(html):
+        html = re.sub(r'name="csrfmiddlewaretoken" value="[^"]+"', "", html)
+        return html[
+            html.index("data-field-names") : html.index(
+                "</section>", html.index("data-field-names")
+            )
+        ]
+
+    assert editor(plain) == editor(inside)
+
+
+def test_bulk_add_only_drafts_rows_and_creates_nothing(host_client, started):
+    FieldFactory(tournament=started, name="Table 4", short_name="T4")
+    response = host_client.post(
+        _url("field_names_all", started),
+        {
+            f"existing_{Field.objects.get().pk}": "Table 4",
+            "add": "bulk",
+            "bulk_prefix": "Table",
+            "bulk_count": "3",
+        },
+    )
+    html = response.content.decode()
+    assert response.status_code == 200
+    for name in ("Table 5", "Table 6", "Table 7"):
+        assert f'value="{name}"' in html
+    assert Field.objects.count() == 1  # R35: nothing is created until Save
+
+
+def test_save_creates_the_drafts_and_renames(host_client, started):
+    old = FieldFactory(tournament=started, name="Table 1", short_name="T1")
+    response = host_client.post(
+        _url("field_names_all", started),
+        {f"existing_{old.pk}": "Court 1", "new": ["Table 2", "", "Table 3"]},
+    )
+    assert response.status_code == 302
+    assert sorted(Field.objects.values_list("name", flat=True)) == ["Court 1", "Table 2", "Table 3"]
+    assert Field.objects.get(name="Table 3").short_name == "T3"
+    assert not Field.objects.get(name="Table 3").leagues.exists()  # any league
+
+
+def test_save_twice_does_not_duplicate_and_refuses_repeats(host_client, started):
+    FieldFactory(tournament=started, name="Table 1", short_name="T1")
+    response = host_client.post(_url("field_names_all", started), {"new": ["Table 1"]})
+    assert response.status_code == 200 and "used twice" in response.content.decode()
+    assert Field.objects.count() == 1
+    host_client.post(_url("field_names_all", started), {"new": ["Table 2"]})
+    host_client.post(_url("field_names_all", started), {"new": []})
+    assert Field.objects.count() == 2
+
+
+def test_a_bad_name_saves_nothing(host_client, started):
+    response = host_client.post(_url("field_names_all", started), {"new": ["Table 2", "Pitch"]})
+    assert response.status_code == 200 and "must contain a number" in response.content.decode()
+    assert not Field.objects.exists()
+
+
+def test_new_fields_can_belong_to_a_league(host_client, started):
+    league = LeagueFactory(tournament=started, abbrev="SV")
+    host_client.post(_url("field_names_all", started), {"new": ["Table 1"], "league": league.pk})
+    assert list(Field.objects.get().leagues.all()) == [league]
+
+
+def test_the_service_numbers_on_from_the_highest_in_use(started):
+    FieldFactory(tournament=started, name="Table 9", short_name="T9")
+    assert field_setup.numbered_names(started, "Table", 2) == ["Table 10", "Table 11"]
+    assert field_setup.numbered_names(started, "Table", 2, pending=["Table 12"]) == [
+        "Table 13",
+        "Table 14",
+    ]
+    assert field_setup.existing_prefix(started) == "Table"
+    assert field_setup.derive_short_name("Court 12") == "C12"
+
+
+def test_add_one_gives_an_empty_draft_row(host_client, started):
+    html = host_client.post(_url("field_names_all", started), {"add": "one"}).content.decode()
+    assert "data-draft" in html
+
+
+def test_names_editor_access(client_for, tournament):
+    url = _url("field_names_all", tournament)
+    assert_access(client_for, url, method="post", anon=404, viewer=403, scorer=403, host=302)
+    assert client_for("host").get(url).status_code == 302
+
+
+# -- Teams --------------------------------------------------------------------------------------
+
+
+def test_teams_step_says_registration_comes_and_can_be_completed_with_none(host_client, started):
+    _at(started, "teams")
+    html = host_client.get(_url("team_list_all", started)).content.decode()
+    assert "data-wizard-teams-note" in html and "#524" in html
+    # Continue with no teams marks the step done.
+    host_client.post(
+        _url("setup_move", started), {"action": "continue", "step": "teams", "league": ""}
+    )
+    started.refresh_from_db()
+    assert wizard.status(started, "teams") == wizard.DONE
+
+
+def test_the_teams_note_is_not_shown_outside_the_wizard(host_client, started):
+    wizard.close(started)
+    assert b"data-wizard-teams-note" not in host_client.get(_url("team_list_all", started)).content
+
+
+# -- Participants -------------------------------------------------------------------------------
+
+
+def test_participants_page_has_the_join_panel(host_client, started):
+    _at(started, "people")
+    html = host_client.get(_url("staff_roles", started)).content.decode()
+    assert "data-join-panel" in html and "Create a join link" in html and "Approvals" in html
+    assert "data-wizard-bar" in html and "Give someone a role" in html
+
+
+def test_join_link_buttons_come_back_to_the_page(host_client, started):
+    here = _url("staff_roles", started)
+    response = host_client.post(
+        _url("join_link_create", started), {"action": "create", "label": "Referees", "next": here}
+    )
+    assert response.status_code == 302 and response["Location"] == here
+    assert started.join_links.filter(label="Referees").exists()
+
+
+def test_join_settings_save_the_three_approval_boxes(host_client, started):
+    response = host_client.post(
+        _url("join_settings", started),
+        {"panel": "join", "accept_volunteer_requests": "on", "next": _url("staff_roles", started)},
+    )
+    assert response.status_code == 302
+    started.refresh_from_db()
+    assert started.accept_volunteer_requests is True
+    assert started.volunteers_may_decide_requests is False
+    assert started.show_join_link_to_members is False
+
+
+def test_join_settings_access(client_for, tournament):
+    assert_access(
+        client_for,
+        _url("join_settings", tournament),
+        method="post",
+        anon=404,
+        viewer=403,
+        scorer=403,
+        host=302,
+    )
+
+
+# -- Stages -------------------------------------------------------------------------------------
+
+
+def _row(abbrev, i, **fields):
+    return {f"s.{abbrev}.{i}.{k}": v for k, v in fields.items()}
+
+
+def test_stages_page_lists_each_soccer_league_with_a_first_stage_row(host_client, started):
+    LeagueFactory(tournament=started, abbrev="SV", league_type="soccer")
+    LeagueFactory(tournament=started, abbrev="RL", league_type="rescue")
+    _at(started, "stages")
+    html = host_client.get(_url("stage_series", started)).content.decode()
+    assert "data-stage-row" in html and "First stage" in html and "Add stage" in html
+    assert "SV" in html and "data-wizard-bar" in html
+
+
+def test_add_stage_makes_a_draft_row_without_saving(host_client, started):
+    league = LeagueFactory(tournament=started, abbrev="SV")
+    data = {"add_stage": "SV", **_row("SV", 0, name="Swiss", kind="swiss")}
+    html = host_client.post(_url("stage_series", started), data).content.decode()
+    assert "Stage 2" in html and not league.stages.exists()
+
+
+def test_saving_the_series_creates_the_stages_and_the_fixtures(host_client, started):
+    league = LeagueFactory(tournament=started, abbrev="SV")
+    for i in range(1, 5):
+        TeamFactory(league=league, seed=i)
+    data = {
+        **_row("SV", 0, name="Groups", kind="group", groups="2", legs="1"),
+        **_row("SV", 1, name="Finals", kind="knockout", size="4", intake="group_top", n="2"),
+    }
+    response = host_client.post(_url("stage_series", started), data)
+    assert response.status_code == 302
+    first, finals = league.stages.order_by("order")
+    assert first.matches.count() == 2  # 2 teams per group: one match each
+    assert finals.soccer_config.takes_to_place == 4
+    # Saving the same page again edits, never repeats.
+    again = {
+        **_row("SV", 0, id=first.pk, name="Group phase", kind="group", groups="2", legs="1"),
+        **_row(
+            "SV",
+            1,
+            id=finals.pk,
+            name="Finals",
+            kind="knockout",
+            size="4",
+            intake="group_top",
+            n="2",
+        ),
+    }
+    host_client.post(_url("stage_series", started), again)
+    assert league.stages.count() == 2 and league.stages.get(order=1).name == "Group phase"
+
+
+def test_a_series_that_does_not_fit_shows_the_problem_and_saves_nothing(host_client, started):
+    league = LeagueFactory(tournament=started, abbrev="SV")
+    data = {
+        **_row("SV", 0, name="Swiss", kind="swiss"),
+        **_row("SV", 1, name="Finals", kind="knockout", size="4", intake="group_top", n="2"),
+    }
+    response = host_client.post(_url("stage_series", started), data)
+    assert response.status_code == 200 and "group phase just before" in response.content.decode()
+    assert not league.stages.exists()
+
+
+def test_stage_series_access(client_for, tournament):
+    assert_access(
+        client_for, _url("stage_series", tournament), anon=404, viewer=403, scorer=403, host=200
+    )
+
+
+def test_the_stages_step_goes_to_the_series_page(started):
+    assert wizard.page_url(started, wizard.Position("stages")) == _url("stage_series", started)
+
+
+# -- the follow-ups -----------------------------------------------------------------------------
+
+
+def test_skip_asks_before_leaving_a_page_with_unsaved_changes(host_client, started):
+    _at(started, "tables")
+    html = host_client.get(_url("field_list_all", started)).content.decode()
+    at = html.index('value="skip"')
+    skip = html[html.rindex("<form", 0, at) : at]
+    assert "data-wizard-guard" in skip and "data-wizard-skip" in skip
+    script = Path("static/js/wizard.js").read_text()
+    assert "data-wizard-skip" in script and "Save and continue" in html
+
+
+def test_league_todos_covered_by_a_wizard_step_show_once(started):
+    from core.todo import TodoContext, tournament_todo
+
+    league = LeagueFactory(tournament=started, abbrev="SV")
+    staff = None
+
+    def keys():
+        ctx = TodoContext.load(started, staff=staff)
+        grouped = tournament_todo(started, staff=staff, ctx=ctx)
+        return {item.key for items in grouped.values() for item in items}
+
+    shown = keys()
+    assert "wizard:teams" in shown and "wizard:tables" in shown and "wizard:stages" in shown
+    for part in ("fields", "teams", "plan"):
+        assert f"league:{league.pk}:{part}" not in shown
+    # Done steps hand the job back to the league's own item when it is still open.
+    wizard.mark(started, "teams", wizard.DONE)
+    started.refresh_from_db()
+    assert f"league:{league.pk}:teams" in keys()
+    assert f"league:{league.pk}:inspection" in keys()  # not covered by a step in 2a
+
+
+def test_the_old_get_set_up_checklist_is_hidden_for_wizard_tournaments(host_client, started):
+    html = host_client.get(_url("dashboard", started)).content.decode()
+    assert "Get set up" not in html

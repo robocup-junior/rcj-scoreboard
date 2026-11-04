@@ -7,7 +7,7 @@ from django.shortcuts import get_object_or_404, redirect
 from django.views.generic import TemplateView, View
 from django.views.generic.edit import FormView, UpdateView
 
-from core import setup_checklist, setup_templates
+from core import setup_checklist, setup_templates, wizard
 from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
 from core.contact_retention import archive_tournament, contacts_to_purge
@@ -44,7 +44,6 @@ from core.setup_copy import copy_setup
 from core.team_contacts import linked_teams
 from core.todo import TodoContext, build_panel, tournament_todo
 from core.views.join import join_links
-from core.views.setup_wizard import next_open_step
 from core.views.volunteer_request import volunteer_link
 from core.volunteer_requests import decidable_requests
 
@@ -114,15 +113,17 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             (self.tournament.external_ref or {}).get("catigoal", {}).get("slug")
         )
         if Cap.TOURNAMENT_SETTINGS in self.staff.caps():
-            steps = setup_checklist.checklist(self.tournament)
-            if not setup_checklist.is_complete(steps):
-                ctx["setup_incomplete"] = True
-                if not self.tournament.setup_checklist_hidden:
-                    ctx["setup_steps"] = steps
-                    ctx["setup_done"] = sum(step.done for step in steps)
-            ctx["continue_setup"] = (
-                next_open_step(self.tournament) if self.tournament.setup_template else None
-            )
+            # A tournament with a setup wizard shows its banner and to-dos instead of the
+            # older getting-started checklist.
+            ctx["wizard_enabled"] = wizard.enabled(self.tournament)
+            ctx["wizard_open"] = len(wizard.pending(self.tournament))
+            if not ctx["wizard_enabled"]:
+                steps = setup_checklist.checklist(self.tournament)
+                if not setup_checklist.is_complete(steps):
+                    ctx["setup_incomplete"] = True
+                    if not self.tournament.setup_checklist_hidden:
+                        ctx["setup_steps"] = steps
+                        ctx["setup_done"] = sum(step.done for step in steps)
             ctx["pending_volunteer_requests"] = self.tournament.volunteer_requests.filter(
                 status=VolunteerRequest.Status.PENDING
             ).count()
@@ -244,6 +245,8 @@ def create_tournament(form: TournamentCreateForm, host) -> Tournament:
             apply_template(
                 tournament, template, keep_hours=bool(form.cleaned_data.get("day_starts_at"))
             )
+        wizard.enable(tournament, steps={"basics": wizard.DONE})
+        wizard.go(tournament, wizard.Position("leagues"))
     return tournament
 
 
@@ -274,11 +277,9 @@ class TournamentCreateView(RegionAdminRequiredMixin, FailedSaveStatusMixin, Form
         report = getattr(form, "copy_report", None)
         if report is not None:
             messages.info(self.request, report.summary())
-            return redirect("tournament:setup", slug=tournament.slug)
-        if tournament.setup_template:
-            # Started from a template: on to the setup wizard (#310).
-            return redirect("tournament:setup_leagues", slug=tournament.slug)
-        return redirect("tournament:dashboard", slug=tournament.slug)
+        # On to the setup wizard (#310): the create form was its Basics step, so it opens on
+        # the Leagues step.
+        return redirect(wizard.page_url(tournament, wizard.position(tournament)))
 
 
 # The form saves the tournament loaded at dispatch, is_archived included: under the
@@ -299,6 +300,9 @@ class TournamentUpdateView(
         return "Edit tournament"
 
     def get_success_url(self):
+        if wizard.on_step(self.request, self.tournament, "basics"):
+            # In the wizard the host stays on the step; Continue in the bar goes on.
+            return self.url("tournament:edit", slug=self.object.slug)
         return self.url("tournament:dashboard", slug=self.object.slug)
 
     def get_cancel_url(self):

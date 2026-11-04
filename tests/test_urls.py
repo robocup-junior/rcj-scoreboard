@@ -55,7 +55,7 @@ EXPECTED_GATES = {
         "tournament:team_event_delete",
         "tournament:team_event_edit",
     },
-    "CapabilityRequiredMixin(SCHEDULE_VIEW; has_required_role=_ObjectAction; capability_league=_ObjectAction)": {
+    "CapabilityRequiredMixin(SCHEDULE_EDIT; has_required_role=_ObjectAction; capability_league=_ObjectAction)": {
         "tournament:ical_link_revoke",
         "tournament:ical_link_rotate",
     },
@@ -92,6 +92,7 @@ EXPECTED_GATES = {
         "tournament:team_create",
         "tournament:team_delete",
         "tournament:team_edit",
+        "tournament:team_reminders",
         "tournament:team_import",
         "tournament:team_import_confirm",
         "tournament:team_import_template",
@@ -302,6 +303,7 @@ EXPECTED_GATES = {
         "tournament:field_availability_edit_all",
         "tournament:field_create",
         "tournament:field_create_all",
+        "tournament:field_names_all",
         "tournament:field_delete",
         "tournament:field_delete_all",
         "tournament:field_edit",
@@ -341,6 +343,13 @@ EXPECTED_GATES = {
         "tournament:setup_venue",
         "tournament:notification_settings",
         "tournament:team_event_people",
+        "tournament:setup_move",
+        "tournament:setup_step",
+        "tournament:stage_series",
+        "tournament:join_settings",
+        "tournament:setup_breaks_add",
+        "tournament:setup_inspection",
+        "tournament:notification_reminders",
     },
     "_VolunteerRequestDeciderMixin": {
         "tournament:volunteer_request_decide",

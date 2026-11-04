@@ -14,15 +14,19 @@ from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.http import Http404, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
-from django.views.generic import TemplateView
+from django.views.generic import TemplateView, View
 
+from core.archive import TournamentArchived, lock_tournament
 from core.builtin_roles import add_grant, notify_grant, remove_grant
 from core.default_roles import default_role_keys_for
-from core.mixins import CapabilityRequiredMixin
+from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import RegionAdmin, StaffGrant, TournamentMembership
+from core.nav import safe_next_url
 from core.roles import CAP_LABELS, REVIEWER_ROLES, ROLES, Cap, Role, Sport
 from core.scopes import grantable_roles
 from core.views.auth import _get_or_create_user
+from core.views.join import join_links
+from core.views.volunteer_request import volunteer_link
 
 HOST_OPTION = "host"
 
@@ -182,12 +186,26 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
                     for cap in Cap
                 ],
                 "email": kwargs.get("email", ""),
+                "join_panel": self._join_panel()
+                if Cap.TOURNAMENT_SETTINGS in self.staff.caps()
+                else None,
                 "advanced": advanced,
                 "people_rows": people_rows,
                 "role_groups": role_groups,
             }
         )
         return ctx
+
+    def _join_panel(self) -> dict:
+        """How people join (hosts only): the join links, the volunteer request link
+        and who approves. The wizard's "Participants" step is this page."""
+        tournament = self.tournament
+        return {
+            "join_links": join_links(self.request, tournament, only_active=False),
+            "volunteer_link": volunteer_link(self.request, tournament),
+            "tournament": tournament,
+            "pending_requests": tournament.volunteer_requests.filter(status="pending").count(),
+        }
 
     # -- writes ---------------------------------------------------------
 
@@ -360,3 +378,30 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
         elif message:
             messages.success(request, message)
         return redirect(self.url("tournament:staff_roles") + "?view=people")
+
+
+class JoinSettingsView(CapabilityRequiredMixin, View):
+    """POST of the "How people join" panel on Users & roles: who sees the referee join link,
+    whether volunteer requests are taken, and whether volunteers may decide them. The three
+    boxes are always sent together (``panel=join``), so an unticked box means off."""
+
+    required_caps = Cap.TOURNAMENT_SETTINGS
+    http_method_names = ["post"]
+
+    FIELDS = (
+        "accept_volunteer_requests",
+        "volunteers_may_decide_requests",
+        "show_join_link_to_members",
+    )
+
+    def post(self, request, *args, **kwargs):
+        try:
+            with transaction.atomic():
+                tournament = lock_tournament(self.tournament.pk)
+                for name in self.FIELDS:
+                    setattr(tournament, name, name in request.POST)
+                tournament.save(update_fields=[*self.FIELDS, "updated_at"])
+        except TournamentArchived as exc:
+            return archived_response(request, exc.tournament)
+        messages.success(request, "Saved how people join.")
+        return redirect(safe_next_url(request) or self.url("tournament:staff_roles"))

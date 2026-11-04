@@ -260,6 +260,22 @@ def test_the_snapshot_reads_lunch_windows_and_the_staffing_limits(world):
     assert (m.min_refs, m.max_refs) == (1, 2)
 
 
+def test_v3_11_an_info_only_lunch_is_not_a_lunch_window_for_the_planner(world):
+    world.match(0)
+    world.referee(3)
+    lunch = make_event_block(
+        tournament=world.tournament,
+        name="Lunch",
+        date=world.day.date(),
+        starts_at=datetime.time(12),
+        ends_at=datetime.time(13),
+        kind=TeamEvent.Kind.LUNCH,
+    )
+    lunch.info_only = True
+    lunch.save(update_fields=["info_only"])
+    assert build_snapshot(world.tournament, world.scope, FILL).input.lunch == []
+
+
 def test_only_the_last_five_drafts_are_kept(world):
     world.match(0)
     world.referee(3)

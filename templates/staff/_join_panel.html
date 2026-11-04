@@ -1,0 +1,38 @@
+{% comment %} How people join (hosts): the join links, volunteer requests and who approves them.
+   This is the wizard's Participants step; the same panel is on Users & roles at any time. {% endcomment %}
+<section class="card mb-4" aria-labelledby="join-panel-title" data-join-panel>
+  <div class="card-body">
+    <h3 class="h6" id="join-panel-title">How people join</h3>
+    <p class="text-muted">Pick how people get into this tournament. Adding people right away is optional: use the form below, or let them join.</p>
+    <div class="row g-3">
+      <div class="col-md-6">
+        <h4 class="h6">Join links <span class="muted">· {{ join_panel.join_links|length }}</span></h4>
+        {% for entry in join_panel.join_links %}
+          <p class="small mb-1"><strong>{{ entry.link.label }}</strong> {% if entry.link.active %}<span class="pill ok">on</span>{% else %}<span class="pill mute">off</span>{% endif %}
+            &middot; {% if entry.roles %}{{ entry.roles|join:", " }}{% else %}no preset roles{% endif %}<br>
+            {% if entry.link.active %}<a href="{{ entry.url }}">{{ entry.url }}</a>{% endif %}</p>
+        {% empty %}
+          <p class="small text-muted mb-1">No join link yet.</p>
+        {% endfor %}
+        <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:referee_list' slug=tournament.slug %}">{% if join_panel.join_links %}Manage join links{% else %}Create a join link{% endif %}</a>
+        <p class="form-text">Whoever opens a link signs in and sends a request; the link's preset roles are what they ask for.</p>
+      </div>
+      <div class="col-md-6">
+        <h4 class="h6">Volunteer requests <span class="muted">· role: Volunteer</span></h4>
+        {% if join_panel.volunteer_link %}<p class="small mb-1"><a href="{{ join_panel.volunteer_link.url }}">{{ join_panel.volunteer_link.url }}</a></p>{% else %}<p class="small text-muted mb-1">The request link is shown while requests are accepted and the tournament is public.</p>{% endif %}
+        <p class="small mb-0">{{ join_panel.pending_requests }} request{{ join_panel.pending_requests|pluralize }} waiting. <a href="{% url 'tournament:volunteer_setup' slug=tournament.slug %}">Volunteer roles and events</a> &middot; <a href="{% url 'tournament:referee_list' slug=tournament.slug %}">Referees and requests</a></p>
+      </div>
+    </div>
+    <form method="post" action="{% url 'tournament:join_settings' slug=tournament.slug %}" class="mt-3" data-join-settings>
+      {% csrf_token %}
+      <input type="hidden" name="panel" value="join">
+      <input type="hidden" name="next" value="{{ request.get_full_path }}">
+      <h4 class="h6">Approvals</h4>
+      <div class="form-check"><input class="form-check-input" type="checkbox" id="join-accept" name="accept_volunteer_requests"{% if tournament.accept_volunteer_requests %} checked{% endif %}><label class="form-check-label" for="join-accept">Accept volunteer requests</label></div>
+      <div class="form-check"><input class="form-check-input" type="checkbox" id="join-peers" name="volunteers_may_decide_requests"{% if tournament.volunteers_may_decide_requests %} checked{% endif %}><label class="form-check-label" for="join-peers">Volunteers may approve volunteer requests (hosts and committees always may)</label></div>
+      <div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="join-show" name="show_join_link_to_members"{% if tournament.show_join_link_to_members %} checked{% endif %}><label class="form-check-label" for="join-show">Show the join links to members, so they can invite other referees</label></div>
+      <button class="btn btn-sm btn-primary" type="submit">Save</button>
+    </form>
+    <p class="form-text mt-3 mb-0">What each role may do is the table further down this page, under Staff roles (&ldquo;Advanced view&rdquo; shows it per person).</p>
+  </div>
+</section>

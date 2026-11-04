@@ -28,6 +28,8 @@ class Row:
     rank: int = 0
     qualifies: bool = False
     resolved_by_fallback: bool = False
+    #: A group phase's merged ranking: the flag as it was within the row's own group.
+    group_fallback: bool = False
     #: The criterion that put this row above the next one: ``points``, a tiebreak key, or
     #: ``seed`` when only the forced order did (the two share a place, #432).
     separated_by: str = ""

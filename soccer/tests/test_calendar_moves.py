@@ -11,7 +11,7 @@ from django.urls import reverse
 from core.models import TeamEvent
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory
 from soccer.models import Match
-from soccer.schedule_changes import ScheduleChangeError, swap_match_slots
+from soccer.schedule_changes import ScheduleChange, ScheduleChangeError, swap_match_slots
 from soccer.tests.factories import MatchFactory
 from soccer.tests.scheduling_helpers import at, open_field, slot_25
 
@@ -173,12 +173,33 @@ def test_a_red_slot_needs_the_stronger_confirmation_and_is_never_refused(host_cl
     # An amber-only confirmation is not enough for a red slot.
     payload["confirm"] = {"kinds": r.json()["kinds"]}
     assert post(host_client, url, payload).status_code == 409
-    payload["confirm"] = {"kinds": r.json()["kinds"], "strong": True}
+    payload["confirm"] = {"kinds": r.json()["kinds"], "accepted": r.json()["accepted"]}
     assert post(host_client, url, payload).status_code == 200
     w.m.refresh_from_db()
     assert w.m.scheduled_start == at(w.t, 9, 50)
     log = LogEntry.objects.filter(object_pk=str(w.m.pk), changes__has_key="accepted_problems")
     assert log.exists()  # the accepted clash is on the audit trail
+
+
+def test_v3_17_the_red_confirmation_covers_only_the_clashes_that_were_shown(host_client, w):
+    url = api("calendar_move", w.t)
+    payload = move_payload(w, w.m, "09:50", w.f2)
+    first = post(host_client, url, payload).json()
+    assert first["strong"] and first["accepted"]
+    # A bare "strong" flag no longer passes.
+    payload["confirm"] = {"kinds": first["kinds"], "strong": True}
+    assert post(host_client, url, payload).status_code == 409
+    # Another red clash appears after the question: table 2 at 09:50 is now taken too.
+    play(w.stage, w.t, (9, 50), w.f2, w.teams["A"], w.teams["F"])
+    payload = move_payload(w, w.m, "09:50", w.f2)
+    payload["confirm"] = {"kinds": first["kinds"], "accepted": first["accepted"]}
+    again = post(host_client, url, payload)
+    assert again.status_code == 409 and again.json()["strong"]
+    assert set(again.json()["accepted"]) > set(first["accepted"])  # the new clash is named
+    w.m.refresh_from_db()
+    assert w.m.scheduled_start == at(w.t, 9)
+    payload["confirm"] = {"kinds": again.json()["kinds"], "accepted": again.json()["accepted"]}
+    assert post(host_client, url, payload).status_code == 200
 
 
 def test_a_faded_match_needs_its_own_confirmation(host_client, w):
@@ -257,7 +278,11 @@ def test_a_swap_always_asks_and_is_one_audited_operation(host_client, w):
     assert r.status_code == 409 and r.json()["swap"] and "swap slots" in r.json()["warnings"][0]
     w.m.refresh_from_db()
     assert (w.m.scheduled_start, w.m.field_id) == first  # nothing written without the answer
-    payload["confirm"] = {"swap": True, "kinds": r.json()["kinds"], "strong": r.json()["strong"]}
+    payload["confirm"] = {
+        "swap": True,
+        "kinds": r.json()["kinds"],
+        "accepted": r.json()["accepted"],
+    }
     r = post(host_client, url, payload)
     assert r.status_code == 200, r.content
     w.m.refresh_from_db()
@@ -271,12 +296,35 @@ def test_a_swap_always_asks_and_is_one_audited_operation(host_client, w):
         ).exists()
 
 
+def test_v3_18_a_faded_swap_explains_why_it_asks(host_client, w):
+    url = api("calendar_swap", w.t)
+    r = post(host_client, url, swap_payload(w.m, w.o, faded=True))
+    body = r.json()
+    assert r.status_code == 409 and body["swap"] and body["faded"]
+    assert len(body["warnings"]) == 2 and "faded" in body["warnings"][1]
+    plain = post(host_client, url, swap_payload(w.m, w.o)).json()
+    assert len(plain["warnings"]) == 1 and not plain["faded"]
+
+
 def test_a_swap_with_a_stale_version_changes_nothing(host_client, w):
     payload = swap_payload(w.m, w.o)
     Match.objects.filter(pk=w.o.pk).update(version=5)
     payload["confirm"] = {"swap": True}
     r = post(host_client, api("calendar_swap", w.t), payload)
     assert r.status_code == 409 and r.json()["stale"]
+    w.m.refresh_from_db()
+    assert w.m.scheduled_start == at(w.t, 9) and w.m.field_id == w.f2.pk
+
+
+def test_v3_3_a_swap_without_both_versions_is_a_400_and_writes_nothing(host_client, w):
+    url = api("calendar_swap", w.t)
+    full = swap_payload(w.m, w.o, confirm={"swap": True})
+    for versions in (None, {}, {"a": w.m.version}, {"a": "1", "b": 0}, [1, 2]):
+        payload = {k: v for k, v in full.items() if k != "versions"}
+        if versions is not None:
+            payload["versions"] = versions
+        r = post(host_client, url, payload)
+        assert r.status_code == 400, (versions, r.content)
     w.m.refresh_from_db()
     assert w.m.scheduled_start == at(w.t, 9) and w.m.field_id == w.f2.pk
 
@@ -290,6 +338,47 @@ def test_swap_match_slots_service_swaps_and_refuses_unplaced(w):
         swap_match_slots(w.m, unplaced)
     with pytest.raises(ScheduleChangeError):
         swap_match_slots(w.m, w.m)
+
+
+def test_v3_10_a_save_that_does_not_move_the_match_does_not_ask_about_its_event_again(
+    w, tournament
+):
+    from soccer.schedule_changes import change_schedule
+
+    TeamEvent.objects.create(
+        tournament=tournament,
+        name="Interview",
+        kind="interview",
+        starts_at=at(tournament, 9, 5),
+        ends_at=at(tournament, 9, 20),
+        place="Room",
+        visibility="teams",
+    ).teams.set([w.teams["D"]])
+    soft = TeamEvent.objects.create(
+        tournament=tournament,
+        name="Soft",
+        kind="soft",
+        starts_at=at(tournament, 9),
+        ends_at=at(tournament, 9, 25),
+        visibility="draft",
+    )
+    assert soft.pk
+    w.m.refresh_from_db()
+    stay = [ScheduleChange(w.m, w.m.version, w.m.scheduled_start, w.f2)]
+    change_schedule(stay, persist=False)  # no ScheduleChangeError: it already sat on the event
+    # Moving it (even within the event) or to another table asks.
+    other_table = [
+        ScheduleChange(
+            w.m, w.m.version, w.m.scheduled_start, open_field(tournament, name="Table 3")
+        )
+    ]
+    with pytest.raises(ScheduleChangeError) as asked:
+        change_schedule(other_table, persist=False)
+    assert asked.value.needs_confirm and "team_event_overlap" in asked.value.confirm_kinds
+    later = [ScheduleChange(w.m, w.m.version, at(tournament, 9, 10), w.f2)]
+    with pytest.raises(ScheduleChangeError) as asked:
+        change_schedule(later, persist=False, check_grid=False)
+    assert asked.value.needs_confirm
 
 
 # --- events ------------------------------------------------------------------------------------
@@ -344,6 +433,14 @@ def test_moving_an_event_keeps_its_length_and_asks_about_overlaps(host_client, w
     assert interview.starts_at == at(w.t, 9, 10) and interview.ends_at == at(w.t, 9, 40)
     r = post(host_client, url, {"event": interview.pk, "start": f"{day}T11:00"})
     assert r.status_code == 200
+
+
+def test_v3_13_a_non_object_confirm_on_an_event_move_is_a_400(host_client, w, interview):
+    url = api("calendar_event_move", w.t)
+    day = w.t.start_date.isoformat()
+    for bad in ("yes", 3, [1]):
+        r = post(host_client, url, {"event": interview.pk, "start": f"{day}T11:00", "confirm": bad})
+        assert r.status_code == 400, (bad, r.status_code)
 
 
 def test_event_moves_follow_who_may_edit_the_event(client_for, host_client, w, tournament):
@@ -438,3 +535,32 @@ def test_unplace_respects_the_league_and_the_archive_lock(client_for, host_clien
     assert r.status_code == 423
     w.m.refresh_from_db()
     assert w.m.scheduled_start == at(w.t, 9)
+
+
+def test_v3_19_the_write_views_do_not_pretend_to_lock_in_a_shadowed_mixin():
+    from core.archive_views import TournamentLockedPostMixin
+    from core.views import calendar_api
+
+    for name in (
+        "CalendarMoveView",
+        "CalendarSwapView",
+        "CalendarUnplaceView",
+        "CalendarEventMoveView",
+    ):
+        view = getattr(calendar_api, name)
+        # The mixin's post() would be shadowed by the view's own, so it must not be listed.
+        assert not issubclass(view, TournamentLockedPostMixin), name
+
+
+def test_v3_14_the_archive_lock_answers_423_with_a_reason_the_page_can_read(host_client, w):
+    w.t.is_archived = True
+    w.t.save()
+    r = post(host_client, api("calendar_move", w.t), move_payload(w, w.m, "11:05", w.f2))
+    assert r.status_code == 423
+    assert r.json()["reason"] == "archived" and r.json()["ok"] is False
+
+
+def test_v3_15_a_swap_target_that_is_gone_is_a_404_not_a_500(host_client, w):
+    payload = swap_payload(w.m, w.o)
+    payload["b"] = w.o.pk + 9999
+    assert post(host_client, api("calendar_swap", w.t), payload).status_code == 404

@@ -284,18 +284,23 @@ def field_slot_blockers(start, end, occupancy):
     ]
 
 
+def _on_day(block: Block, day) -> bool:
+    """Does the block touch the local ``day``? A multi-day or overnight block belongs to every
+    day it covers, not only the one it starts on."""
+    last = max(block.start, block.end - datetime.timedelta(microseconds=1)).date()
+    return block.start.date() <= day <= last
+
+
 def _day_blocks(league, day, state) -> tuple[Block, ...]:
     """The blocked periods that apply to ``league`` on the local ``day``."""
     return tuple(
-        block for block in state.blocks if block.applies_to(league.pk) and block.start.date() == day
+        block for block in state.blocks if block.applies_to(league.pk) and _on_day(block, day)
     )
 
 
 def _day_soft_blocks(league, day, state) -> tuple[Block, ...]:
     return tuple(
-        block
-        for block in state.soft_blocks
-        if block.applies_to(league.pk) and block.start.date() == day
+        block for block in state.soft_blocks if block.applies_to(league.pk) and _on_day(block, day)
     )
 
 
