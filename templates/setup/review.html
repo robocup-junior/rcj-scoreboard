@@ -14,6 +14,7 @@
     <li class="list-group-item"><a href="{% url 'tournament:event_block_list' slug=tournament.slug %}">Event blocks</a> <span class="muted">· {{ blocks }}</span></li>
     <li class="list-group-item"><a href="{% url 'tournament:field_list_all' slug=tournament.slug %}">Tables and fields</a> <span class="muted">· {{ tables|length }}</span></li>
     <li class="list-group-item">Stages <span class="muted">· {{ stages }}</span></li>
+    <li class="list-group-item"><a href="{% url 'tournament:notification_settings' slug=tournament.slug %}">Notification reminders</a>: {% if notifications.enabled %}{% if notifications.reminders_enabled %}on, {{ notifications.reminder_lead_minutes }} minutes before each match{% else %}off{% endif %}{% if notifications.changes_enabled %}; change notices on{% else %}; change notices off{% endif %}{% else %}notifications are switched off{% endif %}</li>
   </ul>
 </div>
 {% if open_step %}

@@ -17,7 +17,7 @@
             <td>Day {{ day.number }}</td>
             <td>{{ day.date|date:"l d M Y" }}</td>
             <td>{% for b in day.blocks %}{{ b.name }} {{ b.starts_at|time:"H:i" }}-{{ b.ends_at|time:"H:i" }}{% if not forloop.last %}; {% endif %}{% empty %}<span class="text-muted">nothing</span>{% endfor %}</td>
-            <td>{% for p in day.planned %}{{ p.spec.name }} {{ p.spec.start|time:"H:i" }}-{{ p.spec.end|time:"H:i" }}{% if not forloop.last %}; {% endif %}{% empty %}<span class="text-muted">nothing</span>{% endfor %}</td>
+            <td>{% for p in day.planned %}{{ p.spec.name }} {{ p.start|time:"H:i" }}-{{ p.end|time:"H:i" }}{% if not forloop.last %}; {% endif %}{% empty %}<span class="text-muted">nothing</span>{% endfor %}</td>
           </tr>
         {% endfor %}
       </tbody>

@@ -32,7 +32,7 @@ from core.forms.tournament import set_league_overrides
 from core.league_catalog import BY_KEY
 from core.league_setup import create_catalog_leagues
 from core.mixins import CapabilityRequiredMixin
-from core.models import League, Stage, Team
+from core.models import League, NotificationSettings, Stage, Team
 from core.roles import Cap
 from core.views.league import _in_use, _with_usage
 from soccer.models import LeagueScheduleOverrides
@@ -425,4 +425,5 @@ class SetupReviewView(_SetupMixin, TemplateView):
         ctx["blocks"] = t.event_blocks.count()
         ctx["stages"] = Stage.objects.filter(league__tournament=t).count()
         ctx["open_step"] = next_open_step(t)
+        ctx["notifications"] = NotificationSettings.for_tournament(t)
         return ctx
