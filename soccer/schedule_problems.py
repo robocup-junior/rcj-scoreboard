@@ -159,9 +159,13 @@ def _event_overlaps(tournament, matches) -> list[Problem]:
     found = []
     for match in matches:
         start, end = _span(match)
+        seen = set()  # an event for both teams of the match is one problem, not two
         for team_id in (match.home_team_id, match.away_team_id):
             for e_start, e_end, name in team_spans.get(team_id, []):
                 if start < e_end and e_start < end:
+                    if (e_start, e_end, name) in seen:
+                        continue
+                    seen.add((e_start, e_end, name))
                     found.append(
                         Problem(
                             TEAM_EVENT_OVERLAP,
