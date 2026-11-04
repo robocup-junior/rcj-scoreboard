@@ -467,6 +467,20 @@ def test_admin_still_saves_contact_names_on_an_archived_tournament(admin_client,
     assert team.contacts.get().email == "late@example.test"
 
 
+def test_admin_refuses_a_person_change_on_an_archived_tournament(admin_client, tournament, team):
+    contact = _contact(team, "old@example.test", name="Old")
+    tournament.is_archived = True
+    tournament.save()
+    data = _admin_contact_data(team, id=str(contact.pk), email="new@example.test", name="New")
+    data["contacts-0-team"] = str(team.pk)
+    data["contacts-INITIAL_FORMS"] = "1"
+    response = admin_client.post(reverse("admin:core_team_change", args=[team.pk]), data)
+    assert response.status_code == 200
+    assert "tournament is archived" in response.content.decode()
+    contact.refresh_from_db()
+    assert contact.email == "old@example.test"
+
+
 def test_admin_inline_refuses_the_same_email_twice(admin_client, team):
     data = _admin_contact_data(team)
     data.update(
@@ -511,9 +525,7 @@ def test_admin_inline_save_keeps_the_schedule_email_opt_in(admin_client, team):
         tournament, contact.email, notify=True, recorded_by=None, note="test opt-in"
     )
     assert optin.has_active_optin(tournament.pk, contact.email)
-    data = _admin_contact_data(
-        team, id=str(contact.pk), email=contact.email, name="Kept Renamed"
-    )
+    data = _admin_contact_data(team, id=str(contact.pk), email=contact.email, name="Kept Renamed")
     data["contacts-0-team"] = str(team.pk)
     data["contacts-INITIAL_FORMS"] = "1"
     response = admin_client.post(reverse("admin:core_team_change", args=[team.pk]), data)
