@@ -10,6 +10,7 @@ validates the form and shows the warnings.
 import datetime
 import zoneinfo
 from functools import cached_property
+from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.http import Http404
@@ -19,7 +20,6 @@ from django.views.generic import TemplateView
 from core.archive import TournamentArchived
 from core.forms.team_event import SeriesForm, TeamEventForm
 from core.mixins import CapabilityRequiredMixin, archived_response, role_denied_message
-from core.models import Team
 from core.nav import safe_next_url
 from core.roles import Cap
 from core.team_event_models import TeamEvent
@@ -28,7 +28,6 @@ from core.team_events import (
     TeamEventNeedsConfirmation,
     audiences,
     can_edit_event,
-    conflict_count,
     create_series,
     delete_team_event,
     event_league_ids,
@@ -79,76 +78,19 @@ def _archived(request, exc):
 
 
 class TeamEventListView(_EventAccessMixin, TemplateView):
-    template_name = "team_events/list.html"
+    """The old events page is the calendar's list view now: this URL redirects there (the
+    league, day and team filters carry over)."""
 
-    def _filters(self):
-        get = self.request.GET
-        return {
-            "kind": get.get("kind", ""),
-            "league": get.get("league", ""),
-            "team": get.get("team", ""),
-            "day": get.get("day", ""),
-            "visibility": get.get("visibility", ""),
-        }
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        tournament = self.tournament
-        tz = zoneinfo.ZoneInfo(tournament.timezone)
-        filters = self._filters()
-        events = self.event_queryset()
-        if filters["kind"] in TeamEvent.Kind.values:
-            events = events.filter(kind=filters["kind"])
-        if filters["visibility"] in TeamEvent.Visibility.values:
-            events = events.filter(visibility=filters["visibility"])
-        if filters["league"].isdigit():
-            league = tournament.leagues.filter(pk=filters["league"]).first()
-            if league is not None:
-                events = events.filter(scope_q(league=league)).distinct()
-        if filters["team"].isdigit():
-            team = Team.objects.filter(pk=filters["team"], league__tournament=tournament).first()
-            if team is not None:
-                events = events.filter(scope_q(team=team)).distinct()
-        if filters["day"]:
-            try:
-                day = datetime.date.fromisoformat(filters["day"])
-            except ValueError:
-                day = None
-            if day is not None:
-                begin = datetime.datetime.combine(day, datetime.time(), tzinfo=tz)
-                events = events.filter(
-                    starts_at__gte=begin, starts_at__lt=begin + datetime.timedelta(days=1)
-                )
-        rows = list(events.order_by("starts_at", "pk"))
-        members = audiences(rows)
-        conflicts = conflict_count(tournament, rows)
-        for event in rows:
-            event.editable = self.can_edit(event)
-            event.team_count = len(members[event.pk])
-            event.conflicts = conflicts.get(event.pk, 0)
-        groups, by_series = [], {}
-        for event in rows:
-            if event.series and event.series in by_series:
-                by_series[event.series]["events"].append(event)
-                continue
-            group = {"series": event.series, "events": [event]}
-            groups.append(group)
-            if event.series:
-                by_series[event.series] = group
-        for group in groups:
-            group["drafts"] = sum(1 for e in group["events"] if e.is_draft and e.editable)
-        ctx.update(
-            groups=groups,
-            total=len(rows),
-            filters=filters,
-            leagues=list(tournament.leagues.order_by("order", "abbrev")),
-            kinds=TeamEvent.Kind.choices,
-            visibilities=TeamEvent.Visibility.choices,
-            can_add=self.is_host or bool(self.editable_leagues),
-            draft_count=sum(1 for e in rows if e.is_draft and e.editable),
-            has_filters=any(filters.values()),
-        )
-        return ctx
+    def get(self, request, *args, **kwargs):
+        params = {"view": "list"}
+        get = request.GET
+        if get.get("league", "").isdigit():
+            params["league"] = get["league"]
+        if get.get("team", "").isdigit():
+            params["team"] = get["team"]
+        if get.get("day"):
+            params["day"] = get["day"]
+        return redirect(self.url("tournament:calendar") + "?" + urlencode(params))
 
 
 # --- Create and edit -------------------------------------------------------------------

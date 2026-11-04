@@ -24,6 +24,8 @@ from django.views.generic import TemplateView
 from core.archive_views import TournamentLockedPostMixin
 from core.availability import diff, digest, paint
 from core.calendar import CalendarContext, build_calendar
+from core.calendar_filters import event_state, match_state, parse
+from core.calendar_page import build_calendar_data, list_days
 from core.forms.calendar import CalendarPaintForm
 from core.mixins import CapabilityRequiredMixin
 from core.models import Field, Stage
@@ -57,11 +59,26 @@ def stage_cleaner(tournament):
     return clean
 
 
+#: Query parameters that keep the page on the classic renderer: painting a table's playing
+#: times, placing a picked match from its slot list. The new calendar does neither.
+CLASSIC_PARAMS = ("paint", "pick", "classic")
+
+
 class CalendarView(CapabilityRequiredMixin, TemplateView):
-    """Anyone who may see a schedule somewhere; what they see is cut to their leagues."""
+    """The tournament calendar (the new page, ``calendar/app.html``): days by tables, events,
+    chip filters, drag and drop, blocks, selection and a list view. Anyone who may see a
+    schedule somewhere; what they see is cut to their leagues. ``?paint=`` and ``?pick=`` (and
+    ``?classic=1``) still render the classic page, which those two jobs are built on."""
 
     required_caps = Cap.SCHEDULE_VIEW
     template_name = "calendar/page.html"
+
+    @cached_property
+    def classic(self) -> bool:
+        return any(name in self.request.GET for name in CLASSIC_PARAMS)
+
+    def get_template_names(self):
+        return [self.template_name if self.classic else "calendar/app.html"]
 
     @cached_property
     def filter_spec(self) -> FilterSpec:
@@ -209,6 +226,72 @@ class CalendarView(CapabilityRequiredMixin, TemplateView):
         return self.url("tournament:team_event_create") + "?" + urlencode(params)
 
     def get_context_data(self, **kwargs):
+        if not self.classic:
+            return self.app_context(**kwargs)
+        return self.classic_context(**kwargs)
+
+    def app_context(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        get = self.request.GET
+        data = build_calendar_data(self.tournament, self.staff)
+        leagues = {lg["id"]: lg for lg in data["leagues"]}
+        teams = {t["id"]: t for t in data["teams"]}
+        state = parse(get)
+        # Old links: ``?league=<pk>`` meant "only this league".
+        if get.get("league", "").isdigit() and int(get["league"]) in leagues:
+            for lid in leagues:
+                if lid != int(get["league"]):
+                    state.chips.setdefault(f"l:{lid}", "hide")
+        state.teams &= set(teams)
+        days = [d["date"] for d in data["days"]]
+        day = get.get("day") or get.get("date") or "tour"
+        if get.get("view") == "week":
+            day = "tour"
+        if day not in days:
+            day = "tour"
+        view = "list" if get.get("view") == "list" else "calendar"
+        level = "blocks" if get.get("detail") == "blocks" else "every"
+        rows = list_days(data)
+        for day_rows in rows:
+            for row in day_rows["rows"]:
+                if row["kind"] == "event":
+                    row["state"] = event_state(state, row["data"], leagues, teams)
+                else:
+                    row["state"] = match_state(state, row["data"], leagues)
+                row["selected_scope"] = _scope_badge(
+                    row.get("data", {}).get("scope"), leagues, teams
+                )
+            day_rows["shown"] = sum(1 for r in day_rows["rows"] if r["state"] != "hide")
+        ctx.update(
+            data=data,
+            rows=rows,
+            filters=state,
+            view=view,
+            level=level,
+            day=day,
+            page_state={
+                "view": view,
+                "level": level,
+                "day": day,
+                **state.as_dict(),
+            },
+            disciplines=[
+                {**d, "chip": f"d:{d['key']}", "state": state.chip(f"d:{d['key']}")}
+                for d in data["disciplines"]
+            ],
+            league_chips=[
+                {**lg, "chip": f"l:{lg['id']}", "state": state.chip(f"l:{lg['id']}")}
+                for lg in data["leagues"]
+            ],
+            team_chips=sorted(
+                data["teams"], key=lambda t: (t["id"] not in state.teams, t["name"].casefold())
+            ),
+            return_to=self.request.get_full_path(),
+            total_rows=sum(len(d["rows"]) for d in rows),
+        )
+        return ctx
+
+    def classic_context(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         values = self.filter_state.values
         league = values.get("league")
@@ -289,6 +372,19 @@ class CalendarView(CapabilityRequiredMixin, TemplateView):
             block_add_url=self.block_add_url(),
         )
         return ctx
+
+
+def _scope_badge(scope, leagues, teams) -> str:
+    """The short scope text of an event row (ALL, SOCCER, IR+IR2, TEAM name, GROUP 3...)."""
+    if not scope:
+        return ""
+    parts = [d.upper() for d in scope["disciplines"]]
+    parts += [leagues[i]["abbrev"] for i in scope["leagues"] if i in leagues]
+    if len(scope["teams"]) == 1:
+        parts.append("TEAM " + teams.get(scope["teams"][0], {}).get("name", ""))
+    elif scope["teams"]:
+        parts.append(f"GROUP {len(scope['teams'])}")
+    return "+".join(parts) if parts else "ALL"
 
 
 def _agenda(grid, by_lane):

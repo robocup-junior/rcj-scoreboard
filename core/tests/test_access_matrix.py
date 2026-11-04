@@ -220,6 +220,13 @@ CAPABILITIES = {
     "tournament:notification_lookup": CapabilityRule(Cap.MAIL_SEND, None),
     "tournament:calendar": CapabilityRule(Cap.SCHEDULE_VIEW, None),
     "tournament:calendar_paint": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
+    # The calendar page's JSON: its data, the drag marks and the writes. Each write also checks
+    # the league (matches) or who may edit the event, tested in soccer/tests/test_calendar_moves.py.
+    "tournament:calendar_data": CapabilityRule(Cap.SCHEDULE_VIEW, None),
+    "tournament:calendar_marks": CapabilityRule(Cap.SCHEDULE_EDIT, None),
+    "tournament:calendar_move": CapabilityRule(Cap.SCHEDULE_EDIT, None),
+    "tournament:calendar_swap": CapabilityRule(Cap.SCHEDULE_EDIT, None),
+    "tournament:calendar_event_move": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:ical_links": CapabilityRule(Cap.SCHEDULE_VIEW, None),
     "tournament:ical_link_create": CapabilityRule(Cap.SCHEDULE_VIEW, None),
     # A link's own league decides (the whole-event link: hosts only, tested in test_ical_export.py).

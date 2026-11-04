@@ -8,6 +8,7 @@ from core.notifications import views as notification_views
 from core.views import (
     activity,
     calendar,
+    calendar_api,
     catigoal_import,
     field,
     league,
@@ -285,6 +286,15 @@ urlpatterns = [
     path("leagues/<str:abbrev>/", include(league_patterns)),
     path("calendar/", calendar.CalendarView.as_view(), name="calendar"),
     path("calendar/paint/", calendar.CalendarPaintView.as_view(), name="calendar_paint"),
+    path("calendar/data/", calendar_api.CalendarDataView.as_view(), name="calendar_data"),
+    path("calendar/marks/", calendar_api.CalendarMarksView.as_view(), name="calendar_marks"),
+    path("calendar/move/", calendar_api.CalendarMoveView.as_view(), name="calendar_move"),
+    path("calendar/swap/", calendar_api.CalendarSwapView.as_view(), name="calendar_swap"),
+    path(
+        "calendar/event-move/",
+        calendar_api.CalendarEventMoveView.as_view(),
+        name="calendar_event_move",
+    ),
     path("calendar/links/", ical_views.ICalLinksView.as_view(), name="ical_links"),
     path("calendar/links/new/", ical_views.ICalLinkCreateView.as_view(), name="ical_link_create"),
     path(

@@ -162,6 +162,10 @@ EXPECTED_GATES = {
         "soccer:match_schedule",
     },
     "CapabilityRequiredMixin(SCHEDULE_EDIT)": {
+        "tournament:calendar_marks",
+        "tournament:calendar_move",
+        "tournament:calendar_swap",
+        "tournament:calendar_event_move",
         "tournament:team_event_create",
         "tournament:team_event_publish",
         "tournament:team_event_series",
@@ -185,6 +189,7 @@ EXPECTED_GATES = {
     },
     "CapabilityRequiredMixin(SCHEDULE_VIEW)": {
         "tournament:calendar",
+        "tournament:calendar_data",
         "tournament:ical_link_create",
         "tournament:ical_links",
         "soccer:stage_progress",

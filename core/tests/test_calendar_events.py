@@ -402,11 +402,13 @@ def test_result_staff_and_outsiders_cannot_write_events(client_for, tournament, 
 
 def test_the_separate_event_blocks_page_is_gone(host_client, tournament):
     assert host_client.get(f"/t/{tournament.slug}/blocks/").status_code == 404
-    assert host_client.get(url("team_event_list", tournament)).status_code == 200
+    # The events page is the calendar's list view now: the old URL redirects there.
+    response = host_client.get(url("team_event_list", tournament))
+    assert response.status_code == 302 and "view=list" in response["Location"]
 
 
 def test_the_events_list_shows_scope_and_info_only(host_client, tournament, soccer_league, world):
     make(tournament, name="Opening")
     make(tournament, name="SOC briefing", leagues=[soccer_league], info_only=True)
-    html = host_client.get(url("team_event_list", tournament)).content.decode()
-    assert "Whole competition" in html and "SOC" in html and "Info only" in html
+    html = host_client.get(url("calendar", tournament) + "?view=list").content.decode()
+    assert ">ALL<" in html and ">SOC<" in html and "info only" in html

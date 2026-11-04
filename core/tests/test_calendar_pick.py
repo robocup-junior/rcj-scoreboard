@@ -17,6 +17,7 @@ T = datetime.time
 
 def cal(tournament, **query):
     base = reverse("tournament:calendar", kwargs={"slug": tournament.slug})
+    query = {"classic": 1, **query}  # the pick flow lives on the classic renderer
     return base + "?" + "&".join(f"{k}={v}" for k, v in query.items())
 
 

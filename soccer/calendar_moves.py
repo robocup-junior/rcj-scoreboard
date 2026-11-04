@@ -1,0 +1,286 @@
+"""Drag and drop on the tournament calendar: the marks it paints and the writes it makes.
+
+Both use the schedule checks the match form uses (``soccer.schedule_changes`` and
+``soccer.scheduling``), so the calendar never has a second opinion about a slot.
+
+**Two levels, nothing refused (decided 2026-11-04).** A slot is *amber* when only a soft
+warning stands in the way (below the minimum rest, a blocked or soft-blocked time, an event for
+a team of the match, a table held by an event). It is *red* when the clash is a hard one: the
+same team or referee in two places at once, a table used twice, a time outside the table's
+playing times. Red needs the stronger confirmation; the write then accepts exactly those
+problems and the audit entry names them. A slot a match already occupies is a *swap*. What
+stays refused is what no host could mean: a table that does not take the league, a time outside
+the tournament's dates, a match that is not scheduled any more.
+"""
+
+from __future__ import annotations
+
+import datetime
+import zoneinfo
+from dataclasses import dataclass, field
+
+from django.db.models import prefetch_related_objects
+
+from soccer import schedule_problems as kinds
+from soccer.models import Match
+from soccer.schedule_changes import (
+    CONFIRMABLE_KINDS,
+    ScheduleChange,
+    ScheduleChangeError,
+    _block_label,
+    _fresh_changes,
+    blocked_overlaps,
+    change_schedule,
+    placement_problems,
+    rest_shortfalls,
+    slot_changes,
+    soft_blocked_overlaps,
+    swap_match_slots,
+    team_event_overlaps,
+)
+from soccer.scheduling import (
+    PlannedPlacement,
+    _build_preload,
+    _day_blocks,
+    _grid_for,
+    effective_match_duration,
+)
+
+#: Hard clashes the stronger confirmation accepts.
+STRONG_KINDS = frozenset(
+    {kinds.FIELD_OVERLAP, kinds.TEAM_OVERLAP, kinds.REFEREE_OVERLAP, kinds.OUTSIDE_WINDOW}
+)
+TERMINAL = (Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT)
+
+AMBER, RED, SWAP = "amber", "red", "swap"
+
+
+@dataclass
+class Verdict:
+    """What a proposed change would need. Nothing is written by computing it."""
+
+    refused: list[str] = field(default_factory=list)  # cannot be confirmed
+    hard: list[str] = field(default_factory=list)  # red: the stronger confirmation
+    soft: list[str] = field(default_factory=list)  # amber: the plain confirmation
+    soft_kinds: frozenset = frozenset()
+    accepted: frozenset = frozenset()  # {(match pk, kind)} the strong confirmation accepts
+    stale: bool = False
+
+    @property
+    def clear(self) -> bool:
+        return not (self.refused or self.hard or self.soft)
+
+
+def hard_problems(changes) -> list[tuple[int, str | None, str]]:
+    """``(match pk, kind, message)`` for every hard problem of the changes, each match checked
+    in order against the others' new slots (as ``change_schedule`` does). ``kind`` None is a
+    problem no confirmation accepts. Raises ``ScheduleChangeError`` for a stale or unknown row."""
+    placements = _fresh_changes(changes)
+    state = _build_preload(
+        placements[0].match.stage,
+        exclude_match_ids=[p.match.pk for p in placements],
+        include_all_fields=True,
+    )
+    found = []
+    for placement in placements:
+        for kind, message in placement_problems(placement, state, allow_unconfigured_field=True):
+            found.append((placement.match.pk, kind, f"{placement.match.code}: {message}"))
+        state.add_placement(placement)
+    return found
+
+
+def evaluate(changes, *, confirmed_kinds=frozenset()) -> Verdict:
+    """The verdict on a change: hard problems (red), then what the usual dry run still warns
+    about once those are accepted (amber), minus the warning kinds already confirmed."""
+    verdict = Verdict()
+    try:
+        hard = hard_problems(changes)
+    except ScheduleChangeError as exc:
+        verdict.refused, verdict.stale = list(exc.errors), exc.stale
+        return verdict
+    verdict.refused = [message for _pk, kind, message in hard if kind is None]
+    strong = [(pk, kind, message) for pk, kind, message in hard if kind in STRONG_KINDS]
+    verdict.hard = [message for _pk, _kind, message in strong]
+    verdict.accepted = frozenset((pk, kind) for pk, kind, _message in strong)
+    if verdict.refused:
+        return verdict
+    try:
+        change_schedule(
+            changes,
+            persist=False,
+            confirmed_kinds=confirmed_kinds,
+            accepted_problems=verdict.accepted,
+            check_grid=True,
+        )
+    except ScheduleChangeError as exc:
+        if exc.needs_confirm:
+            verdict.soft = list(exc.errors)
+            verdict.soft_kinds = frozenset(exc.confirm_kinds) & CONFIRMABLE_KINDS
+        else:
+            verdict.refused, verdict.stale = list(exc.errors), exc.stale
+    return verdict
+
+
+def commit(changes, verdict: Verdict, *, actor, confirmed_kinds=frozenset(), swap=None):
+    """Write the changes (``swap`` = the two matches, written by ``swap_match_slots``). The
+    accepted problems come from the verdict computed on the server, never from the request."""
+    kinds_ok = frozenset(confirmed_kinds) & CONFIRMABLE_KINDS
+    if swap is not None:
+        return swap_match_slots(
+            *swap,
+            actor=actor,
+            confirmed_kinds=kinds_ok,
+            accepted_problems=verdict.accepted,
+        )
+    return change_schedule(
+        changes,
+        actor=actor,
+        confirmed_kinds=kinds_ok,
+        accepted_problems=verdict.accepted,
+        check_grid=True,
+    )
+
+
+# --- the marks ------------------------------------------------------------------------------
+
+
+def move_marks(match, days, *, movable_other, minutes_from=480, minutes_to=1080):
+    """Every grid slot of the match's league on ``days`` (dates) that is not clear, per table.
+
+    Returns ``{"step": minutes, "duration": minutes, "marks": [...]}``; a mark is
+    ``{"table", "day", "start", "level", "reasons", "swap"}`` (``start`` in minutes after
+    midnight, ``swap`` the id of the match whose slot it is). ``movable_other(match)`` says
+    whether the caller may move the match sitting in a slot (else the slot is red, not a swap).
+    Slots are the league's own grid points inside each table's playing times (the whole
+    ``minutes_from``-``minutes_to`` span for a table with no times set).
+    """
+    league = match.stage.league
+    tournament = league.tournament
+    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    state = _build_preload(match.stage, exclude_match_ids=[match.pk], include_all_fields=True)
+    prefetch_related_objects([pitch for pitch, _ in state.eligible_fields], "leagues")
+    duration = effective_match_duration(match)
+    assignments = [(row.referee, row.role) for row in match.match_referees.all()]
+    occupants: dict[int, list] = {}
+    for other in (
+        Match.objects.filter(
+            stage__league__tournament=tournament, scheduled_start__isnull=False, is_bye=False
+        )
+        .exclude(pk=match.pk)
+        .exclude(status__in=TERMINAL)
+        .select_related(
+            "stage__league__tournament__schedule_template", "stage__league__schedule_overrides"
+        )
+    ):
+        if other.field_id is not None:
+            occupants.setdefault(other.field_id, []).append(other)
+    marks = []
+    step = 15
+    for day in days:
+        day_start = datetime.datetime.combine(day, datetime.time(), tzinfo=tz)
+        grid = _grid_for(league, day_start, state, _day_blocks(league, day, state))
+        if grid is None:
+            continue
+        step = int(grid.step.total_seconds() // 60)
+        for pitch, windows in state.eligible_fields:
+            accepted = {lg.pk for lg in pitch.leagues.all()}
+            if accepted and league.pk not in accepted:
+                continue
+            spans = [(o, c) for o, c in windows if o.date() == day]
+            if not spans and not windows:
+                spans = [
+                    (
+                        day_start + datetime.timedelta(minutes=minutes_from),
+                        day_start + datetime.timedelta(minutes=minutes_to),
+                    )
+                ]
+            for opens, closes in spans:
+                last = closes - duration + datetime.timedelta(microseconds=1)
+                for start in grid.points(opens, last):
+                    mark = _mark(
+                        match,
+                        start,
+                        pitch,
+                        assignments,
+                        state,
+                        occupants,
+                        duration,
+                        tz,
+                        movable_other,
+                    )
+                    if mark:
+                        local = start.astimezone(tz)
+                        mark.update(
+                            table=pitch.pk,
+                            day=day.isoformat(),
+                            start=local.hour * 60 + local.minute,
+                        )
+                        marks.append(mark)
+    return {"step": step, "duration": int(duration.total_seconds() // 60), "marks": marks}
+
+
+def _mark(match, start, pitch, assignments, state, occupants, duration, tz, movable_other):
+    end = start + duration
+    here = [
+        other
+        for other in occupants.get(pitch.pk, ())
+        if other.scheduled_start < end
+        and start < other.scheduled_start + effective_match_duration(other)
+    ]
+    if here:
+
+        def overlap(other):
+            other_end = other.scheduled_start + effective_match_duration(other)
+            return min(end, other_end) - max(start, other.scheduled_start)
+
+        other = max(here, key=overlap)
+        # An unplaced match has no slot to give back, so it cannot swap: the slot is red.
+        if movable_other(other) and match.scheduled_start is not None:
+            return {
+                "level": SWAP,
+                "reasons": [f"Swaps with {other.code}"],
+                "swap": other.pk,
+            }
+        return {
+            "level": RED,
+            "reasons": [f"{pitch.name} is used by {other.code}, which you may not move"],
+            "swap": None,
+        }
+    placement = PlannedPlacement(match, start, pitch, assignments)
+    hard = [m for _k, m in placement_problems(placement, state, allow_unconfigured_field=True)]
+    soft = []
+    if slot_changes(placement):
+        if short := rest_shortfalls(placement, state):
+            soft.append(
+                f"Rest below the minimum for the {' and '.join(s.lower() for s in short)} team"
+            )
+        soft += [f"Blocked: {_block_label(b, tz)}" for b in blocked_overlaps(placement, state)]
+    soft += [f"Soft block: {_block_label(b, tz)}" for b in soft_blocked_overlaps(placement, state)]
+    soft += [f"Overlaps {what}" for what in team_event_overlaps(placement, state, tz)]
+    if hard:
+        return {"level": RED, "reasons": hard + soft, "swap": None}
+    if soft:
+        return {"level": AMBER, "reasons": soft, "swap": None}
+    return None
+
+
+def swap_changes(a, b) -> list[ScheduleChange]:
+    """The two changes ``swap_match_slots`` makes: each match takes the other's slot."""
+    return [
+        ScheduleChange(a, a.version, b.scheduled_start, b.field, duration=b.duration),
+        ScheduleChange(b, b.version, a.scheduled_start, a.field, duration=a.duration),
+    ]
+
+
+def swap_match_slots_check(a, b) -> None:
+    """The refusals of ``swap_match_slots`` that need no schedule check (same match, another
+    tournament, a match with no slot). Raises ``ScheduleChangeError``."""
+    if a.pk == b.pk:
+        raise ScheduleChangeError(["Pick two different matches to swap."])
+    if a.stage.league.tournament_id != b.stage.league.tournament_id:
+        raise ScheduleChangeError(["Both matches must be in the same tournament."])
+    for match in (a, b):
+        if match.scheduled_start is None or match.field_id is None:
+            raise ScheduleChangeError(
+                [f"{match.code} has no slot yet, so there is nothing to swap."]
+            )

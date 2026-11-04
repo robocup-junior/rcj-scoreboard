@@ -171,55 +171,56 @@ def test_a_table_event_holds_its_table(host_client, tournament, team):
 # --- list ------------------------------------------------------------------------------
 
 
-def test_list_groups_series_and_filters(host_client, tournament, league, team):
+def test_the_old_events_page_redirects_to_the_calendar_list(host_client, tournament, league, team):
     other_league = LeagueFactory(tournament=tournament, abbrev="OTH")
     other_team = TeamFactory(league=other_league)
-    event(tournament, teams=[team], name="One", series="s1")
+    event(tournament, teams=[team], name="One")
     event(
         tournament,
         teams=[other_team],
         name="Two",
-        series="s1",
         starts_at=stamp(tournament, 11),
         ends_at=stamp(tournament, 11, 15),
     )
     event(tournament, leagues=[other_league], name="Prizegiving", kind="award", visibility="teams")
-    html = host_client.get(url("team_event_list", tournament)).content.decode()
-    assert "Series of 2" in html and "Prizegiving" in html
-    html = host_client.get(
-        url("team_event_list", tournament) + f"?league={league.pk}"
-    ).content.decode()
-    assert "One" in html and "Two" not in html and "Prizegiving" not in html
-    html = host_client.get(url("team_event_list", tournament) + "?kind=award").content.decode()
-    assert "Prizegiving" in html and "One" not in html
-    html = host_client.get(
-        url("team_event_list", tournament) + "?visibility=draft"
-    ).content.decode()
-    assert "Prizegiving" not in html and "One" in html
-    html = host_client.get(
-        url("team_event_list", tournament) + "?day=nonsense&team=x"
-    ).content.decode()
-    assert "One" in html
+    old = url("team_event_list", tournament)
+    response = host_client.get(old + f"?league={league.pk}&team=x&day=nonsense")
+    assert response.status_code == 302
+    assert response["Location"].startswith(url("calendar", tournament) + "?view=list")
+    assert f"league={league.pk}" in response["Location"]
+    html = host_client.get(response["Location"]).content.decode()
+    # The league filter greys nothing out here: it hides the other leagues' events.
+    rows = {
+        n: f'data-item="event:{e.pk}"' for n, e in ((e.name, e) for e in TeamEvent.objects.all())
+    }
+    assert rows["One"] in html
+    one = html.split(rows["One"])[1].split(">")[0]
+    two = html.split(rows["Two"])[1].split(">")[0]
+    prize = html.split(rows["Prizegiving"])[1].split(">")[0]
+    assert "hidden" not in one and "hidden" in two and "hidden" in prize
 
 
-def test_list_shows_the_conflicts_column(host_client, tournament, team):
+def test_the_calendar_list_shows_the_conflicts(host_client, tournament, team):
     event(tournament, teams=[team], name="A")
     event(tournament, teams=[team], name="B")
-    html = host_client.get(url("team_event_list", tournament)).content.decode()
-    assert 'class="pill warn"' in html
+    html = host_client.get(url("calendar", tournament) + "?view=list").content.decode()
+    assert "cal2-pill warn" in html and "conflict" in html
 
 
-def test_list_query_count_is_flat(host_client, tournament, league, django_assert_max_num_queries):
+def test_the_calendar_query_count_is_flat(
+    host_client, tournament, league, django_assert_max_num_queries
+):
     teams = [TeamFactory(league=league) for _ in range(3)]
     for index in range(3):
         event(tournament, teams=teams, name=f"E{index}")
-    host_client.get(url("team_event_list", tournament))  # warm caches
-    with django_assert_max_num_queries(40):
-        host_client.get(url("team_event_list", tournament))
+    page = url("calendar", tournament) + "?view=list"
+    host_client.get(page)  # warm caches
+    with django_assert_max_num_queries(60):
+        host_client.get(page)
     for index in range(20):
         event(tournament, teams=teams, name=f"F{index}")
-    with django_assert_max_num_queries(40):
-        host_client.get(url("team_event_list", tournament))
+    with django_assert_max_num_queries(60):
+        host_client.get(page)
 
 
 # --- series and publish ----------------------------------------------------------------
@@ -313,7 +314,7 @@ def test_committee_edits_any_event_but_the_whole_competition_one(
     everyone = event(tournament, name="Everyone")
     committee = client_for("soccer.committee")
 
-    assert committee.get(url("team_event_list", tournament)).status_code == 200
+    assert committee.get(url("calendar", tournament) + "?view=list").status_code == 200
     for allowed in (mine, both, theirs):  # C-CAL-1: any league, with a confirmation on save
         assert committee.get(url("team_event_edit", tournament, pk=allowed.pk)).status_code == 200
     assert committee.get(url("team_event_edit", tournament, pk=everyone.pk)).status_code == 403

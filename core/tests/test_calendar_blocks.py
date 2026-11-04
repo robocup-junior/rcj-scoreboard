@@ -15,7 +15,9 @@ T = datetime.time
 
 def cal(tournament, **query):
     base = reverse("tournament:calendar", kwargs={"slug": tournament.slug})
-    return base + ("?" + "&".join(f"{k}={v}" for k, v in query.items()) if query else "")
+    # These tests are about the classic renderer (the new page is tested in test_calendar_app.py).
+    query = {"classic": 1, **query}
+    return base + "?" + "&".join(f"{k}={v}" for k, v in query.items())
 
 
 def make(tournament, **kwargs):
@@ -47,7 +49,7 @@ def test_the_create_form_is_prefilled_from_the_picked_range(host_client, tournam
 
 
 def test_saving_goes_back_to_the_calendar(host_client, tournament):
-    back = cal(tournament, view="day")
+    back = reverse("tournament:calendar", kwargs={"slug": tournament.slug}) + "?view=day"
     response = host_client.post(
         create_url(tournament, next=back),
         {
