@@ -848,14 +848,33 @@ class TestWhoMayDecide:
         assert client.post(_decide_url(pending), {"action": "approve"}).status_code == 403
 
     def test_a_peer_acceptance_follows_the_self_added_setting(self, tournament, pending):
-        self._as(tournament, volunteer=True).post(_decide_url(pending), {"action": "approve"})
+        self._as(tournament, "soccer.scorekeeper", volunteer=True).post(
+            _decide_url(pending), {"action": "approve"}
+        )
         assert pending.user.staff_grants.filter(tournament=tournament).exists()
         other = VolunteerRequestFactory(tournament=tournament, user=UserFactory())
         tournament.default_roles_for_self_added = False
         tournament.save()
-        self._as(tournament, volunteer=True).post(_decide_url(other), {"action": "approve"})
+        self._as(tournament, "soccer.scorekeeper", volunteer=True).post(
+            _decide_url(other), {"action": "approve"}
+        )
         assert not other.user.staff_grants.filter(tournament=tournament).exists()
         assert tournament.volunteers.filter(user=other.user).exists()  # still a volunteer
+
+    def test_a_peer_grants_only_the_roles_they_hold(self, tournament, pending):
+        # V5-1: no committee roles and no roles the approver lacks.
+        self._as(tournament, "soccer.scorekeeper", volunteer=True).post(
+            _decide_url(pending), {"action": "approve"}
+        )
+        roles = set(
+            pending.user.staff_grants.filter(tournament=tournament).values_list("role", flat=True)
+        )
+        assert roles == {"soccer.scorekeeper"}
+
+    def test_a_peer_without_roles_grants_none(self, tournament, pending):
+        self._as(tournament, volunteer=True).post(_decide_url(pending), {"action": "approve"})
+        assert not pending.user.staff_grants.filter(tournament=tournament).exists()
+        assert tournament.volunteers.filter(user=pending.user).exists()
 
     def test_a_host_acceptance_ignores_the_self_added_setting(
         self, tournament, pending, host_client

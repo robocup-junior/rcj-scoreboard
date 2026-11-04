@@ -18,7 +18,7 @@
         {% if row.inspectable %}
           <fieldset>
             <legend class="visually-hidden">Inspection of {{ row.league.name }}</legend>
-            <label class="d-block"><input type="radio" name="mode__{{ row.league.abbrev }}" value="none"{% if row.none_checked %} checked{% endif %}> Not inspected here (no profile)</label>
+            <label class="d-block"><input type="radio" name="mode__{{ row.league.abbrev }}" value="none"{% if row.none_checked %} checked{% endif %}> Not inspected here{% if row.profile %} (switches inspection off; robots and results are kept){% endif %}</label>
             {% for value, label, checked in row.choices %}
               <label class="d-block"><input type="radio" name="mode__{{ row.league.abbrev }}" value="{{ value }}"{% if checked %} checked{% endif %}> Inspect against the {{ label }} checklist</label>
             {% endfor %}

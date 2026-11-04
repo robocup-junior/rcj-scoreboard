@@ -90,6 +90,8 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
         ctx.update(
             placement=self.placement(),
             sections=sections,
+            # Rows added with "Add stage" (or a refused save) are not saved yet.
+            unsaved=self.posted is not None,
             kinds=series.KINDS,
             intakes=series.INTAKES,
             knockout_sizes=series.knockout_choices(),

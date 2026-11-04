@@ -7,7 +7,7 @@
 <form method="post" action="{{ action }}" class="team-reminders">
   {% csrf_token %}
   <p class="text-muted mb-2">{% if reminder_own %}These are this team's own reminders.{% else %}This team gets the tournament's reminders. Change them to give it its own.{% endif %}{% if reminder_floor %} The tournament always sends at least: {{ reminder_floor|join:", " }} before.{% endif %}</p>
-  {% include "notifications/_reminder_rows.html" with name="own" rows=reminder_rows units=reminder_units %}
+  {% include "notifications/_reminder_rows.html" with name="own" rows=reminder_rows units=reminder_units label="Your match reminders" %}
   <div class="mt-2">
     <button type="submit" class="btn btn-sm btn-primary">Save reminders</button>
     {% if reminder_own %}<button type="submit" class="btn btn-sm" name="action" value="default">Use the tournament's</button>{% endif %}

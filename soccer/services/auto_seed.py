@@ -125,6 +125,10 @@ def _grouped_ranking(source: Stage):
     groups = sorted(
         set(source.entries.values_list("group", flat=True)), key=lambda g: (g is None, g)
     )
+    if any(g is not None for g in groups):
+        # A team added without a group has no place in any group's ranking; ``compute`` with
+        # ``group=None`` would rank every team again (V5-6).
+        groups = [g for g in groups if g is not None]
     place_in_group: dict[int, int] = {}
     rows = []
     for group in groups:

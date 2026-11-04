@@ -11,8 +11,9 @@ register = template.Library()
 
 @register.simple_tag
 def wizard_pending(tournament) -> int:
-    """How many steps are neither done nor skipped (0 when the tournament has no wizard)."""
-    return len(wizard.pending(tournament)) if tournament is not None else 0
+    """How many setup steps are still open, skipped ones included: the same count as the
+    dashboard banner and the to-do list (0 when the tournament has no wizard)."""
+    return wizard.open_count(tournament) if tournament is not None else 0
 
 
 @register.simple_tag(takes_context=True)

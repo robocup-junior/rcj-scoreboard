@@ -399,6 +399,35 @@ def _in_use(league) -> str:
     return f"In use: {', '.join(parts)}." if parts else ""
 
 
+#: What a wizard or hand-built league can carry besides data: (accessor, singular, plural).
+_SETUP_PARTS = [
+    ("stages", "stage", "stages"),
+    ("fields", "field", "fields"),
+    ("referee_eligibilities", "referee eligibility", "referee eligibilities"),
+    ("inspection_custom_items", "custom inspection item", "custom inspection items"),
+    ("schedule_overrides", "schedule override", "schedule overrides"),
+    ("volunteer_roles", "volunteer role", "volunteer roles"),
+    ("team_events", "team event", "team events"),
+    ("document_configs", "document setting", "document settings"),
+    ("cabinet_files", "cabinet file", "cabinet files"),
+]
+
+
+def _setup_summary(league) -> list[str]:
+    """What unticking ``league`` would take with it besides data, e.g. ``["3 stages"]`` (V5-4)."""
+    parts = []
+    for accessor, one, many in _SETUP_PARTS:
+        if accessor == "stages" and league.league_type == League.Type.RESCUE:
+            continue  # the two stages every Rescue league is provisioned with
+        related = getattr(league, accessor, None)
+        if related is None:
+            continue
+        n = related.count() if hasattr(related, "count") else 1
+        if n:
+            parts.append(f"{n} {one if n == 1 else many}")
+    return parts
+
+
 def _with_usage(leagues):
     """Annotate what makes a league "in use" (see ``_in_use``)."""
     # A bracket planned ahead has match rows with no team in them: not data yet.
@@ -515,6 +544,7 @@ class LeagueSelectView(CapabilityRequiredMixin, TemplateView):
         ticked = set(request.POST.getlist("leagues"))
         shown = set(request.POST.getlist("shown"))
         removable = set(request.POST.getlist("removable"))
+        confirm = []
         try:
             with transaction.atomic():
                 lock_tournament(self.tournament.pk)
@@ -525,14 +555,23 @@ class LeagueSelectView(CapabilityRequiredMixin, TemplateView):
                     if row.entry.abbrev in ticked and row.league is None and row.blocked
                 ]
                 if not errors:
-                    removed, kept, unseen = self._delete_unticked(rows, ticked, shown, removable)
-                    added = self._create_ticked(rows, ticked)
+                    if request.POST.get("confirm_removal") != "1":
+                        confirm = self._removal_to_confirm(rows, ticked, shown, removable)
+                    if not confirm:
+                        removed, kept, unseen = self._delete_unticked(
+                            rows, ticked, shown, removable
+                        )
+                        added = self._create_ticked(rows, ticked)
         except TournamentArchived as exc:
             return archived_response(request, exc.tournament)
         except IntegrityError:
             errors = ["Another change to these leagues just happened. Check them and try again."]
         if errors:
             return self.render_to_response(self.get_context_data(ticked=ticked, errors=errors))
+        if confirm:
+            return self.render_to_response(
+                self.get_context_data(ticked=ticked, removal_confirm=confirm)
+            )
         changes = [
             f"{verb} {', '.join(abbrevs)}."
             for verb, abbrevs in (("Added", added), ("Removed", removed))
@@ -553,6 +592,25 @@ class LeagueSelectView(CapabilityRequiredMixin, TemplateView):
             # In the wizard, saving goes on: to the settings of the first ticked league.
             return redirect(wizard.page_url(self.tournament, wizard.advance(self.tournament)))
         return redirect("tournament:league_list", slug=self.tournament.slug)
+
+    def _removal_to_confirm(self, rows, ticked, shown, removable):
+        """The unticked leagues that carry setup (stages, eligibilities, ...) and would be
+        deleted: ``[(league, [what goes, ...]), ...]``. They need the host's confirmation."""
+        out = []
+        for row in rows:
+            league = row.league
+            if (
+                league is None
+                or row.entry.abbrev in ticked
+                or str(league.pk) not in shown
+                or str(league.pk) not in removable
+                or row.blocked
+            ):
+                continue
+            parts = _setup_summary(league)
+            if parts:
+                out.append((league, parts))
+        return out
 
     def _delete_unticked(self, rows, ticked, shown, removable):
         """Delete the leagues the host unticked.

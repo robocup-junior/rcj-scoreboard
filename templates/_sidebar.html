@@ -20,7 +20,7 @@
   {% if "tournament.settings" in nav_caps and not tournament.is_archived %}
     {% wizard_pending tournament as wizard_open %}
     <a class="side-item{% if view_name == 'tournament:setup' %} active{% endif %}" href="{% url 'tournament:setup' slug=tournament.slug %}">
-      <span class="icon">✎</span><span>Setup wizard</span>{% if wizard_open %}<span class="side-badge" title="{{ wizard_open }} setup step{{ wizard_open|pluralize }} still open">{{ wizard_open }}</span>{% endif %}
+      <span class="icon">✎</span><span>Setup wizard</span>{% if wizard_open %}<span class="side-badge" title="{{ wizard_open }} setup step{{ wizard_open|pluralize }} still open (steps you skipped count)">{{ wizard_open }}</span>{% endif %}
     </a>
   {% endif %}
   {% if "schedule.view" in nav_caps %}

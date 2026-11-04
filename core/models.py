@@ -244,7 +244,7 @@ class Tournament(models.Model):
     )
     # The setup template this tournament was started from, e.g. "rcj-standard@1" (#310), or
     # "copy:<slug>" for a copy of an earlier tournament. Blank: started from nothing.
-    setup_template = models.CharField(max_length=60, blank=True, default="", editable=False)
+    setup_template = models.CharField(max_length=210, blank=True, default="", editable=False)
     # The setup wizard's state (``core.wizard``): empty for a tournament that never had one.
     # Keys: ``enabled``, ``closed`` (the bar was closed), ``current``, ``league`` (the league
     # being walked in the league-settings step) and ``steps`` ({step key: "done" | "skipped"}).

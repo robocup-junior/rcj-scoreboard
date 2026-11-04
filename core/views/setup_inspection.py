@@ -73,7 +73,7 @@ class SetupInspectionView(TournamentLockedPostMixin, CapabilityRequiredMixin, Te
         return LeagueInspectionProfile._meta.get_field("robots_per_team").default
 
     def post(self, request, *args, **kwargs):
-        saved, kept, problems = [], [], []
+        saved, off, problems = [], [], []
         with transaction.atomic():
             for league in self._leagues():
                 mode = request.POST.get(f"mode__{league.abbrev}", "")
@@ -82,7 +82,10 @@ class SetupInspectionView(TournamentLockedPostMixin, CapabilityRequiredMixin, Te
                 profile = getattr(league, "inspection_profile", None)
                 if mode == NONE:
                     if profile is not None:
-                        kept.append(league.abbrev)
+                        # Really switch inspection off (V5-19). Robots and results hang off
+                        # the teams, not the profile, so they stay.
+                        profile.delete()
+                        off.append(league.abbrev)
                     continue
                 if profile is not None and profile.category == mode:
                     continue
@@ -102,11 +105,10 @@ class SetupInspectionView(TournamentLockedPostMixin, CapabilityRequiredMixin, Te
                 saved.append(league.abbrev)
         if saved:
             messages.success(request, f"Inspection saved for {', '.join(saved)}.")
-        if kept:
-            messages.info(
+        if off:
+            messages.success(
                 request,
-                f"{', '.join(kept)} already have an inspection profile; it stays "
-                "(open the league's profile to change it).",
+                f"Inspection is off for {', '.join(off)}. Its robots and results are kept.",
             )
         for problem in problems:
             messages.error(request, problem)
