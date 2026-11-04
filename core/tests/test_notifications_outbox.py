@@ -11,7 +11,7 @@ from django.test import override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import NotificationSettings, NotifierStatus, OutboundEmail
+from core.models import NotificationOptIn, NotificationSettings, NotifierStatus, OutboundEmail
 from core.notifications import outbox
 from core.notifications.passes import PLANNERS, run_pass
 from core.tests.factories import TournamentFactory
@@ -34,16 +34,19 @@ def tourney():
     return t
 
 
-def queue(tournament, email="a@example.test", **kwargs):
+def queue(tournament, email="a@example.test", consent=True, **kwargs):
     defaults = {
         "kind": OutboundEmail.Kind.REMINDER,
         "send_after": timezone.now(),
         "subject": "Match at 10:00",
         "payload": {"heading": "Match at 10:00", "lines": ["Table 3"], "link_path": "/t/x/"},
     }
-    return OutboundEmail.objects.create(
-        tournament=tournament, to_email=email, **{**defaults, **kwargs}
-    )
+    merged = {**defaults, **kwargs}
+    if merged["kind"] != OutboundEmail.Kind.FOLLOW_CONFIRM and consent:
+        NotificationOptIn.objects.get_or_create(
+            tournament=tournament, email=email, defaults={"source": "self"}
+        )
+    return OutboundEmail.objects.create(tournament=tournament, to_email=email, **merged)
 
 
 def test_a_due_row_is_sent_logged_and_tracked(tourney):
@@ -332,3 +335,37 @@ def test_an_unexpected_error_on_the_last_attempt_counts_as_failed_not_retried(
     result = outbox.drain()
     delivery.refresh_from_db()
     assert delivery.status == "error" and result.failed == 1 and result.retried == 0
+
+
+def test_mail_queued_before_an_opt_out_is_dropped_at_send_time(tourney):
+    """V2-4."""
+    delivery = queue(tourney)
+    row = NotificationOptIn.objects.get()
+    row.opted_out_at = timezone.now()
+    row.save()
+    result = outbox.drain()
+    delivery.refresh_from_db()
+    assert delivery.status == "dropped" and result.dropped == 1 and not mail.outbox
+
+
+def test_mail_to_a_confirmed_follower_without_an_opt_in_is_still_sent(tourney):
+    from core.models import TeamFollow
+    from core.tests.factories import LeagueFactory, TeamFactory
+
+    conf = NotificationSettings.objects.get(tournament=tourney)
+    conf.public_follow_enabled = True
+    conf.save()
+    team = TeamFactory(league=LeagueFactory(tournament=tourney))
+    follow = TeamFollow.objects.create(
+        tournament=tourney, team=team, email="f@example.test", confirmed_at=timezone.now()
+    )
+    delivery = queue(tourney, email="f@example.test", consent=False)
+    outbox.drain()
+    delivery.refresh_from_db()
+    assert delivery.status == "sent"
+    follow.unsubscribed_at = timezone.now()
+    follow.save()
+    again = queue(tourney, email="f@example.test", consent=False)
+    outbox.drain()
+    again.refresh_from_db()
+    assert again.status == "dropped"

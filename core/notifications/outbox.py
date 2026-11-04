@@ -26,7 +26,13 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
 from core.mail_views import send_outbound_email
-from core.models import NotificationSettings, OutboundEmail, Tournament
+from core.models import (
+    NotificationOptIn,
+    NotificationSettings,
+    OutboundEmail,
+    TeamFollow,
+    Tournament,
+)
 from core.notifications.render import BaseUrlMissing, apply_rendered, render_delivery
 
 logger = logging.getLogger(__name__)
@@ -137,10 +143,33 @@ def _drop_reason(delivery: OutboundEmail, now) -> str:
         return "Notifications are switched off for this tournament."
     if delivery.kind == Kind.FOLLOW_CONFIRM and not conf.public_follow_enabled:
         return "Following teams is switched off for this tournament."
+    if delivery.kind in (Kind.WELCOME, Kind.REMINDER, Kind.CHANGE):
+        if not _still_consenting(delivery, conf):
+            return "The recipient has opted out or stopped following."
     expires = (delivery.payload or {}).get("expires_at")
     if expires and (when := parse_datetime(expires)) and when <= now:
         return "Too late: the item has already started."
     return ""
+
+
+def _still_consenting(delivery: OutboundEmail, conf) -> bool:
+    """Consent is checked again at send time: mail queued before an opt-out must not go out."""
+    email = (delivery.to_email or "").strip()
+    if NotificationOptIn.objects.filter(
+        tournament_id=delivery.tournament_id,
+        email__iexact=email,
+        channel="email",
+        opted_out_at__isnull=True,
+    ).exists():
+        return True
+    if delivery.kind == Kind.WELCOME or not conf.public_follow_enabled:
+        return False
+    return TeamFollow.objects.filter(
+        tournament_id=delivery.tournament_id,
+        email__iexact=email,
+        confirmed_at__isnull=False,
+        unsubscribed_at__isnull=True,
+    ).exists()
 
 
 def _finish(mail, *, only=(Status.SENDING,), **fields) -> None:
