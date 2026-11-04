@@ -751,11 +751,14 @@ class TestNothingLeftToPlace:
         assert resp.status_code in (200, 302)
         match = Match.objects.get(stage=ready_stage)
         # Re-placed after the deactivation committed: with nobody left it is understaffed, and
-        # the report says so (or the reset refused and kept the schedule).
+        # W-26 words it once on the plan page (or the reset refused and kept the schedule).
         if resp.status_code == 302:
             body = host_client.get(resp.url).content.decode()
             assert not match.match_referees.exists()
-            assert "Understaffed" in body
+            # With no active referee left, W-26 drops the per-match "understaffed" line: the
+            # match is re-placed and simply has nobody yet (the plan page carries the hint).
+            assert match.scheduled_start is not None
+            assert "Understaffed" not in body
         else:
             assert match.scheduled_start is not None
 
