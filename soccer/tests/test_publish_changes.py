@@ -344,6 +344,7 @@ def test_the_publish_table_has_select_all_and_a_greyed_publish_selected(host_cli
     assert " disabled" in selected  # nothing ticked
     # V8-14: without JavaScript the greyed button cannot submit, so a plain one stands in.
     assert re.search(r"<noscript><button[^>]*type=\"submit\"[^>]*>Apply to the ticked", html)
+    assert 'class="table-responsive"' in html  # V8-18: six columns scroll on a phone
     for m in (a, b, internal):  # every match of the table has its own tick box for it to tick
         assert f'name="matches" value="{m.pk}"' in html
     # Ticking everything and choosing Publish publishes the internal match and the changes.
