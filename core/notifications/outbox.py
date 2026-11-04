@@ -101,6 +101,8 @@ def _claim(now, *, dry_run: bool) -> tuple[list[OutboundEmail], str]:
             .filter(status=Status.QUEUED, send_after__lte=now)
             .order_by("send_after", "id")
         )
+        if fuse_left <= 0:  # spent: fused rows must not crowd out welcome/confirm mail
+            due = due.exclude(kind__in=OutboundEmail.FUSED_KINDS)
         claimed: list[OutboundEmail] = []
         for delivery in due[: minute_left + 50]:
             if len(claimed) >= minute_left:

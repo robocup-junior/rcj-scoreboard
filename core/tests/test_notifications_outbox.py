@@ -293,3 +293,16 @@ def test_check_stays_green_when_only_the_hourly_fuse_stopped_the_pass(tourney):
     run_pass()
     assert "Stopped" in NotifierStatus.get().last_error
     call_command("send_due_notifications", "--check")
+
+
+@override_settings(NOTIFY_EMAILS_PER_HOUR=1, NOTIFY_SEND_PER_MINUTE=1)
+def test_spent_fuse_does_not_starve_welcome_mail_behind_fused_rows(tourney):
+    """V2-10: fused rows older than the welcome row used to fill the whole claim window."""
+    now = timezone.now()
+    queue(tourney, email="sent@example.test", sent_at=now, status="sent")
+    for i in range(60):
+        queue(tourney, email=f"r{i}@example.test", send_after=now - datetime.timedelta(hours=1))
+    queue(tourney, email="w@example.test", kind=OutboundEmail.Kind.WELCOME, send_after=now)
+    later = now + datetime.timedelta(minutes=2)  # the minute window is clear, the hour is not
+    claimed, blocked = outbox._claim(later, dry_run=True)
+    assert [d.to_email for d in claimed] == ["w@example.test"]
