@@ -1,0 +1,120 @@
+"""Several reminders per kind in the planner: defaults, own list, minimum, one-off times (S16, S26)."""
+
+import pytest
+
+from core import reminders
+from core.models import NotificationSettings
+from core.notifications.planner import plan_tournament
+from core.tests.test_notifications_planner import at, deliveries, raw, world  # noqa: F401
+
+pytestmark = pytest.mark.django_db
+
+
+def plan(w, now):
+    return plan_tournament(w.tournament, now)
+
+
+def default_offsets():
+    return {kind: list(minutes) for kind, minutes in reminders.DEFAULTS.items()}
+
+
+def set_plan(w, **plan_):
+    raw(NotificationSettings.objects.filter(pk=w.conf.pk)).update(reminder_plan=plan_)
+    w.conf.refresh_from_db()
+
+
+def test_the_defaults_are_the_decided_ones():
+    assert reminders.DEFAULTS == {
+        "briefing": (1440, 360, 15),
+        "shift": (12,),
+        "match": (15, 10, 5),
+    }
+
+
+def test_without_a_plan_the_old_single_lead_time_still_applies(world):  # noqa: F811
+    plan(world, at(8))
+    plan(world, at(13, 29))
+    assert not deliveries("reminder")
+    plan(world, at(13, 30))
+    assert deliveries("reminder").count() == 1
+
+
+def test_a_match_gets_three_reminders_at_15_10_and_5_minutes(world):  # noqa: F811
+    set_plan(world, offsets=default_offsets())
+    plan(world, at(8))
+    plan(world, at(13, 44))
+    assert not deliveries("reminder")
+    plan(world, at(13, 45))
+    assert deliveries("reminder").count() == 1
+    plan(world, at(13, 49))
+    assert deliveries("reminder").count() == 1
+    plan(world, at(13, 50))
+    plan(world, at(13, 50))
+    assert deliveries("reminder").count() == 2
+    plan(world, at(13, 55))
+    plan(world, at(13, 56))
+    assert deliveries("reminder").count() == 3
+    keys = list(deliveries("reminder").values_list("dedupe_key", flat=True))
+    assert len(set(keys)) == 3
+
+
+def test_reminders_that_fall_due_together_go_out_once(world):  # noqa: F811
+    set_plan(world, offsets=default_offsets())
+    plan(world, at(8))
+    plan(world, at(13, 56))  # all three are overdue
+    assert deliveries("reminder").count() == 1
+    plan(world, at(13, 57))
+    assert deliveries("reminder").count() == 1
+
+
+def test_a_team_can_set_its_own_reminders(world):  # noqa: F811
+    set_plan(world, offsets=default_offsets())
+    world.home.reminder_minutes = [60]
+    world.home.save(update_fields=["reminder_minutes"])
+    plan(world, at(8))
+    plan(world, at(13, 0))
+    assert deliveries("reminder").count() == 1
+    plan(world, at(13, 45))  # the host's 15 minutes does not apply to this team
+    assert deliveries("reminder").count() == 1
+
+
+def test_the_minimum_is_added_to_a_teams_own_list(world):  # noqa: F811
+    set_plan(world, offsets={"match": [15]}, minimum={"match": [5]})
+    world.home.reminder_minutes = [60]
+    world.home.save(update_fields=["reminder_minutes"])
+    plan(world, at(8))
+    plan(world, at(13, 0))
+    assert deliveries("reminder").count() == 1
+    plan(world, at(13, 55))
+    assert deliveries("reminder").count() == 2  # the 5-minute minimum, though the team dropped it
+
+
+def test_effective_unions_the_minimum_and_ignores_a_team_list_for_other_kinds():
+    class Conf:
+        reminder_plan = {
+            "offsets": {"match": [15, 10], "shift": [12]},
+            "minimum": {"match": [5], "shift": [3]},
+        }
+
+    assert reminders.effective(Conf, "match") == [15, 10, 5]
+    assert reminders.effective(Conf, "match", [30]) == [30, 5]
+    assert reminders.effective(Conf, "shift", [30]) == [12, 3]  # only matches have own lists
+    assert reminders.effective(Conf, "briefing") is None
+
+    class Empty:
+        reminder_plan = {}
+
+    assert reminders.effective(Empty, "match", [30]) == [30]
+    assert reminders.effective(Empty, "shift") is None
+
+
+def test_parse_rows_reads_numbers_and_units_and_refuses_nonsense():
+    from django.http import QueryDict
+
+    post = QueryDict("x__value=1&x__unit=days&x__value=6&x__unit=hours&x__value=&x__unit=minutes")
+    assert reminders.parse_rows(post, "x") == [1440, 360]
+    with pytest.raises(reminders.ReminderError):
+        reminders.parse_rows(QueryDict("x__value=abc&x__unit=minutes"), "x")
+    with pytest.raises(reminders.ReminderError):
+        reminders.parse_rows(QueryDict("x__value=99&x__unit=days"), "x")
+    assert reminders.describe(1440) == "1 day" and reminders.describe(90) == "90 minutes"
