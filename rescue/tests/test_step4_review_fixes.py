@@ -272,3 +272,27 @@ def test_a_blank_rubric_payload_deletes_nothing(client, host, league, posted):
     assert response.status_code == 400
     assert "nothing was changed" in response.content.decode()
     assert config.review_blocks.count() == blocks > 0
+
+
+# V4-18 -----------------------------------------------------------------------------------
+
+
+def test_reloading_the_rubric_says_which_assignments_went(client, host, league):
+    from rescue.documents import DocumentReviewer
+    from rescue.review import ReviewAssignment, ReviewBlock
+
+    config, _ = ensure_material(league, "tdp")
+    custom = ReviewBlock.objects.create(
+        league=league, config=config, client_key="custom", title="Custom", order=99
+    )
+    reviewer = DocumentReviewer.objects.create(user=UserFactory(), league=league)
+    ReviewAssignment.objects.create(review_block=custom, reviewer=reviewer)
+    url = reverse(
+        "materials:config",
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "kind": "tdp"},
+    )
+    response = client.post(url, {"action": "load_template"}, follow=True)
+    text = " ".join(str(m) for m in response.context["messages"])
+    assert "1 reviewer assignment(s)" in text
+    assert not ReviewAssignment.objects.exists()
+    assert "reviewer assignments of blocks that go" in response.content.decode()

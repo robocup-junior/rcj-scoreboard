@@ -24,7 +24,7 @@
 <div class="panel mb-3">
   <div class="panel-body d-flex flex-wrap gap-2 align-items-center">
     {% for label, url in review_links %}<a class="btn btn-outline-secondary" href="{{ url }}">{{ label }}</a>{% endfor %}
-    {% if not read_only %}<form method="post" class="d-inline">{% csrf_token %}<input type="hidden" name="action" value="load_template"><button type="submit" class="btn btn-outline-secondary" onclick="return confirm('Reload the published 2026 rubric? Rubric edits you made are replaced.')">Reload the 2026 rubric</button></form>{% endif %}
+    {% if not read_only %}<form method="post" class="d-inline">{% csrf_token %}<input type="hidden" name="action" value="load_template"><button type="submit" class="btn btn-outline-secondary" onclick="return confirm('Reload the published 2026 rubric? Rubric blocks and questions you added or changed are replaced, and the reviewer assignments of blocks that go are removed with them. Your scoring settings stay.')">Reload the 2026 rubric</button></form>{% endif %}
   </div>
 </div>
 {% endif %}

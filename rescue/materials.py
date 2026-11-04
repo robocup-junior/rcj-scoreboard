@@ -27,7 +27,7 @@ from rescue.documents import (
     document_config_for,
 )
 from rescue.forms import RescueDocumentConfigForm
-from rescue.review import review_path, sync_review_blocks
+from rescue.review import ReviewAssignment, review_path, sync_review_blocks
 from soccer.materials import CATALOGUE, KINDS, blocks_for, load_template
 
 
@@ -487,9 +487,20 @@ class MaterialConfigView(RescueDocumentConfigView):
     def post(self, request, *args, **kwargs):
         if request.POST.get("action") == "load_template":
             league, config = self._get_or_create_config()
-            sync_review_blocks(league, rubric_payload(load_template(config.kind)), config=config)
+            with transaction.atomic():
+                dropped = ReviewAssignment.objects.filter(review_block__config=config).count()
+                sync_review_blocks(
+                    league, rubric_payload(load_template(config.kind)), config=config
+                )
+                kept = ReviewAssignment.objects.filter(review_block__config=config).count()
             messages.success(
-                request, "The published rubric was loaded. Your scoring settings stay."
+                request,
+                "The published rubric was loaded. Your scoring settings stay."
+                + (
+                    f" {dropped - kept} reviewer assignment(s) of blocks that are gone were removed."
+                    if dropped > kept
+                    else ""
+                ),
             )
             return self._redirect(league)
         return super().post(request, *args, **kwargs)
