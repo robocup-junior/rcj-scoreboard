@@ -17,10 +17,16 @@
 </nav>
 
 <h2 class="h4 mb-2">Choose leagues</h2>
+{% if wizard_mode %}
+<p class="text-muted">
+  Tick the leagues that take part in this tournament. {% if wizard_preticked %}The four Soccer leagues are ticked to begin with: untick any that your event does not run, and tick the Rescue leagues if you run them. {% endif %}OnStage is coming soon. Continue opens the settings page of each ticked league in turn; saving a league goes on to the next one.
+</p>
+{% else %}
 <p class="text-muted">
   Tick the leagues played at this tournament. Unticking a league removes it,
   as long as it has no teams, stage entries, matches or results yet (empty stages do not count and go with it).
 </p>
+{% endif %}
 
 {% if errors %}
   <div class="alert alert-danger" role="alert">
@@ -30,7 +36,7 @@
   </div>
 {% endif %}
 
-<form method="post">
+<form method="post"{% if wizard_preticked %} data-wizard-unsaved{% endif %}>
   {% csrf_token %}
   <ul class="list-group mb-3">
     {% for row in rows %}

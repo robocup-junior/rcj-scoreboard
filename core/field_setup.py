@@ -11,6 +11,7 @@ import datetime
 import re
 
 from auditlog.models import LogEntry
+from django.core.exceptions import ValidationError
 
 from core.audit import created_changes, log_bulk
 from core.models import Field
@@ -83,3 +84,112 @@ def fill_window_availability(tournament, fields, *, actor=None) -> int:
         )
     log_bulk(created, action=LogEntry.Action.CREATE, actor=actor, changes_for=created_changes)
     return len(created)
+
+
+# -- the names editor (wizard step "Fields and tables", and the tournament Fields page) ----------
+
+DEFAULT_PREFIX = "Table"
+MAX_BULK = 60
+
+
+class NamesError(Exception):
+    """Host-facing refusal; nothing was saved."""
+
+
+def derive_short_name(name: str) -> str:
+    """ "Table 12" -> "T12": the first letter and every digit (a short name must hold a number)."""
+    digits = "".join(re.findall(r"\d+", name))
+    initial = next((c for c in name if c.isalpha()), "")
+    return f"{initial.upper()}{digits}"[:20] or digits[:20]
+
+
+def existing_prefix(tournament) -> str:
+    """The prefix to prefill when generating more: the most used "<prefix> <number>" among the
+    tournament's fields, else "Table"."""
+    counts: dict[str, int] = {}
+    for name in tournament.fields.values_list("name", flat=True):
+        if m := re.match(r"^(.*\S)\s+\d+$", name):
+            counts[m.group(1)] = counts.get(m.group(1), 0) + 1
+    return max(counts, key=lambda p: (counts[p], p), default=DEFAULT_PREFIX)
+
+
+def numbered_names(tournament, prefix: str, count: int, *, pending=()) -> list[str]:
+    """``count`` names "<prefix> N", numbered on from the highest number in use (saved or in
+    ``pending``, the unsaved draft rows), so neither a re-run nor a second click duplicates."""
+    pattern = re.compile(rf"^{re.escape(prefix)} (\d+)$")
+    used = [
+        int(m.group(1))
+        for name in [*tournament.fields.values_list("name", flat=True), *pending]
+        if (m := pattern.match(name.strip()))
+    ]
+    start = max(used, default=0) + 1
+    return [f"{prefix} {n}" for n in range(start, start + count)]
+
+
+def save_names(
+    tournament, *, renames: dict[int, str], new_names: list[str], leagues=(), allowed=None
+):
+    """Rename existing fields and create the new ones, all or nothing.
+
+    ``renames`` maps a field id to its (possibly unchanged) name; ``allowed`` limits which ids
+    may change (None: any). A blank new name is ignored; a blank existing name is an error.
+    Raises ``NamesError`` for a name without a number, a repeat, or a too long name. New fields
+    are "any league" when ``leagues`` is empty. Returns ``(renamed, created)``. The caller holds
+    the tournament lock in its transaction.
+    """
+    fields = {f.pk: f for f in tournament.fields.all()}
+    final: dict[str, int | None] = {}  # lower-cased name -> field id (None: a new one)
+    changed: list[Field] = []
+    for pk, field in fields.items():
+        name = (
+            renames.get(pk, field.name).strip()
+            if (allowed is None or pk in allowed)
+            else field.name
+        )
+        if not name:
+            raise NamesError(f"The name of {field.name} cannot be empty. Delete the field instead.")
+        if name != field.name:
+            changed.append(field)
+            field.name = name
+        _claim(final, name, pk)
+    created = []
+    for raw in new_names:
+        name = " ".join(raw.split())
+        if name:
+            _claim(final, name, None)
+            created.append(name)
+    for field in changed:
+        _check(field.name, field.short_name)
+    for name in created:
+        _check(name, derive_short_name(name))
+    renamed = []
+    for field in changed:
+        # Through save(), so each rename reaches the audit log.
+        field.save(update_fields=["name"])
+        renamed.append(field)
+    leagues = list(leagues)
+    made = []
+    for name in created:
+        field = Field.objects.create(
+            tournament=tournament, name=name, short_name=derive_short_name(name)
+        )
+        if leagues:
+            field.leagues.set(leagues)
+        made.append(field)
+    return renamed, made
+
+
+def _claim(final: dict, name: str, pk) -> None:
+    key = name.casefold()
+    if key in final:
+        raise NamesError(f"The name {name!r} is used twice. Names must be different.")
+    final[key] = pk
+
+
+def _check(name: str, short_name: str) -> None:
+    probe = Field(name=name, short_name=short_name)
+    try:
+        probe.clean_fields(exclude=["tournament"])
+    except ValidationError as exc:
+        text = "; ".join(m for msgs in exc.message_dict.values() for m in msgs)
+        raise NamesError(f"{name!r}: {text}") from exc

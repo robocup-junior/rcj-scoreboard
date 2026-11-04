@@ -304,7 +304,7 @@ def test_the_create_form_copies_from_a_tournament_the_user_runs(client, source):
     response = client.post(
         reverse("core:tournament_create"), _payload(source.region, copy_from="last-year")
     )
-    assert response["Location"] == "/t/this-year/setup/"
+    assert response["Location"] == "/t/this-year/leagues/select/"
     created = Tournament.objects.get(slug="this-year")
     assert created.setup_template == "copy:last-year"  # the copy replaced the template
     assert created.leagues.count() == 2

@@ -1,0 +1,142 @@
+/* A small month calendar to pick a tournament's first and last day by clicking (S3): click the
+ * first day, then the last; the range is highlighted. The two plain date inputs stay on the
+ * page and are the real fields: without this script they work as they are, and typing in them
+ * moves the calendar. Any length works. */
+(function () {
+  var startInput = document.querySelector('input[data-date-range="start"]');
+  var endInput = document.querySelector('input[data-date-range="end"]');
+  if (!startInput || !endInput) return;
+
+  var DAY = 864e5;
+  var WEEKDAYS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
+  var picking = false; // the first day is chosen, the last is still to click
+  var internal = false; // a change the calendar made itself
+
+  function parse(value) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || '');
+    if (!m) return null;
+    var d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+    return isNaN(d) ? null : d;
+  }
+  function iso(d) { return d.toISOString().slice(0, 10); }
+  function pretty(d) {
+    return d.toLocaleDateString('en-GB', {
+      weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC'
+    }).replace(',', '');
+  }
+
+  var first = parse(startInput.value);
+  var view = first ? new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), 1))
+                   : new Date(Date.UTC(new Date().getFullYear(), new Date().getMonth(), 1));
+
+  var box = document.createElement('div');
+  box.className = 'date-range';
+  box.setAttribute('role', 'group');
+  box.setAttribute('aria-label', 'Pick the first and the last day');
+  var anchor = endInput.closest('.mb-3') || endInput.parentNode;
+  anchor.parentNode.insertBefore(box, anchor.nextSibling);
+
+  function setValues(a, b) {
+    startInput.value = a ? iso(a) : '';
+    endInput.value = b ? iso(b) : '';
+    internal = true;
+    [startInput, endInput].forEach(function (el) {
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    internal = false;
+  }
+
+  function click(day) {
+    var a = parse(startInput.value);
+    if (!picking) {
+      picking = true;
+      setValues(day, null);
+    } else {
+      picking = false;
+      if (a && day < a) setValues(day, a); else setValues(a || day, day);
+    }
+    render();
+  }
+
+  function shift(months) {
+    view = new Date(Date.UTC(view.getUTCFullYear(), view.getUTCMonth() + months, 1));
+    render();
+  }
+
+  function button(text, label, handler) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = text;
+    if (label) b.setAttribute('aria-label', label);
+    b.addEventListener('click', handler);
+    return b;
+  }
+
+  function render() {
+    var a = parse(startInput.value);
+    var z = parse(endInput.value) || a;
+    box.textContent = '';
+
+    var head = document.createElement('div');
+    head.className = 'date-range-head';
+    var title = document.createElement('strong');
+    title.textContent = view.toLocaleDateString('en-GB', {
+      month: 'long', year: 'numeric', timeZone: 'UTC'
+    });
+    head.appendChild(button('‹', 'Previous month', function () { shift(-1); }));
+    head.appendChild(title);
+    head.appendChild(button('›', 'Next month', function () { shift(1); }));
+    box.appendChild(head);
+
+    var grid = document.createElement('div');
+    grid.className = 'date-range-grid';
+    WEEKDAYS.forEach(function (name) {
+      var cell = document.createElement('span');
+      cell.className = 'dn';
+      cell.textContent = name;
+      grid.appendChild(cell);
+    });
+    var y = view.getUTCFullYear(), mo = view.getUTCMonth();
+    var offset = (new Date(Date.UTC(y, mo, 1)).getUTCDay() + 6) % 7;
+    for (var i = 0; i < offset; i++) grid.appendChild(document.createElement('span'));
+    var count = new Date(Date.UTC(y, mo + 1, 0)).getUTCDate();
+    for (var n = 1; n <= count; n++) {
+      (function (day) {
+        var cls = [];
+        if (a && z && day > a && day < z) cls.push('in');
+        if (a && +day === +a) cls.push('s');
+        if (z && +day === +z) cls.push('e');
+        var cell = button(String(day.getUTCDate()), pretty(day), function () { click(day); });
+        cell.className = cls.join(' ');
+        if (cls.indexOf('s') >= 0 || cls.indexOf('e') >= 0) cell.setAttribute('aria-pressed', 'true');
+        grid.appendChild(cell);
+      })(new Date(Date.UTC(y, mo, n)));
+    }
+    box.appendChild(grid);
+
+    var info = document.createElement('p');
+    info.className = 'form-text mb-0';
+    info.setAttribute('aria-live', 'polite');
+    if (a) {
+      var days = Math.round(((parse(endInput.value) || a) - a) / DAY) + 1;
+      info.textContent = picking
+        ? 'First day ' + pretty(a) + '. Click the last day.'
+        : pretty(a) + (days > 1 ? ' to ' + pretty(z) : '') + ' (' + days + ' day' + (days > 1 ? 's' : '') + ')';
+    } else {
+      info.textContent = 'Click the first day, then the last day. Any length works.';
+    }
+    box.appendChild(info);
+  }
+
+  [startInput, endInput].forEach(function (el) {
+    el.addEventListener('change', function () {
+      if (internal) return;
+      var a = parse(startInput.value);
+      if (a) view = new Date(Date.UTC(a.getUTCFullYear(), a.getUTCMonth(), 1));
+      picking = false;
+      render();
+    });
+  });
+  render();
+})();

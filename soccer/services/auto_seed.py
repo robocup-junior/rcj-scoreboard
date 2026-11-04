@@ -17,7 +17,12 @@ from soccer.fixtures.common import actor_context
 from soccer.fixtures.single_elim import is_planned_row
 from soccer.fixtures.swiss import discard_unpaired_rounds
 from soccer.intake import cut_place, places, take
-from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match, SoccerStageConfig
+from soccer.models import (
+    STAGE_TYPE_ROUND_ROBIN,
+    STAGE_TYPE_SINGLE_ELIM,
+    Match,
+    SoccerStageConfig,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +71,18 @@ class ConfirmedCutSnapshot(NamedTuple):
     qualifying_ids: frozenset[int]
 
 
+def _sporting_key(row):
+    return (row.points, row.goal_diff, row.h2h_points, row.h2h_goal_diff)
+
+
+def _is_grouped(source: Stage) -> bool:
+    """A round-robin stage whose entries sit in groups (the wizard's group phase)."""
+    return (
+        source.stage_type == STAGE_TYPE_ROUND_ROBIN
+        and source.entries.filter(group__isnull=False).exists()
+    )
+
+
 def source_ranking(source: Stage):
     """The source's teams in the order they are seeded.
 
@@ -74,6 +91,8 @@ def source_ranking(source: Stage):
     knockout are renumbered to that order, and a row sharing the place of the one above it is
     marked ``resolved_by_fallback`` (level, as the tie at the cut is read from that flag).
     """
+    if _is_grouped(source):
+        return _grouped_ranking(source)
     rows = standings.compute(source)
     if source.stage_type != STAGE_TYPE_SINGLE_ELIM:
         return rows
@@ -98,6 +117,52 @@ def source_ranking(source: Stage):
     return ordered
 
 
+def _grouped_ranking(source: Stage):
+    """The rows of a group phase: every group ranked on its own, then the groups' firsts,
+    seconds and so on one after the other, so "places 1..K x groups" are exactly the top K of
+    each group. Within one place, the better record goes first. Rows are level (marked
+    ``resolved_by_fallback``) when they share a place in their group and a record, and the
+    fallback ordered some of them; the group's own flag stays in ``group_fallback`` (the tie
+    inside a group is read from it, see ``_detect_group_cut_ties``)."""
+    groups = sorted(
+        set(source.entries.values_list("group", flat=True)), key=lambda g: (g is None, g)
+    )
+    place_in_group: dict[int, int] = {}
+    rows = []
+    for group in groups:
+        for row in standings.compute(source, group=group):
+            place_in_group[row.team.pk] = row.rank
+            row.group_fallback = row.resolved_by_fallback
+            rows.append(row)
+    rows.sort(
+        key=lambda r: (
+            place_in_group[r.team.pk],
+            -r.points,
+            -r.goal_diff,
+            -r.goals_for,
+            r.team.pk,
+        )
+    )
+    previous = None
+    for index, row in enumerate(rows, start=1):
+        row.rank = index
+    # Rows with an equal place and record are contiguous; they are level when the fallback
+    # ordered any of them.
+    runs: list[list] = []
+    for row in rows:
+        key = (place_in_group[row.team.pk], *_sporting_key(row))
+        if runs and key == previous:
+            runs[-1].append(row)
+        else:
+            runs.append([row])
+        previous = key
+    for run in runs:
+        level = any(r.group_fallback for r in run)
+        for position, row in enumerate(run):
+            row.resolved_by_fallback = level and position > 0
+    return rows
+
+
 def _detect_cut_tie(rows, *, n):
     """Teams in the fallback-resolved run straddling ranks N / N+1, or ``[]`` if clean.
 
@@ -113,6 +178,33 @@ def _detect_cut_tie(rows, *, n):
     while end < len(rows) and rows[end].resolved_by_fallback:
         end += 1
     return [r.team for r in rows[start:end]]
+
+
+def _detect_group_cut_ties(rows, group_of, *, cut):
+    """The tie at the cut *inside* a group phase: in some group, place K and place K+1 are
+    level on the sporting record and the fallback ordered them (``K = cut / groups``).
+
+    The merged ranking of a group phase lists the groups' firsts, then their seconds, so
+    ``_detect_cut_tie`` never sees two teams of one group side by side; this looks at each
+    group on its own. Returns the teams of every such run, or ``[]``.
+    """
+    by_group: dict = {}
+    for row in rows:
+        by_group.setdefault(group_of[row.team.pk], []).append(row)
+    if not by_group or cut <= 0 or cut % len(by_group):
+        return []
+    per_group = cut // len(by_group)
+    tied = []
+    for members in by_group.values():
+        if len(members) <= per_group:
+            continue
+        key = _sporting_key(members[per_group - 1])
+        if key != _sporting_key(members[per_group]):
+            continue
+        run = [r for r in members if _sporting_key(r) == key]
+        if any(r.group_fallback for r in run):
+            tied += [r.team for r in run]
+    return tied
 
 
 def candidate_rows(stage_type: str, source: Stage, rows: list[standings.Row]):
@@ -249,6 +341,9 @@ def selection_plan(target: Stage, source: Stage | None = None) -> SelectionPlan:
     # The cut falls on the source ranks as they are (a withdrawn qualifier is not replaced, see
     # ``suggested``), so the tie is looked for there, not after the withdrawn teams are removed.
     tied = _detect_cut_tie(rows, n=cut)
+    if not tied and cut and _is_grouped(source):
+        group_of = dict(source.entries.values_list("team_id", "group"))
+        tied = _detect_group_cut_ties(rows, group_of, cut=cut)
     snapshot = None
     if capacity and tied:
         snapshot = ConfirmedCutSnapshot(

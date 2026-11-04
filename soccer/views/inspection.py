@@ -11,9 +11,11 @@ from django.db import IntegrityError, transaction
 from django.db.models import Count, Q
 from django.http import FileResponse, Http404, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.generic import FormView, TemplateView, View
 
+from core import wizard
 from core.archive import lock_tournament
 from core.archive_views import TournamentLockedPostMixin
 from core.crud import FormPageMixin
@@ -139,6 +141,9 @@ class LeagueInspectionProfileView(
                 self.request, "Some robots are now above the profile. You can remove them here."
             )
             return self.url("soccer:inspection_surplus_robots")
+        # Opened from the wizard's Inspection step: go back to it.
+        if wizard.on_step(self.request, self.tournament, "inspect"):
+            return reverse("tournament:setup_inspection", kwargs={"slug": self.tournament.slug})
         return self.url("tournament:league_detail")
 
 

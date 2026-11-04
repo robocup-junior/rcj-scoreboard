@@ -245,6 +245,10 @@ class Tournament(models.Model):
     # The setup template this tournament was started from, e.g. "rcj-standard@1" (#310), or
     # "copy:<slug>" for a copy of an earlier tournament. Blank: started from nothing.
     setup_template = models.CharField(max_length=60, blank=True, default="", editable=False)
+    # The setup wizard's state (``core.wizard``): empty for a tournament that never had one.
+    # Keys: ``enabled``, ``closed`` (the bar was closed), ``current``, ``league`` (the league
+    # being walked in the league-settings step) and ``steps`` ({step key: "done" | "skipped"}).
+    setup_wizard = models.JSONField(default=dict, blank=True, editable=False)
     # Naive times in ``timezone``, the same on every tournament day.
     day_starts_at = models.TimeField(
         null=True,
@@ -811,6 +815,9 @@ class Team(models.Model):
             "shown publicly."
         ),
     )
+    # The team's own match reminders, minutes before each match (S16, S26). ``None``: the
+    # tournament's. The tournament's minimum set is added on top (``core.reminders``).
+    reminder_minutes = models.JSONField(null=True, blank=True, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

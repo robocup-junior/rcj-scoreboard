@@ -3,19 +3,23 @@
 import zoneinfo
 from functools import cached_property
 
+from django.contrib import messages
 from django.db import IntegrityError, transaction
 from django.db.models import Q
-from django.shortcuts import get_object_or_404
+from django.shortcuts import get_object_or_404, redirect
+from django.urls import reverse
 from django.utils import timezone
-from django.views.generic import ListView, TemplateView
+from django.views.generic import ListView, TemplateView, View
 from django.views.generic.edit import CreateView, UpdateView
 from django_countries import countries
 
+from core import reminders
 from core.archive import lock_tournament
+from core.archive_views import TournamentLockedPostMixin
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.team import TeamContactFormSet, TeamForm
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
-from core.models import League, Team
+from core.models import League, NotificationSettings, Team
 from core.notifications.audience import follows_on
 from core.roles import Cap
 from core.saved_filters import (
@@ -232,6 +236,8 @@ class _TeamFormMixin(UniqueRaceMixin, FormPageMixin, _TeamMixin):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["contact_formset"] = self.get_contacts()
+        if self.object is not None:
+            ctx.update(team_reminder_context(self.object))
         return ctx
 
     def form_valid(self, form):
@@ -251,6 +257,56 @@ class _TeamFormMixin(UniqueRaceMixin, FormPageMixin, _TeamMixin):
             )
             return self.form_invalid(form)
         return response
+
+
+def team_reminder_context(team) -> dict:
+    """What the team's match-reminder form shows: its own list, else the tournament's, and the
+    minimum (S16, S26). The form (``notifications/_team_reminders.html``) is shared with the
+    registration flow to come."""
+    conf = NotificationSettings.for_tournament(team.league.tournament)
+    own = team.reminder_minutes
+    shown = own if own is not None else reminders.effective(conf, reminders.MATCH)
+    if shown is None:
+        shown = [conf.reminder_lead_minutes]
+    floor = reminders.minimum(conf, reminders.MATCH)
+    return {
+        "reminder_own": own is not None,
+        "reminder_rows": reminders.rows(shown),
+        "reminder_floor": [reminders.describe(m) for m in floor],
+        "reminder_units": [unit for unit, _ in reminders.UNITS],
+    }
+
+
+class TeamRemindersView(TournamentLockedPostMixin, _TeamMixin, View):
+    """POST: the team's own match reminders (``action=default`` goes back to the tournament's).
+    The tournament's minimum set always stays in the list (S26)."""
+
+    http_method_names = ["post"]
+
+    def post(self, request, *args, **kwargs):
+        team = get_object_or_404(self.get_queryset(), pk=self.kwargs["pk"])
+        conf = NotificationSettings.for_tournament(self.tournament)
+        edit = reverse(
+            "tournament:team_edit",
+            kwargs={"slug": self.tournament.slug, "abbrev": self.league.abbrev, "pk": team.pk},
+        )
+        if request.POST.get("action") == "default":
+            team.reminder_minutes = None
+            message = f"{team.name} uses the tournament's reminders."
+        else:
+            try:
+                own = reminders.parse_rows(request.POST, "own")
+                if not own:
+                    raise reminders.ReminderError("Add at least one reminder, or use the default.")
+                reminders.check_team_list(conf, own)
+            except reminders.ReminderError as exc:
+                messages.error(request, f"Nothing was saved. {exc}")
+                return redirect(edit)
+            team.reminder_minutes = own
+            message = f"Saved the match reminders of {team.name}."
+        team.save(update_fields=["reminder_minutes"])
+        messages.success(request, message)
+        return redirect(edit)
 
 
 class TeamCreateView(_TeamFormMixin, CreateView):
