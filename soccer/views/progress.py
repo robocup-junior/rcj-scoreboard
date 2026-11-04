@@ -102,8 +102,11 @@ class StageProgressView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
         stage = self.stage
         state = run_state.get_stage_run_state(stage)
         caps = self.staff.caps(self.league)
-        matches, sections = stage_match_sections(stage, with_reach=Cap.TEAMS_REACH_VIEW in caps)
         can_schedule = Cap.SCHEDULE_EDIT in caps
+        # Internal matches are for schedule editors; a schedule viewer sees the published ones (Q6).
+        matches, sections = stage_match_sections(
+            stage, with_reach=Cap.TEAMS_REACH_VIEW in caps, public=not can_schedule
+        )
         # Auto-place lands here (#376): its one-shot report sits above the match list.
         # Only a GET consumes it: a HEAD (link preview, uptime check) must not eat the report.
         report = (

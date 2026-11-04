@@ -22,6 +22,7 @@ from core.roles import Cap
 from soccer import schedule_problems
 from soccer import warnings as registry
 from soccer.models import Match
+from soccer.published import only_what_the_caller_may_see
 from soccer.schedule_changes import (
     TEST_TABLE_WARNING,
     blocked_overlaps,
@@ -185,6 +186,8 @@ class SoccerCalendar:
                 .prefetch_related("match_referees__referee")
                 .order_by("scheduled_start", "pk")
             )
+            # Internal matches only for those who can edit that league's schedule (Q6).
+            qs = only_what_the_caller_may_see(qs, ctx.staff, leagues)
             if ctx.stage is not None:
                 qs = qs.filter(stage=ctx.stage)
             first, _ = ctx.day_bounds(min(ctx.dates))
@@ -435,6 +438,7 @@ class SoccerCalendar:
             scheduled_start__isnull=True,
             status=Match.Status.SCHEDULED,
         )
+        qs = only_what_the_caller_may_see(qs, ctx.staff, ctx.leagues_of("soccer"))
         if ctx.stage is not None:
             qs = qs.filter(stage=ctx.stage)
         count = qs.count()

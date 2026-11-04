@@ -255,7 +255,8 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
         queue = Match.objects.filter(
             stage__league=self.league, status=Match.Status.SCHEDULED, is_bye=False
         )
-        is_staff = Cap.SCHEDULE_VIEW in self.staff.caps(self.league)
+        # Internal matches are for schedule editors; a viewer sees the published ones (Q6).
+        is_staff = Cap.SCHEDULE_EDIT in self.staff.caps(self.league)
         if is_staff:
             upcoming = list(
                 queue.select_related("home_team", "away_team", "field", "stage").order_by(
@@ -290,7 +291,7 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
         ctx["upcoming_matches"] = upcoming
         # Stage tags on each row are noise unless the queue spans several stages.
         ctx["upcoming_multistage"] = len({m.stage_id for m in upcoming}) > 1
-        if Cap.SCHEDULE_VIEW in self.staff.caps(self.league):
+        if is_staff:
             ctx["upcoming_total"] = sum(s.outstanding_count for s in summaries.values())
         else:
             ctx["upcoming_total"] = len(public_queue)

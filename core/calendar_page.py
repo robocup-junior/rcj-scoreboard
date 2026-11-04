@@ -226,6 +226,7 @@ class CalendarData:
 
     def matches(self):
         from soccer.models import Match
+        from soccer.published import only_what_the_caller_may_see
         from soccer.scheduling import effective_match_duration
 
         rows = (
@@ -241,6 +242,8 @@ class CalendarData:
             .prefetch_related("match_referees")
             .order_by("scheduled_start", "pk")
         )
+        # Internal matches only for those who can edit that league's schedule (Q6).
+        rows = only_what_the_caller_may_see(rows, self.staff, self.visible)
         placed, unplaced = [], []
         edit = {lg.pk: Cap.SCHEDULE_EDIT in self.staff.caps(lg) for lg in self.visible}
         locked = self.tournament.is_archived

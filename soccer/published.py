@@ -151,6 +151,22 @@ def differences(match) -> list[str]:
     ]
 
 
+def only_what_the_caller_may_see(queryset, staff, leagues):
+    """Drop internal matches of the leagues where the caller cannot edit the schedule.
+
+    Decision Q6 (2026-11-05): internal (unpublished) matches are visible only to people who
+    can edit a league's schedule (hosts included); someone who may only view the schedule sees
+    the published matches. ``leagues`` are the leagues the page covers. Nothing about a hidden
+    match reaches the page, so no counts or conflicts leak either.
+    """
+    from core.roles import Cap
+
+    hidden = [lg.pk for lg in leagues if Cap.SCHEDULE_EDIT not in staff.caps(lg)]
+    if not hidden:
+        return queryset
+    return queryset.exclude(visibility=Visibility.INTERNAL, stage__league_id__in=hidden)
+
+
 def published_view(matches) -> list:
     """Copies of ``matches`` as teams and the public see them.
 
