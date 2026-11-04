@@ -95,6 +95,7 @@ EXPECTED_GATES = {
         "tournament:team_import",
         "tournament:team_import_confirm",
         "tournament:team_import_template",
+        "tournament:team_import_example",
     },
     "CapabilityRequiredMixin(LEAGUE_CONFIGURE; sport=rescue)": {
         "rescue:field_delete",
