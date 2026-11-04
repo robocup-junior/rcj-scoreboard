@@ -26,7 +26,7 @@
   const S = {
     view: INIT.view, level: INIT.level, day: INIT.day,
     chips: Object.assign({}, INIT.chips), teams: new Set(INIT.teams), hideOthers: !!INIT.hideOthers,
-    sel: new Set(), area: false, drag: null, silentUntil: 0,
+    sel: new Set(), area: false, paint: false, drag: null, silentUntil: 0,
   };
   const ORDER = { show: 0, grey: 1, hide: 2 };
   const bulk = [];
@@ -375,7 +375,7 @@
     body.addEventListener('dragover', (x) => onOver(x, body));
     body.addEventListener('dragleave', (x) => { if (!body.contains(x.relatedTarget)) clearGhost(); });
     body.addEventListener('drop', (x) => onDrop(x, body));
-    body.addEventListener('mousedown', (x) => (S.area ? startArea(x, body) : startDraw(x, body, day)));
+    body.addEventListener('mousedown', (x) => (S.paint ? startPaint(x, body, day, cols) : S.area ? startArea(x, body) : startDraw(x, body, day)));
     g.append(body);
     return g;
   }
@@ -630,6 +630,54 @@
     };
     addEventListener('mousemove', mm); addEventListener('mouseup', mu);
   }
+  /* ---- painting a table's playing times (W-11): drag a range on a table column, then confirm ---- */
+  function startPaint(e, body, day, cols) {
+    if (e.button !== 0 || S.view !== 'calendar' || e.target.closest('.cal2-m, .cal2-ev, .cal2-gb')) return;
+    const r = body.getBoundingClientRect(), x = e.clientX - r.left;
+    const col = cols.find((c) => !c.col && x >= c.x && x < c.x + c.w);
+    if (!col || !TBL[col.id].paintable) { if (col) toast('You may not change this table\'s playing times.', 'bad'); return; }
+    e.preventDefault();
+    const rowAt = (cy) => D.from + Math.round((cy - r.top) / PXM / 5) * 5;
+    const a0 = clamp(rowAt(e.clientY), D.from, D.to); let a1 = a0;
+    const band = h('div', { class: 'cal2-drawsel', style: 'left:' + col.x + 'px;width:' + (col.w - 2) + 'px' }); body.append(band);
+    const upd = () => { const s = Math.min(a0, a1), z = Math.max(a0, a1); band.style.top = Y(s) + 'px'; band.style.height = Math.max(4, (z - s) * PXM) + 'px'; };
+    upd();
+    const mm = (m) => { a1 = clamp(rowAt(m.clientY), D.from, D.to); upd(); };
+    const mu = () => {
+      removeEventListener('mousemove', mm); removeEventListener('mouseup', mu); band.remove();
+      const s = Math.min(a0, a1), z = Math.max(a0, a1);
+      if (z - s < 5) { toast('Drag over the hours you want to change.', 'bad'); return; }
+      openPaint(TBL[col.id], day.date, s, z);
+    };
+    addEventListener('mousemove', mm); addEventListener('mouseup', mu);
+  }
+  function openPaint(table, date, s, z) {
+    const dlg = $('#cal2-paint');
+    $('[data-paint-title]').textContent = 'Playing times for ' + table.name;
+    $('[data-paint-start]').value = hhmm(s); $('[data-paint-end]').value = hhmm(z);
+    const days = $('[data-paint-days]'); days.textContent = '';
+    for (const d of D.days) days.append(h('label', {}, h('input', { type: 'checkbox', value: d.date, checked: d.date === date }), ' ' + d.short));
+    $('[data-paint-go]').onclick = () => {
+      const picked = $$('input', days).filter((i) => i.checked).map((i) => i.value);
+      const start = $('[data-paint-start]').value, end = $('[data-paint-end]').value;
+      if (!picked.length || !start || !end || end <= start) { toast('Pick at least one day, and a closing time after the opening time.', 'bad'); return; }
+      const f = h('form', { method: 'post', action: D.urls.paint, hidden: true });
+      const add = (n, v) => f.append(h('input', { name: n, value: v }));
+      add('csrfmiddlewaretoken', CSRF); add('field', table.id); add('digest', table.digest);
+      add('mode', $('[data-paint-mode]:checked').value); add('start', start); add('end', end);
+      add('next', location.pathname + location.search); picked.forEach((d) => add('dates', d));
+      document.body.append(f); f.submit();
+    };
+    $('[data-paint-no]').onclick = () => dlg.close();
+    dlg.showModal();
+  }
+  function setPaint(on) {
+    S.paint = on;
+    if (on && S.area) setArea(false);
+    const b = $('[data-paint-btn]'); b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    host().classList.toggle('paintmode', on);
+    toast(on ? 'Drag over a table column to set when it is open.' : 'Painting off.', 'ok');
+  }
   function startArea(e, body) {
     if (e.button !== 0) return;
     e.preventDefault();
@@ -797,7 +845,15 @@
     });
     $('[data-select-all]').addEventListener('click', () => { selectable().forEach((k) => S.sel.add(k)); refreshSel(); });
     $('[data-select-none]').addEventListener('click', () => { S.sel.clear(); refreshSel(); });
-    $('[data-select-area]').addEventListener('click', () => setArea(!S.area));
+    $('[data-select-area]').addEventListener('click', () => { if (S.paint) setPaint(false); setArea(!S.area); });
+    const paintBtn = $('[data-paint-btn]');
+    if (paintBtn) {
+      if (!D.canPaint) paintBtn.hidden = true;
+      else {
+        paintBtn.addEventListener('click', () => setPaint(!S.paint));
+        if (new URLSearchParams(location.search).has('painting')) setPaint(true);
+      }
+    }
     $('[data-shift-btn]').addEventListener('click', openShift);
     root.addEventListener('change', (e) => {
       if (!e.target.matches('[data-row-select]')) return;

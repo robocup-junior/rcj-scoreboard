@@ -19,7 +19,7 @@
   <h3 class="h5 mb-0">Availability</h3>
   {% if can_write_field %}
     <a class="btn btn-outline-secondary btn-sm"
-       href="{% url 'tournament:calendar' slug=tournament.slug %}?view=day&amp;paint=field:{{ field.pk }}">Paint on the calendar</a>
+       href="{% url 'tournament:calendar' slug=tournament.slug %}?painting=1">Paint on the calendar</a>
   {% endif %}
 </div>
 
