@@ -69,7 +69,9 @@ def test_a_review_file_is_only_served_under_its_own_material_url(client, host, l
     document = TeamDocument.objects.create(profile=get_or_create_team_profile(team), config=tdp)
     stored = RescueDocumentFileFactory(document=document, question_id="q1")
     kwargs = {"team_pk": team.pk, "file_pk": stored.pk}
-    assert client.get(_review_url(league, "file", "tdp", **kwargs)).status_code == 200
+    served = client.get(_review_url(league, "file", "tdp", **kwargs))
+    assert served.status_code == 200
+    served.close()  # the streamed file handle, or a later test trips over the leak
     assert client.get(_review_url(league, "file", "poster", **kwargs)).status_code == 404
 
 
@@ -176,3 +178,41 @@ def test_a_late_archive_refuses_the_material_writes_on_the_locked_row(
     config.refresh_from_db()
     assert config.requirement == "required" and config.review_blocks.exists()
     assert tournament.materials_conflicts_off == []
+
+
+# V4-10 -----------------------------------------------------------------------------------
+
+
+def _rubric(levels):
+    return [
+        {
+            "client_key": "b1",
+            "title": "Block",
+            "questions": [
+                {
+                    "client_key": "q1",
+                    "title": "Question",
+                    "scale_least": 0,
+                    "scale_most": 5,
+                    "levels": levels,
+                }
+            ],
+        }
+    ]
+
+
+@pytest.mark.parametrize("points", [0.5, float("nan"), float("inf")])
+def test_fractional_or_non_finite_level_points_are_refused(points):
+    from rescue.review import validate_review_blocks_payload
+
+    errors = validate_review_blocks_payload(
+        _rubric([{"label": "No", "points": 0}, {"label": "Half", "points": points}])
+    )
+    assert any("whole numbers" in e for e in errors)
+
+
+def test_whole_level_points_are_valid_including_json_floats():
+    from rescue.review import validate_review_blocks_payload
+
+    levels = [{"label": "No", "points": 0}, {"label": "Yes", "points": 3.0}]
+    assert validate_review_blocks_payload(_rubric(levels)) == []

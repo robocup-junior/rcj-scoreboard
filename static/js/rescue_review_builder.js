@@ -116,7 +116,7 @@
         label.addEventListener("input", () => { level.label = label.value; });
         const points = document.createElement("input");
         points.type = "number";
-        points.step = "any";
+        points.step = "1";
         points.className = "form-control form-control-sm";
         points.style.maxWidth = "6rem";
         points.setAttribute("aria-label", "Points");

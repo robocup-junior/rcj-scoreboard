@@ -325,6 +325,11 @@ class ReviewAssignment(models.Model):
 # ---------------------------------------------------------------------------
 
 
+def _is_whole_number(value) -> bool:
+    """An int, or a finite float with no fractional part (``json.loads`` also yields NaN)."""
+    return isinstance(value, int) or (isinstance(value, float) and value.is_integer())
+
+
 def validate_review_blocks_payload(blocks):
     """Validate the shape of a posted review-block JSON tree (the
     ``rescue_review_builder.js`` POST contract) before
@@ -405,6 +410,10 @@ def validate_review_blocks_payload(blocks):
                     errors.append(
                         f"{qprefix}: 'levels' must be a list of {{label, points}} objects."
                     )
+                elif not all(_is_whole_number(level["points"]) for level in levels):
+                    # A reviewer's score is a whole number, so a level worth 0.5 could never
+                    # be picked (V4-10).
+                    errors.append(f"{qprefix}: the points of a level must be whole numbers.")
                 elif len({level["points"] for level in levels}) != len(levels):
                     errors.append(f"{qprefix}: two levels give the same points.")
             if "bonus" in question and not isinstance(question["bonus"], bool):
