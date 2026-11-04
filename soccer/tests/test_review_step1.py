@@ -18,3 +18,19 @@ def test_v1_2_expected_team_ids_follow_the_receiving_stages_place_range():
     ids, found_source = expected_team_ids(Stage.objects.get(pk=target.pk))
     assert found_source == source
     assert ids == {team.pk for team in teams[4:8]}
+
+
+def test_v1_3_unpaired_planned_swiss_rows_do_not_block_an_early_end():
+    source, _teams = _source(4)
+    with unlogged_writes("test data: turn the round robin source into a Swiss stage"):
+        Stage.objects.filter(pk=source.pk).update(stage_type=STAGE_TYPE_SWISS)
+        SoccerStageConfig.objects.filter(stage=source).update(rr_legs=None, swiss_rounds=3)
+    source = Stage.objects.get(pk=source.pk)
+    paired = StageRound.objects.create(stage=source, index=1)
+    with unlogged_writes("test data: put the played matches into round 1"):
+        Match.objects.filter(stage=source).update(stage_round=paired)
+    for index in (2, 3):  # planned ahead, never paired
+        planned = StageRound.objects.create(stage=source, index=index, paired_at=None)
+        MatchFactory(stage=source, stage_round=planned, home_team=None, away_team=None)
+    assert source_has_results(source)
+    assert source_is_complete(source)
