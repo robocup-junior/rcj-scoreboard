@@ -7,7 +7,10 @@ import pytest
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 
-BEFORE = [("core", "0059_referees_may_decide_requests"), ("soccer", "0060_referee_login_roles")]
+BEFORE = [
+    ("core", "0061_team_country_to_regions"),
+    ("soccer", "0061_referee_wants_and_preference"),
+]
 AFTER = [
     ("core", "0060_publishing_team_event_visibility"),
     ("soccer", "0062_publish_matches_of_open_stages"),

@@ -20,7 +20,7 @@ def publish_matches_of_open_stages(apps, schema_editor):
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("core", "0059_referees_may_decide_requests"),
+        ("core", "0060_publishing_team_event_visibility"),
         ("soccer", "0061_match_visibility"),
     ]
 

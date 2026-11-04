@@ -22,7 +22,7 @@ def to_three_levels(apps, schema_editor):
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("core", "0059_referees_may_decide_requests"),
+        ("core", "0061_team_country_to_regions"),
     ]
 
     operations = [

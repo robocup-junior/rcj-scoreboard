@@ -6,7 +6,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("soccer", "0060_referee_login_roles"),
+        ("soccer", "0061_referee_wants_and_preference"),
     ]
 
     operations = [
