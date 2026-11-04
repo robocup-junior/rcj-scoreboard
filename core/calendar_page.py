@@ -254,7 +254,10 @@ class CalendarData:
                 else None,
                 "dur": int(effective_match_duration(match).total_seconds() // 60),
             }
-            if match.scheduled_start is None:
+            if match.scheduled_start is None or (
+                match.field_id is None and match.status == Match.Status.SCHEDULED
+            ):
+                # A start with no table is not on the grid either: it waits in the tray.
                 if match.status == Match.Status.SCHEDULED:
                     unplaced.append({**item, "day": None, "start": None, "table": None})
                 continue

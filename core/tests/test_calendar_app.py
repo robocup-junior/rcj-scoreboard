@@ -333,3 +333,19 @@ def test_old_view_links_still_work(host_client, w):
 def test_the_events_page_redirects_to_the_list(host_client, w):
     r = host_client.get(reverse("tournament:team_event_list", kwargs={"slug": w.t.slug}))
     assert r.status_code == 302 and r["Location"] == page(w.t, view="list")
+
+
+def test_v3_6_a_match_with_a_start_but_no_table_waits_in_the_tray(host_client, w, stage):
+    loose = MatchFactory(
+        stage=stage,
+        home_team=w.alpha,
+        away_team=w.beta,
+        field=None,
+        scheduled_start=at(w.t, 11),
+        duration=MIN25,
+    )
+    data = data_of(host_client.get(page(w.t)))
+    assert loose.pk not in {m["id"] for m in data["matches"]}
+    tray = next(m for m in data["unplaced"] if m["id"] == loose.pk)
+    assert (tray["table"], tray["start"], tray["day"]) == (None, None, None) and tray["edit"]
+    assert w.m1.pk in {m["id"] for m in data["matches"]}
