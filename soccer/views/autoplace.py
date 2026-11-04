@@ -33,7 +33,7 @@ from core.nav import append_next
 from core.roles import Cap
 from soccer import warnings as registry
 from soccer.importance import ImportanceContext, match_importance
-from soccer.models import Match, Referee, ScheduleTemplate, SoccerStageConfig
+from soccer.models import Match, MatchReferee, Referee, ScheduleTemplate, SoccerStageConfig
 from soccer.scheduling import (
     UnplacedReason,
     _lock_tournament_rows,
@@ -147,6 +147,9 @@ class AutoplacePlan(ActionPlan):
     # Matches with a time, and matches "Clear the schedule and re-run" would clear and re-place.
     timed_match_count: int = 0
     clearable_match_count: int = 0
+    # The same matches by code, and how many referee assignments the reset removes with them.
+    clearable_match_codes: list[str] = field(default_factory=list)
+    clearable_referee_count: int = 0
     referee_settings_url: str = ""
     proposed_placed: list[_ProposedRow] = field(default_factory=list)
     proposed_unplaced: list[_UnplacedRow] = field(default_factory=list)
@@ -158,6 +161,19 @@ class AutoplacePlan(ActionPlan):
     @property
     def nothing_to_place(self) -> bool:
         return self.total_match_count > 0 and self.pending_match_count == 0
+
+    @property
+    def reset_replaces(self) -> str:
+        """What "Clear the schedule and re-run" removes, in words for the confirmation."""
+        codes = self.clearable_match_codes
+        shown = ", ".join(codes[:12]) + (f" and {len(codes) - 12} more" if len(codes) > 12 else "")
+        n = len(codes)
+        refs = self.clearable_referee_count
+        return (
+            f"the time and field of {n} match{'es' if n != 1 else ''} ({shown}) and "
+            f"{refs} referee assignment{'s' if refs != 1 else ''} on them, including "
+            "anything set by hand"
+        )
 
     @property
     def can_reset(self) -> bool:
@@ -321,6 +337,7 @@ def build_plan(stage) -> AutoplacePlan:
         reverse("tournament:schedule_settings", kwargs={"slug": tournament.slug}),
         stage_url(stage, "tournament:stage_autoplace_confirm"),
     )
+    clearable = scheduled.filter(Q(scheduled_start__isnull=False) | Q(field__isnull=False))
     plan = AutoplacePlan(
         stage_type_display=stage_type_label(stage),
         pending_match_count=scheduled.filter(scheduled_start__isnull=True).count(),
@@ -333,9 +350,11 @@ def build_plan(stage) -> AutoplacePlan:
             status=Match.Status.CANCELLED, scheduled_start__isnull=True
         ).count(),
         # Exactly what ``autoplace_stage(mode="reset")`` clears.
-        clearable_match_count=scheduled.filter(
-            Q(scheduled_start__isnull=False) | Q(field__isnull=False)
-        ).count(),
+        clearable_match_count=clearable.count(),
+        clearable_match_codes=list(
+            clearable.order_by("scheduled_start", "id").values_list("code", flat=True)
+        ),
+        clearable_referee_count=MatchReferee.objects.filter(match__in=clearable).count(),
         referee_settings_url=settings_url,
         referee_list_url=append_next(
             reverse("tournament:referee_list", kwargs={"slug": tournament.slug}),
