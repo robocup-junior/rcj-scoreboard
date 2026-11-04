@@ -11,9 +11,9 @@ from django.db import IntegrityError, transaction
 from core.models import League
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 from soccer.inspection import (
+    league_inspection_robots,
     mint_robots,
-    team_inspection_robots,
-    team_inspection_status,
+    team_inspection_statuses,
     tournament_today,
 )
 from soccer.inspection_criteria import NUMBER, Criterion
@@ -39,6 +39,16 @@ from soccer.tests.factories import (
 
 DAY = datetime.date(2026, 6, 10)
 MAC = "A1:B2:C3:D4:E5:F6"
+
+
+def team_inspection_status(team, date):
+    profile = getattr(team.league, "inspection_profile", None)
+    return team_inspection_statuses([(team.pk, date)], {team.pk: profile})[(team.pk, date)]
+
+
+def team_inspection_robots(team, date):
+    profile = getattr(team.league, "inspection_profile", None)
+    return league_inspection_robots([team], profile, date)[team.pk]
 
 
 @pytest.mark.parametrize(
