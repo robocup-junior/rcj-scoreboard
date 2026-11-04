@@ -1,0 +1,17 @@
+{# The label, roles and approval fields of a join link form; expects label, ticks, auto_approve, idp. #}
+<div class="mb-2">
+  <label class="form-label" for="link-label-{{ idp }}">Label</label>
+  <input class="form-control" type="text" id="link-label-{{ idp }}" name="label" maxlength="100" required
+         value="{{ label }}" placeholder="e.g. Referees, Helpers Saturday">
+</div>
+{% include "_role_ticks.html" with ticks=ticks name="roles" shown_name="roles_shown" idp="link-role-"|add:idp legend="Preset roles" intro="Pre-ticked when the request is approved. Host is never a role." %}
+<div class="form-check mt-2 mb-3">
+  <input class="form-check-input" type="checkbox" id="link-auto-{{ idp }}" name="auto_approve"{% if auto_approve %} checked{% endif %}>
+  <label class="form-check-label" for="link-auto-{{ idp }}">Auto-approve (risky)</label>
+  <div class="form-text">
+    Risky, off by default: anyone who opens this link is added at once, as a referee with the
+    preset roles above, with nobody approving. Anyone the link reaches gets those roles, and a link
+    shared in a group chat reaches more people than you meant to invite. Leave it off unless the
+    link only goes to people you already trust, and keep the roles few.
+  </div>
+</div>

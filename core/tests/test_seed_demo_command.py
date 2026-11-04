@@ -27,7 +27,8 @@ def test_seeds_every_flow(settings):
     out = _seed()
 
     a = Tournament.objects.get(slug="rcj-demo-open-2026")
-    assert a.join_code and a.join_code in out
+    link = a.join_links.get()
+    assert link.code in out and not link.auto_approve
     assert a.leagues.count() == 2
     assert a.fields.count() == 4
     assert Referee.objects.filter(tournament=a).count() == 4

@@ -143,17 +143,17 @@
   </div>
 {% endif %}
 
-{% if join_link %}
+{% if join_links %}
   <div class="panel" aria-labelledby="invite-title">
     <div class="panel-head">
-      <div class="panel-title" id="invite-title">Invite referees</div>
+      <div class="panel-title" id="invite-title">Invite people</div>
     </div>
     <div class="panel-body">
       <p class="mb-2">
-        Share this link or QR code with volunteers who want to referee. They
-        sign in and add themselves to the referee list.
+        Share a link or QR code with volunteers who want to help. They sign in and send a
+        request, and the people who may decide requests approve it.
       </p>
-      {% include "join/_join_link.html" %}
+      {% for entry in join_links %}{% include "join/_join_link.html" %}{% endfor %}
     </div>
   </div>
 {% endif %}
@@ -284,7 +284,7 @@
   </div>
 {% endif %}
 
-{% if join_link or volunteer_link %}
+{% if join_links or volunteer_link %}
   <script src="{% static 'js/join_link.js' %}" defer></script>
 {% endif %}
 {% endblock %}

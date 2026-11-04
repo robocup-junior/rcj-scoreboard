@@ -274,14 +274,14 @@ class TeamContactInline(admin.TabularInline):
 @admin.register(Team)
 class TeamModelAdmin(admin.ModelAdmin):
     inlines = [TeamContactInline]
-    list_display = ("name", "league", "country", "seed", "start_number")
-    list_filter = ("league__tournament", "league", "country")
+    list_display = ("name", "league", "seed", "start_number")
+    list_filter = ("league__tournament", "league")
     list_select_related = ("league__tournament",)
     search_fields = ("name", "league__name", "league__tournament__name")
     autocomplete_fields = ("league",)
     readonly_fields = ("created_at", "mentor_name", "mentor_email", "members")
     fieldsets = (
-        (None, {"fields": ("league", "name", "country", "created_at")}),
+        (None, {"fields": ("league", "name", "created_at")}),
         ("Seeding", {"fields": ("seed", "start_number")}),
         ("Affiliation (staff only)", {"fields": ("organizations", "regions")}),
         ("Mentor / members (member-only)", {"fields": ("mentor_name", "mentor_email", "members")}),

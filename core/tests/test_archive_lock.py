@@ -158,7 +158,8 @@ LOCKED = frozenset(
         "tournament:setup_leagues",
         "tournament:setup_plans",
         "tournament:setup_venue",
-        "tournament:referee_join_code",
+        "tournament:join_link_action",
+        "tournament:join_link_create",
         "tournament:volunteer_request_decide",
         "tournament:league_create",
         "tournament:league_select",
@@ -733,7 +734,6 @@ def _team_with_a_contact(world):
     # The team form saves its contact formset (#359) in the same request.
     return {
         "name": "Late Entry",
-        "country": "SK",
         "contacts-TOTAL_FORMS": "1",
         "contacts-INITIAL_FORMS": "0",
         "contacts-MIN_NUM_FORMS": "0",

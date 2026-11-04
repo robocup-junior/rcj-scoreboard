@@ -512,7 +512,7 @@ class TestTournamentUpdateView:
             == 302
         )
         tournament.refresh_from_db()
-        assert tournament.join_code is None
+        assert not tournament.join_links.exists()
 
     def test_crafted_region_is_ignored(self, host_client, tournament, url):
         original_region = tournament.region

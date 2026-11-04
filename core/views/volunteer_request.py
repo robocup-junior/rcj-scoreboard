@@ -76,6 +76,8 @@ class VolunteerRequestForm(JoinForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        # This form asks only for preferred leagues: those count as both can and want.
+        self.fields.pop("wanted_leagues", None)
         if "leagues" in self.fields:
             self.fields["leagues"].label = "Preferred leagues"
             self.fields["leagues"].help_text = "The leagues you would like to referee."
@@ -216,6 +218,59 @@ class VolunteerRequestView(LoginRequiredVisibleMixin, FormView):
         return redirect("tournament:volunteer_request", slug=tournament.slug)
 
 
+def ensure_volunteer(tournament, user, *, first_name, last_name, leagues, note="") -> Volunteer:
+    """The volunteer-manager row for ``user``: one linked to the account, or one with the same
+    email (now linked), else a new one."""
+    volunteer = tournament.volunteers.filter(user=user).first()
+    if volunteer is None and user.email:
+        volunteer = tournament.volunteers.filter(email__iexact=user.email, user=None).first()
+        if volunteer is not None:
+            volunteer.user = user
+            volunteer.save(update_fields=["user"])
+    if volunteer is None:
+        sports = {lg.league_type for lg in leagues}
+        volunteer = Volunteer.objects.create(
+            tournament=tournament,
+            first_name=first_name,
+            last_name=last_name,
+            email=user.email.lower(),
+            user=user,
+            league_type=sports.pop() if len(sports) == 1 else "",
+            preferences=note,
+        )
+    return volunteer
+
+
+def approve_without_decider(request, link, first_name, last_name, can, wanted) -> None:
+    """A join link marked auto-approve (R16): record an approved request, make the volunteer row
+    and give the link's preset roles, with nobody deciding. The host who set the link up chose this,
+    and is shown as the granter."""
+    tournament, user = link.tournament, request.user
+    volunteer_request = VolunteerRequest.objects.create(
+        tournament=tournament,
+        user=user,
+        first_name=first_name,
+        last_name=last_name,
+        referee=True,
+        join_link=link,
+        status=VolunteerRequest.Status.APPROVED,
+        decided_at=timezone.now(),
+    )
+    volunteer_request.leagues.set(wanted)
+    volunteer_request.can_leagues.set([league for league in can if league not in wanted])
+    ensure_volunteer(
+        tournament, user, first_name=first_name, last_name=last_name, leagues=list(can)
+    )
+    grant_default_roles(
+        request,
+        tournament,
+        user,
+        granted_by=link.created_by,
+        reason=f"joined through the auto-approve join link {link.label!r}",
+        keys=link.role_keys,
+    )
+
+
 def _notify_requester(volunteer_request, *, level, text, subject, body):
     """In-app toast plus a best-effort email to the requester."""
     user = volunteer_request.user
@@ -326,12 +381,15 @@ class VolunteerRequestDecideView(_VolunteerRequestDeciderMixin, View):
         if not tournament.referees.filter(user=req.user).exists():
             try:
                 with transaction.atomic():
+                    wanted = list(req.leagues.filter(tournament=tournament))
+                    can_only = req.can_leagues.filter(tournament=tournament)
                     enlist_referee(
                         tournament,
                         req.user,
                         first_name=req.first_name,
                         last_name=req.last_name,
-                        leagues=req.leagues.filter(tournament=tournament),
+                        leagues=wanted + [league for league in can_only if league not in wanted],
+                        wanted=wanted,
                         actor=self.request.user,
                     )
                 return
@@ -347,34 +405,27 @@ class VolunteerRequestDecideView(_VolunteerRequestDeciderMixin, View):
         setting decides whether the default roles apply at all.
         """
         tournament, user = self.tournament, req.user
-        volunteer = tournament.volunteers.filter(user=user).first()
-        if volunteer is None and user.email:
-            volunteer = tournament.volunteers.filter(email__iexact=user.email, user=None).first()
-            if volunteer is not None:
-                volunteer.user = user
-                volunteer.save(update_fields=["user"])
-        if volunteer is None:
-            sports = {lg.league_type for lg in req.leagues.all()}
-            volunteer = Volunteer.objects.create(
-                tournament=tournament,
-                first_name=req.first_name,
-                last_name=req.last_name,
-                email=user.email.lower(),
-                user=user,
-                league_type=sports.pop() if len(sports) == 1 else "",
-                preferences=req.note,
-            )
+        ensure_volunteer(
+            tournament,
+            user,
+            first_name=req.first_name,
+            last_name=req.last_name,
+            leagues=list(req.leagues.all()) + list(req.can_leagues.all()),
+            note=req.note,
+        )
         actor = self.request.user
         post = self.request.POST
         if post.get("grant_roles_shown"):
             keys = chosen_role_keys(post.getlist("grant_roles"), tournament, actor)
         else:
-            # No tick list posted: the pre-ticked defaults, still only what the approver may give.
+            # No tick list posted: the pre-ticked defaults (the join link's roles, if the request
+            # came through one), still only what the approver may give.
             keys = [
                 tick.key
                 for tick in role_ticks(
                     tournament,
                     actor,
+                    ticked=req.join_link.role_keys if req.join_link_id else None,
                     added_by=SELF_ADDED if self.decider == PEER else HOST_ADDED,
                 )
                 if tick.checked

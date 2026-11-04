@@ -135,7 +135,6 @@ def team_post(host_client, team, notify=None, consent=None, existing=None):
     )
     data = {
         "name": team.name,
-        "country": "SK",
         "contacts-TOTAL_FORMS": "1",
         "contacts-INITIAL_FORMS": "0",
         "contacts-0-kind": "member",

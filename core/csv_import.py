@@ -19,6 +19,7 @@ from core.affiliation import (
     validate_regions,
 )
 from core.models import League
+from core.regions import region_for_country
 from core.team_contacts import MAX_CONTACTS, clean_contact, parse_contact_lines
 
 CONTACT_COLUMNS = (
@@ -34,7 +35,6 @@ AFFILIATION_COLUMNS = ("organizations", "regions")
 # Header order of the example file. Only the contact and affiliation columns are optional.
 COLUMNS = (
     "name",
-    "country",
     "seed",
     "start_number",
     "mentor_name",
@@ -46,8 +46,9 @@ COLUMNS = (
 EXPECTED_COLUMNS = frozenset(COLUMNS) - set(CONTACT_COLUMNS) - set(AFFILIATION_COLUMNS)
 # Header spellings older files used, read as the current column.
 HEADER_ALIASES = {"region": "regions"}
-# Older files may put all of a team's contacts in one quoted ``contacts`` cell instead.
-_ALLOWED_COLUMNS = frozenset(COLUMNS) | {"contacts"}
+# Older files may put all of a team's contacts in one quoted ``contacts`` cell instead, and
+# many still have a ``country`` column: it is read as a region (Q-COUNTRY), never stored.
+_ALLOWED_COLUMNS = frozenset(COLUMNS) | {"contacts", "country"}
 
 # Lines of the file, so a team with several contact lines counts once per line.
 MAX_ROWS = 2000
@@ -56,7 +57,8 @@ MAX_ROWS = 2000
 _EXTRA_CELLS_KEY = "__extra__"
 
 _email_validator = EmailValidator()
-_COUNTRY_CODES: frozenset[str] = frozenset(dict(Countries()))
+
+_COUNTRY_CODES: frozenset[str] = frozenset(dict(Countries()))  # volunteers still have a country
 
 
 @dataclass
@@ -225,10 +227,7 @@ def _parse_row(raw: dict, row_number: int) -> ParsedRow:
     _check_length(data["name"], "name", 120, errors)
 
     country = cell("country")
-    if country and country.upper() not in _COUNTRY_CODES:
-        errors["country"] = f"Not a valid ISO-2 country code: {country!r}"
-    elif country:
-        data["country"] = country.upper()
+    country_region = region_for_country(country) if country else None
 
     # Like the other optional cells, blank leaves an existing team's value alone.
     if cell("organizations"):
@@ -268,11 +267,24 @@ def _parse_row(raw: dict, row_number: int) -> ParsedRow:
         except ValidationError as exc:
             errors["contacts"] = "; ".join(exc.messages)
 
+    warnings = {}
+    if country:
+        if "regions" in data:
+            warnings["country"] = f"Country {country!r} ignored: the regions column decides."
+        elif country_region is not None:
+            data["regions"] = [country_region]
+        else:
+            warnings["country"] = (
+                f"Country {country!r} is not in any RCJ region and was ignored. "
+                "Add the team's regions in the regions column."
+            )
+
     return ParsedRow(
         row_number=row_number,
         action="error" if errors else "create",
         data=data,
         errors=errors,
+        warnings=warnings,
         contacts=list(data.get("contacts", [])),
     )
 
@@ -371,11 +383,6 @@ def _validate_and_classify(data_rows, league):
             row.existing_pk = existing.get(row.data["name"])
             if row.existing_pk is not None and row.action == "create":
                 row.action = "update"
-
-    for row in rows:
-        if row.action == "create" and not row.data.get("country"):
-            row.errors.setdefault("country", "Required.")
-            row.action = "error"
 
     _flag_duplicates(rows, "name", lambda _, others: f"Duplicate of row(s) {others} in this file.")
     _flag_duplicates(

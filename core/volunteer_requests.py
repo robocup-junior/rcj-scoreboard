@@ -42,7 +42,7 @@ def decidable_requests(user, tournament, staff) -> list[VolunteerRequest]:
     """The tournament's pending requests ``user`` may decide, oldest first."""
     pending = (
         tournament.volunteer_requests.filter(status=VolunteerRequest.Status.PENDING)
-        .select_related("user")
+        .select_related("user", "join_link")
         .prefetch_related("leagues")
         .order_by("created_at", "id")
     )
@@ -63,6 +63,8 @@ def add_role_ticks(user, tournament, staff, requests) -> list[VolunteerRequest]:
         req.role_ticks = role_ticks(
             tournament,
             user,
+            # A request that came through a join link starts from that link's roles (R16).
+            ticked=req.join_link.role_keys if req.join_link_id else None,
             added_by=SELF_ADDED if kind == PEER else HOST_ADDED,
             allowed=allowed,
         )

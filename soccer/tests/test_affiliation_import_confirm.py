@@ -65,7 +65,6 @@ def _upload_teams(client, league, team, organizations):
 
     row = {
         "name": team.name,
-        "country": str(team.country) if team.country else "SK",
         "organizations": organizations,
     }
     out = io.StringIO()

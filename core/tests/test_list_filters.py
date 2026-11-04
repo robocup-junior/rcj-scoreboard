@@ -115,28 +115,41 @@ def test_referee_filter_empty_result_message(client_for, tournament, referees):
 
 def test_team_filters_narrow_list(client_for, tournament, league):
     other = LeagueFactory(tournament=tournament, abbrev="VS", name="Vision")
-    TeamFactory(league=league, name="Alpha Bots", country="SK")
-    TeamFactory(league=league, name="Beta Bots", country="DE")
-    TeamFactory(league=other, name="Gamma Bots", country="DE")
-    client = client_for("viewer")
+    TeamFactory(league=league, name="Alpha Bots", regions=["slovakia"])
+    TeamFactory(league=league, name="Beta Bots", regions=["germany"])
+    TeamFactory(league=other, name="Gamma Bots", regions=["austria", "germany"])
+    client = client_for("host")
     url = teams_url(tournament)
 
     assert team_names(client.get(url)) == ["Alpha Bots", "Beta Bots", "Gamma Bots"]
     assert team_names(client.get(url, {"league": other.pk})) == ["Gamma Bots"]
     assert team_names(client.get(url, {"q": "beta"})) == ["Beta Bots"]
-    assert team_names(client.get(url, {"country": "de"})) == ["Beta Bots", "Gamma Bots"]
-    both = client.get(url, {"country": "DE", "league": league.pk})
+    assert team_names(client.get(url, {"region": "germany"})) == ["Beta Bots", "Gamma Bots"]
+    both = client.get(url, {"region": "germany", "league": league.pk})
     assert team_names(both) == ["Beta Bots"]
     # Only the league panels that still have teams are rendered.
     assert [lg.abbrev for lg, _, _caps in both.context["teams_by_league"]] == ["IR"]
 
 
-def test_team_country_choices_are_those_present(client_for, tournament, league):
-    TeamFactory(league=league, name="Alpha", country="SK")
-    TeamFactory(league=league, name="Beta", country="DE")
-    response = client_for("viewer").get(teams_url(tournament), {"country": "FR"})
-    assert team_names(response) == ["Alpha", "Beta"]  # FR is not among the teams: ignored
-    assert [code for code, _ in response.context["country_choices"]] == ["DE", "SK"]
+def test_team_region_choices_are_those_present(client_for, tournament, league):
+    TeamFactory(league=league, name="Alpha", regions=["slovakia"])
+    TeamFactory(league=league, name="Beta", regions=["germany"])
+    response = client_for("host").get(teams_url(tournament), {"region": "france"})
+    assert team_names(response) == ["Alpha", "Beta"]  # France is not among the teams: ignored
+    assert [slug for slug, _ in response.context["region_choices"]] == ["germany", "slovakia"]
+
+
+def test_team_regions_are_not_offered_or_filterable_without_the_affiliation_right(
+    client_for, tournament, league
+):
+    """Regions are staff-only data: neither the choices nor the filter reveal them."""
+    TeamFactory(league=league, name="Alpha", regions=["slovakia"])
+    TeamFactory(league=league, name="Beta", regions=["germany"])
+    for role in ("anon", "viewer"):
+        response = client_for(role).get(teams_url(tournament), {"region": "germany"})
+        assert team_names(response) == ["Alpha", "Beta"]
+        assert response.context["region_choices"] == []
+        assert "Germany" not in response.content.decode()
 
 
 @pytest.fixture
@@ -319,8 +332,8 @@ def test_count_label(client_for, tournament, league, referees):
 
 
 def test_team_count_label(client_for, tournament, league):
-    TeamFactory(league=league, name="One", country="SK")
-    TeamFactory(league=league, name="Two", country="DE")
+    TeamFactory(league=league, name="One")
+    TeamFactory(league=league, name="Two")
     client = client_for("viewer")
     assert client.get(teams_url(tournament)).context["count_label"] == "2 teams"
     assert client.get(teams_url(tournament), {"q": "one"}).context["count_label"] == "1 of 2 teams"

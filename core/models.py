@@ -16,7 +16,6 @@ from django.db.models.functions import Lower, Upper
 from django.db.models.signals import m2m_changed, pre_delete
 from django.dispatch import receiver
 from django.utils.timezone import now
-from django_countries.fields import CountryField
 
 from core.affiliation import home_region, validate_organizations, validate_regions
 from core.audit import audit_register, audit_register_site
@@ -254,14 +253,6 @@ class Tournament(models.Model):
     day_ends_at = models.TimeField(
         null=True, blank=True, help_text="When play ends each day. Set both times or neither."
     )
-    join_code = models.CharField(
-        max_length=JOIN_CODE_LENGTH,
-        unique=True,
-        null=True,
-        blank=True,
-        editable=False,
-        help_text="Referee self-join code for /join/<code>/. Empty means joining is off.",
-    )
     show_join_link_to_members = models.BooleanField(
         "Show the referee join link to members",
         default=True,
@@ -346,23 +337,6 @@ class Tournament(models.Model):
             self.archived_at = now()
         elif not self.is_archived and self.archived_at:
             self.archived_at = None
-
-    def rotate_join_code(self) -> str:
-        """Turn joining on with a fresh code; any earlier code stops working."""
-        for _ in range(_JOIN_CODE_ATTEMPTS):
-            self.join_code = generate_join_code()
-            try:
-                # Savepoint: a clash must not break a caller's surrounding transaction.
-                with transaction.atomic():
-                    self.save(update_fields=["join_code", "updated_at"])
-            except IntegrityError:
-                continue
-            return self.join_code
-        raise IntegrityError("Could not draw an unused join code.")
-
-    def disable_join(self) -> None:
-        self.join_code = None
-        self.save(update_fields=["join_code", "updated_at"])
 
     @property
     def accepts_volunteer_requests(self) -> bool:
@@ -496,6 +470,77 @@ class OrganizerRequest(models.Model):
             raise ValidationError({"end_date": "End date cannot be before start date."})
 
 
+class JoinLink(models.Model):
+    """One of a tournament's join links (R16): a code for ``/join/<code>/``, a label, preset roles.
+
+    Joining through a link makes a volunteer request that people who may decide requests approve
+    (the approver's grant cap applies, Q11a). ``role_keys`` only pre-ticks the roles on that
+    request. Only a link a host marked ``auto_approve`` skips the approval: the joiner becomes a
+    referee and gets the preset roles at once, which is why it is off by default.
+    """
+
+    tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="join_links")
+    label = models.CharField(
+        max_length=100, help_text='Tells the links apart, e.g. "Referees" or "Helpers Saturday".'
+    )
+    code = models.CharField(max_length=JOIN_CODE_LENGTH, unique=True, editable=False)
+    role_keys = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="The roles pre-ticked when the request is approved. Never includes host.",
+    )
+    auto_approve = models.BooleanField(
+        "Auto-approve",
+        default=False,
+        help_text=(
+            "Risky: anyone who opens this link is added at once, with the roles above and no "
+            "approval, so anyone the link reaches gets them. Leave it off unless the link is "
+            "only shared with people you already trust."
+        ),
+    )
+    active = models.BooleanField(
+        default=True, help_text="Off: the link and its QR code stop working."
+    )
+    created_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+
+    def __str__(self):
+        return f"{self.label} ({self.tournament})"
+
+    @classmethod
+    def create_for(cls, tournament, **fields) -> JoinLink:
+        """A new link with a fresh unused code."""
+        fields.setdefault("label", "Referees")
+        for _ in range(_JOIN_CODE_ATTEMPTS):
+            try:
+                # Savepoint: a clash must not break a caller's surrounding transaction.
+                with transaction.atomic():
+                    return cls.objects.create(
+                        tournament=tournament, code=generate_join_code(), **fields
+                    )
+            except IntegrityError:
+                continue
+        raise IntegrityError("Could not draw an unused join code.")
+
+    def rotate(self) -> str:
+        """A fresh code; the old link and QR code stop working. Turns the link on."""
+        for _ in range(_JOIN_CODE_ATTEMPTS):
+            self.code = generate_join_code()
+            self.active = True
+            try:
+                with transaction.atomic():
+                    self.save(update_fields=["code", "active"])
+            except IntegrityError:
+                continue
+            return self.code
+        raise IntegrityError("Could not draw an unused join code.")
+
+
 class VolunteerRequest(models.Model):
     """A user's request to volunteer at a tournament, decided by one of its hosts.
 
@@ -517,9 +562,23 @@ class VolunteerRequest(models.Model):
     leagues = models.ManyToManyField(
         "League", blank=True, related_name="volunteer_requests", help_text="Preferred leagues."
     )
+    can_leagues = models.ManyToManyField(
+        "League",
+        blank=True,
+        related_name="+",
+        help_text="Leagues they can referee but do not especially want to (R32).",
+    )
     referee = models.BooleanField(
         default=True,
         help_text="They can referee: accepting the request also makes them a referee.",
+    )
+    join_link = models.ForeignKey(
+        JoinLink,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="volunteer_requests",
+        help_text="The join link they came through, if any.",
     )
     note = models.TextField(
         blank=True, default="", max_length=1000, help_text="Free text from the volunteer."
@@ -786,7 +845,6 @@ class Team(models.Model):
 
     league = models.ForeignKey(League, on_delete=models.CASCADE, related_name="teams")
     name = models.CharField(max_length=120)
-    country = CountryField()
     seed = models.PositiveIntegerField(null=True, blank=True)
     start_number = models.PositiveIntegerField(null=True, blank=True)
     mentor_name = models.CharField(max_length=200, blank=True, default="")
@@ -1381,7 +1439,9 @@ audit_register(
 )
 audit_register(EventBlock, tournament="tournament", m2m_fields={"leagues"})
 audit_register(Field, tournament="tournament", m2m_fields={"leagues"})
-audit_register(VolunteerRequest, tournament="tournament", m2m_fields={"leagues"})
+audit_register(VolunteerRequest, tournament="tournament", m2m_fields={"leagues", "can_leagues"})
+# The code is a credential, so it never reaches the log.
+audit_register(JoinLink, tournament="tournament", exclude_fields=["code"])
 # Above any tournament: their entries are site-scoped (core.audit.SITE_MODELS). The password
 # hash never reaches the log, a login is not a change to the account, and the sidebar's
 # sport order is personal UI state.

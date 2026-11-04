@@ -17,7 +17,7 @@ from django.test import Client
 from django.urls import reverse
 
 from core.default_roles import configured_keys
-from core.models import PendingToast, StaffGrant, VolunteerRequest
+from core.models import JoinLink, PendingToast, StaffGrant, VolunteerRequest
 from core.models_volunteer import Volunteer
 from core.tests.factories import (
     LeagueFactory,
@@ -610,7 +610,7 @@ class TestHostSection:
         html = self._html(client_for("host"), tournament)
         assert 'id="volunteer-requests"' in html
         assert "Ada Pending" in html and "pending@example.test" in html
-        assert "Free on Saturday" in html and "<code>IR</code>" in html
+        assert "Free on Saturday" in html and '<code title="wants">IR</code>' in html
         assert f'action="{_decide_url(pending)}"' in html
         assert 'value="approve"' in html and 'value="deny"' in html
         assert "Decided" not in html and "Elsewhere" not in html
@@ -708,18 +708,18 @@ class TestTournamentPage:
         assert "js/join_link.js" not in html
 
     def test_loads_the_copy_script_once_beside_the_join_link(self, client_for, public_tournament):
-        public_tournament.rotate_join_code()
+        JoinLink.create_for(public_tournament)
         html = self._html(client_for("referee"), public_tournament)
-        assert "Invite referees" in html and "Volunteer as a referee" in html
+        assert "Invite people" in html and "Volunteer as a referee" in html
         assert html.count('class="join-qr-svg"') == 2
         assert html.count("js/join_link.js") == 1
 
     def test_each_qr_code_says_which_link_it_is(self, client_for, public_tournament):
         """Both codes on one page need distinct accessible names for screen readers."""
-        public_tournament.rotate_join_code()
+        JoinLink.create_for(public_tournament)
         html = self._html(client_for("referee"), public_tournament)
         assert re.findall(r"<title>([^<]*)</title>", html.split("</head>", 1)[1]) == [
-            "QR code for the referee join link",
+            "QR code for the join link Referees",
             "QR code for the volunteer request link",
         ]
 

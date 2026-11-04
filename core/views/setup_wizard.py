@@ -404,7 +404,7 @@ class SetupPeopleView(_SetupMixin, TemplateView):
             "staff": t.staff_grants.values("user").distinct().count() + t.memberships.count(),
             "referees": t.referees.count(),
             "teams": Team.objects.filter(league__tournament=t).count(),
-            "join_code": bool(t.join_code),
+            "join_links": t.join_links.filter(active=True).count(),
         }
         return ctx
 

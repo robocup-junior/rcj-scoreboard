@@ -227,11 +227,21 @@ def check_window_in_tournament(tournament, starts_at, ends_at) -> None:
 
 
 class RefereeLeagueEligibility(models.Model):
+    """A league the referee *can* referee; ``wants`` marks the ones they also *want* (R32).
+
+    A row without ``wants`` is "can, but only if needed": the referee planner uses it at a
+    lower preference. Rows made before the split, and paths that do not ask, count as both.
+    """
+
     referee = models.ForeignKey(
         Referee, on_delete=models.CASCADE, related_name="league_eligibilities"
     )
     league = models.ForeignKey(
         "core.League", on_delete=models.CASCADE, related_name="referee_eligibilities"
+    )
+    wants = models.BooleanField(
+        default=True,
+        help_text="They want to referee this league, not only can. The planner prefers these.",
     )
     created_at = models.DateTimeField(auto_now_add=True)
 
