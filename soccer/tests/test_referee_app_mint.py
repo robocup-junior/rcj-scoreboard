@@ -131,3 +131,52 @@ def test_minting_a_link_is_audited_without_the_secret(scorer_client, scorer, mat
     stored = f"{entry.changes} {entry.additional_data} {entry.object_repr}"
     for secret in (raw, raw.split(".")[1], token.selector, token.verifier_hash):
         assert secret not in stored
+
+
+def _linked_referee(match, user, **kwargs):
+    from soccer.tests.factories import RefereeFactory
+
+    return RefereeFactory(tournament=match.stage.league.tournament, user=user, **kwargs)
+
+
+def test_minting_adds_the_opening_referee_to_the_match(scorer_client, scorer, match):
+    from soccer.models import MatchReferee
+
+    ref = _linked_referee(match, scorer)
+    assert scorer_client.post(_url("match_referee_app", match)).status_code == 200
+    row = MatchReferee.objects.get(match=match)
+    assert row.referee == ref
+    assert row.role == MatchReferee.Role.MAIN
+    from auditlog.models import LogEntry
+
+    assert (
+        LogEntry.objects.get_for_model(MatchReferee).filter(action=LogEntry.Action.CREATE).exists()
+    )
+
+
+def test_minting_again_does_not_duplicate_the_assignment(scorer_client, scorer, match):
+    from soccer.models import MatchReferee
+
+    _linked_referee(match, scorer)
+    scorer_client.post(_url("match_referee_app", match))
+    scorer_client.post(_url("match_referee_app", match))
+    assert MatchReferee.objects.filter(match=match).count() == 1
+
+
+def test_a_user_who_is_no_referee_is_not_assigned(scorer_client, match):
+    from soccer.models import MatchReferee
+
+    scorer_client.post(_url("match_referee_app", match))
+    assert not MatchReferee.objects.exists()
+
+
+def test_a_conflicted_referee_is_told_not_assigned(scorer_client, scorer, match):
+    from soccer.models import MatchReferee
+    from soccer.tests.factories import RefereeTeamConflictFactory
+
+    ref = _linked_referee(match, scorer)
+    RefereeTeamConflictFactory(referee=ref, team=match.home_team)
+    resp = scorer_client.post(_url("match_referee_app", match))
+    assert resp.status_code == 200
+    assert not MatchReferee.objects.exists()
+    assert b"not added as a referee" in resp.content
