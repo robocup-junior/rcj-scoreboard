@@ -413,7 +413,7 @@ def _created_and_deleted_team(tournament):
     """A team created then deleted through the ORM, so auditlog records both full rows."""
     league = LeagueFactory(tournament=tournament, abbrev="VIS")
     LogEntry.objects.all().delete()
-    doomed = Team.objects.create(league=league, name="Doomed Team", country="SK", mentor_name="Ann")
+    doomed = Team.objects.create(league=league, name="Doomed Team", mentor_name="Ann")
     doomed.delete()
 
 
@@ -425,7 +425,7 @@ def test_csv_lists_readable_values_for_created_and_deleted_rows(host_client, tou
     for action in ("created", "deleted"):
         text = changes[action]
         assert "name: Doomed Team" in text
-        assert "country: Slovakia" in text
+        assert "mentor name: Ann" in text
         assert "league: " in text
         assert ".None" not in text
         assert "ID" not in text.split(": ")[0::2]
@@ -440,8 +440,8 @@ def test_created_row_summarises_values_and_deleted_row_shows_dash(host_client, t
     response = host_client.get(activity_url(tournament))
     rows = {row["action"][0]: row for row in response.context["rows"]}
     created = rows["created"]
-    assert [label for label, _ in created["summary"]] == ["league", "name", "country"]
-    assert created["more"] == 1  # mentor name
+    assert [label for label, _ in created["summary"]] == ["league", "name", "mentor name"]
+    assert created["more"] == 0
     assert rows["deleted"]["summary"] == []
     html = response.content.decode()
     assert 'name <span class="diff-new">Doomed Team</span>' in html

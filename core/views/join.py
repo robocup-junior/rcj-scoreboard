@@ -12,7 +12,7 @@ from django import forms
 from django.contrib import messages
 from django.contrib.auth.views import redirect_to_login
 from django.db import IntegrityError, transaction
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.safestring import SafeString, mark_safe
 from django.views.generic import TemplateView, View
@@ -21,10 +21,22 @@ from django_ratelimit.core import is_ratelimited
 
 from core.archive import TournamentArchived, lock_tournament
 from core.audit import created_changes, log_bulk
+from core.default_roles import (
+    HOST_ADDED,
+    chosen_role_keys,
+    role_ticks,
+)
 from core.mixins import CapabilityRequiredMixin, archived_response
-from core.models import PendingToast, Tournament, TournamentMembership, normalize_join_code
+from core.models import (
+    JoinLink,
+    PendingToast,
+    Tournament,
+    TournamentMembership,
+    VolunteerRequest,
+    normalize_join_code,
+)
 from core.ratelimit import client_ip
-from core.roles import Cap
+from core.roles import ROLES, Cap
 from core.widgets import SelectListCheckboxes
 from soccer.models import Referee, RefereeLeagueEligibility
 from soccer.models.referee import fill_availability_from_time_window
@@ -48,17 +60,25 @@ def qr_svg(url, *, title) -> SafeString:
     return mark_safe(svg)
 
 
-def join_link(request, tournament) -> dict | None:
-    """Template context for the join URL, its QR code and the code; None while joining is off."""
-    if not tournament.join_code:
-        return None
-    url = request.build_absolute_uri(reverse("core:join_code", args=[tournament.join_code]))
+def join_link_context(request, link) -> dict:
+    """Template context for one join link: its URL, QR code, code and preset roles."""
+    url = request.build_absolute_uri(reverse("core:join_code", args=[link.code]))
     return {
+        "link": link,
         "url": url,
         "entry_url": request.build_absolute_uri(reverse("core:join")),
-        "code": tournament.join_code,
-        "qr_svg": qr_svg(url, title="QR code for the referee join link"),
+        "code": link.code,
+        "qr_svg": qr_svg(url, title=f"QR code for the join link {link.label}"),
+        "roles": [ROLES[key].label for key in link.role_keys if key in ROLES],
     }
+
+
+def join_links(request, tournament, *, only_active=True) -> list[dict]:
+    """The tournament's join links as template contexts (active ones unless told otherwise)."""
+    links = tournament.join_links.all()
+    if only_active:
+        links = links.filter(active=True)
+    return [join_link_context(request, link) for link in links]
 
 
 class JoinCodeForm(forms.Form):
@@ -96,22 +116,47 @@ class JoinForm(forms.Form):
     leagues = forms.ModelMultipleChoiceField(
         queryset=None,
         widget=SelectListCheckboxes,
+        label="Can referee",
         help_text="The leagues you can referee.",
+    )
+    wanted_leagues = forms.ModelMultipleChoiceField(
+        queryset=None,
+        widget=forms.CheckboxSelectMultiple,
+        required=False,
+        label="Want to referee",
+        help_text=(
+            "The leagues you would like to referee. Ticking one here also ticks it above. "
+            "The planner gives you these first and the others only when it has to."
+        ),
     )
 
     def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, **kwargs)
         leagues = tournament.leagues.order_by("order", "abbrev")
         if leagues.exists():
-            self.fields["leagues"].queryset = leagues
-            # League.__str__ appends the tournament, which the page heading already names.
-            self.fields["leagues"].label_from_instance = lambda league: league.name
+            for name in ("leagues", "wanted_leagues"):
+                self.fields[name].queryset = leagues
+                # League.__str__ appends the tournament, which the page heading already names.
+                self.fields[name].label_from_instance = lambda league: league.name
         else:
             del self.fields["leagues"]
+            del self.fields["wanted_leagues"]
+
+    def clean_wanted_leagues(self):
+        """Wanting a league implies being able to: ``leagues`` then holds both (R32)."""
+        wanted = list(self.cleaned_data.get("wanted_leagues") or [])
+        can = list(self.cleaned_data.get("leagues") or [])
+        self.cleaned_data["leagues"] = can + [league for league in wanted if league not in can]
+        return wanted
 
 
 class JoinView(FormView):
-    """Sign the logged-in caller up as an active referee of the code's tournament."""
+    """``/join/<code>/``: a join link. Signing up sends a request, unless the link auto-approves.
+
+    The request is decided like any volunteer request: hosts, committees and (if the tournament
+    allows it) other volunteers and referees, each limited to the roles they may give. A link
+    marked auto-approve skips that: the caller becomes a referee and gets the preset roles now.
+    """
 
     template_name = "join/form.html"
     form_class = JoinForm
@@ -125,13 +170,20 @@ class JoinView(FormView):
             return redirect("core:join_code", code=code)
         if self._is_limited(increment=False):
             return self._limited()
-        if self.tournament is None:
+        if self.link is None:
             if self._is_limited(increment=True):  # this miss went over the limit
                 return self._limited()
             return render(request, "join/invalid.html", status=404)
         if self.existing_referee is not None:
             messages.info(request, f"You are already a referee in {self.tournament.name}.")
             return self._my_matches()
+        pending = self.pending_request
+        if pending is not None:
+            return render(
+                request,
+                "join/requested.html",
+                {"join_tournament": self.tournament, "link": pending.join_link},
+            )
         return super().dispatch(request, *args, **kwargs)
 
     def _is_limited(self, *, increment):
@@ -147,15 +199,33 @@ class JoinView(FormView):
         return render(self.request, "join/invalid.html", {"rate_limited": True}, status=429)
 
     @cached_property
-    def tournament(self) -> Tournament | None:
+    def link(self) -> JoinLink | None:
         code = normalize_join_code(self.kwargs["code"])
         if code is None:
             return None
-        return Tournament.objects.filter(join_code=code, is_archived=False).first()
+        return (
+            JoinLink.objects.filter(code=code, active=True, tournament__is_archived=False)
+            .select_related("tournament")
+            .first()
+        )
+
+    @cached_property
+    def tournament(self) -> Tournament | None:
+        return self.link.tournament if self.link else None
 
     @cached_property
     def existing_referee(self) -> Referee | None:
         return self.tournament.referees.filter(user=self.request.user).first()
+
+    @cached_property
+    def pending_request(self) -> VolunteerRequest | None:
+        return (
+            self.tournament.volunteer_requests.filter(
+                user=self.request.user, status=VolunteerRequest.Status.PENDING
+            )
+            .select_related("join_link")
+            .first()
+        )
 
     def _my_matches(self):
         return redirect("tournament:my_matches", slug=self.tournament.slug)
@@ -170,44 +240,97 @@ class JoinView(FormView):
     def get_context_data(self, **kwargs):
         # Not ``tournament``: that key draws the sidebar's tournament section, whose nav
         # counts only /t/<slug>/ pages fill, and a join code may open a private tournament.
-        return super().get_context_data(join_tournament=self.tournament, **kwargs)
+        return super().get_context_data(join_tournament=self.tournament, link=self.link, **kwargs)
 
     def form_valid(self, form):
-        user, tournament = self.request.user, self.tournament
+        user, link, tournament = self.request.user, self.link, self.tournament
         data = form.cleaned_data
+        can = list(data.get("leagues", []))
+        wanted = list(data.get("wanted_leagues", []))
         try:
             with transaction.atomic():
                 # Re-checks the archive on the locked row: a tournament archived since the
                 # code was looked up takes no new referees.
                 lock_tournament(tournament.pk)
-                referee = enlist_referee(
-                    tournament,
-                    user,
-                    first_name=data["first_name"],
-                    last_name=data["last_name"],
-                    leagues=data.get("leagues", []),
-                )
-                notify_hosts(
-                    tournament,
-                    f"{referee.first_name} {referee.last_name} joined {tournament.name} "
-                    "as a referee.",
-                    exclude=user,
-                )
+                if link.auto_approve:
+                    referee = self._join_at_once(data, can, wanted)
+                    notify_hosts(
+                        tournament,
+                        f"{referee.first_name} {referee.last_name} joined {tournament.name} "
+                        "as a referee.",
+                        exclude=user,
+                    )
+                else:
+                    volunteer_request = self._ask(data, can, wanted)
+                    notify_hosts(
+                        tournament,
+                        f"{volunteer_request.full_name} asked to join {tournament.name} "
+                        f"through the link {link.label!r}.",
+                        exclude=user,
+                    )
         except TournamentArchived:
             return render(self.request, "join/invalid.html", status=404)
         except IntegrityError:
-            # A double submit: the first POST already linked this account. Any other
-            # clash rolled the join back, so my-matches would 404 on a private tournament.
+            # A double submit: the first POST already linked this account or left a request.
+            # Any other clash rolled the join back, so my-matches would 404 on a private
+            # tournament.
             if tournament.referees.filter(user=user).exists():
                 return self._my_matches()
+            if (
+                self.pending_request is not None
+                or tournament.volunteer_requests.filter(
+                    user=user, status=VolunteerRequest.Status.PENDING
+                ).exists()
+            ):
+                return redirect("core:join_code", code=link.code)
             raise
-        messages.success(self.request, f"You joined {tournament.name} as a referee.")
-        return self._my_matches()
+        if link.auto_approve:
+            messages.success(self.request, f"You joined {tournament.name} as a referee.")
+            return self._my_matches()
+        messages.success(self.request, "Request sent. You will get an email once it is decided.")
+        return redirect("core:join_code", code=link.code)
+
+    def _ask(self, data, can, wanted) -> VolunteerRequest:
+        """The pending request a person who joined through a link leaves for the approvers."""
+        user = self.request.user
+        volunteer_request = VolunteerRequest.objects.create(
+            tournament=self.tournament,
+            user=user,
+            first_name=data["first_name"],
+            last_name=data["last_name"],
+            referee=True,
+            join_link=self.link,
+        )
+        volunteer_request.leagues.set(wanted)
+        volunteer_request.can_leagues.set([league for league in can if league not in wanted])
+        return volunteer_request
+
+    def _join_at_once(self, data, can, wanted) -> Referee:
+        """Auto-approve: referee, volunteer and the link's preset roles, with no approver."""
+        # Imported here: volunteer_request imports this module.
+        from core.views.volunteer_request import approve_without_decider
+
+        user, link = self.request.user, self.link
+        referee = enlist_referee(
+            self.tournament,
+            user,
+            first_name=data["first_name"],
+            last_name=data["last_name"],
+            leagues=can,
+            wanted=wanted,
+        )
+        approve_without_decider(
+            self.request, link, data["first_name"], data["last_name"], can, wanted
+        )
+        return referee
 
 
-def enlist_referee(tournament, user, *, first_name, last_name, leagues, actor=None) -> Referee:
-    """Make ``user`` an active referee of ``tournament`` who may referee ``leagues``.
+def enlist_referee(
+    tournament, user, *, first_name, last_name, leagues, wanted=None, actor=None
+) -> Referee:
+    """Make ``user`` an active referee of ``tournament`` who can referee ``leagues``.
 
+    ``wanted`` are the leagues they also want to referee (R32); None means all of them.
     The linked referee row is what lets them see their matches (``is_linked_referee``);
     they also get availability from the leagues' time windows. Call it inside the caller's
     transaction; raises ``IntegrityError`` if ``user`` already referees there.
@@ -216,8 +339,12 @@ def enlist_referee(tournament, user, *, first_name, last_name, leagues, actor=No
         tournament=tournament, user=user, first_name=first_name, last_name=last_name, active=True
     )
     leagues = list(leagues)
+    wanted_ids = None if wanted is None else {league.pk for league in wanted}
     eligibilities = RefereeLeagueEligibility.objects.bulk_create(
-        RefereeLeagueEligibility(referee=referee, league=league) for league in leagues
+        RefereeLeagueEligibility(
+            referee=referee, league=league, wants=wanted_ids is None or league.pk in wanted_ids
+        )
+        for league in leagues
     )
     log_bulk(
         eligibilities,
@@ -240,8 +367,12 @@ def notify_hosts(tournament, text, *, exclude) -> None:
     )
 
 
-class JoinCodeActionView(CapabilityRequiredMixin, View):
-    """POST ``action=enable|rotate|disable`` for the tournament's join code."""
+class JoinLinkActionView(CapabilityRequiredMixin, View):
+    """POST ``action=create|save|rotate|disable|enable``: hosts manage the tournament's join links.
+
+    ``create`` and ``save`` take a ``label``, the ticked ``roles`` and ``auto_approve``; the roles
+    are clamped like any role tick list (never host). ``rotate`` also turns a disabled link back on.
+    """
 
     required_caps = Cap.TOURNAMENT_SETTINGS
     http_method_names = ["post"]
@@ -255,19 +386,59 @@ class JoinCodeActionView(CapabilityRequiredMixin, View):
         except TournamentArchived as exc:
             return archived_response(request, exc.tournament)
 
+    def _back(self):
+        return redirect("tournament:referee_list", slug=self.tournament.slug)
+
+    def _fields(self, request) -> dict | None:
+        label = (request.POST.get("label") or "").strip()[:100]
+        if not label:
+            messages.error(request, "Give the join link a label, e.g. Referees.")
+            return None
+        keys = chosen_role_keys(request.POST.getlist("roles"), self.tournament, request.user)
+        return {
+            "label": label,
+            "role_keys": keys,
+            "auto_approve": request.POST.get("auto_approve") == "on",
+        }
+
     def _apply(self, request):
         tournament = self.tournament
         action = request.POST.get("action")
-        if action == "rotate" or (action == "enable" and not tournament.join_code):
-            was_enabled = bool(tournament.join_code)
-            tournament.rotate_join_code()
+        if "pk" not in self.kwargs:  # the collection URL only creates
+            if action == "create":
+                fields = self._fields(request)
+                if fields is not None:
+                    link = JoinLink.create_for(tournament, created_by=request.user, **fields)
+                    messages.success(request, f"Join link {link.label!r} created.")
+            return self._back()
+        link = get_object_or_404(tournament.join_links, pk=self.kwargs["pk"])
+        if action == "save":
+            fields = self._fields(request)
+            if fields is not None:
+                for key, value in fields.items():
+                    setattr(link, key, value)
+                link.save(update_fields=list(fields))
+                messages.success(request, f"Join link {link.label!r} saved.")
+        elif action == "rotate":
+            link.rotate()
             messages.success(
                 request,
-                "New join link created. The old link and QR code no longer work."
-                if was_enabled
-                else "Join link enabled.",
+                f"New code for {link.label!r}. The old link and QR code no longer work.",
             )
-        elif action == "disable" and tournament.join_code:
-            tournament.disable_join()
-            messages.success(request, "Join link disabled. The link and QR code no longer work.")
-        return redirect("tournament:referee_list", slug=tournament.slug)
+        elif action == "disable" and link.active:
+            link.active = False
+            link.save(update_fields=["active"])
+            messages.success(
+                request, f"Join link {link.label!r} turned off. Its link and QR code stop working."
+            )
+        elif action == "enable" and not link.active:
+            link.active = True
+            link.save(update_fields=["active"])
+            messages.success(request, f"Join link {link.label!r} turned on.")
+        return self._back()
+
+
+def link_role_ticks(tournament, actor, link=None):
+    """The tick list for a join link form: the link's roles, or the tournament default."""
+    ticked = None if link is None else link.role_keys
+    return role_ticks(tournament, actor, ticked=ticked, added_by=HOST_ADDED)

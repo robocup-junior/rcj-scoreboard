@@ -43,7 +43,6 @@ class TeamForm(PinnedParentUniqueMixin, forms.ModelForm):
         model = Team
         fields = [
             "name",
-            "country",
             "start_number",
             "seed",
             "organizations",

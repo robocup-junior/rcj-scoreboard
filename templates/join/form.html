@@ -20,8 +20,14 @@
 
 <div class="page" style="max-width:720px">
   <p>
-    You are joining as <strong>{{ request.user.email }}</strong>. The hosts
-    will see you in their referee list and can assign you to matches.
+    You are joining as <strong>{{ request.user.email }}</strong>{% if link.label %} through
+    the link <strong>{{ link.label }}</strong>{% endif %}.
+    {% if link.auto_approve %}
+      You are added to the referee list at once and can be assigned to matches.
+    {% else %}
+      This sends a request. Once someone approves it you are on the referee list and can be
+      assigned to matches, and you get an email.
+    {% endif %}
   </p>
   <form method="post" novalidate>
     {% csrf_token %}
@@ -35,7 +41,7 @@
     {% endfor %}
 
     <div class="d-flex gap-2">
-      <button type="submit" class="btn btn-primary">Join as referee</button>
+      <button type="submit" class="btn btn-primary">{% if link.auto_approve %}Join as referee{% else %}Send request{% endif %}</button>
       <a href="/" class="btn btn-outline-secondary">Cancel</a>
     </div>
   </form>

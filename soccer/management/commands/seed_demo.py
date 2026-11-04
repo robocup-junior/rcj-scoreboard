@@ -27,6 +27,7 @@ from core.models import (
     TournamentMembership,
     User,
 )
+from core.regions import region_for_country
 from soccer.fixtures import generate_fixtures
 from soccer.models import (
     STAGE_TYPE_SWISS,
@@ -253,7 +254,7 @@ class Command(BaseCommand):
                     league=league,
                     name=name,
                     defaults={
-                        "country": country,
+                        "regions": [region] if (region := region_for_country(country)) else [],
                         "seed": seed,
                         "start_number": seed,
                         "members": self._members(seed, spec.players),

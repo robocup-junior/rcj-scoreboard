@@ -139,7 +139,7 @@ def test_field_round_trips_a_list_through_the_text_box():
 
 
 def _team_data(**overrides):
-    return {"name": "Robo Wölfe", "country": "DE", "start_number": "", "seed": "", **overrides}
+    return {"name": "Robo Wölfe", "start_number": "", "seed": "", **overrides}
 
 
 @pytest.fixture

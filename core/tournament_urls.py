@@ -176,7 +176,8 @@ referee_patterns = [
         referee.RefereePlanSettingsView.as_view(),
         name="referee_plan_settings",
     ),
-    path("join-code/", join.JoinCodeActionView.as_view(), name="referee_join_code"),
+    path("join-links/", join.JoinLinkActionView.as_view(), name="join_link_create"),
+    path("join-links/<int:pk>/", join.JoinLinkActionView.as_view(), name="join_link_action"),
     path(
         "requests/<int:pk>/",
         volunteer_request.VolunteerRequestDecideView.as_view(),

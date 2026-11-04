@@ -22,7 +22,7 @@
   <table class="table table-sm small mb-2">
     <tbody>
       <tr><td style="width: 34%"><strong>name</strong></td><td>Required.</td></tr>
-      <tr><td><strong>country</strong></td><td>Required for new teams. Two-letter country code, e.g. <code>DE</code>, <code>SK</code>, <code>JP</code>.</td></tr>
+      <tr><td><strong>country</strong></td><td>Optional, old files only. A two-letter country code that matches an RCJ region (e.g. <code>DE</code> for Germany) becomes the team's region when the <code>regions</code> column is blank; any other code is ignored with a warning. Teams have no Country field any more.</td></tr>
       <tr><td><strong>seed</strong>, <strong>start_number</strong></td><td>Optional whole numbers. Start numbers must be unique in the league.</td></tr>
       <tr><td><strong>organizations</strong></td><td>Optional. Schools or clubs, separated by a semicolon. Blank leaves an existing team's list alone. Staff only, never shown publicly.</td></tr>
       <tr><td><strong>regions</strong></td><td>Optional. RCJ regions by name or code, separated by <code>;</code>, e.g. <code>Germany; new-zealand</code>. The first is the home region. Anything not on the region list is an error. Blank leaves an existing team's regions alone.</td></tr>

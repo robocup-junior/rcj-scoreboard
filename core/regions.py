@@ -62,6 +62,13 @@ RCJ_REGIONS = (
 
 REGIONS = {region.slug: region for region in RCJ_REGIONS}
 
+_REGION_OF_COUNTRY = {code: region.slug for region in RCJ_REGIONS for code in region.country_codes}
+
+
+def region_for_country(code) -> str | None:
+    """The slug of the RCJ region whose country list holds ISO-2 ``code``, or None."""
+    return _REGION_OF_COUNTRY.get((code or "").strip().upper())
+
 
 def region_choices():
     # A callable, so model fields reference it and editing the list needs no migration.

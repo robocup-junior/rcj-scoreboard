@@ -157,10 +157,13 @@ def build_snapshot(tournament, scope: dict, mode: str) -> Snapshot:
     team_ids = {t for m in matches for t in (m.home_team_id, m.away_team_id) if t}
     conflicts = conflict_map(list(referees), team_ids, tournament_id=tournament.pk)
     eligible: dict[int, set[int]] = {}
-    for ref_id, league_id in RefereeLeagueEligibility.objects.filter(
+    wanted: dict[int, set[int]] = {}
+    for ref_id, league_id, wants in RefereeLeagueEligibility.objects.filter(
         referee__tournament=tournament
-    ).values_list("referee_id", "league_id"):
+    ).values_list("referee_id", "league_id", "wants"):
         eligible.setdefault(ref_id, set()).add(league_id)
+        if wants:
+            wanted.setdefault(ref_id, set()).add(league_id)
     windows: dict[int, list] = {}
     for ref_id, start, end in RefereeAvailability.objects.filter(
         referee__tournament=tournament
@@ -168,6 +171,7 @@ def build_snapshot(tournament, scope: dict, mode: str) -> Snapshot:
         windows.setdefault(ref_id, []).append((start, end))
 
     allowed = set()
+    unwanted = set()
     for m in matches:
         start, end = spans[m.pk]
         for ref_id in referees:
@@ -179,6 +183,8 @@ def build_snapshot(tournament, scope: dict, mode: str) -> Snapshot:
             if m.home_team_id in hit or m.away_team_id in hit:
                 continue
             allowed.add((ref_id, m.pk))
+            if m.stage.league_id not in wanted.get(ref_id, ()):
+                unwanted.add((ref_id, m.pk))
 
     # Existing rows: "fill" keeps all of them; "replan" keeps pinned rows and rows whose
     # conflict a host confirmed (they conflict now and are still assigned).
@@ -244,6 +250,7 @@ def build_snapshot(tournament, scope: dict, mode: str) -> Snapshot:
         lunch=settings.w_lunch,
         long_run=settings.w_long_run,
         stability=settings.w_stability,
+        preference=settings.w_preference,
         experienced_threshold=settings.experienced_threshold,
         very_experienced_threshold=settings.very_experienced_threshold,
     )
@@ -254,6 +261,7 @@ def build_snapshot(tournament, scope: dict, mode: str) -> Snapshot:
         kept=kept,
         roles=roles,
         movable=movable,
+        unwanted=unwanted,
         fixed_busy=busy,
         fixed_count=fixed_count,
         lunch=lunch,
@@ -284,6 +292,7 @@ def _fingerprint(snapshot: Snapshot, scope: dict, mode: str) -> str:
         "allowed": sorted(data.allowed),
         "kept": sorted([*pair, role] for pair, role in data.kept.items()),
         "movable": sorted(data.movable),
+        "unwanted": sorted(data.unwanted),
         "busy": {
             str(ref): [[s.isoformat(), e.isoformat()] for s, e in spans]
             for ref, spans in sorted(data.fixed_busy.items())

@@ -9,7 +9,7 @@
 <div class="panel mb-3">
   <ul class="list-group list-group-flush">
     <li class="list-group-item"><a href="{% url 'tournament:staff_roles' slug=tournament.slug %}">Users &amp; roles</a>: committee members and hosts <span class="muted">· {{ counts.staff }} so far</span></li>
-    <li class="list-group-item"><a href="{% url 'tournament:referee_list' slug=tournament.slug %}">Referees</a>: the join link and QR code, or <a href="{% url 'tournament:referee_import' slug=tournament.slug %}">import a CSV</a> <span class="muted">· {{ counts.referees }} so far{% if counts.join_code %}, join link on{% endif %}</span></li>
+    <li class="list-group-item"><a href="{% url 'tournament:referee_list' slug=tournament.slug %}">Referees</a>: the join link and QR code, or <a href="{% url 'tournament:referee_import' slug=tournament.slug %}">import a CSV</a> <span class="muted">· {{ counts.referees }} so far{% if counts.join_links %}, {{ counts.join_links }} join link{{ counts.join_links|pluralize }} on{% endif %}</span></li>
     <li class="list-group-item"><a href="{% url 'tournament:team_list_all' slug=tournament.slug %}">Teams</a>: add them by hand, or import a CSV on a league's Teams page <span class="muted">· {{ counts.teams }} so far</span></li>
   </ul>
 </div>

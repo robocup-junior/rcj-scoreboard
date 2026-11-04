@@ -122,7 +122,19 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
         queryset=League.objects.none(),
         widget=forms.CheckboxSelectMultiple,
         required=False,
+        label="Can referee",
         help_text="Leagues this referee may officiate.",
+    )
+    wanted_leagues = forms.ModelMultipleChoiceField(
+        queryset=League.objects.none(),
+        widget=forms.CheckboxSelectMultiple,
+        required=False,
+        label="Wants to referee",
+        help_text=(
+            "Leagues they would like to referee, a subset of the ones above (ticking one here "
+            "also ticks it above). The planner prefers these and uses the others only when it "
+            "has to."
+        ),
     )
     email = forms.EmailField(
         required=False,
@@ -187,6 +199,8 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
             )
         self.fields["leagues"].queryset = tournament.leagues.order_by("order", "abbrev")
         self.fields["leagues"].label_from_instance = lambda league: league.name
+        self.fields["wanted_leagues"].queryset = self.fields["leagues"].queryset
+        self.fields["wanted_leagues"].label_from_instance = lambda league: league.name
         reasons = ()
         if self.instance.pk is not None:
             reasons = set(
@@ -213,6 +227,11 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
         for field in ("add_initial_availability", "availability_start", "availability_end"):
             del self.fields[field]
         self.fields["leagues"].initial = list(self._eligible_league_ids())
+        self.fields["wanted_leagues"].initial = list(
+            self.instance.league_eligibilities.filter(wants=True).values_list(
+                "league_id", flat=True
+            )
+        )
         self.fields["conflict_teams"].initial = sorted(self._conflict_team_ids())
         if self.instance.user_id is not None:
             self.fields["email"].initial = self.instance.user.email
@@ -230,6 +249,13 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
         if self.instance.pk is None:
             return set()
         return set(self.instance.conflicts.values_list("team_id", flat=True))
+
+    def clean_wanted_leagues(self):
+        """Wanting a league implies being able to: fold it into ``leagues`` (R32)."""
+        wanted = list(self.cleaned_data.get("wanted_leagues") or [])
+        can = list(self.cleaned_data.get("leagues") or [])
+        self.cleaned_data["leagues"] = can + [league for league in wanted if league not in can]
+        return wanted
 
     def clean_conflict_teams(self):
         return set(self.cleaned_data.get("conflict_teams") or ())
@@ -462,12 +488,20 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
     def sync_eligibility(self, referee):
         """Diff the selected leagues against the referee's eligibility rows."""
         selected = {league.pk for league in self.cleaned_data["leagues"]}
+        wanted = {league.pk for league in self.cleaned_data.get("wanted_leagues", ())}
         existing = {elig.league_id: elig for elig in referee.league_eligibilities.all()}
         for league_id in selected - set(existing):
             # get_or_create: a concurrent request may have inserted the pair already.
-            RefereeLeagueEligibility.objects.get_or_create(referee=referee, league_id=league_id)
+            RefereeLeagueEligibility.objects.get_or_create(
+                referee=referee, league_id=league_id, defaults={"wants": league_id in wanted}
+            )
         for league_id in set(existing) - selected:
             existing[league_id].delete()
+        for league_id in selected & set(existing):
+            row = existing[league_id]
+            if row.wants != (league_id in wanted):
+                row.wants = league_id in wanted
+                row.save(update_fields=["wants"])
 
 
 class RefereeAvailabilityForm(forms.ModelForm):
@@ -605,6 +639,7 @@ class RefereePlanSettingsForm(forms.ModelForm):
             "w_workload",
             "w_lunch",
             "w_long_run",
+            "w_preference",
             "w_stability",
             "time_limit_seconds",
         ]

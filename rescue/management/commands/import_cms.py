@@ -73,6 +73,7 @@ from pymongo.errors import ConfigurationError, PyMongoError
 from core.archive import TournamentArchived, lock_tournament
 from core.audit import import_context
 from core.models import League, Stage, Team, Tournament
+from core.regions import region_for_country
 from rescue.constants import RESCUE_APP_LABEL
 from rescue.forms import normalize_line_map_definition, normalize_maze_map_definition
 from rescue.league_provisioning import (
@@ -189,10 +190,9 @@ def _league_abbrev(code):
 
 def _normalize_country(raw):
     """CMS ``Team.country`` (teamSchema, competition.js:331) is a free-text
-    default-"" string with no validation. ``core.Team.country`` is a
-    django-countries ``CountryField`` -- only a real ISO alpha-2 code (or
-    a name that resolves to one) is safe to store; anything else becomes
-    "" rather than risk a DB error on a stricter backend than SQLite."""
+    default-"" string with no validation. Teams have no country field any more (Q-COUNTRY): a
+    real ISO alpha-2 code (or a name that resolves to one) only picks the team's region on
+    creation; anything else becomes "" and gives no region."""
     raw = (raw or "").strip()
     if not raw:
         return ""
@@ -488,7 +488,7 @@ def _import_teams(db, competition_id, tournament, leagues_by_code, stats, *, str
 
         if team_obj is not None:
             changed_fields = []
-            for attr, value in (("name", name), ("country", country)):
+            for attr, value in (("name", name),):
                 if getattr(team_obj, attr) != value:
                     setattr(team_obj, attr, value)
                     changed_fields.append(attr)
@@ -518,7 +518,10 @@ def _import_teams(db, competition_id, tournament, leagues_by_code, stats, *, str
             try:
                 with transaction.atomic():
                     team_obj = Team.objects.create(
-                        league=league_obj, name=name, country=country, external_ref=external_ref
+                        league=league_obj,
+                        name=name,
+                        regions=[region] if (region := region_for_country(country)) else [],
+                        external_ref=external_ref,
                     )
             except IntegrityError as exc:
                 _handle_row_error(stats, strict, "team", f"team {name!r} in league {code!r}: {exc}")

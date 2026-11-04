@@ -7,7 +7,7 @@ from django.test import Client
 from django.urls import reverse
 
 from core.default_roles import assignable_keys, chosen_role_keys, role_ticks
-from core.models import StaffGrant, Volunteer
+from core.models import JoinLink, StaffGrant, Volunteer
 from core.roles import ROLES
 from core.tests.factories import TournamentFactory, UserFactory, VolunteerRequestFactory
 from soccer.referee_link import link_referees
@@ -354,8 +354,8 @@ def test_import_clamps_a_crafted_selection(tournament):
     assert _held(tournament, existing) == {"soccer.scorekeeper"}
 
 
-def test_the_join_code_still_grants_no_roles(tournament):
+def test_a_join_link_without_roles_grants_no_roles(tournament):
     user = UserFactory()
-    code = tournament.rotate_join_code()
+    code = JoinLink.create_for(tournament, auto_approve=True).code
     _client(user).post(reverse("core:join_code", args=[code]))
     assert _held(tournament, user) == set()

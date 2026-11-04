@@ -86,7 +86,7 @@ def test_upload_file_errors_rerender_form_without_stash(host_client, league, kwa
 
 
 def test_upload_row_errors_preview_without_confirm_or_stash(host_client, league):
-    response = _upload(host_client, league, "Alice,SK,,,,,", "Bob,XX,,,,,")
+    response = _upload(host_client, league, "Alice,SK,,,,,", "Bob,,x,,,,")
     assert b"Alice" in response.content
     assert b"Bob" in response.content
     assert b"Confirm import" not in response.content
@@ -129,12 +129,12 @@ def test_confirm_creates_rows_with_audit_log(host_client, league):
 
 def test_confirm_sparse_update_keeps_blank_cells(host_client, league):
     existing = TeamFactory(
-        league=league, name="Alice", country="JP", mentor_name="Keep Me", start_number=42
+        league=league, name="Alice", regions=["japan"], mentor_name="Keep Me", start_number=42
     )
-    _import(host_client, league, "Alice,SK,,,New Mentor,,")
+    _import(host_client, league, "Alice,,,,New Mentor,,")
     existing.refresh_from_db()
-    assert (existing.country.code, existing.mentor_name, existing.start_number) == (
-        "SK",
+    assert (existing.regions, existing.mentor_name, existing.start_number) == (
+        ["japan"],
         "New Mentor",
         42,
     )
@@ -142,7 +142,7 @@ def test_confirm_sparse_update_keeps_blank_cells(host_client, league):
     for entry in LogEntry.objects.get_for_object(existing):
         if entry.action == LogEntry.Action.UPDATE:
             changes.update(entry.changes_dict)
-    assert {"country", "mentor_name"} <= changes
+    assert "mentor_name" in changes and "regions" not in changes
 
 
 def test_confirm_rolls_back_on_integrity_error(host_client, league):
@@ -171,9 +171,9 @@ def test_confirm_rolls_back_when_update_target_was_deleted(host_client, league):
 
 def test_preview_groups_contact_lines_under_their_team(host_client, league):
     body = _contacts_body(
-        {"name": "Alice", "country": "SK", "contact_kind": "mentor", "contact_email": "pat@x.test"},
+        {"name": "Alice", "contact_kind": "mentor", "contact_email": "pat@x.test"},
         {"contact_kind": "member", "contact_name": "Alex", "contact_email": "alex@x.test"},
-        {"name": "Bob", "country": "US"},
+        {"name": "Bob", "regions": "usa"},
     )
     html = _upload(host_client, league, body=body).content.decode()
     assert html.count('<span class="badge bg-secondary">Contact</span>') == 1
@@ -231,7 +231,7 @@ def test_example_uploaded_unchanged_imports_teams_and_contacts(host_client, leag
     teams = {team.name: team for team in Team.objects.filter(league=league)}
     assert set(teams) == {"Robo Wölfe", "Žilina Bots", "Sakura Robotics"}
     wolves = teams["Robo Wölfe"]
-    assert (wolves.country.code, wolves.seed, wolves.start_number) == ("DE", 1, 1)
+    assert (wolves.regions, wolves.seed, wolves.start_number) == (["germany", "austria"], 1, 1)
     assert _contacts(wolves) == {
         ("mentor", "Jürgen Müller", "juergen.mueller@example.org"),
         ("member", "Lena Schäfer", "lena.schaefer@example.org"),
@@ -293,7 +293,7 @@ def test_contact_import_is_audit_logged_per_contact(host_client, host, league):
 
 def test_unknown_contact_kind_blocks_the_import(host_client, league):
     body = _contacts_body(
-        {"name": "Team", "country": "SK", "contact_kind": "mentor", "contact_email": "pat@x.test"},
+        {"name": "Team", "contact_kind": "mentor", "contact_email": "pat@x.test"},
         {"contact_kind": "coach", "contact_name": "Sam", "contact_email": "sam@x.test"},
     )
     response = _upload(host_client, league, body=body)
@@ -304,9 +304,7 @@ def test_unknown_contact_kind_blocks_the_import(host_client, league):
 
 def test_contacts_cell_with_windows_line_endings_still_imports(host_client, league):
     contacts = "mentor|Pat|PAT@example.org\r\n  member  |   |  alex@example.org  \r\n"
-    body = _contacts_body(
-        {"name": "Team", "country": "SK", "contacts": contacts}, columns=(*COLUMNS, "contacts")
-    )
+    body = _contacts_body({"name": "Team", "contacts": contacts}, columns=(*COLUMNS, "contacts"))
     assert b"\r\n  member" in body  # inside the quoted cell, next to CRLF row ends
     _upload(host_client, league, body=body)
     host_client.post(_url("team_import_confirm", league))
@@ -319,9 +317,7 @@ def test_contacts_cell_with_windows_line_endings_still_imports(host_client, leag
 def test_one_address_may_be_a_contact_of_several_teams(host_client, league):
     TeamFactory(league=league, name="Elsewhere").contacts.create(email="pat@example.org")
     contact = {"contact_kind": "mentor", "contact_email": "pat@example.org"}
-    body = _contacts_body(
-        {"name": "One", "country": "SK", **contact}, {"name": "Two", "country": "SK", **contact}
-    )
+    body = _contacts_body({"name": "One", **contact}, {"name": "Two", **contact})
     _upload(host_client, league, body=body)
     assert host_client.session[_stash_key(league)]["summary"]["error"] == 0
     host_client.post(_url("team_import_confirm", league))
@@ -333,7 +329,6 @@ def test_one_address_may_be_a_contact_of_several_teams(host_client, league):
 def _messaging_row(**cells):
     return {
         "name": "Team",
-        "country": "SK",
         "contact_kind": "mentor",
         "contact_email": "pat@example.org",
         **cells,
