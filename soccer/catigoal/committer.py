@@ -410,7 +410,7 @@ def commit_plan(plan, params, *, actor):
                 # An import only updates the working values; the published snapshot stays
                 # (P-5), so a changed match reads "published, with unpublished changes".
                 obj.external_ref = ext
-                obj.save()
+                obj.save(update_fields=[*incoming, "external_ref"])
                 counts[Action.UPDATE] += 1
                 continue
             # Bookkeeping only: save() would bump version and 409 a referee app's submission.

@@ -211,6 +211,29 @@ def test_reimport_leaves_the_published_snapshot_alone(actor):
     assert match.publish_state == "changed"
 
 
+def test_reimport_save_does_not_revert_a_concurrent_unpublish(actor, monkeypatch):
+    """V8-8: the import writes the columns it changed, not the whole row, so a publish or
+    unpublish that lands while it commits is not undone."""
+    _import(actor, "RCJE26")
+    match = _match("rcje26", 1)
+    real_save = Match.save
+
+    def save_after_a_concurrent_unpublish(self, *args, **kwargs):
+        with unlogged_writes("test: a concurrent unpublish"):
+            Match.objects.filter(pk=self.pk).update(visibility="internal", published_snapshot=None)
+        return real_save(self, *args, **kwargs)
+
+    monkeypatch.setattr(Match, "save", save_after_a_concurrent_unpublish)
+    _import(
+        actor,
+        "RCJE26",
+        feed("RCJE26", edit_matches=_republish(1, start="2099-01-01T09:00:00")),
+    )
+    match.refresh_from_db()
+    assert match.scheduled_start.year == 2099
+    assert match.visibility == "internal" and match.published_snapshot is None
+
+
 @pytest.mark.parametrize("edit", [None, _republish_all])
 def test_refresh_without_fixture_changes_keeps_every_version(actor, edit):
     """A re-published but otherwise identical feed must not 409 a referee app."""
