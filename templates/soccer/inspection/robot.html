@@ -39,7 +39,9 @@
                         {% csrf_token %}
                         <input type="hidden" name="date" value="{{ today|date:'Y-m-d' }}">
                         <input type="hidden" name="inspection" value="{{ entry.inspection.pk }}">
-                        <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                        {% with rn=robot.number|stringformat:"s" %}{% with what=entry.label|add:" inspection of "|add:team.name|add:", robot "|add:rn|add:", result: "|add:entry.inspection.get_result_display %}
+                        {% include "_replace_confirm.html" with small=True label="Delete" replaces=what|add:". Its measurements and conditions are deleted with it; the photos stay." by="nothing: that day has no inspection of this kind any more" confirm="Yes, delete this inspection" %}
+                        {% endwith %}{% endwith %}
                       </form>
                     {% endif %}
                   </span>
