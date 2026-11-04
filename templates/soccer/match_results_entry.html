@@ -67,6 +67,7 @@
   <form method="post" action="{% url 'soccer:dashboard_jump_to_match' slug=tournament.slug %}" class="mre-jump"
         data-popup-url="{% url 'soccer:match_entry_row' slug=tournament.slug code='__CODE__' %}">
     {% csrf_token %}
+    {% if filter_league %}<input type="hidden" name="league" value="{{ filter_league }}">{% endif %}
     <span class="mre-jump-prefix">Jump</span>
     <input id="mre-jump-code" name="code" autocomplete="off" type="text" placeholder="L030#1:01" aria-label="Match code">
     <button type="submit">Open</button>

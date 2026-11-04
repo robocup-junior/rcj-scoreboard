@@ -621,6 +621,42 @@ def test_jump_get_ignores_other_tournaments_matches(scorer_client, tournament):
     assert _message_texts(response) == [f"No match with code {foreign.code!r} in this tournament."]
 
 
+def test_jump_plain_number_opens_the_match_of_the_league_it_is_typed_in(
+    scorer_client, tournament, stage
+):
+    """A bare sequence number is read in the league the grid is filtered to."""
+    ir_match = MatchFactory(stage=stage, sequence=12)
+    other = LeagueFactory(tournament=tournament, abbrev="OTHER")
+    MatchFactory(stage=StageFactory(league=other), sequence=12)
+
+    response = _jump(scorer_client, tournament, code="12", league="IR")
+
+    assert response["Location"] == _edit_url(ir_match)
+
+
+def test_jump_plain_number_is_refused_when_it_fits_several_matches(
+    scorer_client, tournament, stage
+):
+    """Without a league in context, the same number is in two leagues: ask for the full code."""
+    MatchFactory(stage=stage, sequence=12)
+    other = LeagueFactory(tournament=tournament, abbrev="OTHER")
+    MatchFactory(stage=StageFactory(league=other), sequence=12)
+
+    response = _jump(scorer_client, tournament, code="12")
+
+    assert response["Location"] == _grid_url(tournament)
+    [message] = _message_texts(response)
+    assert message.startswith("12 is the number of more than one match in this tournament.")
+
+
+def test_jump_plain_number_with_no_match_says_so(scorer_client, tournament, stage):
+    MatchFactory(stage=stage, sequence=3)
+
+    response = _jump(scorer_client, tournament, code="99")
+
+    assert _message_texts(response) == ["No match with code '99' in this tournament."]
+
+
 def _topbar_of(response):
     return _topbar_of_content(response.content.decode())
 
