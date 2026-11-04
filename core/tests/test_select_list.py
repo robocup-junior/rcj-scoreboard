@@ -133,3 +133,16 @@ def test_rescue_team_lists_opt_in(tour):
     assert isinstance(generator.fields["teams"].widget, SelectListMultiple)
     assert _attr_count(str(generator["teams"])) == 1
     assert "Rescuers" in str(generator["teams"])
+
+
+def test_team_event_and_series_team_lists_opt_in(tour):
+    from core.forms.team_event import SeriesForm, TeamEventForm
+
+    league = LeagueFactory(tournament=tour)
+    TeamFactory(league=league, name="Alpha")
+    event = TeamEventForm(tournament=tour, leagues=[league], can_global=True, event=None)
+    series = SeriesForm(tournament=tour, leagues=[league])
+    for form in (event, series):
+        assert isinstance(form.fields["teams"].widget, SelectListMultiple)
+        html = str(form["teams"])
+        assert _attr_count(html) == 1 and "Alpha" in html
