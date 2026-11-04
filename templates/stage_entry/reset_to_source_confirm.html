@@ -4,10 +4,10 @@
   <span class="sep">/</span>
   <a href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Fixtures</a>
   <span class="sep">/</span>
-  <span class="cur">Reset to source</span>
+  <span class="cur">{{ action_label }}</span>
 {% endblock %}
 
-{% block tournament_heading %}Reset to source — {{ stage.name }}{% endblock %}
+{% block tournament_heading %}{{ action_label }} — {{ stage.name }}{% endblock %}
 
 {% block tournament_content %}
 <div class="panel" style="padding:16px 20px">
@@ -28,7 +28,7 @@
       <p class="form-actions-help">The qualifying teams are ticked; untick any and tick any other team. The lists above show the ticked default.</p>
       {% include "soccer/advance/_picks.html" with plan=plan source=source %}
     {% endif %}
-    <button type="submit" class="btn btn-primary">Reset to source</button>
+    <button type="submit" class="btn btn-primary">{{ action_label }}</button>
     <a class="btn" href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Cancel</a>
   </form>
 </div>
