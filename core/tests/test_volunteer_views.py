@@ -1079,3 +1079,41 @@ def test_a_committee_sees_the_league_select_read_only(client, host, tour, vocabu
     host_html = host_client.get(_sport_url("rescue", tour)).content.decode()
     assert "disabled" not in host_html[host_html.index(name) :].split(">", 1)[0]
     assert f'<input type="hidden" {name}' not in host_html
+
+
+def test_preview_confirm_names_the_volunteers_it_overwrites(host_client, tournament, vocabulary):
+    VolunteerFactory(
+        tournament=tournament,
+        first_name="Ada",
+        last_name="Lovelace",
+        email="ada@example.org",
+        age=31,
+        country="GB",
+    )
+    preview = _upload(
+        host_client,
+        tournament,
+        {
+            "first_name": "Ada",
+            "last_name": "Lovelace",
+            "email": "ada@example.org",
+            "gender": "female",
+            "age": "32",
+            "country": "GB",
+            "english_proficiency": "native",
+        },
+        {
+            "first_name": "Grace",
+            "last_name": "Hopper",
+            "email": "grace@example.org",
+            "gender": "female",
+            "age": "45",
+            "country": "US",
+            "english_proficiency": "native",
+        },
+    )
+    html = preview.content.decode()
+    assert "<strong>Replaces:</strong>" in html
+    assert "1 existing volunteer: Ada Lovelace (" in html
+    assert "age 31 to 32" in html
+    assert "assigned roles are left as they are; 1 new volunteer added" in html
