@@ -395,6 +395,20 @@ def test_the_archive_view_calls_the_purge(world, optin, client):
     assert queued.status == "dropped"
 
 
+def test_a_repeated_archive_post_does_not_purge_again(world, optin, client):
+    tournament = optin.tournament
+    settings_on(tournament)
+    client.force_login(make_caller("host", tournament))
+    url = reverse("tournament:archive", kwargs={"slug": tournament.slug})
+    client.post(url, {"archive": "1"})
+    queued = OutboundEmail.objects.create(
+        tournament=tournament, to_email="a@example.test", kind="reminder", subject="s"
+    )
+    client.post(url, {"archive": "1"})
+    queued.refresh_from_db()
+    assert queued.status != "dropped"
+
+
 # --- referees by login email, no login needed; the welcome explains it (#184) --------------
 
 
