@@ -68,6 +68,11 @@ urlpatterns = [
         name="team_portal_home",
     ),
     path(
+        "team/<int:team_pk>/<str:token>/calendar/",
+        portal.TeamPortalCalendarView.as_view(),
+        name="team_portal_calendar",
+    ),
+    path(
         "team/<int:team_pk>/<str:token>/materials/<slug:kind>/",
         documents.RescueDocumentFormView.as_view(),
         name="team_material",

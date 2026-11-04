@@ -7,6 +7,23 @@
   var endInput = document.querySelector('input[data-date-range="end"]');
   if (!startInput || !endInput) return;
 
+  // Plain text boxes, so typing a date always works and the browser's own date picker does not
+  // open a second calendar next to this one. Without this script the native date inputs stay.
+  [startInput, endInput].forEach(function (el) {
+    el.type = 'text';
+    el.setAttribute('inputmode', 'numeric');
+    el.setAttribute('autocomplete', 'off');
+    el.setAttribute('placeholder', 'YYYY-MM-DD');
+    el.setAttribute('maxlength', '10');
+    // 12.03.2026 and 12/3/2026 are read as day.month.year.
+    el.addEventListener('change', function () {
+      var m = /^\s*(\d{1,2})[./](\d{1,2})[./](\d{4})\s*$/.exec(el.value);
+      if (m) {
+        el.value = m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2);
+      }
+    }, true);
+  });
+
   var DAY = 864e5;
   var WEEKDAYS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
   var picking = false; // the first day is chosen, the last is still to click
@@ -136,7 +153,7 @@
         ? 'First day ' + pretty(a) + '. Click the last day.'
         : pretty(a) + (days > 1 ? ' to ' + pretty(z) : '') + ' (' + days + ' day' + (days > 1 ? 's' : '') + ')';
     } else {
-      info.textContent = 'Click the first day, then the last day. Any length works.';
+      info.textContent = 'Type the dates as YYYY-MM-DD (or DD.MM.YYYY), or click the first day, then the last day. Any length works.';
     }
     box.appendChild(info);
   }

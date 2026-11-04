@@ -171,4 +171,4 @@ def test_archived_tournaments_cannot_be_painted(host_client, tournament, table):
 
 def test_the_field_page_links_to_paint_mode(host_client, tournament, table):
     url = reverse("tournament:field_detail_all", kwargs={"slug": tournament.slug, "pk": table.pk})
-    assert f"paint=field:{table.pk}" in host_client.get(url).content.decode()
+    assert "painting=1" in host_client.get(url).content.decode()

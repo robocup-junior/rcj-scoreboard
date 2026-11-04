@@ -643,6 +643,32 @@ class TestHostSection:
         assert 'id="volunteer-requests"' not in self._html(client_for("host"), tournament)
 
 
+class TestApprovalExplainsRoles:
+    def test_role_ticks_are_open_with_a_one_line_explanation(self, client_for, tournament):
+        VolunteerRequestFactory(tournament=tournament, last_name="Pending")
+        html = client_for("host").get(_referee_list(tournament)).content.decode()
+        assert '<details class="text-start mb-1" open>' in html
+        assert "these are extra roles on top. Untick any to leave it out." in html
+
+    def test_an_empty_list_says_hosts_can_add_referees_themselves(self, client_for, tournament):
+        html = client_for("host").get(_referee_list(tournament)).content.decode()
+        assert "Add one yourself" in html and "approve the requests" in html
+
+
+class TestHomeShowsPendingRequest:
+    def test_requester_sees_the_pending_state(self, client):
+        request = VolunteerRequestFactory()
+        client.force_login(request.user)
+        html = client.get(reverse("core:home")).content.decode()
+        assert "Waiting for approval" in html
+        assert request.tournament.name in html
+
+    def test_a_decided_request_is_not_shown(self, client):
+        request = VolunteerRequestFactory(status="denied")
+        client.force_login(request.user)
+        assert "Waiting for approval" not in client.get(reverse("core:home")).content.decode()
+
+
 class TestDashboardCount:
     def _html(self, client, tournament):
         url = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})

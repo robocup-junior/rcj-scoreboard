@@ -1,5 +1,7 @@
 """Home page plus tournament dashboard / create / edit / delete / archive views."""
 
+from datetime import datetime
+
 from django.contrib import messages
 from django.db import IntegrityError, transaction
 from django.http import Http404, HttpResponseBadRequest
@@ -35,6 +37,7 @@ from core.models import (
     Tournament,
     TournamentMembership,
     VolunteerRequest,
+    tournament_tz,
 )
 from core.nav import NextUrlMixin
 from core.notifications.archive import purge_for_archive as purge_notifications_for_archive
@@ -71,8 +74,16 @@ class HomeView(TemplateView):
             else:
                 ctx["has_organizer_requests"] = user.organizer_requests.exists()
         ctx["my_upcoming"] = []
+        ctx["pending_requests"] = []
         ctx["has_my_teams"] = linked_teams(user).exists()
         if user.is_authenticated:
+            # A request someone has not decided yet stays visible here (W-24).
+            ctx["pending_requests"] = list(
+                user.volunteer_requests.filter(status=VolunteerRequest.Status.PENDING)
+                .select_related("tournament", "join_link")
+                .order_by("-created_at")
+            )
+            ctx["pending_tournament_ids"] = {r.tournament_id for r in ctx["pending_requests"]}
             referee_ids = list(user.referee_records.values_list("pk", flat=True))
             if referee_ids:
                 upcoming, _unscheduled, _past = partition_assignments(
@@ -116,6 +127,10 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         from core.team_events import public_events
 
         ctx["other_events"] = list(public_events(self.tournament))
+        # A past event (a rerun, or a copy with last year's dates): every dated task is overdue.
+        ctx["dates_in_past"] = (
+            self.tournament.end_date < datetime.now(tournament_tz(self.tournament)).date()
+        )
         ctx["is_catigoal_import"] = bool(
             (self.tournament.external_ref or {}).get("catigoal", {}).get("slug")
         )

@@ -74,6 +74,23 @@
     /* malformed existing JSON -- start from an empty builder rather than crash */
   }
 
+  // Tie each cloned label to the control next to it: the templates cannot carry a static
+  // `for`, the ids must be unique per clone (V4-25).
+  let labelSeq = 0;
+  function linkLabels(node) {
+    node.querySelectorAll("label").forEach((label) => {
+      if (label.htmlFor || label.querySelector("input,select,textarea")) return;
+      const next = label.nextElementSibling;
+      const prev = label.previousElementSibling;
+      const control = next && next.matches("input,select,textarea")
+        ? next
+        : prev && prev.matches("input[type=checkbox]") ? prev : null;
+      if (!control) return;
+      if (!control.id) control.id = "bld-" + (++labelSeq);
+      label.htmlFor = control.id;
+    });
+  }
+
   // Swap arr[i] with its neighbour at i + delta (no-op at either end).
   function moveItem(arr, i, delta) {
     const j = i + delta;
@@ -92,10 +109,16 @@
     const list = node.querySelector("[data-levels-list]");
     const sync = () => { editor.hidden = !!question.bonus; };
     bonusInput.checked = !!question.bonus;
+    // The levels a ticked Bonus replaces, so unticking brings them back (V4-20).
+    let stashedLevels = null;
     bonusInput.addEventListener("change", () => {
       question.bonus = bonusInput.checked;
-      if (question.bonus) {
+      if (!question.bonus && stashedLevels) {
+        question.levels = stashedLevels;
+        stashedLevels = null;
+      } else if (question.bonus) {
         const keep = (question.levels || []);
+        if (keep.length) stashedLevels = keep.map((l) => Object.assign({}, l));
         const no = keep.find((l) => Number(l.points) === 0) || { label: "No", points: 0 };
         const yes = keep.find((l) => Number(l.points) === 1) || { label: "Yes", points: 1 };
         question.levels = [no, yes];
@@ -112,11 +135,12 @@
         label.type = "text";
         label.className = "form-control form-control-sm";
         label.placeholder = "Level name";
+        label.required = true;
         label.value = level.label || "";
         label.addEventListener("input", () => { level.label = label.value; });
         const points = document.createElement("input");
         points.type = "number";
-        points.step = "any";
+        points.step = "1";
         points.className = "form-control form-control-sm";
         points.style.maxWidth = "6rem";
         points.setAttribute("aria-label", "Points");
@@ -151,6 +175,7 @@
 
   function renderQuestion(block, question, qi, questionsListEl) {
     const node = questionTemplate.content.firstElementChild.cloneNode(true);
+    linkLabels(node);
 
     const titleInput = node.querySelector("[data-question-title]");
     titleInput.value = question.title;
@@ -191,6 +216,7 @@
 
   function renderBlock(block, bi) {
     const node = blockTemplate.content.firstElementChild.cloneNode(true);
+    linkLabels(node);
 
     const titleInput = node.querySelector("[data-block-title]");
     titleInput.value = block.title;
@@ -206,7 +232,7 @@
     node.querySelector('[data-move-block="-1"]').addEventListener("click", () => moveItem(blocks, bi, -1));
     node.querySelector('[data-move-block="1"]').addEventListener("click", () => moveItem(blocks, bi, 1));
     node.querySelector("[data-remove-block]").addEventListener("click", () => {
-      if (!confirm("Remove this block and all its rubric questions?")) return;
+      if (!confirm("Remove this block, all its rubric questions and the reviewer assignments for it? Scores already given for it stop counting.")) return;
       blocks.splice(bi, 1);
       render();
     });

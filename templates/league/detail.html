@@ -166,6 +166,11 @@
                     <a class="stage-step" style="font-weight:500;white-space:nowrap" href="{{ stage.next_step.url }}">{{ stage.next_step.title }} →</a>
                     {% if stage.next_step.step == "advance" and stage.advance_state and stage.advance_state.plan and stage.advance_state.plan.note %}<span class="muted" data-next-step-hint>{{ stage.advance_state.plan.note }}</span>{% endif %}
                   {% endif %}
+                  {% if "schedule.edit" in caps and stage.advance_state and stage.advance_state.is_eligible and stage.next_step.step != "advance" and stage.next_step.step != "swiss_round" %}
+                    {# Eligible, but the to-do engine holds Advance back (too few teams): the action stays in sight, not in More. #}
+                    <a class="btn btn-sm btn-primary" data-advance-visible
+                       href="{% url 'soccer:advance_preview' slug=tournament.slug abbrev=league.abbrev pk=stage.advance_target_pk %}">Advance to {{ stage.advance_target_name }}</a>
+                  {% endif %}
                   {% if stage.advance_state and stage.advance_state.reason == "source_no_results" %}
                     <span class="muted" data-advance-reason="source_no_results">{{ stage.advance_state.reason_copy }}</span>
                   {% endif %}
@@ -204,10 +209,6 @@
                             title="{{ state.reason_copy }}">
                         Advance unavailable
                       </span>
-                    {% elif stage.next_step.step != "advance" %}
-                      {# Eligible, but the to-do engine holds Advance back (too few teams): it stays available. #}
-                      <a class="btn btn-sm"
-                         href="{% url 'soccer:advance_preview' slug=tournament.slug abbrev=league.abbrev pk=stage.advance_target_pk %}">Advance to {{ stage.advance_target_name }}</a>
                     {% endif %}
                   {% endwith %}{% endif %}
                   {% if "league.configure" in caps and stage.league_app != "rescue" %}

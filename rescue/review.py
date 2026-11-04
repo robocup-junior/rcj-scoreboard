@@ -50,6 +50,7 @@ from django.utils import timezone
 from django.utils.html import escape
 from django.views.generic import TemplateView, View
 
+from core.archive import locks_tournament
 from core.audit import audit_context
 from core.csv_import import ParsedImport, decode_upload
 from core.mail_models import OutboundEmail
@@ -121,6 +122,20 @@ def review_path(page, tournament, league, *, kind=None, **extra):
     if kind == DocumentConfig.Kind.DOCUMENT:
         return reverse(f"rescue:document_review_{page}", kwargs=kwargs)
     return reverse(f"materials:review_{page}", kwargs={**kwargs, "kind": kind})
+
+
+def _current_config(league):
+    """The league's config of the current material. Rescue's ``document`` is created on first
+    use as always; a soccer material must already be set up: creating an empty disabled one
+    here would make "Set up the standard materials" skip it and leave it without a rubric
+    (V4-4)."""
+    kind = current_kind()
+    if kind == DocumentConfig.Kind.DOCUMENT:
+        return get_or_create_document_config(league, kind=kind)
+    config = document_config_for(league, kind)
+    if config is None:
+        raise Http404
+    return config
 
 
 def _document_blocks(league):
@@ -310,6 +325,11 @@ class ReviewAssignment(models.Model):
 # ---------------------------------------------------------------------------
 
 
+def _is_whole_number(value) -> bool:
+    """An int, or a finite float with no fractional part (``json.loads`` also yields NaN)."""
+    return isinstance(value, int) or (isinstance(value, float) and value.is_integer())
+
+
 def validate_review_blocks_payload(blocks):
     """Validate the shape of a posted review-block JSON tree (the
     ``rescue_review_builder.js`` POST contract) before
@@ -390,6 +410,12 @@ def validate_review_blocks_payload(blocks):
                     errors.append(
                         f"{qprefix}: 'levels' must be a list of {{label, points}} objects."
                     )
+                elif not all(level["label"].strip() for level in levels):
+                    errors.append(f"{qprefix}: every level needs a label.")
+                elif not all(_is_whole_number(level["points"]) for level in levels):
+                    # A reviewer's score is a whole number, so a level worth 0.5 could never
+                    # be picked (V4-10).
+                    errors.append(f"{qprefix}: the points of a level must be whole numbers.")
                 elif len({level["points"] for level in levels}) != len(levels):
                     errors.append(f"{qprefix}: two levels give the same points.")
             if "bonus" in question and not isinstance(question["bonus"], bool):
@@ -410,7 +436,7 @@ def sync_review_blocks(league, payload, config=None):
     Caller MUST validate with :func:`validate_review_blocks_payload`
     first -- this function assumes well-shaped input. ``config`` is the material the rubric
     belongs to (default: the league's Rescue ``document`` config, created if missing)."""
-    config = config or get_or_create_document_config(league, kind=current_kind())
+    config = config or _current_config(league)
     existing_blocks = {b.client_key: b for b in config.review_blocks.all()}
     seen_block_keys = set()
 
@@ -489,9 +515,20 @@ class RescueReviewConfigView(
         league = _require_review_league(self.league)
         return render(request, self.template_name, self._context(league))
 
+    @locks_tournament
     def post(self, request, *args, **kwargs):
         league = _require_review_league(self.league)
-        raw = request.POST.get("blocks_json") or "[]"
+        raw = request.POST.get("blocks_json") or ""
+        if not raw.strip():
+            # No payload at all (the builder script did not run): not "remove every block",
+            # which would also delete their reviewer assignments (V4-13).
+            ctx = self._context(
+                league,
+                errors=[
+                    "Nothing was sent for the rubric, so nothing was changed. Reload the page."
+                ],
+            )
+            return render(request, self.template_name, ctx, status=400)
         try:
             payload = json.loads(raw)
         except json.JSONDecodeError as exc:
@@ -587,6 +624,7 @@ class RescueReviewAssignmentView(
         league = _require_review_league(self.league)
         return render(request, self.template_name, self._context(league))
 
+    @locks_tournament
     def post(self, request, *args, **kwargs):
         league = _require_review_league(self.league)
         action = request.POST.get("action")
@@ -1180,7 +1218,7 @@ class RescueDocumentReviewFormView(_ReviewerOrHostRequiredMixin, LeagueScopedMix
         else:
             profile = get_or_create_team_profile(team)
             document, _created = TeamDocument.objects.get_or_create(
-                profile=profile, config=get_or_create_document_config(league, kind=current_kind())
+                profile=profile, config=_current_config(league)
             )
             review, _created = DocumentReview.objects.get_or_create(
                 document=document, reviewer=request.user
@@ -1198,6 +1236,7 @@ class RescueDocumentReviewFormView(_ReviewerOrHostRequiredMixin, LeagueScopedMix
             request, league, team, document, review, allowed_block_ids=allowed_block_ids
         )
 
+    @locks_tournament
     def post(self, request, *args, **kwargs):
         league, team, document, review, allowed_block_ids = self._load(request)
         rows = _review_questions(league, allowed_block_ids)
@@ -1340,6 +1379,7 @@ class RescueDocumentFileServeView(_ReviewerOrHostRequiredMixin, LeagueScopedMixi
             pk=kwargs["file_pk"],
             document__profile__team_id=kwargs["team_pk"],
             document__profile__team__league=league,
+            document__config__kind=current_kind(),
         )
         team = document_file.document.profile.team
         if not self.can_configure_docs() and not _covers_team(

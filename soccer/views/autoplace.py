@@ -12,7 +12,7 @@ from typing import NamedTuple
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.shortcuts import redirect
 from django.template.defaultfilters import pluralize
 from django.urls import reverse
@@ -81,7 +81,14 @@ def _time_label(start: datetime.datetime, tz_name: str) -> str:
     return dateformat.format(start.astimezone(zoneinfo.ZoneInfo(tz_name)), TIME_FORMAT)
 
 
-def _proposed_row(placement, tz_name: str, ctx: ImportanceContext) -> _ProposedRow:
+def _no_referees_yet(tournament) -> bool:
+    """No active referee in the whole tournament: staffing is not started, not short."""
+    return not Referee.objects.filter(tournament=tournament, active=True).exists()
+
+
+def _proposed_row(
+    placement, tz_name: str, ctx: ImportanceContext, *, quiet_staffing: bool = False
+) -> _ProposedRow:
     importance = match_importance(placement.match, ctx)
     return _ProposedRow(
         match_code=placement.match.code,
@@ -93,7 +100,7 @@ def _proposed_row(placement, tz_name: str, ctx: ImportanceContext) -> _ProposedR
         time_label=_time_label(placement.start, tz_name),
         staffing_label=(
             f"{len(placement.assignments)} of {placement.required} referees"
-            if placement.understaffed
+            if placement.understaffed and not quiet_staffing
             else ""
         ),
         match_pk=placement.match.pk,
@@ -156,6 +163,10 @@ class AutoplacePlan(ActionPlan):
     timed_match_count: int = 0
     clearable_match_count: int = 0
     referee_settings_url: str = ""
+    # ``[(round index, matches still to place)]`` when the stage has several rounds to place,
+    # and the round the host picked (None: the whole stage).
+    rounds: list[tuple[int, int]] = field(default_factory=list)
+    selected_round: int | None = None
     proposed_placed: list[_ProposedRow] = field(default_factory=list)
     proposed_unplaced: list[_UnplacedRow] = field(default_factory=list)
 
@@ -324,14 +335,38 @@ def _field_window_summary(stage) -> tuple[int, float]:
     return count, seconds / 3600.0
 
 
-def build_plan(stage) -> AutoplacePlan:
-    """Pure read; the dry-run preview only runs once every precondition passes."""
+def _pending_rounds(stage) -> list[tuple[int, int]]:
+    """``[(round index, matches without a time)]`` of a stage that has more than one round."""
+    rows = (
+        Match.objects.filter(
+            stage=stage,
+            status=Match.Status.SCHEDULED,
+            scheduled_start__isnull=True,
+            stage_round__isnull=False,
+        )
+        .values_list("stage_round__index")
+        .annotate(n=Count("pk"))
+        .order_by("stage_round__index")
+    )
+    rounds = [(index, n) for index, n in rows]
+    return rounds if len(rounds) > 1 else []
+
+
+def build_plan(stage, round_index: int | None = None) -> AutoplacePlan:
+    """Pure read; the dry-run preview only runs once every precondition passes.
+
+    ``round_index`` limits what is placed (and previewed) to one round of the stage.
+    """
     tournament = stage.league.tournament
     matches = Match.objects.filter(stage=stage)
     total = matches.count()
+    rounds = _pending_rounds(stage)
+    if round_index not in {index for index, _n in rounds}:
+        round_index = None
+    scoped = matches.filter(stage_round__index=round_index) if round_index is not None else matches
     windows, hours = _field_window_summary(stage)
     referees = _eligible_referee_count(stage)
-    scheduled = matches.filter(status=Match.Status.SCHEDULED)
+    scheduled = scoped.filter(status=Match.Status.SCHEDULED)
     settings_url = append_next(
         reverse("tournament:schedule_settings", kwargs={"slug": tournament.slug}),
         stage_url(stage, "tournament:stage_autoplace_confirm"),
@@ -344,6 +379,8 @@ def build_plan(stage) -> AutoplacePlan:
         field_window_hours=hours,
         eligible_referee_count=referees,
         timed_match_count=matches.filter(scheduled_start__isnull=False).count(),
+        rounds=rounds,
+        selected_round=round_index,
         cancelled_match_count=matches.filter(
             status=Match.Status.CANCELLED, scheduled_start__isnull=True
         ).count(),
@@ -419,7 +456,16 @@ def build_plan(stage) -> AutoplacePlan:
         fix_cap=Cap.TOURNAMENT_FIELDS_MANAGE,
     )
     required = plan.required_referee_count
-    if referees >= required:
+    quiet_staffing = _no_referees_yet(tournament)
+    if quiet_staffing and required:
+        # One hint for the whole tournament, not a warning on every match (W-26).
+        plan.understaffed_warning = (
+            "No referees have been added to this tournament yet, so the matches are placed "
+            "without referees. Add referees (or approve join requests) and run the referee "
+            "plan afterwards."
+        )
+        checks.warn("Referee availability present", plan.understaffed_warning)
+    elif referees >= required:
         checks.ok(
             "Referee availability present", f"{referees} eligible referee{pluralize(referees)}."
         )
@@ -436,9 +482,12 @@ def build_plan(stage) -> AutoplacePlan:
 
     # No ValueError guard: every input predict_autoplace rejects is gated above, and a
     # drift should 500 loudly rather than show a green button that fails on POST.
-    preview = predict_autoplace(stage)
+    preview = predict_autoplace(stage, round_index=round_index)
     ctx = ImportanceContext()
-    plan.proposed_placed = [_proposed_row(p, tournament.timezone, ctx) for p in preview.placed]
+    plan.proposed_placed = [
+        _proposed_row(p, tournament.timezone, ctx, quiet_staffing=quiet_staffing)
+        for p in preview.placed
+    ]
     plan.proposed_unplaced = [_unplaced_row(u) for u in preview.unplaced]
     return plan
 
@@ -451,16 +500,27 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
     post_url_name = "tournament:stage_autoplace_confirm"
     session_key_prefix = SESSION_KEY_PREFIX
 
+    @property
+    def round_index(self) -> int | None:
+        """The round the host picked (``?round=N``), None for the whole stage."""
+        raw = self.request.POST.get("round") or self.request.GET.get("round") or ""
+        return int(raw) if raw.isdecimal() else None
+
     def build_plan(self):
-        return build_plan(self.stage)
+        return build_plan(self.stage, self.round_index)
 
     def get_context_data(self, plan=None, **kwargs):
-        return super().get_context_data(
+        context = super().get_context_data(
             plan=plan,
             # Schedule settings are tournament-wide: checked outside the league, as that view does.
             can_change_settings=Cap.TOURNAMENT_SETTINGS in self.staff.caps(),
             **kwargs,
         )
+        selected = context["plan"].selected_round
+        if selected is not None:
+            # Every form on the page (place, clear, referee setting) keeps the picked round.
+            context["post_url"] = f"{context['post_url']}?round={selected}"
+        return context
 
     def post(self, request, *args, **kwargs):
         action = request.POST.get("action", "")
@@ -473,12 +533,16 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
                 if refused := self._refuse(reset=reset):
                     return refused
                 result = autoplace_stage(
-                    self.stage, mode=ACTION_RESET if reset else "fill", actor=request.user
+                    self.stage,
+                    mode=ACTION_RESET if reset else "fill",
+                    actor=request.user,
+                    round_index=self.build_plan().selected_round,
                 )
         except ValueError as exc:
             return self.render_error(str(exc))
         tz_name = self.stage.league.tournament.timezone
         ctx = ImportanceContext()
+        quiet = _no_referees_yet(self.stage.league.tournament)
         self.stash_report(
             _AutoplaceReport(
                 placed_count=result.placed_count,
@@ -490,7 +554,10 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
                     }
                     for u in result.unplaced
                 ],
-                placed=[_proposed_row(p, tz_name, ctx)._asdict() for p in result.placed],
+                placed=[
+                    _proposed_row(p, tz_name, ctx, quiet_staffing=quiet)._asdict()
+                    for p in result.placed
+                ],
                 reset=reset,
                 lunch_missed=list(result.lunch_missed),
                 event_notes=list(result.event_notes),

@@ -4,7 +4,7 @@
 {% block tournament_actions %}
   {% if "schedule.view" in caps %}<a class="btn" href="{% url 'tournament:calendar' slug=tournament.slug %}">Calendar</a>{% endif %}
   <a class="btn" href="{% url 'tournament:field_list_all' slug=tournament.slug %}">Fields</a>
-  {% if "schedule.view" in caps %}<a class="btn" href="{% url 'tournament:team_event_list' slug=tournament.slug %}">Events</a>{% endif %}
+  {% if "schedule.view" in caps %}<a class="btn" href="{% url 'tournament:calendar' slug=tournament.slug %}">Calendar</a>{% endif %}
   {% if "tournament.settings" in caps %}
     <a class="btn" href="{% url 'tournament:edit' slug=tournament.slug %}">Edit</a>
     <a class="btn" href="{% url 'tournament:schedule_settings' slug=tournament.slug %}">Schedule</a>
@@ -187,6 +187,12 @@
   </div>
 {% endif %}
 
+{% if todo_groups and dates_in_past and not tournament.is_archived %}
+  <div class="alert alert-info" role="note" data-dates-in-past>
+    <strong>This tournament's dates are in the past</strong> ({{ tournament.start_date|date:"j M Y" }} to {{ tournament.end_date|date:"j M Y" }}), so everything with a date below shows as overdue. That is expected when you re-run or replay an old event. To plan a new one,
+    {% if "tournament.settings" in caps %}<a href="{% url 'tournament:edit' slug=tournament.slug %}">change the dates</a>{% else %}ask a host to change the dates{% endif %}.
+  </div>
+{% endif %}
 {% if todo_groups %}
 <div class="panel" id="todo-dashboard" data-todo-tournament="{{ tournament.slug }}">
   <div class="panel-head">

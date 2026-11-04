@@ -16,6 +16,7 @@ from core.nav import safe_next_url
 from core.roles import Cap
 from soccer import warnings as registry
 from soccer.assignments import needs_referee, required_referees
+from soccer.field_hours import field_hours
 from soccer.schedule_changes import (
     KEEP_SLOT,
     ScheduleChange,
@@ -140,6 +141,7 @@ class MatchScheduleView(MatchMixin, CapabilityRequiredMixin, View):
                 return_url=safe_next_url(self.request) or stage_schedule_url(match.stage),
                 next_url=safe_next_url(self.request),
                 calendar_pick_url=calendar_pick_url(match),
+                field_hours=field_hours(match.stage.league),
                 can_manage_referees=Cap.REFEREES_MANAGE in self.staff.caps(match.stage.league),
             ),
             status=status,
@@ -278,7 +280,7 @@ class StageScheduleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
         rows = []
         for match in self.get_matches():
             can_shift = (
-                match.status == "scheduled"
+                match.is_reschedulable
                 and match.scheduled_start is not None
                 and match.field_id is not None
             )
@@ -325,6 +327,7 @@ class StageScheduleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
                 unscheduled_count=sum(row["match"].is_unscheduled for row in rows),
                 needs_referee_count=sum(row["needs_referee"] for row in rows),
                 changes_count=sum(row["match"].publish_state == "changed" for row in rows),
+                field_hours=field_hours(self.league),
             ),
             status=status,
         )

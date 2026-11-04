@@ -101,8 +101,11 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
 
     def post(self, request, *args, **kwargs):
         leagues = self.soccer_leagues()
-        posted = {lg.abbrev: series.parse_rows(request.POST, lg.abbrev) for lg in leagues}
         add = request.POST.get("add_stage")
+        posted = {
+            lg.abbrev: series.parse_rows(request.POST, lg.abbrev, keep_blank=bool(add))
+            for lg in leagues
+        }
         if add in posted:
             rows = posted[add]
             nxt = series.Row(

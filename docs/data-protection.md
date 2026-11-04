@@ -22,6 +22,10 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     set, changed or cleared, and who cleared them on archive.
 - **Team contact and mentor emails stay readable in the audit log** (host-only). Decided
   2026-10-29: it must be possible to trace, for example, why someone was not notified.
+- **Team materials keep every version and every replaced file** (Materials, C-MAT-1). Decided
+  2026-11-04: no cap on versions or kept files. Each save of a hand-in is kept with its files,
+  so a poster re-uploaded ten times takes ten times its size in storage (movie questions allow
+  500 MB each), until the tournament's data is deleted. Plan the volume for it.
 - **Open sign-up stays.** Anyone can request a login link and gets an account; permissions
   are granted separately.
 - **Inspection photos** ([#380](https://github.com/robocup-junior/rcj-scoreboard/issues/380))

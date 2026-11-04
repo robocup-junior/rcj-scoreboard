@@ -1,9 +1,8 @@
 {% extends "tournament/_base_tournament.html" %}
-{% block tournament_heading %}Events{% endblock %}
+{% block tournament_heading %}Publish draft events{% endblock %}
 
 {% block tournament_content %}
 {% include "_back_link.html" %}
-<h2 class="h4 mb-3">Publish internal events</h2>
 {% if ready %}
   <div class="alert alert-warning">
     <strong>Publishing {{ ready|length }} event{{ ready|length|pluralize }} for {{ team_total }} team{{ team_total|pluralize }}.</strong>

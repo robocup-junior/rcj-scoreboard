@@ -80,7 +80,7 @@ def blocks_for(kind: str, hand_in: str) -> list[dict]:
 
 
 def deadline_shortcuts(tournament) -> list[dict]:
-    """The deadline buttons of a material: ``[{"key", "label", "value"}]`` with ``value`` as a
+    """The deadline buttons of a material: ``[{"key", "label", "value", "past"}]`` with ``value`` as a
     ``datetime-local`` string in the tournament's own time zone. "First day of the tournament"
     is midnight at the start of its first day, "Two weeks before" the same moment 14 days
     earlier, so teams hand in before the day they are reviewed or play."""
@@ -93,15 +93,18 @@ def deadline_shortcuts(tournament) -> list[dict]:
     two_weeks_before = datetime.combine(
         tournament.start_date - timedelta(days=14), time(0, 0), tzinfo=tz
     )
+    now = datetime.now(tz)
     return [
         {
             "key": "first_day",
             "label": "First day of the tournament",
             "value": first_day.strftime("%Y-%m-%dT%H:%M"),
+            "past": first_day < now,
         },
         {
             "key": "two_weeks_before",
             "label": "Two weeks before",
             "value": two_weeks_before.strftime("%Y-%m-%dT%H:%M"),
+            "past": two_weeks_before < now,
         },
     ]

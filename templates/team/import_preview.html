@@ -10,6 +10,10 @@
   <span class="badge bg-danger">{{ summary.error }} error{{ summary.error|pluralize }}</span>
 </div>
 
+{% for note in file_warnings %}
+  <div class="alert alert-warning" role="status">{{ note }}</div>
+{% endfor %}
+
 {% if has_errors %}
   <div class="alert alert-danger" role="alert">
     Fix the errors in your CSV and re-upload. You cannot confirm
@@ -67,7 +71,7 @@
           {% endfor %}
         </td>
       </tr>
-      {% if r.warnings %}
+      {% if r.warnings and not r.errors %}
         <tr class="table-warning">
           <td colspan="9">
             <small>

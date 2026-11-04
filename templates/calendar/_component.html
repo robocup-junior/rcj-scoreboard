@@ -54,6 +54,7 @@
     <button type="button" class="btn btn-sm" data-select-all>Select all</button>
     <button type="button" class="btn btn-sm" data-select-area aria-pressed="false" data-calendar-only>Select area</button>
     <button type="button" class="btn btn-sm" data-select-none disabled>Clear selection</button>
+    <button type="button" class="btn btn-sm" data-paint-btn aria-pressed="false" data-calendar-only{% if embed_stage %} hidden{% endif %} title="Drag over a table column to say when the table is open (or closed)">Playing times&hellip;</button>
     <span class="cal2-count" data-sel-count>Nothing selected</span>
     <span class="cal2-bulk" data-bulk-actions>
       {% if can_publish %}{% include "soccer/_publish_split.html" with verb_id="cal2-publish-verb" button_id="cal2-publish-selected" calendar=True %}{% endif %}
@@ -109,6 +110,25 @@
       <div class="cal2-actions">
         <button type="button" class="btn" data-shift-no>Cancel</button>
         <button type="button" class="btn btn-primary" data-shift-go>Preview the shift</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="cal2-paint" aria-labelledby="cal2-paint-h">
+    <form method="dialog">
+      <h3 id="cal2-paint-h" data-paint-title>Playing times</h3>
+      <p class="cal2-muted">Set when this table is open. A match has to fit inside the open hours. Matches already placed stay where they are.</p>
+      <fieldset class="cal2-paintmode">
+        <legend class="visually-hidden">Paint as</legend>
+        <label><input type="radio" name="cal2-paintmode" value="available" data-paint-mode checked> Open (playing)</label>
+        <label><input type="radio" name="cal2-paintmode" value="unavailable" data-paint-mode> Closed</label>
+      </fieldset>
+      <label>From <input type="time" step="300" data-paint-start></label>
+      <label>To <input type="time" step="300" data-paint-end></label>
+      <fieldset><legend class="cal2-small">On these days</legend><div class="cal2-paintdays" data-paint-days></div></fieldset>
+      <div class="cal2-actions">
+        <button type="button" class="btn" data-paint-no>Cancel</button>
+        <button type="button" class="btn btn-primary" data-paint-go>Apply</button>
       </div>
     </form>
   </dialog>

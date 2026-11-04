@@ -19,8 +19,9 @@
       {% for draft in editor.drafts %}
         <li class="d-flex gap-2 align-items-center mb-1" data-draft>
           <label class="visually-hidden" for="new_{{ forloop.counter }}">New field {{ forloop.counter }}</label>
-          <input class="form-control form-control-sm" id="new_{{ forloop.counter }}" name="new" value="{{ draft }}" maxlength="120" placeholder="e.g. Table 7">
-          <span class="badge text-bg-info">new: created on Save</span>
+          <input class="form-control form-control-sm" id="new_{{ forloop.counter }}" name="new" value="{{ draft.name }}" maxlength="120" placeholder="e.g. Table 7">
+          <input type="hidden" name="new_league" value="{{ draft.league }}">
+          <span class="badge text-bg-info">new for {{ draft.label }}: created on Save</span>
         </li>
       {% empty %}
         {% if not editor.rows %}<li class="text-muted">No fields yet. Add one below, or several at once.</li>{% endif %}

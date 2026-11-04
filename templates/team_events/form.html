@@ -1,9 +1,8 @@
 {% extends "tournament/_base_tournament.html" %}
-{% block tournament_heading %}Events{% endblock %}
+{% block tournament_heading %}{{ form_title }}{% endblock %}
 
 {% block tournament_content %}
 {% include "_back_link.html" %}
-<h2 class="h4 mb-3">{{ form_title }}</h2>
 <form method="post" novalidate>
   {% csrf_token %}
   {% include "_error_summary.html" %}

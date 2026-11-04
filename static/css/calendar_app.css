@@ -73,6 +73,7 @@
 .cal2-sb.k-league { background: var(--emphasis); }
 .cal2-sb.k-discipline { background: #3a6ea5; }
 .cal2-sb.k-team, .cal2-sb.k-group { background: hsl(var(--eh, 20) 55% 38%); }
+.cal2-m, .cal2-ev, .cal2-gb { -webkit-user-select: none; user-select: none; }
 .cal2-m { position: absolute; z-index: 3; border-radius: 4px; overflow: hidden; cursor: grab; padding: 1px 3px; font-size: .66rem; line-height: 1.2;
   background: hsl(var(--lh) 70% 90%); border: 1px solid hsl(var(--lh) 55% 55%); border-left: 4px solid hsl(var(--lh) 55% 45%); }
 .cal2-m.pend { border-style: dashed; border-left-style: solid; }
@@ -136,3 +137,8 @@
 /* Hatched, not dashed: a dashed border already means "pairing pending" (.pend). The state is also in the aria-label and title. */
 .cal2-m[data-pub="internal"] { background-image: repeating-linear-gradient(135deg, transparent 0 5px, rgba(0, 0, 0, .09) 5px 7px); }
 .cal2-m[data-pub="changed"]::after { content: "\25CF"; position: absolute; right: 2px; bottom: 0; color: #b26a00; font-size: .6rem; }
+
+/* Painting playing times (W-11) */
+.cal2-host.paintmode { cursor: crosshair; }
+#cal2-paint .cal2-paintdays { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+#cal2-paint label { margin-right: 8px; }

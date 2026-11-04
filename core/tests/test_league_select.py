@@ -473,3 +473,13 @@ def test_unticking_a_league_with_referee_setup_asks_and_lists_it_first(host_clie
     assert "Remove and save" in body
     assert _messages(_save(host_client, tournament, confirm=True)) == ["Removed SV."]
     assert _abbrevs(tournament) == []
+
+
+def test_catalog_rows_name_the_events_wording_and_custom_leagues_are_marked(
+    host_client, tournament
+):
+    """W-16: a host looking for "1vs1 Lightweight" finds it, and sees custom leagues as such."""
+    LeagueFactory(tournament=tournament, name="2vs2 Vision", abbrev="V2")
+    html = host_client.get(_url(tournament)).content.decode()
+    assert "also called 1vs1 Lightweight" in html
+    assert "Your own leagues" in html and "custom" in html

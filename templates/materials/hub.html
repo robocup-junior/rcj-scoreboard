@@ -36,7 +36,7 @@
                 {% else %}
                   <span class="pill mute">Not set up</span>
                 {% endif %}
-                <div><a href="{% url 'materials:config' slug=tournament.slug abbrev=row.league.abbrev kind=cell.kind %}">{% if cell.config %}Settings{% else %}Open{% endif %}</a></div>
+                <div><a href="{% url 'materials:config' slug=tournament.slug abbrev=row.league.abbrev kind=cell.kind %}">{% if cell.config %}Settings{% else %}Review the defaults{% endif %}</a></div>
               </td>
             {% endfor %}
           </tr>

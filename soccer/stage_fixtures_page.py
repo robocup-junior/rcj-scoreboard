@@ -237,7 +237,7 @@ def _match_sections(stage, matches, tz, *, can_move: bool) -> list[tuple[str, li
                     "status": m.status_label,
                     "placed": m.scheduled_start is not None,
                     "where": _placement_label(m, tz),
-                    "movable": can_move and m.status == Match.Status.SCHEDULED,
+                    "movable": can_move and m.is_reschedulable,
                 }
                 for m in ms
             ],

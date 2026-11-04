@@ -89,3 +89,9 @@ def test_a_non_host_is_refused(client):
     client.force_login(make_caller("referee", tournament))
     url = reverse("tournament:notification_settings", kwargs={"slug": tournament.slug})
     assert client.get(url).status_code in (403, 404)
+
+
+def test_notifier_status_and_unset_plan_use_host_words(host_client):
+    html = host_client.get(host_client.url).content.decode()
+    assert "manage.py" not in html and "notifier runs" not in html
+    assert "Save reminders" in html and "never send a reminder by hand" in html

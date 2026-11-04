@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 from itertools import pairwise
+from urllib.parse import urlencode
 
 from django.db.models import Count, Exists, OuterRef
 from django.urls import reverse
@@ -425,7 +426,12 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
                 if outstanding
                 else ("" if summary else "Generate fixtures first.")
             ),
-            url=reverse("soccer:results_entry", kwargs={"slug": ctx.tournament.slug}),
+            # Open on this league's unscored matches, not the whole tournament (W-23).
+            url=(
+                reverse("soccer:results_entry", kwargs={"slug": ctx.tournament.slug})
+                + "?"
+                + urlencode({"league": league.abbrev, "unscored": "1"})
+            ),
             cap=Cap.RESULTS_ENTER,
             required=True,
             due=summary.oldest_unscored_start if summary else None,
