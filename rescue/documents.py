@@ -304,6 +304,9 @@ class DocumentConfig(models.Model):
     file_formats = models.JSONField(default=list, blank=True)
     max_file_mb = models.PositiveIntegerField(null=True, blank=True)
     default_deadline = models.DateTimeField(null=True, blank=True)
+    #: When the host said the teams were sent their hand-in links (soccer materials; the
+    #: to-do "Send the hand-in links to teams" stays open until then). Rescue ignores it.
+    links_sent_at = models.DateTimeField(null=True, blank=True)
     late_policy = models.CharField(
         max_length=12, choices=LatePolicy.choices, default=LatePolicy.CLOSED
     )
