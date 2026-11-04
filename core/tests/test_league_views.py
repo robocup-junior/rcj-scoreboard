@@ -262,7 +262,7 @@ def test_detail_lists_stages_in_order_with_links(client, public_tournament, leag
 
 
 @pytest.mark.parametrize("with_fixtures", [False, True])
-def test_detail_teams_and_fixtures_link_leaves_more_once_fixtures_exist(
+def test_detail_teams_and_fixtures_link_becomes_all_matches_once_fixtures_exist(
     client, fixture_league, with_fixtures
 ):
     stage = StageFactory(league=fixture_league, stage_type=STAGE_TYPE_ROUND_ROBIN)
@@ -278,7 +278,9 @@ def test_detail_teams_and_fixtures_link_leaves_more_once_fixtures_exist(
     )
     assert body.count(entries_url) == 1
     if with_fixtures:
-        assert body.index("<summary>More</summary>") < body.index(entries_url)
+        # W-31: visitors get a labelled link in the row, not one hidden under "More".
+        assert "All matches" in body
+        assert "<summary>More</summary>" not in body
     else:
         # The link is a top-level row action, and visitors get no empty "More" menu.
         assert "<summary>More</summary>" not in body

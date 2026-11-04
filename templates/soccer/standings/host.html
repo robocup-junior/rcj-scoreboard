@@ -2,12 +2,12 @@
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
-  <span class="cur">Standings</span>
+  <span class="cur">{% if is_final_table %}Final ranking{% else %}Standings{% endif %}</span>
 {% endblock %}
 
 {% block tournament_heading %}
   <span class="lg-code">{{ league.abbrev }}</span>
-  Standings
+  {% if is_final_table %}Final ranking{% else %}Standings{% endif %}
 {% endblock %}
 
 {% block tournament_actions %}
@@ -59,12 +59,13 @@
           <div class="panel-subhead">{% if run_state.final_ranking.complete %}Final ranking{% else %}Ranking so far{% endif %}</div>
           {% include "soccer/standings/_ranking_table.html" with ranking=run_state.final_ranking only %}
         {% elif has_results or run_state.standings_overall %}
+          {% if is_final_table %}<div class="panel-subhead">Final ranking <span class="muted">· this is the last stage, so this table decides the places</span></div>{% endif %}
           {% for group_num, group_rows in run_state.standings_by_group.items %}
             <div class="panel-subhead">Group {{ group_num }}</div>
-            {% include "soccer/standings/_table.html" with rows=group_rows cut=None only %}
+            {% include "soccer/standings/_table.html" with rows=group_rows cut=None tie_phrase=tie_phrase only %}
             {% if forloop.last %}<div class="panel-subhead">Overall</div>{% endif %}
           {% endfor %}
-          {% include "soccer/standings/_table.html" with rows=run_state.standings_overall cut=run_state.cut only %}
+          {% include "soccer/standings/_table.html" with rows=run_state.standings_overall cut=run_state.cut tie_phrase=tie_phrase only %}
           {% include "soccer/standings/_cap_note.html" %}
         {% endif %}
       {% endif %}

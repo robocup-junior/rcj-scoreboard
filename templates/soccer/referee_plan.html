@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load tz %}
 {% block title %}Referee plan · {{ tournament.name }}{% endblock %}
 {% block tournament_content %}
 {% include "_back_link.html" %}
@@ -38,7 +39,7 @@
   <h3 class="h5">Recent plans</h3>
   <ul>
     {% for draft in drafts %}
-      <li><a href="{% url 'soccer:referee_plan_preview' slug=tournament.slug draft_pk=draft.pk %}">{{ draft.created_at|date:"j M H:i" }} · {{ draft.get_mode_display }}</a></li>
+      <li><a href="{% url 'soccer:referee_plan_preview' slug=tournament.slug draft_pk=draft.pk %}">{% timezone tournament.timezone %}{{ draft.created_at|date:"j M H:i" }}{% endtimezone %} · {{ draft.get_mode_display }}</a></li>
     {% endfor %}
   </ul>
 {% endif %}

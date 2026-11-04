@@ -31,11 +31,14 @@ def _standings_context(league, stage):
         "stage": stage,
         "run_state": None,
         "has_results": False,
+        "is_final_table": False,
         "stages_for_selector": _selectable_stages(league, stage),
         "last_updated_at": None,
     }
     context.update(
-        counted_note_context(league.goal_diff_cap if league.league_type == "soccer" else None)
+        counted_note_context(
+            league.goal_diff_cap if league.league_type == "soccer" else None, league
+        )
     )
     if stage is not None:
         state = run_state.get_stage_run_state(stage)
@@ -43,6 +46,15 @@ def _standings_context(league, stage):
         context["has_results"] = any(state.by_status.get(s) for s in Match.REPORTED_STATUSES)
         matches = Match.objects.filter(stage=stage)
         context["last_updated_at"] = matches.aggregate(m=Max("updated_at"))["m"]
+        # The league's last stage with every match closed: its table is the final ranking (W-32).
+        last = Stage.objects.filter(league=league).order_by("-order").first()
+        context["is_final_table"] = bool(
+            last is not None
+            and last.pk == stage.pk
+            and state.total
+            and not state.blocking_count
+            and context["has_results"]
+        )
     return context
 
 

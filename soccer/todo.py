@@ -376,12 +376,15 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
             "publish",
             3,
             title=(
-                f"{unpublished} match{'es' if unpublished != 1 else ''} in {stage.name} "
+                f"The schedule of {unpublished} match{'es' if unpublished != 1 else ''} in {stage.name} "
                 f"{'is' if unpublished == 1 else 'are'} not published yet"
                 if unpublished
                 else f"All matches in {stage.name} are published"
             ),
-            hint="Teams and the public cannot see internal matches. Optional: publish when ready.",
+            hint=(
+                "Teams and the public cannot see the times and tables of internal matches. "
+                "Results and standings are public already. Optional: publish when ready."
+            ),
             url=reverse("soccer:stage_publish", kwargs=kw),
             cap=Cap.SCHEDULE_EDIT,
             required=False,

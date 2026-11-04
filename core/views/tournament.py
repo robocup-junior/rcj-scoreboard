@@ -225,6 +225,31 @@ class SetupChecklistToggleView(CapabilityRequiredMixin, View):
         return redirect("tournament:dashboard", slug=self.tournament.slug)
 
 
+class TournamentVisibilityView(CapabilityRequiredMixin, View):
+    """POST ``public=1`` makes the tournament public, anything else makes it private (W-29)."""
+
+    required_caps = Cap.TOURNAMENT_SETTINGS
+    http_method_names = ["post"]
+
+    def post(self, request, *args, **kwargs):
+        make_public = request.POST.get("public") == "1"
+        try:
+            with transaction.atomic():
+                tournament = lock_tournament(self.tournament.pk)
+                if tournament.is_public != make_public:
+                    tournament.is_public = make_public
+                    tournament.save(update_fields=["is_public", "updated_at"])
+        except TournamentArchived as exc:
+            return archived_response(request, exc.tournament)
+        messages.success(
+            request,
+            "The tournament is now public: anyone with the link can see it."
+            if make_public
+            else "The tournament is now private: only signed-in people can see it.",
+        )
+        return redirect("tournament:dashboard", slug=self.tournament.slug)
+
+
 SLUG_RACE_MESSAGE = "A tournament with this slug was just created. Try a different slug."
 
 

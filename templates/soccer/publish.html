@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load tz %}
 {% comment %}
   The publish table. Context: sections [(title, rows)], published_count, internal_count, prompts.
   Visibility has two levels: internal (staff only) and published. Whether published matches reach
@@ -55,7 +56,7 @@
           <thead>
             <tr>
               <th style="width:2rem"><input type="checkbox" class="publish-all" aria-label="Select all in {{ title }}" data-group="g{{ forloop.counter }}"></th>
-              <th>Match</th><th>When</th><th>Field</th><th>Visibility</th><th>Placeholders</th>
+              <th>Match</th><th>When <span class="small text-muted fw-normal">({{ tournament.timezone }})</span></th><th>Field</th><th>Visibility</th><th>Placeholders</th>
             </tr>
           </thead>
           <tbody>
@@ -64,12 +65,12 @@
             <tr>
               <td>{% if row.publishable %}<input type="checkbox" name="matches" value="{{ m.pk }}" class="g{{ forloop.parentloop.counter }}" aria-label="Select {{ row.label }}">{% endif %}</td>
               <td><span class="mono">{{ row.label }}</span> {{ row.home }} vs {{ row.away }}</td>
-              <td>{% if m.scheduled_start %}{{ m.scheduled_start|date:"D H:i" }}{% else %}<span class="text-muted">no time yet</span>{% endif %}</td>
+              <td>{% if m.scheduled_start %}{% timezone tournament.timezone %}{{ m.scheduled_start|date:"D H:i" }}{% endtimezone %}{% else %}<span class="text-muted">no time yet</span>{% endif %}</td>
               <td>{% if m.field %}{{ m.field.name }}{% else %}<span class="text-muted">&ndash;</span>{% endif %}</td>
               <td>
                 {% if row.state == "changed" %}<span class="pill warn" data-publish-state="changed" title="Differs from what teams see: {{ m.unpublished_changes|join:', ' }}">Published, with unpublished changes</span>
                   <div class="small text-muted">Changed: {{ m.unpublished_changes|join:", " }}. Teams see
-                    {% with p=row.published %}{% if p.scheduled_start %}{{ p.scheduled_start|date:"D H:i" }}{% else %}no time{% endif %}{% if p.field %}, {{ p.field.name }}{% endif %}, {{ p.home_label }} vs {{ p.away_label }}{% if p.status == "cancelled" %} (cancelled){% endif %}{% endwith %}.</div>
+                    {% with p=row.published %}{% if p.scheduled_start %}{% timezone tournament.timezone %}{{ p.scheduled_start|date:"D H:i" }}{% endtimezone %}{% else %}no time{% endif %}{% if p.field %}, {{ p.field.name }}{% endif %}, {{ p.home_label }} vs {{ p.away_label }}{% if p.status == "cancelled" %} (cancelled){% endif %}{% endwith %}.</div>
                 {% elif m.is_published %}<span class="pill ok" data-publish-state="published">Published</span>
                 {% else %}<span class="pill mute" data-publish-state="internal">Internal</span>{% endif %}
               </td>
@@ -85,21 +86,32 @@
   <script>
     (function () {
       var button = document.getElementById('publish-selected');
-      function sync() { button.disabled = !document.querySelector('input[name=matches]:checked'); }
-      document.querySelectorAll('input[name=matches], .publish-all').forEach(function (c) {
-        c.addEventListener('change', sync);
+      var verb = document.getElementById('publish-verb');
+      var boxes = document.querySelectorAll('input[name=matches]');
+      function sync() {
+        var n = document.querySelectorAll('input[name=matches]:checked').length;
+        var name = verb.options[verb.selectedIndex].text;
+        button.disabled = n === 0;
+        button.textContent = n ? name + ' (' + n + ' selected)' : name + ' (tick matches first)';
+        document.querySelectorAll('.publish-all').forEach(function (head) {
+          var group = document.querySelectorAll('input.' + head.dataset.group);
+          head.checked = group.length > 0 && Array.prototype.every.call(group, function (c) { return c.checked; });
+        });
+      }
+      boxes.forEach(function (c) { c.addEventListener('change', sync); });
+      verb.addEventListener('change', sync);
+      document.querySelectorAll('.publish-all').forEach(function (head) {
+        head.addEventListener('change', function () {
+          document.querySelectorAll('input.' + head.dataset.group).forEach(function (c) { c.checked = head.checked; });
+          sync();
+        });
       });
       document.getElementById('publish-select-all').addEventListener('click', function () {
-        document.querySelectorAll('input[name=matches], .publish-all').forEach(function (c) { c.checked = true; });
+        boxes.forEach(function (c) { c.checked = true; });
         sync();
       });
       sync();
     })();
-    document.querySelectorAll('.publish-all').forEach(function (box) {
-      box.addEventListener('change', function () {
-        document.querySelectorAll('input.' + box.dataset.group).forEach(function (c) { c.checked = box.checked; });
-      });
-    });
   </script>
   {% endif %}
 {% endblock %}

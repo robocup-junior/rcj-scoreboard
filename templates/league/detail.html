@@ -148,9 +148,9 @@
             </td>
             <td class="stack-actions" data-label="" style="text-align:right">
               <span class="row-actions">
-                {% if not stage.fixture_summary and stage.league_app != "rescue" %}
+                {% if stage.league_app != "rescue" %}
                   <a class="btn btn-sm"
-                     href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Fixtures</a>
+                     href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{% if stage.fixture_summary %}All matches{% else %}Fixtures{% endif %}</a>
                 {% endif %}
                 {% if stage.league_app == "rescue" %}
                   <a class="btn btn-sm"
@@ -172,14 +172,10 @@
                 {% endif %}
               </span>
               {# "More" holds the fixtures link once fixtures exist, plus staff-only soccer actions. #}
-              {% if stage.fixture_summary or "league.configure" in caps and stage.league_app != "rescue" or "schedule.edit" in caps and stage.advance_state %}
+              {% if "league.configure" in caps and stage.league_app != "rescue" or "schedule.edit" in caps and stage.advance_state %}
               <details class="row-disclosure">
                 <summary>More</summary>
                 <div class="row-disclosure-body">
-                  {% if stage.fixture_summary and stage.league_app != "rescue" %}
-                    <a class="btn btn-sm"
-                       href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Fixtures</a>
-                  {% endif %}
                   {% if stage.can_end_early and "league.configure" in caps %}
                     <a class="btn btn-sm"
                        href="{% url 'tournament:stage_create_next' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}"
@@ -308,7 +304,7 @@
   <div class="panel">
     <div class="panel-head">
       <div class="panel-title">
-        Up next <span class="muted">· {% if upcoming_total > upcoming_matches|length %}next {{ upcoming_matches|length }} of {{ upcoming_total }}{% else %}{{ upcoming_total }} to play{% endif %}</span>
+        Up next <span class="muted">· times in {{ tournament.timezone }} · {% if upcoming_total > upcoming_matches|length %}next {{ upcoming_matches|length }} of {{ upcoming_total }}{% else %}{{ upcoming_total }} to play{% endif %}</span>
       </div>
     </div>
     <ul class="upnext">
@@ -361,7 +357,7 @@
         Full standings
       </a>
     </div>
-    {% include "soccer/standings/_table.html" with rows=featured_standings_rows cut=None %}
+    {% include "soccer/standings/_table.html" with rows=featured_standings_rows cut=None tie_phrase=tie_phrase %}
     {% include "soccer/standings/_cap_note.html" %}
   </div>
 {% endif %}

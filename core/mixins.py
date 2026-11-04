@@ -34,6 +34,10 @@ def role_denied_message(role: str, tournament: Tournament) -> str:
     return f"This page is only for {role} of {tournament.name}, its region admins and site admins."
 
 
+# The message of the 404 a visitor gets for a private tournament; ``404.html`` words it (W-29).
+PRIVATE_TOURNAMENT = "private-tournament"
+
+
 class NotGrantableDenied(PermissionDenied):
     """A 403 no role grant can lift (e.g. read-only system rows); the page skips that advice."""
 
@@ -57,7 +61,7 @@ class TournamentScopedMixin:
 
     def ensure_visible(self, request) -> None:
         if not tournaments_visible_to(request.user).filter(pk=self.tournament.pk).exists():
-            raise Http404
+            raise Http404(PRIVATE_TOURNAMENT)
 
     @cached_property
     def staff(self) -> StaffSnapshot:
