@@ -342,6 +342,8 @@ def test_the_publish_table_has_select_all_and_a_greyed_publish_selected(host_cli
     assert 'type="button"' in select_all.group(0)  # it submits nothing
     selected = re.search(r'<button[^>]*id="publish-selected"[^>]*>', html).group(0)
     assert " disabled" in selected  # nothing ticked
+    # V8-14: without JavaScript the greyed button cannot submit, so a plain one stands in.
+    assert re.search(r"<noscript><button[^>]*type=\"submit\"[^>]*>Apply to the ticked", html)
     for m in (a, b, internal):  # every match of the table has its own tick box for it to tick
         assert f'name="matches" value="{m.pk}"' in html
     # Ticking everything and choosing Publish publishes the internal match and the changes.

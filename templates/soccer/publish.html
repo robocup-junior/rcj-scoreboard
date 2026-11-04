@@ -45,7 +45,9 @@
     {% csrf_token %}
     <div class="d-flex flex-wrap gap-2 mb-3 align-items-center" role="group" aria-label="Publishing actions">
       {% include "soccer/_publish_split.html" with verb_id="publish-verb" button_id="publish-selected" %}
+      <noscript><button type="submit" name="action" value="selected" class="btn btn-primary btn-sm" id="publish-selected-nojs">Apply to the ticked matches</button></noscript>
       <button type="button" class="btn" id="publish-select-all" title="Tick every match in the table, so you see what you are about to publish">Select all</button>
+      <button type="button" class="btn" id="publish-clear" title="Untick every match">Clear</button>
     </div>
     {% for title, rows in sections %}
       <div class="panel mb-3">
@@ -82,24 +84,7 @@
       </div>
     {% endfor %}
   </form>
-  <script>
-    (function () {
-      var button = document.getElementById('publish-selected');
-      function sync() { button.disabled = !document.querySelector('input[name=matches]:checked'); }
-      document.querySelectorAll('input[name=matches], .publish-all').forEach(function (c) {
-        c.addEventListener('change', sync);
-      });
-      document.getElementById('publish-select-all').addEventListener('click', function () {
-        document.querySelectorAll('input[name=matches], .publish-all').forEach(function (c) { c.checked = true; });
-        sync();
-      });
-      sync();
-    })();
-    document.querySelectorAll('.publish-all').forEach(function (box) {
-      box.addEventListener('change', function () {
-        document.querySelectorAll('input.' + box.dataset.group).forEach(function (c) { c.checked = box.checked; });
-      });
-    });
-  </script>
+  {% load static %}
+  <script src="{% static 'js/publish_table.js' %}" defer></script>
   {% endif %}
 {% endblock %}
