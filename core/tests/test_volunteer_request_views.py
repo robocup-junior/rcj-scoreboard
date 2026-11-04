@@ -647,7 +647,7 @@ class TestApprovalExplainsRoles:
     def test_role_ticks_are_open_with_a_one_line_explanation(self, client_for, tournament):
         VolunteerRequestFactory(tournament=tournament, last_name="Pending")
         html = client_for("host").get(_referee_list(tournament)).content.decode()
-        assert "<details class=\"text-start mb-1\" open>" in html
+        assert '<details class="text-start mb-1" open>' in html
         assert "these are extra roles on top. Untick any to leave it out." in html
 
     def test_an_empty_list_says_hosts_can_add_referees_themselves(self, client_for, tournament):

@@ -128,7 +128,7 @@ class JoinForm(forms.Form):
         label="Want to referee",
         help_text=(
             "Of those, the leagues you would prefer. Ticking one here also ticks it under "
-            "\"Can referee\". The planner gives you these first and the others only when it has to."
+            '"Can referee". The planner gives you these first and the others only when it has to.'
         ),
     )
 
