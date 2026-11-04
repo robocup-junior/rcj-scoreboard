@@ -48,7 +48,10 @@ def test_post_mints_token_and_renders_handoff(scorer_client, scorer, match):
     assert primary.startswith(prefix)
     universal = re.search(r'href="(https?://[^"]+/r/([^/"]+)/)"', body)
     assert universal, "absolute universal /r/<token>/ link missing"
-    assert primary[len(prefix) :] == quote(universal.group(2), safe="")
+    token, _, query = primary[len(prefix) :].partition("?")
+    assert token == quote(universal.group(2), safe="")
+    # The server address travels with the token: here the test client's host.
+    assert query == f"base_url={quote('http://testserver', safe='')}"
     assert re.search(r">\s*Open in browser instead", body)
 
     # The trailing slash avoids a CommonMiddleware 301 that would drop no-store.
@@ -131,3 +134,23 @@ def test_minting_a_link_is_audited_without_the_secret(scorer_client, scorer, mat
     stored = f"{entry.changes} {entry.additional_data} {entry.object_repr}"
     for secret in (raw, raw.split(".")[1], token.selector, token.verifier_hash):
         assert secret not in stored
+
+
+def test_deeplink_and_link_use_public_base_url_when_set(scorer_client, match, settings):
+    settings.PUBLIC_BASE_URL = "https://scores.example.org"
+    body = scorer_client.post(_url("match_referee_app", match)).content.decode()
+
+    primary = _primary_button_href(body)
+    assert primary.endswith("?base_url=https%3A%2F%2Fscores.example.org")
+    assert re.search(r'href="https://scores\.example\.org/r/[^/"]+/"', body)
+    assert "testserver" not in primary
+
+
+def test_deeplink_base_url_keeps_the_request_port(scorer_client, match, settings):
+    settings.PUBLIC_BASE_URL = ""
+    settings.ALLOWED_HOSTS = ["192.168.1.5"]
+    body = scorer_client.post(
+        _url("match_referee_app", match), HTTP_HOST="192.168.1.5:8000"
+    ).content.decode()
+
+    assert _primary_button_href(body).endswith("?base_url=http%3A%2F%2F192.168.1.5%3A8000")

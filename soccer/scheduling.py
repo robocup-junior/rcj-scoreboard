@@ -798,7 +798,7 @@ def _unplaced_without_slot(match, state, not_before) -> Unplaced:
             "field_id": pitch.pk,
             "field_name": pitch.name,
             "events": names,
-            "message": f"only fits by overlapping {', '.join(names) or 'a team event'} "
+            "message": f"only fits during a team event: {', '.join(names) or 'an unnamed event'} "
             f"({start:%H:%M} on {pitch.name})",
         },
     )
@@ -827,7 +827,7 @@ def _attempt_match(
                 "field_id": without_rest[1].pk,
                 "field_name": without_rest[1].name,
                 "not_before_iso": not_before.isoformat() if not_before else "",
-                "message": f"only fits by giving a team less than the rest between matches "
+                "message": f"only fits if a team gets less rest than the league allows "
                 f"({without_rest[0]:%H:%M} on {without_rest[1].name})",
             },
         )

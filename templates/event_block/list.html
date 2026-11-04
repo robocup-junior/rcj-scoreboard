@@ -9,9 +9,10 @@
 
 {% block tournament_content %}
 <p class="text-muted">
-  Ceremonies, photos, lunch and notes for the whole event. Blocked periods keep auto-place away
-  (a hand edit asks you to confirm); lunch is a soft window for meals; soft blocks are avoided
-  but auto-place may use them, with a warning; info blocks change nothing.
+  Ceremonies, photos, lunch and notes for the whole event. A blocked period keeps auto-place away,
+  and placing a match there by hand asks you to confirm. A soft block is a time to avoid: auto-place
+  uses it only when nothing else fits, and always warns. Lunch is a soft window for meals. Info
+  blocks change nothing.
   A block with no league ticked applies to every league.
 </p>
 {% for day, rows in days %}

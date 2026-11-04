@@ -36,13 +36,13 @@
 
 {% if pending_warnings %}
   <div class="alert alert-warning mt-3" role="alert" id="result-warnings">
-    <strong>Please confirm before saving</strong>
+    <strong>This needs your confirmation</strong>
     {% for w in pending_warnings %}
       <div class="form-check mt-2">
         <input class="form-check-input" type="checkbox" name="confirm" value="{{ w.code }}" id="confirm-{{ w.code }}">
         <label class="form-check-label" for="confirm-{{ w.code }}">{{ w.message }}</label>
       </div>
     {% endfor %}
-    <div class="small mt-2">Tick the box(es), or correct the score and save again. Confirmations are logged.</div>
+    <div class="small mt-2">Tick the box(es) to save anyway, or correct the score and save again. The confirmation is logged.</div>
   </div>
 {% endif %}

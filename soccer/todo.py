@@ -20,7 +20,6 @@ from core.todo import (
     TodoSport,
 )
 from soccer.models import (
-    STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
     FieldAvailability,
     LeagueInspectionProfile,
@@ -28,6 +27,7 @@ from soccer.models import (
     RefereeAvailability,
     ScheduleTemplate,
 )
+from soccer.services.advance import advance_state
 
 
 @dataclass
@@ -291,6 +291,7 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
             due=summary.oldest_unscored_start if summary else None,
             done=summary is not None and not outstanding,
             ready=summary is not None,
+            during_event=True,
         )
         if stage.stage_type == STAGE_TYPE_SWISS and summary and not summary.round_plan_unknown:
             if summary.rounds_left:
@@ -322,30 +323,30 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
 
     if following is not None and _seeded_from(following, stage):
         target_summary = data.summaries.get(following.pk)
-        complete = summary is not None and summary.is_complete
-        ready = complete and following.stage_type == STAGE_TYPE_SINGLE_ELIM
-        hint = "" if complete else f"Once {stage.name} is complete."
-        if ready and target_summary is None and Cap.SCHEDULE_EDIT in ctx.staff.caps(league):
-            # No standings here (they cost queries per league): "ready" is the batched,
-            # cheap part of eligibility. The preview page shows any other reason.
-            config = getattr(following, "soccer_config", None)
-            size = config.se_bracket_size if config else None
-            teams = data.entry_counts.get(stage.pk, 0)
-            if size is not None and teams < size:
-                ready = False
-                hint = f"Under-supply: {teams} teams available, bracket wants {size}."
-        add(
-            "advance",
-            6,
-            title=f"Advance to {following.name}",
-            hint=hint,
-            url=reverse("soccer:advance_preview", kwargs={**kw, "pk": following.pk}),
-            cap=Cap.SCHEDULE_EDIT,
-            required=True,
-            due=ctx.now if ready and target_summary is None else None,
-            done=target_summary is not None,
-            ready=ready,
-        )
+        done = target_summary is not None
+        # The shared readiness check (the Advance page's own), asked only when there is
+        # something to ask: the source is complete and the target has no fixtures yet.
+        state = None
+        if not done and summary is not None and summary.is_complete:
+            state = advance_state(following)
+        if done or (state is not None and state.is_eligible):
+            add(
+                "advance",
+                6,
+                title=f"Advance to {following.name}",
+                hint=(
+                    ""
+                    if done or not state.under_supply
+                    else "Fewer qualifiers than places: pick replacements on the Advance page."
+                ),
+                url=reverse("soccer:advance_preview", kwargs={**kw, "pk": following.pk}),
+                cap=Cap.SCHEDULE_EDIT,
+                required=True,
+                due=None if done else ctx.now,
+                done=done,
+                ready=True,
+            )
+        # Otherwise there is no step yet: it is not offered until Advance could run.
 
     if stage is stages[-1]:
         complete = summary is not None and summary.is_complete
