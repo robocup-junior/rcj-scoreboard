@@ -152,7 +152,9 @@ class JoinForm(forms.Form):
 
     def clean(self):
         cleaned = super().clean()
-        if "leagues" in self.fields and not self.errors and not cleaned.get("leagues"):
+        # Only the join form has both lists; the volunteer request form has its own rule.
+        both = "leagues" in self.fields and "wanted_leagues" in self.fields
+        if both and not self.errors and not cleaned.get("leagues"):
             self.add_error("leagues", "Pick at least one league you can or want to referee.")
         return cleaned
 
