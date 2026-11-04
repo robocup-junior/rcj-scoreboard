@@ -1,11 +1,13 @@
 """Regression tests for the step 1 (Scheduling) review findings, 2026-11-04 (V1-n)."""
 
 import pytest
+from django.urls import reverse
 
 from core.models import Stage, StageRound
-from soccer.models import STAGE_TYPE_SWISS, Match, SoccerStageConfig
+from core.tests.factories import StageFactory
+from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match, SoccerStageConfig
 from soccer.services.stage_source import expected_team_ids, source_has_results, source_is_complete
-from soccer.tests.factories import MatchFactory
+from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from soccer.tests.test_auto_seed import _source, _target
 from tests.audit_guard import unlogged_writes
 
@@ -34,3 +36,24 @@ def test_v1_3_unpaired_planned_swiss_rows_do_not_block_an_early_end():
         MatchFactory(stage=source, stage_round=planned, home_team=None, away_team=None)
     assert source_has_results(source)
     assert source_is_complete(source)
+
+
+def test_v1_4_reset_to_source_ignores_rows_planned_ahead(host_client, league):
+    first = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM, order=1)
+    SoccerStageConfigFactory(stage=first, se_bracket_size=4)
+    MatchFactory(
+        stage=first,
+        home_team=None,
+        away_team=None,
+        home_placeholder="Seed 1",
+        away_placeholder="Seed 4",
+    )
+    url = reverse(
+        "tournament:entry_populate_from_source",
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": first.pk},
+    )
+
+    assert host_client.get(url).status_code == 200  # the confirm page, not "unfreeze it first"
+
+    MatchFactory(stage=first)  # a real fixture: now it refuses
+    assert host_client.get(url).status_code == 302

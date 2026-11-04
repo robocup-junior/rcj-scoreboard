@@ -30,6 +30,7 @@ from core.mixins import (
 )
 from core.models import Stage, StageEntry, StageRound
 from core.roles import Cap
+from soccer.fixtures.single_elim import is_planned_row
 from soccer.models import Match
 from soccer.services import (
     AutoSeedError,
@@ -450,7 +451,9 @@ class _ResetToSourceBase(_EntryPageMixin, View):
     template_name = "stage_entry/reset_to_source_confirm.html"
 
     def refusal(self):
-        if _stage_has_frozen_entries(self.stage) or Match.objects.filter(stage=self.stage).exists():
+        # Rows planned ahead (no teams yet) are not fixtures: Advance treats them as empty too.
+        has_fixtures = any(not is_planned_row(m) for m in Match.objects.filter(stage=self.stage))
+        if _stage_has_frozen_entries(self.stage) or has_fixtures:
             return (
                 "This stage has fixtures, so its teams can no longer be reset. Unfreeze it "
                 "first if you intend to regenerate fixtures."
