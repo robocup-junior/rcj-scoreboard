@@ -9,7 +9,6 @@ from core.views import (
     activity,
     calendar,
     catigoal_import,
-    event_block,
     field,
     league,
     referee,
@@ -286,16 +285,6 @@ urlpatterns = [
     path("leagues/<str:abbrev>/", include(league_patterns)),
     path("calendar/", calendar.CalendarView.as_view(), name="calendar"),
     path("calendar/paint/", calendar.CalendarPaintView.as_view(), name="calendar_paint"),
-    path("blocks/", event_block.EventBlockListView.as_view(), name="event_block_list"),
-    path("blocks/new/", event_block.EventBlockCreateView.as_view(), name="event_block_create"),
-    path(
-        "blocks/<int:pk>/edit/", event_block.EventBlockUpdateView.as_view(), name="event_block_edit"
-    ),
-    path(
-        "blocks/<int:pk>/delete/",
-        event_block.EventBlockDeleteView.as_view(),
-        name="event_block_delete",
-    ),
     path("calendar/links/", ical_views.ICalLinksView.as_view(), name="ical_links"),
     path("calendar/links/new/", ical_views.ICalLinkCreateView.as_view(), name="ical_link_create"),
     path(

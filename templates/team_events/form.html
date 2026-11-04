@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% block tournament_heading %}Team events{% endblock %}
+{% block tournament_heading %}Events{% endblock %}
 
 {% block tournament_content %}
 {% include "_back_link.html" %}
@@ -7,6 +7,8 @@
 <form method="post" novalidate>
   {% csrf_token %}
   {% include "_error_summary.html" %}
+  {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
+  {% if leagues_confirmed %}<input type="hidden" name="confirm_leagues" value="1">{% endif %}
   {% include "team_events/_warnings.html" %}
   <div class="row g-3">
     <div class="col-12 col-lg-8">
@@ -20,8 +22,18 @@
         <div class="col-12 col-md-6">{% include "tournament/_form_field.html" with field=form.place %}</div>
         <div class="col-12 col-md-6">{% include "tournament/_form_field.html" with field=form.field %}</div>
       </div>
-      {% include "tournament/_form_field.html" with field=form.leagues %}
-      {% include "tournament/_form_field.html" with field=form.teams %}
+      <fieldset class="mb-3">
+        <legend class="h6">Who is it for?</legend>
+        <p class="text-muted small mb-2">Pick any combination. Nothing picked means the whole competition{% if not form.can_global %} (hosts only){% endif %}.</p>
+        {% include "tournament/_form_field.html" with field=form.disciplines %}
+        {% include "tournament/_form_field.html" with field=form.leagues %}
+        {% include "tournament/_form_field.html" with field=form.teams %}
+      </fieldset>
+      {% include "tournament/_form_field.html" with field=form.info_only %}
+      <div class="row">
+        <div class="col-12 col-md-6">{% include "tournament/_form_field.html" with field=form.grid_after %}</div>
+        <div class="col-12 col-md-6">{% include "tournament/_form_field.html" with field=form.custom_start %}</div>
+      </div>
     </div>
     <div class="col-12 col-lg-4">
       {% include "tournament/_form_field.html" with field=form.visibility %}
@@ -34,14 +46,18 @@
   </div>
   <div class="d-flex gap-2">
     <button type="submit" class="btn btn-primary">{% if event %}Save event{% else %}Add event{% endif %}</button>
+    {% if foreign_leagues %}<button type="submit" class="btn" name="confirm_leagues" value="1">Save anyway</button>{% endif %}
     {% if warnings %}<button type="submit" class="btn" name="confirm_overlaps" value="1">Save anyway</button>{% endif %}
     <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a>
   </div>
 </form>
 <p class="text-muted small mt-3">
-  Times are in the tournament's time zone ({{ tournament.timezone }}). A scheduled event keeps its
-  teams and its table busy for auto-place, draft or not. Overlaps with a game, a Rescue run or another
-  event are warned about, never refused. Rescue has no event awareness yet: its runs are only checked
+  Times are in the tournament's time zone ({{ tournament.timezone }}). A scheduled event keeps the
+  teams in its scope and its table busy for auto-place, draft or not, unless it is info only. Overlaps
+  with a game, a Rescue run or another event are warned about, never refused. The venue kinds
+  (blocked period, soft block, lunch window, note) apply to leagues, not to single teams: a blocked
+  period stops auto-place, a soft block is avoided but may be used with a warning, a lunch window is
+  a soft preference and a note has no effect. Rescue has no event awareness yet: its runs are only checked
   here, and a run counts as 12 minutes long.
 </p>
 {% endblock %}

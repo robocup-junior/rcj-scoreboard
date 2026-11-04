@@ -16,9 +16,14 @@ from django.utils import timezone
 
 from core.archive import TournamentArchived, lock_tournament
 from core.audit import created_changes, log_bulk, updated_changes
-from core.models import EventBlock, Field, Stage, User
+from core.models import Field, Stage, TeamEvent, User
 from core.numbering import natural_name_key
-from core.team_events import field_event_spans, staff_event_spans, team_event_spans
+from core.team_events import (
+    field_event_spans,
+    staff_event_spans,
+    team_event_spans,
+    venue_events,
+)
 from soccer.breaks import assess, keeps_lunch
 from soccer.conflicts import conflicts_for_tournament
 from soccer.fixtures.common import actor_context
@@ -411,29 +416,20 @@ def _span(match) -> Interval:
     return (match.scheduled_start, match.scheduled_start + effective_match_duration(match))
 
 
-def _per_league(rows):
-    """``(row, league_id)`` for every league a block names; ``None`` for a block with no
-    league (every league). A block for two leagues is two entries."""
-    for row in rows:
-        for league_id in sorted(row.league_ids) or [None]:
-            yield row, league_id
-
-
-def _load_blocks(tournament, tz, kind=EventBlock.Kind.BLOCKED) -> list[Block]:
+def _load_blocks(tournament, tz, kind=TeamEvent.Kind.BLOCKED) -> list[Block]:
+    """The venue-level events of ``kind`` as grid blocks: one per league they apply to, or
+    one for every league."""
     blocks = []
-    rows = EventBlock.objects.filter(tournament=tournament, kind=kind).prefetch_related("leagues")
-    for row, league_id in _per_league(rows):
+    for row, league_id in venue_events(tournament, [kind]):
         custom = row.custom_start
         blocks.append(
             Block(
                 name=row.name,
                 league_id=league_id,
-                start=datetime.datetime.combine(row.date, row.starts_at, tzinfo=tz),
-                end=datetime.datetime.combine(row.date, row.ends_at, tzinfo=tz),
+                start=row.starts_at.astimezone(tz),
+                end=row.ends_at.astimezone(tz),
                 grid_after=row.grid_after,
-                custom_start=(
-                    datetime.datetime.combine(row.date, custom, tzinfo=tz) if custom else None
-                ),
+                custom_start=custom.astimezone(tz) if custom else None,
                 id=row.pk,
             )
         )
@@ -512,18 +508,10 @@ def _build_preload(stage, *, exclude_match_ids=(), include_all_fields=False):
         field_events=field_event_spans(tournament),
         ref_events=staff_event_spans(tournament),
         blocks=_load_blocks(tournament, tz),
-        soft_blocks=_load_blocks(tournament, tz, EventBlock.Kind.SOFT),
+        soft_blocks=_load_blocks(tournament, tz, TeamEvent.Kind.SOFT),
         lunches=[
-            (
-                league_id,
-                datetime.datetime.combine(row.date, row.starts_at, tzinfo=tz),
-                datetime.datetime.combine(row.date, row.ends_at, tzinfo=tz),
-            )
-            for row, league_id in _per_league(
-                EventBlock.objects.filter(
-                    tournament=tournament, kind=EventBlock.Kind.LUNCH
-                ).prefetch_related("leagues")
-            )
+            (league_id, row.starts_at.astimezone(tz), row.ends_at.astimezone(tz))
+            for row, league_id in venue_events(tournament, [TeamEvent.Kind.LUNCH])
         ],
     )
 
@@ -798,7 +786,7 @@ def _unplaced_without_slot(match, state, not_before) -> Unplaced:
             "field_id": pitch.pk,
             "field_name": pitch.name,
             "events": names,
-            "message": f"only fits during a team event: {', '.join(names) or 'an unnamed event'} "
+            "message": f"only fits during an event: {', '.join(names) or 'an unnamed event'} "
             f"({start:%H:%M} on {pitch.name})",
         },
     )

@@ -197,7 +197,7 @@ class CalendarView(CapabilityRequiredMixin, TemplateView):
         return "?" + urlencode({k: v for k, v in params.items() if v is not None})
 
     def block_add_url(self) -> str | None:
-        """Where a tick on the time ruler starts a new block (day view; anyone who can add one)."""
+        """Where a tick on the time ruler starts a new event (day view; anyone who can add one)."""
         if self.view_name == "week" or self.tournament.is_archived:
             return None
         editable = Cap.TOURNAMENT_SETTINGS in self.staff.caps() or any(
@@ -206,7 +206,7 @@ class CalendarView(CapabilityRequiredMixin, TemplateView):
         if not editable:
             return None
         params = {"date": self.day.isoformat(), "next": self.request.get_full_path()}
-        return self.url("tournament:event_block_create") + "?" + urlencode(params)
+        return self.url("tournament:team_event_create") + "?" + urlencode(params)
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)

@@ -5,8 +5,8 @@ import datetime
 import pytest
 from auditlog.models import LogEntry
 
-from core.models import EventBlock
-from core.tests.factories import StageFactory, TeamFactory, UserFactory
+from core.models import TeamEvent
+from core.tests.factories import StageFactory, TeamFactory, UserFactory, make_event_block
 from soccer import scheduling
 from soccer.models import Match
 from soccer.rest_resolution import rest_clashes
@@ -217,13 +217,13 @@ def test_accepting_a_rest_clash_does_not_wave_a_blocked_period(tournament, stage
     field = open_field(tournament)
     team = scheduled_match(stage, start=at(tournament, 9), field=field).home_team
     match = pending_match(stage, home_team=team)
-    EventBlock.objects.create(
+    make_event_block(
         tournament=tournament,
         name="Ceremony",
         date=tournament.start_date,
         starts_at=datetime.time(9, 25),
         ends_at=datetime.time(9, 50),
-        kind=EventBlock.Kind.BLOCKED,
+        kind=TeamEvent.Kind.BLOCKED,
         grid_after="restart",
     )
     change = ScheduleChange(match, match.version, at(tournament, 9, 25), field)

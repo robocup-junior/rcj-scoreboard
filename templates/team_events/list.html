@@ -1,6 +1,6 @@
 {% extends "tournament/_base_tournament.html" %}
 
-{% block tournament_heading %}Team events{% endblock %}
+{% block tournament_heading %}Events{% endblock %}
 
 {% block tournament_actions %}
   {% if can_add %}
@@ -12,9 +12,10 @@
 
 {% block tournament_content %}
 <p class="text-muted">
-  Interviews, technical challenges, presentations and ceremonies that teams attend. A scheduled
-  event keeps its teams (and its table, if it has one) busy for scheduling, draft or not.
-  Calendar notes with no teams are <a href="{% url 'tournament:event_block_list' slug=tournament.slug %}">event blocks</a>.
+  Everything on the calendar that is not a game: interviews, briefings, ceremonies, lunch windows,
+  blocked periods and notes. Each event has a scope: the whole competition, some disciplines or
+  leagues, or single teams. A scheduled event keeps the teams in its scope (and its table, if it
+  has one) busy for scheduling, draft or not, unless it is info only.
 </p>
 <div class="fbar">
   <form class="fbar-row" method="get">
@@ -59,7 +60,7 @@
       {% endif %}
     </div>
     <div class="table-wrap">
-      <table class="table table-sm table-borderless stack" aria-label="Team events">
+      <table class="table table-sm table-borderless stack" aria-label="Events">
         <thead>
           <tr><th>Time</th><th>Name</th><th>For</th><th>Where</th><th>Shown to</th><th>Conflicts</th>{% if can_add %}<th style="text-align:right">Actions</th>{% endif %}</tr>
         </thead>
@@ -70,6 +71,6 @@
     </div>
   </div>
 {% empty %}
-  <p class="text-muted">{% if has_filters %}No events match these filters.{% else %}No team events yet.{% if can_add %} <a href="{% url 'tournament:team_event_create' slug=tournament.slug %}">Add the first one</a> or <a href="{% url 'tournament:team_event_series' slug=tournament.slug %}">generate a series</a>.{% endif %}{% endif %}</p>
+  <p class="text-muted">{% if has_filters %}No events match these filters.{% else %}No events yet.{% if can_add %} <a href="{% url 'tournament:team_event_create' slug=tournament.slug %}">Add the first one</a> or <a href="{% url 'tournament:team_event_series' slug=tournament.slug %}">generate a series</a>.{% endif %}{% endif %}</p>
 {% endfor %}
 {% endblock %}

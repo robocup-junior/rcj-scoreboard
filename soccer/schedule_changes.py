@@ -467,7 +467,7 @@ def _apply_changes(
             ]
             + [f"{by_pk[pk].code}: {label}." for pk, label in open_grid.items()]
             + [
-                f"{by_pk[pk].code}: this overlaps a team event: {what}."
+                f"{by_pk[pk].code}: this overlaps an event: {what}."
                 for pk, what in open_events.items()
             ]
         )

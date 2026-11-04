@@ -5,14 +5,15 @@
   <td class="stack-title">
     {{ event.name }}
     {% if event.is_cancelled %}<span class="pill danger">Cancelled</span>{% endif %}
-    <div class="small text-muted"><span class="pill mute">{{ event.get_kind_display }}</span></div>
+    <div class="small text-muted"><span class="pill mute">{{ event.get_kind_display }}</span>{% if event.info_only and not event.is_venue %} <span class="pill mute">Info only</span>{% endif %}</div>
   </td>
   <td data-label="For">
-    {% for league in event.leagues.all %}{{ league.abbrev }}{% if not forloop.last %}, {% endif %}{% endfor %}
-    {% if event.leagues.all and event.teams.all %} + {% endif %}
+    {% if event.is_competition_wide %}Whole competition{% else %}
+    {% for d in event.discipline_list %}{{ d|capfirst }}{% if not forloop.last or event.leagues.all or event.teams.all %}, {% endif %}{% endfor %}
+    {% for league in event.leagues.all %}{{ league.abbrev }}{% if not forloop.last or event.teams.all %}, {% endif %}{% endfor %}
     {% if event.teams.all|length == 1 %}{{ event.teams.all.0.name }}{% elif event.teams.all %}{{ event.teams.all|length }} teams{% endif %}
-    {% if not event.leagues.all and not event.teams.all %}<span class="text-muted">nobody yet</span>{% endif %}
-    {% if event.leagues.all %}<div class="small text-muted">{{ event.team_count }} team{{ event.team_count|pluralize }}</div>{% endif %}
+    {% endif %}
+    {% if not event.is_venue %}<div class="small text-muted">{{ event.team_count }} team{{ event.team_count|pluralize }}{% if event.info_only %} &middot; info only{% endif %}</div>{% endif %}
   </td>
   <td data-label="Where">{% if event.place_label %}{{ event.place_label }}{% else %}<span class="text-muted">&ndash;</span>{% endif %}{% if event.field_id and event.place %}<div class="small text-muted">holds {{ event.field.name }}</div>{% endif %}</td>
   <td data-label="Shown to">
