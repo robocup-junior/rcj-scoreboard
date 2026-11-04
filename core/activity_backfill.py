@@ -222,6 +222,21 @@ def retag(entry: LogEntry, resolver: Resolver, tags: Tags, model) -> dict:
     return data
 
 
+def _stamp_skipped(entry: LogEntry) -> LogEntry | None:
+    """A skipped entry marked as handled at this version, so it stops counting as pending.
+
+    The tags themselves stay as they are (``involves`` is only added, empty); a bump of
+    ``TAG_VERSION`` makes the entry a candidate again. Entries without a dict are left alone.
+    """
+    if not isinstance(entry.additional_data, dict):
+        return None
+    data = dict(entry.additional_data)
+    data["tag_v"] = TAG_VERSION
+    data.setdefault("involves", {})
+    entry.additional_data = data
+    return entry
+
+
 def retag_batch(batch: list[LogEntry], report: Report, *, apply: bool) -> int:
     """Re-tag one batch in a transaction; return how many entries changed.
 
@@ -233,6 +248,7 @@ def retag_batch(batch: list[LogEntry], report: Report, *, apply: bool) -> int:
 
     resolver = Resolver()
     by_model: dict[type[Model], list[LogEntry]] = {}
+    stamped: list[LogEntry] = []
     for entry in batch:
         data = entry.additional_data
         model = entry.content_type.model_class()
@@ -244,6 +260,8 @@ def retag_batch(batch: list[LogEntry], report: Report, *, apply: bool) -> int:
             or data.get("scope") == SITE_SCOPE
         ):
             report.skipped[label] += 1
+            if isinstance(data, dict) and data.get("scope") != SITE_SCOPE:
+                stamped.append(entry)
             continue
         by_model.setdefault(model, []).append(entry)
     changed = []
@@ -260,12 +278,14 @@ def retag_batch(batch: list[LogEntry], report: Report, *, apply: bool) -> int:
                 entry.additional_data = retag(entry, resolver, TAGS[model._meta.label], model)
             except ValidationError, TypeError, ValueError:
                 report.skipped[model._meta.label] += 1
+                stamped.append(entry)
                 continue
             report.tagged[model._meta.label] += 1
             if resolver.unresolved:
                 report.unresolved[model._meta.label] += 1
             changed.append(entry)
-    if apply and changed:
+    if apply and (changed or stamped):
+        stamped = [done for entry in stamped if (done := _stamp_skipped(entry)) is not None]
         with transaction.atomic():
-            LogEntry.objects.bulk_update(changed, ["additional_data"])
+            LogEntry.objects.bulk_update([*changed, *stamped], ["additional_data"])
     return len(changed)
