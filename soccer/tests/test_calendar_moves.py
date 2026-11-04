@@ -11,7 +11,7 @@ from django.urls import reverse
 from core.models import TeamEvent
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory
 from soccer.models import Match
-from soccer.schedule_changes import ScheduleChangeError, swap_match_slots
+from soccer.schedule_changes import ScheduleChange, ScheduleChangeError, swap_match_slots
 from soccer.tests.factories import MatchFactory
 from soccer.tests.scheduling_helpers import at, open_field, slot_25
 
@@ -338,6 +338,47 @@ def test_swap_match_slots_service_swaps_and_refuses_unplaced(w):
         swap_match_slots(w.m, unplaced)
     with pytest.raises(ScheduleChangeError):
         swap_match_slots(w.m, w.m)
+
+
+def test_v3_10_a_save_that_does_not_move_the_match_does_not_ask_about_its_event_again(
+    w, tournament
+):
+    from soccer.schedule_changes import change_schedule
+
+    TeamEvent.objects.create(
+        tournament=tournament,
+        name="Interview",
+        kind="interview",
+        starts_at=at(tournament, 9, 5),
+        ends_at=at(tournament, 9, 20),
+        place="Room",
+        visibility="teams",
+    ).teams.set([w.teams["D"]])
+    soft = TeamEvent.objects.create(
+        tournament=tournament,
+        name="Soft",
+        kind="soft",
+        starts_at=at(tournament, 9),
+        ends_at=at(tournament, 9, 25),
+        visibility="draft",
+    )
+    assert soft.pk
+    w.m.refresh_from_db()
+    stay = [ScheduleChange(w.m, w.m.version, w.m.scheduled_start, w.f2)]
+    change_schedule(stay, persist=False)  # no ScheduleChangeError: it already sat on the event
+    # Moving it (even within the event) or to another table asks.
+    other_table = [
+        ScheduleChange(
+            w.m, w.m.version, w.m.scheduled_start, open_field(tournament, name="Table 3")
+        )
+    ]
+    with pytest.raises(ScheduleChangeError) as asked:
+        change_schedule(other_table, persist=False)
+    assert asked.value.needs_confirm and "team_event_overlap" in asked.value.confirm_kinds
+    later = [ScheduleChange(w.m, w.m.version, at(tournament, 9, 10), w.f2)]
+    with pytest.raises(ScheduleChangeError) as asked:
+        change_schedule(later, persist=False, check_grid=False)
+    assert asked.value.needs_confirm
 
 
 # --- events ------------------------------------------------------------------------------------

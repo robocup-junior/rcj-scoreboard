@@ -331,35 +331,56 @@ def short_notice(placement, now=None) -> bool:
     return now <= placement.start < now + threshold
 
 
-def team_event_overlaps(placement, state, tz) -> list[str]:
-    """Team events in the way of a proposed slot: a team of the match, or the table.
+def team_event_overlaps(placement, state, tz, *, teams_and_table=True, referees=True) -> list[str]:
+    """Team events in the way of a proposed slot: a team of the match, or the table, or a
+    referee running one.
 
     A warning, not a refusal: hosts sometimes put a game over an interview on purpose.
+    ``teams_and_table=False`` / ``referees=False`` leave that part out (a save that does not
+    move the match does not ask about an event it was already sitting on).
     """
     match = placement.match
     start = placement.start
     end = start + effective_match_duration(match)
     found = []
-    for label, team_id in (("Home", match.home_team_id), ("Away", match.away_team_id)):
-        for e_start, e_end, name in state.team_events.get(team_id, []):
+    if teams_and_table:
+        for label, team_id in (("Home", match.home_team_id), ("Away", match.away_team_id)):
+            for e_start, e_end, name in state.team_events.get(team_id, []):
+                if start < e_end and e_start < end:
+                    found.append(
+                        f"the {label.lower()} team is in {name} ({e_start.astimezone(tz):%H:%M}-"
+                        f"{e_end.astimezone(tz):%H:%M})"
+                    )
+        for e_start, e_end, name in state.field_events.get(placement.field.pk, []):
             if start < e_end and e_start < end:
                 found.append(
-                    f"the {label.lower()} team is in {name} ({e_start.astimezone(tz):%H:%M}-"
+                    f"{placement.field.name} is held by {name} ({e_start.astimezone(tz):%H:%M}-"
                     f"{e_end.astimezone(tz):%H:%M})"
                 )
-    for e_start, e_end, name in state.field_events.get(placement.field.pk, []):
-        if start < e_end and e_start < end:
-            found.append(
-                f"{placement.field.name} is held by {name} ({e_start.astimezone(tz):%H:%M}-"
-                f"{e_end.astimezone(tz):%H:%M})"
-            )
-    for ref, _role in placement.assignments:
-        for e_start, e_end, name in state.ref_events.get(ref.pk, []):
-            if start < e_end and e_start < end:
-                found.append(
-                    f"{ref} runs {name} ({e_start.astimezone(tz):%H:%M}-{e_end.astimezone(tz):%H:%M})"
-                )
+    if referees:
+        for ref, _role in placement.assignments:
+            for e_start, e_end, name in state.ref_events.get(ref.pk, []):
+                if start < e_end and e_start < end:
+                    found.append(
+                        f"{ref} runs {name} "
+                        f"({e_start.astimezone(tz):%H:%M}-{e_end.astimezone(tz):%H:%M})"
+                    )
     return found
+
+
+def _moves_or_refields(placement) -> bool:
+    """The slot changes, or the match goes to another table: what a team or table event cares about."""
+    match = placement.match
+    return slot_changes(placement) or match.field_id != placement.field.pk
+
+
+def _staffing_changes(placement) -> bool:
+    """A referee is put on the match who was not on it."""
+    match = placement.match
+    if match.pk is None:
+        return True
+    current = {row.referee_id for row in match.match_referees.all()}
+    return any(ref.pk not in current for ref, _role in placement.assignments)
 
 
 def event_overlap_labels(placement, state, tz) -> list[str]:
@@ -468,13 +489,22 @@ def _apply_changes(
     event_confirmed = {}
     soft_confirmed = {}
     for placement in placements:
-        if event_overlaps := team_event_overlaps(placement, state, tz):
+        # Like the rest question: not asked again for a save that leaves the match where it is
+        # (re-staffing a match sitting on an event); a newly added referee is still checked.
+        moves = _moves_or_refields(placement)
+        if event_overlaps := team_event_overlaps(
+            placement,
+            state,
+            tz,
+            teams_and_table=moves,
+            referees=moves or _staffing_changes(placement),
+        ):
             event_confirmed[placement.match.pk] = "; ".join(event_overlaps)
         # Like the rest question: only asked when the match moves, changes slot length or is placed.
         overlaps = blocked_overlaps(placement, state) if slot_changes(placement) else []
         if overlaps:
             confirmed[placement.match.pk] = ", ".join(_block_label(b, tz) for b in overlaps)
-        if soft := soft_blocked_overlaps(placement, state):
+        if (soft := soft_blocked_overlaps(placement, state)) and slot_changes(placement):
             soft_confirmed[placement.match.pk] = ", ".join(_block_label(b, tz) for b in soft)
     for pk, who in rest_short.items():
         rest_confirmed[pk] = who
