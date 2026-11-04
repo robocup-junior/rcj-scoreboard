@@ -393,7 +393,7 @@ def test_the_match_editor_asks_again_when_the_edit_adds_a_warning_kind(host_clie
         )
 
     first = post(9, 25)
-    assert first.status_code == 400 and b"less rest" in first.content
+    assert first.status_code == 400 and b"minimum rest" in first.content
     assert b'name="confirm_kinds" value="team_rest"' in first.content
 
     # Confirm the rest warning, but change the time to 15:00 (Awards) first.
@@ -426,7 +426,7 @@ def test_the_stage_board_shift_also_asks_again_for_an_unseen_kind(host_client, s
     data = {"matches": [match.pk], f"version_{match.pk}": match.version}
     # -25 minutes: 09:25, directly after the team's other match (a rest warning).
     asked = host_client.post(url, {**data, "minutes": "-25"})
-    assert b"less rest" in asked.content
+    assert b"minimum rest" in asked.content
     assert b'name="confirm_kinds" value="team_rest"' in asked.content
     # Confirmed for rest, but a different shift lands in the blocked period.
     shift = (at(tournament, 15) - match.scheduled_start).total_seconds() // 60

@@ -299,7 +299,7 @@ def rest_slots_label(match) -> str:
 
 
 def off_grid_label(placement, state) -> str | None:
-    """Describe an off-grid start, while allowing existing off-grid times to remain."""
+    """Describe an unaligned slot, while allowing existing unaligned times to remain."""
     match = placement.match
     if placement.start == match.scheduled_start:
         return None
@@ -313,7 +313,8 @@ def off_grid_label(placement, state) -> str | None:
     anchor = grid.anchor.astimezone(tz)
     minutes = int(grid.step.total_seconds() // 60)
     return (
-        f"{local:%H:%M} is not on the {league.abbrev} grid ({anchor:%H:%M} + {minutes} min steps)"
+        f"{local:%H:%M} is an unaligned slot: {league.abbrev} slots start at {anchor:%H:%M} "
+        f"in {minutes} min steps"
     )
 
 
@@ -373,7 +374,7 @@ def _apply_changes(
                 grid_confirmed[placement.match.pk] = label
 
     # ``confirmed_kinds`` accepts the warning kinds the host saw; ``accepted_problems`` only
-    # the named ``(match pk, kind)`` pairs. A confirmed rest clash never waves a blocked period.
+    # the named ``(match pk, kind)`` pairs. A confirmed below-minimum-rest warning never waves a blocked period.
     def _accepted(kind, pk):
         return kind in confirmed_kinds or (pk, kind) in accepted_problems
 
@@ -390,8 +391,8 @@ def _apply_changes(
                 for pk, label in open_blocked.items()
             ]
             + [
-                f"{by_pk[pk].code}: the {who} would get less rest than the "
-                f"{rest_slots_label(by_pk[pk])} between matches."
+                f"{by_pk[pk].code}: the {who} would be below minimum rest "
+                f"({rest_slots_label(by_pk[pk])} between matches)."
                 for pk, who in open_rest.items()
             ]
             + [f"{by_pk[pk].code}: {label}." for pk, label in open_grid.items()]
@@ -509,7 +510,7 @@ def change_schedule(
 ):
     """All selected rows change together, or none do. Preview follows the same checks.
 
-    A warning (blocked period, team rest, off-grid) is refused (``needs_confirm``) unless its
+    A warning (blocked period, team rest, unaligned slot) is refused (``needs_confirm``) unless its
     kind is in ``confirmed_kinds``, the kinds the host was shown; a warning of another kind
     asks again. A confirmed placement is logged on the match. ``accepted_problems`` is
     a set of ``(match pk, kind)`` pairs (``schedule_problems.TEAM_REST`` or ``BLOCKED_PERIOD``)

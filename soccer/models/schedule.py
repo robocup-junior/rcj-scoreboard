@@ -112,7 +112,7 @@ class ScheduleTemplate(models.Model):
     )
     rest_suggest_candidates = models.BooleanField(
         default=True,
-        verbose_name="Suggest other slots for a rest clash",
+        verbose_name="Suggest other slots when a match is below minimum rest",
         help_text=(
             "When a match only fits by breaking a team's rest, list several slots to choose "
             "from, not just the earliest."
@@ -120,7 +120,7 @@ class ScheduleTemplate(models.Model):
     )
     rest_spread_evenly = models.BooleanField(
         default=True,
-        verbose_name="Spread rest clashes evenly",
+        verbose_name="Spread below-minimum-rest matches evenly",
         help_text="Prefer the slot that hits teams with the fewest back-to-back matches so far.",
     )
     rest_prefer_low_stakes = models.BooleanField(

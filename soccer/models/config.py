@@ -120,6 +120,15 @@ class SoccerStageConfig(models.Model):
         validators=[MinValueValidator(1)],
         help_text="Swiss only: total rounds intended.",
     )
+    auto_pair_next_round = models.BooleanField(
+        default=False,
+        verbose_name="Pair the next round automatically when all results are in",
+        help_text=(
+            "Swiss only: when the last result of a round is saved, the next round is paired "
+            "at once (never beyond the planned rounds). Its matches stay internal, and a "
+            "to-do reminds you to place and publish them."
+        ),
+    )
     se_bracket_size = models.PositiveIntegerField(
         null=True,
         blank=True,
