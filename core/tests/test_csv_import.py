@@ -31,8 +31,7 @@ def _parse(league, *rows):
     "body, expected",
     [
         (b"\xff\xfe not utf8 \xff\xfe", "UTF-8"),
-        (b"name,country,seed,start_number,mentor_name,mentor_email\n", "members"),
-        ((HEADER + ",extra\n").encode(), "extra"),
+        (b"country,seed\n", "Missing columns: name"),
         (b"name,name,country,seed,start_number,mentor_name,mentor_email,members\n", "Duplicate"),
         (_csv(*[f"Team {i},SK,,,,," for i in range(2001)]).getvalue(), "2000"),
         (_csv("Robo\x00nauts,SK,,,,,").getvalue(), "NUL"),
@@ -241,3 +240,37 @@ def test_old_region_header_is_read_as_regions(league):
 def test_old_region_header_next_to_regions_is_a_duplicate(league):
     body = f"{HEADER},region,regions\nNew Team,SK,,,,,,Germany,Austria\n".encode()
     assert "Duplicate" in " ".join(parse_teams_csv(io.BytesIO(body), league).file_errors)
+
+
+def test_minimal_file_with_organization_alias_and_unknown_columns_is_accepted():
+    league = LeagueFactory(tournament__region="germany")
+    body = b"Team Name,organization,city\nAlice,Gymnasium Nord,Berlin\n"
+    # "Team Name" is not an alias; only a ``name`` column is needed.
+    assert "name" in " ".join(parse_teams_csv(io.BytesIO(body), league).file_errors)
+    body = b"name,organization,city\nAlice,Gymnasium Nord,Berlin\n"
+    result = parse_teams_csv(io.BytesIO(body), league)
+    assert result.file_errors == []
+    assert result.summary == {"create": 1, "update": 0, "error": 0}
+    row = result.rows[0]
+    assert row.data["organizations"] == ["Gymnasium Nord"]
+    assert row.data["country"] == "DE"  # the region has one country
+    assert "country" in row.warnings
+    assert "city" in result.file_warnings[0]
+
+
+def test_name_only_file_without_a_single_country_region_asks_for_country():
+    league = LeagueFactory(tournament__region="global")
+    result = parse_teams_csv(io.BytesIO(b"name\nAlice\n"), league)
+    assert result.rows[0].action == "error"
+    assert "country" in result.rows[0].errors
+
+
+def test_unknown_column_does_not_turn_a_contact_line_into_a_team():
+    league = LeagueFactory(tournament__region="germany")
+    body = (
+        b"name,contact_kind,contact_name,contact_email,note\n"
+        b"Alice,mentor,Ann,ann@example.org,x\n"
+        b",member,Bo,bo@example.org,y\n"
+    )
+    result = parse_teams_csv(io.BytesIO(body), league)
+    assert [r.action for r in result.rows] == ["create", "contact"]

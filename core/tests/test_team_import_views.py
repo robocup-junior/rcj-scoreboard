@@ -67,6 +67,13 @@ def test_upload_access(client_for, league):
     assert b"CSV file" in client_for("host").get(_url("team_import", league)).content
 
 
+def test_example_page_shows_text_and_copy_button(client_for, league):
+    assert_access(client_for, _url("team_import_example", league), anon=404, scorer=403)
+    html = client_for("host").get(_url("team_import_example", league)).content
+    assert b"data-copy-target" in html
+    assert b"name,organizations,contact_kind" in html
+
+
 def test_confirm_is_host_only(client_for, public_tournament, league):
     assert_access(client_for, _url("team_import_confirm", league), method="post", scorer=403)
 
@@ -74,7 +81,7 @@ def test_confirm_is_host_only(client_for, public_tournament, league):
 @pytest.mark.parametrize(
     "kwargs, expected",
     [
-        ({"body": b"name,country\nalice,SK\n"}, b"Missing columns"),
+        ({"body": b"country\nSK\n"}, b"Missing columns"),
         ({"body": b"x" * (1024 * 1024 + 1)}, b"File too large"),
     ],
 )

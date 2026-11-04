@@ -166,6 +166,11 @@ league_patterns = [
     path("teams/<int:pk>/reminders/", team.TeamRemindersView.as_view(), name="team_reminders"),
     path("teams/import/", team_import.TeamImportUploadView.as_view(), name="team_import"),
     path(
+        "teams/import/example/",
+        team_import.TeamImportExampleView.as_view(),
+        name="team_import_example",
+    ),
+    path(
         "teams/import/template.csv",
         team_import.TeamImportTemplateView.as_view(),
         name="team_import_template",
