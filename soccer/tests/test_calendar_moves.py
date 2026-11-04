@@ -558,3 +558,9 @@ def test_v3_14_the_archive_lock_answers_423_with_a_reason_the_page_can_read(host
     r = post(host_client, api("calendar_move", w.t), move_payload(w, w.m, "11:05", w.f2))
     assert r.status_code == 423
     assert r.json()["reason"] == "archived" and r.json()["ok"] is False
+
+
+def test_v3_15_a_swap_target_that_is_gone_is_a_404_not_a_500(host_client, w):
+    payload = swap_payload(w.m, w.o)
+    payload["b"] = w.o.pk + 9999
+    assert post(host_client, api("calendar_swap", w.t), payload).status_code == 404

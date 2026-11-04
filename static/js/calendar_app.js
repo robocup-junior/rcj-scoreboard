@@ -594,7 +594,8 @@
       const faded = matchState(m) === 'grey';
       if (t.mark && t.mark.level === 'swap' && t.mark.swap) {
         const other = MATCH['match:' + t.mark.swap];
-        await write(D.urls.swap, { a: m.id, b: other.id, versions: { a: m.version, b: other.version }, faded: faded || (other && matchState(other) === 'grey') });
+        if (!other) { toast('The match in that slot is gone. The calendar was reloaded.', 'bad'); await reload(); return; }
+        await write(D.urls.swap, { a: m.id, b: other.id, versions: { a: m.version, b: other.version }, faded: faded || matchState(other) === 'grey' });
       } else {
         await write(D.urls.move, { match: m.id, version: m.version, start: when, table: t.col.id, faded, stage: STAGE });
       }
