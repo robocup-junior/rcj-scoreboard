@@ -72,7 +72,10 @@ def test_a_review_file_is_only_served_under_its_own_material_url(client, host, l
     kwargs = {"team_pk": team.pk, "file_pk": stored.pk}
     served = client.get(_review_url(league, "file", "tdp", **kwargs))
     assert served.status_code == 200
-    served.close()  # the streamed file handle, or a later test trips over the leak
+    # Close only the streamed file handle: ``served.close()`` fires request_finished, which closes
+    # the test's database connection (PostgreSQL then fails the next request).
+    for closer in served._resource_closers:
+        closer()
     assert client.get(_review_url(league, "file", "poster", **kwargs)).status_code == 404
 
 
