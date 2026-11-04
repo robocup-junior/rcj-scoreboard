@@ -8,6 +8,7 @@ from core.roles import Cap
 from core.team_reach import attach_reach
 from core.todo import TodoContext, league_todo, next_step
 from soccer import publishing, run_state
+from soccer.published import published_view
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
 from soccer.scoring import result_text
 from soccer.views import autoplace
@@ -71,7 +72,7 @@ def _initials(person):
     return (first + last).upper()
 
 
-def _row(match, cap=None):
+def _row(match, cap=None, *, public=False):
     initials = (_initials(mr.referee) for mr in match.match_referees.all())
     has_result = match.home_goals is not None and match.away_goals is not None
     return {
@@ -80,8 +81,8 @@ def _row(match, cap=None):
         "away_team": match.away_team if match.away_team_id else None,
         "status": match.status,
         "status_display": match.status_label,
-        "home_label": match.home_label,
-        "away_label": match.away_label,
+        "home_label": match.public_home_label if public else match.home_label,
+        "away_label": match.public_away_label if public else match.away_label,
         "field_name": match.field.name if match.field_id else "",
         "scheduled_start": match.scheduled_start,
         "is_unplaced": match.is_unscheduled,
@@ -90,21 +91,31 @@ def _row(match, cap=None):
     }
 
 
-def stage_match_sections(stage, *, with_reach=False):
+def stage_match_sections(stage, *, with_reach=False, public=False):
     """``(matches, [(title, rows)])`` for the stage's non-bye matches, in sequence order.
 
     ``with_reach`` also loads the teams' Discord/phone contacts in one query (#384).
+    ``public`` is for callers without ``schedule.view``: only published matches, as the
+    published version shows them (snapshot values, hidden placeholders as "Opponent to be
+    decided"); internal matches and unpublished changes never reach them.
     """
+    queryset = Match.objects.filter(stage=stage, is_bye=False)
+    if public:
+        queryset = queryset.published()
     matches = list(
-        Match.objects.filter(stage=stage, is_bye=False)
-        .select_related("stage_round", "home_team", "away_team", "field")
+        queryset.select_related("stage_round", "home_team", "away_team", "field")
         .prefetch_related("match_referees__referee")
         .order_by("sequence", "id")
     )
+    if public:
+        matches = published_view(matches)
     if with_reach:
         attach_reach(t for m in matches for t in (m.home_team, m.away_team) if t is not None)
     cap = stage.league.goal_diff_cap
-    return matches, [(title, [_row(m, cap) for m in ms]) for title, ms in _sections(stage, matches)]
+    return matches, [
+        (title, [_row(m, cap, public=public) for m in ms])
+        for title, ms in _sections(stage, matches)
+    ]
 
 
 def unplaced_count(matches) -> int:

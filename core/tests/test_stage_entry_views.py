@@ -17,6 +17,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from core.views import stage_entry as stage_entry_views
+from soccer import publishing
 from soccer.fixtures import generate_round_robin, generate_swiss_round
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match, SoccerStageConfig
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
@@ -650,12 +651,42 @@ def test_list_shows_fixtures_per_round_with_unplaced_reason(client_for, swiss_st
     assert reverse("soccer:stage_progress", kwargs={**kwargs, "pk": swiss_stage.pk}) in body
 
 
-def test_list_fixtures_hide_host_links_from_the_public(client_for, swiss_stage):
+def test_list_fixtures_hide_host_links_from_the_public(client_for, swiss_stage, public_tournament):
+    publishing.set_visibility(
+        public_tournament,
+        Match.objects.filter(stage=swiss_stage).values_list("pk", flat=True),
+        "publish",
+    )
     body = client_for("anon").get(_url("entry_list", swiss_stage)).content.decode()
     assert "Fixtures · 2 matches" in body
     assert "Not scheduled yet" in body
     assert _url("stage_autoplace_confirm", swiss_stage) not in body
     assert "Open Progress" not in body
+
+
+def test_list_fixtures_leak_no_internal_match_to_the_public(
+    client_for, swiss_stage, public_tournament
+):
+    """V8-1: the public panel is the published version: no internal match, no unpublished
+    change, no hidden placeholder."""
+    first, second = Match.objects.filter(stage=swiss_stage).order_by("pk")
+    with unlogged_writes("test data: placeholders and a working-only change"):
+        first.home_placeholder, first.away_placeholder = "Winner of SECRET1", "Loser of SECRET1"
+        first.home_team = first.away_team = None
+        first.hide_placeholders = True
+        first.save()
+        second.save()
+    publishing.set_visibility(public_tournament, [first.pk], "publish")
+    kept_name = second.home_team.name
+    for client in (client_for("anon"), client_for("viewer")):
+        body = client.get(_url("entry_list", swiss_stage)).content.decode()
+        assert "Fixtures · 1 match" in body
+        assert second.code not in body.split('id="fixtures"')[1]
+        assert "SECRET1" not in body
+        assert "Opponent to be decided" in body
+    # The host still sees both, with the working values.
+    host = client_for("host").get(_url("entry_list", swiss_stage)).content.decode()
+    assert second.code in host and kept_name in host
 
 
 def test_list_fixtures_show_kickoff_and_field_once_placed(
