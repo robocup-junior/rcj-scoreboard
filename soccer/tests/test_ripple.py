@@ -90,7 +90,9 @@ def test_apply_moves_everything_and_logs_one_entry_per_moved_match(host_client, 
 def test_leave_flagged_applies_and_shows_in_the_schedule_scan(host_client, stage, chain):
     result = ripple.preview(stage, _select(chain[:1]), 25)
 
-    host_client.post(_url(stage), {"action": "apply", "token": result.token})
+    host_client.post(
+        _url(stage), {"action": "apply", "token": result.token, "confirm_blocked": "1"}
+    )
 
     chain[0].refresh_from_db()
     assert chain[0].scheduled_start == at(stage.league.tournament, 9, 25)
@@ -128,7 +130,9 @@ def test_a_flagged_match_that_changed_since_the_preview_refuses_the_shift(
         Match.objects.filter(pk=chain[1].pk).update(version=chain[1].version + 1)
 
     response = host_client.post(
-        _url(stage), {"action": "apply", "token": result.token}, follow=True
+        _url(stage),
+        {"action": "apply", "token": result.token, "confirm_blocked": "1"},
+        follow=True,
     )
 
     chain[0].refresh_from_db()
@@ -185,7 +189,9 @@ def test_an_off_grid_shift_is_previewed_and_confirmed_when_applied(host_client, 
     assert response.status_code == 200
     assert b"Unaligned slot" in response.content
     assert b"Confirm with Shift anyway" in response.content
-    applied = host_client.post(_url(stage), {"action": "apply", "token": result.token})
+    applied = host_client.post(
+        _url(stage), {"action": "apply", "token": result.token, "confirm_blocked": "1"}
+    )
     assert applied.status_code == 302
     chain[0].refresh_from_db()
     assert chain[0].scheduled_start == at(stage.league.tournament, 9, 5)
@@ -246,3 +252,12 @@ def test_a_shift_to_under_the_threshold_from_now_is_previewed_and_can_be_applied
     assert response.status_code == 302
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 9)
+
+
+def test_v1_12_leaving_a_problem_flagged_needs_the_confirm_button(host_client, stage, chain):
+    result = ripple.preview(stage, _select(chain[:1]), 25)
+
+    host_client.post(_url(stage), {"action": "apply", "token": result.token})
+
+    chain[0].refresh_from_db()
+    assert chain[0].scheduled_start == at(stage.league.tournament, 9)  # nothing moved
