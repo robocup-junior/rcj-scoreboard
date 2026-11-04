@@ -214,6 +214,15 @@ def test_problem_scan_calls_soft_a_warning_and_blocked_an_error(tournament, stag
     assert found[inside_hard.pk].severity == "error"
 
 
+def test_v3_11_the_problem_scan_ignores_an_info_only_soft_block(tournament, stage):
+    scheduled_match(stage, field=open_field(tournament), start=at(tournament, 9, 10))
+    block = soft(tournament, T(9), T(9, 45))
+    assert [p.kind for p in problems.detect(tournament)] == [problems.SOFT_BLOCK]
+    block.info_only = True
+    block.save(update_fields=["info_only"])
+    assert problems.detect(tournament) == []
+
+
 # --- the lunch cascade stays out of it ----------------------------------------------------
 
 
@@ -242,3 +251,59 @@ def test_a_soft_confirmation_does_not_cover_a_blocked_period_it_never_showed(sta
     assert again.value.confirm_kinds == {problems.SOFT_BLOCK, problems.BLOCKED_PERIOD}
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 12)
+
+
+# --- V3-5: multi-day and overnight blocks ---------------------------------------------------
+
+
+def _long_block(tournament, start, end, kind="blocked", **kwargs):
+    import zoneinfo
+
+    from core.models import TeamEvent
+
+    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    day = tournament.start_date
+    return TeamEvent.objects.create(
+        tournament=tournament,
+        name="Closure",
+        kind=kind,
+        starts_at=datetime.datetime.combine(day + datetime.timedelta(days=start[0]), start[1], tz),
+        ends_at=datetime.datetime.combine(day + datetime.timedelta(days=end[0]), end[1], tz),
+        grid_after="restart" if kind == "blocked" else "",
+        visibility="public" if kind == "blocked" else "draft",
+        **kwargs,
+    )
+
+
+def test_v3_5_auto_place_keeps_out_of_an_overnight_block_that_ends_on_the_day(
+    tournament, league, stage
+):
+    open_field(tournament, end=T(13))
+    _long_block(tournament, (-1, T(22)), (0, T(10)))  # 22:00 the evening before until 10:00
+    matches, report = place(stage, 2)
+    for start in starts(*matches):
+        assert start is not None and start >= at(tournament, 10)
+    assert report.unplaced == []
+
+
+def test_v3_5_a_block_covers_every_day_it_spans_and_soft_ones_too(tournament, league, stage):
+    from soccer.scheduling import _build_preload, _day_blocks, _day_soft_blocks
+
+    _long_block(tournament, (-1, T(22)), (1, T(8)))
+    _long_block(tournament, (0, T(20)), (2, T(0)), kind="soft")  # ends at midnight: not day 3
+    state = _build_preload(stage)
+    day = tournament.start_date
+    one = datetime.timedelta(days=1)
+    assert [len(_day_blocks(league, day + n * one, state)) for n in (-2, -1, 0, 1, 2)] == [
+        0,
+        1,
+        1,
+        1,
+        0,
+    ]
+    assert [len(_day_soft_blocks(league, day + n * one, state)) for n in (-1, 0, 1, 2)] == [
+        0,
+        1,
+        1,
+        0,
+    ]

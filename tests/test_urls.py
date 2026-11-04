@@ -55,7 +55,7 @@ EXPECTED_GATES = {
         "tournament:team_event_delete",
         "tournament:team_event_edit",
     },
-    "CapabilityRequiredMixin(SCHEDULE_VIEW; has_required_role=_ObjectAction; capability_league=_ObjectAction)": {
+    "CapabilityRequiredMixin(SCHEDULE_EDIT; has_required_role=_ObjectAction; capability_league=_ObjectAction)": {
         "tournament:ical_link_revoke",
         "tournament:ical_link_rotate",
     },

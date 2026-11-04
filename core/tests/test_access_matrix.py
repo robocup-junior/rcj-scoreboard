@@ -244,8 +244,8 @@ CAPABILITIES = {
     "tournament:ical_links": CapabilityRule(Cap.SCHEDULE_VIEW, None),
     "tournament:ical_link_create": CapabilityRule(Cap.SCHEDULE_VIEW, None),
     # A link's own league decides (the whole-event link: hosts only, tested in test_ical_export.py).
-    "tournament:ical_link_rotate": CapabilityRule(Cap.SCHEDULE_VIEW, "league"),
-    "tournament:ical_link_revoke": CapabilityRule(Cap.SCHEDULE_VIEW, "league"),
+    "tournament:ical_link_rotate": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
+    "tournament:ical_link_revoke": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "tournament:team_event_list": CapabilityRule(Cap.SCHEDULE_VIEW, None, post=Cap.SCHEDULE_EDIT),
     "tournament:team_event_create": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:team_event_people": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
