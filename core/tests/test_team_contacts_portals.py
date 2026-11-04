@@ -444,11 +444,7 @@ def test_staff_portal_buttons_and_scope(client_for, contact_team):
     slug = team.league.tournament.slug
     url = reverse("rescue:cabinet_team", kwargs={"slug": slug, "team_pk": team.pk})
     body = client_for("host").get(url).content
-    assert (
-        b"Open as host" in body
-        and b"Copy portal link" in body
-        and b"Regenerate link" in body
-    )
+    assert b"Open as host" in body and b"Copy portal link" in body and b"Regenerate link" in body
     committee_user = UserFactory()
     StaffGrant.objects.create(
         user=committee_user, tournament=team.league.tournament, role="rescue.committee"

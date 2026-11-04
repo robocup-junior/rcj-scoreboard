@@ -311,4 +311,3 @@ def test_knockout_without_results_keeps_the_empty_state(client, public_tournamen
     html = body(client, _played_final(public_tournament, finish=False))
     assert "No results recorded yet" in html
     assert "Final ranking" not in html and "Ranking so far" not in html
-
