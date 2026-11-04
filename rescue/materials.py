@@ -11,7 +11,7 @@ from django.contrib.auth.views import redirect_to_login
 from django.db import transaction
 from django.db.models import Count
 from django.http import Http404
-from django.shortcuts import redirect
+from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.generic import TemplateView, View
 
@@ -456,6 +456,13 @@ class MaterialConfigView(RescueDocumentConfigView):
             )
         return league, config
 
+    def get(self, request, *args, **kwargs):
+        # Opening a material that is not set up shows its defaults unsaved: nothing is
+        # created (and so nothing reaches the teams) until the host saves (V4-3).
+        league, config = self._existing_config()
+        form = self._form_class()(instance=config, tournament=self.tournament)
+        return render(request, self.template_name, self._context(league, config, form))
+
     def post(self, request, *args, **kwargs):
         if request.POST.get("action") == "load_template":
             league, config = self._get_or_create_config()
@@ -482,6 +489,7 @@ class MaterialConfigView(RescueDocumentConfigView):
                 "material_label": CATALOGUE[self._kind()].label,
                 "hub_url": reverse("materials:hub", kwargs={"slug": self.tournament.slug}),
                 "teams_url": None,
+                "not_set_up": config.pk is None,
                 "review_links": [
                     (label, review_path(page, self.tournament, league, kind=self._kind()))
                     for label, page in (

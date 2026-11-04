@@ -18,7 +18,9 @@
 {{ builder_blocks|json_script:"blocks-data" }}
 
 {% if read_only %}<p class="muted">This tournament is archived, so the config is read-only.</p>{% endif %}
-{% if material %}
+{% if material and not_set_up %}
+<p class="muted">This material is not set up yet. These are the starting values; nothing is created, and teams see nothing, until you save.</p>
+{% elif material %}
 <div class="panel mb-3">
   <div class="panel-body d-flex flex-wrap gap-2 align-items-center">
     {% for label, url in review_links %}<a class="btn btn-outline-secondary" href="{{ url }}">{{ label }}</a>{% endfor %}
@@ -46,7 +48,7 @@
       <input type="hidden" name="blocks_editor" value="visual" data-editor-mode>
       {% include "rescue/_block_builder.html" with builder_auto_id=form.blocks_json.auto_id json_name="blocks_json" %}
 
-      {% if not read_only %}<button type="submit" class="btn btn-primary mt-3">Save</button>{% endif %}
+      {% if not read_only %}<button type="submit" class="btn btn-primary mt-3">{% if not_set_up %}Set up{% else %}Save{% endif %}</button>{% endif %}
     </form>
   </div>
 </div>
