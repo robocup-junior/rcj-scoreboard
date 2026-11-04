@@ -12,6 +12,11 @@ Rules, all in this module:
 * One ``UPDATE`` per action under the tournament lock; ``Match.version`` is not bumped
   (visibility is not result data, a bump would make live scoring see false conflicts). One
   audit entry per match is written with ``log_bulk``.
+* Publishing stores the published snapshot (``soccer.published``): what teams, the public, the
+  feeds and the notifications read. Saving a published match changes the working values only;
+  "Publish changes" (``publish_changes``, per stage, round or tournament) copies them over. The
+  planner compares each person's last known state with the snapshot, so change notices go out
+  when a snapshot changes, never on a plain save.
 * ``published_at`` is the change marker: set on publish and republish, cleared on unpublish.
 * The first publish in a tournament (and every later one, idempotently) queues the welcome
   mail of the host-recorded contacts (``core.notifications.optin.queue_pending_welcomes``).
@@ -31,6 +36,7 @@ from core.archive import lock_tournament
 from core.audit import log_bulk
 from core.visibility import Visibility
 from soccer.models import Match
+from soccer.published import CHANGED, snapshot_of
 
 PUBLISH = "publish"
 UNPUBLISH = "unpublish"
@@ -47,19 +53,27 @@ class PublishResult:
 
 
 def _update(rows, fields: dict, actor=None) -> None:
-    """One UPDATE for ``rows`` and one audit entry per row (``update()`` skips the signals)."""
+    """Write ``fields`` to ``rows`` and log one audit entry per row (``update()`` skips the
+    signals). A value may be a callable taking the match (the snapshot differs per row)."""
     rows = list(rows)
     if not rows:
         return
     before = {m.pk: {name: getattr(m, name) for name in fields} for m in rows}
-    Match.objects.filter(pk__in=[m.pk for m in rows]).update(**fields)
+    after = {m.pk: {n: v(m) if callable(v) else v for n, v in fields.items()} for m in rows}
+    if any(callable(v) for v in fields.values()):
+        for m in rows:
+            for name, value in after[m.pk].items():
+                setattr(m, name, value)
+        Match.objects.bulk_update(rows, list(fields))
+    else:
+        Match.objects.filter(pk__in=[m.pk for m in rows]).update(**fields)
     log_bulk(
         rows,
         action=LogEntry.Action.UPDATE,
         actor=actor,
         changes_for=lambda m: {
             name: [str(before[m.pk][name]), str(value)]
-            for name, value in fields.items()
+            for name, value in after[m.pk].items()
             if before[m.pk][name] != value
         },
     )
@@ -113,6 +127,9 @@ def set_visibility(tournament, match_ids, action: str, *, actor=None, stage=None
             if action == REPUBLISH and not match.is_published:
                 continue
             if action == PUBLISH and match.is_published:
+                # Publishing a published match publishes its changes (nothing if it has none).
+                if match.publish_state == CHANGED or match.published_snapshot is None:
+                    todo.append(match)
                 continue
             if reason := _skip_reason(match):
                 result.skipped.append(f"{_label(match)}: {reason}")
@@ -123,6 +140,7 @@ def set_visibility(tournament, match_ids, action: str, *, actor=None, stage=None
             fields = {
                 "visibility": Visibility.PUBLISHED if publishing else Visibility.INTERNAL,
                 "published_at": now if publishing else None,
+                "published_snapshot": snapshot_of if publishing else None,
                 # Answering the host's question by hand settles it.
                 "publish_prompt_pending": False,
             }
@@ -131,6 +149,31 @@ def set_visibility(tournament, match_ids, action: str, *, actor=None, stage=None
             if publishing:
                 _after_publish(tournament)
     return result
+
+
+def changed_matches(tournament, *, stage=None, match_ids=None) -> list[Match]:
+    """Published matches whose working values differ from the published snapshot."""
+    rows = Match.objects.published().filter(stage__league__tournament=tournament)
+    if stage is not None:
+        rows = rows.filter(stage=stage)
+    if match_ids is not None:
+        rows = rows.filter(pk__in=list(match_ids))
+    return [
+        m for m in rows.select_related("stage__league").order_by("pk") if m.publish_state == CHANGED
+    ]
+
+
+def changed_count(tournament, *, stage=None) -> int:
+    return len(changed_matches(tournament, stage=stage))
+
+
+def publish_changes(tournament, *, stage=None, match_ids=None, actor=None) -> PublishResult:
+    """Copy the working values of every published match with unpublished changes into its
+    snapshot: the one moment its teams and followers hear about it. ``stage`` or ``match_ids``
+    (a round) narrow it; neither means the whole tournament. Matches without changes are left
+    alone (no new snapshot, no notice)."""
+    ids = [m.pk for m in changed_matches(tournament, stage=stage, match_ids=match_ids)]
+    return set_visibility(tournament, ids, PUBLISH, actor=actor, stage=stage)
 
 
 def _after_publish(tournament) -> None:
@@ -207,7 +250,14 @@ def publish_quietly(matches) -> int:
     """Publish a queryset of matches without the welcome mail: for seeding the demo and the
     CatiGoal replay, where the schedule is already public elsewhere. Still audited."""
     rows = list(matches.filter(visibility=Visibility.INTERNAL))
-    _update(rows, {"visibility": Visibility.PUBLISHED, "published_at": timezone.now()})
+    _update(
+        rows,
+        {
+            "visibility": Visibility.PUBLISHED,
+            "published_at": timezone.now(),
+            "published_snapshot": snapshot_of,
+        },
+    )
     return len(rows)
 
 

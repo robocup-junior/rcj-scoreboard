@@ -291,9 +291,12 @@ def test_a_longer_slot_runs_through_the_conflict_check(stage):
     tournament = stage.league.tournament
     field = open_field(tournament)
     match = scheduled_match(stage, field=field, duration=None)
-    scheduled_match(
+    other = scheduled_match(
         StageFactory(league=stage.league), field=field, start=at(tournament, 9, 40), duration=None
     )
+    for legacy in (match, other):  # new matches get a duration; legacy rows may be null
+        legacy.duration = None
+        legacy.save()
     with pytest.raises(ScheduleChangeError) as error:
         change_schedule(
             [ScheduleChange(match, match.version, match.scheduled_start, field, None, 50 * MIN)]

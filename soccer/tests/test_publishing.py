@@ -3,6 +3,7 @@ table, hide placeholders, the "publish this one too?" prompt, teams seeing publi
 only, derived stage completion and the welcome mail at the first publish."""
 
 import datetime as dt
+import re
 
 import pytest
 from auditlog.models import LogEntry
@@ -158,9 +159,16 @@ def test_the_publish_table_lists_matches_with_checkboxes(host_client, world):
     html = response.content.decode()
     assert response.status_code == 200
     assert f'name="matches" value="{first.pk}"' in html
-    for label in ("Publish selected", "Unpublish selected", "Republish selected"):
+    for label in (
+        "Publish",
+        "Make internal",
+        "Hide placeholders",
+        "Show placeholders",
+        "Publish all",
+    ):
         assert label in html
-    assert "Hide placeholders" in html and "Internal" in html
+    assert 'id="publish-verb"' in html and "Internal" in html
+    assert " disabled" in re.search(r'<button[^>]*id="publish-selected"[^>]*>', html).group(0)
 
 
 def test_the_table_publishes_unpublishes_and_republishes_the_selection(host_client, world):
@@ -173,6 +181,11 @@ def test_the_table_publishes_unpublishes_and_republishes_the_selection(host_clie
     host_client.post(page, {"action": "publish", "matches": [a.pk, b.pk]})
     host_client.post(page, {"action": "unpublish", "matches": [b.pk]})
     host_client.post(page, {"action": "republish", "matches": [a.pk]})
+    # The split button: the dropdown's verb is applied to the ticked rows.
+    host_client.post(page, {"action": "selected", "verb": "unpublish", "matches": [a.pk]})
+    a.refresh_from_db()
+    assert not a.is_published
+    host_client.post(page, {"action": "selected", "verb": "publish", "matches": [a.pk]})
     a.refresh_from_db()
     b.refresh_from_db()
     assert a.is_published and not b.is_published
@@ -202,17 +215,21 @@ def test_placeholders_are_shown_by_default_and_hidden_per_match(world, host_clie
     assert title() == ["Soccer vs Winner SF1"]
 
     page = url("stage_publish", world)
-    host_client.post(page, {"action": "hide_placeholders", "row": [row.pk], "hide": [row.pk]})
+    host_client.post(page, {"action": "selected", "verb": "hide_placeholders", "matches": [row.pk]})
     row.refresh_from_db()
     assert row.hide_placeholders
+    # A working change: teams keep seeing the published text until it is published.
+    assert title() == ["Soccer vs Winner SF1"]
+    publishing.publish_changes(world.t)
     assert title() == ["Soccer vs Opponent to be decided"]
     # Once the slot is filled, the team shows whatever the flag says.
     row.refresh_from_db()
     row.away_team = world.rival
     row.save()
+    publishing.publish_changes(world.t)
     assert title() == ["Soccer vs Rival"]
 
-    host_client.post(page, {"action": "hide_placeholders", "row": [row.pk]})
+    host_client.post(page, {"action": "selected", "verb": "show_placeholders", "matches": [row.pk]})
     row.refresh_from_db()
     assert not row.hide_placeholders
 

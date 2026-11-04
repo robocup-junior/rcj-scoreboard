@@ -27,6 +27,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from soccer import ical as soccer_ical
+from soccer import publishing
 from soccer.models import ScheduleTemplate
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory, report_match
 from soccer.views.display import upcoming_matches
@@ -49,6 +50,16 @@ COLUMNS = (
 MATRIX = {
     "Match, published": ("yes", "yes", "yes", "yes", "yes", "yes", "yes"),
     "Match, internal": ("no", "no", "yes", "no", "no", "no", "no"),
+    # "published": the values as published; "working": the values staff are editing.
+    "Match, published, with unpublished changes": (
+        "published",
+        "published",
+        "working",
+        "published",
+        "published",
+        "published",
+        "published",
+    ),
     "Placeholder slot, shown (published match)": ("named",) * 7,
     "Placeholder slot, hidden (published match)": (
         "generic",
@@ -146,6 +157,14 @@ def _block(w, *, public):
 
 
 def _build(w, row):
+    if row.startswith("Match, published, with unpublished changes"):
+        match = _match(w, visibility="published")
+        # The working copy moves to a new opponent; the published snapshot stays with "Rival".
+        publishing.set_visibility(w["t"], [match.pk], publishing.PUBLISH)
+        match.refresh_from_db()
+        match.away_team = TeamFactory(league=w["league"], name="Newcomer")
+        match.save()
+        return "match", match
     if row.startswith("Match, "):
         return "match", _match(w, visibility=row.split(", ")[1])
     if row.startswith("Placeholder slot, shown"):
@@ -163,9 +182,14 @@ def _build(w, row):
     return "standings", match
 
 
-def _verdict(kind, texts, *, named=None):
-    """``yes``/``no``, or ``named``/``generic`` when the row is about a placeholder slot."""
+def _verdict(kind, texts, *, named=None, changed=False):
+    """``yes``/``no``, ``named``/``generic`` for a placeholder slot, ``published``/``working``
+    for a match with unpublished changes (which opponent the reader shows)."""
     joined = " | ".join(texts)
+    if changed:
+        if "Newcomer" in joined:
+            return "working"
+        return "published" if "Rival" in joined else "no"
     if named is None:
         return "yes" if texts else "no"
     if not texts:
@@ -290,7 +314,7 @@ def probe(w, row, column):
         texts = _staff_texts(w, kind, obj)
     else:
         texts = _public_texts(w, kind, obj) or []
-    return _verdict(kind, texts, named=named)
+    return _verdict(kind, texts, named=named, changed="unpublished changes" in row)
 
 
 CELLS = [(row, column) for row in MATRIX for column in COLUMNS]

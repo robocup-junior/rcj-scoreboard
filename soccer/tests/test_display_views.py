@@ -94,6 +94,9 @@ def test_partition_splits_live_upcoming_and_overdue(stage):
 def test_null_duration_uses_the_tournament_slot_length(tournament, stage):
     # Live at minute 20: inside the 25-minute template default, past a 15-minute guess.
     unset = at(-20, stage=stage, duration=None)
+    # New matches get a duration at creation; legacy rows may still be null.
+    unset.duration = None
+    unset.save()
     assert partition_now_playing([unset], timezone.now()) == ([unset], [])
 
     template = tournament.schedule_template

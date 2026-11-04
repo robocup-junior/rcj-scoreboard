@@ -193,6 +193,24 @@ def test_reimport_syncs_republished_fixture(actor, edit, synced):
     assert _versions() == {**before, match.pk: before[match.pk] + 1}
 
 
+def test_reimport_leaves_the_published_snapshot_alone(actor):
+    """P-5: an import updates the working values; the match reads published with changes."""
+    _import(actor, "RCJE26")
+    match = _match("rcje26", 1)
+    snapshot = match.published_snapshot
+    assert snapshot is not None and match.publish_state == "published"
+    assert snapshot["duration"] is not None  # fixed at creation
+    _import(
+        actor,
+        "RCJE26",
+        feed("RCJE26", edit_matches=_republish(1, start="2099-01-01T09:00:00")),
+    )
+    match.refresh_from_db()
+    assert match.scheduled_start.year == 2099
+    assert match.published_snapshot == snapshot
+    assert match.publish_state == "changed"
+
+
 @pytest.mark.parametrize("edit", [None, _republish_all])
 def test_refresh_without_fixture_changes_keeps_every_version(actor, edit):
     """A re-published but otherwise identical feed must not 409 a referee app."""

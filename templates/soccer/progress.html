@@ -20,6 +20,7 @@
 
 {% block tournament_content %}
   {% include "soccer/_publish_prompt.html" %}
+  {% include "soccer/_unpublished_banner.html" %}
   {% if autoplace_report %}
     {% include "stage/autoplace_report.html" with report=autoplace_report %}
   {% elif unscheduled_count and "schedule.edit" in caps %}

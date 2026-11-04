@@ -14,6 +14,17 @@ this table and the code disagree.
   round or a stage is a bulk action over its matches (`soccer.publishing`); nothing is stored
   per round or stage. `Match.published_at` is the change marker (set on publish and republish,
   cleared on unpublish).
+- **Publishing with unpublished changes (2026-11-04).** Publishing stores a *snapshot* of what
+  teams and the public see: start time, duration, table, the two teams or placeholders,
+  `hide_placeholders` and whether the match is cancelled (`Match.published_snapshot`,
+  `soccer.published`). Referee assignments, results and comments are not in it. A match is in
+  one of three states: *internal* (never published, or unpublished: the snapshot is removed),
+  *published* (the snapshot equals the working values) and *published, with unpublished changes*
+  (they differ). Staff pages show the working values and mark the difference; every reader in
+  the table below, notifications included, reads the snapshot. Saving a published match changes
+  only the working values and sends nothing. "Publish changes (N)" (per stage, round or
+  tournament, in the publish table) copies them into the snapshot, and that is the moment
+  followers are told: the planner compares each person's last known state with the snapshot.
 - **Team events** use the same two values (`TeamEvent.visibility`). Their old "teams" level
   became *published*.
 - **Event blocks** keep their yes/no `public` flag: *public* means published here. Only
@@ -29,11 +40,14 @@ this table and the code disagree.
 
 `yes`: shown. `no`: not shown. `n/a`: the output has no such thing. `named`: a slot with no team
 shows its placeholder ("Winner SF1"). `generic`: it shows "Opponent to be decided".
+`published`: the match as it was published (the snapshot). `working`: the match as staff are
+editing it now.
 
 | Kind of thing | Public schedule | Team portal | Staff pages | Notifications | Team iCal | Referee iCal | Public pages |
 |---|---|---|---|---|---|---|---|
 | Match, published | yes | yes | yes | yes | yes | yes | yes |
 | Match, internal | no | no | yes | no | no | no | no |
+| Match, published, with unpublished changes | published | published | working | published | published | published | published |
 | Placeholder slot, shown (published match) | named | named | named | named | named | named | named |
 | Placeholder slot, hidden (published match) | generic | generic | named | generic | generic | named | generic |
 | Team event, published | yes | yes | yes | yes | yes | yes | yes |
@@ -46,7 +60,7 @@ Columns, and the reader each one runs:
 
 - **Public schedule:** `core.team_schedule.team_schedule(public=True)`, the public team page.
 - **Team portal:** `team_schedule(public=False)`, My teams and the team portal.
-- **Staff pages:** the league page's "Up next" for a host, the team-event list, the event-block
+- **Staff pages:** the schedule and publish pages and the league page's "Up next" for a host, the team-event list, the event-block
   list, the stage standings.
 - **Notifications:** the planner's providers (`core.notifications.items`,
   `core.team_events_notify`). Notifications only ever concern published items.

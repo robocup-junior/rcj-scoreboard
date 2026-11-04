@@ -214,6 +214,9 @@ class Match(models.Model):
     # Set when a match was added to a round whose other matches are all published: the host
     # is asked "Publish this one too?" (see ``soccer.publishing``) until they answer.
     publish_prompt_pending = models.BooleanField(default=False)
+    # What teams and the public see (``soccer.published``): written on publish, cleared on
+    # unpublish. Staff can change the working values without touching it.
+    published_snapshot = models.JSONField(null=True, blank=True)
 
     version = models.PositiveIntegerField(default=0)
     external_ref = models.JSONField(default=dict, blank=True)
@@ -290,12 +293,30 @@ class Match(models.Model):
         return self.code or f"Match #{self.pk or '?'}"
 
     def save(self, *args, **kwargs):
+        if getattr(self, "_published_view", False):
+            raise RuntimeError("A published view of a match is read-only; save the real row.")
         self.clean()
+        if self.pk is None:
+            self.fix_duration()
         if self.pk is not None:
             self.version = (self.version or 0) + 1
             if kwargs.get("update_fields") is not None:
                 kwargs["update_fields"] = list(set(kwargs["update_fields"]) | self._AUTOFILL_FIELDS)
         super().save(*args, **kwargs)
+
+    def fix_duration(self):
+        """Give a new match its duration from the default of this moment (decision P-2).
+
+        Later changes to the league or template default never touch existing matches.
+        Every creation path goes through ``save()`` except ``bulk_create``, which calls this.
+        """
+        if self.duration is None and self.stage_id:
+            league = self.stage.league
+            override = getattr(league, "schedule_overrides", None)
+            if override is not None and override.match_duration is not None:
+                self.duration = override.match_duration
+            else:
+                self.duration = league.tournament.schedule_template.default_match_duration
 
     def clean(self):
         """Normalise then validate; shared by save() and ModelForm callers."""
@@ -312,6 +333,26 @@ class Match(models.Model):
     @property
     def is_published(self) -> bool:
         return self.visibility == Visibility.PUBLISHED
+
+    @property
+    def publish_state(self) -> str:
+        """``internal``, ``published`` or ``changed`` (published, with unpublished changes)."""
+        from soccer.published import publish_state
+
+        return publish_state(self)
+
+    @property
+    def publish_state_label(self) -> str:
+        from soccer.published import STATE_LABELS
+
+        return STATE_LABELS[self.publish_state]
+
+    @property
+    def unpublished_changes(self) -> list[str]:
+        """Names of the working values that differ from what is published."""
+        from soccer.published import differences
+
+        return differences(self)
 
     def side_label_for_teams(self, side: str) -> str:
         """The side as teams and the public see it: the team, else the placeholder text, or
