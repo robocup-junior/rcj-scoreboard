@@ -324,3 +324,27 @@ def test_every_page_loads_the_data_confirm_handler(host_client, started):
     html = host_client.get(_url("staff_roles", started)).content.decode()
     assert "data-confirm=" in html
     assert "js/confirm_forms.js" in html
+
+
+def test_banner_badge_and_todo_list_share_one_count(host_client, started):
+    # V5-12: a skipped step stays open in the to-do list, so it stays in the count too.
+    from core.todo import TodoContext, tournament_todo
+
+    wizard.mark(started, "teams", wizard.SKIPPED)
+    started.refresh_from_db()
+    ctx = TodoContext.load(started, staff=None)
+    listed = [
+        item
+        for items in tournament_todo(started, staff=None, ctx=ctx).values()
+        for item in items
+        if item.key.startswith("wizard:") and item.state == "open"
+    ]
+    assert wizard.open_count(started) == len(listed)
+    page = host_client.get(_url("dashboard", started))
+    assert page.context["wizard_open"] == len(listed)
+
+
+def test_a_setup_step_to_do_cannot_be_dismissed(host_client, started):
+    response = host_client.post(_url("todo_dismiss", started), {"key": "wizard:teams"})
+    assert response.status_code == 403
+    assert not started.todo_dismissals.exists()

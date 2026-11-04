@@ -208,7 +208,10 @@ class TodoContext:
         done = kwargs.get("done", False)
         return TodoItem(
             tz=self.tz,
-            dismissed=kwargs["key"] in self.dismissed and not done,
+            # A setup step is never dismissed: the banner and the badge count it (V5-12).
+            dismissed=kwargs["key"] in self.dismissed
+            and not done
+            and not kwargs["key"].startswith("wizard:"),
             **kwargs,
         )
 
@@ -344,6 +347,8 @@ def can_dismiss(staff, item: TodoItem) -> bool:
     Items no league owns (referees, rescue fields and rounds) stay host-only. The check is
     the league's ``league.configure`` capability, which a committee holds per sport.
     """
+    if item.key.startswith("wizard:"):
+        return False  # skip the step in the wizard instead; the banner counts it
     if item.league is None:
         return Cap.TOURNAMENT_SETTINGS in staff.caps()
     return Cap.LEAGUE_CONFIGURE in staff.caps(item.league)

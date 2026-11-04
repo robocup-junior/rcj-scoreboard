@@ -40,7 +40,7 @@
 {% if wizard_open %}
   <div class="alert alert-warning wizard-banner" role="status" id="wizard-banner">
     <strong>Setup wizard incomplete</strong>
-    <span>{{ wizard_open }} step{{ wizard_open|pluralize }} not done or skipped yet. The same items are in the to-do list below.</span>
+    <span>{{ wizard_open }} setup step{{ wizard_open|pluralize }} still open (steps you skipped count). The same steps are in the to-do list below.</span>
     <form method="post" action="{% url 'tournament:setup_move' slug=tournament.slug %}">
       {% csrf_token %}
       <input type="hidden" name="action" value="open">

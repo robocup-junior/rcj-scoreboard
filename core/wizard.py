@@ -201,6 +201,15 @@ def pending(tournament) -> list[Step]:
     return [step for step in STEPS if step.key not in done]
 
 
+def open_count(tournament) -> int:
+    """The setup steps still open: not done, a skipped one included (S25). The one count the
+    dashboard banner, the sidebar badge and the to-do list share (``todo_items`` lists exactly
+    these steps; the final review is not a to-do)."""
+    if not enabled(tournament):
+        return 0
+    return sum(1 for step in STEPS if step.key != LAST and status(tournament, step.key) != DONE)
+
+
 def bar_open(tournament) -> bool:
     return enabled(tournament) and not state(tournament).get("closed")
 
