@@ -308,6 +308,7 @@ CAPABILITIES = {
     "tournament:team_import": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:team_import_confirm": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:team_import_template": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "tournament:team_import_example": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:field_create": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, "league"),
     "tournament:field_fill_availability": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, "league"),
     "tournament:field_edit": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, "league"),

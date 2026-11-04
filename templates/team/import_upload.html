@@ -12,19 +12,22 @@
 <div class="d-flex align-items-center gap-2 mb-2">
   <span class="small text-muted">Not sure about the format?</span>
   <a class="btn btn-sm btn-outline-secondary"
+     href="{% url 'tournament:team_import_example' slug=tournament.slug abbrev=league.abbrev %}">Show example to copy</a>
+  <a class="btn btn-sm btn-outline-secondary"
      href="{% url 'tournament:team_import_template' slug=tournament.slug abbrev=league.abbrev %}" download>&darr; Download example CSV</a>
 </div>
 <details class="mb-3">
   <summary class="small" style="cursor: pointer">What goes in each column</summary>
   <p class="small mt-2 mb-1">
-    Every column except the three contact columns must be in the header row, in any order.
+    Only <strong>name</strong> must be in the header row. All other columns are optional, in any
+    order, and columns not listed here are ignored.
   </p>
   <table class="table table-sm small mb-2">
     <tbody>
-      <tr><td style="width: 34%"><strong>name</strong></td><td>Required.</td></tr>
-      <tr><td><strong>country</strong></td><td>Required for new teams. Two-letter country code, e.g. <code>DE</code>, <code>SK</code>, <code>JP</code>.</td></tr>
+      <tr><td style="width: 34%"><strong>name</strong></td><td>Required. The team name.</td></tr>
+      <tr><td><strong>country</strong></td><td>Optional. Two-letter country code, e.g. <code>DE</code>, <code>SK</code>, <code>JP</code>. New teams without one get the country of the tournament's region, if it has just one; otherwise it is required.</td></tr>
       <tr><td><strong>seed</strong>, <strong>start_number</strong></td><td>Optional whole numbers. Start numbers must be unique in the league.</td></tr>
-      <tr><td><strong>organizations</strong></td><td>Optional. Schools or clubs, separated by a semicolon. Blank leaves an existing team's list alone. Staff only, never shown publicly.</td></tr>
+      <tr><td><strong>organizations</strong> (or <strong>organization</strong>)</td><td>Optional. Schools or clubs, separated by a semicolon. Blank leaves an existing team's list alone. Staff only, never shown publicly.</td></tr>
       <tr><td><strong>regions</strong></td><td>Optional. RCJ regions by name or code, separated by <code>;</code>, e.g. <code>Germany; new-zealand</code>. The first is the home region. Anything not on the region list is an error. Blank leaves an existing team's regions alone.</td></tr>
       <tr><td><strong>mentor_name</strong>, <strong>mentor_email</strong></td><td>Optional. For a team without contact lines, the email is added as a mentor contact.</td></tr>
       <tr><td><strong>members</strong></td><td>Optional free text, saved for new teams only. For a team without contact lines, email addresses in it are added as member contacts.</td></tr>

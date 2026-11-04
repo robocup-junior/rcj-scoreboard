@@ -14,12 +14,32 @@ from django.urls import reverse
 from django.views.generic import TemplateView
 
 from core.archive_views import TournamentLockedPostMixin
+from core.league_catalog import CATALOG, catalog_entry_for
 from core.mixins import CapabilityRequiredMixin
 from core.roles import Cap
 from soccer.inspection_forms import LeagueInspectionProfileForm
 from soccer.models import LeagueInspectionProfile
 
 NONE = "none"
+
+
+def _hint(category: str, league) -> str:
+    """One line on what a checklist is for, from the league catalog; says when it is the
+    one that goes with this league."""
+    entry = next((e for e in CATALOG if e.inspection_category == category), None)
+    if entry is None:
+        return ""
+    robots = entry.robots_per_team
+    text = f"For {entry.name}"
+    if robots:
+        text += f": {robots} robot{'s' if robots != 1 else ''} per team"
+    if entry.also_called:
+        text += f" (also called {', '.join(entry.also_called)})"
+    text += "."
+    own = catalog_entry_for(league)
+    if own is not None and own.inspection_category == category:
+        text += " This matches the league's name."
+    return text
 
 
 class SetupInspectionView(TournamentLockedPostMixin, CapabilityRequiredMixin, TemplateView):
@@ -42,7 +62,10 @@ class SetupInspectionView(TournamentLockedPostMixin, CapabilityRequiredMixin, Te
             rows.append(
                 {
                     "league": league,
-                    "choices": [(value, label, value == current) for value, label in choices],
+                    "choices": [
+                        (value, label, value == current, _hint(value, league))
+                        for value, label in choices
+                    ],
                     "inspectable": bool(choices),
                     "profile": profile,
                     "none_checked": profile is None,

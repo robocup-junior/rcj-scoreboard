@@ -17,9 +17,14 @@
 </nav>
 
 <h2 class="h4 mb-2">Choose leagues</h2>
+<p class="small text-muted mb-2">
+  The list below is the catalog of standard RoboCupJunior leagues. Your event runs a league under
+  another name, or one that is not listed? Add it with <a href="{% url 'tournament:league_create' slug=tournament.slug %}">+ New league</a>
+  and give it the name you use; it then appears under &ldquo;Your own leagues&rdquo;.
+</p>
 {% if wizard_mode %}
 <p class="text-muted">
-  Tick the leagues that take part in this tournament. {% if wizard_preticked %}The four Soccer leagues are ticked to begin with: untick any that your event does not run, and tick the Rescue leagues if you run them. {% endif %}OnStage is coming soon. Continue opens the settings page of each ticked league in turn; saving a league goes on to the next one.
+  Tick the leagues that take part in this tournament. {% if wizard_preticked %}The four Soccer leagues are ticked to begin with because the start template you chose{% if template_label %} (&ldquo;{{ template_label }}&rdquo;){% endif %} includes them: untick any that your event does not run, and tick the Rescue leagues if you run them. {% endif %}OnStage is coming soon. Continue opens the settings page of each ticked league in turn; saving a league's settings goes on to the next one. A league you add with + New league opens its own page instead: use Continue in the wizard bar to carry on. The format (Swiss rounds, finals) is set later, in the Stages step.
 </p>
 {% else %}
 <p class="text-muted">
@@ -66,6 +71,7 @@
           <label class="form-check-label" for="league-{{ row.entry.abbrev }}">
             <strong>{{ row.abbrev }}</strong> — {{ row.name }}
           </label>
+          {% if row.also_called %}<span class="small text-muted">&middot; also called {{ row.also_called }}</span>{% endif %}
           {% if not row.entry.selectable and not row.league %}<span class="pill mute">coming soon</span>{% endif %}
           {% if row.note %}
             <div class="form-text" id="league-{{ row.entry.abbrev }}-note">{{ row.note }}</div>
@@ -76,11 +82,11 @@
   </ul>
 
   {% if custom_leagues %}
-    <h3 class="h6">Other leagues</h3>
-    <p class="text-muted small mb-2">Added with New league. Edit or delete them from the league list.</p>
+    <h3 class="h6">Your own leagues</h3>
+    <p class="text-muted small mb-2">Added with New league, so they are not the catalog leagues above even when the name looks alike. Edit or delete them from the league list.</p>
     <ul class="list-group mb-3">
       {% for league in custom_leagues %}
-        <li class="list-group-item"><strong>{{ league.abbrev }}</strong> — {{ league.name }}</li>
+        <li class="list-group-item"><strong>{{ league.abbrev }}</strong> — {{ league.name }} <span class="pill mute">custom</span></li>
       {% endfor %}
     </ul>
   {% endif %}

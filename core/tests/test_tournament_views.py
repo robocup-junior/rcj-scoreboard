@@ -711,3 +711,26 @@ class TestTournamentDeleteView:
             StageEntryFactory(stage=stage, team=TeamFactory(league=stage.league))
         assert host_client.delete(url).status_code == 405
         assert Tournament.objects.filter(pk=tournament.pk).exists()
+
+
+def test_dashboard_explains_overdue_for_a_past_event(host_client, tournament):
+    """W-19: a tournament whose dates have passed says why its to-dos are overdue."""
+    import datetime as dt
+
+    tournament.start_date = dt.date(2026, 3, 12)
+    tournament.end_date = dt.date(2026, 3, 14)
+    tournament.save()
+    LeagueFactory(tournament=tournament)
+    html = host_client.get(
+        reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+    ).content.decode()
+    assert "dates are in the past" in html
+
+
+def test_tournament_pages_carry_the_first_day_for_date_pickers(host_client, tournament):
+    """W-15: date and time boxes open their picker on the tournament's first day."""
+    html = host_client.get(
+        reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+    ).content.decode()
+    assert f'data-tournament-start="{tournament.start_date:%Y-%m-%d}"' in html
+    assert "js/datetime_open_month.js" in html

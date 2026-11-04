@@ -42,6 +42,9 @@ class CatalogLeague:
     robots_per_team: int | None = None
     aliases: tuple[str, ...] = ()  # retired names that are still recognised
     subleague: str = ""  # a RescueLeagueConfig.Subleague value (rescue)
+    # Names hosts and events use for the same league. Shown on the picker only: they are not
+    # matched against league names (``aliases`` are), so nothing is ever renamed because of them.
+    also_called: tuple[str, ...] = ()
 
     @property
     def selectable(self) -> bool:
@@ -58,6 +61,7 @@ SOCCER_LEAGUES = (
         inspection_category="infrared",
         robots_per_team=2,
         aliases=("Soccer Lightweight", "Lightweight"),
+        also_called=("2vs2 Lightweight", "2vs2 Infrared"),
     ),
     CatalogLeague(
         key="soccer_vision",
@@ -68,6 +72,7 @@ SOCCER_LEAGUES = (
         inspection_category="vision",
         robots_per_team=2,
         aliases=("Soccer Open", "Open"),
+        also_called=("2vs2 Open",),
     ),
     CatalogLeague(
         key="soccer_entry_standard_kit",
@@ -78,6 +83,7 @@ SOCCER_LEAGUES = (
         inspection_category="entry_sk",
         robots_per_team=1,
         aliases=("Soccer 1v1 Entry Standard Kit", "Entry Standard Kit", "1:1 Standard Kit"),
+        also_called=("1vs1 Standard Kit",),
     ),
     CatalogLeague(
         key="soccer_entry_infrared",
@@ -93,6 +99,7 @@ SOCCER_LEAGUES = (
             "Entry Lightweight",
             "1:1 Lightweight",
         ),
+        also_called=("1vs1 Lightweight", "1vs1 Infrared"),
     ),
 )
 

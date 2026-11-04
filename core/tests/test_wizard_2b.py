@@ -186,7 +186,7 @@ def test_the_fixtures_page_keeps_the_wizard_bar_on_the_stages_step(host_client, 
     stage = StageFactory(league=league, name="Swiss", stage_type="swiss")
     _at(started, "stages")
     html = host_client.get(_url("entry_list", started, abbrev="SV", pk=stage.pk)).content.decode()
-    assert "data-wizard-bar" in html and "You left the wizard" not in html
+    assert "data-wizard-bar" in html and "not part of the setup wizard" not in html
 
 
 def test_the_blocks_step_is_a_stub_with_no_slot_counters(host_client, started):
@@ -212,13 +212,13 @@ def test_every_inspection_mode_is_offered_for_every_league(host_client, started,
     html = response.content.decode()
     assert "Step 10 of 13: Inspection" in html
     rows = {row["league"].abbrev: row for row in response.context["rows"]}
-    assert [value for value, _label, _on in rows["SV"]["choices"]] == [
+    assert [value for value, _label, _on, _hint in rows["SV"]["choices"]] == [
         "vision",
         "infrared",
         "entry_sk",
         "entry_ir",
     ]
-    assert [value for value, _label, _on in rows["RL"]["choices"]] == ["rescue"]
+    assert [value for value, _label, _on, _hint in rows["RL"]["choices"]] == ["rescue"]
     assert 'value="none"' in html and "Not inspected here" in html
     assert (
         reverse("soccer:inspection_profile", kwargs={"slug": started.slug, "abbrev": "SV"}) in html
@@ -255,7 +255,7 @@ def test_the_profile_page_goes_back_to_the_step_inside_the_wizard(host_client, s
     _at(started, "inspect")
     url = reverse("soccer:inspection_profile", kwargs={"slug": started.slug, "abbrev": "SV"})
     page = host_client.get(url).content.decode()
-    assert "data-wizard-bar" in page and "You left the wizard" not in page
+    assert "data-wizard-bar" in page and "not part of the setup wizard" not in page
     response = host_client.post(url, {"category": "vision", "robots_per_team": 2})
     assert response.status_code == 302 and response["Location"] == _url("setup_inspection", started)
 
@@ -435,3 +435,10 @@ def test_a_refused_inspection_save_is_not_reported_as_saved_to_the_wizard(
     assert response["X-Wizard-Saved"] == "0"
     assert response["X-Wizard-Location"] == _url("setup_inspection", started)
     assert not LeagueInspectionProfile.objects.filter(league=two[0]).exists()
+
+
+def test_each_inspection_choice_has_a_one_line_hint(host_client, started):
+    LeagueFactory(tournament=started, abbrev="SV", name="Soccer Vision", league_type="soccer")
+    html = host_client.get(_url("setup_inspection", started)).content.decode()
+    assert "For Soccer Infrared" in html and "For Soccer Entry Infrared" in html
+    assert "This matches the league" in html

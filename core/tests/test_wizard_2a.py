@@ -109,6 +109,43 @@ def test_a_bad_name_saves_nothing(host_client, started):
     assert not Field.objects.exists()
 
 
+def test_each_draft_keeps_the_league_it_was_added_for(host_client, started):
+    """W-12: two bulk adds for different leagues, then one Save: nobody moves to the last pick."""
+    first = LeagueFactory(tournament=started, abbrev="AA")
+    second = LeagueFactory(tournament=started, abbrev="BB")
+    url = _url("field_names_all", started)
+    page = host_client.post(
+        url, {"add": "bulk", "bulk_prefix": "A", "bulk_count": "2", "league": first.pk}
+    )
+    assert "new for AA" in page.content.decode()
+    page = host_client.post(
+        url,
+        {
+            "add": "bulk",
+            "bulk_prefix": "B",
+            "bulk_count": "1",
+            "league": second.pk,
+            "new": ["A 1", "A 2"],
+            "new_league": [first.pk, first.pk],
+        },
+    )
+    html = page.content.decode()
+    assert html.count("new for AA") == 2 and html.count("new for BB") == 1
+    host_client.post(
+        url,
+        {
+            "new": ["A 1", "A 2", "B 1"],
+            "new_league": [first.pk, first.pk, second.pk],
+            "league": second.pk,
+        },
+    )
+    assert [list(f.leagues.all()) for f in Field.objects.order_by("name")] == [
+        [first],
+        [first],
+        [second],
+    ]
+
+
 def test_new_fields_can_belong_to_a_league(host_client, started):
     league = LeagueFactory(tournament=started, abbrev="SV")
     host_client.post(_url("field_names_all", started), {"new": ["Table 1"], "league": league.pk})
@@ -222,6 +259,28 @@ def test_add_stage_makes_a_draft_row_without_saving(host_client, started):
     data = {"add_stage": "SV", **_row("SV", 0, name="Swiss", kind="swiss")}
     html = host_client.post(_url("stage_series", started), data).content.decode()
     assert "Stage 2" in html and not league.stages.exists()
+
+
+def test_add_stage_keeps_a_row_typed_before_its_name(host_client, started):
+    """W-13: Swiss rounds typed first, then Add stage: the row and its value stay."""
+    LeagueFactory(tournament=started, abbrev="SV")
+    data = {"add_stage": "SV", **_row("SV", 0, name="", kind="swiss", rounds="5")}
+    html = host_client.post(_url("stage_series", started), data).content.decode()
+    assert 'name="s.SV.0.rounds" type="number" min="1" value="5"' in html
+    assert "Stage 2" in html
+
+
+def test_a_knockouts_team_count_is_still_shown_after_save(host_client, started):
+    """W-13: "best N" = 4 on the Finals stage is not blank again after Save."""
+    league = LeagueFactory(tournament=started, abbrev="SV")
+    data = {
+        **_row("SV", 0, name="Swiss", kind="swiss", rounds="4"),
+        **_row("SV", 1, name="Finals", kind="knockout", size="4", intake="best_n", n="4"),
+    }
+    assert host_client.post(_url("stage_series", started), data).status_code == 302
+    assert league.stages.count() == 2
+    html = host_client.get(_url("stage_series", started)).content.decode()
+    assert 'name="s.SV.1.n" type="number" min="1" value="4"' in html
 
 
 def test_saving_the_series_creates_the_stages_and_the_fixtures(host_client, started):

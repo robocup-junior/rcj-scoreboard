@@ -135,6 +135,7 @@ READ_ONLY = frozenset(
         "rescue:team_cabinet_file",
         "tournament:team_schedule",
         "tournament:team_import_template",
+        "tournament:team_import_example",
         "tournament:referee_import_template",
         "tournament:volunteer_list",
         "tournament:volunteer_detail",
