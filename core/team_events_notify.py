@@ -1,8 +1,9 @@
 """Team events as notification items (#435 E5).
 
 One provider for ``core.notifications.items``; the planner, outbox, batching, opt-in, log and
-"Why wasn't I notified?" are #184's. A team event is announced as a schedule item of every
-team in its audience (its own teams and the teams of its leagues, as of now):
+"Why wasn't I notified?" are #184's. A calendar event is announced as a schedule item of every
+team in its scope (its own teams, the teams of its leagues and disciplines, or every team for
+the whole competition, as of now):
 
 * ``draft`` events produce nothing; ``teams`` events go to the teams' opted-in contacts;
   ``public`` events also to people who follow a team.
@@ -28,7 +29,7 @@ from django.utils import timezone
 
 from core.notifications.audience import audience, audience_source, role_check
 from core.notifications.items import Item, provider
-from core.team_event_models import TeamEvent
+from core.team_event_models import VENUE_KINDS, TeamEvent
 from core.team_events import audiences
 
 
@@ -98,6 +99,8 @@ def team_event_items(tournament) -> list[Item]:
             tournament=tournament,
             visibility__in=[TeamEvent.Visibility.TEAMS, TeamEvent.Visibility.PUBLIC],
         )
+        # Venue-level events (lunch, blocked periods, soft blocks, notes) were never announced.
+        .exclude(kind__in=VENUE_KINDS)
         .select_related("field")
         .prefetch_related("teams", "leagues", "staff_referees", "staff_users")
     )

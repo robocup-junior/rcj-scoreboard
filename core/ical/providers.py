@@ -1,7 +1,7 @@
 """The export providers (#411): who contributes entries to a feed.
 
 Each provider is a dotted path to ``export_items(request) -> Iterable[ExportItem]``. Sports own
-their rows (``soccer.ical``); ``core.ical.blocks`` owns event blocks.
+their rows (``soccer.ical``); ``core.ical.blocks`` owns the venue-level events (blocks, lunch, notes).
 
 ``core.ical.team_events`` adds the team events of a team's and a referee's feed: only events
 visible to teams or public, not cancelled, with their place and nothing else of the event.

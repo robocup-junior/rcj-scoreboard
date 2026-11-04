@@ -1,0 +1,63 @@
+/* The stage fixtures page (templates/stage_entry/_fixtures_page.html, static/js/stage_fixtures.js). Tokens come from rcj-theme.css. */
+.fx2 { display: grid; gap: .9rem; }
+.fx2 [hidden] { display: none !important; }
+.fx2-muted { color: var(--ink-2); font-size: .85rem; }
+.fx2-hint { margin: 0; padding: 0 1rem .4rem; }
+
+/* step cards, in a grid above the calendar */
+.fx2-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: .6rem; }
+.fx2-step a { display: grid; grid-template-columns: auto 1fr; gap: 0 .6rem; align-items: center; padding: .55rem .8rem; border: 1px solid var(--line); border-left-width: 4px; border-radius: 8px; background: var(--surface); color: var(--ink); text-decoration: none; }
+.fx2-step a:hover, .fx2-step a:focus-visible { border-color: var(--accent); }
+.fx2-n { grid-row: span 2; width: 1.6rem; height: 1.6rem; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); font-size: .8rem; font-weight: 700; }
+.fx2-st { font-size: .8rem; color: var(--ink-2); }
+.fx2-step.is-done a { border-left-color: var(--ok); }
+.fx2-step.is-warn a { border-left-color: var(--warn); }
+.fx2-step.is-todo a { border-left-color: var(--line-2); }
+.fx2-step.is-done .fx2-n { background: var(--ok-soft); color: var(--ok); }
+.fx2-step.is-warn .fx2-n { background: var(--warn-soft); color: var(--warn); }
+
+.fx2-top { display: flex; gap: 1rem; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
+
+/* the two boxes side by side */
+.fx2-boxes { display: grid; grid-template-columns: minmax(18rem, 24rem) minmax(0, 1fr); gap: .9rem; align-items: start; }
+@media (max-width: 1000px) { .fx2-boxes { grid-template-columns: 1fr; } }
+.fx2-box .panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: .6rem; flex-wrap: wrap; }
+.fx2-box .panel-title { font-size: 1rem; margin: 0; }
+.fx2-box .select-list-tools { padding: 0 1rem; }
+
+.fx2-teamlist { max-height: 26rem; overflow: auto; padding: .2rem .6rem .6rem; }
+.fx2-team { display: flex; gap: .45rem; align-items: center; padding: .15rem .4rem; margin: .15rem 0; border-radius: 5px; border: 1px solid var(--line); background: var(--surface); }
+.fx2-team[draggable="true"] { cursor: grab; }
+.fx2-team label { margin: 0; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fx2-team[data-state="benched"], .fx2-team[data-state="outside"], .fx2-team[data-state="withdrawn"] { opacity: .65; }
+.fx2-team.over { outline: 2px dashed var(--accent); }
+.fx2-teamlist.over { outline: 2px dashed var(--accent); }
+.fx2-note { font-size: .75rem; color: var(--ink-2); white-space: nowrap; }
+.fx2-link { font-size: .75rem; white-space: nowrap; }
+
+.fx2-gen { display: inline-flex; gap: .4rem; }
+.fx2-pre { margin: 0 1rem .4rem; padding: .3rem .6rem; border-radius: 6px; font-size: .85rem; background: var(--surface-2); }
+.fx2-pre.is-fail { background: var(--danger-soft); color: var(--danger); }
+.fx2-pre.is-warn { background: var(--warn-soft); color: var(--warn); }
+.fx2-section { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-2); margin: .6rem 1rem .3rem; }
+.fx2-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: .5rem; padding: 0 1rem .8rem; }
+.fx2-card { border: 1px solid var(--line); border-radius: 7px; padding: .35rem .5rem; background: var(--surface); }
+.fx2-card.is-sel { outline: 2px solid var(--accent); }
+.fx2-card.is-unplaced { border-style: dashed; }
+.fx2-card.is-fade { opacity: .55; }
+.fx2-hd { display: flex; gap: .45rem; align-items: center; font-size: .85rem; flex-wrap: wrap; }
+.fx2-where { margin-left: auto; font-size: .75rem; color: var(--ink-2); }
+.fx2-grip { cursor: grab; padding: 0 .4rem; border-radius: 4px; background: var(--surface-2); font-size: .75rem; }
+.fx2-slots { display: grid; grid-template-columns: 1fr auto 1fr; gap: .3rem; align-items: center; margin-top: .25rem; }
+.fx2-slot { min-height: 1.8rem; border: 1px dashed var(--line-2); border-radius: 5px; padding: .1rem .35rem; font-size: .85rem; display: flex; align-items: center; overflow: hidden; }
+.fx2-slot.is-seat { border-style: solid; }
+.fx2-slot.is-lock { color: var(--ink-2); font-style: italic; }
+.fx2-slot.is-empty { color: var(--danger); }
+.fx2-slot.over { outline: 2px dashed var(--accent); background: var(--accent-soft); }
+.fx2-chip { display: inline-block; border-radius: 4px; padding: 0 .3rem; background: var(--surface-2); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fx2-chip[draggable="true"] { cursor: grab; }
+.fx2-warn { font-size: .75rem; color: var(--warn); margin-top: .2rem; }
+[data-fixtures-box].over { outline: 2px dashed var(--accent); }
+
+.fx2 dialog { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); max-width: min(34rem, 94vw); }
+.fx2-actions { display: flex; gap: .6rem; justify-content: flex-end; margin-top: .8rem; }

@@ -1,0 +1,410 @@
+"""The tournament calendar's JSON endpoints: the data, the drag marks and the writes.
+
+Every write goes through the services the forms use, under the tournament lock (an archived
+tournament answers 423), with the audit log and the per-kind confirmations:
+
+* ``calendar/move/`` moves one match: ``soccer.calendar_moves`` evaluates it with the schedule
+  checks and ``change_schedule`` writes it;
+* ``calendar/swap/`` swaps two matches' slots in one ``swap_match_slots`` call (always asks);
+* ``calendar/unplace/`` takes a match off the calendar (``calendar_moves.unplace_match``);
+* ``calendar/event-move/`` moves an event through ``save_team_event``.
+
+Nothing is refused for a soft or hard clash (amber / red): the answer is ``409`` with
+``needs_confirm`` and the lines to show; the client asks again with the confirmation. What is
+refused (``400``) is what no host could mean, e.g. a table that does not take the league.
+"""
+
+from __future__ import annotations
+
+import datetime
+import json
+import zoneinfo
+
+from django.http import Http404, JsonResponse
+from django.views import View
+
+from core.archive import TournamentArchived
+from core.archive_views import TournamentLockedPostMixin
+from core.calendar_moves import event_marks, move_event
+from core.calendar_page import build_calendar_data, event_days
+from core.mixins import CapabilityRequiredMixin
+from core.models import Field
+from core.roles import Cap
+from core.team_event_models import TeamEvent
+from core.team_events import (
+    TeamEventError,
+    TeamEventNeedsConfirmation,
+    can_edit_event,
+    editable_leagues,
+    event_league_ids,
+    summarise,
+    unschedulable_leagues,
+)
+from soccer import calendar_moves
+from soccer.models import Match
+from soccer.schedule_changes import ScheduleChange, ScheduleChangeError
+
+
+def _json(payload, status=200):
+    response = JsonResponse(payload, status=status)
+    response["Cache-Control"] = "no-store"
+    return response
+
+
+class _Api(CapabilityRequiredMixin, View):
+    http_method_names = ["get", "post", "options"]
+
+    def body(self) -> dict:
+        try:
+            data = json.loads(self.request.body or b"{}")
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            raise _BadRequest("Send a JSON object.")
+        return data
+
+    def local_time(self, raw) -> datetime.datetime:
+        try:
+            moment = datetime.datetime.fromisoformat(str(raw))
+        except ValueError as exc:
+            raise _BadRequest("Send the time as a local ISO time, e.g. 2027-04-09T09:00.") from exc
+        return moment.replace(tzinfo=zoneinfo.ZoneInfo(self.tournament.timezone))
+
+    def match(self, raw) -> Match:
+        if not str(raw).isdigit():
+            raise _BadRequest("Name a match.")
+        match = (
+            Match.objects.filter(
+                pk=int(raw), stage__league__tournament=self.tournament, is_bye=False
+            )
+            .select_related(
+                "stage__league__tournament__schedule_template",
+                "stage__league__schedule_overrides",
+                "stage_round",
+                "home_team",
+                "away_team",
+                "field",
+            )
+            .prefetch_related("match_referees__referee")
+            .first()
+        )
+        if match is None:
+            raise Http404
+        return match
+
+    def may_move(self, match) -> bool:
+        return (
+            Cap.SCHEDULE_EDIT in self.staff.caps(match.stage.league)
+            and match.status == Match.Status.SCHEDULED
+        )
+
+    def dispatch(self, request, *args, **kwargs):
+        try:
+            return super().dispatch(request, *args, **kwargs)
+        except _BadRequest as exc:
+            return _json({"error": str(exc), "errors": [str(exc)]}, 400)
+
+
+class _BadRequest(Exception):
+    pass
+
+
+class CalendarDataView(_Api):
+    """The page's data again, for a refresh after a write (``schedule.view``)."""
+
+    required_caps = Cap.SCHEDULE_VIEW
+
+    def get(self, request, *args, **kwargs):
+        return _json(build_calendar_data(self.tournament, self.staff))
+
+
+class CalendarMarksView(_Api):
+    """Amber, red and swap marks for the item being dragged (``schedule.edit``)."""
+
+    required_caps = Cap.SCHEDULE_EDIT
+
+    def days(self):
+        known = {d.isoformat(): d for d in event_days(self.tournament)}
+        raw = [d for d in self.request.GET.get("days", "").split(",") if d]
+        chosen = [known[d] for d in raw if d in known]
+        return chosen or list(known.values())
+
+    def span(self):
+        def number(name, default):
+            raw = self.request.GET.get(name, "")
+            return int(raw) if raw.isdigit() and int(raw) <= 1440 else default
+
+        return number("from", 480), number("to", 1080)
+
+    def get(self, request, *args, **kwargs):
+        kind = request.GET.get("kind", "match")
+        minutes_from, minutes_to = self.span()
+        if kind == "event":
+            event = self._event(request.GET.get("id", ""))
+            if not can_edit_event(self.staff, event):
+                return _json({"error": "You may not change this event."}, 403)
+            return _json(
+                event_marks(event, self.days(), minutes_from=minutes_from, minutes_to=minutes_to)
+            )
+        match = self.match(request.GET.get("id", ""))
+        if not self.may_move(match) or match.stage.league.league_type != "soccer":
+            return _json({"error": "You may not move this match."}, 403)
+        data = calendar_moves.move_marks(
+            match,
+            self.days(),
+            movable_other=self.may_move,
+            minutes_from=minutes_from,
+            minutes_to=minutes_to,
+        )
+        return _json(data)
+
+    def _event(self, raw):
+        if not str(raw).isdigit():
+            raise _BadRequest("Name an event.")
+        event = (
+            self.tournament.team_events.filter(pk=int(raw))
+            .select_related("field")
+            .prefetch_related("leagues", "teams__league", "staff_referees", "staff_users")
+            .first()
+        )
+        if event is None:
+            raise Http404
+        return event
+
+
+def _confirm(body) -> dict:
+    confirm = body.get("confirm") or {}
+    if not isinstance(confirm, dict):
+        raise _BadRequest("confirm must be an object.")
+    kinds = confirm.get("kinds") or []
+    return {
+        "kinds": frozenset(k for k in kinds if isinstance(k, str)),
+        "strong": bool(confirm.get("strong")),
+        "faded": bool(confirm.get("faded")),
+        "swap": bool(confirm.get("swap")),
+    }
+
+
+def _ask(lines, *, strong=False, kinds=(), faded=False, swap=False):
+    return _json(
+        {
+            "needs_confirm": True,
+            "strong": strong,
+            "faded": faded,
+            "swap": swap,
+            "kinds": sorted(kinds),
+            "warnings": lines,
+        },
+        409,
+    )
+
+
+def _refuse(errors, *, stale=False):
+    return _json(
+        {"error": errors[0] if errors else "Refused.", "errors": list(errors), "stale": stale},
+        409 if stale else 400,
+    )
+
+
+class CalendarMoveView(TournamentLockedPostMixin, _Api):
+    """Move one match to a table and start (``schedule.edit`` in its league)."""
+
+    required_caps = Cap.SCHEDULE_EDIT
+
+    def post(self, request, *args, **kwargs):
+        body = self.body()
+        match = self.match(body.get("match"))
+        if not self.may_move(match):
+            return _json({"error": "You may not move this match."}, 403)
+        start = self.local_time(body.get("start"))
+        table = Field.objects.filter(pk=str(body.get("table", "")), tournament=self.tournament)
+        table = table.first() if str(body.get("table", "")).isdigit() else None
+        version = body.get("version")
+        if table is None or not isinstance(version, int):
+            raise _BadRequest("Name a table and the match's version.")
+        confirm = _confirm(body)
+        stage_hint = body.get("stage")
+        faded = bool(body.get("faded")) or (
+            isinstance(stage_hint, int) and stage_hint != match.stage_id
+        )
+        changes = [ScheduleChange(match, version, start, table)]
+        verdict = calendar_moves.evaluate(changes, confirmed_kinds=confirm["kinds"])
+        if verdict.refused:
+            return _refuse(verdict.refused, stale=verdict.stale)
+        lines = []
+        need_faded = faded and not confirm["faded"]
+        if need_faded:
+            lines.append(
+                f"{match.code} belongs to {match.stage.league.abbrev} {match.stage.name}, which "
+                "is not what you are working on here. It is only shown faded as context."
+            )
+        need_strong = bool(verdict.hard) and not confirm["strong"]
+        if need_faded or need_strong or verdict.soft:
+            return _ask(
+                lines + verdict.hard + verdict.soft,
+                strong=bool(verdict.hard),
+                kinds=verdict.soft_kinds | confirm["kinds"],
+                faded=faded,
+            )
+        try:
+            calendar_moves.commit(
+                changes, verdict, actor=request.user, confirmed_kinds=confirm["kinds"]
+            )
+        except ScheduleChangeError as exc:
+            if exc.needs_confirm:
+                return _ask(exc.errors, kinds=exc.confirm_kinds, faded=faded)
+            return _refuse(exc.errors, stale=exc.stale)
+        return _json({"ok": True, "message": f"Moved {match.code}."})
+
+
+class CalendarSwapView(TournamentLockedPostMixin, _Api):
+    """Swap the slots of two matches in one audited operation. It always asks first."""
+
+    required_caps = Cap.SCHEDULE_EDIT
+
+    def post(self, request, *args, **kwargs):
+        body = self.body()
+        a, b = self.match(body.get("a")), self.match(body.get("b"))
+        for match in (a, b):
+            if not self.may_move(match):
+                return _json({"error": f"You may not move {match.code}."}, 403)
+        versions = body.get("versions") or {}
+        if (
+            isinstance(versions, dict)
+            and versions
+            and (versions.get("a") != a.version or versions.get("b") != b.version)
+        ):
+            return _refuse(["A match changed since you loaded the page. Reload."], stale=True)
+        confirm = _confirm(body)
+        try:
+            calendar_moves.swap_match_slots_check(a, b)
+        except ScheduleChangeError as exc:
+            return _refuse(exc.errors, stale=exc.stale)
+        changes = calendar_moves.swap_changes(a, b)
+        verdict = calendar_moves.evaluate(changes, confirmed_kinds=confirm["kinds"])
+        if verdict.refused:
+            return _refuse(verdict.refused, stale=verdict.stale)
+        faded = bool(body.get("faded")) and not confirm["faded"]
+        if not confirm["swap"] or (verdict.hard and not confirm["strong"]) or verdict.soft or faded:
+            lines = [
+                f"{a.code} and {b.code} swap slots: {b.code} goes to {a.field} "
+                f"{self._when(a)}, {a.code} to {b.field} {self._when(b)}."
+            ]
+            return _ask(
+                lines + verdict.hard + verdict.soft,
+                strong=bool(verdict.hard),
+                kinds=verdict.soft_kinds | confirm["kinds"],
+                faded=bool(body.get("faded")),
+                swap=True,
+            )
+        try:
+            calendar_moves.commit(
+                changes, verdict, actor=request.user, confirmed_kinds=confirm["kinds"], swap=(a, b)
+            )
+        except ScheduleChangeError as exc:
+            if exc.needs_confirm:
+                return _ask(exc.errors, kinds=exc.confirm_kinds, swap=True)
+            return _refuse(exc.errors, stale=exc.stale)
+        return _json({"ok": True, "message": f"Swapped {a.code} and {b.code}."})
+
+    def _when(self, match) -> str:
+        tz = zoneinfo.ZoneInfo(self.tournament.timezone)
+        return f"{match.scheduled_start.astimezone(tz):%H:%M}"
+
+
+class CalendarUnplaceView(TournamentLockedPostMixin, _Api):
+    """Take one match off the calendar: dropping it back on the fixtures box (``schedule.edit``).
+
+    A match of another stage than the one the page works on is faded there, so it asks first."""
+
+    required_caps = Cap.SCHEDULE_EDIT
+
+    def post(self, request, *args, **kwargs):
+        body = self.body()
+        match = self.match(body.get("match"))
+        if not self.may_move(match):
+            return _json({"error": "You may not move this match."}, 403)
+        version = body.get("version")
+        if not isinstance(version, int):
+            raise _BadRequest("Name the match's version.")
+        stage_hint = body.get("stage")
+        faded = isinstance(stage_hint, int) and stage_hint != match.stage_id
+        if faded and not _confirm(body)["faded"]:
+            return _ask(
+                [
+                    f"{match.code} belongs to {match.stage.league.abbrev} {match.stage.name}, "
+                    "which is not what you are working on here. Take it off the calendar?"
+                ],
+                faded=True,
+            )
+        try:
+            calendar_moves.unplace_match(match, version, actor=request.user)
+        except ScheduleChangeError as exc:
+            return _refuse(exc.errors, stale=exc.stale)
+        return _json({"ok": True, "message": f"{match.code} is unplaced."})
+
+
+class CalendarEventMoveView(TournamentLockedPostMixin, _Api):
+    """Move one event, keeping its length (anyone who may edit it, C-CAL-1)."""
+
+    required_caps = Cap.SCHEDULE_EDIT
+
+    def post(self, request, *args, **kwargs):
+        body = self.body()
+        raw = str(body.get("event", ""))
+        event = (
+            self.tournament.team_events.filter(pk=int(raw))
+            .select_related("field")
+            .prefetch_related("leagues", "teams__league", "staff_referees", "staff_users")
+            .first()
+            if raw.isdigit()
+            else None
+        )
+        if event is None:
+            raise Http404
+        mine = editable_leagues(self.staff, self.tournament)
+        if not can_edit_event(self.staff, event, editable=mine):
+            return _json({"error": "You may not change this event."}, 403)
+        starts_at = self.local_time(body.get("start"))
+        confirm = body.get("confirm") or {}
+        foreign = unschedulable_leagues(
+            self.staff, self.tournament, event_league_ids(event), editable=mine
+        )
+        if foreign and not confirm.get("leagues"):
+            names = ", ".join(lg.abbrev for lg in foreign)
+            return _json(
+                {
+                    "needs_confirm": True,
+                    "strong": False,
+                    "leagues": True,
+                    "warnings": [
+                        f"This event touches {names}, whose schedule you may not edit. "
+                        "Change it anyway?"
+                    ],
+                },
+                409,
+            )
+        try:
+            move_event(
+                self.tournament, event, starts_at=starts_at, confirm=bool(confirm.get("overlaps"))
+            )
+        except TournamentArchived as exc:
+            from core.mixins import archived_response
+
+            return archived_response(request, exc.tournament)
+        except TeamEventNeedsConfirmation as exc:
+            return _json(
+                {
+                    "needs_confirm": True,
+                    "strong": False,
+                    "overlaps": True,
+                    "leagues": bool(confirm.get("leagues")),
+                    "warnings": summarise(exc.warnings),
+                },
+                409,
+            )
+        except TeamEventError as exc:
+            return _refuse(exc.errors)
+        except TeamEvent.DoesNotExist:
+            raise Http404 from None
+        return _json({"ok": True, "message": f"Moved {event.name}."})

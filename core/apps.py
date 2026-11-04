@@ -8,11 +8,9 @@ class CoreConfig(AppConfig):
 
     def ready(self):
         from core.audit import connect_set_null_logging
-        from core.calendar import BlockProvider, register
 
         connect_set_null_logging()
-        register(BlockProvider())
-        from core import team_events_calendar  # noqa: F401  (registers the team events provider)
+        from core import team_events_calendar  # noqa: F401  (registers the events provider)
 
         # Register notification hooks only when the I dependency is installed.
         with contextlib.suppress(ImportError):

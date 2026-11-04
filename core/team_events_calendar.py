@@ -1,29 +1,40 @@
-"""Team events on the event calendar (#435 E6): a provider for ``core.calendar``.
+"""Calendar events on the event calendar (#435 E6, merged with the old event blocks): a
+provider for ``core.calendar``.
 
-Events never go through ``EventBlock`` (a day-level note with no teams). A day view shows an
-event in the lane of the table it holds, or in a "Rooms" lane named by its free-text place;
-a week view shows one band per day. Draft events show dashed, cancelled ones struck through.
+A venue-level event (blocked period, lunch, soft block, note) spans every column of its day.
+Any other event shows in the lane of the table it holds, or in a "Rooms" lane named by its
+free-text place; a week view shows one band per day. Draft events show dashed, cancelled ones
+struck through.
 
-Who sees what: an event shows to a caller who holds ``Cap.SCHEDULE_VIEW`` in one of the
-event's leagues (its own and those of its single teams); an event for nobody shows to anyone
-who may see a schedule at all. The editor link appears only for a caller who can edit any
-of the event's leagues. Staff text is never in a row.
+Who sees what: an event for the whole competition shows to anyone on the page (as the old blocks did); any other
+event shows to a caller who may see the schedule of one of the leagues in its scope (its
+leagues, the leagues of its disciplines and those of its single teams). The editor link
+appears for a caller who may edit the event (``core.team_events.can_edit_event``: hosts any
+event, anyone who may schedule any event but a whole-competition one). Staff text is never in
+a row.
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
+from urllib.parse import urlencode
 
 from django.urls import reverse
 
-from core.calendar import CalendarContext, CalItem, Lane, register
+from core.calendar import ALL_LANES, CalendarContext, CalItem, Lane, register
 from core.models import Team
-from core.roles import Cap
 from core.team_event_models import TeamEvent
-from core.team_events import audiences
+from core.team_events import audiences, can_edit_event, editable_leagues, scope_league_ids
 
 ROOMS = "Rooms"
 WEEK_LANE = "team_events"
+
+_VENUE_DETAIL = {
+    TeamEvent.Kind.BLOCKED: "Blocked period: nothing is placed automatically",
+    TeamEvent.Kind.LUNCH: "Lunch window",
+    TeamEvent.Kind.INFO: "Note",
+    TeamEvent.Kind.SOFT: "Soft block (a time to avoid): placing here by hand asks you to confirm",
+}
 
 
 def _lane_for(event) -> str:
@@ -49,38 +60,31 @@ class TeamEventCalendar:
             .order_by("starts_at", "pk")
         )
         shown_ids = {league.pk for league in ctx.leagues}
+        all_leagues = list(ctx.tournament.leagues.all())
         team_league = dict(
             Team.objects.filter(pk__in={t.pk for e in rows for t in e.teams.all()}).values_list(
                 "pk", "league_id"
             )
         )
-        all_leagues = list(ctx.tournament.leagues.all())
+        mine = editable_leagues(ctx.staff, ctx.tournament)
         visible = []
         for event in rows:
-            league_ids = {league.pk for league in event.leagues.all()}
+            event.scope_leagues = scope_league_ids(event, all_leagues)  # None: everyone
+            league_ids = set(event.scope_leagues or ())
             league_ids |= {team_league[t.pk] for t in event.teams.all()}
             event.league_ids = league_ids
-            if league_ids:
-                if not league_ids & shown_ids:
-                    continue
-            elif ctx.league_filter is not None or not shown_ids:
+            if not event.is_competition_wide and not league_ids & shown_ids:
                 continue
-            event.editable = any(
-                Cap.SCHEDULE_EDIT in ctx.staff.caps(league)
-                for league in all_leagues
-                if league.pk in league_ids
-            )
-            if not league_ids and Cap.TOURNAMENT_SETTINGS in ctx.staff.caps():
-                event.editable = True
+            event.editable = can_edit_event(ctx.staff, event, editable=mine)
             visible.append(event)
         ctx.cache["team_events"] = visible
-        ctx.cache["team_event_audience"] = audiences(visible)
+        ctx.cache["team_event_audience"] = audiences([e for e in visible if not e.is_venue])
         return visible
 
     def lanes(self, ctx: CalendarContext) -> list[Lane]:
-        events = self._events(ctx)
+        events = [e for e in self._events(ctx) if not e.is_venue]
         if ctx.view == "week":
-            return [Lane(WEEK_LANE, "Team events", "Events")] if events else []
+            return [Lane(WEEK_LANE, "Events", "Events")] if events else []
         lanes, seen = [], set()
         for event in events:
             key = _lane_for(event)
@@ -93,13 +97,23 @@ class TeamEventCalendar:
                 lanes.append(Lane(key, event.place or "No place yet", ROOMS))
         return lanes
 
+    def _edit_url(self, ctx, event):
+        if not event.editable or ctx.tournament.is_archived:
+            return None
+        url = reverse(
+            "tournament:team_event_edit", kwargs={"slug": ctx.tournament.slug, "pk": event.pk}
+        )
+        return f"{url}?{urlencode({'next': ctx.return_to})}" if ctx.return_to else url
+
     def items(self, ctx: CalendarContext) -> list[CalItem]:
         events = self._events(ctx)
+        venue = [e for e in events if e.is_venue]
+        rest = [e for e in events if not e.is_venue]
+        items = self._venue_items(ctx, venue)
         if ctx.view == "week":
-            return self._bands(ctx, events)
+            return items + self._bands(ctx, rest)
         members = ctx.cache["team_event_audience"]
-        items = []
-        for event in events:
+        for event in rest:
             teams = len(members.get(event.pk, ()))
             state = (
                 "cancelled" if event.is_cancelled else "draft" if event.is_draft else "scheduled"
@@ -113,17 +127,47 @@ class TeamEventCalendar:
                     end=event.ends_at,
                     label=event.name,
                     detail=detail,
-                    url=(
-                        reverse(
-                            "tournament:team_event_edit",
-                            kwargs={"slug": ctx.tournament.slug, "pk": event.pk},
-                        )
-                        if event.editable
-                        else None
-                    ),
+                    url=self._edit_url(ctx, event),
                     state=state,
                     source=self.key,
                     obj_id=event.pk,
+                )
+            )
+        return items
+
+    def _venue_items(self, ctx, events) -> list[CalItem]:
+        items = []
+        for event in events:
+            if event.is_cancelled:
+                continue
+            # A league filter hides the events of the other leagues, never the whole-competition ones.
+            if (
+                ctx.league_filter is not None
+                and event.scope_leagues is not None
+                and ctx.league_filter.pk not in event.scope_leagues
+            ):
+                continue
+            leagues = sorted(
+                (lg for lg in ctx.tournament.leagues.all() if lg.pk in (event.scope_leagues or ())),
+                key=lambda lg: lg.abbrev,
+            )
+            label = (
+                f"{event.name} · {', '.join(lg.abbrev for lg in leagues)}"
+                if leagues
+                else event.name
+            )
+            items.append(
+                CalItem(
+                    kind=event.kind,
+                    lane=ALL_LANES,
+                    start=event.starts_at,
+                    end=event.ends_at,
+                    label=label,
+                    detail=_VENUE_DETAIL.get(event.kind, ""),
+                    url=self._edit_url(ctx, event),
+                    source=self.key,
+                    obj_id=event.pk,
+                    state="scoped" if event.scope_leagues is not None else "",
                 )
             )
         return items

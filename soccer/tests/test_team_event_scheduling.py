@@ -7,8 +7,8 @@ from auditlog.models import LogEntry
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
-from core.models import EventBlock, TeamEvent
-from core.tests.factories import TeamFactory
+from core.models import TeamEvent
+from core.tests.factories import TeamFactory, make_event_block
 from soccer import schedule_problems
 from soccer.models import Match
 from soccer.schedule_changes import ScheduleChange, ScheduleChangeError, change_schedule
@@ -239,13 +239,13 @@ def test_the_problems_scan_ignores_cancelled_events(setup):
 
 def test_an_event_counts_as_busy_when_looking_for_a_lunch_gap(setup):
     tournament, league, stage, pitch, team = setup
-    EventBlock.objects.create(
+    make_event_block(
         tournament=tournament,
         name="Lunch",
         date=tournament.start_date,
         starts_at=datetime.time(10),
         ends_at=datetime.time(11),
-        kind=EventBlock.Kind.LUNCH,
+        kind=TeamEvent.Kind.LUNCH,
     )
     from soccer.models import FieldAvailability
 

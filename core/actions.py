@@ -10,7 +10,7 @@ from django.utils.html import format_html
 from django.views.generic import TemplateView
 
 from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
-from core.nav import append_next
+from core.nav import append_next, safe_next_url
 from core.roles import Cap
 
 OK = "ok"
@@ -144,6 +144,9 @@ class StageActionView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixi
     def get_context_data(self, plan=None, **kwargs):
         ctx = super().get_context_data(**kwargs)
         plan = plan if plan is not None else self.build_plan()
+        # ``next``: the page that sent the host here (the stage fixtures page), where "Back" goes
+        # and where the action returns.
+        next_url = safe_next_url(self.request)
         ctx.update(
             plan=plan,
             title=self.title,
@@ -151,7 +154,8 @@ class StageActionView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixi
             submit_label=self.get_submit_label(plan),
             post_url=self.url(self.post_url_name),
             page_url=self.url(self.page_url_name or self.post_url_name),
-            cancel_url=self.url(self.cancel_url_name),
+            cancel_url=next_url or self.url(self.cancel_url_name),
+            next_url=next_url,
         )
         return ctx
 

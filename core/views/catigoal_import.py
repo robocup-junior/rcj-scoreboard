@@ -76,6 +76,15 @@ def _events_note(result) -> str:
     return f" Non-game events: {made} new, {changed} updated (drafts, nobody is told yet)."
 
 
+INTERVIEWS_INTERNAL = "Imported interviews are internal. Check them, then publish them by hand."
+
+
+def _interviews_notice(request, result):
+    """C-PUB-3: interviews are imported as internal drafts; say so after the import."""
+    if result.created.get("events", 0) or result.updated.get("events", 0):
+        messages.info(request, INTERVIEWS_INTERNAL)
+
+
 def _report_field_warnings(request, plan, result):
     """Matches imported without their field because their league may not use it.
 
@@ -199,6 +208,7 @@ class CatigoalImportConfirmView(RegionAdminRequiredMixin, View):
             f"CatiGoal ({raw_slug})." + _events_note(result),
         )
         _report_field_warnings(request, plan, result)
+        _interviews_notice(request, result)
         # The committer resolves by CatiGoal identity, so a renamed tournament keeps its slug.
         return redirect("tournament:dashboard", slug=result.tournament_slug)
 
@@ -261,4 +271,5 @@ class CatigoalRefreshView(CapabilityRequiredMixin, View):
             f"{result.skipped.get('matches', 0)} unchanged." + _events_note(result),
         )
         _report_field_warnings(request, plan, result)
+        _interviews_notice(request, result)
         return redirect("tournament:dashboard", slug=result.tournament_slug)
