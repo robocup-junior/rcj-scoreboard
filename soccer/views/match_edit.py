@@ -111,6 +111,23 @@ class MatchEditAccessMixin(MatchMixin, RoleRequiredMixin):
         return can_edit_match(user, self.get_match())
 
 
+def _revocable_tokens_text(match) -> str:
+    """Plain-language count and owners of the referee-app links a revoke would cut off."""
+    rows = list(
+        match.capability_tokens.filter(revoked_at__isnull=True, expires_at__gt=timezone.now())
+        .select_related("created_by")
+        .order_by("created_at")
+    )
+    names = []
+    for token in rows:
+        who = token.created_by.get_full_name() or token.created_by.get_username()
+        if who not in names:
+            names.append(who)
+    noun = "link" if len(rows) == 1 else "links"
+    text = f"{len(rows)} referee app {noun} for this match"
+    return f"{text}, created by {', '.join(names)}" if names else text
+
+
 class MatchEditView(MatchEditAccessMixin, View):
     """Per-match result entry form with optimistic-lock conflict handling."""
 
@@ -132,6 +149,9 @@ class MatchEditView(MatchEditAccessMixin, View):
         )
         context["can_inspect"] = Cap.SOCCER_INSPECT in context["caps"]
         context["can_clear_conditions"] = Cap.SOCCER_INSPECTION_OVERRIDE in context["caps"]
+        context["revocable_app_tokens_text"] = SimpleLazyObject(
+            lambda: _revocable_tokens_text(match)
+        )
         if Cap.REFEREES_MANAGE in context["caps"] and match.is_assignable:
             assignees = list(
                 match.match_referees.select_related("referee").order_by(

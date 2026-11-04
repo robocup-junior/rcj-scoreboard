@@ -626,8 +626,74 @@ class VolunteerImportUploadView(FormPageMixin, _VolunteerManagerMixin, FormView)
         ]
 
 
+_VOLUNTEER_DIFF = (
+    ("external_id", "ID"),
+    ("first_name", "first name"),
+    ("last_name", "last name"),
+    ("email", "email"),
+    ("gender", "gender"),
+    ("age", "age"),
+    ("country", "country"),
+    ("english_proficiency", "English"),
+    ("notes", "notes"),
+    ("preferences", "preferences"),
+)
+
+
+def _row_attr(row, name):
+    return row[name] if isinstance(row, dict) else getattr(row, name)
+
+
+def volunteer_replace_text(rows, tournament) -> dict:
+    """What Confirm overwrites on existing volunteers, with the values that replace them.
+
+    A blank cell leaves a field alone, and assigned roles of existing volunteers are never
+    touched, so only filled, different cells are listed. Rows may be parsed rows or the
+    stashed dicts.
+    """
+    updates = [r for r in rows if _row_attr(r, "action") == "update"]
+    pks = [_row_attr(r, "existing_pk") for r in updates]
+    existing = Volunteer.objects.in_bulk(pks)
+    notes = []
+    for row in updates:
+        volunteer = existing.get(_row_attr(row, "existing_pk"))
+        if volunteer is None:
+            continue
+        data = _row_attr(row, "data")
+        changes = []
+        for field_name, label in _VOLUNTEER_DIFF:
+            new = data.get(field_name)
+            if new in (None, ""):
+                continue
+            old = getattr(volunteer, field_name)
+            if str(old) != str(new):
+                changes.append(f"{label} {str(old) or 'empty'} to {new}")
+        if data.get("experience_pks"):
+            changes.append(f"past events replaced by the {len(data['experience_pks'])} in the file")
+        if changes:
+            notes.append(f"{volunteer.full_name} ({'; '.join(changes)})")
+        else:
+            notes.append(f"{volunteer.full_name} (no change)")
+    created = sum(1 for r in rows if _row_attr(r, "action") == "create")
+    if notes:
+        shown = ", ".join(notes[:8])
+        more = len(notes) - 8
+        replaces = f"{len(notes)} existing volunteer{'s' if len(notes) != 1 else ''}: {shown}" + (
+            f", and {more} more" if more > 0 else ""
+        )
+    else:
+        replaces = "nothing: every row is a new volunteer"
+    by = "the values from your file; blank cells and assigned roles are left as they are"
+    if created:
+        by += f"; {created} new volunteer{'s' if created != 1 else ''} added"
+    return {"replaces": replaces, "by": by}
+
+
 def _preview_context(view, rows, summary, *, has_errors=False, **extra) -> dict:
     return {
+        "replace_confirm": volunteer_replace_text(rows, view.tournament)
+        if not has_errors
+        else None,
         **view.scope_context(),
         "rows": rows,
         "summary": summary,
@@ -906,6 +972,10 @@ class VolunteerRoleUpdateView(_SetupFormMixin, UpdateView):
         key = form.cleaned_data.get("merge_into")
         if not key:
             return super().form_valid(form)
+        if self.request.POST.get("confirm_replace") != "1":
+            return self.render_to_response(
+                self.get_context_data(form=form, replace_confirm=self.merge_confirm(key))
+            )
         # The stored role, not the form's edited copy: nothing else is saved on a replace.
         role = VolunteerRole.objects.select_related("league").get(pk=self.object.pk)
         label = role.label
@@ -922,6 +992,33 @@ class VolunteerRoleUpdateView(_SetupFormMixin, UpdateView):
             f"{len(granted)} volunteer(s) holding it now hold the built-in role.",
         )
         return redirect(self.get_success_url())
+
+    def merge_confirm(self, key) -> dict:
+        """What replacing this custom role by the built-in role ``key`` takes and gives."""
+        role = VolunteerRole.objects.select_related("league").get(pk=self.object.pk)
+        holders = list(
+            Volunteer.objects.filter(assignments__role=role).distinct().order_by("last_name")
+        )
+        names = ", ".join(v.full_name for v in holders[:8])
+        if len(holders) > 8:
+            names += f" and {len(holders) - 8} more"
+        if holders:
+            who = f"held by {len(holders)} volunteer{'s' if len(holders) != 1 else ''} ({names})"
+        else:
+            who = "held by nobody"
+        built_in = ROLES[key].label
+        return {
+            "replaces": f"the custom role {role.label}, {who}. The role is deleted with its assignments.",
+            "by": (
+                f"the built-in role {built_in}: "
+                + (
+                    "each of those volunteers gets it, with its access"
+                    if holders
+                    else "nobody gets it, because nobody holds the custom role"
+                )
+            ),
+            "confirm": f"Yes, replace {role.label} by {built_in}",
+        }
 
 
 class VolunteerRoleDeleteView(_SetupDeleteMixin, ConfirmDeleteView):

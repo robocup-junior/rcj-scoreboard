@@ -207,6 +207,7 @@ class TeamImportUploadView(FormPageMixin, CapabilityRequiredMixin, LeagueScopedM
                 "consent_losses": sum(len(row.decisions) for row in parsed.rows),
                 "file_warnings": parsed.file_warnings,
                 "affiliation_conflicts": affiliation_conflicts,
+                "replace_confirm": describe_updates(parsed.rows, self.league),
             },
         )
 
@@ -242,6 +243,69 @@ def _write_affiliations(league, rows) -> None:
         for field_name, value in values.items():
             setattr(team, field_name, value)
         team.save()
+
+
+_DIFF_FIELDS = (
+    ("country", "country"),
+    ("start_number", "start number"),
+    ("seed", "seed"),
+    ("organizations", "school"),
+    ("regions", "region"),
+    ("mentor_name", "mentor name"),
+    ("mentor_email", "mentor email"),
+)
+_MAX_NAMED = 8
+
+
+def _show(value) -> str:
+    if isinstance(value, (list, tuple)):
+        value = "; ".join(str(v) for v in value)
+    return str(value) if value not in (None, "") else "empty"
+
+
+def describe_updates(rows, league) -> dict:
+    """What a confirmed import would overwrite on existing teams, in plain words.
+
+    A blank cell leaves a field alone, so only fields with a filled cell that differs are
+    listed. Sets ``row.change_note`` on each update row; returns the text for the confirm panel.
+    """
+    update_rows = [r for r in rows if r.action == "update" and r.existing_pk]
+    teams = Team.objects.in_bulk([r.existing_pk for r in update_rows])
+    notes = []
+    for row in update_rows:
+        team = teams.get(row.existing_pk)
+        if team is None:
+            continue
+        changes = []
+        for field, label in _DIFF_FIELDS:
+            new = row.data.get(field)
+            if new in (None, "", [], ()):
+                continue
+            old = getattr(team, field, None)
+            if _show(old) != _show(new):
+                changes.append(f"{label} {_show(old)} to {_show(new)}")
+        contacts = row.data.get("contacts")
+        if contacts is not None:
+            old_n = team.contacts.count()
+            changes.append(f"contacts: {old_n} replaced by {len(contacts)}")
+        row.change_note = "; ".join(changes) if changes else "nothing changes"
+        notes.append(f"{team.name} ({row.change_note})")
+    created = [r.data.get("name", "") for r in rows if r.action == "create"]
+    shown = notes[:_MAX_NAMED]
+    more = len(notes) - len(shown)
+    if notes:
+        replaces = f"{len(notes)} existing team{'s' if len(notes) != 1 else ''}: " + ", ".join(
+            shown
+        )
+        if more > 0:
+            replaces += f", and {more} more"
+    else:
+        replaces = "nothing: every row is a new team"
+    if created:
+        by = f"the values from your file, plus {len(created)} new team{'s' if len(created) != 1 else ''} added"
+    else:
+        by = "the values from your file; blank cells leave the current value alone"
+    return {"replaces": replaces, "by": by}
 
 
 def failure_reason(exc, duplicate_reason: str = DUPLICATE_REASON) -> str:
