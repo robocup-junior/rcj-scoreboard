@@ -30,10 +30,14 @@ class AwardRankingView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
         if self.league.league_type != League.Type.SOCCER:
             raise Http404
         ctx = super().get_context_data(**kwargs)
-        ranking = award_ranking(self.league)
         caps = self.staff.caps(self.league)
-        if not ranking.scoring["disclosed"] and Cap.RANKING_VIEW_UNDISCLOSED not in caps:
+        # Refuse before computing: an undisclosed ranking is the full work for a 404 (V4-12).
+        if (
+            not scoring_for(self.tournament)["disclosed"]
+            and Cap.RANKING_VIEW_UNDISCLOSED not in caps
+        ):
             raise Http404
+        ranking = award_ranking(self.league)
         ctx.update(
             {
                 "ranking": ranking,

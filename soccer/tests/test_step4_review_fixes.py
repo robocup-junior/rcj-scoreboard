@@ -74,3 +74,17 @@ def test_a_late_archive_refuses_the_ranking_settings(client, host, league, monke
     assert response.status_code == 423
     league.tournament.refresh_from_db()
     assert not league.tournament.award_scoring
+
+
+# V4-12 -----------------------------------------------------------------------------------
+
+
+def test_an_undisclosed_ranking_is_refused_before_it_is_computed(client, league, monkeypatch):
+    league.tournament.is_public = True
+    league.tournament.save()
+
+    def boom(*args, **kwargs):
+        raise AssertionError("the ranking was computed for a 404")
+
+    monkeypatch.setattr("soccer.views.award_ranking.award_ranking", boom)
+    assert client.get(_ranking_url(league)).status_code == 404
