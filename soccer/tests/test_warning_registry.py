@@ -317,7 +317,8 @@ def test_a_confirmed_red_override_is_found_in_the_stored_schedule_scan(stage):
 def test_calendar_and_team_event_editors_use_the_shared_words():
     from pathlib import Path
 
-    from soccer import calendar, warnings as registry
+    from soccer import calendar
+    from soccer import warnings as registry
 
     assert calendar._PROBLEM_TEXT[registry.SOFT_BLOCK] == registry.name(registry.SOFT_BLOCK)
     assert calendar._PROBLEM_TEXT[registry.TEAM_EVENT_OVERLAP] == "Overlaps a team event"
