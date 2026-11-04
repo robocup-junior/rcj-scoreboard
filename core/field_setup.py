@@ -127,14 +127,21 @@ def numbered_names(tournament, prefix: str, count: int, *, pending=()) -> list[s
 
 
 def save_names(
-    tournament, *, renames: dict[int, str], new_names: list[str], leagues=(), allowed=None
+    tournament,
+    *,
+    renames: dict[int, str],
+    new_names: list[str],
+    leagues=(),
+    allowed=None,
+    new_leagues=None,
 ):
     """Rename existing fields and create the new ones, all or nothing.
 
     ``renames`` maps a field id to its (possibly unchanged) name; ``allowed`` limits which ids
     may change (None: any). A blank new name is ignored; a blank existing name is an error.
     Raises ``NamesError`` for a name without a number, a repeat, or a too long name. New fields
-    are "any league" when ``leagues`` is empty. Returns ``(renamed, created)``. The caller holds
+    are "any league" when ``leagues`` is empty; ``new_leagues`` (one list of leagues per entry
+    of ``new_names``) gives each new field its own. Returns ``(renamed, created)``. The caller holds
     the tournament lock in its transaction.
     """
     fields = {f.pk: f for f in tournament.fields.all()}
@@ -153,28 +160,28 @@ def save_names(
             field.name = name
         _claim(final, name, pk)
     created = []
-    for raw in new_names:
+    own_leagues = new_leagues if new_leagues is not None else [leagues] * len(new_names)
+    for raw, serves in zip(new_names, own_leagues, strict=True):
         name = " ".join(raw.split())
         if name:
             _claim(final, name, None)
-            created.append(name)
+            created.append((name, list(serves)))
     for field in changed:
         _check(field.name, field.short_name)
-    for name in created:
+    for name, _serves in created:
         _check(name, derive_short_name(name))
     renamed = []
     for field in changed:
         # Through save(), so each rename reaches the audit log.
         field.save(update_fields=["name"])
         renamed.append(field)
-    leagues = list(leagues)
     made = []
-    for name in created:
+    for name, serves in created:
         field = Field.objects.create(
             tournament=tournament, name=name, short_name=derive_short_name(name)
         )
-        if leagues:
-            field.leagues.set(leagues)
+        if serves:
+            field.leagues.set(serves)
         made.append(field)
     return renamed, made
 

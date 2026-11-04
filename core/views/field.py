@@ -278,6 +278,7 @@ class _TournamentListEditor(_FieldListContent):
         (new names, created on Save) and the "several at once" form."""
         state = self.editor_state or {}
         typed = state.get("renames", {})
+        labels = {str(lg.pk): lg.abbrev for lg in self._tournament_leagues}
         return {
             "rows": [
                 {
@@ -287,7 +288,10 @@ class _TournamentListEditor(_FieldListContent):
                 }
                 for f in fields
             ],
-            "drafts": state.get("drafts", []),
+            "drafts": [
+                {**d, "label": labels.get(d["league"], "any league")}
+                for d in state.get("drafts", [])
+            ],
             "error": state.get("error", ""),
             "prefix": state.get("prefix") or existing_prefix(self.tournament),
             "count": state.get("count", ""),
@@ -466,8 +470,13 @@ class TournamentFieldNamesView(
             for key, value in post.items()
             if key.startswith("existing_") and key.removeprefix("existing_").isdigit()
         }
-        drafts = post.getlist("new")
+        names = post.getlist("new")
         league = post.get("league", "")
+        draft_leagues = post.getlist("new_league") if "new_league" in post else [league] * len(names)
+        draft_leagues += [""] * (len(names) - len(draft_leagues))
+        # Each draft row remembers the league it was added for, so changing the "For" choice
+        # for the next batch never moves the rows already queued.
+        drafts = [{"name": n, "league": lg} for n, lg in zip(names, draft_leagues, strict=False)]
         state = {
             "renames": renames,
             "drafts": drafts,
@@ -479,8 +488,8 @@ class TournamentFieldNamesView(
         if add:
             state["error"] = self._add_drafts(add, state)
             return self._show(state)
-        leagues = self._chosen_leagues(league)
-        if leagues is None:
+        draft_choice = [self._chosen_leagues(d["league"]) for d in drafts]
+        if any(chosen is None for chosen in draft_choice):
             state["error"] = "Pick a league you manage for the new fields."
             return self._show(state)
         try:
@@ -488,8 +497,8 @@ class TournamentFieldNamesView(
                 renamed, made = save_names(
                     self.tournament,
                     renames=renames,
-                    new_names=drafts,
-                    leagues=leagues,
+                    new_names=names,
+                    new_leagues=draft_choice,
                     allowed=writable,
                 )
         except NamesError as exc:
@@ -524,7 +533,7 @@ class TournamentFieldNamesView(
 
     def _add_drafts(self, add, state) -> str:
         if add == "one":
-            state["drafts"] = [*state["drafts"], ""]
+            state["drafts"] = [*state["drafts"], {"name": "", "league": state["league"]}]
             return ""
         prefix = state["prefix"] or DEFAULT_PREFIX
         state["prefix"] = prefix
@@ -534,8 +543,10 @@ class TournamentFieldNamesView(
             count = 0
         if not 1 <= count <= MAX_BULK:
             return f"How many: enter a number from 1 to {MAX_BULK}."
-        names = numbered_names(self.tournament, prefix, count, pending=state["drafts"])
-        state["drafts"] = [*state["drafts"], *names]
+        names = numbered_names(
+            self.tournament, prefix, count, pending=[d["name"] for d in state["drafts"]]
+        )
+        state["drafts"] = [*state["drafts"], *({"name": n, "league": state["league"]} for n in names)]
         state["count"] = ""
         return ""
 
