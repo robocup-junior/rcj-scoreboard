@@ -911,12 +911,21 @@ _SOFT_RETRY_REASONS = frozenset(
 )
 
 
-def _fill(stage, n_referees_per_match, mode, persist) -> AutoplaceReport:
+def in_scope_match(round_index) -> Q:
+    """The ``match__`` filter for a round-limited run (empty when the whole stage)."""
+    return Q(match__stage_round__index=round_index) if round_index is not None else Q()
+
+
+def _fill(stage, n_referees_per_match, mode, persist, round_index=None) -> AutoplaceReport:
+    """``round_index``: only the matches of that round of the stage (W-4); None means the stage."""
+    in_scope = Q(stage_round__index=round_index) if round_index is not None else Q()
     if persist and mode == "reset":
         MatchReferee.objects.filter(
-            match__stage=stage, match__status=Match.Status.SCHEDULED
+            in_scope_match(round_index),
+            match__stage=stage,
+            match__status=Match.Status.SCHEDULED,
         ).delete()
-        scheduled = Match.objects.filter(stage=stage, status=Match.Status.SCHEDULED)
+        scheduled = Match.objects.filter(in_scope, stage=stage, status=Match.Status.SCHEDULED)
         cleared = list(scheduled.filter(Q(scheduled_start__isnull=False) | Q(field__isnull=False)))
         scheduled.update(
             scheduled_start=None, field=None, version=F("version") + 1, updated_at=timezone.now()
@@ -929,7 +938,7 @@ def _fill(stage, n_referees_per_match, mode, persist) -> AutoplaceReport:
     state = _build_preload(stage)
     pending = list(
         Match.objects.filter(
-            stage=stage, status=Match.Status.SCHEDULED, scheduled_start__isnull=True
+            in_scope, stage=stage, status=Match.Status.SCHEDULED, scheduled_start__isnull=True
         )
         .select_related(
             "stage__league__tournament",
@@ -1101,7 +1110,7 @@ def _lock_tournament_rows(stage) -> None:
         list(rows.select_for_update(of=("self",)).order_by("pk"))
 
 
-def _run(stage, n_referees_per_match, mode, persist, actor=None) -> AutoplaceReport:
+def _run(stage, n_referees_per_match, mode, persist, actor=None, round_index=None):
     log = logger.info if persist else logger.debug
     log(
         "autoplace.start stage=%s tournament=%s mode=%s n_refs=%d actor=%s persist=%s",
@@ -1116,12 +1125,12 @@ def _run(stage, n_referees_per_match, mode, persist, actor=None) -> AutoplaceRep
         try:
             with transaction.atomic(), actor_context(actor):
                 _lock_tournament_rows(stage)
-                report = _fill(stage, n_referees_per_match, mode, persist)
+                report = _fill(stage, n_referees_per_match, mode, persist, round_index)
         except TournamentArchived as exc:
             # ValueError is what autoplace's callers already show as a refusal.
             raise ValueError(str(exc)) from exc
     else:
-        report = _fill(stage, n_referees_per_match, mode, persist)
+        report = _fill(stage, n_referees_per_match, mode, persist, round_index)
     log(
         "autoplace.end stage=%s placed=%d unplaced=%d persist=%s",
         stage.pk,
@@ -1199,19 +1208,28 @@ def autoplace_stage(
     n_referees_per_match: int | None = None,
     mode: Literal["fill", "reset"] = "fill",
     actor: User | None = None,
+    round_index: int | None = None,
 ) -> AutoplaceReport:
-    """Place the stage's unscheduled matches; ``reset`` first clears scheduled ones."""
+    """Place the stage's unscheduled matches; ``reset`` first clears scheduled ones.
+
+    ``round_index`` limits both to one round of the stage (a Swiss stage plans every round
+    ahead; the host may want round 1 only).
+    """
     if n_referees_per_match is None:
         n_referees_per_match = referees_per_match_for(stage)[0]
     _validate_inputs(stage, n_referees_per_match)
     if mode not in ("fill", "reset"):
         raise ValueError(f"mode must be 'fill' or 'reset', got {mode!r}")
-    return _run(stage, n_referees_per_match, mode, persist=True, actor=actor)
+    return _run(
+        stage, n_referees_per_match, mode, persist=True, actor=actor, round_index=round_index
+    )
 
 
-def predict_autoplace(stage: Stage, *, n_referees_per_match: int | None = None) -> AutoplaceReport:
+def predict_autoplace(
+    stage: Stage, *, n_referees_per_match: int | None = None, round_index: int | None = None
+) -> AutoplaceReport:
     """Dry run of ``autoplace_stage(mode="fill")``: no writes, locks or audit entries."""
     if n_referees_per_match is None:
         n_referees_per_match = referees_per_match_for(stage)[0]
     _validate_inputs(stage, n_referees_per_match)
-    return _run(stage, n_referees_per_match, "fill", persist=False)
+    return _run(stage, n_referees_per_match, "fill", persist=False, round_index=round_index)

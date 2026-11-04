@@ -1,6 +1,26 @@
 {% extends "stage/action_confirm.html" %}
 
 {% block before_preconditions %}
+  {% if plan.rounds %}
+    <div class="panel" id="autoplace-rounds">
+      <div class="panel-head"><div class="panel-title">What to place</div></div>
+      <form method="get" action="{{ page_url }}" style="padding:12px 18px">
+        {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
+        <label for="autoplace-round">Place</label>
+        <select id="autoplace-round" name="round">
+          <option value="">The whole stage ({{ plan.rounds|length }} rounds)</option>
+          {% for index, n in plan.rounds %}
+            <option value="{{ index }}"{% if index == plan.selected_round %} selected{% endif %}>Round {{ index }} only ({{ n }} match{{ n|pluralize:"es" }})</option>
+          {% endfor %}
+        </select>
+        <button type="submit" class="btn btn-sm">Show</button>
+        <div class="muted" style="margin-top:6px">
+          A Swiss stage has every round planned ahead. Place one round now and the others stay
+          unscheduled until you run auto-place again.
+        </div>
+      </form>
+    </div>
+  {% endif %}
   {# Today's rule is one number; #382 turns it into a minimum with more referees on higher-ranked matches. #}
   <div class="panel" id="referee-staffing">
     <div class="panel-head"><div class="panel-title">Referees</div></div>
