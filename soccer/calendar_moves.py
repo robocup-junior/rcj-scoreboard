@@ -3,14 +3,15 @@
 Both use the schedule checks the match form uses (``soccer.schedule_changes`` and
 ``soccer.scheduling``), so the calendar never has a second opinion about a slot.
 
-**Two levels, nothing refused (decided 2026-11-04).** A slot is *amber* when only a soft
+**Two levels, nothing refused (decided 2026-11-04, widened 2026-11-05 by Q3).** A slot is *amber* when only a soft
 warning stands in the way (below the minimum rest, a blocked or soft-blocked time, an event for
 a team of the match, a table held by an event). It is *red* when the clash is a hard one: the
-same team or referee in two places at once, a table used twice, a time outside the table's
-playing times. Red needs the stronger confirmation; the write then accepts exactly those
+same team or referee in two places at once, a time outside the table's playing times, a table
+that does not serve the league. Red needs the stronger confirmation; the write then accepts exactly those
 problems and the audit entry names them. A slot a match already occupies is a *swap*. What
-stays refused is what no host could mean: a table that does not take the league, a time outside
-the tournament's dates, a match that is not scheduled any more.
+stays refused is what is not a schedule decision: a stale version, a match that is not scheduled
+any more, an archived tournament, and two matches on one table at one time (that is a swap). A
+table that does not take the league and a time outside the tournament's dates are red now.
 """
 
 from __future__ import annotations
@@ -57,13 +58,17 @@ from soccer.scheduling import (
 #: Hard clashes the stronger confirmation accepts.
 STRONG_KINDS = frozenset(
     {
-        kinds.FIELD_OVERLAP,
         kinds.TEAM_OVERLAP,
         kinds.REFEREE_OVERLAP,
         kinds.OUTSIDE_WINDOW,
         registry.PLAYED_MATCH,
+        registry.WRONG_LEAGUE_TABLE,
+        registry.OUTSIDE_TOURNAMENT_DATES,
+        registry.REFEREE_CONFLICT,
     }
 )
+#: The one thing still not confirmable: two matches on one table at one time is a swap.
+SWAP_HINT = " Drop the match on the other one to swap their places."
 TERMINAL = (Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT)
 
 AMBER, RED, SWAP = "amber", "red", "swap"
@@ -120,7 +125,11 @@ def evaluate(changes, *, confirmed_kinds=frozenset()) -> Verdict:
     except ScheduleChangeError as exc:
         verdict.refused, verdict.stale = list(exc.errors), exc.stale
         return verdict
-    verdict.refused = [message for _pk, kind, message in hard if kind is None]
+    verdict.refused = [
+        message + (SWAP_HINT if kind == kinds.FIELD_OVERLAP else "")
+        for _pk, kind, message in hard
+        if kind is None or kind not in STRONG_KINDS
+    ]
     strong = [(pk, kind, message) for pk, kind, message in hard if kind in STRONG_KINDS]
     verdict.hard = [message for _pk, _kind, message in strong]
     verdict.accepted = frozenset((pk, kind) for pk, kind, _message in strong)
@@ -205,9 +214,6 @@ def move_marks(match, days, *, movable_other, minutes_from=480, minutes_to=1080)
             continue
         step = int(grid.step.total_seconds() // 60)
         for pitch, windows in state.eligible_fields:
-            accepted = {lg.pk for lg in pitch.leagues.all()}
-            if accepted and league.pk not in accepted:
-                continue
             spans = [(o, c) for o, c in windows if o.date() == day]
             if not spans and not windows:
                 spans = [
@@ -308,12 +314,25 @@ def swap_match_slots_check(a, b) -> None:
             )
 
 
-def unplace_match(match, version, *, actor):
+def referee_count(match) -> int:
+    return len(match.match_referees.all())
+
+
+def removes_referees_sentence(count: int) -> str:
+    return f"This removes {count} referee assignment{'' if count == 1 else 's'}."
+
+
+def unplace_match(match, version, *, actor, confirmed_referees=None, confirmed_played=False):
     """Take a match off the calendar: no start, no table, no referees (a drop back to unplaced).
 
     One audited write under the tournament and stage locks (an archived tournament refuses, a
     stale version refuses). Raises ``ScheduleChangeError``. The assignments go with the slot,
     as in the auto-placer's clear: a referee needs a time to be assigned at.
+
+    Decision Q5 (2026-11-05): the referees go only after the user was told how many. The caller
+    passes that number as ``confirmed_referees``; if the count under the lock is another one (or
+    none was passed for a match that has referees) nothing is written and the answer is stale.
+    A played match is taken off only with ``confirmed_played`` (red; its result stays).
     """
     with transaction.atomic(), actor_context(actor):
         _lock_schedule(match.stage)
@@ -322,17 +341,26 @@ def unplace_match(match, version, *, actor):
             raise ScheduleChangeError(
                 ["This match changed since you loaded the page. Reload."], stale=True
             )
-        if fresh.is_played:
+        if fresh.is_played and not confirmed_played:
             raise ScheduleChangeError(
-                [
-                    f"{fresh.code} has already been played, so it cannot be taken off the "
-                    "calendar. Its result stays; move it to another slot instead."
-                ]
+                [f"{fresh.code}: {registry.sentence(registry.PLAYED_MATCH)}"],
+                needs_confirm=True,
+                confirm_kinds={registry.PLAYED_MATCH},
+                level=registry.RED,
             )
-        if fresh.status != Match.Status.SCHEDULED:
+        if fresh.status not in (Match.Status.SCHEDULED, Match.Status.COMPLETED):
             raise ScheduleChangeError([f"{fresh.code} is not a scheduled match any more."])
         if fresh.scheduled_start is None and fresh.field_id is None:
             return fresh
+        assigned = MatchReferee.objects.filter(match=fresh).count()
+        if assigned and assigned != confirmed_referees:
+            raise ScheduleChangeError(
+                [
+                    f"{fresh.code}'s referee assignments changed since you were asked "
+                    f"({assigned} now). Reload and try again."
+                ],
+                stale=True,
+            )
         MatchReferee.objects.filter(match=fresh).delete()
         changes = updated_changes(fresh, scheduled_start=None, field=None)
         Match.objects.filter(pk=fresh.pk).update(
@@ -343,7 +371,7 @@ def unplace_match(match, version, *, actor):
             action=LogEntry.Action.UPDATE,
             actor=actor,
             changes_for=lambda _m: changes,
-            extra={"unplaced": True},
+            extra={"unplaced": True, "referees_removed": assigned},
         )
         fresh.refresh_from_db()
         return fresh

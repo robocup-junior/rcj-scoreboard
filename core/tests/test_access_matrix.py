@@ -199,13 +199,7 @@ SOCCER_ONLY = frozenset(
 
 
 # Routes whose league is the one the object (an event block) belongs to, not one in the URL.
-BLOCK_OWNER_ROUTES = frozenset(
-    {
-        # A calendar link is owned by its league the same way.
-        "tournament:ical_link_rotate",
-        "tournament:ical_link_revoke",
-    }
-)
+BLOCK_OWNER_ROUTES: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -242,8 +236,8 @@ CAPABILITIES = {
     "tournament:ical_links": CapabilityRule(Cap.SCHEDULE_VIEW, None),
     "tournament:ical_link_create": CapabilityRule(Cap.SCHEDULE_VIEW, None),
     # A link's own league decides (the whole-event link: hosts only, tested in test_ical_export.py).
-    "tournament:ical_link_rotate": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
-    "tournament:ical_link_revoke": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
+    "tournament:ical_link_rotate": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:ical_link_revoke": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:team_event_list": CapabilityRule(Cap.SCHEDULE_VIEW, None, post=Cap.SCHEDULE_EDIT),
     "tournament:team_event_create": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:team_event_people": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),

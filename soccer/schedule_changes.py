@@ -38,17 +38,34 @@ from soccer.warnings import (
     BLOCKED_PERIOD,
     FIELD_OVERLAP,
     OFF_GRID,
+    OUTSIDE_TOURNAMENT_DATES,
     OUTSIDE_WINDOW,
     PLAYED_MATCH,
+    REFEREE_CONFLICT,
     REFEREE_OVERLAP,
     SOFT_BLOCK,
     TEAM_EVENT_OVERLAP,
     TEAM_OVERLAP,
     TEAM_REST,
+    WRONG_LEAGUE_TABLE,
 )
 
 # Amber kinds (one "... anyway" button) and red kinds (the stronger button) a host may confirm.
 CONFIRMABLE_KINDS = registry.CONFIRMABLE_KINDS
+
+
+#: Red kinds a placement is asked about (never refused): the team clash and, since decision Q3
+#: (2026-11-05), what used to be refused. A same-table, same-time clash stays a swap.
+RED_ASKED_KINDS = frozenset(
+    {
+        TEAM_OVERLAP,
+        WRONG_LEAGUE_TABLE,
+        OUTSIDE_WINDOW,
+        OUTSIDE_TOURNAMENT_DATES,
+        REFEREE_OVERLAP,
+        REFEREE_CONFLICT,
+    }
+)
 
 
 class ScheduleChangeError(Exception):
@@ -136,21 +153,31 @@ def placement_problems(placement, state, *, allow_unconfigured_field=False):
         (windows for field, windows in state.eligible_fields if field.pk == pitch.pk), None
     )
     field_leagues = {league.pk for league in pitch.leagues.all()}
-    if (
-        windows is None
-        or pitch.tournament_id != tournament.pk
-        or (field_leagues and match.stage.league_id not in field_leagues)
-    ):
-        problems.append((None, "Choose a field in this tournament that accepts this league."))
-    elif not (allow_unconfigured_field and not windows) and not any(
-        ws <= start and end <= we for ws, we in windows
-    ):
-        problems.append(
-            (
-                OUTSIDE_WINDOW,
-                registry.sentence(OUTSIDE_WINDOW) + _open_hours_hint(pitch, windows, start),
+    if windows is None or pitch.tournament_id != tournament.pk:
+        problems.append((None, "Choose a field in this tournament."))
+    else:
+        if field_leagues and match.stage.league_id not in field_leagues:
+            serves = ", ".join(sorted(league.abbrev for league in pitch.leagues.all()))
+            problems.append(
+                (
+                    WRONG_LEAGUE_TABLE,
+                    registry.sentence(
+                        WRONG_LEAGUE_TABLE,
+                        table=pitch.name,
+                        league=match.stage.league.abbrev,
+                        serves=serves,
+                    ),
+                )
             )
-        )
+        if not (allow_unconfigured_field and not windows) and not any(
+            ws <= start and end <= we for ws, we in windows
+        ):
+            problems.append(
+                (
+                    OUTSIDE_WINDOW,
+                    registry.sentence(OUTSIDE_WINDOW) + _open_hours_hint(pitch, windows, start),
+                )
+            )
     tournament = match.stage.league.tournament
     tz = zoneinfo.ZoneInfo(tournament.timezone)
     first = datetime.datetime.combine(tournament.start_date, datetime.time(), tzinfo=tz)
@@ -159,7 +186,15 @@ def placement_problems(placement, state, *, allow_unconfigured_field=False):
     )
     if start < first or end > last:
         problems.append(
-            (None, f"The whole match must fit within the tournament dates ({tournament.timezone}).")
+            (
+                OUTSIDE_TOURNAMENT_DATES,
+                registry.sentence(
+                    OUTSIDE_TOURNAMENT_DATES,
+                    first=f"{tournament.start_date:%a %d %b}",
+                    last=f"{tournament.end_date:%a %d %b}",
+                    zone=tournament.timezone,
+                ),
+            )
         )
     if field_slot_blockers(start, end, state.field_occupancy.get(pitch.pk, [])):
         problems.append(
@@ -186,7 +221,12 @@ def placement_problems(placement, state, *, allow_unconfigured_field=False):
         confirmed = ref.pk in assigned
         conflict = conflict_of_interest_label(match, state.ref_team_conflicts.get(ref.pk, ()))
         if ref.tournament_id == tournament.pk and conflict and not confirmed:
-            problems.append((None, f"{ref}: {conflict}."))
+            problems.append(
+                (
+                    REFEREE_CONFLICT,
+                    registry.sentence(REFEREE_CONFLICT, referee=ref, conflict=conflict),
+                )
+            )
         elif ref.tournament_id != tournament.pk or not _ref_eligible_for_slot(
             ref, match, start, duration, state, ignore_conflicts=confirmed
         ):
@@ -241,13 +281,9 @@ def _fresh_changes(changes):
     for change in changes:
         match = fresh.get(change.match.pk)
         pitch = usable.get(change.field.pk)
-        allowed = {league.pk for league in pitch.leagues.all()} if pitch else set()
-        if match is not None and (
-            pitch is None or (allowed and match.stage.league_id not in allowed)
-        ):
-            field_errors.append(
-                f"{match.code}: Choose a field in this tournament that accepts this league."
-            )
+        if match is not None and pitch is None:
+            # A table of another tournament (or deleted meanwhile): nothing to confirm.
+            field_errors.append(f"{match.code}: Choose a field in this tournament.")
         elif match is None:
             errors.append("All matches must belong to this tournament.")
         elif match.version != change.version:
@@ -504,8 +540,8 @@ def _apply_changes(
             if kind is not None and (pk, kind) in accepted_problems:
                 # The host accepted this one (a ripple's "leave flagged"): it passes, logged.
                 flagged.setdefault(pk, []).append(kind)
-            elif kind == TEAM_OVERLAP:
-                double_booked.setdefault(pk, []).append(error)
+            elif kind in RED_ASKED_KINDS:
+                double_booked.setdefault(pk, []).append((kind, error))
             else:
                 errors.append(f"{placement.match.code}: {error}")
         if slot_changes(placement) and (short := rest_shortfalls(placement, state)):
@@ -574,11 +610,17 @@ def _apply_changes(
     open_soon = {pk for pk in soon if not _accepted(registry.SHORT_NOTICE, pk)}
     open_played = {pk for pk in played if not _accepted(PLAYED_MATCH, pk)}
     open_grid = {} if confirm_grid or OFF_GRID in confirmed_kinds else dict(grid_confirmed)
-    open_double = (
-        {}
-        if TEAM_OVERLAP in confirmed_kinds
-        else {pk: sorted(set(found)) for pk, found in double_booked.items()}
-    )
+    open_double = {}
+    for pk, found in double_booked.items():
+        lines = sorted({msg for kind, msg in found if kind not in confirmed_kinds})
+        if lines:
+            open_double[pk] = lines
+    open_double_kinds = {
+        kind
+        for pk in open_double
+        for kind, _msg in double_booked[pk]
+        if kind not in confirmed_kinds
+    }
     if (
         open_blocked
         or open_rest
@@ -624,13 +666,12 @@ def _apply_changes(
                 (TEAM_REST, open_rest),
                 (OFF_GRID, open_grid),
                 (registry.SHORT_NOTICE, open_soon),
-                (TEAM_OVERLAP, open_double),
                 (TEAM_EVENT_OVERLAP, open_events),
                 (SOFT_BLOCK, open_soft),
                 (PLAYED_MATCH, open_played),
             )
             if found
-        }
+        } | open_double_kinds
         # Carry what was confirmed before as well, so confirming again does not re-ask it.
         raise ScheduleChangeError(
             warnings,
@@ -682,8 +723,14 @@ def _apply_changes(
                 slot_change["confirmed_team_rest"] = ["", rest_confirmed[match.pk]]
             if match.pk in soon:
                 slot_change["confirmed_short_notice"] = ["", str(placement.start)]
-            if match.pk in double_booked:
-                slot_change["confirmed_team_overlap"] = ["", " ".join(double_booked[match.pk])]
+            team_lines = [m for k, m in double_booked.get(match.pk, ()) if k == TEAM_OVERLAP]
+            if team_lines:
+                slot_change["confirmed_team_overlap"] = ["", " ".join(team_lines)]
+            other_red = sorted(
+                {k for k, _m in double_booked.get(match.pk, ()) if k != TEAM_OVERLAP}
+            )
+            if other_red:
+                slot_change["confirmed_red"] = ["", ", ".join(other_red)]
             if match.pk in flagged:
                 slot_change["accepted_problems"] = ["", ", ".join(sorted(set(flagged[match.pk])))]
             if match.pk in played:

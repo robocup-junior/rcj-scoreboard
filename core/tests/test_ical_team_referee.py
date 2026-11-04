@@ -216,7 +216,7 @@ def test_referee_feed_skips_cancelled_and_draft(world):
 # --- who may create, rotate and see ------------------------------------------------------
 
 
-def test_contact_creates_rotates_and_revokes_the_team_link(world):
+def test_contact_creates_the_team_link_but_only_a_host_rotates_or_revokes_it(world, host_client):
     client, user = contact_client(world["mine"])
     url = reverse("core:my_team_calendar", args=[world["mine"].pk])
     page = client.get(reverse("core:my_teams")).content.decode()
@@ -226,13 +226,29 @@ def test_contact_creates_rotates_and_revokes_the_team_link(world):
     assert link.created_by == user and link.team == world["mine"]
     page = client.get(reverse("core:my_teams")).content.decode()
     assert (link.token in page and "don&#x27;t post it" in page) or "don't post it" in page
+    # D-V3-8: no rotate or revoke control for the contact, and the server says no as well.
+    assert "Make a new link" not in page and "Turn off" not in page
+    assert "only the organizers can replace it" in page
     old = link.token
-    client.post(url, {"action": "rotate"})
+    for action in ("rotate", "revoke"):
+        assert client.post(url, {"action": action}).status_code == 302
+    link.refresh_from_db()
+    assert link.token == old and link.revoked_at is None and link.rotated_at is None
+    assert Client().get(reverse("core:ical_feed", args=[old])).status_code == 200
+    # The host replaces it from the links page, after the in-page warning.
+    tournament = world["t"]
+    links_page = host_client.get(
+        reverse("tournament:ical_links", kwargs={"slug": tournament.slug})
+    ).content.decode()
+    assert "Replace the link; subscribers lose the old one" in links_page
+    rotate = reverse("tournament:ical_link_rotate", kwargs={"slug": tournament.slug, "pk": link.pk})
+    assert host_client.post(rotate).status_code == 302
     link.refresh_from_db()
     assert (
         link.token != old and Client().get(reverse("core:ical_feed", args=[old])).status_code == 404
     )
-    client.post(url, {"action": "revoke"})
+    revoke = reverse("tournament:ical_link_revoke", kwargs={"slug": tournament.slug, "pk": link.pk})
+    assert host_client.post(revoke).status_code == 302
     link.refresh_from_db()
     assert link.revoked_at is not None
     assert feed(link)[0].status_code == 404
@@ -287,7 +303,7 @@ def test_archived_tournament_refuses_team_link_changes(world):
     link = CalendarExportLink.objects.get()
     world["t"].is_archived = True
     world["t"].save()
-    assert client.post(url, {"action": "rotate"}).status_code == 423
+    assert client.post(url, {"action": "create"}).status_code == 423
     link.refresh_from_db()
     assert link.rotated_at is None
     assert feed(link)[0].status_code == 200  # still served read-only
