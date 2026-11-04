@@ -246,8 +246,9 @@ def test_query_count_does_not_grow_per_match(scorer_client, stage, django_assert
     for sequence in range(1, 11):
         MatchFactory(stage=stage, group=1, sequence=sequence)
     scorer_client.get(progress_url(stage))
-    # Includes reviewer rows (#402) and the to-do engine's fixed load (#386).
-    with django_assert_max_num_queries(38):
+    # Includes reviewer rows (#402), the to-do engine's fixed load (#386) and one query for
+    # the hand-in links to-do (R52).
+    with django_assert_max_num_queries(39):
         scorer_client.get(progress_url(stage))
 
 
