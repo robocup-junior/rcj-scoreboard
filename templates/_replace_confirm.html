@@ -11,6 +11,7 @@
     confirm  text of the final button (defaults to the label)
     kind     bootstrap colour: danger (default), warning, primary
     detail   optional extra sentence
+    name, value  optional name/value of the final submit button, for views that read it
     inline   true: show only the panel (no button), for a page whose own Confirm button
              must stay as it is; the panel then sits right above that button
 {% endcomment %}
@@ -27,7 +28,7 @@
     <p class="mb-1"><strong>Replaces:</strong> <span data-replace-what>{{ replaces }}</span></p>
     <p class="mb-2"><strong>With:</strong> <span data-replace-with>{{ by }}</span></p>
     {% if detail %}<p class="mb-2">{{ detail }}</p>{% endif %}
-    <button type="submit" class="btn btn-{{ kind|default:'danger' }} btn-sm">{{ confirm|default:label }}</button>
+    <button type="submit"{% if name %} name="{{ name }}" value="{{ value }}"{% endif %} class="btn btn-{{ kind|default:'danger' }} btn-sm">{{ confirm|default:label }}</button>
     <span class="text-muted small ms-2">Click "{{ label }}" again to cancel.</span>
   </div>
 </details>
