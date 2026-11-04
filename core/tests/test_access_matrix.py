@@ -1189,8 +1189,10 @@ def test_sport_routes_with_another_leagues_abbreviation(kind, public, settings, 
         kwargs = route_kwargs(route, world, own_sport)
         kwargs["abbrev"] = world.league[other_sport].abbrev
         for method in ("GET", "POST"):
-            if not hasattr(route.view, method.lower()):
-                continue  # only exercise methods with an actual handler
+            if not hasattr(route.view, method.lower()) or method.lower() not in getattr(
+                route.view, "http_method_names", (method.lower(),)
+            ):
+                continue  # only exercise methods the view actually serves
             want = _wrong_abbrev_expected(route, caller, method, public=public, sport=other_sport)
             response = send(client, method.lower(), url_for(route, kwargs))
             got = observed_outcome(response)
