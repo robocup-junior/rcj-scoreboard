@@ -26,7 +26,7 @@ from core.archive import TournamentArchived, lock_tournament
 from core.audit import import_context
 from core.crud import FormPageMixin
 from core.csv_safe import csv_safe
-from core.default_roles import chosen_role_keys, grant_default_roles, role_ticks
+from core.default_roles import chosen_role_keys, grant_default_roles, role_ticks, stored_login_roles
 from core.forms.referee import RefereeImportUploadForm
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import League, Team
@@ -418,9 +418,10 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
     def apply(self, rows, columns):
         # The preview's role ticks; a post without them (an older page) keeps the default.
         post = self.request.POST
+        self.posted_roles = post.getlist("grant_roles") if post.get("grant_roles_shown") else None
         self.chosen_roles = (
-            chosen_role_keys(post.getlist("grant_roles"), self.tournament, self.request.user)
-            if post.get("grant_roles_shown")
+            chosen_role_keys(self.posted_roles, self.tournament, self.request.user)
+            if self.posted_roles is not None
             else None
         )
         # Unchanged rows matched the referee as it was at preview: nothing to write.
@@ -484,7 +485,17 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
                 # referee is linked at their first login; clearing it unlinks.
                 fields["login_email"] = email
                 # For the login-time grant, when no account exists yet (U007).
-                fields["login_roles"] = self.chosen_roles if email else None
+                fields["login_roles"] = (
+                    stored_login_roles(
+                        self.request.user,
+                        self.tournament,
+                        posted=self.posted_roles,
+                        previous=referee.login_roles,
+                        email_changed=True,
+                    )
+                    if email
+                    else None
+                )
                 fields["user"] = (
                     get_user_model().objects.filter(email__iexact=email).first() if email else None
                 )

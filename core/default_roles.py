@@ -118,6 +118,27 @@ def chosen_role_keys(posted, tournament, actor) -> list[str]:
     return [key for key in ROLES if key in posted and key in allowed]
 
 
+def stored_login_roles(actor, tournament, *, posted, previous, email_changed) -> list[str] | None:
+    """The roles to store on a referee for the later, actorless grant at first login.
+
+    ``posted`` is the ticked keys, or None when the post carried no tick list; ``previous`` is
+    what is stored now. The stored list is later granted without any actor, so it is clamped
+    to what ``actor`` may give here: None is stored only when ``actor`` may give everything
+    (the whole default set is then theirs to give). Roles another host set that ``actor``
+    cannot give stay only while the login email is unchanged: they belonged to that person.
+    """
+    if actor is None:
+        return previous
+    allowed = assignable_keys(actor, tournament)
+    if posted is None:
+        if previous is not None and not email_changed:
+            return previous
+        return None if allowed >= frozenset(ROLES) else default_role_keys_for(tournament, actor)
+    chosen = chosen_role_keys(posted, tournament, actor)
+    kept = [] if email_changed else [key for key in previous or () if key not in allowed]
+    return [*chosen, *[key for key in kept if key not in chosen]]
+
+
 def grant_default_roles(
     request,
     tournament,

@@ -285,6 +285,39 @@ def test_referee_form_crafted_roles_are_clamped_for_a_committee(tournament):
     assert _held(tournament, user) == {"soccer.scorekeeper"}
 
 
+def test_referee_form_without_ticks_stores_the_clamped_default_for_a_committee(tournament):
+    chair = _grant(tournament, UserFactory(), "soccer.committee")
+    _referee_post(_client(chair), tournament, email="ada@example.test")
+    stored = tournament.referees.get(first_name="Ada").login_roles
+    assert stored is not None and "soccer.committee" not in stored
+    assert "rescue.judge" not in stored
+    user = UserFactory(email="ada@example.test")
+    assert link_referees(user) == 1
+    assert "soccer.committee" not in _held(tournament, user)
+    assert "rescue.committee" not in _held(tournament, user)
+
+
+def test_a_committee_changing_the_login_email_does_not_pass_on_a_hosts_roles(
+    host_client, tournament
+):
+    chair = _grant(tournament, UserFactory(), "soccer.committee")
+    referee = RefereeFactory(
+        tournament=tournament,
+        login_email="old@example.test",
+        login_roles=["soccer.committee", "rescue.committee"],
+    )
+    data = {
+        "first_name": referee.first_name,
+        "last_name": referee.last_name,
+        "active": "on",
+        "email": "new@example.test",
+    }
+    _client(chair).post(_url("referee_edit", tournament, pk=referee.pk), data)
+    referee.refresh_from_db()
+    assert referee.login_email == "new@example.test"
+    assert not {"soccer.committee", "rescue.committee"} & set(referee.login_roles or ())
+
+
 def test_referee_form_without_ticks_keeps_the_default(host_client, tournament):
     user = UserFactory(email="ada@example.test")
     _referee_post(host_client, tournament, email="ada@example.test")
