@@ -370,7 +370,7 @@ def test_hide_placeholders_is_a_change_to_publish(world, host_client):
     page = reverse(
         "soccer:stage_publish", kwargs={"slug": world.t.slug, "abbrev": "SO", "pk": world.stage.pk}
     )
-    host_client.post(page, {"action": "hide_placeholders", "row": [m.pk], "hide": [m.pk]})
+    host_client.post(page, {"action": "selected", "verb": "hide_placeholders", "matches": [m.pk]})
     m.refresh_from_db()
     assert m.publish_state == CHANGED
     title = lambda: [r.title for r in team_schedule(world.mine, public=True)["upcoming"]]  # noqa: E731

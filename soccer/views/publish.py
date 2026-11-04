@@ -93,6 +93,8 @@ class StagePublishView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMix
 
     def post(self, request, *args, **kwargs):
         action = request.POST.get("action", "")
+        if action == "selected":  # the split button: the verb dropdown picks what it does
+            action = request.POST.get("verb", "")
         ids = [int(raw) for raw in request.POST.getlist("matches") if raw.isdigit()]
         try:
             if action in ("prompt_yes", "prompt_no"):
@@ -103,18 +105,14 @@ class StagePublishView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMix
                     messages.success(request, f"Published {result.changed} match(es).")
                 else:
                     messages.info(request, "Left internal: teams cannot see it yet.")
-            elif action == "hide_placeholders":
-                shown = [int(raw) for raw in request.POST.getlist("row") if raw.isdigit()]
-                hidden = {int(raw) for raw in request.POST.getlist("hide") if raw.isdigit()}
-                changed = publishing.set_hide_placeholders(
-                    self.tournament, [i for i in shown if i in hidden], True, actor=request.user
-                ) + publishing.set_hide_placeholders(
-                    self.tournament,
-                    [i for i in shown if i not in hidden],
-                    False,
-                    actor=request.user,
-                )
-                messages.success(request, f"Placeholder settings saved ({changed} changed).")
+            elif action in ("hide_placeholders", "show_placeholders"):
+                if not ids:
+                    messages.error(request, "Select at least one match first.")
+                else:
+                    changed = publishing.set_hide_placeholders(
+                        self.tournament, ids, action == "hide_placeholders", actor=request.user
+                    )
+                    messages.success(request, f"Placeholder settings saved ({changed} changed).")
             elif action.startswith("publish_all"):
                 self._publish_all(request, action)
             elif action in publishing.ACTIONS:

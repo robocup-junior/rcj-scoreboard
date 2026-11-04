@@ -44,11 +44,16 @@
   <form method="post" id="publish-form">
     {% csrf_token %}
     <div class="d-flex flex-wrap gap-2 mb-3 align-items-center" role="group" aria-label="Publishing actions">
-      <button type="submit" name="action" value="publish_all" class="btn btn-primary"{% if not pending_count %} disabled{% endif %} title="Publish every pending change in this stage: internal matches and unpublished changes">Publish all{% if pending_count %} ({{ pending_count }}){% endif %}</button>
-      <button type="submit" name="action" value="publish" class="btn btn-outline-primary" id="publish-selected" disabled>Publish selected</button>
-      <button type="submit" name="action" value="unpublish" class="btn btn-outline-secondary">Unpublish selected</button>
-      <button type="submit" name="action" value="republish" class="btn btn-outline-secondary" title="Mark the published matches as changed again">Republish selected</button>
-      <button type="submit" name="action" value="hide_placeholders" class="btn btn-outline-secondary" title="Save the placeholder switches below">Save placeholder settings</button>
+      <span class="btn-group" role="group" aria-label="Apply to the ticked matches" data-split-button>
+        <select name="verb" class="form-select" aria-label="What to do with the ticked matches" id="publish-verb">
+          <option value="publish">Publish</option>
+          <option value="unpublish">Make internal</option>
+          <option value="hide_placeholders">Hide placeholders</option>
+          <option value="show_placeholders">Show placeholders</option>
+        </select>
+        <button type="submit" name="action" value="selected" class="btn btn-primary" id="publish-selected" disabled>selected</button>
+      </span>
+      <button type="submit" name="action" value="publish_all" class="btn btn-warning" title="Publish every pending change in this stage: internal matches and unpublished changes">Publish all{% if pending_count %} ({{ pending_count }}){% endif %}</button>
     </div>
     {% for title, rows in sections %}
       <div class="panel mb-3">
@@ -59,7 +64,7 @@
           <thead>
             <tr>
               <th style="width:2rem"><input type="checkbox" class="publish-all" aria-label="Select all in {{ title }}" data-group="g{{ forloop.counter }}"></th>
-              <th>Match</th><th>When</th><th>Field</th><th>Visibility</th><th>Hide placeholders</th>
+              <th>Match</th><th>When</th><th>Field</th><th>Visibility</th><th>Placeholders</th>
             </tr>
           </thead>
           <tbody>
@@ -77,14 +82,7 @@
                 {% elif m.is_published %}<span class="pill ok" data-publish-state="published">Published</span>
                 {% else %}<span class="pill mute" data-publish-state="internal">Internal</span>{% endif %}
               </td>
-              <td>
-                <input type="hidden" name="row" value="{{ m.pk }}">
-                <label class="form-check mb-0"{% if not row.open_slot %} title="Only matters while a side has no team"{% endif %}>
-                  <input type="checkbox" class="form-check-input" name="hide" value="{{ m.pk }}"{% if m.hide_placeholders %} checked{% endif %}>
-                  <span class="visually-hidden">Hide placeholders for {{ row.label }}</span>
-                  <span class="small text-muted">{% if row.open_slot %}empty slot{% else %}teams known{% endif %}</span>
-                </label>
-              </td>
+              <td><span class="small text-muted">{% if m.hide_placeholders %}hidden{% else %}shown{% endif %}{% if row.open_slot %} (empty slot){% endif %}</span></td>
             </tr>
             {% endwith %}
           {% endfor %}
