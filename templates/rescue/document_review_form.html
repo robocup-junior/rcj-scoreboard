@@ -31,16 +31,42 @@
     <div class="panel-title">Submission{% if document.late %} &middot; Latest (late){% endif %}</div>
   </div>
   <div class="panel-body">
-    {% include "rescue/_review_submission_blocks.html" with blocks=answer_blocks on_time=False %}
+    {% include "rescue/_review_submission_blocks.html" with blocks=answer_blocks version=None %}
   </div>
 </div>
-{% if on_time %}
-<div class="panel">
+{% if versions|length > 1 %}
+<div class="panel" id="versions">
   <div class="panel-head">
-    <div class="panel-title">On-time version{% if on_time.deadline %} (as of {% timezone tournament.timezone %}{{ on_time.deadline|date:"Y-m-d H:i" }}{% endtimezone %} {{ tournament.timezone }}){% endif %}</div>
+    <div class="panel-title">Versions ({{ versions|length }})</div>
   </div>
   <div class="panel-body">
-    {% include "rescue/_review_submission_blocks.html" with blocks=on_time.blocks on_time=True %}
+    <table class="table table-sm mb-0">
+      <thead><tr><th>Saved</th><th>By</th><th></th><th></th></tr></thead>
+      <tbody>
+      {% for row in versions %}
+        <tr{% if row.on_time %} class="table-success"{% endif %}>
+          <td>{% timezone tournament.timezone %}{{ row.version.saved_at|date:"Y-m-d H:i" }}{% endtimezone %} {{ tournament.timezone }}</td>
+          <td>{% if row.version.saved_by %}{{ row.version.saved_by.get_full_name|default:row.version.saved_by.get_username }} (staff){% else %}Team{% endif %}</td>
+          <td>
+            {% if forloop.first %}<span class="badge text-bg-secondary">Latest</span>{% endif %}
+            {% if row.on_time %}<span class="badge text-bg-success">On-time version</span>{% endif %}
+            {% if row.version.late %}<span class="badge text-bg-warning">Late</span>{% endif %}
+          </td>
+          <td>{% if not forloop.first %}<a href="?version={{ row.version.pk }}#shown-version">Open</a>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% if shown_version %}
+<div class="panel" id="shown-version">
+  <div class="panel-head">
+    <div class="panel-title">Version of {% timezone tournament.timezone %}{{ shown_version.version.saved_at|date:"Y-m-d H:i" }}{% endtimezone %} {{ tournament.timezone }}{% if shown_version.on_time %} &middot; On-time version{% endif %}{% if shown_version.version.late %} &middot; Late{% endif %}</div>
+  </div>
+  <div class="panel-body">
+    {% include "rescue/_review_submission_blocks.html" with blocks=shown_version.blocks version=shown_version.version %}
   </div>
 </div>
 {% endif %}
