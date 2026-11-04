@@ -13,7 +13,7 @@ from core.forms.mail import MailComposeForm
 from core.forms.referee import RefereeConflictAddForm, RefereeForm
 from core.forms.team import TeamForm
 from core.models import Team
-from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
+from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, TournamentFactory
 from core.widgets import SelectListCheckboxes, SelectListMultiple
 from soccer.tests.factories import RefereeFactory
 
@@ -114,3 +114,22 @@ def test_bench_and_bring_in_lists_opt_in():
     )
     assert "<fieldset data-select-list>" in html
     assert 'id="bring-select"' in html and "data-select-list" in html
+
+
+def test_rescue_team_lists_opt_in(tour):
+    from rescue.forms import RescueScheduleGeneratorForm, RescueSurveyBuilderForm
+    from rescue.reservations import RescueReservationBuilderForm
+
+    league = LeagueFactory(tournament=tour, league_type="rescue")
+    TeamFactory(league=league, name="Rescuers")
+    stage = StageFactory(league=league)
+    survey = RescueSurveyBuilderForm(tournament=tour)
+    reservation = RescueReservationBuilderForm(tournament=tour)
+    generator = RescueScheduleGeneratorForm(stage=stage)
+    for form in (survey, reservation):
+        assert isinstance(form.fields["teams"].widget, SelectListCheckboxes)
+        assert _attr_count(str(form["teams"])) == 1
+        assert "Rescuers" in str(form["teams"])
+    assert isinstance(generator.fields["teams"].widget, SelectListMultiple)
+    assert _attr_count(str(generator["teams"])) == 1
+    assert "Rescuers" in str(generator["teams"])
