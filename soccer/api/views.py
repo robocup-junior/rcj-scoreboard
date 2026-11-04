@@ -458,6 +458,8 @@ class MatchResultAPIView(View):
         if warning:
             out["inspection_warning"] = warning
         # Advisory only (#433): the result is already saved; the app may show these to the referee.
+        # The API takes no points, so the saved points are always the scheme's own and only
+        # ``at_cap`` can fire here; ``points_mismatch`` is for hand-awarded results on the desk.
         out["warnings"] = result_warnings(
             match.stage.league.scoring(),
             match.home_goals,
