@@ -1,0 +1,27 @@
+"""Template access to the warning registry, for ``soccer/_warning_confirm.html``."""
+
+from django import template
+
+from soccer import warnings as registry
+
+register = template.Library()
+
+
+@register.simple_tag
+def warning_heading(level):
+    return registry.HEADINGS.get(level, registry.HEADINGS[registry.AMBER])
+
+
+@register.simple_tag
+def warning_button_suffix(level):
+    return registry.RED_BUTTON_SUFFIX if level == registry.RED else ""
+
+
+@register.simple_tag
+def warning_logged_note():
+    return registry.LOGGED_NOTE
+
+
+@register.simple_tag
+def warning_legend():
+    return registry.legend()

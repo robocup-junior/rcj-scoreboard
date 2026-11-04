@@ -1,0 +1,18 @@
+{% load soccer_warnings %}{% comment %}
+The one warning banner and confirm button for the schedule editors (Q-BIGGER: registry and include).
+Words come from soccer/warnings.py; the views pass the levels. ``part`` picks the piece:
+
+  part="banner"   the box: heading, "Nothing has been saved", the sentences.
+      errors (list of sentences), stale, needs_confirm, level ("amber" | "red"),
+      verb_phrase ("place it"), change_phrase ("Change the time"), stale_title, refused_title, kept (what stays below),
+      stale_help (shown when stale), refused_help (shown when only refusals), reload_label.
+  part="buttons"  the confirm button(s), straight after the primary button.
+      level ("amber" | "red"), kinds (list posted back as confirm_kinds), verb ("Place it"),
+      name (POST name; default confirm_blocked for amber, confirm_red for red), value
+      (default "1"), small (btn-sm), primary (btn-primary when amber), label (replaces "<verb> anyway"), aria (aria-label).
+      A red button reads "<verb> anyway: a team is in two places at once".
+  part="legend"   one sentence for pages that only point at the editors (Advance placement).
+
+Editors using it in this step: match edit, stage board, ripple, rest clashes, referee plan,
+auto-place, Advance placement. Later steps: calendar (placing, moving), team events.
+{% endcomment %}{% if part == "banner" %}{% if errors %}<div class="soccer-error-summary" role="alert" tabindex="-1" data-schedule-errors data-level="{% if needs_confirm %}{{ level|default:'amber' }}{% else %}refused{% endif %}"><h2>{% if stale %}{{ stale_title }}{% elif needs_confirm %}{% warning_heading level %}{% else %}{{ refused_title }}{% endif %}</h2><p>Nothing has been saved. {% if stale %}{{ stale_help }}{% elif needs_confirm %}{{ change_phrase|default:"Change it" }}, or {{ verb_phrase }} anyway ({% warning_logged_note %}).{% else %}{{ refused_help }}{% endif %}{% if not stale and kept %} {{ kept }}{% endif %}</p><ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul>{% if stale %}<a class="btn" href="{{ request.path }}">{{ reload_label|default:"Reload latest schedule" }}</a>{% endif %}</div>{% endif %}{% elif part == "buttons" %}{% for kind in kinds %}<input type="hidden" name="confirm_kinds" value="{{ kind }}">{% endfor %}<button class="btn{% if small %} btn-sm{% endif %}{% if level == 'red' %} btn-danger{% elif primary %} btn-primary{% endif %}" type="submit" name="{% if name %}{{ name }}{% elif level == 'red' %}confirm_red{% else %}confirm_blocked{% endif %}" value="{{ value|default:'1' }}" data-confirm-level="{{ level|default:'amber' }}"{% if aria %} aria-label="{{ aria }}"{% endif %}>{% if label %}{{ label }}{% else %}{{ verb }} anyway{% warning_button_suffix level %}{% endif %}</button>{% elif part == "legend" %}{% warning_legend %}{% endif %}
