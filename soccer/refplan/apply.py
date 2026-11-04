@@ -17,6 +17,7 @@ from django.db.models import F
 
 from core.archive import lock_tournament
 from core.audit import created_changes, log_bulk
+from soccer import warnings as registry
 from soccer.fixtures.common import actor_context
 from soccer.models import Match, MatchReferee, Referee
 from soccer.refplan.snapshot import match_fingerprint
@@ -33,10 +34,7 @@ class MovesNeedConfirmation(Exception):
 
     def __init__(self, moves: int):
         self.moves = moves
-        super().__init__(
-            f"{moves} assigned referee{'s' if moves != 1 else ''} that "
-            f"{'are' if moves != 1 else 'is'} not pinned would be moved."
-        )
+        super().__init__(registry.referee_moves(moves))
 
 
 @dataclass

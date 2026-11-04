@@ -219,7 +219,7 @@ class VolunteerForm(_TournamentPinnedForm):
         self.options = role_options(tournament)
         self.fields["experience"].queryset = tournament.volunteer_events.all()
         self.fields["assigned_roles"].choices = [(o.token, o.label) for o in self.options]
-        self.fields["league_type"].choices = [("", "— not set —"), *League.Type.choices]
+        self.fields["league_type"].choices = [("", "— not set —"), *League.Type.ordered_choices()]
         self._shown = set()
         self._unlink = False
 

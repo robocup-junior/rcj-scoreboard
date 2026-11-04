@@ -32,7 +32,7 @@ def league_type_choices():
     """``League.Type``, read lazily: ``core.models`` imports this module."""
     from core.models import League
 
-    return League.Type.choices
+    return League.Type.ordered_choices()
 
 
 class VolunteerRole(models.Model):

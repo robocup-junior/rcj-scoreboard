@@ -310,6 +310,14 @@ class League(models.Model):
         RESCUE = "rescue", "Rescue"
         ONSTAGE = "onstage", "OnStage"
 
+        @classmethod
+        def ordered_choices(cls):
+            """The types as pickers and filters list them: Rescue, OnStage, Soccer.
+
+            ``choices`` keeps declaration order (it is frozen into migrations).
+            """
+            return [(t.value, t.label) for t in (cls.RESCUE, cls.ONSTAGE, cls.SOCCER)]
+
     league_type = models.CharField(
         max_length=16,
         choices=Type.choices,
