@@ -6,19 +6,19 @@
 {% block tournament_actions %}<a class="btn" href="{% url 'soccer:stage_schedule' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Stage schedule</a> <a class="btn" href="{% url 'tournament:stage_autoplace_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Auto-place</a>{% endblock %}
 {% block tournament_content %}
 <div class="rest-clashes">
-  <p class="muted">Teams get {{ rest_slots }} free slot{{ rest_slots|pluralize }} between matches. Auto-place leaves a match unplaced when every slot left would break that for a team. Pick a slot below to place it anyway; nothing is placed until you confirm, and the confirmation is logged. All times in <strong>{{ tz_name }}</strong>.
+  <p class="muted">Teams get {{ rest_slots }} free slot{{ rest_slots|pluralize }} between matches. Auto-place leaves a match unplaced when every slot left would give a team less rest than that. Each option below says who gets less rest. Nothing is placed until you choose Place it anyway, and the confirmation is logged. All times in <strong>{{ tz_name }}</strong>.
     {% if "tournament.settings" in caps %}<a href="{{ settings_url }}">Change the rest rule and how the options are ranked</a>.{% endif %}</p>
 
   {% if clash_error %}<div class="alert alert-error" role="alert">{{ clash_error }}</div>{% endif %}
   {% if clash_errors %}
     <div class="alert alert-error" role="alert">
-      <strong>Nothing was placed.</strong>
+      <strong>Nothing was placed.</strong> Choose another option, or schedule the match by hand on its schedule form.
       <ul>{% for error in clash_errors %}<li>{{ error }}</li>{% endfor %}</ul>
     </div>
   {% endif %}
 
   <div class="panel">
-    <div class="panel-head"><div class="panel-title">Matches that only fit by breaking rest · {{ clashes|length }}</div></div>
+    <div class="panel-head"><div class="panel-title">Matches that only fit with less rest · {{ clashes|length }}</div></div>
     {% for clash in clashes %}
       {% with m=clash.match %}
       <div class="panel-subhead">{{ m.code }}: {{ m.home_team|default:m.home_placeholder }} vs {{ m.away_team|default:m.away_placeholder }}</div>
@@ -40,7 +40,7 @@
                       <input type="hidden" name="version" value="{{ m.version }}">
                       <input type="hidden" name="start" value="{{ option.start.isoformat }}">
                       <input type="hidden" name="field" value="{{ option.field.pk }}">
-                      <button class="btn btn-sm" type="submit" name="confirm" value="1" aria-label="Place {{ m.code }} at {{ option.start|date:'H:i' }} on {{ option.field.name }} with less rest">Place here</button>
+                      <button class="btn btn-sm" type="submit" name="confirm" value="1" aria-label="Place {{ m.code }} at {{ option.start|date:'H:i' }} on {{ option.field.name }} with less rest anyway">Place it anyway</button>
                     </form>
                   </td>
                 </tr>

@@ -24,12 +24,12 @@ from soccer.services.match_writes import parse_version
 from soccer.views.schedule import schedule_url
 
 PROBLEM_LABELS = {
-    schedule_problems.FIELD_OVERLAP: "Field used twice at once",
-    schedule_problems.TEAM_OVERLAP: "Team plays twice at once",
-    schedule_problems.TEAM_REST: "Less rest than the league's rule",
-    schedule_problems.REFEREE_OVERLAP: "Referee on two matches at once",
+    schedule_problems.FIELD_OVERLAP: "Field used by two matches at once",
+    schedule_problems.TEAM_OVERLAP: "Team plays two matches at once",
+    schedule_problems.TEAM_REST: "Team gets less rest than the league allows",
+    schedule_problems.REFEREE_OVERLAP: "Referee is on two matches at once",
     schedule_problems.BLOCKED_PERIOD: "During a blocked period",
-    schedule_problems.BEFORE_FEEDERS: "Starts before the matches it waits for",
+    schedule_problems.BEFORE_FEEDERS: "Starts before the match that feeds it ends",
 }
 
 
@@ -99,7 +99,9 @@ class StageRestClashesView(CapabilityRequiredMixin, SoccerStageMixin, StageScope
 
     def post(self, request, *args, **kwargs):
         if request.POST.get("confirm") != "1":
-            return self.render_page(errors=["Nothing was placed: confirm one of the options."])
+            return self.render_page(
+                errors=["Nothing was placed. Choose Place it anyway on one of the options."]
+            )
         match = get_object_or_404(
             Match.objects.select_related("stage__league__tournament__schedule_template"),
             pk=request.POST.get("match") or 0,

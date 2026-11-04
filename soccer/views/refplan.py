@@ -15,7 +15,7 @@ from core.mixins import CapabilityRequiredMixin
 from core.models import Stage
 from core.roles import Cap, Sport
 from soccer.models import RefereePlanDraft
-from soccer.refplan import solver_status
+from soccer.refplan import quick_solver_status, solver_status
 from soccer.refplan.apply import MovesNeedConfirmation, apply_draft
 from soccer.refplan.snapshot import SCOPE_DAY, SCOPE_STAGE, default_plan_day
 from soccer.refplan.solve import MAX_SCOPE_MATCHES, PlanBusy, PlanTooBig, run_plan
@@ -96,9 +96,12 @@ class RefereePlanView(_PlanMixin, View):
             {
                 "tournament": self.tournament,
                 "form": form,
-                "solver": solver_status(),
+                "solver": quick_solver_status(),
                 "max_matches": MAX_SCOPE_MATCHES,
-                "drafts": RefereePlanDraft.objects.filter(tournament=self.tournament)[:5],
+                # ``result`` is the whole proposal (per match, per referee): the list needs none of it.
+                "drafts": RefereePlanDraft.objects.filter(tournament=self.tournament).defer(
+                    "result"
+                )[:5],
             },
             status=status,
         )
@@ -191,7 +194,7 @@ class RefereePlanApplyView(_PlanMixin, View):
         except MovesNeedConfirmation as exc:
             messages.error(
                 request,
-                f"{exc} Tick the box to confirm moving referees that are not pinned.",
+                f"{exc} Tick the box to apply anyway.",
             )
             return redirect(preview)
         if outcome.applied:
@@ -201,5 +204,5 @@ class RefereePlanApplyView(_PlanMixin, View):
                 f"{outcome.created} assigned, {outcome.deleted} removed.",
             )
         for code, why in outcome.refused:
-            messages.warning(request, f"{code} was not changed: {why}")
+            messages.warning(request, f"{code} was not changed. {why}")
         return redirect(preview if outcome.refused else self.plan_url())
