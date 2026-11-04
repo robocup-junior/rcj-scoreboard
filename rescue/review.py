@@ -524,7 +524,9 @@ class RescueReviewConfigView(
             # which would also delete their reviewer assignments (V4-13).
             ctx = self._context(
                 league,
-                errors=["Nothing was sent for the rubric, so nothing was changed. Reload the page."],
+                errors=[
+                    "Nothing was sent for the rubric, so nothing was changed. Reload the page."
+                ],
             )
             return render(request, self.template_name, ctx, status=400)
         try:

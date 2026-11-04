@@ -296,3 +296,32 @@ def test_reloading_the_rubric_says_which_assignments_went(client, host, league):
     assert "1 reviewer assignment(s)" in text
     assert not ReviewAssignment.objects.exists()
     assert "reviewer assignments of blocks that go" in response.content.decode()
+
+
+# V4-19 -----------------------------------------------------------------------------------
+
+
+def test_an_on_time_hand_in_is_not_called_overdue_after_the_deadline(client, tournament, league):
+    from datetime import timedelta
+
+    ensure_material(league, "video")
+    team = TeamFactory(league=league)
+    profile = get_or_create_team_profile(team)
+    config = DocumentConfig.objects.get(league=league, kind="video")
+    TeamDocument.objects.create(
+        profile=profile,
+        config=config,
+        answers={"link": "https://x.org"},
+        submitted_at=timezone.now() - timedelta(days=2),
+    )
+    config.default_deadline = timezone.now() - timedelta(days=1)
+    config.save()
+    page = client.get(
+        reverse(
+            "materials:team_portal_home",
+            kwargs={"slug": tournament.slug, "team_pk": team.pk, "token": profile.access_token},
+        )
+    ).content.decode()
+    assert "Handed in" in page
+    assert "late hand-ins are accepted" not in page
+    assert "changes are marked late" in page
