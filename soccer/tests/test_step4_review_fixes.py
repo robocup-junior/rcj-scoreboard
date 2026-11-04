@@ -88,3 +88,15 @@ def test_an_undisclosed_ranking_is_refused_before_it_is_computed(client, league,
 
     monkeypatch.setattr("soccer.views.award_ranking.award_ranking", boom)
     assert client.get(_ranking_url(league)).status_code == 404
+
+
+# V4-25 -----------------------------------------------------------------------------------
+
+
+def test_the_empty_ranking_row_spans_every_column(client, host, league):
+    import re
+
+    html = client.get(_ranking_url(league)).content.decode()
+    head = html.split("<thead>")[1].split("</thead>")[0]
+    columns = len(re.findall(r"<th\b", head))
+    assert f'colspan="{columns}"' in html

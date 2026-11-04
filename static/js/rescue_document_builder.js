@@ -108,6 +108,23 @@
   // Flat mode always has its one implicit block, also when the seed could not be read (V4-23).
   if (flat && !blocks.length) blocks = normalizeBlocks([]);
 
+  // Tie each cloned label to the control next to it: the templates cannot carry a static
+  // `for`, the ids must be unique per clone (V4-25).
+  let labelSeq = 0;
+  function linkLabels(node) {
+    node.querySelectorAll("label").forEach((label) => {
+      if (label.htmlFor || label.querySelector("input,select,textarea")) return;
+      const next = label.nextElementSibling;
+      const prev = label.previousElementSibling;
+      const control = next && next.matches("input,select,textarea")
+        ? next
+        : prev && prev.matches("input[type=checkbox]") ? prev : null;
+      if (!control) return;
+      if (!control.id) control.id = "bld-" + (++labelSeq);
+      label.htmlFor = control.id;
+    });
+  }
+
   // Swap arr[i] with its neighbour at i + delta (no-op at either end).
   function moveItem(arr, i, delta) {
     const j = i + delta;
@@ -120,6 +137,7 @@
     optionsListEl.innerHTML = "";
     (question.options || []).forEach((option, oi) => {
       const node = optionTemplate.content.firstElementChild.cloneNode(true);
+    linkLabels(node);
       const labelInput = node.querySelector("[data-option-label]");
       labelInput.value = option.label || "";
       labelInput.addEventListener("input", () => {
@@ -137,6 +155,7 @@
 
   function renderQuestion(block, question, qi, questionsListEl) {
     const node = questionTemplate.content.firstElementChild.cloneNode(true);
+    linkLabels(node);
 
     const typeSelect = node.querySelector("[data-question-type]");
     typeSelect.value = question.type;
@@ -240,6 +259,7 @@
 
   function renderBlock(block, bi) {
     const node = blockTemplate.content.firstElementChild.cloneNode(true);
+    linkLabels(node);
 
     const titleInput = node.querySelector("[data-block-title]");
     titleInput.value = block.title;

@@ -37,7 +37,7 @@
           {% for config in ranking.review_only_columns %}<td class="muted" data-label="{{ config.get_kind_display }}">{% for kind, value in row.review_only.items %}{% if kind == config.kind %}{{ value|floatformat:"-2" }}{% endif %}{% endfor %}</td>{% endfor %}
         </tr>
       {% empty %}
-        <tr><td colspan="9" class="muted">This league has no teams.</td></tr>
+        <tr><td colspan="{{ column_count }}" class="muted">This league has no teams.</td></tr>
       {% endfor %}
     </tbody>
   </table>

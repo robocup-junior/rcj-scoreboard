@@ -377,3 +377,24 @@ def test_a_file_hand_in_needs_a_named_format(client, host, league):
     assert client.post(url, {**data, "formats": "pdf, png"}).status_code == 302
     config.refresh_from_db()
     assert config.file_formats == ["pdf", "png"]
+
+
+# V4-25 -----------------------------------------------------------------------------------
+
+
+def test_the_hand_in_labels_are_tied_to_their_inputs(client, tournament, league):
+    ensure_material(league, "video")
+    team = TeamFactory(league=league)
+    profile = get_or_create_team_profile(team)
+    page = client.get(
+        reverse(
+            "materials:team_material",
+            kwargs={
+                "slug": tournament.slug,
+                "team_pk": team.pk,
+                "token": profile.access_token,
+                "kind": "video",
+            },
+        )
+    ).content.decode()
+    assert 'for="q-link"' in page and 'id="q-link"' in page
