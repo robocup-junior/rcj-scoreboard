@@ -360,8 +360,8 @@
         const c = colOf(m.table), st = matchState(m);
         const el = h('div', { 'data-pub': m.pub || null, class: 'cal2-m' + (m.done ? ' done' : '') + (m.pending ? ' pend' : '') + (m.kind === 'run' ? ' run' : '') + (S.sel.has(mkey(m)) ? ' sel' : '') + (st === 'grey' ? ' dim' : ''),
           role: 'button', tabindex: '0', 'data-key': mkey(m), draggable: m.edit ? 'true' : null,
-          'aria-label': m.code + ', ' + m.home + (m.away ? ' versus ' + m.away : '') + ', ' + TBL[m.table].name + ' ' + hhmm(m.start),
-          title: m.code + ' · ' + m.home + (m.away ? ' - ' + m.away : '') + ' · ' + TBL[m.table].name + ' ' + hhmm(m.start),
+          'aria-label': m.code + ', ' + m.home + (m.away ? ' versus ' + m.away : '') + ', ' + TBL[m.table].name + ' ' + hhmm(m.start) + pubNote(m, ', '),
+          title: m.code + ' · ' + m.home + (m.away ? ' - ' + m.away : '') + ' · ' + TBL[m.table].name + ' ' + hhmm(m.start) + pubNote(m, ' · '),
           style: '--lh:' + hue(m) + ';left:' + (c.x + 1) + 'px;width:' + (c.w - 2) + 'px;top:' + Y(m.start) + 'px;height:' + (m.dur * PXM - 1) + 'px' },
         h('div', { class: 'm1' }, m.code), h('div', { class: 'm2' }, m.home + (m.away ? ' - ' + m.away : '')));
         wireItem(el, mkey(m), m.url, !!m.url);
@@ -421,6 +421,10 @@
       else if (x.key === ' ') { x.preventDefault(); toggleSel(key); }
     });
   }
+
+  /* The publish state in words (V8-16): the colour or pattern alone is not enough. */
+  const PUB_WORDS = { internal: 'internal, not published', changed: 'published, with unpublished changes' };
+  function pubNote(m, sep) { return PUB_WORDS[m.pub] ? sep + PUB_WORDS[m.pub] : ''; }
 
   /* ---- selection ---- */
   function selection() {
@@ -845,9 +849,14 @@
       const ids = picked().map((s) => s.id);
       if (!ids.length) return;
       go.disabled = true;
-      const r = await post(D.urls.publish, { verb: verb.value, matches: ids });
-      if (r.status === 200 && r.json.ok) { toast(r.json.message || 'Saved', 'ok'); await reload(); }
-      else toast((r.json.errors && r.json.errors.join(' ')) || r.json.error || 'That did not work.', 'bad');
+      try {
+        const r = await post(D.urls.publish, { verb: verb.value, matches: ids });
+        if (r.status === 200 && r.json.ok) { toast(r.json.message || 'Saved', 'ok'); await reload(); }
+        else toast((r.json.errors && r.json.errors.join(' ')) || r.json.error || 'That did not work.', 'bad');
+      } catch (err) {
+        // A dropped connection must not leave the button dead.
+        toast('Could not reach the server. Nothing was changed; try again.', 'bad');
+      }
       sync();
     });
     sync();
