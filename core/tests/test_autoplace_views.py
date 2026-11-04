@@ -831,16 +831,16 @@ class TestEntryListCta:
         return client.get(_url(stage, "tournament:entry_list")).content
 
     def test_shown_to_host_once_frozen_with_matches(self, host_client, frozen_stage):
-        assert b"Auto-place schedule" in self._body(host_client, frozen_stage)
+        assert b">Auto-place</a>" in self._body(host_client, frozen_stage)
 
     def test_hidden_once_every_match_has_a_time(self, host_client, ready_stage):
         _place_all(ready_stage)
-        assert b"Auto-place schedule" not in self._body(host_client, ready_stage)
+        assert b">Auto-place</a>" not in self._body(host_client, ready_stage)
 
     def test_rerun_link_replaces_it_once_every_match_has_a_time(self, host_client, ready_stage):
         _place_all(ready_stage)
         body = self._body(host_client, ready_stage)
-        assert body.count(b"Re-run auto-place") == 2  # header button and fixtures notice
+        assert body.count(b"Re-run auto-place") == 1  # the Auto-place button of the calendar box
         assert _url(ready_stage).encode() in body
 
     def test_rerun_link_hidden_when_nothing_can_be_cleared(self, host_client, ready_stage):
@@ -863,10 +863,10 @@ class TestEntryListCta:
 
     def test_hidden_without_matches(self, host_client, frozen_stage):
         _delete_matches(frozen_stage)
-        assert b"Auto-place schedule" not in self._body(host_client, frozen_stage)
+        assert b">Auto-place</a>" not in self._body(host_client, frozen_stage)
 
     def test_hidden_before_freeze(self, host_client, draft_stage):
-        assert b"Auto-place schedule" not in self._body(host_client, draft_stage)
+        assert b">Auto-place</a>" not in self._body(host_client, draft_stage)
 
     def test_hidden_from_viewers(self, viewer_client, public_tournament, frozen_stage):
-        assert b"Auto-place schedule" not in self._body(viewer_client, frozen_stage)
+        assert b">Auto-place</a>" not in self._body(viewer_client, frozen_stage)

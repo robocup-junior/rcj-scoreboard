@@ -59,12 +59,13 @@
 
 {% block tournament_content %}
 
-{% if is_frozen and not fx %}
+{% if is_frozen %}
   <div class="alert alert-warning" role="alert" id="frozen-help" style="margin:0 0 14px">
     <strong>Stage is frozen.</strong>
-    Fixtures have been generated. Use <em>Withdraw</em> on individual
-    entries; <em>Add</em> and <em>Remove</em> are unavailable until you
-    unfreeze.
+    Fixtures have been generated.
+    {% if fx %}To withdraw a team, open its team page; <em>Add</em> and <em>Remove</em>{% else %}Use <em>Withdraw</em> on individual
+    entries; <em>Add</em> and <em>Remove</em>{% endif %}
+    are unavailable until you unfreeze.
   </div>
 {% endif %}
 

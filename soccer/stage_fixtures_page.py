@@ -112,6 +112,7 @@ class FixturesPage:
     steps: list[dict] = field(default_factory=list)
     teams: list[TeamRow] = field(default_factory=list)
     editable: bool = False  # a proposal exists and the caller may schedule
+    can_try_generate: bool = False  # the Generate button is shown (disabled if it cannot run)
     can_generate: bool = False
     generated: bool = False
     plan: object = None
@@ -293,7 +294,9 @@ def build_page(view, plan, calendar_context) -> FixturesPage:
     can_schedule = Cap.SCHEDULE_EDIT in caps
     page = FixturesPage(plan=plan, preview=preview, calendar=calendar_context)
     page.generated = bool(matches) and preview is None
-    page.editable = preview is not None and can_schedule
+    frozen = any(e.frozen_at for e in entries)
+    page.editable = preview is not None and can_schedule and not frozen
+    page.can_try_generate = can_schedule and not frozen and not page.generated
     page.can_generate = page.editable and plan.can_run
     page.teams = _team_rows(
         stage,
