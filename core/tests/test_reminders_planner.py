@@ -1,6 +1,5 @@
 """Several reminders per kind in the planner: defaults, own list, minimum, one-off times (S16, S26)."""
 
-
 import pytest
 
 from core import reminders
