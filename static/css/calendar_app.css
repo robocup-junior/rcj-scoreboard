@@ -37,6 +37,8 @@
 .cal2-gut { position: sticky; left: 0; z-index: 7; width: 46px; flex: none; background: var(--surface); border-right: 1px solid var(--line); }
 .cal2-ghd { position: sticky; top: 0; height: 56px; background: var(--surface); z-index: 8; border-bottom: 1px solid var(--line); }
 .cal2-gbody { position: relative; }
+
+.cal2-tick.first { transform: translateY(2px); }
 .cal2-tick { position: absolute; right: 5px; font-size: .68rem; font-weight: 600; transform: translateY(-6px); color: var(--ink); }
 .cal2-dg { flex: none; border-right: 2px solid var(--ink-2); }
 .cal2-dhead { position: sticky; top: 0; z-index: 6; background: var(--surface); border-bottom: 1px solid var(--line); }

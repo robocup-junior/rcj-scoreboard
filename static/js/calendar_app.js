@@ -270,7 +270,7 @@
     const cal = h('div', { class: 'cal2-cal' });
     const gut = h('div', { class: 'cal2-gut' }, h('div', { class: 'cal2-ghd' }));
     const gb = h('div', { class: 'cal2-gbody', style: 'height:' + height + 'px' });
-    for (let m = Math.ceil(D.from / 60) * 60; m <= D.to; m += 60) gb.append(h('div', { class: 'cal2-tick', style: 'top:' + Y(m) + 'px' }, hhmm(m)));
+    for (let m = Math.ceil(D.from / 60) * 60; m <= D.to; m += 60) gb.append(h('div', { class: 'cal2-tick' + (m === D.from ? ' first' : ''), style: 'top:' + Y(m) + 'px' }, hhmm(m)));
     gut.append(gb); cal.append(gut);
     for (const day of days) cal.append(renderDay(day, cols, total, height, league));
     el.append(cal);
@@ -445,9 +445,9 @@
     const stages = new Set(ms.map((s) => s.item.stage));
     const okShift = ms.length > 0 && ms.every((s) => s.kind === 'match' && s.item.edit) && stages.size === 1 && D.stages.some((x) => x.id === [...stages][0]);
     const sb = $('[data-shift-btn]');
-    sb.disabled = !okShift || ms.length !== n;
-    sb.title = okShift && ms.length === n ? 'Move the selected matches earlier or later, with a preview of what it collides with'
-      : 'Select matches of one stage that you may move (nothing else) to shift them';
+    sb.disabled = !okShift;
+    sb.title = okShift ? 'Move the selected matches earlier or later, with a preview of what it collides with (events in the selection stay where they are)'
+      : 'Select matches of one stage that you may move to shift them';
     for (const b of bulk) {
       const btn = $('[data-bulk="' + b.id + '"]');
       if (btn) btn.disabled = b.enabled ? !b.enabled(selection()) : n === 0;
@@ -477,6 +477,7 @@
       d.marks = j; d.idx = new Map();
       for (const m of j.marks) d.idx.set(d.kind === 'event' ? m.day + '|' + m.start : m.table + '|' + m.day + '|' + m.start, m);
       paintMarks(d);
+      if (d.last && ghost) { const t = target(d.last.e, d.last.body); if (t && t.takes !== false) showGhost(t, d.last.body); }
     } catch (e) { /* the server still checks at the drop */ }
   }
   function paintMarks(d) {
@@ -535,8 +536,12 @@
   }
   function onOver(e, body) {
     const t = target(e, body);
-    if (!t || (t.takes === false)) { clearGhost(); return; }
+    if (!t || t.takes === false) { clearGhost(); return; }
     e.preventDefault(); e.dataTransfer.dropEffect = 'move';
+    S.drag.last = { e: { clientX: e.clientX, clientY: e.clientY }, body };
+    showGhost(t, body);
+  }
+  function showGhost(t, body) {
     if (!ghost || ghost.parentNode !== body) { clearGhost(); ghost = h('div', { class: 'cal2-ghost' }); body.append(ghost); }
     const d = S.drag;
     let cls = 'ok', text = hhmm(t.start);
@@ -658,7 +663,7 @@
   function openShift() {
     const ms = selection().filter((s) => s.kind === 'match').map((s) => s.item);
     const dlg = $('#cal2-shift');
-    $('[data-shift-what]').textContent = ms.length + ' match' + (ms.length === 1 ? '' : 'es') + ' of one stage.';
+    $('[data-shift-what]').textContent = ms.length + ' match' + (ms.length === 1 ? '' : 'es') + ' of one stage. Events in the selection are not shifted.';
     $('[data-shift-go]').onclick = () => {
       const minutes = parseInt($('[data-shift-minutes]').value, 10);
       if (!minutes || minutes % 5) { toast('Enter a shift in steps of 5 minutes.', 'bad'); return; }
