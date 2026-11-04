@@ -325,3 +325,25 @@ def test_an_on_time_hand_in_is_not_called_overdue_after_the_deadline(client, tou
     assert "Handed in" in page
     assert "late hand-ins are accepted" not in page
     assert "changes are marked late" in page
+
+
+# V4-22 -----------------------------------------------------------------------------------
+
+
+def test_an_optional_leveled_question_can_be_cleared(client, host, league):
+    from rescue.review import DocumentReview, ReviewQuestion
+
+    config, _ = ensure_material(league, "tdp")
+    team = TeamFactory(league=league)
+    question = ReviewQuestion.objects.filter(review_block__config=config, bonus=False).first()
+    question.required = False
+    question.save()
+    url = _review_url(league, "team", "tdp", team_pk=team.pk)
+    picked = max(level["points"] for level in question.levels)
+    assert client.post(url, {str(question.pk): str(picked), "action": "draft"}).status_code == 302
+    review = DocumentReview.objects.get()
+    assert review.scores[str(question.pk)] == picked
+    assert "No score" in client.get(url).content.decode()
+    assert client.post(url, {str(question.pk): "", "action": "draft"}).status_code == 302
+    review.refresh_from_db()
+    assert str(question.pk) not in review.scores
