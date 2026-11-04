@@ -214,7 +214,7 @@ def test_a_group_less_entry_does_not_rank_every_team_twice(soccer_league):
     _play_groups(groups_stage)
     extra = TeamFactory(league=soccer_league, name="Late", seed=9)
     StageEntry.objects.create(stage=groups_stage, team=extra, group=None)
-    rows, _ = auto_seed.source_ranking(groups_stage)
+    rows = auto_seed.source_ranking(groups_stage)
     teams = [row.team.pk for row in rows]
     assert len(teams) == len(set(teams)) == 8
     assert [r.rank for r in rows] == list(range(1, 9))
