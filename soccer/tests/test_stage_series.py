@@ -224,7 +224,7 @@ def test_a_locked_stage_keeps_its_stored_intake_and_says_so(soccer_league):
     # V5-5: the page must not show an intake the stage does not use.
     _teams(soccer_league, 8)
     series.apply_series(soccer_league, _groups())
-    groups_stage, finals = soccer_league.stages.order_by("order")
+    _groups_stage, finals = soccer_league.stages.order_by("order")
     assert finals.matches.exists()  # the planned bracket locks it
     rows = series.rows_for(soccer_league)
     rows[1].intake, rows[1].n = series.BEST_N, 4

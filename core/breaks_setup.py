@@ -10,6 +10,7 @@ renamed or moved) is already there is shown as present.
 
 from __future__ import annotations
 
+import contextlib
 import datetime
 import zoneinfo
 from dataclasses import dataclass
@@ -136,10 +137,8 @@ def lines(tournament) -> list[Line]:
         for e in existing:
             tag = (e.external_ref or {}).get(TAG)
             if isinstance(tag, dict) and tag.get("line") == key:
-                try:
+                with contextlib.suppress(ValueError):
                     have.add(datetime.date.fromisoformat(tag.get("day", "")))
-                except ValueError:
-                    pass
         out.append(
             Line(
                 key,
