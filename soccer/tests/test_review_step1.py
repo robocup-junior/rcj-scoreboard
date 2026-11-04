@@ -164,7 +164,10 @@ def test_v1_15_the_teams_step_keeps_the_sources_planned_swiss_rounds_until_gener
     SoccerStageConfigFactory(stage=target, se_bracket_size=2, seed_source_stage=source)
     ids = [t.pk for t in Team.objects.filter(league=source.league).order_by("start_number")[:2]]
 
-    host_client.post(_url(target, "soccer:advance_teams"), {"selection": "1", "advance": ids})
+    host_client.post(
+        _url(target, "soccer:advance_teams"),
+        {"selection": "1", "advance": ids, "confirm_replace": "1"},
+    )
 
     assert target.entries.count() == 2
     assert planned.count() == 4  # still planned: the host may leave the wizard here
