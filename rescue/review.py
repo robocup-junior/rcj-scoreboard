@@ -1354,6 +1354,7 @@ class RescueDocumentFileServeView(_ReviewerOrHostRequiredMixin, LeagueScopedMixi
             pk=kwargs["file_pk"],
             document__profile__team_id=kwargs["team_pk"],
             document__profile__team__league=league,
+            document__config__kind=current_kind(),
         )
         team = document_file.document.profile.team
         if not self.can_configure_docs() and not _covers_team(

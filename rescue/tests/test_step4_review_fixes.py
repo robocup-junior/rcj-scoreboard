@@ -7,7 +7,9 @@ from django.urls import reverse
 
 from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
-from rescue.documents import DocumentConfig
+from rescue.documents import DocumentConfig, TeamDocument
+from rescue.portal import get_or_create_team_profile
+from rescue.tests.factories import RescueDocumentFileFactory
 from rescue.materials import ensure_material, set_up_materials
 
 pytestmark = pytest.mark.django_db
@@ -54,3 +56,17 @@ def test_review_pages_of_a_material_that_is_not_set_up_create_no_config(
     assert set_up_materials(league, kinds=["poster"]) == 1
     poster = DocumentConfig.objects.get(league=league, kind="poster")
     assert poster.review_blocks.exists()
+
+
+# V4-1 ------------------------------------------------------------------------------------
+
+
+def test_a_review_file_is_only_served_under_its_own_material_url(client, host, league):
+    team = TeamFactory(league=league)
+    tdp, _ = ensure_material(league, "tdp")
+    ensure_material(league, "poster")
+    document = TeamDocument.objects.create(profile=get_or_create_team_profile(team), config=tdp)
+    stored = RescueDocumentFileFactory(document=document, question_id="q1")
+    kwargs = {"team_pk": team.pk, "file_pk": stored.pk}
+    assert client.get(_review_url(league, "file", "tdp", **kwargs)).status_code == 200
+    assert client.get(_review_url(league, "file", "poster", **kwargs)).status_code == 404
