@@ -216,3 +216,22 @@ def test_v1_14_a_rescue_team_edit_takes_no_tournament_lock(host_client, monkeypa
 
     assert response.status_code == 302
     assert calls == []
+
+
+def test_v1_19_the_import_preview_only_reads_the_assignments_of_the_rows_in_the_file(assigned):
+    from soccer.assignments import affiliation_conflicts_if
+
+    match, _referee = assigned
+    team = match.home_team
+
+    def change():
+        team.organizations = ["Ada School"]
+        team.save()
+
+    tournament_id = team.league.tournament_id
+    outside = affiliation_conflicts_if(tournament_id, change, team_ids=[team.pk + 1000])
+    inside = affiliation_conflicts_if(tournament_id, change, team_ids=[team.pk])
+    everything = affiliation_conflicts_if(tournament_id, change)
+
+    assert outside == []
+    assert inside == everything and len(inside) == 1
