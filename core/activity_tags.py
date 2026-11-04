@@ -167,6 +167,7 @@ TAGS: dict[str, Tags] = {
     "core.League": Tags(SETUP, leagues=("pk",)),
     "core.Stage": Tags(SETUP, leagues=("league_id",)),
     "core.StageRound": Tags(GAMEPLAY, leagues=("stage__league_id",)),
+    "core.PlaceOverride": Tags(GAMEPLAY, leagues=("stage__league_id",), teams=("team_id",)),
     "core.StageEntry": Tags(SETUP, leagues=("stage__league_id",), teams=("team_id",)),
     "core.Team": Tags(SETUP, leagues=("league_id",), teams=("pk",)),
     "core.TeamContact": Tags(SETUP, leagues=("team__league_id",), teams=("team_id",)),
