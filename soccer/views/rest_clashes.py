@@ -20,7 +20,13 @@ from soccer import warnings as registry
 from soccer.models import Match
 from soccer.rest_resolution import rest_clashes
 from soccer.schedule_changes import ScheduleChange, ScheduleChangeError, change_schedule
-from soccer.scheduling import _build_preload, _pick_referees, referees_per_match_for
+from soccer.scheduling import (
+    _build_preload,
+    _pick_referees,
+    _ref_eligible_for_slot,
+    effective_match_duration,
+    referees_per_match_for,
+)
 from soccer.services.match_writes import parse_version
 from soccer.views.schedule import schedule_url
 
@@ -127,15 +133,30 @@ class StageRestClashesView(CapabilityRequiredMixin, SoccerStageMixin, StageScope
             kept_ids = {ref.pk for ref in kept}
             picks = [ref for ref, _ in _pick_referees(match, start, state, count)]
             fill = [ref for ref in picks if ref.pk not in kept_ids][: max(count - len(kept), 0)]
+            # A kept referee who cannot work the new slot does not block it: the host's
+            # confirmation covers it, the assignment stays and an amber warning names them.
+            duration = effective_match_duration(match)
+            unavailable = [
+                ref
+                for ref in kept
+                if not _ref_eligible_for_slot(
+                    ref, match, start, duration, state, ignore_conflicts=True
+                )
+            ]
+            accepted = {(match.pk, schedule_problems.TEAM_REST)}
+            if unavailable:
+                accepted.add((match.pk, schedule_problems.REFEREE_OVERLAP))
             change_schedule(
                 [ScheduleChange(match, version, start, pitch, kept + fill, pin_referees=False)],
                 actor=request.user,
-                accepted_problems={(match.pk, schedule_problems.TEAM_REST)},
+                accepted_problems=accepted,
             )
         except ScheduleChangeError as exc:
             return self.render_page(errors=exc.errors, status=409 if exc.stale else 400)
         except ValueError as exc:
             return self.render_page(errors=[str(exc)], status=400)
+        for ref in unavailable:
+            messages.warning(request, f"Referee {ref} is not available at this time.")
         messages.success(
             request, f"{match.code} placed, dangerously close to another match for the teams named."
         )

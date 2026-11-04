@@ -329,3 +329,26 @@ def test_v1_22_the_page_renders_without_a_schedule_template(client, host, tourna
     response = client.get(_url(stage))
 
     assert response.status_code == 200
+
+
+def test_v1_10_a_kept_referee_unavailable_at_the_new_slot_does_not_block_it(
+    client, host, tournament, league
+):
+    from soccer.assignments import assign_referee
+    from soccer.models import MatchReferee
+
+    stage, _a, second = _clash(tournament, league)
+    away = eligible_referee(league, last_name="Early", ends_at=at(tournament, 9, 10))
+    assign_referee(second, away)
+    [clash] = rest_clashes(stage)
+    option = clash.options[0]
+    second.refresh_from_db()
+    client.force_login(host)
+
+    response = client.post(_url(stage), _place_post(stage, second, option), follow=True)
+
+    second.refresh_from_db()
+    assert second.scheduled_start == option.start
+    assert MatchReferee.objects.filter(match=second, referee=away).exists()
+    texts = [str(m) for m in response.context["messages"]]
+    assert any("is not available at this time" in t and "Early" in t for t in texts)
