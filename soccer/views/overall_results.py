@@ -116,3 +116,41 @@ class PlaceOverrideView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
             place_overrides.set_override(self.stage, team, place, reason, request.user)
             messages.success(request, f"{team.name} is shown in place {place} (overridden).")
         return self._back()
+
+
+class QualifyOverrideView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, View):
+    """Mark a team qualified or not against the computed cut, with a required reason, or reset."""
+
+    required_caps = Cap.SCHEDULE_EDIT
+    http_method_names = ["post", "options"]
+
+    def _back(self):
+        return redirect(self.url("soccer:stage_standings", pk=self.stage.pk))
+
+    @locks_tournament
+    def post(self, request, *args, **kwargs):
+        try:
+            team = self.league.teams.get(pk=int(request.POST.get("team", "")))
+        except ValueError, self.league.teams.model.DoesNotExist:
+            messages.error(request, "Choose a team of this league. Nothing was changed.")
+            return self._back()
+        if request.POST.get("action") == "reset":
+            if place_overrides.reset_qualify(self.stage, team):
+                messages.success(request, f"{team.name} is back to the computed cut.")
+            else:
+                messages.info(request, f"{team.name} was not overridden.")
+            return self._back()
+        reason = request.POST.get("reason", "").strip()
+        choice = request.POST.get("qualifies")
+        if choice not in ("yes", "no"):
+            messages.error(request, "Choose qualified or not qualified. Nothing was changed.")
+        elif not reason:
+            messages.error(request, "Say why in a short reason. Nothing was changed.")
+        else:
+            place_overrides.set_qualify(self.stage, team, choice == "yes", reason, request.user)
+            messages.success(
+                request,
+                f"{team.name} is marked {'qualified' if choice == 'yes' else 'not qualified'} "
+                "(overridden). Advance will pre-tick accordingly.",
+            )
+        return self._back()

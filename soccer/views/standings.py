@@ -42,6 +42,8 @@ def _standings_context(league, stage, caps=frozenset()):
         "ranking": None,
         "can_override": False,
         "override_url": "",
+        "qualify_url": "",
+        "qual_ids": (),
         "unpublished_ranking_change": False,
     }
     context.update(final_ranking_context(league, caps))
@@ -71,6 +73,17 @@ def _standings_context(league, stage, caps=frozenset()):
         # Organizer overrides of the shown places (computed outcomes stay as they are).
         shown = place_overrides.shown_for(stage, caps)
         context["overall_rows"] = place_overrides.apply_to_standings(state.standings_overall, shown)
+        context["overall_rows"], context["qual_ids"] = place_overrides.apply_qualification(
+            context["overall_rows"], state.cut, caps, stage
+        )
+        context["qualify_url"] = (
+            reverse(
+                "soccer:qualify_override",
+                kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
+            )
+            if state.cut is not None
+            else ""
+        )
         if state.final_ranking is not None:
             context["ranking"] = place_overrides.apply_to_ranking(state.final_ranking, shown)
         context["can_override"] = Cap.SCHEDULE_EDIT in caps and not league.tournament.is_archived

@@ -4,7 +4,7 @@ import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
 
-from core.models import PlaceOverride, TournamentMembership
+from core.models import PlaceOverride, QualifyOverride, TournamentMembership
 from core.tests.factories import StageFactory, TeamFactory, UserFactory
 from soccer import place_overrides
 from soccer.ranking import FinalRanking, PlaceRow
@@ -169,3 +169,126 @@ def test_a_knockout_ranking_applies_the_override_in_display_order():
     assert [(r.team.name, r.place) for r in out.rows] == [("Two", 1), ("One", 1)]
     assert out.rows[0].overridden and out.rows[0].computed_place == 2
     assert not out.rows[1].overridden
+
+
+# --- Qualification marks ---------------------------------------------------------------------
+
+
+@pytest.fixture
+def cut_stage(public_tournament, league, stage):
+    from core.tests.factories import StageFactory
+    from soccer.tests.factories import SoccerStageConfigFactory
+    from soccer.tests.test_standings_views import completed, entered_teams
+
+    target = StageFactory(league=league, stage_type="single_elim")
+    SoccerStageConfigFactory(stage=target, se_bracket_size=2)
+    target.soccer_config.seed_source_stage = stage
+    target.soccer_config.save(update_fields=["seed_source_stage"])
+    teams = entered_teams(stage, "Alpha", "Bravo", "Charlie", "Delta")
+    for i, home in enumerate(teams):
+        for away in teams[i + 1 :]:
+            completed(stage, home, away, 4 - i, 0)
+    return stage, target
+
+
+def _qualify(client, stage, name, choice, reason="Played an ineligible player"):
+    kw = {"slug": stage.league.tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk}
+    return client.post(
+        reverse("soccer:qualify_override", kwargs=kw),
+        {
+            "team": stage.league.teams.get(name=name).pk,
+            "qualifies": choice,
+            "reason": reason,
+            "action": "set",
+        },
+        follow=True,
+    )
+
+
+def test_qualification_override_set_show_audit_reset(client, cut_stage, host):
+    from soccer.tests.test_standings_views import body
+
+    stage, _target = cut_stage
+    client.force_login(host)
+    assert "Say why" in _qualify(client, stage, "Alpha", "no", reason="").content.decode()
+    assert not QualifyOverride.objects.exists()
+    html = _qualify(client, stage, "Alpha", "no").content.decode()
+    assert html.count('data-qualifies="true"') == 1  # Bravo only; Alpha was computed in
+    assert "overridden: not qualified" in html and "ineligible player" in html
+    assert "Reset to computed" in html
+    assert any(
+        "Alpha: not qualified" in (e.additional_data or {}).get("override", "")
+        for e in LogEntry.objects.all()
+    )
+    # the public sees the mark, not the reason
+    client.logout()
+    public = body(client, stage)
+    assert "data-qualify-overridden" in public and "ineligible player" not in public
+    client.force_login(host)
+    kw = {"slug": stage.league.tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk}
+    html = client.post(
+        reverse("soccer:qualify_override", kwargs=kw),
+        {"team": stage.league.teams.get(name="Alpha").pk, "action": "reset"},
+        follow=True,
+    ).content.decode()
+    assert not QualifyOverride.objects.exists()
+    assert html.count('data-qualifies="true"') == 2 and "data-qualify-overridden" not in html
+
+
+def test_advance_pre_ticks_follow_the_qualification_override(client, cut_stage, host):
+    from soccer.services.auto_seed import selection_plan
+
+    stage, target = cut_stage
+    assert [r.team.name for r in selection_plan(target).suggested] == ["Alpha", "Bravo"]
+    client.force_login(host)
+    _qualify(client, stage, "Alpha", "no")
+    _qualify(client, stage, "Charlie", "yes", reason="Won the playoff")
+    plan = selection_plan(target)
+    assert [r.team.name for r in plan.suggested] == ["Bravo", "Charlie"]
+    assert {c.team.name for c in plan.choices if c.ticked} == {"Bravo", "Charlie"}
+
+
+def test_only_schedule_editors_may_override_qualification(client, cut_stage):
+    stage, _target = cut_stage
+    _qualify(client, stage, "Alpha", "no")
+    assert not QualifyOverride.objects.exists()
+
+
+# --- Award gameplay points -------------------------------------------------------------------
+
+
+def test_award_gameplay_override_set_show_audit_reset_and_total(
+    client, public_tournament, league, host
+):
+    from soccer import award_ranking as ar
+
+    stage = _finished_stage(public_tournament, league)
+    client.force_login(host)
+    kw = {"slug": public_tournament.slug, "abbrev": league.abbrev}
+    url = reverse("soccer:award_ranking_gameplay_override", kwargs=kw)
+    alpha = _team(stage, "Alpha")
+    computed = next(r for r in ar.award_ranking(league).rows if r.team == alpha).gameplay
+    client.post(url, {"team": alpha.pk, "points": "3", "reason": "", "action": "set"})
+    public_tournament.refresh_from_db()
+    assert "gameplay_overrides" not in (public_tournament.award_scoring or {})
+    client.post(url, {"team": alpha.pk, "points": "3", "reason": "Penalty", "action": "set"})
+    league.refresh_from_db()
+    row = next(r for r in ar.award_ranking(league).rows if r.team == alpha)
+    assert row.gameplay == 3 and row.computed_gameplay == computed and row.total == 3
+    page = client.get(reverse("soccer:award_ranking", kwargs=kw)).content.decode()
+    assert "data-gameplay-overridden" in page and "Penalty" in page
+    assert any(
+        "gameplay points" in (e.additional_data or {}).get("override", "")
+        and "Penalty" in (e.additional_data or {}).get("override", "")
+        for e in LogEntry.objects.all()
+    )
+    # saving the points keeps it
+    client.post(
+        reverse("soccer:award_ranking_settings", kwargs=kw), {"top_points": "10", "base": "20"}
+    )
+    public_tournament.refresh_from_db()
+    assert str(alpha.pk) in public_tournament.award_scoring["gameplay_overrides"]
+    client.post(url, {"team": alpha.pk, "action": "reset"})
+    league.refresh_from_db()
+    row = next(r for r in ar.award_ranking(league).rows if r.team == alpha)
+    assert row.computed_gameplay is None and row.gameplay != 3

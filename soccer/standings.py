@@ -41,6 +41,10 @@ class Row:
     overridden: bool = False
     computed_place: int = 0
     override_reason: str = ""
+    #: An organizer marked the team qualified or not against the cut (place_overrides).
+    qual_overridden: bool = False
+    qual_computed: bool = False
+    qual_reason: str = ""
 
 
 def compute(stage: Stage, group: int | None = None) -> list[Row]:

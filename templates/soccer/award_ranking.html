@@ -43,7 +43,18 @@
         <tr>
           <td data-label="Rank">{{ row.rank }}</td>
           <td data-label="Team">{{ row.team.name }}</td>
-          <td data-label="Gameplay">{{ row.gameplay|floatformat:"-2" }}{% if row.place %} <span class="muted">(place {{ row.place }})</span>{% endif %}</td>
+          <td data-label="Gameplay">{{ row.gameplay|floatformat:"-2" }}{% if row.place %} <span class="muted">(place {{ row.place }})</span>{% endif %}
+            {% if row.gameplay_reason %}<span class="pill warn" data-gameplay-overridden>overridden</span><div class="small text-muted">Computed {{ row.computed_gameplay|floatformat:"-2" }}. Reason: {{ row.gameplay_reason }}</div>{% endif %}
+            {% if can_configure and not tournament.is_archived %}
+              <details><summary class="small">{% if row.gameplay_reason %}Change or reset{% else %}Override{% endif %}</summary>
+                <form method="post" action="{% url 'soccer:award_ranking_gameplay_override' slug=tournament.slug abbrev=league.abbrev %}" class="d-flex flex-wrap gap-1">
+                  {% csrf_token %}<input type="hidden" name="team" value="{{ row.team.pk }}">
+                  <input type="number" step="any" min="0" name="points" aria-label="Gameplay points for {{ row.team.name }}" value="{{ row.gameplay|floatformat:'-2' }}" required>
+                  <input type="text" name="reason" maxlength="200" placeholder="Reason (required)" aria-label="Reason" value="{{ row.gameplay_reason }}" required>
+                  <button class="btn btn-sm" type="submit" name="action" value="set">Override</button>
+                  {% if row.gameplay_reason %}<button class="btn btn-sm" type="submit" name="action" value="reset" formnovalidate>Reset to computed</button>{% endif %}
+                </form></details>
+            {% endif %}</td>
           {% for config in ranking.material_columns %}<td data-label="{{ config.get_kind_display }}">{% for kind, value in row.materials.items %}{% if kind == config.kind %}{{ value|floatformat:"-2" }}{% endif %}{% endfor %}</td>{% endfor %}
           {% for criterion in ranking.criteria %}<td data-label="{{ criterion|capfirst }}">{% for key, value in row.hand_entered.items %}{% if key == criterion %}{{ value|floatformat:"-2" }}{% endif %}{% endfor %}</td>{% endfor %}
           <td data-label="Total"><strong>{{ row.total|floatformat:"-2" }}</strong>

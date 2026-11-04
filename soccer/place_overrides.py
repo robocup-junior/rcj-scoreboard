@@ -16,7 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 
 from core.audit import audit_context
-from core.models import PlaceOverride, Stage
+from core.models import PlaceOverride, QualifyOverride, Stage
 from core.roles import Cap
 
 MAX_REASON = 200
@@ -173,3 +173,74 @@ def leagues_with_unpublished_change(last_stage_ids: dict) -> set[int]:
         if before != current_by_stage.get(stage_id, {}):
             changed.add(league.pk)
     return changed
+
+
+# --- Qualification marks (the computed cut) ---------------------------------------------------
+
+
+def qualify_current(stage: Stage) -> dict[int, QualifyOverride]:
+    return {o.team_id: o for o in QualifyOverride.objects.filter(stage=stage)}
+
+
+def apply_qualification(rows, cut, caps, stage):
+    """``(rows, qualifying ids)``: the computed cut with the organizers' marks in. Rows get the
+    mark, the computed value and (for hosts) the reason. Nothing is changed without a cut."""
+    computed = tuple(cut.qualifying_team_ids) if cut is not None else ()
+    if cut is None:
+        return rows, computed
+    host = Cap.SCHEDULE_EDIT in caps
+    over = qualify_current(stage)
+    if not over:
+        return rows, computed
+    ids = set(computed)
+    out = []
+    for row in rows:
+        o = over.get(row.team.pk)
+        if o is None:
+            out.append(row)
+            continue
+        ids.add(row.team.pk) if o.qualifies else ids.discard(row.team.pk)
+        out.append(
+            replace(
+                row,
+                qual_overridden=True,
+                qual_computed=row.team.pk in computed,
+                qual_reason=o.reason if host else "",
+            )
+        )
+    return out, tuple(ids)
+
+
+def qualify_forced(stage: Stage) -> dict[int, bool]:
+    """``{team id: qualifies}`` for Advance's pre-ticked picks."""
+    return {
+        team_id: qualifies
+        for team_id, qualifies in QualifyOverride.objects.filter(stage=stage).values_list(
+            "team_id", "qualifies"
+        )
+    }
+
+
+def set_qualify(stage: Stage, team, qualifies: bool, reason: str, user) -> QualifyOverride:
+    reason = reason.strip()[:MAX_REASON]
+    word = "qualified" if qualifies else "not qualified"
+    existing = QualifyOverride.objects.filter(stage=stage, team=team).first()
+    with audit_context(additional_data={"override": f"{team.name}: {word} ({reason})"}):
+        if existing is None:
+            return QualifyOverride.objects.create(
+                stage=stage, team=team, qualifies=qualifies, reason=reason, set_by=user
+            )
+        existing.qualifies, existing.reason, existing.set_by = qualifies, reason, user
+        existing.save()
+        return existing
+
+
+def reset_qualify(stage: Stage, team) -> bool:
+    existing = QualifyOverride.objects.filter(stage=stage, team=team).first()
+    if existing is None:
+        return False
+    with audit_context(
+        additional_data={"override": f"reset {team.name} qualification to computed"}
+    ):
+        existing.delete()
+    return True

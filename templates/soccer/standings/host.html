@@ -66,7 +66,7 @@
             {% include "soccer/standings/_table.html" with rows=group_rows cut=None tie_phrase=tie_phrase only %}
             {% if forloop.last %}<div class="panel-subhead">Overall</div>{% endif %}
           {% endfor %}
-          {% include "soccer/standings/_table.html" with rows=overall_rows cut=run_state.cut tie_phrase=tie_phrase can_override=can_override override_url=override_url csrf_token=csrf_token only %}
+          {% include "soccer/standings/_table.html" with rows=overall_rows cut=run_state.cut qual_ids=qual_ids qualify_url=qualify_url tie_phrase=tie_phrase can_override=can_override override_url=override_url csrf_token=csrf_token only %}
           {% include "soccer/standings/_cap_note.html" %}
         {% endif %}
       {% endif %}

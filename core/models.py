@@ -1331,9 +1331,36 @@ class PlaceOverride(models.Model):
         return f"PlaceOverride({self.stage_id}, {self.team_id}, {self.place})"
 
 
+class QualifyOverride(models.Model):
+    """An organizer's hand-set qualified / not qualified mark for a team against the computed cut
+    of a stage (override of a computed outcome, 2026-11-05). The computed cut is never changed;
+    this shows next to the "overridden" mark and Advance's pre-ticked picks follow it. Same
+    reason, audit and reset rules as ``PlaceOverride``."""
+
+    stage = models.ForeignKey(Stage, on_delete=models.CASCADE, related_name="qualify_overrides")
+    team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name="qualify_overrides")
+    qualifies = models.BooleanField()
+    reason = models.CharField(max_length=200)
+    set_by = models.ForeignKey(
+        "core.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    set_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["stage", "team"], name="core_qualifyoverride_stage_team"
+            )
+        ]
+
+    def __str__(self):
+        return f"QualifyOverride({self.stage_id}, {self.team_id}, {self.qualifies})"
+
+
 for _model, _path in (
     (Tournament, "self"),
     (PlaceOverride, "stage__league__tournament"),
+    (QualifyOverride, "stage__league__tournament"),
     (League, "tournament"),
     (Stage, "league__tournament"),
     (Team, "league__tournament"),
