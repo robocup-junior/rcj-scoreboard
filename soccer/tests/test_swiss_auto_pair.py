@@ -145,3 +145,21 @@ def test_the_todo_asks_the_host_to_place_and_publish_the_paired_round(host):
     assert len(items) == 1
     assert "Round 2 is paired" in items[0].title
     assert "place and publish" in items[0].title
+
+
+def test_an_automatically_paired_round_stays_internal_even_when_round_one_is_published(host):
+    from core.visibility import Visibility
+    from soccer.publishing import publish_quietly
+
+    stage = _stage(auto=True)
+    round_one = generate_swiss_round(stage)
+    last = _finish_round(round_one)
+    publish_quietly(round_one.matches.all())
+
+    report_match(last, 1, 0)
+    paired = auto_pair_next_round(last, actor=host)
+
+    new = Match.objects.filter(stage_round=paired)
+    assert new.exists()
+    assert not new.exclude(visibility=Visibility.INTERNAL).exists()
+    assert not new.filter(publish_prompt_pending=True).exists()

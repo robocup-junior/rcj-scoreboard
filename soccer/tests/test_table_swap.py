@@ -332,3 +332,30 @@ def test_page_rejects_the_same_table_twice(client, tournament, tables, host):
     client.force_login(host)
     response = client.post(_url(tournament), _post(tournament, broken, broken, action="preview"))
     assert response.status_code == 400
+
+
+def test_a_swap_keeps_visibility_and_notifications_follow_the_published_match(
+    tournament, stage, tables
+):
+    """The swap is an ordinary schedule change: a published match stays published and its new
+    table reaches the notification items; an internal match stays internal and out of them."""
+    from core.notifications.items import soccer_team_items
+    from core.visibility import Visibility
+
+    broken, spare = tables
+    published = _on(stage, broken, 10, visibility=Visibility.PUBLISHED)
+    internal = _on(stage, broken, 11, visibility=Visibility.INTERNAL)
+    before = {item.key: item.fp["field"] for item in soccer_team_items(tournament)}
+    assert before and set(before.values()) == {broken.name}
+
+    plan = _swap(tournament, broken, spare, apply=True)
+
+    assert {r.match.pk for r in plan.moved} == {published.pk, internal.pk}
+    published.refresh_from_db()
+    internal.refresh_from_db()
+    assert published.field == spare and published.visibility == Visibility.PUBLISHED
+    assert internal.field == spare and internal.visibility == Visibility.INTERNAL
+    after = {item.key: item.fp["field"] for item in soccer_team_items(tournament)}
+    assert set(after) == set(before)
+    assert set(after.values()) == {spare.name}
+    assert all(not key.startswith(f"soccer.match:{internal.pk}:") for key in after)
