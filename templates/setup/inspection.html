@@ -6,7 +6,7 @@
 {% block tournament_heading %}Inspection{% endblock %}
 
 {% block tournament_content %}
-<p class="text-muted">Choose how each league's robots are inspected: the rulebook checklist they are checked against, or not at all. The choices are the ones the app supports. Everything is editable later on the league's inspection profile page, which also sets how many robots a team has.</p>
+<p class="text-muted">Choose how each league's robots are inspected: the rulebook checklist they are checked against, or not at all. Each choice below says which league it is written for; pick the one that matches the league. Everything is editable later on the league's inspection profile page, which also sets how many robots a team has.</p>
 
 {% if rows %}
 <form method="post">
@@ -18,9 +18,9 @@
         {% if row.inspectable %}
           <fieldset>
             <legend class="visually-hidden">Inspection of {{ row.league.name }}</legend>
-            <label class="d-block"><input type="radio" name="mode__{{ row.league.abbrev }}" value="none"{% if row.none_checked %} checked{% endif %}> Not inspected here{% if row.profile %} (switches inspection off; robots and results are kept){% endif %}</label>
-            {% for value, label, checked in row.choices %}
-              <label class="d-block"><input type="radio" name="mode__{{ row.league.abbrev }}" value="{{ value }}"{% if checked %} checked{% endif %}> Inspect against the {{ label }} checklist</label>
+            <label class="d-block"><input type="radio" name="mode__{{ row.league.abbrev }}" value="none"{% if row.none_checked %} checked{% endif %}> Not inspected here{% if row.profile %} (switches inspection off; robots and results are kept){% endif %}<span class="d-block small text-muted ms-4">Skip robot inspection for this league. You can switch it on later.</span></label>
+            {% for value, label, checked, hint in row.choices %}
+              <label class="d-block"><input type="radio" name="mode__{{ row.league.abbrev }}" value="{{ value }}"{% if checked %} checked{% endif %}> Inspect against the {{ label }} checklist{% if hint %}<span class="d-block small text-muted ms-4">{{ hint }}</span>{% endif %}</label>
             {% endfor %}
           </fieldset>
           <p class="mt-2 mb-0 small">
