@@ -317,7 +317,10 @@ class TestDashboardFirstMatch:
                 assert ("Started" in self.page(inspector_client, league)) is started
 
     def test_started_pill_is_amber_until_the_team_is_cleared(self, inspector_client, tokyo, league):
-        cleared, pending = TeamFactory(league=league), TeamFactory(league=league)
+        # Fixed names: both teams share the first match, so the page lists them by name, and
+        # the factory's "Team N" sequence sorts "Team 10" before "Team 9" (a flaky order).
+        cleared = TeamFactory(league=league, name="Alpha")
+        pending = TeamFactory(league=league, name="Bravo")
         self.match(tokyo, cleared, pending, 2026, 6, 28, 1, 0)
         self.page(inspector_client, league)
         InspectionFactory(robot=cleared.robots.get(), inspection_date=self.DAY, result=PASS)
