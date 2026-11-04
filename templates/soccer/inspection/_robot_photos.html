@@ -24,8 +24,12 @@
                 action="{% url 'soccer:robot_photo_upload' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number %}">
             {% csrf_token %}
             <input type="hidden" name="slot" value="{{ slot }}">
+            <span class="muted photo-source">Camera</span>
             <input type="file" name="image" accept="image/*" capture="environment"
-                   data-robot-photo-input class="form-control" aria-label="{{ label }} photo">
+                   data-robot-photo-input class="form-control" aria-label="{{ label }} photo, take with camera">
+            <span class="muted photo-source">File</span>
+            <input type="file" name="image" accept="image/*"
+                   data-robot-photo-input class="form-control" aria-label="{{ label }} photo, choose a file">
             <button type="submit" class="btn btn-sm btn-outline-primary">{% if photo %}Replace{% else %}Upload{% endif %} {{ label|lower }} photo</button>
             <span class="muted" data-robot-photo-status aria-live="polite"></span>
           </form>
@@ -68,8 +72,12 @@
             action="{% url 'soccer:robot_photo_upload' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number %}">
         {% csrf_token %}
         <input type="hidden" name="slot" value="other">
+        <span class="muted photo-source">Camera</span>
         <input type="file" name="image" accept="image/*" capture="environment"
-               data-robot-photo-input class="form-control" aria-label="Other photo">
+               data-robot-photo-input class="form-control" aria-label="Other photo, take with camera">
+        <span class="muted photo-source">File</span>
+        <input type="file" name="image" accept="image/*"
+               data-robot-photo-input class="form-control" aria-label="Other photo, choose a file">
         <input type="text" name="caption" placeholder="Caption (optional)" class="form-control" aria-label="Caption">
         <button type="submit" class="btn btn-outline-primary">Add other photo</button>
         <span class="muted" data-robot-photo-status aria-live="polite"></span>

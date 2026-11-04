@@ -530,3 +530,11 @@ def test_referee_edit_locks_the_tournament_before_the_referee(host_client, tour,
     referee.refresh_from_db()
     assert referee.first_name == "Edited"
     assert _teams(referee) == {"Beta"}
+
+
+def test_referee_form_filters_teams_by_name_league_or_school(host_client, tour, referee, league):
+    TeamFactory(league=league, name="Gamma", organizations=["Lindenschule"])
+    html = host_client.get(_url("referee_edit", tour, pk=referee.pk)).content.decode()
+    assert 'id="referee-conflict-search"' in html
+    assert "data-conflict-list" in html
+    assert "Gamma (Lindenschule)" in html
