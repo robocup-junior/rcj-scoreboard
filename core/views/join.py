@@ -446,7 +446,9 @@ class JoinLinkActionView(CapabilityRequiredMixin, View):
         return self._back()
 
 
-def link_role_ticks(tournament, actor, link=None):
-    """The tick list for a join link form: the link's roles, or the tournament default."""
+def link_role_ticks(tournament, actor, link=None, *, allowed=None):
+    """The tick list for a join link form: the link's roles, or the tournament default.
+
+    ``allowed`` is ``assignable_keys(actor, tournament)`` when the caller builds many lists."""
     ticked = None if link is None else link.role_keys
-    return role_ticks(tournament, actor, ticked=ticked, added_by=HOST_ADDED)
+    return role_ticks(tournament, actor, ticked=ticked, added_by=HOST_ADDED, allowed=allowed)

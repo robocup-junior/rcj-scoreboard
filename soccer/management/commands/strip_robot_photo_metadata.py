@@ -10,7 +10,6 @@ from django.core.management.base import BaseCommand, CommandError
 from soccer.inspection_photos import strip_metadata
 from soccer.models import RobotPhoto
 
-
 # Left in MEDIA_ROOT by ``--once`` after a run with no failures; bump the version to run again.
 MARKER_NAME = ".photo-metadata-stripped-v1"
 

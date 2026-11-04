@@ -54,9 +54,10 @@ def assignable_keys(actor, tournament) -> frozenset[str]:
     tournament, never a committee role they merely hold, plus what the Users & roles panel
     already lets a committee member hand out.
     """
-    if staff_snapshot(actor, tournament).everything:
+    snapshot = staff_snapshot(actor, tournament)
+    if snapshot.everything:
         return frozenset(ROLES)
-    held = staff_snapshot(actor, tournament).grants
+    held = snapshot.grants
     own = {key for key in held if key in ROLES and not ROLES[key].committee}
     return frozenset(own | {role.key for role in grantable_roles(actor, tournament)})
 
