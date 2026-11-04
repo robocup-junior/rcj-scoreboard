@@ -261,7 +261,12 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
             public_queue = [
                 m
                 for m in published_view(
-                    queue.published().select_related("home_team", "away_team", "field", "stage")
+                    # The working status is not filtered on: a cancel is public only once
+                    # published, so the filter waits for the published version (P-4).
+                    Match.objects.filter(stage__league=self.league, is_bye=False)
+                    .exclude(status__in=Match.REPORTED_STATUSES)
+                    .published()
+                    .select_related("home_team", "away_team", "field", "stage")
                 )
                 if m.status == Match.Status.SCHEDULED
             ]

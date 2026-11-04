@@ -52,3 +52,19 @@ def test_v8_2_a_cancelled_published_match_can_be_republished_and_made_internal(w
     m.refresh_from_db()
     assert m.published_snapshot["cancelled"] is True
     assert publishing.set_visibility(world.t, [m.pk], publishing.UNPUBLISH).changed == 1
+
+
+def test_v8_3_a_cancel_reaches_the_display_and_up_next_only_when_published(world):
+    from django.test import Client
+
+    from soccer.views.display import upcoming_matches
+
+    m = world.match(1, home_team=world.mine, away_team=world.rival)
+    publish(world, m)
+    resave(m, status=Match.Status.CANCELLED)
+    league_page = reverse("tournament:league_detail", kwargs={"slug": world.t.slug, "abbrev": "SO"})
+    assert [x.pk for x in upcoming_matches(world.t)] == [m.pk]
+    assert [x.pk for x in Client().get(league_page).context["upcoming_matches"]] == [m.pk]
+    publishing.publish_changes(world.t)
+    assert upcoming_matches(world.t) == []
+    assert Client().get(league_page).context["upcoming_matches"] == []
