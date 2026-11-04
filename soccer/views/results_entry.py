@@ -163,7 +163,13 @@ class MatchResultsEntryView(CapabilityRequiredMixin, View):
             effective_date=filters["date"],
             next_match_day=next_match_day,
             display_tz=tz,
-            todo_next=self._todo_next(entry_leagues),
+            # The bar follows the League filter: a host looking at one league is never
+            # offered another league's next round (W-1).
+            todo_next=self._todo_next(
+                entry_leagues.filter(abbrev=filters["league"])
+                if filters["league"]
+                else entry_leagues
+            ),
         )
         return render(request, "soccer/match_results_entry.html", context)
 
