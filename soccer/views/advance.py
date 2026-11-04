@@ -16,10 +16,11 @@ from django.contrib import messages
 from django.shortcuts import redirect
 from django.template.defaultfilters import pluralize
 from django.urls import NoReverseMatch, reverse
-from django.views.generic import TemplateView, View
+from django.views.generic import TemplateView
 
 from core.actions import SessionReportMixin, StageActionView, StageReportView
 from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
+from core.models import Team
 from core.roles import Cap
 from soccer.fixtures import GENERATED_MATCH_COUNT_ATTR, generate_fixtures
 from soccer.fixtures.errors import FixtureGenerationError
@@ -370,9 +371,10 @@ class AdvanceSeedingView(_WizardView, TemplateView):
 
 
 class AdvanceConfirmView(
-    CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, SessionReportMixin, View
+    CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, SessionReportMixin, TemplateView
 ):
     http_method_names = ["post", "options"]
+    template_name = "soccer/advance/confirm_teams.html"
     session_key_prefix = _REPORT_PREFIX
     required_caps = Cap.SCHEDULE_EDIT
 
@@ -434,6 +436,34 @@ class AdvanceConfirmView(
                     "the button again.",
                 )
                 return redirect(self.url("soccer:advance_preview"))
+        current = active_entries(target)
+        ids = [int(i) for i in dict.fromkeys(selected)]
+        if (
+            current
+            and set(ids) != {e.team_id for e in current}
+            and not request.POST.get("confirm_replace")
+        ):
+            # Skipping the steps still replaces the teams already entered: say which go and
+            # which come before writing anything.
+            plan_now = preflight.plan
+            names = {t.pk: t.name for t in Team.objects.filter(pk__in=ids)}
+            if plan_now is not None:
+                names.update({c.team.pk: c.team.name for c in plan_now.choices})
+            hand_set = [e.team_id for e in current] != ranked_order(target, current)
+            return self.render_to_response(
+                self.get_context_data(
+                    replace_confirm=_teams_change_text(
+                        preflight.source, current, ids, names, hand_set
+                    ),
+                    chosen=ids,
+                    omit_selection=not request.POST.get("selection"),
+                    tie_ok=request.POST.get("tie_ok", ""),
+                    cut_token=request.POST.get("confirmed_cut_token", ""),
+                    next_url=self.url("soccer:advance_confirm"),
+                    back_url=self.url("soccer:advance_preview"),
+                    confirm_label="Yes, replace the teams, seed and generate",
+                )
+            )
         try:
             # What the Teams and Seeding steps would have left: seeds set by hand are kept.
             save_team_selection(target, selected, actor=request.user)

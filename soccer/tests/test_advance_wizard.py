@@ -496,6 +496,31 @@ class TestSeedingStep:
         assert "Team4" in _seeded(target)  # nothing written yet
         assert "Team5" not in _seeded(target)
 
+    def test_skipping_the_steps_first_names_who_goes_and_who_comes(self, host_client, advanceable):
+        target = advanceable(n=6, size=4)
+        # Teams the host entered by hand earlier: Team6 is not a qualifier, Team4 is.
+        _teams_step(host_client, target, "Team1", "Team2", "Team3", "Team6")
+        resp = host_client.post(_url(target, "soccer:advance_confirm"))
+        html = resp.content.decode()
+        assert resp.status_code == 200
+        assert "<strong>Replaces:</strong>" in html
+        assert "removes 1 team (Team6) and adds 1 (Team4)" in html
+        assert 'name="confirm_replace"' in html
+        assert f'action="{_url(target, "soccer:advance_confirm")}"' in html
+        assert "Team6" in _seeded(target)  # nothing written yet
+        assert not Match.objects.filter(stage=target).exists()
+        # Saying yes does the one-click work.
+        resp = host_client.post(_url(target, "soccer:advance_confirm"), {"confirm_replace": "1"})
+        assert resp.status_code == 302
+        assert "Team6" not in _seeded(target) and "Team4" in _seeded(target)
+        assert Match.objects.filter(stage=target).count() == 3
+
+    def test_skipping_the_steps_asks_nothing_when_no_team_changes(self, host_client, advanceable):
+        target = advanceable(n=6, size=4)
+        resp = host_client.post(_url(target, "soccer:advance_confirm"))
+        assert resp.status_code == 302
+        assert Match.objects.filter(stage=target).count() == 3
+
     def test_without_teams_the_step_sends_the_host_back(self, host_client, advanceable):
         target = advanceable(n=6, size=4)
         resp = host_client.get(_url(target, "soccer:advance_seeding"))
