@@ -145,9 +145,10 @@ def _drop_reason(delivery: OutboundEmail, now) -> str:
         return "Notifications are switched off for this tournament."
     if delivery.kind == Kind.FOLLOW_CONFIRM and not conf.public_follow_enabled:
         return "Following teams is switched off for this tournament."
-    if delivery.kind in (Kind.WELCOME, Kind.REMINDER, Kind.CHANGE):
-        if not _still_consenting(delivery, conf):
-            return "The recipient has opted out or stopped following."
+    if delivery.kind in (Kind.WELCOME, Kind.REMINDER, Kind.CHANGE) and not _still_consenting(
+        delivery, conf
+    ):
+        return "The recipient has opted out or stopped following."
     expires = (delivery.payload or {}).get("expires_at")
     if expires and (when := parse_datetime(expires)) and when <= now:
         return "Too late: the item has already started."

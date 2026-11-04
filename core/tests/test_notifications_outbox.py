@@ -307,7 +307,7 @@ def test_spent_fuse_does_not_starve_welcome_mail_behind_fused_rows(tourney):
         queue(tourney, email=f"r{i}@example.test", send_after=now - datetime.timedelta(hours=1))
     queue(tourney, email="w@example.test", kind=OutboundEmail.Kind.WELCOME, send_after=now)
     later = now + datetime.timedelta(minutes=2)  # the minute window is clear, the hour is not
-    claimed, blocked = outbox._claim(later, dry_run=True)
+    claimed, _blocked = outbox._claim(later, dry_run=True)
     assert [d.to_email for d in claimed] == ["w@example.test"]
 
 
