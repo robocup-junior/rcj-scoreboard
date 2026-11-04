@@ -123,6 +123,20 @@ def review_path(page, tournament, league, *, kind=None, **extra):
     return reverse(f"materials:review_{page}", kwargs={**kwargs, "kind": kind})
 
 
+def _current_config(league):
+    """The league's config of the current material. Rescue's ``document`` is created on first
+    use as always; a soccer material must already be set up: creating an empty disabled one
+    here would make "Set up the standard materials" skip it and leave it without a rubric
+    (V4-4)."""
+    kind = current_kind()
+    if kind == DocumentConfig.Kind.DOCUMENT:
+        return get_or_create_document_config(league, kind=kind)
+    config = document_config_for(league, kind)
+    if config is None:
+        raise Http404
+    return config
+
+
 def _document_blocks(league):
     """The rubric blocks of the league's current material (Rescue: its ``document``)."""
     return ReviewBlock.objects.filter(league=league, config__kind=current_kind())
@@ -410,7 +424,7 @@ def sync_review_blocks(league, payload, config=None):
     Caller MUST validate with :func:`validate_review_blocks_payload`
     first -- this function assumes well-shaped input. ``config`` is the material the rubric
     belongs to (default: the league's Rescue ``document`` config, created if missing)."""
-    config = config or get_or_create_document_config(league, kind=current_kind())
+    config = config or _current_config(league)
     existing_blocks = {b.client_key: b for b in config.review_blocks.all()}
     seen_block_keys = set()
 
@@ -1180,7 +1194,7 @@ class RescueDocumentReviewFormView(_ReviewerOrHostRequiredMixin, LeagueScopedMix
         else:
             profile = get_or_create_team_profile(team)
             document, _created = TeamDocument.objects.get_or_create(
-                profile=profile, config=get_or_create_document_config(league, kind=current_kind())
+                profile=profile, config=_current_config(league)
             )
             review, _created = DocumentReview.objects.get_or_create(
                 document=document, reviewer=request.user
