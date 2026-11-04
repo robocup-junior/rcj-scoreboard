@@ -407,3 +407,13 @@ def test_the_sidebar_links_the_calendar_to_staff_only(client_for, tournament):
     link = reverse("tournament:calendar", kwargs={"slug": tournament.slug})
     dash = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
     assert link in client_for("host").get(dash).content.decode()
+
+
+def test_the_tournament_view_shows_every_event_day(host_client, tournament):
+    tournament.end_date = tournament.start_date + datetime.timedelta(days=9)
+    tournament.save(update_fields=["end_date"])
+    response = host_client.get(url(tournament, view="week"))
+    assert len(response.context["shown_days"]) == 10
+    html = response.content.decode()
+    assert ">Tournament</a>" in html
+    assert ">Week</a>" not in html

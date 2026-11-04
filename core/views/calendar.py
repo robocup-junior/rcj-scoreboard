@@ -31,8 +31,7 @@ from core.nav import safe_next_url
 from core.roles import Cap
 from core.saved_filters import FilterSpec, league_cleaner, resolve_filters
 
-VIEWS = {"week": "Week", "day": "Day", "list": "List"}
-WEEK_DAYS = 7
+VIEWS = {"week": "Tournament", "day": "Day", "list": "List"}
 
 
 def may_write_field(staff, field, tournament) -> bool:
@@ -124,11 +123,7 @@ class CalendarView(CapabilityRequiredMixin, TemplateView):
     def shown_days(self) -> list[datetime.date]:
         if self.view_name != "week":
             return [self.day]
-        days = self.event_days
-        if len(days) <= WEEK_DAYS:
-            return days
-        start = min(self.day, days[-WEEK_DAYS])
-        return days[days.index(start) : days.index(start) + WEEK_DAYS]
+        return self.event_days
 
     @cached_property
     def visible_leagues(self) -> list:
@@ -239,7 +234,7 @@ class CalendarView(CapabilityRequiredMixin, TemplateView):
         )
         grid = build_calendar(calendar_ctx)
         days = self.event_days
-        step = datetime.timedelta(days=1 if self.view_name != "week" else WEEK_DAYS)
+        step = datetime.timedelta(days=1)
         prev_day, next_day = self.day - step, self.day + step
         stages = (
             Stage.objects.filter(league__in=self.visible_leagues)

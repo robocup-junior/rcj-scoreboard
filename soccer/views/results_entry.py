@@ -27,6 +27,7 @@ from soccer.inspection import (
 )
 from soccer.inspection_rules import block_message, match_block, match_clearances
 from soccer.models import Match
+from soccer.models.match import AmbiguousMatchCode, find_match
 from soccer.scoring import result_text, result_warnings, unconfirmed
 from soccer.services.match_writes import (
     SCHEDULED_WITH_TEAMS,
@@ -44,6 +45,7 @@ from soccer.services.match_writes import (
     result_body,
     shadow_validate_match_payload,
 )
+from soccer.services.swiss_auto_pair import auto_pair_next_round
 from soccer.views.match_edit import MatchMixin
 from soccer.views.progress import SCORE_SEPARATOR
 
@@ -108,12 +110,22 @@ class DashboardJumpToMatchView(CapabilityRequiredMixin, View):
         code = (params.get("code") or "").strip()
         if not code:
             messages.error(request, "Enter a match code.")
-        elif not Match.objects.filter(
-            stage__league__tournament=self.tournament, code=code
-        ).exists():
-            messages.error(request, f"No match with code {code!r} in this tournament.")
         else:
-            return redirect(self.url("soccer:match_edit", code=code))
+            # The results grid sends its league filter along, so a plain number means that league.
+            abbrev = (params.get("league") or "").strip()
+            league = (
+                League.objects.filter(tournament=self.tournament, abbrev=abbrev).first()
+                if abbrev
+                else None
+            )
+            try:
+                match = find_match(self.tournament, code, league=league)
+            except AmbiguousMatchCode as exc:
+                messages.error(request, str(exc))
+            else:
+                if match is not None:
+                    return redirect(self.url("soccer:match_edit", code=match.code))
+                messages.error(request, f"No match with code {code!r} in this tournament.")
         return redirect(safe_next_url(request) or self.url("soccer:results_entry"))
 
 
@@ -318,6 +330,7 @@ class MatchResultJSONView(MatchMixin, CapabilityRequiredMixin, View):
         propagation_failed = not resolve_downstream_placeholders_best_effort(
             match, actor=request.user, expected_feeder_version=match.version, unlocked=unlocked
         )
+        auto_pair_next_round(match, actor=request.user)
         body = result_body(match, propagation_failed)
         body["unlocked"] = self._enterable_codes(request.user, unlocked)
         if blocks:

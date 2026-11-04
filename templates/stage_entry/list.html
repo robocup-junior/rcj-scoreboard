@@ -78,9 +78,9 @@
   {% if source_status and "league.configure" in caps %}
     {% if source_status.can_reset %}
       <a class="btn"
-         href="{% url 'tournament:entry_populate_from_source' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Reset to source…</a>
+         href="{% url 'tournament:entry_populate_from_source' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{{ source_status.label }}</a>
     {% else %}
-      <span class="btn disabled" aria-disabled="true" aria-describedby="source-notice">Reset to source…</span>
+      <span class="btn disabled" aria-disabled="true" aria-describedby="source-notice">{{ source_status.label }}</span>
     {% endif %}
   {% endif %}
   <span class="pill mute">{{ entries|length }} teams</span>

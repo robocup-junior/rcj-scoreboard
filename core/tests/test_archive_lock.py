@@ -335,6 +335,7 @@ LOCKED = frozenset(
         "soccer:stage_schedule",
         "soccer:stage_rest_clashes",
         "soccer:stage_ripple",
+        "soccer:table_swap",
     }
 )
 

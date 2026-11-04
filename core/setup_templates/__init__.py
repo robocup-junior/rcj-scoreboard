@@ -29,6 +29,8 @@ DEFAULT_KEY = "rcj-standard"
 
 _DIR = Path(__file__).resolve().parent
 _TIME = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
+#: A block time counted from the day's start: "+01:00" is one hour after it.
+_OFFSET = re.compile(r"\+([01]\d|2[0-3]):[0-5]\d")
 _KEY = re.compile(r"[a-z0-9][a-z0-9-]*")
 BLOCK_KINDS = ("blocked", "lunch", "info")
 GRID_AFTER = ("restart", "keep", "")
@@ -44,8 +46,9 @@ class TemplateError(ValueError):
 class BlockSpec:
     name: str
     day: str | int  # "first", "last", "each" or a 1-based day number
-    start: datetime.time
-    end: datetime.time
+    # A clock time, or a timedelta counted from the day's start ("+01:00" in the file).
+    start: datetime.time | datetime.timedelta
+    end: datetime.time | datetime.timedelta
     kind: str
     grid_after: str = ""
 
@@ -195,6 +198,14 @@ def _int(value, source: str, where: str, *, low: int, high: int | None = None) -
     return value
 
 
+def _block_time(value, source: str, where: str) -> datetime.time | datetime.timedelta:
+    """A clock time like "09:00", or an offset from the day's start like "+01:00"."""
+    if isinstance(value, str) and _OFFSET.fullmatch(value):
+        hours, minutes = value[1:].split(":")
+        return datetime.timedelta(hours=int(hours), minutes=int(minutes))
+    return _time(value, source, where)
+
+
 def _block(raw, source: str) -> BlockSpec:
     where = f"{source}: block"
     b = _obj(raw, where, {"name", "day", "start", "end", "kind", "grid_after"})
@@ -212,7 +223,12 @@ def _block(raw, source: str) -> BlockSpec:
             f"{where} {b.get('name')!r}: grid_after is only for blocked periods "
             f"and is one of {GRID_AFTER[:2]}"
         )
-    start, end = _time(b.get("start"), source, "start"), _time(b.get("end"), source, "end")
+    start = _block_time(b.get("start"), source, "start")
+    end = _block_time(b.get("end"), source, "end")
+    if isinstance(start, datetime.timedelta) != isinstance(end, datetime.timedelta):
+        raise TemplateError(
+            f"{where} {b.get('name')!r}: start and end must both be offsets or both be times"
+        )
     if end <= start:
         raise TemplateError(f"{where} {b.get('name')!r}: it must end after it starts")
     return BlockSpec(_str(b, "name", where), day, start, end, kind, grid_after)

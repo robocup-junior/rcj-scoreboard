@@ -50,6 +50,7 @@ def checklist(tournament: Tournament) -> list[SetupStep]:
         return reverse(name, kwargs={"slug": slug, "abbrev": first_league.abbrev})
 
     needs_league = "" if first_league else "Add a league first."
+    stages_url = league_url("tournament:league_detail")
 
     return [
         SetupStep(
@@ -62,7 +63,7 @@ def checklist(tournament: Tournament) -> list[SetupStep]:
         SetupStep(
             key="time_window",
             title="Time window",
-            hint="Set the hours play runs each day, so field availability can be filled in.",
+            hint="The hours play runs each day. Field availability is filled in from these hours.",
             count=int(bool(hours)),
             url=reverse("tournament:edit", kwargs={"slug": slug}),
             required=False,
@@ -79,7 +80,7 @@ def checklist(tournament: Tournament) -> list[SetupStep]:
         SetupStep(
             key="referees",
             title="Referees",
-            hint="Add referees, or share the join link so volunteers add themselves.",
+            hint="The people who referee matches. Add them here, or share the join link so volunteers add themselves.",
             count=tournament.referees.count(),
             url=reverse("tournament:referee_list", kwargs={"slug": slug}),
             required=False,
@@ -96,7 +97,7 @@ def checklist(tournament: Tournament) -> list[SetupStep]:
             title="Stages",
             hint="Decide how each league is played: round robin, Swiss, knockout.",
             count=Stage.objects.filter(league__tournament=tournament).count(),
-            url=league_url("tournament:league_detail"),
+            url=f"{stages_url}#stages-panel" if stages_url else None,
             blocked_by=needs_league,
         ),
     ]

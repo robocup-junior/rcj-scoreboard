@@ -100,6 +100,22 @@ class TestDashboard:
         body = host_client.get(self._url(tournament)).content.decode()
         assert '<span class="setup-step-count mono">09:00-17:00</span>' in body
 
+    def test_optional_steps_no_longer_say_optional_and_explain_themselves(
+        self, host_client, tournament
+    ):
+        body = host_client.get(self._url(tournament)).content.decode()
+        assert "optional</span>" not in body
+        assert "The hours play runs each day" in body
+        assert "The people who referee matches" in body
+        assert ">Breaks and ceremonies</a>" in body
+
+    def test_stages_step_opens_the_stages_panel(self, tournament):
+        LeagueFactory(tournament=tournament, abbrev="AAA", order=1)
+        league_page = reverse(
+            "tournament:league_detail", kwargs={"slug": tournament.slug, "abbrev": "AAA"}
+        )
+        assert _steps(tournament)["stages"].url == f"{league_page}#stages-panel"
+
     def test_blocked_steps_say_what_unlocks_them(self, client_for, tournament):
         body = client_for("host").get(self._url(tournament)).content.decode()
         assert body.count("Add a league first.") == 2

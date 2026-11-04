@@ -10,6 +10,12 @@
         <li><label><input type="checkbox" name="kinds" value="{{ item.kind }}" checked> <strong>{{ item.label }}</strong> <span class="muted">&middot; {{ item.requirement|lower }}, handed in as {{ item.hand_in|lower }}{% if item.points %}, worth {{ item.points }} point{{ item.points|pluralize }} in the award ranking{% else %}, reviewed but not scored{% endif %}</span></label></li>
       {% endfor %}
     </ul>
+    <div class="mb-3">
+      <label class="form-label" for="offer-deadline-{{ league.pk }}">Hand-in deadline for these materials</label>
+      <input type="datetime-local" class="form-control" id="offer-deadline-{{ league.pk }}" name="deadline" style="max-width: 16rem">
+      <div class="form-text">Until when teams hand them in, in the tournament's time zone ({{ tournament.timezone }}). Leave empty for no deadline for now; it can be changed in each material's settings.</div>
+      {% with pk=league.pk|stringformat:"s" %}{% with iid="offer-deadline-"|add:pk %}{% include "materials/_deadline_buttons.html" with input_id=iid %}{% endwith %}{% endwith %}
+    </div>
     <button type="submit" class="btn btn-primary">Set up the standard materials for {{ league.abbrev }}</button>
   </div>
 </form>
