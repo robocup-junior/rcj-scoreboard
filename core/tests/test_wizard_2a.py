@@ -314,3 +314,13 @@ def test_league_todos_covered_by_a_wizard_step_show_once(started):
 def test_the_old_get_set_up_checklist_is_hidden_for_wizard_tournaments(host_client, started):
     html = host_client.get(_url("dashboard", started)).content.decode()
     assert "Get set up" not in html
+
+
+def test_every_page_loads_the_data_confirm_handler(host_client, started):
+    # V5-8: the join panel's "New link" / "Turn off" forms use data-confirm and the Participants
+    # step does not load join_link.js, so the handler must come from the base page.
+    _at(started, "people")
+    host_client.post(_url("referee_join_code", started), {"action": "enable"})
+    html = host_client.get(_url("staff_roles", started)).content.decode()
+    assert "data-confirm=" in html
+    assert "js/confirm_forms.js" in html
