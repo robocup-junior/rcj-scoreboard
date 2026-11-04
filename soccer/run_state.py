@@ -171,7 +171,7 @@ def cut_at(rows: list[standings.Row], capacity: int, offset: int = 0) -> CutInfo
         nonqualifying_team_ids=tuple(r.team.id for r in rows[:offset] + rows[offset + capacity :]),
         tied_team_ids=tuple(t.id for t in tied_teams),
         tie_at_cut=bool(tied_teams),
-        decided_by=_cut_decider(rows, capacity),
+        decided_by=_cut_decider(rows, offset + capacity),
     )
 
 
