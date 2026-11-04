@@ -172,6 +172,11 @@
         };
         continue;
       }
+      if (r.status === 423 || j.reason === 'archived') {
+        toast('This tournament has been archived, so the calendar is read-only now. Nothing was changed.', 'bad');
+        await reload();
+        return false;
+      }
       toast((j.errors && j.errors.join(' ')) || j.error || 'That did not work.', 'bad');
       if (j.stale) await reload();
       return false;
