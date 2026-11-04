@@ -9,7 +9,7 @@
 
 {% block tournament_content %}
 {% include "_back_link.html" %}
-<h2 class="h4 mb-1">Fields — {{ league.abbrev }}</h2>
+<h2 class="h4 mb-1">Fields — {{ league.name }} <span class="small text-muted">{{ league.abbrev }}</span></h2>
 <p class="mb-3"><a href="{% url 'tournament:field_list_all' slug=tournament.slug %}">All fields of {{ tournament.name }}</a></p>
 
 {% if fields %}

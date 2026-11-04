@@ -255,7 +255,7 @@ class TeamCreateView(TournamentLockedPostMixin, _TeamFormMixin, CreateView):
     submit_label = "Create"
 
     def get_form_title(self):
-        return f"New team in {self.league.abbrev}"
+        return f"New team in {self.league.name}"
 
 
 class TeamUpdateView(TournamentLockedPostMixin, _TeamFormMixin, UpdateView):
