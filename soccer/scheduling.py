@@ -798,7 +798,7 @@ def _unplaced_without_slot(match, state, not_before) -> Unplaced:
             "field_id": pitch.pk,
             "field_name": pitch.name,
             "events": names,
-            "message": f"only fits by overlapping {', '.join(names) or 'a team event'} "
+            "message": f"only fits during a team event: {', '.join(names) or 'an unnamed event'} "
             f"({start:%H:%M} on {pitch.name})",
         },
     )
