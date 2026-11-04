@@ -8,8 +8,8 @@ from core.notifications import views as notification_views
 from core.views import (
     activity,
     calendar,
+    calendar_api,
     catigoal_import,
-    event_block,
     field,
     join,
     league,
@@ -56,6 +56,11 @@ stage_patterns = [
     path("next/new/", stage.StageCreateNextView.as_view(), name="stage_create_next"),
     path("entries/", include(entry_patterns)),
     path("unfreeze/", stage_entry.StageUnfreezeView.as_view(), name="stage_unfreeze"),
+    path(
+        "fixtures/checks/",
+        stage_entry.StageContinueChecksView.as_view(),
+        name="stage_continue_checks",
+    ),
     path(
         "fixtures/new/",
         fixtures.StageGenerateFixturesView.as_view(),
@@ -321,15 +326,15 @@ urlpatterns = [
     path("leagues/<str:abbrev>/", include(league_patterns)),
     path("calendar/", calendar.CalendarView.as_view(), name="calendar"),
     path("calendar/paint/", calendar.CalendarPaintView.as_view(), name="calendar_paint"),
-    path("blocks/", event_block.EventBlockListView.as_view(), name="event_block_list"),
-    path("blocks/new/", event_block.EventBlockCreateView.as_view(), name="event_block_create"),
+    path("calendar/data/", calendar_api.CalendarDataView.as_view(), name="calendar_data"),
+    path("calendar/marks/", calendar_api.CalendarMarksView.as_view(), name="calendar_marks"),
+    path("calendar/move/", calendar_api.CalendarMoveView.as_view(), name="calendar_move"),
+    path("calendar/swap/", calendar_api.CalendarSwapView.as_view(), name="calendar_swap"),
+    path("calendar/unplace/", calendar_api.CalendarUnplaceView.as_view(), name="calendar_unplace"),
     path(
-        "blocks/<int:pk>/edit/", event_block.EventBlockUpdateView.as_view(), name="event_block_edit"
-    ),
-    path(
-        "blocks/<int:pk>/delete/",
-        event_block.EventBlockDeleteView.as_view(),
-        name="event_block_delete",
+        "calendar/event-move/",
+        calendar_api.CalendarEventMoveView.as_view(),
+        name="calendar_event_move",
     ),
     path("calendar/links/", ical_views.ICalLinksView.as_view(), name="ical_links"),
     path("calendar/links/new/", ical_views.ICalLinkCreateView.as_view(), name="ical_link_create"),

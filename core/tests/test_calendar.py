@@ -17,7 +17,6 @@ from core.calendar import (
     providers,
     register,
 )
-from core.models import EventBlock
 from core.roles import Cap
 from core.tests.factories import LeagueFactory, StageFactory, TournamentFactory, make_event_block
 from soccer.tests.scheduling_helpers import at, open_field, pending_match, scheduled_match
@@ -181,7 +180,9 @@ def test_providers_register_by_key():
 
 def url(tournament, **query):
     base = reverse("tournament:calendar", kwargs={"slug": tournament.slug})
-    return base + ("?" + "&".join(f"{k}={v}" for k, v in query.items()) if query else "")
+    # These tests are about the classic renderer (the new page is tested in test_calendar_app.py).
+    query = {"classic": 1, **query}
+    return base + "?" + "&".join(f"{k}={v}" for k, v in query.items())
 
 
 @pytest.fixture
@@ -191,7 +192,7 @@ def soccer_day(tournament, league, stage):
     second_field = open_field(tournament, name="Table 2")
     one = scheduled_match(stage, start=at(tournament, 9), field=first_field)
     two = scheduled_match(stage, start=at(tournament, 9, 30), field=second_field)
-    EventBlock.objects.create(
+    make_event_block(
         tournament=tournament,
         name="Lunch break",
         date=tournament.start_date,
@@ -263,7 +264,7 @@ def test_the_league_filter_cuts_matches_and_scoped_blocks(host_client, tournamen
         kind="info",
         league=other,
     )
-    EventBlock.objects.create(
+    make_event_block(
         tournament=tournament,
         name="Everyone",
         date=tournament.start_date,
@@ -294,7 +295,7 @@ def test_the_list_view_runs_in_time_order_then_by_field(host_client, tournament,
     late = scheduled_match(stage, start=at(tournament, 10), field=first)
     nine_second = scheduled_match(stage, start=at(tournament, 9), field=second)
     nine_first = scheduled_match(stage, start=at(tournament, 9), field=first)
-    EventBlock.objects.create(
+    make_event_block(
         tournament=tournament,
         name="Early break",
         date=tournament.start_date,

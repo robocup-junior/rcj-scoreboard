@@ -54,7 +54,6 @@ from core.tests.factories import (
     VolunteerFactory,
     VolunteerRequestFactory,
     VolunteerRoleFactory,
-    make_event_block,
 )
 from rescue.constants import (
     RESCUE_APP_LABEL,
@@ -205,14 +204,9 @@ SOCCER_ONLY = frozenset(
 # Routes whose league is the one the object (an event block) belongs to, not one in the URL.
 BLOCK_OWNER_ROUTES = frozenset(
     {
-        "tournament:event_block_edit",
-        "tournament:event_block_delete",
         # A calendar link is owned by its league the same way.
         "tournament:ical_link_rotate",
         "tournament:ical_link_revoke",
-        "tournament:team_event_edit",
-        "tournament:team_event_cancel",
-        "tournament:team_event_delete",
     }
 )
 
@@ -237,29 +231,32 @@ CAPABILITIES = {
     "tournament:notification_settings": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:notification_log": CapabilityRule(Cap.MAIL_SEND, None),
     "tournament:notification_lookup": CapabilityRule(Cap.MAIL_SEND, None),
-    "tournament:event_block_list": CapabilityRule(Cap.SCHEDULE_VIEW, None, post=Cap.SCHEDULE_EDIT),
     "tournament:calendar": CapabilityRule(Cap.SCHEDULE_VIEW, None),
     "tournament:calendar_paint": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
-    "tournament:event_block_create": CapabilityRule(Cap.SCHEDULE_EDIT, None),
+    # The calendar page's JSON: its data, the drag marks and the writes. Each write also checks
+    # the league (matches) or who may edit the event, tested in soccer/tests/test_calendar_moves.py.
+    "tournament:calendar_data": CapabilityRule(Cap.SCHEDULE_VIEW, None),
+    "tournament:calendar_marks": CapabilityRule(Cap.SCHEDULE_EDIT, None),
+    "tournament:calendar_move": CapabilityRule(Cap.SCHEDULE_EDIT, None),
+    "tournament:calendar_swap": CapabilityRule(Cap.SCHEDULE_EDIT, None),
+    "tournament:calendar_unplace": CapabilityRule(Cap.SCHEDULE_EDIT, None),
+    "tournament:calendar_event_move": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:ical_links": CapabilityRule(Cap.SCHEDULE_VIEW, None),
     "tournament:ical_link_create": CapabilityRule(Cap.SCHEDULE_VIEW, None),
     # A link's own league decides (the whole-event link: hosts only, tested in test_ical_export.py).
     "tournament:ical_link_rotate": CapabilityRule(Cap.SCHEDULE_VIEW, "league"),
     "tournament:ical_link_revoke": CapabilityRule(Cap.SCHEDULE_VIEW, "league"),
-    # A block's own league decides who may change it (a block for every league: hosts only,
-    # tested in test_event_blocks.py); the matrix world's blocks are one per league.
-    "tournament:event_block_edit": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
-    "tournament:event_block_delete": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "tournament:team_event_list": CapabilityRule(Cap.SCHEDULE_VIEW, None, post=Cap.SCHEDULE_EDIT),
     "tournament:team_event_create": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:team_event_people": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:team_event_series": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:team_event_publish": CapabilityRule(Cap.SCHEDULE_EDIT, None),
-    # An event's own leagues decide who may change it (an event for nobody: hosts only,
-    # tested in test_team_events_views.py); the matrix world's events are one per league.
-    "tournament:team_event_edit": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
-    "tournament:team_event_cancel": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
-    "tournament:team_event_delete": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
+    # Anyone who may schedule some league may change an event (the one for the whole competition:
+    # hosts only; a league they cannot schedule asks for a confirmation), tested in
+    # test_calendar_events.py.
+    "tournament:team_event_edit": CapabilityRule(Cap.SCHEDULE_EDIT, None),
+    "tournament:team_event_cancel": CapabilityRule(Cap.SCHEDULE_EDIT, None),
+    "tournament:team_event_delete": CapabilityRule(Cap.SCHEDULE_EDIT, None),
     "tournament:delete": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "rescue:team_portal_regenerate": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:archive": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
@@ -392,6 +389,7 @@ CAPABILITIES = {
     "soccer:robot_photo_image": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
     "soccer:robot_photo_delete": CapabilityRule(Cap.SOCCER_INSPECT, "league"),
     "soccer:stage_progress": CapabilityRule(Cap.SCHEDULE_VIEW, "league"),
+    "tournament:stage_continue_checks": CapabilityRule(Cap.SCHEDULE_VIEW, "league"),
     "soccer:advance_confirm": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "soccer:advance_preview": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "soccer:advance_report": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
@@ -828,21 +826,8 @@ class World:
     volunteer_role: object
     volunteer_event: object
     volunteer_request: object
-    event_block: dict  # sport -> a block scoped to that sport's league
     export_link: dict  # sport -> an active calendar link of that sport's league
     team_event: dict  # sport -> a team event for that sport's league
-
-
-def _event_block(tournament, league):
-    return make_event_block(
-        tournament=tournament,
-        league=league,
-        name="Block",
-        date=tournament.start_date,
-        starts_at=datetime.time(9),
-        ends_at=datetime.time(10),
-        grid_after="keep",
-    )
 
 
 def _team_event(tournament, league, team):
@@ -969,10 +954,6 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
         volunteer_role=VolunteerRoleFactory(tournament=tournament),
         volunteer_event=VolunteerEventFactory(tournament=tournament),
         volunteer_request=VolunteerRequestFactory(tournament=tournament),
-        event_block={
-            SOCCER: _event_block(tournament, so),
-            RESCUE: _event_block(tournament, rl),
-        },
         export_link={
             SOCCER: get_or_create_link(tournament, "league", league=so)[0],
             RESCUE: get_or_create_link(tournament, "league", league=rl)[0],
@@ -986,7 +967,6 @@ def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
 
 # What a ``pk`` kwarg means, by where it sits in the pattern (first match wins).
 _PK_KINDS = [
-    ("/blocks/<int:pk>/", "event_block"),
     ("/calendar/links/<int:pk>/", "export_link"),
     ("/team-events/<int:pk>/", "team_event"),
     ("/referees/requests/<int:pk>/", "volunteer_request"),
@@ -1039,7 +1019,6 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "volunteer_role": world.volunteer_role,
             "volunteer_event": world.volunteer_event,
             "volunteer_request": world.volunteer_request,
-            "event_block": world.event_block[sport],
             "export_link": world.export_link[sport],
             "team_event": world.team_event[sport],
         }[kind].pk

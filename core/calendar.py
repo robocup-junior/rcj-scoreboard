@@ -35,12 +35,6 @@ import datetime
 import zoneinfo
 from dataclasses import dataclass, field
 from typing import Protocol
-from urllib.parse import urlencode
-
-from django.urls import reverse
-
-from core.models import EventBlock
-from core.roles import Cap
 
 STEP_MINUTES = 5
 ALL_LANES = "*"
@@ -178,71 +172,6 @@ class CalGrid:
     @property
     def empty(self) -> bool:
         return not any(p.item.kind not in ("window",) for p in self.placed)
-
-
-class BlockProvider:
-    """Event blocks: ceremonies, lunch, photos and notes. Shown to anyone on the page."""
-
-    key = "blocks"
-
-    def lanes(self, ctx):
-        return []
-
-    @staticmethod
-    def can_edit(ctx, block) -> bool:
-        """The same rule as the block list: hosts change global blocks, a league's
-        schedule editors change that league's."""
-        leagues = list(block.leagues.all())
-        if not leagues:
-            return Cap.TOURNAMENT_SETTINGS in ctx.staff.caps()
-        return all(Cap.SCHEDULE_EDIT in ctx.staff.caps(league) for league in leagues)
-
-    def _edit_url(self, ctx, block):
-        if not self.can_edit(ctx, block) or ctx.tournament.is_archived:
-            return None
-        url = reverse(
-            "tournament:event_block_edit", kwargs={"slug": ctx.tournament.slug, "pk": block.pk}
-        )
-        return f"{url}?{urlencode({'next': ctx.return_to})}" if ctx.return_to else url
-
-    def items(self, ctx):
-        blocks = ctx.tournament.event_blocks.filter(date__in=ctx.dates).prefetch_related("leagues")
-        items = []
-        for block in blocks:
-            # A league filter hides the blocks of the other leagues, never the global ones.
-            if ctx.league_filter is not None and not block.applies_to(ctx.league_filter.pk):
-                continue
-            leagues = sorted(block.leagues.all(), key=lambda lg: lg.abbrev)
-            label = (
-                f"{block.name} · {', '.join(lg.abbrev for lg in leagues)}"
-                if leagues
-                else block.name
-            )
-            items.append(
-                CalItem(
-                    kind=block.kind,
-                    lane=ALL_LANES,
-                    start=ctx.at(block.date, block.starts_at),
-                    end=ctx.at(block.date, block.ends_at),
-                    label=label,
-                    detail=_block_detail(block),
-                    url=self._edit_url(ctx, block),
-                    source=self.key,
-                    obj_id=block.pk,
-                    state="scoped" if block.league_ids else "",
-                )
-            )
-        return items
-
-
-def _block_detail(block) -> str:
-    kinds = {
-        EventBlock.Kind.BLOCKED: "Blocked period: nothing is placed automatically",
-        EventBlock.Kind.LUNCH: "Lunch window",
-        EventBlock.Kind.INFO: "Note",
-        EventBlock.Kind.SOFT: "Soft block (a time to avoid): placing here by hand asks you to confirm",
-    }
-    return kinds.get(block.kind, "")
 
 
 def _clip(ctx, item: CalItem, day):

@@ -2,6 +2,12 @@
 {% if warnings %}
   {% include "soccer/_warning_confirm.html" with part="banner" errors=warnings needs_confirm=True level="amber" verb_phrase="save it" change_phrase="Change the time or the people" %}
 {% endif %}
+{% if foreign_leagues %}
+  <div class="alert alert-warning" role="alert" tabindex="-1" data-schedule-errors>
+    <h2 class="h6 alert-heading mb-1">This touches leagues you do not schedule</h2>
+    <p class="mb-1">Nothing has been saved. The event reaches {% for league in foreign_leagues %}{{ league.abbrev }}{% if not forloop.last %}, {% endif %}{% endfor %}. Save it anyway if that is meant.</p>
+  </div>
+{% endif %}
 {% if service_errors %}
   <div class="alert alert-danger" role="alert" tabindex="-1" data-error-summary>
     <h2 class="h6 alert-heading mb-1">Not saved</h2>

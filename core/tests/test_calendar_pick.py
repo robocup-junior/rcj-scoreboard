@@ -6,7 +6,7 @@ import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
 
-from core.models import EventBlock
+from core.tests.factories import make_event_block
 from soccer.models import Match
 from soccer.tests.scheduling_helpers import at, open_field, pending_match, scheduled_match, slot_25
 
@@ -17,6 +17,7 @@ T = datetime.time
 
 def cal(tournament, **query):
     base = reverse("tournament:calendar", kwargs={"slug": tournament.slug})
+    query = {"classic": 1, **query}  # the pick flow lives on the classic renderer
     return base + "?" + "&".join(f"{k}={v}" for k, v in query.items())
 
 
@@ -71,7 +72,7 @@ def test_slots_taken_by_another_match_are_not_offered(host_client, tournament, s
 
 def test_a_blocked_period_and_team_rest_are_warnings(host_client, tournament, stage, world):
     _field, mover = world
-    EventBlock.objects.create(
+    make_event_block(
         tournament=tournament,
         name="Photo",
         date=tournament.start_date,
@@ -131,7 +132,7 @@ def test_a_slot_button_opens_the_match_form_filled_in_and_it_saves(host_client, 
 
 def test_the_form_says_the_same_as_the_calendar_about_a_warning(host_client, tournament, world):
     field, mover = world
-    EventBlock.objects.create(
+    make_event_block(
         tournament=tournament,
         name="Photo",
         date=tournament.start_date,

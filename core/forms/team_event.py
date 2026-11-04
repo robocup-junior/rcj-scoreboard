@@ -10,12 +10,19 @@ from django.db.models import Q
 from core.forms.datetime import TournamentDateTimeField
 from core.models import Field, StaffGrant, Team, TournamentMembership, User, Volunteer
 from core.numbering import natural_name_key
-from core.team_event_models import TeamEvent
+from core.team_event_models import VENUE_KINDS, TeamEvent
 from core.widgets import SelectListMultiple
 
 
 def _team_label(team) -> str:
     return f"{team.league.abbrev} · {team.name}"
+
+
+class _LeagueChoice(forms.ModelMultipleChoiceField):
+    widget = SelectListMultiple
+
+    def label_from_instance(self, obj):
+        return f"{obj.abbrev} · {obj.name}"
 
 
 class _TeamChoice(forms.ModelMultipleChoiceField):
@@ -46,7 +53,7 @@ class _EventFormBase(forms.Form):
     def _setup_common(self, tournament, leagues):
         self.tournament = tournament
         self.tz = zoneinfo.ZoneInfo(tournament.timezone)
-        for name in ("starts_at", "ends_at", "start"):
+        for name in ("starts_at", "ends_at", "start", "custom_start"):
             if name in self.fields:
                 self.fields[name].tournament_timezone = self.tz
                 self.fields[name].help_text = f"Local time in {tournament.timezone}."
@@ -94,17 +101,37 @@ class TeamEventForm(_EventFormBase):
         label="Table",
         help_text="Only when the event holds a table that games use: it is then busy.",
     )
-    leagues = forms.ModelMultipleChoiceField(
-        queryset=None,
+    # The scope: any combination; nothing selected is the whole competition.
+    disciplines = forms.MultipleChoiceField(
+        choices=TeamEvent.Discipline.choices,
         required=False,
         widget=forms.CheckboxSelectMultiple,
+        help_text="Every team of the leagues of these disciplines.",
+    )
+    leagues = _LeagueChoice(
+        queryset=None,
+        required=False,
         help_text="Every team of these leagues, including teams added later.",
     )
     teams = _TeamChoice(
         queryset=Team.objects.none(),
         required=False,
-        help_text="Single teams, besides the leagues above.",
+        label="Teams",
+        help_text="One team, or a group of teams, besides the scope above.",
     )
+    info_only = forms.BooleanField(
+        required=False,
+        label="Info only",
+        help_text="Never warns: matches that overlap it are not flagged and auto-place ignores it.",
+    )
+    grid_after = forms.ChoiceField(
+        choices=TeamEvent.GridAfter.choices,
+        required=False,
+        initial=TeamEvent.GridAfter.RESTART,
+        label="After a blocked period",
+        help_text="Blocked periods only: where the slot grid continues once the block ends.",
+    )
+    custom_start = TournamentDateTimeField(required=False, label="Grid restarts at")
     staff_referees = forms.ModelMultipleChoiceField(
         queryset=None,
         required=False,
@@ -143,6 +170,10 @@ class TeamEventForm(_EventFormBase):
         self.can_global = can_global
         self.event = event
         self._setup_common(tournament, leagues)
+        self.fields["leagues"].help_text = (
+            "Every team of these leagues, including teams added later. Leagues you cannot "
+            "schedule ask for a confirmation when you save."
+        )
         self.fields["staff_referees"].widget = forms.SelectMultiple()
         self.fields["staff_users"].widget = forms.SelectMultiple()
         if event is None:
@@ -160,20 +191,37 @@ class TeamEventForm(_EventFormBase):
         starts, ends = cleaned.get("starts_at"), cleaned.get("ends_at")
         if starts and ends and ends <= starts:
             self.add_error("ends_at", "The event must end after it starts.")
+        kind = cleaned.get("kind")
         if (
             not self.can_global
             and "teams" not in self.errors
             and "leagues" not in self.errors
             and not cleaned.get("leagues")
             and not cleaned.get("teams")
+            and not cleaned.get("disciplines")
         ):
             self.add_error(
-                "leagues", "Choose the leagues or teams: only hosts can add an event for nobody."
+                "leagues",
+                "Choose a discipline, a league or teams: only hosts can add an event for the "
+                "whole competition.",
             )
+        if kind != TeamEvent.Kind.BLOCKED:
+            cleaned["grid_after"] = ""
+        elif not cleaned.get("grid_after"):
+            self.add_error("grid_after", "Choose where the grid continues after this block.")
+        if cleaned.get("grid_after") != TeamEvent.GridAfter.CUSTOM:
+            cleaned["custom_start"] = None
+        elif not cleaned.get("custom_start"):
+            self.add_error("custom_start", "Enter the time the grid restarts.")
+        elif ends and cleaned["custom_start"] < ends:
+            self.add_error("custom_start", "The grid cannot restart before the block ends.")
+        if kind in VENUE_KINDS:
+            cleaned["field"] = None
         return cleaned
 
     def service_data(self) -> dict:
         data = {k: v for k, v in self.cleaned_data.items()}
+        data["disciplines"] = list(data.get("disciplines") or [])
         data["leagues"] = list(data.get("leagues") or [])
         data["teams"] = list(data.get("teams") or [])
         data["staff_referees"] = list(data.get("staff_referees") or [])
@@ -188,7 +236,10 @@ class SeriesForm(_EventFormBase):
         max_length=100,
         help_text="Each slot is named 'name: team', e.g. Interview: Team Alpha.",
     )
-    kind = forms.ChoiceField(choices=TeamEvent.Kind.choices, initial=TeamEvent.Kind.INTERVIEW)
+    kind = forms.ChoiceField(
+        choices=[c for c in TeamEvent.Kind.choices if c[0] not in VENUE_KINDS],
+        initial=TeamEvent.Kind.INTERVIEW,
+    )
     leagues = forms.ModelMultipleChoiceField(
         queryset=None,
         required=False,

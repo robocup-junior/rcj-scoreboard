@@ -129,10 +129,8 @@ def test_overlap_asks_for_confirmation_then_saves(host_client, tournament, team)
     assert response.status_code == 302 and TeamEvent.objects.count() == 2
 
 
-def test_publishing_through_the_form_needs_an_audience_and_a_place(host_client, tournament, team):
+def test_publishing_through_the_form_needs_a_place(host_client, tournament, team):
     create = url("team_event_create", tournament)
-    nobody = host_client.post(create, payload(tournament, visibility="teams"))
-    assert nobody.status_code == 400 and b"appear nowhere" in nobody.content
     nowhere = host_client.post(
         create, payload(tournament, visibility="teams", teams=[team.pk], place="")
     )
@@ -173,55 +171,56 @@ def test_a_table_event_holds_its_table(host_client, tournament, team):
 # --- list ------------------------------------------------------------------------------
 
 
-def test_list_groups_series_and_filters(host_client, tournament, league, team):
+def test_the_old_events_page_redirects_to_the_calendar_list(host_client, tournament, league, team):
     other_league = LeagueFactory(tournament=tournament, abbrev="OTH")
     other_team = TeamFactory(league=other_league)
-    event(tournament, teams=[team], name="One", series="s1")
+    event(tournament, teams=[team], name="One")
     event(
         tournament,
         teams=[other_team],
         name="Two",
-        series="s1",
         starts_at=stamp(tournament, 11),
         ends_at=stamp(tournament, 11, 15),
     )
-    event(tournament, leagues=[other_league], name="Ceremony", kind="award", visibility="teams")
-    html = host_client.get(url("team_event_list", tournament)).content.decode()
-    assert "Series of 2" in html and "Ceremony" in html
-    html = host_client.get(
-        url("team_event_list", tournament) + f"?league={league.pk}"
-    ).content.decode()
-    assert "One" in html and "Two" not in html and "Ceremony" not in html
-    html = host_client.get(url("team_event_list", tournament) + "?kind=award").content.decode()
-    assert "Ceremony" in html and "One" not in html
-    html = host_client.get(
-        url("team_event_list", tournament) + "?visibility=draft"
-    ).content.decode()
-    assert "Ceremony" not in html and "One" in html
-    html = host_client.get(
-        url("team_event_list", tournament) + "?day=nonsense&team=x"
-    ).content.decode()
-    assert "One" in html
+    event(tournament, leagues=[other_league], name="Prizegiving", kind="award", visibility="teams")
+    old = url("team_event_list", tournament)
+    response = host_client.get(old + f"?league={league.pk}&team=x&day=nonsense")
+    assert response.status_code == 302
+    assert response["Location"].startswith(url("calendar", tournament) + "?view=list")
+    assert f"league={league.pk}" in response["Location"]
+    html = host_client.get(response["Location"]).content.decode()
+    # The league filter greys nothing out here: it hides the other leagues' events.
+    rows = {
+        n: f'data-item="event:{e.pk}"' for n, e in ((e.name, e) for e in TeamEvent.objects.all())
+    }
+    assert rows["One"] in html
+    one = html.split(rows["One"])[1].split(">")[0]
+    two = html.split(rows["Two"])[1].split(">")[0]
+    prize = html.split(rows["Prizegiving"])[1].split(">")[0]
+    assert "hidden" not in one and "hidden" in two and "hidden" in prize
 
 
-def test_list_shows_the_conflicts_column(host_client, tournament, team):
+def test_the_calendar_list_shows_the_conflicts(host_client, tournament, team):
     event(tournament, teams=[team], name="A")
     event(tournament, teams=[team], name="B")
-    html = host_client.get(url("team_event_list", tournament)).content.decode()
-    assert 'class="pill warn"' in html
+    html = host_client.get(url("calendar", tournament) + "?view=list").content.decode()
+    assert "cal2-pill warn" in html and "conflict" in html
 
 
-def test_list_query_count_is_flat(host_client, tournament, league, django_assert_max_num_queries):
+def test_the_calendar_query_count_is_flat(
+    host_client, tournament, league, django_assert_max_num_queries
+):
     teams = [TeamFactory(league=league) for _ in range(3)]
     for index in range(3):
         event(tournament, teams=teams, name=f"E{index}")
-    host_client.get(url("team_event_list", tournament))  # warm caches
-    with django_assert_max_num_queries(40):
-        host_client.get(url("team_event_list", tournament))
+    page = url("calendar", tournament) + "?view=list"
+    host_client.get(page)  # warm caches
+    with django_assert_max_num_queries(60):
+        host_client.get(page)
     for index in range(20):
         event(tournament, teams=teams, name=f"F{index}")
-    with django_assert_max_num_queries(40):
-        host_client.get(url("team_event_list", tournament))
+    with django_assert_max_num_queries(60):
+        host_client.get(page)
 
 
 # --- series and publish ----------------------------------------------------------------
@@ -279,7 +278,7 @@ def test_publish_shows_counts_then_publishes_only_the_ready_ones(
     second = TeamFactory(league=league)
     event(tournament, teams=[team], name="Ready 1")
     event(tournament, teams=[second], name="Ready 2")
-    event(tournament, name="Nobody")
+    event(tournament, name="Nobody", place="")
     page = url("team_event_publish", tournament)
     html = host_client.get(page).content.decode()
     assert "Publishing 2 events for 2 teams" in html and "1 cannot be published" in html
@@ -306,37 +305,37 @@ def test_publish_scopes_to_a_series(host_client, tournament, team):
 # --- who may edit what -----------------------------------------------------------------
 
 
-def test_committee_edits_events_of_its_leagues_only(
+def test_committee_edits_any_event_but_the_whole_competition_one(
     client_for, tournament, soccer_league, rescue_league
 ):
     mine = event(tournament, leagues=[soccer_league], name="Mine")
     theirs = event(tournament, leagues=[rescue_league], name="Rescue's")
     both = event(tournament, leagues=[soccer_league, rescue_league], name="Both")
-    nobody = event(tournament, name="Nobody")
+    everyone = event(tournament, name="Everyone")
     committee = client_for("soccer.committee")
 
-    assert committee.get(url("team_event_list", tournament)).status_code == 200
-    assert committee.get(url("team_event_edit", tournament, pk=mine.pk)).status_code == 200
-    assert committee.get(url("team_event_edit", tournament, pk=both.pk)).status_code == 200
-    for blocked in (theirs, nobody):
-        assert committee.get(url("team_event_edit", tournament, pk=blocked.pk)).status_code == 403
-        assert (
-            committee.post(url("team_event_delete", tournament, pk=blocked.pk)).status_code == 403
-        )
-        assert (
-            committee.post(url("team_event_cancel", tournament, pk=blocked.pk)).status_code == 403
-        )
+    assert committee.get(url("calendar", tournament) + "?view=list").status_code == 200
+    for allowed in (mine, both, theirs):  # C-CAL-1: any league, with a confirmation on save
+        assert committee.get(url("team_event_edit", tournament, pk=allowed.pk)).status_code == 200
+    assert committee.get(url("team_event_edit", tournament, pk=everyone.pk)).status_code == 403
+    assert committee.post(url("team_event_delete", tournament, pk=everyone.pk)).status_code == 403
+    assert committee.post(url("team_event_cancel", tournament, pk=everyone.pk)).status_code == 403
     assert committee.post(url("team_event_delete", tournament, pk=mine.pk)).status_code == 302
-    assert set(TeamEvent.objects.values_list("name", flat=True)) == {"Rescue's", "Both", "Nobody"}
+    assert committee.post(url("team_event_cancel", tournament, pk=theirs.pk)).status_code == 302
+    assert set(TeamEvent.objects.values_list("name", flat=True)) == {
+        "Rescue's",
+        "Both",
+        "Everyone",
+    }
 
 
-def test_committee_cannot_create_for_other_leagues_or_for_nobody(
+def test_committee_create_asks_before_touching_other_leagues_and_leaves_the_competition_to_hosts(
     client_for, tournament, soccer_league, rescue_league
 ):
     rescue_team = TeamFactory(league=rescue_league)
     committee = client_for("soccer.committee")
     create = url("team_event_create", tournament)
-    assert committee.post(create, payload(tournament)).status_code == 400
+    assert committee.post(create, payload(tournament)).status_code == 400  # whole competition
     assert (
         committee.post(create, payload(tournament, leagues=[rescue_league.pk])).status_code == 400
     )
@@ -359,22 +358,35 @@ def test_any_committee_involved_edits_a_mixed_sport_event_and_keeps_the_other_sp
     # The rescue team stays offered, so saving does not drop it.
     assert rescue_team in page.context["form"].fields["teams"].queryset
     data = payload(tournament, leagues=[soccer_league.pk], teams=[rescue_team.pk], name="Renamed")
-    assert soccer.post(edit, data).status_code == 302
+    # It touches a league the soccer committee cannot schedule: they confirm first (C-CAL-1).
+    asked = soccer.post(edit, data)
+    assert asked.status_code == 400 and b"leagues you do not schedule" in asked.content
+    mixed.refresh_from_db()
+    assert mixed.name != "Renamed"
+    assert soccer.post(edit, {**data, "confirm_leagues": "1"}).status_code == 302
     mixed.refresh_from_db()
     assert mixed.name == "Renamed" and list(mixed.teams.all()) == [rescue_team]
     assert client_for("rescue.committee").get(edit).status_code == 200
     assert client_for("host").get(edit).status_code == 200
 
 
-def test_a_committee_not_involved_cannot_touch_the_event(
+def test_a_committee_edits_another_leagues_event_after_a_confirmation_but_not_a_competition_one(
     client_for, tournament, soccer_league, rescue_league
 ):
     only_rescue = event(tournament, leagues=[rescue_league])
+    edit = url("team_event_edit", tournament, pk=only_rescue.pk)
+    committee = client_for("soccer.committee")
+    assert committee.get(edit).status_code == 200
+    data = payload(tournament, leagues=[rescue_league.pk], name="Moved")
+    assert committee.post(edit, data).status_code == 400
+    assert committee.post(edit, {**data, "confirm_leagues": "1"}).status_code == 302
+    only_rescue.refresh_from_db()
+    assert only_rescue.name == "Moved"
+    everyone = event(tournament, name="Everyone")
+    assert committee.get(url("team_event_edit", tournament, pk=everyone.pk)).status_code == 403
     assert (
-        client_for("soccer.committee")
-        .get(url("team_event_edit", tournament, pk=only_rescue.pk))
-        .status_code
-        == 403
+        client_for("host").get(url("team_event_edit", tournament, pk=everyone.pk)).status_code
+        == 200
     )
 
 

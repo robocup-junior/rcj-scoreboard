@@ -1,7 +1,7 @@
 {% extends "tournament/_base_confirm.html" %}
 {% load tz %}
 
-{% block tournament_heading %}Team events{% endblock %}
+{% block tournament_heading %}Events{% endblock %}
 {% block confirm_heading %}{{ heading }}: {{ event.name }}{% endblock %}
 {% block confirm_lead %}
   <p>{% timezone tournament.timezone %}{{ event.starts_at|date:"l j F, H:i" }}{% endtimezone %} &middot; {{ event.get_kind_display }}{% if event.place_label %} &middot; {{ event.place_label }}{% endif %}</p>

@@ -48,10 +48,9 @@ EXPECTED_GATES = {
     "CapabilityRequiredMixin(GET=SCHEDULE_VIEW, POST=SCHEDULE_EDIT)": {
         "rescue:stage_runs",
         "rescue:stage_schedule",
-        "tournament:event_block_list",
         "tournament:team_event_list",
     },
-    "CapabilityRequiredMixin(SCHEDULE_EDIT; has_required_role=_EventObjectMixin; capability_league=_EventObjectMixin)": {
+    "CapabilityRequiredMixin(SCHEDULE_EDIT; has_required_role=_EventObjectMixin)": {
         "tournament:team_event_cancel",
         "tournament:team_event_delete",
         "tournament:team_event_edit",
@@ -60,10 +59,7 @@ EXPECTED_GATES = {
         "tournament:ical_link_revoke",
         "tournament:ical_link_rotate",
     },
-    "CapabilityRequiredMixin(SCHEDULE_EDIT; has_required_role=_BlockObjectMixin; capability_league=_BlockObjectMixin)": {
-        "tournament:event_block_delete",
-        "tournament:event_block_edit",
-    },
+    "CapabilityRequiredMixin(SCHEDULE_EDIT; has_required_role=_BlockObjectMixin; capability_league=_BlockObjectMixin)": {},
     "CapabilityRequiredMixin(LEAGUE_CONFIGURE)": {
         "tournament:todo_dismiss",
         "tournament:todo_restore",
@@ -193,7 +189,11 @@ EXPECTED_GATES = {
         "soccer:match_schedule",
     },
     "CapabilityRequiredMixin(SCHEDULE_EDIT)": {
-        "tournament:event_block_create",
+        "tournament:calendar_marks",
+        "tournament:calendar_move",
+        "tournament:calendar_swap",
+        "tournament:calendar_unplace",
+        "tournament:calendar_event_move",
         "tournament:team_event_create",
         "tournament:team_event_publish",
         "tournament:team_event_series",
@@ -217,9 +217,11 @@ EXPECTED_GATES = {
     },
     "CapabilityRequiredMixin(SCHEDULE_VIEW)": {
         "tournament:calendar",
+        "tournament:calendar_data",
         "tournament:ical_link_create",
         "tournament:ical_links",
         "soccer:stage_progress",
+        "tournament:stage_continue_checks",
     },
     "CapabilityRequiredMixin(SOCCER_INSPECT)": {
         "soccer:inspection_dashboard",
