@@ -158,6 +158,8 @@ def host_client(client, world):
 def test_host_ticking_notify_without_consent_is_refused(host_client, world):
     response = team_post(host_client, world[2], notify=True)
     assert response.status_code == 400
+    # V2-8: the host is told why, next to the boxes.
+    assert b"Tick that the contact agreed" in response.content
     assert not NotificationOptIn.objects.exists()
     assert not world[2].contacts.exists()
 
