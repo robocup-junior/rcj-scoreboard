@@ -17,7 +17,12 @@ from soccer.fixtures.common import actor_context
 from soccer.fixtures.single_elim import is_planned_row
 from soccer.fixtures.swiss import discard_unpaired_rounds
 from soccer.intake import cut_place, places, take
-from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match, SoccerStageConfig
+from soccer.models import (
+    STAGE_TYPE_ROUND_ROBIN,
+    STAGE_TYPE_SINGLE_ELIM,
+    Match,
+    SoccerStageConfig,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +83,11 @@ def source_ranking(source: Stage):
     winner never outranks the losing finalist); any other stage by its standings. Rows of a
     knockout are renumbered to that order, and rows are level when they share a place.
     """
+    if (
+        source.stage_type == STAGE_TYPE_ROUND_ROBIN
+        and source.entries.filter(group__isnull=False).exists()
+    ):
+        return _grouped_ranking(source)
     rows = standings.compute(source)
     if source.stage_type != STAGE_TYPE_SINGLE_ELIM:
         return rows, _sporting_key
@@ -100,6 +110,34 @@ def source_ranking(source: Stage):
         row.resolved_by_fallback = place_of[row.team.pk] == previous
         previous = place_of[row.team.pk]
     return ordered, lambda row: place_of[row.team.pk]
+
+
+def _grouped_ranking(source: Stage):
+    """``(rows, key)`` for a group phase: every group ranked on its own, then the groups'
+    firsts, seconds and so on one after the other, so "places 1..K x groups" are exactly the
+    top K of each group. Within one place, the better record goes first. Rows are level when
+    they share a place in their group and a record."""
+    groups = sorted(
+        set(source.entries.values_list("group", flat=True)), key=lambda g: (g is None, g)
+    )
+    place_in_group: dict[int, int] = {}
+    rows = []
+    for group in groups:
+        for row in standings.compute(source, group=group):
+            place_in_group[row.team.pk] = row.rank
+            rows.append(row)
+    rows.sort(
+        key=lambda r: (
+            place_in_group[r.team.pk],
+            -r.points,
+            -r.goal_diff,
+            -r.goals_for,
+            r.team.pk,
+        )
+    )
+    for index, row in enumerate(rows, start=1):
+        row.rank = index
+    return rows, lambda row: (place_in_group[row.team.pk], *_sporting_key(row))
 
 
 def _detect_cut_tie(rows, *, n, sporting_key=_sporting_key):

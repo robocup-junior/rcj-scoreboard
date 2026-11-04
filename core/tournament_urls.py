@@ -19,6 +19,7 @@ from core.views import (
     staff,
     stage,
     stage_entry,
+    stage_series,
     team,
     team_event,
     team_event_people,
@@ -112,6 +113,7 @@ field_patterns = [
 tournament_field_patterns = [
     path("", field.TournamentFieldListView.as_view(), name="field_list_all"),
     path("new/", field.TournamentFieldCreateView.as_view(), name="field_create_all"),
+    path("names/", field.TournamentFieldNamesView.as_view(), name="field_names_all"),
     path("<int:pk>/", field.TournamentFieldDetailView.as_view(), name="field_detail_all"),
     path("<int:pk>/edit/", field.TournamentFieldUpdateView.as_view(), name="field_edit_all"),
     path("<int:pk>/delete/", field.TournamentFieldDeleteView.as_view(), name="field_delete_all"),
@@ -318,6 +320,7 @@ urlpatterns = [
     path("todo/dismiss/", todo.TodoDismissView.as_view(), name="todo_dismiss"),
     path("todo/restore/", todo.TodoRestoreView.as_view(), name="todo_restore"),
     path("leagues/", league.LeagueListView.as_view(), name="league_list"),
+    path("stage-series/", stage_series.StageSeriesView.as_view(), name="stage_series"),
     path("leagues/new/", league.LeagueCreateView.as_view(), name="league_create"),
     path("leagues/select/", league.LeagueSelectView.as_view(), name="league_select"),
     path("leagues/reorder/", league.LeagueReorderView.as_view(), name="league_reorder"),
@@ -383,6 +386,7 @@ urlpatterns = [
     path("fields/", include(tournament_field_patterns)),
     path("referees/", include(referee_patterns)),
     path("staff/", staff.StaffRolesView.as_view(), name="staff_roles"),
+    path("staff/join-settings/", staff.JoinSettingsView.as_view(), name="join_settings"),
     path("volunteers/", include(volunteer_patterns)),
     path("my-matches/", referee.MyMatchesView.as_view(), name="my_matches"),
     path(

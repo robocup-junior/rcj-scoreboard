@@ -76,8 +76,13 @@ STEPS: tuple[Step, ...] = (
         "tables",
         "Fields and tables",
         "The playing places.",
-        pages=("field_list_all", "field_create_all", "field_edit_all", "field_delete_all"),
-        part2=True,
+        pages=(
+            "field_list_all",
+            "field_names_all",
+            "field_create_all",
+            "field_edit_all",
+            "field_delete_all",
+        ),
         side="Fields",
     ),
     Step(
@@ -85,15 +90,13 @@ STEPS: tuple[Step, ...] = (
         "Teams",
         "Optional now. Teams can arrive after setup.",
         pages=("team_list_all",),
-        part2=True,
         side="Teams",
     ),
     Step(
         "people",
         "Participants",
-        "How people register and who may approve them.",
-        pages=("staff_roles",),
-        part2=True,
+        "How people join, who approves them, and what each role may do. Adding people now is optional.",
+        pages=("staff_roles", "join_settings"),
         side="Users and roles",
     ),
     Step(
@@ -108,9 +111,8 @@ STEPS: tuple[Step, ...] = (
         "stages",
         "Stages",
         "Each league plays a series of stages.",
-        pages=("league_list",),
+        pages=("stage_series", "league_list"),
         needs=("leagues",),
-        part2=True,
         side="Leagues",
     ),
     Step(
@@ -372,6 +374,22 @@ def finish(tournament) -> None:
     _update(tournament, steps={LAST: DONE}, closed=True)
 
 
+# Per-league setup to-dos a wizard step covers (S20): the league item's last key part, and the
+# step that does the same job for every league at once.
+COVERED_LEAGUE_TODOS = {"fields": "tables", "teams": "teams", "plan": "stages"}
+
+
+def covers_league_item(tournament, key: str) -> bool:
+    """Whether the league to-do ``key`` ("league:<id>:<part>") is shown by a wizard step's own
+    to-do instead, so it is not listed twice. True while the tournament has a wizard and that
+    step is not done: a skipped step's to-do stays open, so the job is still listed once. When
+    the step is done, the league's own item comes back if its job is still open."""
+    if not enabled(tournament) or not key.startswith("league:"):
+        return False
+    step = COVERED_LEAGUE_TODOS.get(key.rsplit(":", 1)[-1])
+    return step is not None and status(tournament, step) != DONE
+
+
 # -- to-dos -----------------------------------------------------------------------------------
 
 
@@ -409,3 +427,17 @@ def todo_items(ctx):
             )
         )
     return items
+
+
+# -- the stage series (step "Stages") --------------------------------------------------------
+
+
+def series_meta(tournament) -> dict:
+    """What the stage series remembers beyond the stages themselves: ``{stage id: {...}}``
+    (a group phase's group count, and how a stage takes its teams). Ids are strings."""
+    meta = state(tournament).get("series", {})
+    return meta if isinstance(meta, dict) else {}
+
+
+def save_series_meta(tournament, meta: dict) -> None:
+    _update(tournament, series=meta)

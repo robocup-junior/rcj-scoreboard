@@ -1,0 +1,176 @@
+"""The stage series of the setup wizard (S13, S28): creating, editing, intake and fixtures."""
+
+import pytest
+from django.utils import timezone
+
+from core import wizard
+from core.models import StageEntry
+from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
+from soccer import stage_series as series
+from soccer.models import Match
+from soccer.services import auto_seed
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture
+def soccer_league(tournament):
+    wizard.enable(tournament)
+    return LeagueFactory(tournament=tournament, abbrev="SR", name="Soccer Rest")
+
+
+def _teams(league, n):
+    return [TeamFactory(league=league, name=f"T{i}", seed=i) for i in range(1, n + 1)]
+
+
+def _groups(final="4"):
+    return [
+        series.Row(name="Groups", kind=series.GROUPS, groups=2),
+        series.Row(name="Finals", kind=series.KNOCKOUT, size=final, intake=series.GROUP_TOP, n=2),
+    ]
+
+
+def test_a_series_makes_stages_in_order_with_their_intake(soccer_league):
+    rows = [
+        series.Row(name="Swiss", kind=series.SWISS, rounds=4),
+        series.Row(name="Round robin", kind=series.ROUND_ROBIN, intake=series.BEST_N, n=6),
+        series.Row(name="Finals", kind=series.KNOCKOUT, size="4"),
+    ]
+    result = series.apply_series(soccer_league, rows)
+    swiss, rr, finals = soccer_league.stages.order_by("order")
+    assert [s.stage_type for s in (swiss, rr, finals)] == ["swiss", "round_robin", "single_elim"]
+    assert swiss.soccer_config.swiss_rounds == 4
+    assert rr.soccer_config.seed_source_stage == swiss and rr.soccer_config.takes_to_place == 6
+    assert finals.soccer_config.seed_source_stage == rr
+    assert finals.soccer_config.takes_to_place == 4  # a knockout takes what it needs
+    assert len(result.created) == 3
+    # The knockout's bracket slots are planned ahead (no teams yet).
+    assert finals.matches.exists()
+    assert "No teams yet" in " ".join(result.notes)
+
+
+def test_saving_again_edits_and_never_duplicates(soccer_league):
+    series.apply_series(soccer_league, [series.Row(name="Swiss", kind=series.SWISS, rounds=3)])
+    rows = series.rows_for(soccer_league)
+    rows[0].name = "Swiss opening"
+    rows.append(series.Row(name="Finals", kind=series.KNOCKOUT, size="2"))
+    result = series.apply_series(soccer_league, rows)
+    assert result.renamed == 1 and len(result.created) == 1
+    again = series.apply_series(soccer_league, series.rows_for(soccer_league))
+    assert not again.created and not again.renamed
+    assert list(soccer_league.stages.order_by("order").values_list("name", flat=True)) == [
+        "Swiss opening",
+        "Finals",
+    ]
+
+
+def test_existing_stage_type_is_not_changed_here(soccer_league):
+    series.apply_series(soccer_league, [series.Row(name="Swiss", kind=series.SWISS, rounds=3)])
+    rows = series.rows_for(soccer_league)
+    rows[0].kind = series.ROUND_ROBIN
+    result = series.apply_series(soccer_league, rows)
+    assert soccer_league.stages.get().stage_type == "swiss"
+    assert any("not changed" in n for n in result.notes)
+
+
+def test_group_phase_deals_teams_to_level_groups_and_plays_each_group(soccer_league):
+    _teams(soccer_league, 8)
+    result = series.apply_series(soccer_league, _groups())
+    groups_stage = soccer_league.stages.get(order=1)
+    assert groups_stage.stage_type == "round_robin"  # a group phase is round-robin groups
+    by_group = {}
+    for entry in groups_stage.entries.select_related("team"):
+        by_group.setdefault(entry.group, []).append(entry.team.seed)
+    # Seeds 1..8 snake over two groups: 1,4,5,8 and 2,3,6,7.
+    assert {k: sorted(v) for k, v in by_group.items()} == {1: [1, 4, 5, 8], 2: [2, 3, 6, 7]}
+    assert result.entered == 8 and result.generated == ["Groups"]
+    # 4 teams per group, single round robin: 6 matches each.
+    assert Match.objects.filter(stage=groups_stage).count() == 12
+    assert set(Match.objects.filter(stage=groups_stage).values_list("group", flat=True)) == {1, 2}
+
+
+def _play_groups(stage):
+    """The better seed (lower number) wins every match 1-0."""
+    reporter = UserFactory()
+    for match in Match.objects.filter(stage=stage).select_related("home_team", "away_team"):
+        home_wins = match.home_team.seed < match.away_team.seed
+        match.home_goals, match.away_goals = (1, 0) if home_wins else (0, 1)
+        match.status = Match.Status.COMPLETED
+        match.reported_by, match.reported_at = reporter, timezone.now()
+        match.save()
+
+
+def test_top_k_of_each_group_takes_the_best_of_every_group(soccer_league):
+    _teams(soccer_league, 8)
+    series.apply_series(soccer_league, _groups())
+    groups_stage, finals = soccer_league.stages.order_by("order")
+    assert finals.soccer_config.takes_to_place == 4  # 2 per group x 2 groups
+    _play_groups(groups_stage)
+    rows, _ = auto_seed.source_ranking(groups_stage)
+    # Firsts of the groups come before the seconds: seeds 1 and 2, then the two runners-up.
+    assert [row.team.seed for row in rows[:2]] == [1, 2]
+    assert sorted(row.team.seed for row in rows[2:4]) == [3, 4]
+    auto_seed.auto_seed_from_source(finals)
+    taken = sorted(finals.entries.values_list("team__seed", flat=True))
+    assert taken == [1, 2, 3, 4]  # not the overall best four by points alone
+
+
+def test_best_n_of_a_plain_stage_is_unchanged(soccer_league):
+    teams = _teams(soccer_league, 4)
+    rows = [
+        series.Row(name="RR", kind=series.ROUND_ROBIN),
+        series.Row(name="Final", kind=series.KNOCKOUT, size="2"),
+    ]
+    series.apply_series(soccer_league, rows)
+    first, final = soccer_league.stages.order_by("order")
+    assert first.entries.count() == len(teams) and not first.entries.filter(group__isnull=False)
+    _play_groups(first)
+    auto_seed.auto_seed_from_source(final)
+    assert sorted(final.entries.values_list("team__seed", flat=True)) == [1, 2]
+
+
+def test_a_series_that_does_not_fit_is_refused_with_every_problem(soccer_league):
+    rows = [
+        series.Row(name="Swiss", kind=series.SWISS),
+        series.Row(name="Finals", kind=series.KNOCKOUT, size="8", intake=series.GROUP_TOP, n=2),
+    ]
+    with pytest.raises(series.SeriesError) as error:
+        series.apply_series(soccer_league, rows)
+    assert "group phase just before" in str(error.value)
+    assert not soccer_league.stages.exists()
+
+    with pytest.raises(series.SeriesError, match="but this knockout takes 8"):
+        series.apply_series(soccer_league, _groups(final="8"))
+    with pytest.raises(series.SeriesError, match="takes 4 teams, not 3"):
+        series.apply_series(
+            soccer_league,
+            [
+                series.Row(name="RR", kind=series.ROUND_ROBIN),
+                series.Row(name="F", kind=series.KNOCKOUT, size="4", n=3),
+            ],
+        )
+    assert not soccer_league.stages.exists()
+
+
+def test_swiss_first_stage_gets_round_one_when_teams_exist(soccer_league):
+    _teams(soccer_league, 6)
+    result = series.apply_series(soccer_league, [series.Row(name="Swiss", kind=series.SWISS)])
+    swiss = soccer_league.stages.get()
+    assert result.generated == ["Swiss"]
+    assert Match.objects.filter(stage=swiss).count() >= 3  # round 1, and the rounds ahead
+    assert swiss.soccer_config.swiss_rounds == series.suggested_rounds(6)
+
+
+def test_too_few_teams_keep_the_structure_and_say_why(soccer_league):
+    _teams(soccer_league, 1)
+    result = series.apply_series(soccer_league, [series.Row(name="RR", kind=series.ROUND_ROBIN)])
+    assert soccer_league.stages.count() == 1
+    assert not result.generated and any("not generated" in n for n in result.notes)
+    assert StageEntry.objects.count() == 1
+
+
+def test_group_count_survives_before_teams_exist(soccer_league):
+    series.apply_series(soccer_league, _groups())
+    rows = series.rows_for(soccer_league)
+    assert rows[0].kind == series.GROUPS and rows[0].groups == 2
+    assert rows[1].intake == series.GROUP_TOP and rows[1].n == 2

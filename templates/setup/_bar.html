@@ -22,7 +22,7 @@
           </form>
         {% endif %}
         {% if not is_last %}
-          <form method="post" action="{{ move_url }}">
+          <form method="post" action="{{ move_url }}" data-wizard-guard data-wizard-skip>
             {% csrf_token %}
             <input type="hidden" name="action" value="skip">
             <input type="hidden" name="step" value="{{ here.step }}"><input type="hidden" name="league" value="{{ here.league }}">

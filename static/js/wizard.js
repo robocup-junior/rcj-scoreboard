@@ -74,6 +74,11 @@
     if (save) save.addEventListener('click', function () {
       var p = pending;
       dialog.close();
+      // Skip asks too: once the page is saved the step is not skipped, it is done.
+      if (p && p.move.hasAttribute('data-wizard-skip')) {
+        var action = p.move.querySelector('input[name="action"]');
+        if (action) action.value = 'continue';
+      }
       if (p) saveThen(p.entry, p.move);
     });
     if (stay) stay.addEventListener('click', function () { pending = null; dialog.close(); });

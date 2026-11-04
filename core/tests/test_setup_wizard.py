@@ -71,7 +71,7 @@ def test_the_old_addresses_redirect_into_the_wizard_steps(host_client, started):
         "setup_leagues": _url("league_select", started),
         "setup_days": _url("event_block_list", started),
         "setup_venue": _url("field_list_all", started),
-        "setup_plans": _url("league_list", started),
+        "setup_plans": _url("stage_series", started),
         "setup_people": _url("staff_roles", started),
         "setup_review": _url("setup", started),
     }

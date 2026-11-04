@@ -1,0 +1,125 @@
+"""``stage-series/``: the stages of every soccer league as a series (setup wizard step "Stages").
+
+The page is the wizard's Stages step and also an ordinary page any host can open. It makes no
+stage of its own kind: ``soccer.stage_series`` calls the stage, intake and fixture services the
+stage pages use. Saving creates the new stages and edits the existing ones; it never makes a
+second copy of a stage that is already there.
+"""
+
+from django.contrib import messages
+from django.db import transaction
+from django.shortcuts import redirect
+from django.template.defaultfilters import pluralize
+from django.views.generic import TemplateView
+
+from core.archive import TournamentArchived, lock_tournament
+from core.mixins import CapabilityRequiredMixin, archived_response
+from core.models import League
+from core.roles import Cap
+from soccer import stage_series as series
+
+
+class StageSeriesView(CapabilityRequiredMixin, TemplateView):
+    template_name = "setup/stage_series.html"
+    required_caps = Cap.TOURNAMENT_SETTINGS
+
+    #: Set by ``post`` when it shows the page again: ``{abbrev: rows}`` and ``{abbrev: error}``.
+    posted: dict | None = None
+    errors: dict | None = None
+
+    def soccer_leagues(self):
+        return list(
+            self.tournament.leagues.filter(league_type=League.Type.SOCCER).order_by("order", "name")
+        )
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        sections = []
+        for league in self.soccer_leagues():
+            rows = (self.posted or {}).get(league.abbrev)
+            if rows is None:
+                rows = series.rows_for(league)
+            if not rows:
+                rows = [series.Row(name="", kind=series.SWISS)]
+            sections.append(
+                {
+                    "league": league,
+                    "rows": [
+                        {
+                            "index": i,
+                            "row": row,
+                            "first": i == 0,
+                            "prefix": f"s.{league.abbrev}.{i}.",
+                        }
+                        for i, row in enumerate(rows)
+                    ],
+                    "error": (self.errors or {}).get(league.abbrev, ""),
+                    "teams": league.teams.count(),
+                }
+            )
+        ctx.update(
+            sections=sections,
+            kinds=series.KINDS,
+            intakes=series.INTAKES,
+            knockout_sizes=series.knockout_choices(),
+            other_leagues=self.tournament.leagues.exclude(league_type=League.Type.SOCCER).count(),
+        )
+        return ctx
+
+    def post(self, request, *args, **kwargs):
+        leagues = self.soccer_leagues()
+        posted = {lg.abbrev: series.parse_rows(request.POST, lg.abbrev) for lg in leagues}
+        add = request.POST.get("add_stage")
+        if add in posted:
+            rows = posted[add]
+            nxt = series.Row(
+                name="",
+                kind=series.KNOCKOUT if rows and rows[-1].kind != series.KNOCKOUT else series.SWISS,
+            )
+            posted[add] = [*rows, nxt]
+            return self._show(posted, {})
+        errors: dict[str, str] = {}
+        summary = []
+        try:
+            with transaction.atomic():
+                lock_tournament(self.tournament.pk)
+                for league in leagues:
+                    rows = posted[league.abbrev]
+                    if not rows:
+                        continue
+                    try:
+                        with transaction.atomic():
+                            result = series.apply_series(league, rows, actor=request.user)
+                    except series.SeriesError as exc:
+                        errors[league.abbrev] = str(exc)
+                        continue
+                    summary.append((league, result))
+        except TournamentArchived as exc:
+            return archived_response(request, exc.tournament)
+        if errors:
+            # Leagues without a problem are saved; the others show their problem.
+            self._report(request, summary)
+            return self._show({a: posted[a] for a in errors}, errors)
+        self._report(request, summary)
+        return redirect("tournament:stage_series", slug=self.tournament.slug)
+
+    def _show(self, posted, errors):
+        self.posted, self.errors = posted, errors
+        return self.render_to_response(self.get_context_data())
+
+    def _report(self, request, summary):
+        for league, result in summary:
+            bits = []
+            if result.created:
+                n = len(result.created)
+                bits.append(f"made {n} stage{pluralize(n)}")
+            if result.renamed:
+                bits.append(f"renamed {result.renamed}")
+            if result.entered:
+                bits.append(f"entered {result.entered} teams")
+            if result.generated:
+                bits.append(f"generated fixtures for {', '.join(result.generated)}")
+            if bits:
+                messages.success(request, f"{league.abbrev}: {', '.join(bits)}.")
+            for note in result.notes:
+                messages.info(request, f"{league.abbrev}: {note}")

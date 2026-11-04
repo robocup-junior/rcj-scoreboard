@@ -93,3 +93,15 @@ def wizard_bar(context) -> str:
             "csrf_token": context.get("csrf_token"),
         },
     )
+
+
+@register.simple_tag(takes_context=True)
+def wizard_on_page(context, key: str) -> bool:
+    """Whether the wizard bar is open and the page on show is a page of step ``key``: pages use
+    it for a note that belongs to the step (the Teams page says registration is coming)."""
+    tournament = context.get("tournament")
+    request = context.get("request")
+    if tournament is None or request is None or not wizard.bar_open(tournament):
+        return False
+    match = request.resolver_match
+    return wizard.step_for_page(getattr(match, "view_name", "")) == key

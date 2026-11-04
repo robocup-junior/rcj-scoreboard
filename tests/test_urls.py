@@ -291,6 +291,7 @@ EXPECTED_GATES = {
         "tournament:field_availability_edit_all",
         "tournament:field_create",
         "tournament:field_create_all",
+        "tournament:field_names_all",
         "tournament:field_delete",
         "tournament:field_delete_all",
         "tournament:field_edit",
@@ -331,6 +332,8 @@ EXPECTED_GATES = {
         "tournament:setup_venue",
         "tournament:setup_move",
         "tournament:setup_step",
+        "tournament:stage_series",
+        "tournament:join_settings",
         "tournament:event_block_from_template",
     },
     "_VolunteerRequestDeciderMixin": {

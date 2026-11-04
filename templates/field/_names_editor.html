@@ -1,0 +1,56 @@
+{# The names editor: one text input per field plus draft rows, created on Save. Used by the
+   tournament Fields page, which is also the wizard step "Fields and tables" (one component for
+   both). ``editor`` comes from TournamentFieldListView.editor_context. #}
+<section class="panel mb-3" aria-labelledby="names-title" data-field-names>
+  <div class="panel-title" id="names-title">Fields and tables <span class="muted">· edit the names, then Save</span></div>
+  <form method="post" action="{% url 'tournament:field_names_all' slug=tournament.slug %}" class="p-3">
+    {% csrf_token %}
+    {% if editor.error %}<div class="alert alert-danger" role="alert">{{ editor.error }}</div>{% endif %}
+    <ul class="list-unstyled mb-2" data-field-name-rows>
+      {% for row in editor.rows %}
+        <li class="d-flex gap-2 align-items-center mb-1">
+          <label class="visually-hidden" for="existing_{{ row.field.pk }}">Name of {{ row.field.name }}</label>
+          <input class="form-control form-control-sm" id="existing_{{ row.field.pk }}" name="existing_{{ row.field.pk }}" value="{{ row.value }}" maxlength="120"{% if not row.writable %} readonly{% endif %}>
+          <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:field_detail_all' slug=tournament.slug pk=row.field.pk %}">Details</a>
+        </li>
+      {% endfor %}
+      {% for draft in editor.drafts %}
+        <li class="d-flex gap-2 align-items-center mb-1" data-draft>
+          <label class="visually-hidden" for="new_{{ forloop.counter }}">New field {{ forloop.counter }}</label>
+          <input class="form-control form-control-sm" id="new_{{ forloop.counter }}" name="new" value="{{ draft }}" maxlength="120" placeholder="e.g. Table 7">
+          <span class="badge text-bg-info">new: created on Save</span>
+        </li>
+      {% empty %}
+        {% if not editor.rows %}<li class="text-muted">No fields yet. Add one below, or several at once.</li>{% endif %}
+      {% endfor %}
+    </ul>
+    <p class="mb-3"><button class="btn btn-sm btn-outline-primary" type="submit" name="add" value="one">Add</button>
+      <span class="form-text">A name must contain a number, like &ldquo;Table 3&rdquo;.</span></p>
+
+    <fieldset class="border rounded p-2 mb-3">
+      <legend class="h6 px-1">Add several at once <span class="muted">· names are numbered</span></legend>
+      <div class="row g-2 align-items-end">
+        <div class="col-sm-4">
+          <label class="form-label" for="bulk_prefix">Name start</label>
+          <input class="form-control form-control-sm" id="bulk_prefix" name="bulk_prefix" value="{{ editor.prefix }}" maxlength="100">
+        </div>
+        <div class="col-sm-3">
+          <label class="form-label" for="bulk_count">How many more</label>
+          <input class="form-control form-control-sm" id="bulk_count" name="bulk_count" type="number" min="1" max="{{ editor.max_bulk }}" value="{{ editor.count }}">
+        </div>
+        <div class="col-sm-3">
+          <label class="form-label" for="field_league">For</label>
+          <select class="form-select form-select-sm" id="field_league" name="league">
+            <option value="">Any league</option>
+            {% for lg in editor.leagues %}<option value="{{ lg.pk }}"{% if editor.league == lg.pk|stringformat:"s" %} selected{% endif %}>{{ lg.name }} ({{ lg.abbrev }})</option>{% endfor %}
+          </select>
+        </div>
+        <div class="col-sm-2"><button class="btn btn-sm btn-outline-primary" type="submit" name="add" value="bulk">Add to the list</button></div>
+      </div>
+      <p class="form-text mb-0">Numbering continues after the highest number already in use, so a second run never repeats a name. Nothing is created until you press Save.</p>
+    </fieldset>
+
+    <button class="btn btn-primary" type="submit">Save</button>
+    <a class="btn btn-link" href="{% url 'tournament:field_list_all' slug=tournament.slug %}">Cancel changes</a>
+  </form>
+</section>
