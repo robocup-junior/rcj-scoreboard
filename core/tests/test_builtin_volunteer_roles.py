@@ -227,12 +227,31 @@ def test_linking_an_account_keeps_the_staff_roles_it_already_holds(host_client, 
     assert JUDGE in _listed_tokens(host_client, tournament, volunteer)
 
 
-def _merge(host_client, tournament, role, key):
-    return host_client.post(
-        _url("volunteer_role_edit", tournament, pk=role.pk),
-        {"league": role.league_id or "", "name": role.name, "position": 0, "merge_into": key},
-        follow=True,
+def _merge(host_client, tournament, role, key, confirmed=True):
+    data = {"league": role.league_id or "", "name": role.name, "position": 0, "merge_into": key}
+    if confirmed:
+        data["confirm_replace"] = "1"
+    return host_client.post(_url("volunteer_role_edit", tournament, pk=role.pk), data, follow=True)
+
+
+def test_replacing_a_role_first_says_what_is_replaced_and_changes_nothing(host_client, tournament):
+    custom = VolunteerRoleFactory(tournament=tournament, league=None, name="Judges")
+    VolunteerAssignmentFactory(
+        volunteer=VolunteerFactory(
+            tournament=tournament, first_name="Jo", last_name="Holder", email="jo@example.test"
+        ),
+        role=custom,
     )
+
+    response = _merge(host_client, tournament, custom, JUDGE, confirmed=False)
+
+    html = response.content.decode()
+    assert response.status_code == 200
+    assert "<strong>Replaces:</strong>" in html
+    assert "held by 1 volunteer (Jo Holder)" in html
+    assert "the built-in role" in html and 'name="confirm_replace"' in html
+    assert VolunteerRole.objects.filter(pk=custom.pk).exists()
+    assert not StaffGrant.objects.filter(tournament=tournament).exists()
 
 
 def test_a_custom_role_is_replaced_by_the_built_in_role_for_its_holders(host_client, tournament):

@@ -512,3 +512,19 @@ def test_referee_feed_has_the_events_they_staff(world):
     _, events = feed(link)
     assert [str(e["SUMMARY"]) for e in events] == ["Jury"]
     assert f"teamevent-{mine.pk}@" in str(events[0]["UID"])
+
+
+def test_a_personal_link_asks_before_it_is_replaced_or_turned_off(world):
+    user = UserFactory()
+    me = RefereeFactory(tournament=world["t"], user=user)
+    MatchRefereeFactory(match=world["match"], referee=me)
+    client = Client()
+    client.force_login(user)
+    url = reverse("tournament:my_matches", kwargs={"slug": world["t"].slug})
+    action = reverse("tournament:my_matches_calendar", kwargs={"slug": world["t"].slug})
+    client.post(action, {"action": "create"})
+    html = client.get(url).content.decode()
+    assert html.count("<strong>Replaces:</strong>") == 2
+    assert "your calendar link (the one above). It stops working at once" in html
+    assert "a new link, shown here once it is made" in html
+    assert "nothing: there is no link until someone creates one again" in html
