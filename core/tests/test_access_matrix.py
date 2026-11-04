@@ -38,7 +38,7 @@ from PIL import Image
 
 from core.ical.links import get_or_create_link
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
-from core.models import League, TeamEvent
+from core.models import JoinLink, League, TeamEvent
 from core.roles import REVIEWER_ROLE, ROLES, Cap, Sport
 from core.tests.factories import (
     FieldFactory,
@@ -272,7 +272,8 @@ CAPABILITIES = {
     "tournament:setup_people": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:setup_review": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:setup_venue": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
-    "tournament:referee_join_code": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:join_link_create": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
+    "tournament:join_link_action": CapabilityRule(Cap.TOURNAMENT_SETTINGS, None),
     "tournament:todo_dismiss": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
     "tournament:todo_restore": CapabilityRule(Cap.LEAGUE_CONFIGURE, None),
     "tournament:catigoal_refresh": CapabilityRule(Cap.TOURNAMENT_CATIGOAL_REFRESH, None),
@@ -882,7 +883,7 @@ def _material_file(league, team):
 
 def build_world(public: bool, *, disclose_rankings: bool = True) -> World:
     tournament = TournamentFactory(is_public=public)
-    tournament.rotate_join_code()  # for the root-mounted /join/<code>/ route
+    JoinLink.create_for(tournament)  # for the root-mounted /join/<code>/ route
     so = LeagueFactory(tournament=tournament, abbrev="SO", league_type=League.Type.SOCCER)
     rl = LeagueFactory(tournament=tournament, abbrev="RL", league_type=League.Type.RESCUE)
 
@@ -996,6 +997,7 @@ _PK_KINDS = [
     ("/calendar/links/<int:pk>/", "export_link"),
     ("/team-events/<int:pk>/", "team_event"),
     ("/referees/requests/<int:pk>/", "volunteer_request"),
+    ("/referees/join-links/<int:pk>/", "join_link"),
     ("/volunteers/setup/roles/<int:pk>/", "volunteer_role"),
     ("/volunteers/setup/events/<int:pk>/", "volunteer_event"),
     ("/volunteers/<int:pk>/", "volunteer"),
@@ -1045,6 +1047,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "volunteer_role": world.volunteer_role,
             "volunteer_event": world.volunteer_event,
             "volunteer_request": world.volunteer_request,
+            "join_link": world.tournament.join_links.get(),
             "event_block": world.event_block[sport],
             "export_link": world.export_link[sport],
             "team_event": world.team_event[sport],
@@ -1582,7 +1585,9 @@ def test_a_survey_for_every_team_is_host_only(kind, settings, tmp_path):
 def _global_kwargs(route: Route, world: World) -> dict:
     values = {
         "pk": world.shortlink.pk,
-        "code": world.tournament.join_code if "join" in route.pattern else world.shortlink.code,
+        "code": world.tournament.join_links.get().code
+        if "join" in route.pattern
+        else world.shortlink.code,
         "token": world.email.tracking_token,
         "link_key": "none",
         "object_id": 1,

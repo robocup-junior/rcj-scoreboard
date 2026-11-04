@@ -19,6 +19,8 @@ Soft goals, all weighted (a bigger weight matters more):
   {1 experienced + 3 newcomers}, rewarded by importance;
 - an even match count for everyone (scaled only by how many matches each can take);
 - a free slot inside each lunch window, and no long runs of back-to-back matches;
+- league wishes: a referee who can referee a league but did not say they want it costs a
+  little (``preference``), so "wants" are used first and "can" fills the gaps;
 - stability: an unpinned existing assignment is kept unless moving it pays.
 """
 
@@ -73,6 +75,7 @@ class Weights:
     lunch: int = 50
     long_run: int = 30
     stability: int = 10
+    preference: int = 100
     experienced_threshold: Decimal = Decimal("3.0")
     very_experienced_threshold: Decimal = Decimal("4.0")
 
@@ -85,6 +88,8 @@ class PlanInput:
     kept: dict[tuple[int, int], str] = field(default_factory=dict)  # pair -> role, forced to 1
     roles: dict[tuple[int, int], str] = field(default_factory=dict)  # movable pair -> its role
     movable: set[tuple[int, int]] = field(default_factory=set)  # existing unpinned (replan)
+    # Allowed pairs the referee can take but did not say they want (R32); each costs ``preference``.
+    unwanted: set[tuple[int, int]] = field(default_factory=set)
     fixed_busy: dict[int, list[tuple[datetime.datetime, datetime.datetime]]] = field(
         default_factory=dict
     )
@@ -251,6 +256,11 @@ def plan(data: PlanInput) -> PlanResult:
     for pair in data.movable:
         if pair in x and pair not in forced:
             objective.append((w.stability, x[pair]))
+
+    # --- the leagues a referee wants (R32): "can" costs a little, "wants" nothing ---------------
+    for pair in sorted(data.unwanted):
+        if pair in x and pair not in forced:
+            objective.append((-w.preference, x[pair]))
 
     # --- no long runs ---------------------------------------------------------------------------
     points = sorted({m.start for m in matches.values()})

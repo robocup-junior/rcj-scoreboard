@@ -22,7 +22,7 @@
   </form>
 </div>
 <div class="panel">
-  <div class="panel-head"><div class="panel-title">Notifications <span class="muted">&middot; {{ deliveries|length }}</span></div></div>
+  <div class="panel-head"><div class="panel-title">Notifications <span class="muted">&middot; {% if truncated %}latest {{ limit }}, narrow the filter to see older ones{% else %}{{ deliveries|length }}{% endif %}</span></div></div>
   {% if deliveries %}
   <div class="table-wrap"><table class="table table-sm table-borderless stack" aria-label="Notifications">
     <thead><tr><th>To</th><th>Kind</th><th>Subject</th><th>Status</th><th>Mail</th><th>Created</th><th>Why</th></tr></thead>
@@ -33,7 +33,7 @@
         <td>{{ d.get_kind_display }}</td>
         <td>{{ d.subject }}</td>
         <td><span class="pill {{ d.pill_class }}">{{ d.get_status_display }}</span></td>
-        <td>{% if d.sent_at %}<a href="{% url 'tournament:mail_detail' slug=tournament.slug pk=d.pk %}">View</a>{% else %}&mdash;{% endif %}</td>
+        <td>{% if d.can_open %}<a href="{% url 'tournament:mail_detail' slug=tournament.slug pk=d.pk %}">View</a>{% else %}&mdash;{% endif %}</td>
         <td>{{ d.created_at|date:"Y-m-d H:i" }}</td>
         <td>{{ d.reason|default:"" }}</td>
       </tr>

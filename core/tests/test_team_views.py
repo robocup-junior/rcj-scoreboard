@@ -37,7 +37,7 @@ def _url(name, league, **kwargs):
 
 @pytest.fixture
 def team(league):
-    return TeamFactory(league=league, name="Goner", country="SK", mentor_name="Parent Name")
+    return TeamFactory(league=league, name="Goner", mentor_name="Parent Name")
 
 
 def test_list_access_private(client_for, league, team):
@@ -151,9 +151,7 @@ def test_mutations_are_host_only(client_for, public_tournament, league, team, na
 
 
 def test_create_happy_path(host_client, league):
-    response = host_client.post(
-        _url("team_create", league), {"name": "Robonauts", "country": "SK", **BLANK}
-    )
+    response = host_client.post(_url("team_create", league), {"name": "Robonauts", **BLANK})
     assert response.status_code == 302
     assert response.url == _url("team_list", league)
     assert league.teams.filter(name="Robonauts").exists()
@@ -163,7 +161,7 @@ def test_create_happy_path(host_client, league):
 def test_create_duplicate_caught_by_validate_unique(host_client, league, team, field, value):
     team.start_number = 7
     team.save()
-    data = {"name": "Second", "country": "SK", **BLANK, field: value}
+    data = {"name": "Second", **BLANK, field: value}
     response = host_client.post(_url("team_create", league), data)
     assert response.status_code == 400
     assert league.teams.count() == 1
@@ -180,9 +178,7 @@ def test_create_integrity_race_becomes_form_error(host_client, league, monkeypat
         raise IntegrityError("simulated race")
 
     monkeypatch.setattr(Team, "save", racing_save)
-    response = host_client.post(
-        _url("team_create", league), {"name": "X", "country": "SK", **BLANK}
-    )
+    response = host_client.post(_url("team_create", league), {"name": "X", **BLANK})
     assert response.status_code == 400
     assert "name or start_number" in str(response.context["form"].non_field_errors())
 
@@ -191,17 +187,16 @@ def test_update_prefills_and_saves(host_client, league):
     team = TeamFactory(
         league=league,
         name="Original",
-        country="SK",
         mentor_name="Old Mentor",
         mentor_email="old@example.test",
         members="Alice Jr; Bob Jr",
     )
     url = _url("team_edit", league, pk=team.pk)
     assert b"Original" in host_client.get(url).content
-    response = host_client.post(url, {"name": "Renamed", "country": "US", **BLANK})
+    response = host_client.post(url, {"name": "Renamed", **BLANK})
     assert response.status_code == 302
     team.refresh_from_db()
-    assert (team.name, team.country.code) == ("Renamed", "US")
+    assert team.name == "Renamed"
     assert (team.mentor_name, team.mentor_email, team.members) == (
         "Old Mentor",
         "old@example.test",
@@ -211,9 +206,7 @@ def test_update_prefills_and_saves(host_client, league):
 
 def test_update_collision_rerenders(host_client, league, team):
     mine = TeamFactory(league=league, name="Mine")
-    response = host_client.post(
-        _url("team_edit", league, pk=mine.pk), {"name": "Goner", "country": "SK", **BLANK}
-    )
+    response = host_client.post(_url("team_edit", league, pk=mine.pk), {"name": "Goner", **BLANK})
     assert response.status_code == 400
     mine.refresh_from_db()
     assert mine.name == "Mine"

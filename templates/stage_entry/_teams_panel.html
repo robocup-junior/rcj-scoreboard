@@ -15,7 +15,6 @@
       <thead>
         <tr>
           <th>Team</th>
-          <th>Country</th>
           <th style="text-align:right;width:84px">Group</th>
           <th style="text-align:right;width:84px">Seed</th>
           <th style="width:110px">Status</th>
@@ -26,7 +25,7 @@
         {% for grp in group_list %}
           {% if grp.grouper or group_list|length > 1 %}
             <tr class="group-head">
-              <td colspan="{% if "league.configure" in caps %}6{% else %}5{% endif %}">
+              <td colspan="{% if "league.configure" in caps %}5{% else %}4{% endif %}">
                 {% if grp.grouper %}
                   Group {{ grp.grouper }}
                 {% else %}
@@ -41,8 +40,6 @@
               <td>
                 <span class="team-name" style="font-weight:500">{{ entry.team.name }}</span>
               </td>
-              <td class="mono" style="color:var(--ink-2);font-size:12px"
-                  title="{{ entry.team.country.name }}">{{ entry.team.country.code }}</td>
               {% if entry.bulk_form %}
                 <td style="text-align:right">
                   {{ entry.bulk_form.id }}{{ entry.bulk_form.orig_group }}{{ entry.bulk_form.orig_seed }}

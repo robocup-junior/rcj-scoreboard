@@ -43,7 +43,6 @@ def _session_key_for(league):
 _EXAMPLE_ROWS = [
     {
         "name": "Robo Wölfe",
-        "country": "DE",
         "seed": "1",
         "start_number": "1",
         "organizations": "Gymnasium Nord; Robo Club Berlin",
@@ -68,7 +67,6 @@ _EXAMPLE_ROWS = [
     },
     {
         "name": "Žilina Bots",
-        "country": "SK",
         "seed": "2",
         "start_number": "2",
         "organizations": "Gymnázium Žilina",
@@ -76,7 +74,6 @@ _EXAMPLE_ROWS = [
     },
     {
         "name": "Sakura Robotics",
-        "country": "JP",
         "mentor_name": "Yuki Tanaka",
         "mentor_email": "yuki.tanaka@example.org",
     },

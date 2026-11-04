@@ -279,3 +279,73 @@ def test_a_rubric_edit_changes_only_that_league_in_that_tournament():
     assert ReviewQuestion.objects.get(title="Our own question").levels
     # And the template itself is untouched: a fresh load is the published text.
     assert load_template("tdp")["blocks"][0]["title"] != "Our own title"
+
+
+# --- C-MAT-2: levels and bonus in the visual rubric builder ---------------------------------
+
+
+def test_the_rubric_builder_is_seeded_with_levels_and_bonus(client, world):
+    import json
+    import re
+
+    host = UserFactory()
+    TournamentMembership.objects.create(user=host, tournament=world["tournament"], role="host")
+    client.force_login(host)
+    page = client.get(_url(world, "config")).content.decode()
+    assert "data-rubric-levels" in page and "data-question-bonus" in page
+    seed = json.loads(re.search(r'id="review-blocks-data"[^>]*>(.*?)</script>', page, re.S)[1])
+    questions = [q for b in seed for q in b["questions"]]
+    assert any(q["bonus"] for q in questions)
+    assert all(q["levels"] for q in questions)
+
+
+def test_saving_the_builder_payload_edits_level_points_and_bonus(client, world):
+    import json
+
+    host = UserFactory()
+    TournamentMembership.objects.create(user=host, tournament=world["tournament"], role="host")
+    client.force_login(host)
+    page = client.get(_url(world, "config")).content.decode()
+    import re
+
+    payload = json.loads(re.search(r'id="review-blocks-data"[^>]*>(.*?)</script>', page, re.S)[1])
+    plain, bonus = payload[0]["questions"][0], payload[-1]["questions"][-1]
+    assert bonus["bonus"] and not plain["bonus"]
+    plain["levels"][-1]["points"] = 4  # 0/1/3/5 -> 0/1/3/4
+    plain["bonus"] = True  # becomes a bonus point
+    plain["levels"] = [{"label": "No", "points": 0}, {"label": "Yes", "points": 1}]
+    bonus["bonus"] = False
+    bonus["levels"] = [{"label": "Low", "points": 0}, {"label": "High", "points": 2}]
+    response = client.post(
+        _url(world, "config"), {"blocks_json": json.dumps(payload), "blocks_editor": "visual"}
+    )
+    assert response.status_code == 302
+    from rescue.review import ReviewQuestion
+
+    saved = ReviewQuestion.objects.get(client_key=plain["client_key"])
+    assert saved.bonus and [lv["points"] for lv in saved.levels] == [0, 1]
+    other = ReviewQuestion.objects.get(client_key=bonus["client_key"])
+    assert not other.bonus and [lv["points"] for lv in other.levels] == [0, 2]
+
+
+def test_bad_levels_are_refused():
+    from rescue.review import validate_review_blocks_payload
+
+    def block(**q):
+        return [
+            {
+                "client_key": "b",
+                "title": "B",
+                "questions": [
+                    {"client_key": "q", "title": "Q", "scale_least": 1, "scale_most": 6, **q}
+                ],
+            }
+        ]
+
+    assert validate_review_blocks_payload(block(levels=[{"label": "A", "points": 1}])) == []
+    assert validate_review_blocks_payload(block(levels=None, bonus=False)) == []
+    assert validate_review_blocks_payload(block(levels="x"))
+    assert validate_review_blocks_payload(block(levels=[{"label": "A"}]))
+    dup = [{"label": "A", "points": 1}, {"label": "B", "points": 1}]
+    assert validate_review_blocks_payload(block(levels=dup))
+    assert validate_review_blocks_payload(block(bonus="yes"))

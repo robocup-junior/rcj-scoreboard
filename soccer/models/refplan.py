@@ -58,6 +58,11 @@ class RefereePlanSettings(models.Model):
         50, "Lunch break", "Reward when a referee has a free slot in the lunch window."
     )
     w_long_run = _weight(30, "No long runs", "Penalty for long runs of back-to-back matches.")
+    w_preference = _weight(
+        100,
+        "Leagues referees want",
+        "Penalty per assignment to a league the referee can do but did not say they want.",
+    )
     w_stability = _weight(10, "Keep the current plan", "Penalty per unpinned assignment moved.")
     time_limit_seconds = models.PositiveSmallIntegerField(
         default=10,

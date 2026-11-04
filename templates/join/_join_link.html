@@ -1,20 +1,20 @@
 {% comment %}
-  Join URL, copy button, QR code and code; expects ``join_link`` (core.views.join.join_link).
+  One join link: URL, copy button, QR code and code; expects ``entry`` (core.views.join.join_link_context).
   The page loads js/join_link.js for the copy button.
 {% endcomment %}
 <div class="join-link">
-  <div class="join-qr">{{ join_link.qr_svg }}</div>
+  <div class="join-qr">{{ entry.qr_svg }}</div>
   <div class="join-link-body">
-    <label class="form-label" for="join-url">Join link</label>
+    <label class="form-label" for="join-url-{{ entry.link.pk }}">{{ entry.link.label }}</label>
     <div class="join-url-row">
-      <input id="join-url" class="form-control mono" type="text" readonly
-             value="{{ join_link.url }}">
+      <input id="join-url-{{ entry.link.pk }}" class="form-control mono" type="text" readonly
+             value="{{ entry.url }}">
       {# Shown by join_link.js once the clipboard API is available. #}
-      <button type="button" class="btn btn-sm" data-copy-target="join-url" hidden>Copy</button>
+      <button type="button" class="btn btn-sm" data-copy-target="join-url-{{ entry.link.pk }}" hidden>Copy</button>
     </div>
     <div class="form-text">
-      Or enter the code <strong class="mono">{{ join_link.code }}</strong>
-      at <span class="mono">{{ join_link.entry_url }}</span>
+      Or enter the code <strong class="mono">{{ entry.code }}</strong>
+      at <span class="mono">{{ entry.entry_url }}</span>
     </div>
   </div>
 </div>

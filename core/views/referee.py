@@ -45,7 +45,7 @@ from core.saved_filters import (
     resolve_filters,
 )
 from core.schedule import partition_assignments, referee_assignments_qs
-from core.views.join import join_link
+from core.views.join import join_links, link_role_ticks
 from core.volunteer_requests import add_role_ticks
 from soccer.assignments import UnassignNeedsConfirmation
 from soccer.conflicts import KIND_NOTE, conflict_map
@@ -144,7 +144,10 @@ class RefereeListView(NextUrlMixin, PublicOrMemberMixin, ListView):
         )
         if Cap.TOURNAMENT_SETTINGS in self.staff.caps():
             ctx["host_join_panel"] = True
-            ctx["join_link"] = join_link(self.request, self.tournament)
+            ctx["join_links"] = join_links(self.request, self.tournament, only_active=False)
+            ctx["new_link_ticks"] = link_role_ticks(self.tournament, self.request.user)
+            for entry in ctx["join_links"]:
+                entry["ticks"] = link_role_ticks(self.tournament, self.request.user, entry["link"])
             # A requester may have joined meanwhile (join link, a host linking them).
             already_referee = Exists(self.tournament.referees.filter(user=OuterRef("user")))
             ctx["volunteer_requests"] = add_role_ticks(
@@ -153,8 +156,8 @@ class RefereeListView(NextUrlMixin, PublicOrMemberMixin, ListView):
                 self.staff,
                 self.tournament.volunteer_requests.filter(status=VolunteerRequest.Status.PENDING)
                 .annotate(already_referee=already_referee)
-                .select_related("user")
-                .prefetch_related("leagues")
+                .select_related("user", "join_link")
+                .prefetch_related("leagues", "can_leagues")
                 .order_by("created_at", "id"),
             )
         return ctx

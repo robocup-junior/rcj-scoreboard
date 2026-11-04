@@ -37,9 +37,15 @@
     {% if form.active.errors %}<div id="{{ form.active.id_for_label }}_errors" class="invalid-feedback d-block">{{ form.active.errors }}</div>{% endif %}
   </fieldset>
   <fieldset class="setup-section" aria-describedby="referee-leagues-help{% if form.leagues.errors %} referee-leagues-errors{% endif %}">
-    <legend>Eligible leagues</legend>
-    <p id="referee-leagues-help" class="setup-intro">Choose the leagues this referee may officiate.</p>
-    <div class="setup-leagues">{{ form.leagues }}</div>
+    <legend>Leagues</legend>
+    <p id="referee-leagues-help" class="setup-intro">Separate what they <strong>can</strong> referee from what they <strong>want</strong> to. The planner prefers the leagues they want and uses the others only when it has to.</p>
+    <div class="setup-leagues">
+      <div class="form-label">Can referee</div>
+      {{ form.leagues }}
+      <div class="form-label mt-2">Wants to referee</div>
+      {{ form.wanted_leagues }}
+      <div class="form-text">{{ form.wanted_leagues.help_text }}</div>
+    </div>
     {% if not form.leagues.field.queryset %}<p class="setup-note">This tournament has no leagues yet. Eligibility can be added later.</p>{% endif %}
     {% if form.leagues.errors %}<div id="referee-leagues-errors" class="invalid-feedback d-block">{{ form.leagues.errors }}</div>{% endif %}
   </fieldset>

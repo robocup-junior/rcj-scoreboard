@@ -37,7 +37,6 @@ def _edit_url(team):
 def _post(team, rows, name="Robo Wolves"):
     data = {
         "name": name,
-        "country": "SK",
         "contacts-TOTAL_FORMS": str(len(rows)),
         "contacts-INITIAL_FORMS": str(sum("id" in row for row in rows)),
     }
@@ -290,7 +289,6 @@ def test_admin_inline_records_consent(admin_client, admin_user, team):
     data = {
         "name": team.name,
         "league": team.league_id,
-        "country": "SK",
         "organizations": "[]",
         "regions": "[]",
         "contacts-TOTAL_FORMS": "1",
@@ -434,7 +432,6 @@ def _admin_contact_data(team, **row):
     return {
         "name": team.name,
         "league": team.league_id,
-        "country": "SK",
         "organizations": "[]",
         "regions": "[]",
         "contacts-TOTAL_FORMS": "1",

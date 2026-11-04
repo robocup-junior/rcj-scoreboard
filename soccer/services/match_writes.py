@@ -200,7 +200,7 @@ def completion_payload(
     """CAS payload completing ``match`` with a score.
 
     Points follow the league's scheme from the ACTUAL goals unless both are given (a result
-    awarded by hand; ``result_checks`` asks for a confirmation when they disagree, #433).
+    awarded by hand; ``result_warnings`` asks for a confirmation when they disagree, #433).
     """
     if home_points is None or away_points is None:
         home_points, away_points = Match.auto_points_for(

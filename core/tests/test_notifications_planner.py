@@ -501,3 +501,54 @@ def test_a_referee_known_only_by_login_email_has_items():
         referee=referee, match=MatchFactory(stage=stage, scheduled_start=timezone.now())
     )
     assert [i.scope for i in soccer_referee_items(referee.tournament)] == [("referee", referee.pk)]
+
+
+# --- V2-2: one broken tournament, long keys and titles ------------------------------------
+
+
+def test_fit_key_leaves_short_keys_and_hashes_long_ones():
+    from core.notifications.planner import fit_key
+
+    assert fit_key("rem:1:a@b.test:x:y") == "rem:1:a@b.test:x:y"
+    long = "rem:1:" + "a" * 254 + ":k"
+    fitted = fit_key(long)
+    assert len(fitted) <= 255 and fitted == fit_key(long) and fitted != fit_key(long + "x")
+
+
+def test_long_titles_and_addresses_fit_the_columns(world):
+    world.home.name = "H" * 120
+    world.home.save()
+    world.away.name = "A" * 120
+    world.away.save()
+    long_email = "x" * 240 + "@e.test"
+    world.home.contacts.create(email=long_email, kind="mentor")
+    optins.record_optin(world.tournament, long_email, source="host")
+    plan(world, at(8))
+    plan(world, at(13, 40))
+    assert all(len(s.title) <= 200 for s in NotifiedItemState.objects.all())
+    keys = [d.dedupe_key for d in deliveries("reminder")]
+    assert len(keys) == 2 and all(len(k) <= 255 for k in keys)
+
+
+def test_one_failing_tournament_does_not_stop_the_others(world, monkeypatch):
+    from core.notifications import planner as planner_mod
+
+    other = TournamentFactory(
+        timezone="UTC", start_date=dt.date(2030, 3, 14), end_date=dt.date(2030, 3, 16)
+    )
+    NotificationSettings.objects.create(tournament=other, enabled=True)
+    plan_all(at(8))  # baseline both before anything breaks
+    real = planner_mod.plan_tournament
+    seen = []
+
+    def flaky(tournament, *a, **k):
+        seen.append(tournament.pk)
+        if len(seen) == 1:  # the first one tried breaks; the second must still be planned
+            raise RuntimeError("boom")
+        return real(tournament, *a, **k)
+
+    monkeypatch.setattr(planner_mod, "plan_tournament", flaky)
+    with pytest.raises(planner_mod.PlanningFailed):
+        plan_all(at(13, 40))
+    assert set(seen) == {world.tournament.pk, other.pk}
+    assert len(seen) == 2

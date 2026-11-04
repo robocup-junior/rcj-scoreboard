@@ -36,6 +36,8 @@
             <tr><th>Home goals</th><td>{{ user_submission.home_goals|default_if_none:"—" }}</td></tr>
             <tr><th>Away goals</th><td>{{ user_submission.away_goals|default_if_none:"—" }}</td></tr>
             <tr><th>Forfeit side</th><td>{{ user_submission.forfeit_side|default:"—" }}</td></tr>
+            <tr><th>Home points</th><td>{{ user_submission.home_points|default_if_none:"—" }}</td></tr>
+            <tr><th>Away points</th><td>{{ user_submission.away_points|default_if_none:"—" }}</td></tr>
             <tr><th>Comment</th><td>{{ user_submission.comment|default:"—" }}</td></tr>
         </table>
       </div>

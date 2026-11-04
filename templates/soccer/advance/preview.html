@@ -50,6 +50,7 @@
     {% if state.source and state.rows %}
       <div class="panel-subhead">Ranking in {{ state.source.name }}</div>
       {% include "soccer/standings/_table.html" with rows=state.rows cut=state.cut only %}
+      {% include "soccer/standings/_cap_note.html" %}
     {% endif %}
 
     {% if state.is_eligible %}

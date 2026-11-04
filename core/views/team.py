@@ -5,10 +5,10 @@ from functools import cached_property
 
 from django.db import IntegrityError, transaction
 from django.db.models import Q
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, UpdateView
-from django_countries import countries
 
 from core.archive import lock_tournament
 from core.archive_views import TournamentLockedPostMixin
@@ -16,6 +16,8 @@ from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.team import TeamContactFormSet, TeamForm
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
 from core.models import League, Team
+from core.notifications.audience import follows_on
+from core.regions import REGIONS
 from core.roles import Cap
 from core.saved_filters import (
     FilterSpec,
@@ -24,6 +26,7 @@ from core.saved_filters import (
     league_cleaner,
     resolve_filters,
 )
+from core.team_schedule import team_schedule
 from soccer.assignments import (
     AffiliationNeedsConfirmation,
     conflicted_assignments,
@@ -67,15 +70,25 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
     template_name = "team/list_all.html"
 
     @cached_property
-    def country_codes(self) -> list[str]:
-        return sorted(
-            set(
-                Team.objects.filter(league__tournament=self.tournament).values_list(
-                    "country", flat=True
-                )
-            )
-            - {""}
-        )
+    def affiliation_league_ids(self) -> set[int]:
+        """The leagues whose teams' regions this user may see (they are not public)."""
+        return {
+            league.pk
+            for league in self.tournament.leagues.all()
+            if Cap.TEAMS_AFFILIATION_VIEW in self.staff.caps(league)
+        }
+
+    @cached_property
+    def region_slugs(self) -> list[str]:
+        """The regions the teams in ``affiliation_league_ids`` carry, in the fixed region order."""
+        used = {
+            slug
+            for regions in Team.objects.filter(
+                league_id__in=self.affiliation_league_ids
+            ).values_list("regions", flat=True)
+            for slug in regions
+        }
+        return [slug for slug in REGIONS if slug in used]
 
     def inspection_applies(self, league) -> bool:
         """The inspection filter is for inspectors, on one soccer league with an inspection profile."""
@@ -98,8 +111,8 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
             chosen["league"] = league_clean(raw)
             return chosen["league"]
 
-        def country(raw):
-            return raw.upper() if raw.upper() in self.country_codes else None
+        def region(raw):
+            return raw if raw in self.region_slugs else None
 
         def inspection(raw):
             applies = self.inspection_applies(chosen.get("league"))
@@ -110,7 +123,7 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
             fields={
                 "league": league,
                 "q": clean_text,
-                "country": country,
+                "region": region,
                 "inspection": inspection,
             },
         )
@@ -130,9 +143,13 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
             teams = teams.filter(league=values["league"])
         if "q" in values:
             teams = teams.filter(name__icontains=values["q"])
-        if "country" in values:
-            teams = teams.filter(country=values["country"])
         teams = list(teams)
+        if "region" in values:
+            teams = [
+                t
+                for t in teams
+                if t.league_id in self.affiliation_league_ids and values["region"] in t.regions
+            ]
 
         # The inspection control and column exist only where the filter applies.
         picked = values.get("league")
@@ -158,7 +175,7 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
             groups.setdefault(team.league, []).append(team)
 
         total = all_teams.count()
-        country_names = {code: countries.name(code) for code in self.country_codes}
+        region_names = {slug: REGIONS[slug].name for slug in self.region_slugs}
         ctx.update(
             filter_bar_context(
                 self.filter_spec,
@@ -167,7 +184,7 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
                 total=total,
                 noun="team",
                 choices=(
-                    ("country", "Country", country_names),
+                    ("region", "Region", region_names),
                     ("inspection", "Inspection", INSPECTION_LABELS),
                 ),
             ),
@@ -177,7 +194,7 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
             ],
             total_count=total,
             leagues=self.tournament.leagues.order_by("order", "abbrev"),
-            country_choices=list(country_names.items()),
+            region_choices=list(region_names.items()),
             inspection_choices=list(INSPECTION_LABELS.items()),
             show_inspection=show_inspection,
             # Empty roster: the leagues this user can add a team to (none: create one).
@@ -334,19 +351,11 @@ class TeamScheduleView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
     template_name = "team/schedule.html"
 
     def get_context_data(self, **kwargs):
-        from django.shortcuts import get_object_or_404
-
-        from core.team_schedule import team_schedule
-
         ctx = super().get_context_data(**kwargs)
         team = get_object_or_404(Team, pk=self.kwargs["team_pk"], league=self.league)
-        from core.models import NotificationSettings
-
-        follow_on = (
-            not self.tournament.is_archived
-            and NotificationSettings.objects.filter(
-                tournament=self.tournament, enabled=True, public_follow_enabled=True
-            ).exists()
+        ctx.update(
+            team=team,
+            schedule=team_schedule(team, public=True),
+            follow_enabled=not self.tournament.is_archived and follows_on(self.tournament),
         )
-        ctx.update(team=team, schedule=team_schedule(team, public=True), follow_enabled=follow_on)
         return ctx

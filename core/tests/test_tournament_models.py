@@ -9,6 +9,7 @@ from django.db import IntegrityError
 from core import models as core_models
 from core.models import (
     JOIN_CODE_ALPHABET,
+    JoinLink,
     Tournament,
     VolunteerRequest,
     normalize_join_code,
@@ -133,41 +134,48 @@ class TestJoinCode:
     def test_alphabet_has_no_lookalikes(self):
         assert not set("01OIL") & set(JOIN_CODE_ALPHABET)
 
-    def test_rotate_draws_a_fresh_code_and_disable_clears_it(self):
+    def test_a_link_draws_a_fresh_code_and_rotate_replaces_it(self):
         tournament = TournamentFactory()
-        first = tournament.rotate_join_code()
+        link = JoinLink.create_for(tournament, label="Helpers")
+        first = link.code
         assert len(first) == 8
         assert set(first) <= set(JOIN_CODE_ALPHABET)
-        tournament.refresh_from_db()
-        assert tournament.join_code == first
-        second = tournament.rotate_join_code()
-        assert second != first
-        tournament.disable_join()
-        tournament.refresh_from_db()
-        assert tournament.join_code is None
+        assert (link.label, link.auto_approve, link.active, link.role_keys) == (
+            "Helpers",
+            False,
+            True,
+            [],
+        )
+        second = link.rotate()
+        link.refresh_from_db()
+        assert second != first and link.code == second
 
-    def test_rotate_retries_when_the_code_is_taken(self, monkeypatch):
-        TournamentFactory().rotate_join_code()
-        taken = Tournament.objects.get(join_code__isnull=False).join_code
+    def test_rotate_turns_a_disabled_link_back_on(self):
+        link = JoinLink.create_for(TournamentFactory(), active=False)
+        link.rotate()
+        link.refresh_from_db()
+        assert link.active
+
+    def test_a_tournament_may_have_several_links(self):
+        tournament = TournamentFactory()
+        one = JoinLink.create_for(tournament, label="Referees")
+        two = JoinLink.create_for(tournament, label="Helpers Saturday")
+        assert one.code != two.code
+        assert list(tournament.join_links.all()) == [one, two]
+
+    def test_create_retries_when_the_code_is_taken(self, monkeypatch):
+        taken = JoinLink.create_for(TournamentFactory()).code
         draws = iter([taken, "ABCDEFGH"])
         monkeypatch.setattr(core_models, "generate_join_code", lambda: next(draws))
-        tournament = TournamentFactory()
-        assert tournament.rotate_join_code() == "ABCDEFGH"
+        assert JoinLink.create_for(TournamentFactory()).code == "ABCDEFGH"
 
-    def test_rotate_gives_up_after_repeated_clashes(self, monkeypatch):
-        other = TournamentFactory()
-        other.rotate_join_code()
-        monkeypatch.setattr(core_models, "generate_join_code", lambda: other.join_code)
+    def test_create_gives_up_after_repeated_clashes(self, monkeypatch):
+        taken = JoinLink.create_for(TournamentFactory()).code
+        monkeypatch.setattr(core_models, "generate_join_code", lambda: taken)
         tournament = TournamentFactory()
         with pytest.raises(IntegrityError, match="unused join code"):
-            tournament.rotate_join_code()
-        tournament.refresh_from_db()
-        assert tournament.join_code is None
-
-    def test_many_tournaments_may_have_joining_off(self):
-        TournamentFactory()
-        TournamentFactory()
-        assert Tournament.objects.filter(join_code__isnull=True).count() >= 2
+            JoinLink.create_for(tournament)
+        assert not tournament.join_links.exists()
 
     @pytest.mark.parametrize(
         ("raw", "expected"),

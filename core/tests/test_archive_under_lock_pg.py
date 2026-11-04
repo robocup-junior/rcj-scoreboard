@@ -283,7 +283,6 @@ def test_contact_edit_cannot_restore_data_after_the_archive_purge(host_client, l
     kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": team.pk}
     data = {
         "name": "Wolves",
-        "country": "SK",
         "contacts-TOTAL_FORMS": "1",
         "contacts-INITIAL_FORMS": "1",
         "contacts-0-id": str(contact.pk),

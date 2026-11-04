@@ -378,3 +378,47 @@ def test_negative_past_events_are_rejected(tour):
 def test_three_or_more_counts_as_experienced(level, experienced):
     referee = RefereeFactory.build(experience_level=None if level is None else Decimal(level))
     assert referee.is_experienced is experienced
+
+
+# --- R32: "can referee" versus "wants to referee" ---------------------------------------------
+
+
+def _wants(referee):
+    return dict(referee.league_eligibilities.values_list("league__abbrev", "wants"))
+
+
+def test_the_form_saves_can_and_want_per_league(tour, referee):
+    ir = LeagueFactory(tournament=tour, abbrev="IR")
+    vis = LeagueFactory(tournament=tour, abbrev="VIS")
+    ev3 = LeagueFactory(tournament=tour, abbrev="EV3")
+    form = RefereeForm(
+        data=_data(leagues=[ir.pk, vis.pk], wanted_leagues=[vis.pk, ev3.pk]),
+        instance=referee,
+        tournament=tour,
+    )
+    assert form.is_valid(), form.errors
+    form.save()
+    form.sync_eligibility(referee)
+    # Wanting EV3 also makes them able to referee it.
+    assert _wants(referee) == {"IR": False, "VIS": True, "EV3": True}
+
+
+def test_editing_changes_wants_without_recreating_rows(tour, referee):
+    ir = LeagueFactory(tournament=tour, abbrev="IR")
+    row = RefereeLeagueEligibilityFactory(referee=referee, league=ir)  # a pre-split row: both
+    assert row.wants is True
+    form = RefereeForm(data=_data(leagues=[ir.pk]), instance=referee, tournament=tour)
+    assert form.is_valid(), form.errors
+    form.sync_eligibility(referee)
+    row.refresh_from_db()
+    assert row.wants is False
+
+
+def test_the_form_prefills_wanted_leagues_from_the_wants_flag(tour, referee):
+    ir = LeagueFactory(tournament=tour, abbrev="IR")
+    vis = LeagueFactory(tournament=tour, abbrev="VIS")
+    RefereeLeagueEligibilityFactory(referee=referee, league=ir, wants=True)
+    RefereeLeagueEligibilityFactory(referee=referee, league=vis, wants=False)
+    form = RefereeForm(instance=referee, tournament=tour)
+    assert list(form.fields["wanted_leagues"].initial) == [ir.pk]
+    assert set(form.fields["leagues"].initial) == {ir.pk, vis.pk}

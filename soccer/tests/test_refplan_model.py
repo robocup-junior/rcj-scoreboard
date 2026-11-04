@@ -337,3 +337,30 @@ def test_a_big_event_is_planned_one_day_at_a_time_within_the_time_cap():
         for r_id, n in result.counts.items():  # earlier days count as fixed context
             fixed_count[r_id] = fixed_count.get(r_id, 0) + n
         assert len(result.assignments) == 144
+
+
+# --- R32: a referee who can but does not want a league is used with a lower preference ----------
+
+
+def test_a_referee_who_wants_the_league_is_preferred_over_one_who_only_can():
+    matches = [match(1, 0, lo=1, hi=1)]
+    refs = [ref(1, 2), ref(2, 2)]
+    weights = Weights(workload=0, importance_extra=0, preference=500)
+    result = run(matches, refs, unwanted={(1, 1)}, weights=weights)
+    assert members(result, 1) == [2]
+    result = run(matches, refs, unwanted={(2, 1)}, weights=weights)
+    assert members(result, 1) == [1]
+
+
+def test_a_can_only_referee_is_still_used_when_nobody_else_can_take_the_match():
+    matches = [match(1, 0, lo=1, hi=1)]
+    refs = [ref(1, 2)]
+    result = run(matches, refs, unwanted={(1, 1)})
+    assert result.understaffed == [] and members(result, 1) == [1]
+
+
+def test_wishes_do_not_outweigh_staffing_a_match():
+    matches = [match(1, 0, lo=2, hi=2)]
+    refs = [ref(1, 2), ref(2, 2)]
+    result = run(matches, refs, unwanted={(1, 1), (2, 1)})
+    assert result.understaffed == [] and members(result, 1) == [1, 2]
