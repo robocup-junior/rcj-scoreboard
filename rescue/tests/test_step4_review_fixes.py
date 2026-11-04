@@ -398,3 +398,14 @@ def test_the_hand_in_labels_are_tied_to_their_inputs(client, tournament, league)
         )
     ).content.decode()
     assert 'for="q-link"' in page and 'id="q-link"' in page
+
+
+# V4-27 -----------------------------------------------------------------------------------
+
+
+def test_the_reverse_guard_names_the_migrations_it_belongs_to():
+    import importlib
+
+    migration = importlib.import_module("rescue.migrations.0006_document_config_required")
+    source = importlib.import_module("inspect").getsource(migration.refuse_if_soccer_materials)
+    assert "rescue.0004-0006" in source and "rescue.0003" not in source
