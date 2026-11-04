@@ -3,34 +3,6 @@ from django.conf import settings
 from django.db import migrations, models
 
 
-def codes_to_links(apps, schema_editor):
-    """The tournament's single join code becomes one join link, same code (printed QR codes keep
-    working). It auto-approves with no roles: that is exactly what the code did before, so nothing
-    new is granted and nobody who used to join at once now has to wait."""
-    Tournament = apps.get_model("core", "Tournament")
-    JoinLink = apps.get_model("core", "JoinLink")
-    for tournament in Tournament.objects.exclude(join_code__isnull=True).exclude(join_code=""):
-        JoinLink.objects.create(
-            tournament=tournament,
-            label="Referees",
-            code=tournament.join_code,
-            role_keys=[],
-            auto_approve=True,
-            active=True,
-        )
-
-
-def links_to_codes(apps, schema_editor):
-    """Back: the oldest active link's code is the tournament's code again."""
-    Tournament = apps.get_model("core", "Tournament")
-    JoinLink = apps.get_model("core", "JoinLink")
-    for tournament in Tournament.objects.all():
-        link = JoinLink.objects.filter(tournament=tournament, active=True).order_by("id").first()
-        if link is not None:
-            tournament.join_code = link.code
-            tournament.save(update_fields=["join_code"])
-
-
 class Migration(migrations.Migration):
 
     dependencies = [
@@ -65,7 +37,6 @@ class Migration(migrations.Migration):
             name='join_link',
             field=models.ForeignKey(blank=True, help_text='The join link they came through, if any.', null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='volunteer_requests', to='core.joinlink'),
         ),
-        migrations.RunPython(codes_to_links, links_to_codes),
         migrations.RemoveField(
             model_name='tournament',
             name='join_code',

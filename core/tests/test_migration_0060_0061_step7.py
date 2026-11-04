@@ -1,4 +1,4 @@
-"""Step 7 migrations: the join code becomes a join link, Team.country becomes a region,
+"""Step 7 migrations: the old join code is dropped (no join link), Team.country becomes a region,
 and an existing referee league preference becomes both "can" and "want"."""
 
 import logging
@@ -38,29 +38,24 @@ def _tournament(apps, slug, **extra):
     )
 
 
-def test_the_single_join_code_becomes_one_link_with_the_same_code(old_apps):
-    on = _tournament(old_apps, "on", join_code="ABCD2345")
-    _tournament(old_apps, "off")
+def test_old_join_codes_are_dropped_and_no_join_link_is_made(old_apps):
+    """No active codes existed, so old codes are simply invalid: no JoinLink is created."""
+    _tournament(old_apps, "on", join_code="ABCD2345")
 
     new_apps = _migrate(AFTER)
 
-    JoinLink = new_apps.get_model("core", "JoinLink")
-    link = JoinLink.objects.get()  # the tournament without a code gets none
-    assert (link.tournament_id, link.code, link.active) == (on.pk, "ABCD2345", True)
-    # Exactly what the code did before: join at once, no roles.
-    assert (link.auto_approve, link.role_keys, link.label) == (True, [], "Referees")
+    assert not new_apps.get_model("core", "JoinLink").objects.exists()
+    fields = {f.name for f in new_apps.get_model("core", "Tournament")._meta.fields}
+    assert "join_code" not in fields
 
 
-def test_the_join_link_migration_reverses_to_the_code(old_apps):
-    on = _tournament(old_apps, "on", join_code="ABCD2345")
-    new_apps = _migrate(AFTER)
-    new_apps.get_model("core", "JoinLink").objects.create(
-        tournament_id=on.pk, label="Later", code="ZZZZ2222", active=True
-    )
+def test_the_join_code_column_comes_back_empty_on_reverse(old_apps):
+    _tournament(old_apps, "on", join_code="ABCD2345")
+    _migrate(AFTER)
 
     back = _migrate(BEFORE)
 
-    assert back.get_model("core", "Tournament").objects.get(pk=on.pk).join_code == "ABCD2345"
+    assert back.get_model("core", "Tournament").objects.get(slug="on").join_code in (None, "")
 
 
 def _team(apps, tournament, name, country, regions=None):
