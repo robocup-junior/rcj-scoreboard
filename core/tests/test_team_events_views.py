@@ -121,7 +121,9 @@ def test_overlap_asks_for_confirmation_then_saves(host_client, tournament, team)
     create = url("team_event_create", tournament)
     response = host_client.post(create, payload(tournament, teams=[team.pk]))
     assert response.status_code == 400
-    assert b"This overlaps something" in response.content and b"Presentation" in response.content
+    assert (
+        b"This needs your confirmation" in response.content and b"Presentation" in response.content
+    )
     assert TeamEvent.objects.count() == 1
     response = host_client.post(create, payload(tournament, teams=[team.pk], confirm_overlaps="1"))
     assert response.status_code == 302 and TeamEvent.objects.count() == 2
@@ -258,7 +260,7 @@ def test_series_with_a_clash_shows_warnings_and_confirms(host_client, tournament
     event(tournament, teams=[team], name="Presentation")
     series = url("team_event_series", tournament)
     response = host_client.post(series, series_payload(tournament, teams=[team.pk]))
-    assert b"This overlaps something" in response.content
+    assert b"This needs your confirmation" in response.content
     assert b"Create 1 draft" not in response.content
     response = host_client.post(
         series, series_payload(tournament, teams=[team.pk], confirm_overlaps="1")

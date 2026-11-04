@@ -38,14 +38,17 @@ class Urgency(IntEnum):
     OVERDUE = 0
     NOW = 1
     TODAY = 2
-    BEFORE_EVENT = 3
-    NO_DATE = 4
+    #: Work for the event's days (results, once matches run), before it starts or as it runs.
+    DURING_EVENT = 3
+    BEFORE_EVENT = 4
+    NO_DATE = 5
 
 
 URGENCY_LABELS = {
     Urgency.OVERDUE: "Overdue",
     Urgency.NOW: "Now",
     Urgency.TODAY: "Today",
+    Urgency.DURING_EVENT: "During the event",
     Urgency.BEFORE_EVENT: "Before the event",
     Urgency.NO_DATE: "No date",
 }
@@ -75,6 +78,8 @@ class TodoItem:
     #: False while something earlier blocks it; such an item is never the next step.
     ready: bool = True
     dismissed: bool = False
+    #: Belongs to the event's running (results), not to the set-up before it.
+    during_event: bool = False
     #: The tournament's zone, for "Today" (the local calendar day).
     tz: tzinfo = field(default=UTC, compare=False, repr=False)
 
@@ -101,6 +106,8 @@ class TodoItem:
             return Urgency.NOW
         if self.due.astimezone(self.tz).date() == now.astimezone(self.tz).date():
             return Urgency.TODAY
+        if self.during_event:
+            return Urgency.DURING_EVENT
         return Urgency.BEFORE_EVENT
 
     def actionable_by(self, staff) -> bool:

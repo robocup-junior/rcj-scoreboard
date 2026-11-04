@@ -35,10 +35,10 @@ from soccer.scheduling import (
 NO_TABLE = "field:none"
 
 _PROBLEM_TEXT = {
-    schedule_problems.FIELD_OVERLAP: "Overlaps another match on this table",
-    schedule_problems.TEAM_OVERLAP: "A team plays two matches at once",
-    schedule_problems.TEAM_REST: "A team has less rest than the league allows",
-    schedule_problems.REFEREE_OVERLAP: "A referee is on two matches at once",
+    schedule_problems.FIELD_OVERLAP: "Field used by two matches at once",
+    schedule_problems.TEAM_OVERLAP: "Team plays two matches at once",
+    schedule_problems.TEAM_REST: "Team gets less rest than the league allows",
+    schedule_problems.REFEREE_OVERLAP: "Referee is on two matches at once",
     schedule_problems.BLOCKED_PERIOD: "During a blocked period",
     schedule_problems.BEFORE_FEEDERS: "Starts before the match that feeds it ends",
 }
@@ -121,7 +121,7 @@ def candidate_slots(match, ctx) -> list[Candidate]:
                             for b in blocked_overlaps(placement, state)
                         ]
                         if rest_shortfalls(placement, state):
-                            reasons.append("Less team rest than the league allows")
+                            reasons.append("Team gets less rest than the league allows")
                         if feeder_end is not None and start < feeder_end:
                             reasons.append("Starts before the match that feeds it ends")
                     found.append(

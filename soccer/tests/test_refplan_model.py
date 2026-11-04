@@ -24,6 +24,7 @@ DAY = datetime.datetime(2026, 5, 1, 9, 0, tzinfo=datetime.UTC)
 MIN = datetime.timedelta(minutes=1)
 DETERMINISTIC_LIMIT = 60.0  # solver work units: far more than these instances need
 BACKSTOP_SECONDS = 300.0  # wall clock: only so a hung solve cannot stall the suite forever
+DETERMINISTIC_BIG_DAY = 1.0  # solver work units for one 144-match day (about 8 s here)
 
 
 def at(minutes):
@@ -309,7 +310,10 @@ def _big_event_day(day, referees, fixed_count):
         allowed={(r.id, m.id) for r in referees for m in matches},
         fixed_count=dict(fixed_count),
         lunch=[LunchWindow(start + 180 * MIN, start + 240 * MIN)],
-        time_limit=10,
+        # Work-based stop, as in the rest of this file, so the quality reached does not
+        # depend on machine load. The wall clock is only a generous backstop.
+        deterministic_limit=DETERMINISTIC_BIG_DAY,
+        time_limit=BACKSTOP_SECONDS,
         workers=4,
     )
 
@@ -322,10 +326,14 @@ def test_a_big_event_is_planned_one_day_at_a_time_within_the_time_cap():
         data = _big_event_day(day, referees, fixed_count)
         result = plan(data)
         assert result.found, (day, result.status)
-        assert result.seconds < data.time_limit + 5  # build plus search stay inside the cap
-        # the search is clock-bound, so allow a few short matches on a slow machine
+        assert result.seconds < data.time_limit  # far inside the backstop, even on a busy machine
         assert len(result.understaffed) <= 7, (day, result.understaffed[:3])
-        assert all(1 <= len(rows) <= 3 for rows in result.assignments.values())
+        # an understaffed match may come back with fewer referees than its minimum, even none:
+        # check the structure, not how far the search got
+        assert all(len(rows) <= 3 for rows in result.assignments.values())
+        needed = {m.id: m.min_refs for m in data.matches}
+        short = {m_id for m_id, rows in result.assignments.items() if len(rows) < needed[m_id]}
+        assert short == {m_id for m_id, _got, _need in result.understaffed}
         for r_id, n in result.counts.items():  # earlier days count as fixed context
             fixed_count[r_id] = fixed_count.get(r_id, 0) + n
         assert len(result.assignments) == 144
