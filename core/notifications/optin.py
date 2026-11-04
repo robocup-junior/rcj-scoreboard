@@ -13,7 +13,9 @@ from django.utils import timezone
 
 from core.models import (
     NotificationOptIn,
+    NotificationRecipientState,
     NotificationSettings,
+    NotifiedItemState,
     OutboundEmail,
     Team,
     TeamContact,
@@ -52,12 +54,33 @@ def record_optin(
             found = NotificationOptIn.objects.get(tournament=tournament, email__iexact=email)
     if found.active:
         return found, False
-    found.opted_out_at = None
-    found.opted_in_at = timezone.now()
-    found.source, found.recorded_by, found.consent_note = source, recorded_by, note
-    found.reminders, found.changes = reminders, changes
-    found.save()
+    with transaction.atomic():
+        forget_pending(found)
+        found.opted_out_at = None
+        found.opted_in_at = timezone.now()
+        found.source, found.recorded_by, found.consent_note = source, recorded_by, note
+        found.reminders, found.changes = reminders, changes
+        found.save()
     return found, True
+
+
+def forget_pending(optin: NotificationOptIn) -> None:
+    """On opting in again: drop what the planner was tracking for this address and the
+    reminders and change notices not yet sent. The address is then baselined from the
+    schedule as it is now, not told about everything that changed while it was opted out."""
+    email = optin.email
+    NotifiedItemState.objects.filter(
+        tournament_id=optin.tournament_id, email__iexact=email, channel=optin.channel
+    ).delete()
+    NotificationRecipientState.objects.filter(
+        tournament_id=optin.tournament_id, email__iexact=email, channel=optin.channel
+    ).delete()
+    OutboundEmail.objects.filter(
+        tournament_id=optin.tournament_id,
+        to_email__iexact=email,
+        kind__in=[OutboundEmail.Kind.REMINDER, OutboundEmail.Kind.CHANGE],
+        status=OutboundEmail.Status.QUEUED,
+    ).delete()
 
 
 def opt_out(optin: NotificationOptIn) -> bool:

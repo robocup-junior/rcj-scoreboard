@@ -552,3 +552,18 @@ def test_one_failing_tournament_does_not_stop_the_others(world, monkeypatch):
         plan_all(at(13, 40))
     assert set(seen) == {world.tournament.pk, other.pk}
     assert len(seen) == 2
+
+
+def test_opting_in_again_baselines_instead_of_reporting_changes_made_while_opted_out(world):
+    plan(world, at(8))
+    optins.opt_out(NotificationOptIn.objects.get())
+    plan(world, at(9))
+    raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(15, 0))
+    optins.record_optin(world.tournament, "h@example.test", source="self")
+    plan(world, at(9, 30))
+    assert not deliveries("change")
+    assert not deliveries()
+    raw(Match.objects.filter(pk=world.match.pk)).update(scheduled_start=at(16, 0))
+    plan(world, at(9, 40))
+    plan(world, at(9, 50))  # the batch window (10 minutes) has passed
+    assert deliveries("change").count() == 1
