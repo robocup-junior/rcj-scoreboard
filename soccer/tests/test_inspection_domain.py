@@ -7,6 +7,7 @@ import pytest
 from auditlog.registry import auditlog
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
+from django.urls import reverse
 
 from core.models import League
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
@@ -258,3 +259,14 @@ class TestConditionalStatus:
                 False,
                 None,
             ]
+
+
+@pytest.mark.django_db
+def test_a_choice_measurement_shows_its_answer_in_str_and_admin(admin_client):
+    inspection = InspectionFactory(inspection_date=DAY)
+    kicker = InspectionMeasurement.objects.create(
+        inspection=inspection, criterion_key="kicker_compliant", value_choice="yes"
+    )
+    assert str(kicker) == "kicker_compliant = yes"
+    page = admin_client.get(reverse("admin:soccer_inspectionmeasurement_changelist")).content
+    assert b'class="field-value_choice">yes<' in page

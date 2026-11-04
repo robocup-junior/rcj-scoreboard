@@ -431,7 +431,12 @@ class InspectionMeasurement(models.Model):
         ]
 
     def __str__(self):
-        value = self.value_number if self.value_number is not None else self.value_bool
+        if self.value_number is not None:
+            value = self.value_number
+        elif self.value_bool is not None:
+            value = self.value_bool
+        else:
+            value = self.value_choice or None
         return f"{self.criterion_key} = {value}"
 
 
