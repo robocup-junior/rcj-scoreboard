@@ -8,6 +8,7 @@ advanced into at all comes from ``services.advance.advance_state`` for the leagu
 step alike. Each write commits on its own, so a later failure keeps earlier writes."""
 
 from dataclasses import dataclass, field, replace
+from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.shortcuts import redirect
@@ -443,9 +444,13 @@ class AdvanceGenerateView(_Wizard, StageGenerateFixturesView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx["edit_params"] = _edit_params(self.request.GET)
+        # The Generate form posts the edits back: after a stale or failed Generate the page
+        # is rendered from that POST, and its hidden fields must still carry them.
+        params = self.request.POST if self.request.method == "POST" else self.request.GET
+        edit_params = _edit_params(params)
+        ctx["edit_params"] = edit_params
         ctx["back_url"] = self.url("soccer:advance_pairings") + (
-            "?" + self.request.GET.urlencode() if self.request.GET else ""
+            "?" + urlencode(edit_params) if edit_params else ""
         )
         return ctx
 

@@ -57,3 +57,23 @@ def test_v1_4_reset_to_source_ignores_rows_planned_ahead(host_client, league):
 
     MatchFactory(stage=first)  # a real fixture: now it refuses
     assert host_client.get(url).status_code == 302
+
+
+def test_v1_7_generate_keeps_the_hand_edits_after_a_stale_re_render(host_client, advanceable):
+    from soccer.tests.test_advance_wizard import _hidden, _team, _teams_step, _url
+
+    target = advanceable(n=6, size=4)
+    _teams_step(host_client, target, "Team1", "Team2", "Team3", "Team4")
+    gen_url = _url(target, "soccer:advance_generate")
+    benched = _team(target, "Team2").pk
+    html = host_client.get(gen_url, {"bench": benched}).content.decode()
+    fields = _hidden(html)
+    assert fields["bench"] == [str(benched)]
+    # The stage changes after the host looked, so the fingerprint is stale.
+    _teams_step(host_client, target, "Team1", "Team2", "Team3", "Team5")
+
+    response = host_client.post(gen_url, fields)
+
+    assert response.status_code == 200
+    assert not Match.objects.filter(stage=target).exists()
+    assert _hidden(response.content.decode())["bench"] == [str(benched)]
