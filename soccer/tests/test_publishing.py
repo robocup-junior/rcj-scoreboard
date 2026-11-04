@@ -522,3 +522,14 @@ def test_the_todo_list_links_unpublished_matches_to_the_publish_table(world):
     assert todo.url == url("stage_publish", world) and not todo.done and not todo.required
     publishing.set_visibility(world.t, list(Match.objects.values_list("pk", flat=True)), "publish")
     assert item().done
+
+
+def test_the_publish_table_shows_the_tournament_local_time_with_a_zone_label(host_client, world):
+    """W-27: 10:00 UTC on 14 March 2030 is 11:00 in Berlin; the table must not show UTC."""
+    world.t.timezone = "Europe/Berlin"
+    world.t.save()
+    world.match(0, home_team=world.mine, away_team=world.rival, label="SF1")
+    html = host_client.get(url("stage_publish", world)).content.decode()
+    assert "Thu 11:00" in html
+    assert "Thu 10:00" not in html
+    assert "(Europe/Berlin)" in html

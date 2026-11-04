@@ -14,7 +14,7 @@
         <h1 class="display-title">
           {{ tournament.name }}{% if league %} <span class="display-sub">· {{ league.name }}</span>{% endif %}
         </h1>
-        <div class="display-updated">Next matches · updated {{ generated_at|date:"H:i" }}</div>
+        <div class="display-updated">Next matches · updated {{ generated_at|date:"H:i T" }}</div>
       </header>
 
       {% if now_playing %}
