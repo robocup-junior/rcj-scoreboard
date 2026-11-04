@@ -85,13 +85,13 @@ def plan_round_robin(stage, config, roster=None) -> FixtureProposal:
     )
 
 
-def generate_round_robin(stage, *, actor=None, fingerprint=None, edits=None):
+def generate_round_robin(stage, *, actor=None, fingerprint=None, edits=None, confirmed_kinds=None):
     """Generate every round-robin match for ``stage`` inside one locked transaction."""
     with transaction.atomic(), actor_context(actor):
         stage, config = lock_stage(stage, STAGE_TYPE_ROUND_ROBIN, supported=SUPPORTED_RR_LEGS)
         assert_no_existing_matches(stage)
         result = review(stage, config, plan_round_robin, load_roster(stage, for_update=True), edits)
-        matches = commit_review(stage, result, edits, fingerprint)
+        matches = commit_review(stage, result, edits, fingerprint, confirmed_kinds)
     return matches
 
 

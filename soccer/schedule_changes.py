@@ -94,6 +94,8 @@ class ScheduleChange:
     duration: datetime.timedelta | None | object = KEEP_SLOT
     # A new hand-set importance (0 to 1), ``None`` to work it out again, or ``KEEP_SLOT``.
     importance: float | None | object = KEEP_SLOT
+    # Referees this change adds are pinned (a hand assignment) unless a machine pick says not.
+    pin_referees: bool = True
 
 
 def placement_conflicts(placement, state, *, allow_unconfigured_field=False):
@@ -251,7 +253,13 @@ def _fresh_changes(changes):
                 match.previous_importance = match.importance_override
                 match.importance_override = change.importance
             placements.append(
-                PlannedPlacement(match, change.start, pitch, _assignments(change, match))
+                PlannedPlacement(
+                    match,
+                    change.start,
+                    pitch,
+                    _assignments(change, match),
+                    pin_new=change.pin_referees,
+                )
             )
     if errors:
         raise ScheduleChangeError(errors, stale=True)
@@ -625,7 +633,7 @@ def _apply_changes(
             # bulk_create skips auditlog's signals; log the new rows like assign_referee does.
             added = MatchReferee.objects.bulk_create(
                 [
-                    MatchReferee(match=match, referee=ref, role=role, pinned=True)
+                    MatchReferee(match=match, referee=ref, role=role, pinned=placement.pin_new)
                     for ref, role in placement.assignments
                     if before.get(ref.pk) != role
                 ]

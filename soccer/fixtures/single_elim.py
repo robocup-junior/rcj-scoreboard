@@ -234,7 +234,7 @@ def plan_single_elim(stage, *, actor=None):
         ]
 
 
-def generate_single_elim(stage, *, actor=None, fingerprint=None, edits=None):
+def generate_single_elim(stage, *, actor=None, fingerprint=None, edits=None, confirmed_kinds=None):
     """Generate the whole bracket for ``stage`` inside one locked transaction.
 
     A bracket planned ahead (``plan_single_elim``) is filled by label instead: the seeds
@@ -258,7 +258,7 @@ def generate_single_elim(stage, *, actor=None, fingerprint=None, edits=None):
             stage, config, propose_single_elim, load_roster(stage, for_update=True), edits
         )
         roster = result.proposal.roster
-        matches = commit_review(stage, result, edits, fingerprint)
+        matches = commit_review(stage, result, edits, fingerprint, confirmed_kinds)
         if matches.deleted or matches.changed:
             logger.info(
                 "Planned bracket filled: stage=%s (pk=%s) deleted=%s changed=%s",
