@@ -359,3 +359,15 @@ def test_only_a_host_moves_the_wizard_cursor(started, rf):
         request = rf.get("/")
         request.user = make_caller(role, started)
         assert wizard.on_step(request, started, "leagues") is moves, role
+
+
+def test_a_change_builds_on_the_stored_state_not_a_stale_copy(started):
+    # V5-15: two tabs: the second tab's tournament object is older than the row.
+    from core.models import Tournament
+
+    stale = Tournament.objects.get(pk=started.pk)
+    wizard.mark(started, "teams", wizard.DONE)  # another tab saved
+    wizard.save_series_meta(stale, {"7": {"groups": 3}})
+    fresh = Tournament.objects.get(pk=started.pk)
+    assert wizard.status(fresh, "teams") == wizard.DONE
+    assert wizard.series_meta(fresh) == {"7": {"groups": 3}}

@@ -315,8 +315,28 @@ def _save(tournament, data: dict) -> None:
     tournament.save(update_fields=["setup_wizard", "updated_at"])
 
 
+def _fresh_state(tournament) -> dict:
+    """The stored wizard state, read again under a row lock: the in-memory tournament may be
+    older than the row (another tab saved since the page loaded), and a change must build on
+    what is stored (V5-15)."""
+    from django.db import transaction
+
+    from core.models import Tournament
+
+    if tournament.pk is None:
+        return state(tournament)
+    with transaction.atomic():
+        stored = (
+            Tournament.objects.select_for_update()
+            .filter(pk=tournament.pk)
+            .values_list("setup_wizard", flat=True)
+            .first()
+        )
+    return stored if isinstance(stored, dict) else {}
+
+
 def _update(tournament, **changes) -> dict:
-    data = dict(state(tournament))
+    data = dict(_fresh_state(tournament))
     steps = dict(data.get("steps", {}))
     for key, value in changes.pop("steps", {}).items():
         if value:
