@@ -30,7 +30,6 @@ from core.forms.tournament import StageEntryBulkFormSet, StageEntryForm, blank_i
 from core.mixins import (
     CapabilityRequiredMixin,
     PublicOrMemberMixin,
-    SoccerStageMixin,
     StageScopedMixin,
 )
 from core.models import Stage, StageEntry, StageRound
@@ -673,7 +672,7 @@ class StageUnfreezeView(_EntryPageMixin, View):
         return redirect(self.list_url())
 
 
-class StageContinueChecksView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, View):
+class StageContinueChecksView(CapabilityRequiredMixin, StageScopedMixin, View):
     """What Continue lists before leaving the fixtures page, as of now (``schedule.view``): the
     page asks when the host presses Continue, after any number of moves it did not reload for."""
 
@@ -681,6 +680,8 @@ class StageContinueChecksView(CapabilityRequiredMixin, SoccerStageMixin, StageSc
     http_method_names = ["get", "head", "options"]
 
     def get(self, request, *args, **kwargs):
+        if self.stage.league_app != "soccer":  # other sports keep their plain pages
+            return JsonResponse({"checks": [], "next": {"label": "", "url": ""}})
         label, url = next_destination(self.stage)
         response = JsonResponse(
             {"checks": continue_checks(self.stage), "next": {"label": label, "url": url}}

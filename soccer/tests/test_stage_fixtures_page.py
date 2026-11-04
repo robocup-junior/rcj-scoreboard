@@ -227,7 +227,7 @@ def placed(rr, tournament):
     ]
     ms[0].scheduled_start, ms[0].field = at(tournament, 9), table
     ms[0].save()
-    other = StageFactory(league=rr.league, name="Knockout", order=9, stage_type="single_elim")
+    other = StageFactory(league=rr.league, name="Knockout", order=500, stage_type="single_elim")
     foreign = MatchFactory(
         stage=other,
         home_team=rr.teams[0],
@@ -351,4 +351,5 @@ def test_step_8_can_add_its_own_checks(host_client, placed, monkeypatch):
 def test_the_checks_need_the_schedule_view_and_a_soccer_stage(client_for, public_tournament, rr):
     assert client_for("anon").get(checks_url(rr)).status_code in (302, 403, 404)
     rescue = StageFactory(league=rr.league, league_app="rescue", stage_type="line", order=5)
-    assert client_for("host").get(checks_url(rescue)).status_code == 404
+    # Other sports have nothing to check here: an empty answer, no soccer data.
+    assert client_for("host").get(checks_url(rescue)).json()["checks"] == []
