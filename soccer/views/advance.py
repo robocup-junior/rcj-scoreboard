@@ -132,8 +132,11 @@ class AdvancePreviewView(_WizardView, TemplateView):
         if state.plan is not None:
             entries = active_entries(self.stage)
             fresh = self.request.GET.get("qualifiers") == "1"
-            # Back on the page: the stage's own teams are the selection.
-            resumed = bool(entries) and not fresh
+            # Back on the page: the stage's own teams are the selection, when this page (or
+            # Advance) put them there. Teams entered by hand are not "chosen earlier".
+            config = getattr(self.stage, "soccer_config", None)
+            seeded_here = config is not None and config.auto_seeded_at is not None
+            resumed = bool(entries) and seeded_here and not fresh
             if resumed:
                 ticked = {e.team_id for e in entries}
                 ctx["choices"] = [

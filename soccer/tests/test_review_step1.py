@@ -290,3 +290,18 @@ def test_v1_18_the_indexed_conflict_map_equals_comparing_every_pair(league):
                 expected.setdefault(ref.pk, {})[team.pk] = kinds
     assert found == expected
     assert len(found) >= 3
+
+
+def test_v1_23_only_teams_this_page_chose_count_as_chosen_earlier(host_client, advanceable):
+    from core.tests.factories import StageEntryFactory
+    from soccer.tests.test_advance_wizard import _team, _teams_step, _url
+
+    target = advanceable(n=6, size=4)
+    StageEntryFactory(stage=target, team=_team(target, "Team5"), seed=1)  # entered by hand
+    url = _url(target, "soccer:advance_preview")
+
+    assert b"advance-resumed" not in host_client.get(url).content
+
+    _teams_step(host_client, target, "Team1", "Team2", "Team3", "Team4")
+
+    assert b"advance-resumed" in host_client.get(url).content
