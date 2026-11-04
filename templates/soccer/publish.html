@@ -86,21 +86,32 @@
   <script>
     (function () {
       var button = document.getElementById('publish-selected');
-      function sync() { button.disabled = !document.querySelector('input[name=matches]:checked'); }
-      document.querySelectorAll('input[name=matches], .publish-all').forEach(function (c) {
-        c.addEventListener('change', sync);
+      var verb = document.getElementById('publish-verb');
+      var boxes = document.querySelectorAll('input[name=matches]');
+      function sync() {
+        var n = document.querySelectorAll('input[name=matches]:checked').length;
+        var name = verb.options[verb.selectedIndex].text;
+        button.disabled = n === 0;
+        button.textContent = n ? name + ' (' + n + ' selected)' : name + ' (tick matches first)';
+        document.querySelectorAll('.publish-all').forEach(function (head) {
+          var group = document.querySelectorAll('input.' + head.dataset.group);
+          head.checked = group.length > 0 && Array.prototype.every.call(group, function (c) { return c.checked; });
+        });
+      }
+      boxes.forEach(function (c) { c.addEventListener('change', sync); });
+      verb.addEventListener('change', sync);
+      document.querySelectorAll('.publish-all').forEach(function (head) {
+        head.addEventListener('change', function () {
+          document.querySelectorAll('input.' + head.dataset.group).forEach(function (c) { c.checked = head.checked; });
+          sync();
+        });
       });
       document.getElementById('publish-select-all').addEventListener('click', function () {
-        document.querySelectorAll('input[name=matches], .publish-all').forEach(function (c) { c.checked = true; });
+        boxes.forEach(function (c) { c.checked = true; });
         sync();
       });
       sync();
     })();
-    document.querySelectorAll('.publish-all').forEach(function (box) {
-      box.addEventListener('change', function () {
-        document.querySelectorAll('input.' + box.dataset.group).forEach(function (c) { c.checked = box.checked; });
-      });
-    });
   </script>
   {% endif %}
 {% endblock %}

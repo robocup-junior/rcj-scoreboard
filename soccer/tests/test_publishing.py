@@ -533,3 +533,15 @@ def test_the_publish_table_shows_the_tournament_local_time_with_a_zone_label(hos
     assert "Thu 11:00" in html
     assert "Thu 10:00" not in html
     assert "(Europe/Berlin)" in html
+
+
+def test_the_schedule_page_links_to_publish(host_client, world):
+    world.match(1, home_team=world.mine, away_team=world.rival)
+    html = host_client.get(url("stage_schedule", world)).content.decode()
+    assert url("stage_publish", world) in html
+
+
+def test_the_publish_button_names_the_count_and_header_boxes_enable_it(host_client, world):
+    world.match(1, home_team=world.mine, away_team=world.rival)
+    html = host_client.get(url("stage_publish", world)).content.decode()
+    assert "(tick matches first)" in html and "selected)" in html

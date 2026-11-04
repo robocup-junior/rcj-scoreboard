@@ -838,7 +838,12 @@
     if (!box) return;
     const verb = $('select', box), go = $('button', box);
     const picked = () => selection().filter((s) => s.kind === 'match' && s.item.edit);
-    const sync = () => { go.disabled = picked().length === 0; };
+    const sync = () => {
+      const n = picked().length, name = verb.options[verb.selectedIndex].text;
+      go.disabled = n === 0;
+      go.textContent = n ? `${name} (${n} selected)` : `${name} (select matches first)`;
+    };
+    verb.addEventListener('change', sync);
     root.addEventListener('rcj-calendar-selection', sync);
     go.type = 'button';
     go.addEventListener('click', async () => {
