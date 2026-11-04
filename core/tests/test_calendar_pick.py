@@ -163,7 +163,7 @@ def test_off_grid_needs_a_confirmation_and_is_logged(host_client, tournament, wo
     }
     first = host_client.post(form_url(tournament, mover), data)
     assert first.status_code == 400 and first.context["schedule_needs_confirm"]
-    assert "not on the" in " ".join(first.context["schedule_errors"])
+    assert "unaligned slot" in " ".join(first.context["schedule_errors"])
     mover.refresh_from_db()
     assert mover.scheduled_start is None
     shown = {"confirm_blocked": "1", "confirm_kinds": first.context["schedule_confirm_kinds"]}

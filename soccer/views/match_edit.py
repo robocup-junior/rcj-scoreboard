@@ -45,6 +45,7 @@ from soccer.services.match_writes import (
     resolve_downstream_placeholders_best_effort,
     shadow_validate_match_payload,
 )
+from soccer.services.swiss_auto_pair import auto_pair_next_round
 from soccer.views.referee_app import no_store
 
 logger = logging.getLogger(__name__)
@@ -226,6 +227,11 @@ class MatchEditView(MatchEditAccessMixin, View):
                 f"bracket after {match.code} was not updated. Ask the host to unarchive it."
             )
         messages.success(request, f"Result saved for {match.code}.")
+        if (paired := auto_pair_next_round(match, actor=request.user)) is not None:
+            messages.info(
+                request,
+                f"Round {paired.index} was paired automatically. Place and publish its matches.",
+            )
         return self.dashboard()
 
     @staticmethod

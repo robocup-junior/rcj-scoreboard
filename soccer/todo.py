@@ -324,6 +324,25 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
             ready=summary is not None,
         )
         if stage.stage_type == STAGE_TYPE_SWISS and summary and not summary.round_plan_unknown:
+            config = getattr(stage, "soccer_config", None)
+            if config is not None and config.auto_pair_next_round and summary.current_round > 1:
+                # Rounds from 2 on are paired by the host's setting; placing and publishing
+                # their matches stays manual. Done once the paired round has times.
+                add(
+                    "swiss_round_ready",
+                    5,
+                    title=f"Round {summary.current_round} is paired: place and publish its matches",
+                    hint=(
+                        f"{summary.unscheduled_count} match(es) without a time."
+                        if summary.unscheduled_count
+                        else ""
+                    ),
+                    url=reverse("tournament:stage_autoplace_confirm", kwargs=kw),
+                    cap=Cap.SCHEDULE_EDIT,
+                    required=True,
+                    due=None,
+                    done=not summary.unscheduled_count,
+                )
             if summary.rounds_left:
                 reported = not summary.outstanding_count
                 add(

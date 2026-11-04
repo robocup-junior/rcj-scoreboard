@@ -89,6 +89,7 @@ class SoccerStageConfigAdmin(FrozenOneToOneMixin, admin.ModelAdmin):
         "stage",
         "rr_legs",
         "swiss_rounds",
+        "auto_pair_next_round",
         "se_bracket_size",
         "knockout_format",
         "third_place_match",
