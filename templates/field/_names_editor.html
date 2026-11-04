@@ -1,6 +1,6 @@
-{# The names editor: one text input per field plus draft rows, created on Save. Used by the
+{% comment %} The names editor: one text input per field plus draft rows, created on Save. Used by the
    tournament Fields page, which is also the wizard step "Fields and tables" (one component for
-   both). ``editor`` comes from TournamentFieldListView.editor_context. #}
+   both). ``editor`` comes from TournamentFieldListView.editor_context. {% endcomment %}
 <section class="panel mb-3" aria-labelledby="names-title" data-field-names>
   <div class="panel-title" id="names-title">Fields and tables <span class="muted">· edit the names, then Save</span></div>
   <form method="post" action="{% url 'tournament:field_names_all' slug=tournament.slug %}" class="p-3">
