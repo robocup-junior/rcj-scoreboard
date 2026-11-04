@@ -156,11 +156,11 @@
         const quiet = j.swap && !j.strong && !j.faded && j.warnings.length === 1 && Date.now() < S.silentUntil;
         let ok = quiet;
         if (!quiet) {
-          const neutral = j.swap && !j.strong && j.warnings.length === 1;
+          const neutral = j.swap && !j.strong && !j.faded && j.warnings.length === 1;
           const res = await ask(j.warnings, {
             strong: j.strong, neutral, silence: neutral,
-            title: j.strong ? 'Needs confirmation' : j.swap && neutral ? 'Swap these matches?' : 'Place it anyway?',
-            button: j.swap && neutral ? 'Swap' : j.strong ? 'Place it anyway (red)' : 'Place it anyway',
+            title: j.strong ? 'Needs confirmation' : j.swap ? 'Swap these matches?' : 'Place it anyway?',
+            button: j.swap && neutral ? 'Swap' : j.swap && !j.strong ? 'Swap anyway' : j.strong ? 'Place it anyway (red)' : 'Place it anyway',
           });
           ok = res.ok;
           if (res.silence) S.silentUntil = Date.now() + 300000;

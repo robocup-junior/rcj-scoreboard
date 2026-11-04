@@ -312,6 +312,11 @@ class CalendarSwapView(TournamentLockedPostMixin, _Api):
                 f"{a.code} and {b.code} swap slots: {b.code} goes to {a.field} "
                 f"{self._when(a)}, {a.code} to {b.field} {self._when(b)}."
             ]
+            if faded:
+                lines.append(
+                    "One of these matches is not what you are working on here. "
+                    "It is only shown faded as context."
+                )
             return _ask(
                 lines + verdict.hard + verdict.soft,
                 strong=bool(verdict.hard),

@@ -296,6 +296,16 @@ def test_a_swap_always_asks_and_is_one_audited_operation(host_client, w):
         ).exists()
 
 
+def test_v3_18_a_faded_swap_explains_why_it_asks(host_client, w):
+    url = api("calendar_swap", w.t)
+    r = post(host_client, url, swap_payload(w.m, w.o, faded=True))
+    body = r.json()
+    assert r.status_code == 409 and body["swap"] and body["faded"]
+    assert len(body["warnings"]) == 2 and "faded" in body["warnings"][1]
+    plain = post(host_client, url, swap_payload(w.m, w.o)).json()
+    assert len(plain["warnings"]) == 1 and not plain["faded"]
+
+
 def test_a_swap_with_a_stale_version_changes_nothing(host_client, w):
     payload = swap_payload(w.m, w.o)
     Match.objects.filter(pk=w.o.pk).update(version=5)
