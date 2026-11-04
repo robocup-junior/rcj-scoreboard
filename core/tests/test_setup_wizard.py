@@ -81,7 +81,7 @@ def test_the_old_addresses_redirect_into_the_wizard_steps(host_client, started):
 def test_the_schedule_blocks_step_is_a_stub_pending_a_decision(host_client, started):
     response = host_client.get(_url("setup_step", started, key="blocks"))
     assert response.status_code == 200
-    assert b"not built yet" in response.content
+    assert b"not available yet" in response.content
     for key in ("leagues", "nope"):
         response = host_client.get(_url("setup_step", started, key=key))
         assert response.status_code == 302 and response["Location"] == _url("setup", started)

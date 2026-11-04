@@ -61,7 +61,10 @@ KINDS = [
 ]
 BEST_N = "best_n"
 GROUP_TOP = "group_top"
-INTAKES = [(BEST_N, "Best N of the previous stage"), (GROUP_TOP, "Top K of each group")]
+INTAKES = [
+    (BEST_N, "The best N teams overall"),
+    (GROUP_TOP, "The top K of each group"),
+]
 MAX_GROUPS = 8
 DEFAULT_SWISS_ROUNDS = 5
 

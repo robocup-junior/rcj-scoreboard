@@ -192,7 +192,7 @@ def test_the_fixtures_page_keeps_the_wizard_bar_on_the_stages_step(host_client, 
 def test_the_blocks_step_is_a_stub_with_no_slot_counters(host_client, started):
     _at(started, "blocks")
     html = host_client.get(_url("setup_step", started, key="blocks")).content.decode()
-    assert "waiting for a decision" in html
+    assert "not available yet" in html
     assert "counter" in html and "data-block-counter" not in html
 
 
@@ -240,7 +240,9 @@ def test_choosing_a_mode_saves_the_leagues_profile_with_the_profile_form(host_cl
     assert LeagueInspectionProfile.objects.filter(league=sv).count() == 1
 
 
-def test_not_inspected_switches_inspection_off_also_when_a_profile_exists(host_client, started, two):
+def test_not_inspected_switches_inspection_off_also_when_a_profile_exists(
+    host_client, started, two
+):
     sv, _ = two
     host_client.post(_url("setup_inspection", started), {"mode__SV": "none"})
     assert not LeagueInspectionProfile.objects.filter(league=sv).exists()
@@ -285,7 +287,7 @@ def test_the_hand_in_step_is_the_materials_page_with_a_guide_and_the_bar(host_cl
     for part in (
         "Which materials",
         "The deadline",
-        "Rubric and builder",
+        "The rubric",
         "Who reviews",
         "Send the links",
     ):
@@ -391,3 +393,21 @@ def test_a_renamed_or_moved_event_is_not_made_again(host_client, started):
     host_client.post(_url("setup_breaks_add", started), data)
     assert started.team_events.count() == count
     assert not started.team_events.filter(name="Opening ceremony").exists()
+
+
+def test_first_time_wording_has_no_issue_numbers_or_commands(host_client, started):
+    # V5-22
+    _at(started, "teams")
+    html = host_client.get(_url("team_list_all", started)).content.decode()
+    assert "#524" not in html
+    _at(started, "remind")
+    html = host_client.get(_url("notification_settings", started)).content.decode()
+    assert "send_due_notifications" not in html
+    _at(started, "stages")
+    LeagueFactory(tournament=started, abbrev="SV", league_type="soccer")
+    post = {"add_stage": "SV", "s.SV.0.name": "Swiss", "s.SV.0.kind": "swiss"}
+    html = host_client.post(_url("stage_series", started), post).content.decode()
+    assert ">N or K<" not in html and "How many teams advance" in html
+    _at(started, "blocks")
+    html = host_client.get(_url("setup_step", started, key="blocks")).content.decode()
+    assert "waiting for a decision" not in html and "not available yet" in html

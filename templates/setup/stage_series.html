@@ -57,10 +57,10 @@
                   <select class="form-select form-select-sm" id="{{ prefix }}intake" name="{{ prefix }}intake">{% for value, label in intakes %}<option value="{{ value }}"{% if row.intake == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
                 </div>
                 <div class="col-md-3">
-                  <label class="form-label" for="{{ prefix }}n">N or K</label>
+                  <label class="form-label" for="{{ prefix }}n">How many teams advance</label>
                   <input class="form-control form-control-sm" id="{{ prefix }}n" name="{{ prefix }}n" type="number" min="1" value="{{ row.n|default_if_none:'' }}" placeholder="all / by size">
                 </div>
-                <p class="form-text col-12 mb-0">Best N takes the N best teams of the stage before. Top K takes the K best of every group of a group phase just before this stage. A knockout always takes as many teams as it needs.</p>
+                <p class="form-text col-12 mb-0">"The best N teams overall" takes the N best teams of the stage before. "The top K of each group" takes the K best teams of every group of a group phase just before this stage. A knockout always takes as many teams as it needs.</p>
               </div>
             {% endif %}
             {% if row.locked %}<p class="form-text mb-0">This stage has fixtures: its type, size, groups and intake change on the stage page. Only its name can change here.</p>{% endif %}

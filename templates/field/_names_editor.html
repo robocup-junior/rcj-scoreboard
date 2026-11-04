@@ -47,7 +47,7 @@
             {% for lg in editor.leagues %}<option value="{{ lg.pk }}"{% if editor.league == lg.pk|stringformat:"s" %} selected{% endif %}>{{ lg.name }} ({{ lg.abbrev }})</option>{% endfor %}
           </select>
         </div>
-        <div class="col-sm-2"><button class="btn btn-sm btn-outline-primary" type="submit" name="add" value="bulk">Add these rows</button></div>
+        <div class="col-sm-2"><button class="btn btn-sm btn-outline-primary" type="submit" name="add" value="bulk">Add field rows</button></div>
       </div>
       <p class="form-text mb-0">Numbering continues after the highest number already in use, so a second run never repeats a name. Nothing is created until you press Save.</p>
     </fieldset>

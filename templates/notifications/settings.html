@@ -12,7 +12,7 @@
       <span class="pill danger">Not running</span>
       <strong>Nothing is sending.</strong>
       {% if notifier %}The last notification run was {{ notifier_age|floatformat:0 }} seconds ago.{% else %}No notification run has been recorded yet.{% endif %}
-      Messages queue up until the server runs the notifier again (<code>manage.py send_due_notifications</code>).
+      Messages queue up until the notifier runs again. Ask whoever runs the server to check it.
     {% else %}
       <span class="pill ok">Running</span>
       Last run {{ notifier_age|floatformat:0 }} seconds ago.
