@@ -332,3 +332,45 @@ def test_the_reminders_step_is_the_notification_page_with_the_editor(host_client
     assert "Step 12 of 13: Reminders" in html
     assert "reminders-title" in html and "The least a team may be sent" in html
     assert "digest" not in html.lower()
+
+
+# -- review fixes (V5-9, V5-10, V5-11) ---------------------------------------------------------------
+
+
+def _first_submit(html):
+    import re
+
+    return re.search(r'<button[^>]*type="submit"[^>]*>(.*?)</button>', html.split("<form", 2)[-1])
+
+
+def test_added_stage_rows_count_as_unsaved_and_enter_saves(host_client, started):
+    LeagueFactory(tournament=started, abbrev="SV", league_type="soccer")
+    _at(started, "stages")
+    plain = host_client.get(_url("stage_series", started)).content.decode()
+    assert "data-wizard-unsaved" not in plain
+    added = host_client.post(_url("stage_series", started), {"add_stage": "SV"}).content.decode()
+    form = added[added.index("data-stage-series") :]
+    assert "data-wizard-unsaved" in form[:80]
+    # The first submit button of the form is Save, so Enter in a name saves.
+    assert _first_submit(form).group(1) == "Save"
+
+
+def test_names_editor_drafts_count_as_unsaved_and_enter_saves(host_client, started):
+    _at(started, "fields")
+    url = _url("field_names_all", started)
+    response = host_client.post(url, {"add": "one"})
+    html = response.content.decode()
+    assert "data-field-names" in html and "data-wizard-unsaved" in html
+    assert _first_submit(html[html.index("data-field-names") :]).group(1) == "Save"
+
+
+def test_reminders_that_are_only_suggested_count_as_unsaved(host_client, started):
+    _at(started, "remind")
+    html = host_client.get(_url("notification_settings", started)).content.decode()
+    assert "data-wizard-unsaved" in html[html.index("reminders-title") :][:400]
+    host_client.post(
+        _url("notification_reminders", started),
+        {"offsets_match__value": ["10"], "offsets_match__unit": ["minutes"]},
+    )
+    html = host_client.get(_url("notification_settings", started)).content.decode()
+    assert "data-wizard-unsaved" not in html[html.index("reminders-title") :][:400]

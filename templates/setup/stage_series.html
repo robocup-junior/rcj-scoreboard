@@ -8,7 +8,7 @@
 {% block tournament_content %}
 <p class="text-muted">Each league plays a series of stages. Pick the first stage's type, then add more. Usually the stages without a knockout come first and the knockouts after, but any order works. Saving builds the stages, and the fixtures of the first stage when the league has teams. Saving again edits; it never repeats a stage.</p>
 
-<form method="post" data-stage-series>
+<form method="post" data-stage-series{% if unsaved %} data-wizard-unsaved{% endif %}>
   {% csrf_token %}
   {% for section in sections %}
     <section class="panel mb-3" aria-labelledby="series-{{ section.league.abbrev }}" data-league="{{ section.league.abbrev }}">
