@@ -254,8 +254,9 @@ class AdvanceSeedingView(_WizardView, TemplateView):
         return redirect(self.url("soccer:advance_pairings"))
 
     def order_from_post(self, entries) -> list[int]:
-        """Team ids by the numbers typed; a team whose number was changed goes first among
-        equals, so typing "1" on the third team puts it ahead of the current first."""
+        """Team ids by the numbers typed. A team moved up goes first among equals (typing "1"
+        on the third team puts it ahead of the current first); one moved down goes last
+        (typing "3" on the first team puts it behind the current third)."""
         keyed = []
         for e in entries:
             raw = self.request.POST.get(f"seed-{e.pk}", "").strip()
@@ -268,7 +269,11 @@ class AdvanceSeedingView(_WizardView, TemplateView):
                 number = 0
             if number < 1:
                 raise ValueError(f"The seed of {e.team.name} must be a whole number from 1.")
-            keyed.append((number, 0 if number != e.seed else 1, e.seed or 0, e.pk, e))
+            if number == e.seed:
+                tie = 1
+            else:
+                tie = 2 if e.seed is not None and number > e.seed else 0
+            keyed.append((number, tie, e.seed or 0, e.pk, e))
         return [e.team_id for *_, e in sorted(keyed, key=lambda k: k[:4])]
 
 

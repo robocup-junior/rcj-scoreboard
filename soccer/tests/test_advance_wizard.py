@@ -660,3 +660,15 @@ class TestArchived:
         resp = _teams_step(host_client, target, "Team1", "Team2", "Team3", "Team4")
         assert resp.status_code == 423
         assert not target.entries.exists()
+
+
+class TestSeedingMoveDown:
+    def test_v1_8_a_larger_number_puts_the_team_exactly_there(self, host_client, advanceable):
+        target = advanceable(n=6, size=4)
+        _teams_step(host_client, target, "Team1", "Team2", "Team3", "Team4")
+        entry = StageEntry.objects.get(stage=target, team=_team(target, "Team1"))
+
+        resp = host_client.post(_url(target, "soccer:advance_seeding"), {f"seed-{entry.pk}": 3})
+
+        assert resp.url == _url(target, "soccer:advance_pairings")
+        assert _seeds(target) == {"Team2": 1, "Team3": 2, "Team1": 3, "Team4": 4}
