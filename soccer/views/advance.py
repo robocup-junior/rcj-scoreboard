@@ -7,6 +7,7 @@ the target stage's own entries, so the host can leave and come back. Whether a s
 advanced into at all comes from ``services.advance.advance_state`` for the league page and every
 step alike. Each write commits on its own, so a later failure keeps earlier writes."""
 
+import hashlib
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from urllib.parse import urlencode
@@ -202,6 +203,12 @@ class AdvanceTeamsView(_WizardView, View):
         return redirect(self.url("soccer:advance_seeding"))
 
 
+def _entries_token(entries) -> str:
+    """Which entries, with which seeds, a seeding form was rendered for."""
+    raw = ",".join(f"{e.pk}:{e.team_id}:{e.seed}" for e in entries)
+    return hashlib.sha256(raw.encode()).hexdigest()[:16]
+
+
 class AdvanceSeedingView(_WizardView, TemplateView):
     """Step 2, Seeding: seeds come from the ranks; the host can renumber."""
 
@@ -231,7 +238,12 @@ class AdvanceSeedingView(_WizardView, TemplateView):
             for e in entries
         ]
         ctx = super().get_context_data(**kwargs)
-        ctx.update(state=state, rows=rows, differs=any(r["differs"] for r in rows))
+        ctx.update(
+            state=state,
+            rows=rows,
+            differs=any(r["differs"] for r in rows),
+            entries_token=_entries_token(entries),
+        )
         return ctx
 
     def post(self, request, *args, **kwargs):
@@ -240,6 +252,14 @@ class AdvanceSeedingView(_WizardView, TemplateView):
             return redirected
         here = self.url("soccer:advance_seeding")
         entries = active_entries(self.stage)
+        posted = request.POST.get("entries_token")
+        if posted and posted != _entries_token(entries):
+            # The form was rendered for other entries (another tab, or a Teams step in
+            # between): its numbers would renumber the wrong teams.
+            messages.error(
+                request, "The teams or their seeds changed since you opened this page. Check them."
+            )
+            return redirect(here)
         try:
             if request.POST.get("reset"):
                 order = ranked_order(self.stage, entries)

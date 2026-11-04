@@ -672,3 +672,26 @@ class TestSeedingMoveDown:
 
         assert resp.url == _url(target, "soccer:advance_pairings")
         assert _seeds(target) == {"Team2": 1, "Team3": 2, "Team1": 3, "Team4": 4}
+
+
+class TestSeedingStaleForm:
+    def test_v1_26_a_form_rendered_for_other_entries_is_refused(self, host_client, advanceable):
+        target = advanceable(n=6, size=4)
+        _teams_step(host_client, target, "Team1", "Team2", "Team3", "Team4")
+        url = _url(target, "soccer:advance_seeding")
+        html = host_client.get(url).content.decode()
+        token = re.search(r'name="entries_token" value="([^"]+)"', html).group(1)
+        # Meanwhile the team list changes in another tab.
+        _teams_step(host_client, target, "Team1", "Team2", "Team3", "Team5")
+        before = _seeds(target)
+        entry = StageEntry.objects.get(stage=target, team=_team(target, "Team1"))
+
+        resp = host_client.post(url, {"entries_token": token, f"seed-{entry.pk}": 3})
+
+        assert resp.url == url and _seeds(target) == before
+        assert any("changed since" in m for m in _flashes(resp))
+        fresh = re.search(
+            r'name="entries_token" value="([^"]+)"', host_client.get(url).content.decode()
+        )
+        ok = host_client.post(url, {"entries_token": fresh.group(1), f"seed-{entry.pk}": 3})
+        assert ok.url == _url(target, "soccer:advance_pairings")
