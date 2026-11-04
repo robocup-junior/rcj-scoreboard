@@ -1,12 +1,12 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load tz %}
-{% block title %}Rest clashes · {{ stage.name }} · {{ tournament.name }}{% endblock %}
+{% block title %}Below minimum rest · {{ stage.name }} · {{ tournament.name }}{% endblock %}
 {% block topbar_crumbs %}<a href="{% url 'tournament:dashboard' slug=tournament.slug %}">{{ tournament.slug }}</a><span class="sep">/</span><a href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">{{ league.abbrev }}</a><span class="sep">/</span><span class="cur">Rest clashes</span>{% endblock %}
-{% block tournament_heading %}{{ stage.name }}: rest clashes{% endblock %}
+{% block tournament_heading %}{{ stage.name }}: below minimum rest{% endblock %}
 {% block tournament_actions %}<a class="btn" href="{% url 'soccer:stage_schedule' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Stage schedule</a> <a class="btn" href="{% url 'tournament:stage_autoplace_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Auto-place</a>{% endblock %}
 {% block tournament_content %}
 <div class="rest-clashes">
-  <p class="muted">Teams get {{ rest_slots }} free slot{{ rest_slots|pluralize }} between matches. Auto-place leaves a match unplaced when every slot left would give a team less rest than that. Each option below says who gets less rest. Nothing is placed until you choose Place it anyway, and the confirmation is logged. All times in <strong>{{ tz_name }}</strong>.
+  <p class="muted">Teams get {{ rest_slots }} free slot{{ rest_slots|pluralize }} between matches. Auto-place leaves a match unplaced when every slot left would put a team below that. Each option below says who is below minimum rest. Nothing is placed until you choose Place it anyway, and the confirmation is logged. All times in <strong>{{ tz_name }}</strong>.
     {% if "tournament.settings" in caps %}<a href="{{ settings_url }}">Change the rest rule and how the options are ranked</a>.{% endif %}</p>
 
   {% if clash_error %}<div class="alert alert-error" role="alert">{{ clash_error }}</div>{% endif %}
@@ -18,14 +18,14 @@
   {% endif %}
 
   <div class="panel">
-    <div class="panel-head"><div class="panel-title">Matches that only fit with less rest · {{ clashes|length }}</div></div>
+    <div class="panel-head"><div class="panel-title">Matches that only fit below minimum rest · {{ clashes|length }}</div></div>
     {% for clash in clashes %}
       {% with m=clash.match %}
       <div class="panel-subhead">{{ m.code }}: {{ m.home_team|default:m.home_placeholder }} vs {{ m.away_team|default:m.away_placeholder }}</div>
       {% if clash.options %}
         <div class="table-wrap">
           <table class="table table-sm" aria-label="Options for {{ m.code }}">
-            <thead><tr><th scope="col">Slot</th><th scope="col">Field</th><th scope="col">Who gets less rest, and why</th><th scope="col">Referees</th><th scope="col"></th></tr></thead>
+            <thead><tr><th scope="col">Slot</th><th scope="col">Field</th><th scope="col">Who is below minimum rest, and why</th><th scope="col">Referees</th><th scope="col"></th></tr></thead>
             <tbody>
               {% for option in clash.options %}
                 <tr data-rest-option>
@@ -40,7 +40,7 @@
                       <input type="hidden" name="version" value="{{ m.version }}">
                       <input type="hidden" name="start" value="{{ option.start.isoformat }}">
                       <input type="hidden" name="field" value="{{ option.field.pk }}">
-                      <button class="btn btn-sm" type="submit" name="confirm" value="1" aria-label="Place {{ m.code }} at {{ option.start|date:'H:i' }} on {{ option.field.name }} with less rest anyway">Place it anyway</button>
+                      <button class="btn btn-sm" type="submit" name="confirm" value="1" aria-label="Place {{ m.code }} at {{ option.start|date:'H:i' }} on {{ option.field.name }} below minimum rest anyway">Place it anyway</button>
                     </form>
                   </td>
                 </tr>

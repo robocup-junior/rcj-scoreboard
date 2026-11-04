@@ -26,7 +26,7 @@ from soccer.views.schedule import schedule_url
 PROBLEM_LABELS = {
     schedule_problems.FIELD_OVERLAP: "Field used by two matches at once",
     schedule_problems.TEAM_OVERLAP: "Team plays two matches at once",
-    schedule_problems.TEAM_REST: "Team gets less rest than the league allows",
+    schedule_problems.TEAM_REST: "Team below minimum rest",
     schedule_problems.REFEREE_OVERLAP: "Referee is on two matches at once",
     schedule_problems.BLOCKED_PERIOD: "During a blocked period",
     schedule_problems.BEFORE_FEEDERS: "Starts before the match that feeds it ends",
@@ -130,5 +130,5 @@ class StageRestClashesView(CapabilityRequiredMixin, SoccerStageMixin, StageScope
             return self.render_page(errors=exc.errors, status=409 if exc.stale else 400)
         except ValueError as exc:
             return self.render_page(errors=[str(exc)], status=400)
-        messages.success(request, f"{match.code} placed, with less rest for the teams named.")
+        messages.success(request, f"{match.code} placed, below minimum rest for the teams named.")
         return redirect(rest_clashes_url(self.stage))
