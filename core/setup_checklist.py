@@ -50,6 +50,7 @@ def checklist(tournament: Tournament) -> list[SetupStep]:
         return reverse(name, kwargs={"slug": slug, "abbrev": first_league.abbrev})
 
     needs_league = "" if first_league else "Add a league first."
+    stages_url = league_url("tournament:league_detail")
 
     return [
         SetupStep(
@@ -96,7 +97,7 @@ def checklist(tournament: Tournament) -> list[SetupStep]:
             title="Stages",
             hint="Decide how each league is played: round robin, Swiss, knockout.",
             count=Stage.objects.filter(league__tournament=tournament).count(),
-            url=league_url("tournament:league_detail") + "#stages-panel",
+            url=f"{stages_url}#stages-panel" if stages_url else None,
             blocked_by=needs_league,
         ),
     ]
