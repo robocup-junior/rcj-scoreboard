@@ -9,7 +9,7 @@
     {% csrf_token %}
     <input type="hidden" name="next" value="{{ request.get_full_path }}">
     {% if reminders_unset %}
-      <div class="alert alert-info" role="status">These are the suggested reminders. They are only saved when you press <strong>Save reminders</strong> (or choose <em>Save and continue</em> in the setup bar). Until then, every reminder goes out {{ form.instance.reminder_lead_minutes }} minutes before.
+      <div class="alert alert-info" role="status">These are the suggested reminders. Nothing is saved yet: they are only saved when you press <strong>Save reminders</strong> (or choose <em>Save and continue</em> in the setup bar). Until then, every reminder goes out {{ form.instance.reminder_lead_minutes }} minutes before.
         <div class="mt-2"><button type="submit" class="btn btn-sm btn-primary">Save reminders</button></div></div>
     {% endif %}
     <p class="text-muted">The scoreboard sends these by itself at the times you list: you never send a reminder by hand. People are reminded before the start of something that happens again and again, so each kind has a list of times before the start. Add as many as you like. One reminder that falls due late (a plan changed shortly before) goes out once, not several at once.</p>
