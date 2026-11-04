@@ -139,10 +139,10 @@ SPORTS: tuple[Sport, ...] = (
                 filter_key="referees",
             ),
             Tool(
-                "Inspection modules",
+                "Inspection (per league)",
                 "🔧",
-                "The module registry robots are inspected against.",
-                "soccer:inspection_modules",
+                "Inspection is set up per league: open a league to set it up and run it. Modules are kept in the registry.",
+                "tournament:league_list",
                 ("soccer:inspection_module",),
                 Cap.SOCCER_INSPECT,
             ),
