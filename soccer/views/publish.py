@@ -30,7 +30,10 @@ def _row(match, published=None):
         "home": match.home_label,
         "away": match.away_label,
         "open_slot": match.home_team_id is None or match.away_team_id is None,
-        "publishable": not match.is_bye and match.status != Match.Status.CANCELLED,
+        # A cancelled match that is already published stays selectable: its cancellation is an
+        # unpublished change teams must be able to hear about (P-4).
+        "publishable": not match.is_bye
+        and (match.status != Match.Status.CANCELLED or match.is_published),
     }
 
 

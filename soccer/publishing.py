@@ -6,7 +6,8 @@ is a table of the stage's matches (``soccer.views.publish``) with checkboxes.
 
 Rules, all in this module:
 
-* Byes and cancelled matches are never published (nothing to tell anyone).
+* Byes and cancelled matches are never published first (nothing to tell anyone). A published
+  match that is cancelled later is the exception: its cancellation is published like any change.
 * A match without a start time may be published: teams see it under "to be scheduled", a
   planned round reads "not yet scheduled" (the host decides, nothing is refused).
 * One ``UPDATE`` per action under the tournament lock; ``Match.version`` is not bumped
@@ -131,7 +132,8 @@ def set_visibility(tournament, match_ids, action: str, *, actor=None, stage=None
                 if match.publish_state == CHANGED or match.published_snapshot is None:
                     todo.append(match)
                 continue
-            if reason := _skip_reason(match):
+            # A published match that was cancelled meanwhile can still be republished.
+            if (reason := _skip_reason(match)) and not (match.is_published and not match.is_bye):
                 result.skipped.append(f"{_label(match)}: {reason}")
             else:
                 todo.append(match)
