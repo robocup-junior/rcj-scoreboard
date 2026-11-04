@@ -72,16 +72,18 @@ def _outbox():
 
 
 def _requeue_stale(now) -> int:
-    stale = OutboundEmail.objects.filter(
-        kind__in=OutboundEmail.NOTIFICATION_KINDS,
-        status=Status.SENDING,
-        claimed_at__lt=now - CLAIM_TTL,
-    )
+    def stale():
+        return OutboundEmail.objects.filter(
+            kind__in=OutboundEmail.NOTIFICATION_KINDS,
+            status=Status.SENDING,
+            claimed_at__lt=now - CLAIM_TTL,
+        )
+
     # A row that keeps killing the process must end too, like any other failing row.
-    stale.filter(attempts__gte=MAX_ATTEMPTS).update(
+    OutboundEmail.objects.filter(pk__in=stale().filter(attempts__gte=MAX_ATTEMPTS)).update(
         status=Status.ERROR, reason=f"Did not finish {MAX_ATTEMPTS} times; giving up."
     )
-    return stale.update(
+    return OutboundEmail.objects.filter(pk__in=stale()).update(
         status=Status.QUEUED, reason="Earlier attempt did not finish; trying again."
     )
 
