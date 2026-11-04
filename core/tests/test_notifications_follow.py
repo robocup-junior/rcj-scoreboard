@@ -243,3 +243,10 @@ def test_refollowing_an_unsubscribed_address_needs_a_new_confirmation(client, wo
     assert f.confirmed_at is None and f.unsubscribed_at is None and not f.active
     assert OutboundEmail.objects.filter(kind="follow_confirm").count() == 2
 
+
+def test_an_old_confirm_link_does_not_resubscribe_after_unsubscribe(client, world):
+    """V2-12."""
+    f = _confirmed_then_unsubscribed(client, world)
+    client.post(reverse("core:notify_confirm", args=[f.token]))
+    f.refresh_from_db()
+    assert f.unsubscribed_at is not None and not f.active

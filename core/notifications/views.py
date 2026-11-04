@@ -485,8 +485,8 @@ class NotifyConfirmView(View):
             return render(
                 request, self.template_name, {"follow": follow, "refused": True}, status=423
             )
-        if follow.confirmed_at is None or follow.unsubscribed_at is not None:
-            follow.confirmed_at, follow.unsubscribed_at = timezone.now(), None
+        if follow.confirmed_at is None:  # an old link after unsubscribing must not re-subscribe
+            follow.confirmed_at = timezone.now()
             follow.record("confirmed")
             follow.save()
         return render(request, self.template_name, {"follow": follow, "done": True})
