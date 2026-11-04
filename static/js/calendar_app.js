@@ -472,9 +472,10 @@
     e.dataTransfer.setData('text/plain', d.key);
     e.dataTransfer.effectAllowed = 'move';
     setTimeout(() => { el.classList.add('src'); }, 0);
+    if (d.kind === 'match' && d.obj.day) { const tray = $('[data-tray]'); if (tray) tray.hidden = false; } // a drop zone to unplace
     if (d.kind !== 'block') loadMarks(d);
   }
-  function endDrag() { S.drag = null; clearGhost(); $$('.cal2-mark').forEach((x) => x.remove()); $$('.src').forEach((x) => x.classList.remove('src')); }
+  function endDrag() { S.drag = null; renderTray(); clearGhost(); $$('.cal2-mark').forEach((x) => x.remove()); $$('.src').forEach((x) => x.classList.remove('src')); }
   let ghost = null;
   const clearGhost = () => { if (ghost) { ghost.remove(); ghost = null; } };
   async function loadMarks(d) {
