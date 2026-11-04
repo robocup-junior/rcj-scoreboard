@@ -106,8 +106,9 @@ def test_team_schedule_never_shows_it(host_client, tournament, league, match):
     assert PHONE not in body and "Reach team" not in body
 
 
-def test_progress_query_count_does_not_grow_with_matches(host_client, tournament, stage, match):
-    url = _pages(tournament, stage, match)["progress"]
+@pytest.mark.parametrize("page", ["progress", "desk"])
+def test_query_count_does_not_grow_with_matches(host_client, tournament, stage, match, page):
+    url = _pages(tournament, stage, match)[page]
     host_client.get(url)
     with CaptureQueriesContext(connection) as few:
         host_client.get(url)
@@ -119,5 +120,6 @@ def test_progress_query_count_does_not_grow_with_matches(host_client, tournament
         )
         MatchFactory(stage=stage, home_team=home, away_team=away, code=f"X{i}")
     with CaptureQueriesContext(connection) as many:
-        host_client.get(url)
+        body = host_client.get(url).content.decode()
+    assert "+436600000003" in body  # the new rows were on the page
     assert len(many) == len(few)
