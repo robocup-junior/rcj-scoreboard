@@ -153,6 +153,10 @@ class LeagueCreateView(
                         "League created. Its team materials (team description paper, poster, video "
                         "and engineering journal) are not set up yet: this page offers to do that.",
                     )
+        if self.object is not None and wizard.on_step(self.request, self.tournament, "leagues"):
+            # In the wizard, a new league counts as the Leagues step's save: carry on, as
+            # Continue does (W-14).
+            return redirect(wizard.page_url(self.tournament, wizard.advance(self.tournament)))
         return response
 
 

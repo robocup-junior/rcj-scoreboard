@@ -219,6 +219,40 @@ def test_saving_a_league_in_the_walk_goes_on_to_the_next_league(host_client, sta
     assert _fresh(started).setup_wizard["league"] == "SV"
 
 
+def test_new_league_inside_the_wizard_carries_on_to_the_next_step(host_client, started):
+    """W-14: saving + New league on the Leagues step goes on like Continue does."""
+    data = {
+        "name": "Infrared",
+        "abbrev": "IR",
+        "league_type": "soccer",
+        "points_win": 3,
+        "points_draw": 1,
+        "points_loss": 0,
+        "bye_home_goals": 10,
+    }
+    response = host_client.post(_url("league_create", started), data)
+    assert response.status_code == 302, getattr(response, "context", None)
+    assert response["Location"] == _url("league_edit", started, abbrev="IR")
+    state = _fresh(started).setup_wizard
+    assert state["current"] == "lset" and state["steps"]["leagues"] == "done"
+
+
+def test_new_league_outside_the_wizard_step_goes_to_the_league_page(host_client, started):
+    wizard.go(started, wizard.Position("tables"))
+    data = {
+        "name": "Infrared",
+        "abbrev": "IR",
+        "league_type": "soccer",
+        "points_win": 3,
+        "points_draw": 1,
+        "points_loss": 0,
+        "bye_home_goals": 10,
+    }
+    response = host_client.post(_url("league_create", started), data)
+    assert response["Location"] == _url("league_detail", started, abbrev="IR")
+    assert _fresh(started).setup_wizard["current"] == "tables"
+
+
 def test_saving_a_league_outside_the_walk_behaves_as_before(host_client, started):
     _two_leagues(started)
     wizard.go(started, wizard.Position("tables"))
