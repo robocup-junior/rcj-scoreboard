@@ -146,3 +146,12 @@ def test_team_event_and_series_team_lists_opt_in(tour):
         assert isinstance(form.fields["teams"].widget, SelectListMultiple)
         html = str(form["teams"])
         assert _attr_count(html) == 1 and "Alpha" in html
+
+
+def test_join_link_leagues_opt_in(tour):
+    from core.views.join import JoinForm
+
+    LeagueFactory(tournament=tour, name="Lightweight")
+    form = JoinForm(tournament=tour)
+    html = str(form["leagues"])
+    assert _attr_count(html) == 1 and "Lightweight" in html
