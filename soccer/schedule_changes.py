@@ -46,14 +46,19 @@ from soccer.scheduling import (
 
 # The grid warning has no ``schedule_problems`` kind (it is not a placement problem).
 OFF_GRID = "off_grid"
-CONFIRMABLE_KINDS = frozenset({BLOCKED_PERIOD, TEAM_REST, OFF_GRID, TEAM_EVENT_OVERLAP, SOFT_BLOCK})
+# Nor has a test table: auto-place never uses one, a host may on purpose (R11).
+TEST_TABLE = "test_table"
+TEST_TABLE_WARNING = "This is a test table"
+CONFIRMABLE_KINDS = frozenset(
+    {BLOCKED_PERIOD, TEAM_REST, OFF_GRID, TEAM_EVENT_OVERLAP, SOFT_BLOCK, TEST_TABLE}
+)
 
 
 class ScheduleChangeError(Exception):
     """``needs_confirm``: only warnings stand in the way; a host may confirm them.
 
     ``confirm_kinds`` is the set of warning kinds (``TEAM_REST``, ``BLOCKED_PERIOD``,
-    ``OFF_GRID``, ``TEAM_EVENT_OVERLAP``, ``SOFT_BLOCK``) the host has now been shown or already confirmed. Posting it back with the
+    ``OFF_GRID``, ``TEAM_EVENT_OVERLAP``, ``SOFT_BLOCK``, ``TEST_TABLE``) the host has now been shown or already confirmed. Posting it back with the
     confirmation accepts exactly those kinds, so a kind the host never saw asks again.
     """
 
@@ -408,7 +413,11 @@ def _apply_changes(
     grid_confirmed = {}
     event_confirmed = {}
     soft_confirmed = {}
+    test_confirmed = {}
     for placement in placements:
+        if placement.field.is_test and placement.field.pk != placement.match.field_id:
+            # Only when the match moves onto the table: a match already there is left alone.
+            test_confirmed[placement.match.pk] = placement.field.name
         if event_overlaps := team_event_overlaps(placement, state, tz):
             event_confirmed[placement.match.pk] = "; ".join(event_overlaps)
         # Like the rest question: only asked when the match moves, changes slot length or is placed.
@@ -446,8 +455,9 @@ def _apply_changes(
         pk: what for pk, what in event_confirmed.items() if not _accepted(TEAM_EVENT_OVERLAP, pk)
     }
     open_soft = {pk: label for pk, label in soft_confirmed.items() if not _accepted(SOFT_BLOCK, pk)}
+    open_test = {pk: name for pk, name in test_confirmed.items() if not _accepted(TEST_TABLE, pk)}
     open_grid = {} if confirm_grid or OFF_GRID in confirmed_kinds else dict(grid_confirmed)
-    if open_blocked or open_rest or open_grid or open_events or open_soft:
+    if open_blocked or open_rest or open_grid or open_events or open_soft or open_test:
         by_pk = {p.match.pk: p.match for p in placements}
         warnings = (
             [
@@ -464,6 +474,11 @@ def _apply_changes(
                 f"{rest_slots_label(by_pk[pk])} between matches."
                 for pk, who in open_rest.items()
             ]
+            + [
+                f"{by_pk[pk].code}: {TEST_TABLE_WARNING}: {name} is not used for matches by "
+                "auto-place."
+                for pk, name in open_test.items()
+            ]
             + [f"{by_pk[pk].code}: {label}." for pk, label in open_grid.items()]
             + [
                 f"{by_pk[pk].code}: this overlaps a team event: {what}."
@@ -478,6 +493,7 @@ def _apply_changes(
                 (OFF_GRID, open_grid),
                 (TEAM_EVENT_OVERLAP, open_events),
                 (SOFT_BLOCK, open_soft),
+                (TEST_TABLE, open_test),
             )
             if found
         }
@@ -533,6 +549,8 @@ def _apply_changes(
                 slot_change["confirmed_off_grid"] = ["", grid_confirmed[match.pk]]
             if match.pk in event_confirmed:
                 slot_change["confirmed_team_event"] = ["", event_confirmed[match.pk]]
+            if match.pk in test_confirmed:
+                slot_change["confirmed_test_table"] = ["", test_confirmed[match.pk]]
             previous = getattr(match, "previous_duration", match.duration)
             if previous != match.duration:
                 slot_change["duration"] = [str(previous), str(match.duration)]

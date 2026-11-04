@@ -71,7 +71,10 @@ def load(ctx: TodoContext) -> SoccerData:
     field_counts = {}
     for league_id in league_ids:
         usable = [
-            f for f in fields if not f.leagues.all() or league_id in {x.pk for x in f.leagues.all()}
+            f
+            for f in fields
+            if not f.is_test  # auto-place never uses a test table
+            and (not f.leagues.all() or league_id in {x.pk for x in f.leagues.all()})
         ]
         field_counts[league_id] = (len(usable), sum(f.has_availability for f in usable))
     referee_flags = (

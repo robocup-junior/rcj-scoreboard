@@ -304,7 +304,8 @@ def _grid_for(league, window_start, state, blocks=()) -> Grid | None:
     day = window_start.date()
     starts = [
         ws.timetz().replace(tzinfo=None)
-        for _pitch, windows in state.eligible_fields
+        for pitch, windows in state.eligible_fields
+        if not pitch.is_test
         for ws, _we in windows
         if ws.date() == day
     ]
@@ -553,6 +554,8 @@ def _earliest_slot(
         ]
     candidates = []
     for rank, (pitch, windows) in enumerate(state.eligible_fields):
+        if pitch.is_test:
+            continue  # a test table is only ever used by hand
         for ws, we in windows:
             day_blocks = _day_blocks(match.stage.league, ws.date(), state)
             # Soft blocks keep matches out like blocked ones until a second pass allows them
