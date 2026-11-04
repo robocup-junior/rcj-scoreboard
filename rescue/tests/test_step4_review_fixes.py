@@ -3,6 +3,7 @@
 import json
 
 import pytest
+from django.utils import timezone
 from django.urls import reverse
 
 from core.models import TournamentMembership
@@ -114,3 +115,20 @@ def test_switching_the_hand_in_swaps_the_questions_after_a_visual_save(client, h
     assert client.post(url, data).status_code == 302
     config.refresh_from_db()
     assert config.blocks[0]["questions"][0]["type"] == "url"
+
+
+# V4-5 ------------------------------------------------------------------------------------
+
+
+def test_the_hub_counts_file_hand_ins_without_answers(client, host, tournament, league):
+    poster, _ = ensure_material(league, "poster")
+    team = TeamFactory(league=league)
+    TeamDocument.objects.create(
+        profile=get_or_create_team_profile(team),
+        config=poster,
+        answers={},
+        submitted_at=timezone.now(),
+    )
+    page = client.get(reverse("materials:hub", kwargs={"slug": tournament.slug}))
+    cells = [c for row in page.context["rows"] for c in row["cells"] if c["kind"] == "poster"]
+    assert cells[0]["handed_in"] == 1

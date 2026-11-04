@@ -220,8 +220,9 @@ class MaterialsHubView(CapabilityRequiredMixin, TemplateView):
             )
         }
         handed_in = dict(
-            TeamDocument.objects.filter(config__in=configs.values())
-            .exclude(answers={})
+            TeamDocument.objects.filter(
+                config__in=configs.values(), submitted_at__isnull=False
+            )
             .values_list("config")
             .annotate(n=Count("pk"))
         )
