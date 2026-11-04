@@ -306,6 +306,15 @@ def _day_soft_blocks(league, day, state) -> tuple[Block, ...]:
     )
 
 
+def _day_lunch_windows(league, day, state) -> list[Interval]:
+    """The lunch windows that apply to ``league`` on the local ``day``."""
+    return [
+        (start, end)
+        for lid, start, end in state.lunches
+        if lid in (None, league.pk) and start.date() == day
+    ]
+
+
 def soft_overlaps(match, start, state) -> list[Block]:
     """The soft blocks that apply to the match's league and overlap its slot at ``start``."""
     end = start + effective_match_duration(match)
@@ -569,9 +578,15 @@ def _earliest_slot(
             day_blocks = _day_blocks(match.stage.league, ws.date(), state)
             # Soft blocks keep matches out like blocked ones until a second pass allows them
             # (#411), but never reach the grid: they do not restart it.
-            avoided = day_blocks + (
-                () if allow_soft else _day_soft_blocks(match.stage.league, ws.date(), state)
-            )
+            avoided = [(block.start, block.end) for block in day_blocks]
+            if not allow_soft:
+                avoided += [
+                    (block.start, block.end)
+                    for block in _day_soft_blocks(match.stage.league, ws.date(), state)
+                ]
+                # Lunch is a warning event too (W-4): matches stay out of it until the second
+                # pass, which may use it with the amber note.
+                avoided += _day_lunch_windows(match.stage.league, ws.date(), state)
             start = _earliest_valid_start(
                 window_start=max(ws, not_before) if not_before is not None else ws,
                 window_end=we,
@@ -586,7 +601,7 @@ def _earliest_slot(
                     (ts, te) for ts, te in team_combined if te > ws and ts < we
                 ],
                 grid=_grid_for(match.stage.league, ws, state, day_blocks),
-                blocked=[(block.start, block.end) for block in avoided],
+                blocked=avoided,
             )
             if start is not None:
                 candidates.append((start, rank, pitch))
@@ -980,7 +995,7 @@ def _fill(stage, n_referees_per_match, mode, persist) -> AutoplaceReport:
             report.placed_count += 1
 
     run_pass(pending, allow_soft=False)
-    if state.soft_blocks:
+    if state.soft_blocks or state.lunches:
         # Pass 2 (#411): what pass 1 could not place may use a soft block, with a warning.
         retry = {u.match.pk for u in report.unplaced if u.reason in _SOFT_RETRY_REASONS}
         if retry:
