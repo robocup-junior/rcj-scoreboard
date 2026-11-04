@@ -67,6 +67,29 @@ def test_back_to_the_defaults(host_client, tournament):
     assert conf.reminder_plan["offsets"]["match"] == [15, 10, 5]
 
 
+def test_the_reset_button_names_the_saved_reminders_and_the_suggested_ones(host_client, tournament):
+    _conf(
+        tournament,
+        offsets={"match": [30, 20], "shift": [60], "briefing": []},
+        minimum={"match": [5]},
+        once={"7": ["2026-05-01T10:00:00+00:00"]},
+    )
+    html = host_client.get(_url("notification_settings", tournament)).content.decode()
+    assert "<strong>Replaces:</strong>" in html
+    assert "Team match: 30 minutes, 20 minutes before" in html
+    assert "Referee briefing: none before" in html
+    assert "least a team may be sent: Team match 5 minutes" in html
+    assert "1 fixed time for one-off events" in html
+    # With: the suggestions (S16 defaults).
+    assert "Team match: 15 minutes, 10 minutes, 5 minutes before" in html
+    assert "Referee briefing: 1 day, 6 hours, 15 minutes before" in html
+
+
+def test_the_reset_button_says_so_when_nothing_is_saved_yet(host_client, tournament):
+    html = host_client.get(_url("notification_settings", tournament)).content.decode()
+    assert "nothing is saved yet, so only what you have typed" in html
+
+
 def test_only_a_host_saves_reminders(client_for, tournament):
     assert_access(
         client_for,
