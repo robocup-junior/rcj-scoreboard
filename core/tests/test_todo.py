@@ -17,6 +17,7 @@ from core.tests.factories import (
 )
 from core.todo import (
     NOW_WINDOW,
+    URGENCY_LABELS,
     State,
     TodoContext,
     Urgency,
@@ -215,7 +216,29 @@ def test_swiss_then_finals_after_round_1_offers_round_2_not_advance(soccer):
     _finals_after(stage)
     items = _items(soccer)
     assert next_step(items, HOST).step == "swiss_round"
-    assert not _by_step(items, "advance").ready
+    # Not offered at all until Advance could run (#R50): no "Waiting" row.
+    assert not any(item.step == "advance" for item in items)
+
+
+def test_advance_is_not_offered_while_the_source_still_has_matches(soccer):
+    _setup_done(soccer)
+    stage = _swiss(soccer, rounds=1)
+    _schedule(stage)
+    _finals_after(stage)
+    assert not any(item.step == "advance" for item in _items(soccer))
+
+
+def test_enter_results_is_a_during_the_event_item(soccer):
+    """#R45: results are entered while the event runs, not under "Before the event"."""
+    _setup_done(soccer)
+    stage = _swiss(soccer)
+    _schedule(stage)
+    now = datetime.datetime(2025, 1, 1, tzinfo=UTC)  # before the event starts
+    item = _by_step(_items(soccer, now=now), "enter_results", stage)
+    assert item.urgency(now) == Urgency.DURING_EVENT
+    assert URGENCY_LABELS[Urgency.DURING_EVENT] == "During the event"
+    # Set-up items still fall before the event.
+    assert _by_step(_items(soccer, now=now), "teams").urgency(now) == Urgency.BEFORE_EVENT
 
 
 def test_swiss_then_finals_after_round_3_offers_advance(soccer):
@@ -547,7 +570,7 @@ def test_tournament_todo_queries_do_not_grow_with_the_leagues(
     assert counts[0] <= 25
 
 
-def _swiss_awaiting_finals(tournament, n):
+def _swiss_awaiting_finals(tournament, n, *, complete=True):
     league = LeagueFactory(tournament=tournament, abbrev=f"W{n}", league_type="soccer", order=n)
     _setup_done(league)
     stage = StageFactory(league=league, stage_type=STAGE_TYPE_SWISS)
@@ -556,12 +579,15 @@ def _swiss_awaiting_finals(tournament, n):
         StageEntryFactory(stage=stage)
     generate_swiss_round(stage)
     _schedule(stage)
-    _report_all(stage)
+    if complete:
+        _report_all(stage)
     _finals_after(stage)
     return league
 
 
-def test_tournament_todo_queries_stay_constant_with_completed_swiss_awaiting_finals():
+def test_tournament_todo_queries_stay_constant_while_no_source_is_complete():
+    """The Advance check runs only for a complete source stage, so unfinished leagues cost
+    the same however many there are. (A complete one awaiting Advance pays for the check.)"""
     from django.db import connection
     from django.test.utils import CaptureQueriesContext
 
@@ -569,14 +595,23 @@ def test_tournament_todo_queries_stay_constant_with_completed_swiss_awaiting_fin
     for leagues in (2, 6):
         tournament = TournamentFactory()
         for n in range(leagues):
-            _swiss_awaiting_finals(tournament, n)
+            _swiss_awaiting_finals(tournament, n, complete=False)
         with CaptureQueriesContext(connection) as ctx:
             grouped = tournament_todo(
                 tournament, staff=HOST, now=datetime.datetime(2098, 1, 1, tzinfo=UTC)
             )
-        assert all(_by_step(items, "advance").ready for league, items in grouped.items() if league)
+        assert not any(i.step == "advance" for items in grouped.values() for i in items)
         counts.append(len(ctx))
     assert counts[0] == counts[1], counts
+
+
+def test_a_complete_swiss_offers_advance_ready_with_the_shared_check(soccer):
+    _setup_done(soccer)
+    _swiss_awaiting_finals(soccer.tournament, 9, complete=True)
+    now = datetime.datetime(2098, 1, 1, tzinfo=UTC)
+    grouped = tournament_todo(soccer.tournament, staff=HOST, now=now)
+    advance = [i for items in grouped.values() for i in items if i.step == "advance"]
+    assert advance and all(i.ready and i.due == now for i in advance)
 
 
 def test_advance_is_not_ready_when_the_source_has_too_few_teams(soccer):
@@ -587,9 +622,11 @@ def test_advance_is_not_ready_when_the_source_has_too_few_teams(soccer):
     finals = _finals_after(stage)
     finals.soccer_config.se_bracket_size = 8
     finals.soccer_config.save()
+    # Fewer qualifiers than places never blocks Advance (the Advance page's own rule):
+    # the item is offered, with a hint about the replacements.
     step = _by_step(_items(soccer), "advance")
-    assert not step.ready
-    assert step.hint.startswith("Under-supply")
+    assert step.ready
+    assert step.hint.startswith("Fewer qualifiers")
 
 
 def test_league_todo_queries_are_constant_in_stages(soccer):
