@@ -334,3 +334,29 @@ def test_one_address_may_be_a_contact_of_several_teams(host_client, league):
     host_client.post(_url("team_import_confirm", league))
     teams = TeamContact.objects.filter(email="pat@example.org").values_list("team__name", flat=True)
     assert sorted(teams) == ["Elsewhere", "One", "Two"]
+
+
+def test_preview_confirm_names_what_existing_teams_lose(host_client, league):
+    TeamFactory(league=league, name="Existing", country="DE", seed=3)
+    response = _upload(host_client, league, "Existing,SK,2,,,,", "Brand New,US,,,,,")
+    html = response.content.decode()
+    assert "<strong>Replaces:</strong>" in html
+    assert "1 existing team: Existing (country DE to SK; seed 3 to 2)" in html
+    assert "plus 1 new team added" in html
+    assert "blank cells" not in html  # new teams: the 'by' line names the additions
+
+
+def test_preview_confirm_says_contacts_are_replaced(host_client, league):
+    team = TeamFactory(league=league, name="Existing", country="DE")
+    team.contacts.create(kind="mentor", name="Old", email="old@example.test")
+    body = _contacts_body(
+        {
+            "name": "Existing",
+            "country": "DE",
+            "contact_kind": "mentor",
+            "contact_name": "New",
+            "contact_email": "new@example.test",
+        }
+    )
+    response = host_client.post(_url("team_import", league), {"csv_file": _csv(body=body)})
+    assert "contacts: 1 replaced by 1" in response.content.decode()
