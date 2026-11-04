@@ -379,6 +379,7 @@ EXPECTED_GATES = {
     "TeamPortalMixin": {
         "materials:team_material",
         "materials:team_material_upload_image",
+        "materials:team_portal_calendar",
         "materials:team_portal_home",
         "rescue:team_cabinet",
         "rescue:team_cabinet_file",

@@ -512,6 +512,7 @@ OBJECT_SPORT_403 = {
 # no visibility check, no sign-in, identical for every caller. A wrong token is a 404.
 TOKEN = frozenset(
     {
+        "materials:team_portal_calendar",
         "materials:team_portal_home",
         "materials:team_material",
         "materials:team_material_upload_image",

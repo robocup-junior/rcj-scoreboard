@@ -172,6 +172,7 @@ class TeamPortalHomeView(TeamPortalMixin, View):
     read_only_profile = True
 
     def get(self, request, *args, **kwargs):
+        from core.ical.views import team_calendar
         from core.team_schedule import team_schedule
 
         return render(
@@ -183,8 +184,45 @@ class TeamPortalHomeView(TeamPortalMixin, View):
                 "profile": self.profile,
                 "portal_token": self.portal_token,
                 "schedule": team_schedule(self.team, include_results=True),
+                # The team's own calendar link (W-7): shown here, made from here.
+                "calendar": team_calendar(request, self.team),
+                "calendar_action_url": reverse(
+                    "materials:team_portal_calendar",
+                    kwargs={
+                        "slug": self.tournament.slug,
+                        "team_pk": self.team.pk,
+                        "token": self.portal_token,
+                    },
+                ),
             },
         )
+
+
+class TeamPortalCalendarView(TeamPortalMixin, View):
+    """POST ``action`` = create / rotate / revoke the team's own calendar link, from its portal
+    (the private link or the account is the credential, like the rest of the portal). Under the
+    tournament lock, so an archived tournament refuses it."""
+
+    http_method_names = ["post"]
+
+    def post(self, request, *args, **kwargs):
+        from core.archive import TournamentArchived
+        from core.ical import links
+        from core.mixins import archived_response
+
+        with transaction.atomic():
+            try:
+                lock_tournament(self.tournament.pk)
+            except TournamentArchived as exc:
+                return archived_response(request, exc.tournament)
+            message = links.apply_action(
+                request.POST.get("action"), self.tournament, "team", team=self.team
+            )
+        if message is None:
+            messages.error(request, "Choose what to do with the calendar link.")
+        else:
+            messages.success(request, message)
+        return redirect(portal_home_path(self.team, self.portal_token))
 
 
 class TeamPortalCreateView(TeamServicesRequiredMixin, View):
