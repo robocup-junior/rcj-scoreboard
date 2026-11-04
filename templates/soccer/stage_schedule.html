@@ -3,7 +3,7 @@
 {% block title %}{{ stage.name }} schedule · {{ tournament.name }}{% endblock %}
 {% block topbar_crumbs %}<a href="{% url 'tournament:dashboard' slug=tournament.slug %}">{{ tournament.slug }}</a><span class="sep">/</span><a href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">{{ league.abbrev }}</a><span class="sep">/</span><span class="cur">Schedule</span>{% endblock %}
 {% block tournament_heading %}{{ stage.name }} schedule{% endblock %}
-{% block tournament_actions %}<a class="btn" href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Stage progress</a> <a class="btn" href="{% url 'soccer:stage_rest_clashes' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Dangerously close matches</a> <a class="btn" href="{% url 'tournament:calendar' slug=tournament.slug %}?view=day&amp;stage={{ stage.pk }}&amp;league={{ league.pk }}">Open in calendar</a> <a class="btn" href="{% url 'tournament:team_event_list' slug=tournament.slug %}">Events</a>{% endblock %}
+{% block tournament_actions %}<a class="btn" href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Stage progress</a> <a class="btn" href="{% url 'soccer:stage_rest_clashes' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Dangerously close matches</a> <a class="btn" href="{% url 'tournament:calendar' slug=tournament.slug %}?view=day&amp;stage={{ stage.pk }}&amp;league={{ league.pk }}">Open in calendar</a>{% endblock %}
 {% block tournament_content %}
 <link rel="stylesheet" href="{% static 'css/soccer-scheduling.css' %}">
 <div class="soccer-scheduling" data-schedule-board{% if schedule_stale %} data-stale-schedule{% endif %}>
@@ -11,6 +11,7 @@
     <div><strong>{{ league.name }}</strong><p>{{ rows|length }} match{{ rows|length|pluralize:"es" }}{% if unscheduled_count %} <span class="soccer-needs-time">{{ unscheduled_count }} not scheduled</span>{% endif %}{% if needs_referee_count %} <span class="soccer-needs-time">{{ needs_referee_count }} need{{ needs_referee_count|pluralize:"s," }} a referee</span>{% endif %}</p></div>
     <p class="soccer-timezone">All times in <strong>{{ tournament.timezone }}</strong></p>
   </div>
+  {% include "soccer/_field_hours.html" %}
   {% include "soccer/_warning_confirm.html" with part="banner" errors=schedule_errors stale=schedule_stale needs_confirm=schedule_needs_confirm level=schedule_level verb_phrase="shift them" change_phrase="Change the selection or the shift" stale_title="The schedule has changed" refused_title="The matches could not be shifted" stale_help="Review the current times below before trying again." refused_help="Change the selection or the shift to remove the conflicts, then try again." kept="Your selection and shift are kept below." %}
   {% if rows %}
   <div class="soccer-timetable">

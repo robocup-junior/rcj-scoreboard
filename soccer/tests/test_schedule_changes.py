@@ -812,3 +812,25 @@ def test_moving_a_back_to_back_match_still_asks_about_rest(stage):
         change_schedule([change(match, field, at(tournament, 9, 30))])
 
     assert caught.value.needs_confirm
+
+
+def test_the_schedule_pages_show_the_field_opening_hours(host_client, stage):
+    """W-9: the hours are visible before placing or shifting, not only in the refusal."""
+    tournament = stage.league.tournament
+    field = open_field(tournament, start=datetime.time(10))
+    match = pending_match(stage)
+    for page in (url(match), stage_url(stage)):
+        body = host_client.get(page).content.decode()
+        assert "Field opening hours" in body
+        assert field.name in body
+        assert "10:00-" in body
+
+
+def test_an_out_of_window_refusal_names_the_hours_the_field_is_open(stage):
+    tournament = stage.league.tournament
+    field = open_field(tournament, start=datetime.time(10))
+    match = pending_match(stage)
+    with pytest.raises(ScheduleChangeError) as caught:
+        change_schedule([change(match, field, at(tournament, 20))])
+    text = str(caught.value)
+    assert f"{field.name} is open" in text and "10:00-12:00" in text

@@ -24,6 +24,7 @@ from soccer.schedule_changes import (
     overlapping_matches,
     resolve_match,
 )
+from soccer.field_hours import field_hours
 from soccer.schedule_forms import BatchShiftForm, MatchScheduleForm
 from soccer.scheduling import effective_match_duration
 from soccer.services.match_writes import parse_version
@@ -140,6 +141,7 @@ class MatchScheduleView(MatchMixin, CapabilityRequiredMixin, View):
                 return_url=safe_next_url(self.request) or stage_schedule_url(match.stage),
                 next_url=safe_next_url(self.request),
                 calendar_pick_url=calendar_pick_url(match),
+                field_hours=field_hours(match.stage.league),
                 can_manage_referees=Cap.REFEREES_MANAGE in self.staff.caps(match.stage.league),
             ),
             status=status,
@@ -324,6 +326,7 @@ class StageScheduleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
                 selected_count=sum(row["selected"] for row in rows),
                 unscheduled_count=sum(row["match"].is_unscheduled for row in rows),
                 needs_referee_count=sum(row["needs_referee"] for row in rows),
+                field_hours=field_hours(self.league),
             ),
             status=status,
         )
