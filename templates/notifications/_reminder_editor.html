@@ -5,7 +5,7 @@
 {% endcomment %}
 <section class="panel mb-3" aria-labelledby="reminders-title" id="reminders">
   <div class="panel-head"><div class="panel-title" id="reminders-title">Reminders</div></div>
-  <form method="post" action="{% url 'tournament:notification_reminders' slug=tournament.slug %}" class="p-3">
+  <form method="post" action="{% url 'tournament:notification_reminders' slug=tournament.slug %}" class="p-3"{% if reminders_unset %} data-wizard-unsaved{% endif %}>
     {% csrf_token %}
     <input type="hidden" name="next" value="{{ request.get_full_path }}">
     {% if reminders_unset %}
