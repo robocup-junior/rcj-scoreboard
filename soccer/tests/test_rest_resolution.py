@@ -316,3 +316,16 @@ def test_v1_10_a_slot_that_was_not_offered_is_refused(client, host, tournament, 
     assert response.status_code == 409
     second.refresh_from_db()
     assert second.scheduled_start is None
+
+
+def test_v1_22_the_page_renders_without_a_schedule_template(client, host, tournament, stage):
+    from soccer.models import ScheduleTemplate
+    from tests.audit_guard import unlogged_writes
+
+    with unlogged_writes("test data: a tournament without a schedule template"):
+        ScheduleTemplate.objects.filter(tournament=tournament).delete()
+    client.force_login(host)
+
+    response = client.get(_url(stage))
+
+    assert response.status_code == 200

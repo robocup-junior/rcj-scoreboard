@@ -67,7 +67,7 @@ class StageRestClashesView(CapabilityRequiredMixin, SoccerStageMixin, StageScope
             ValueError
         ) as exc:  # no schedule template, bad timezone: the same refusals as auto-place
             error = str(exc)
-        template = self.tournament.schedule_template
+        template = getattr(self.tournament, "schedule_template", None)
         return render(
             self.request,
             "soccer/rest_clashes.html",
@@ -77,7 +77,7 @@ class StageRestClashesView(CapabilityRequiredMixin, SoccerStageMixin, StageScope
                 clash_error=error,
                 clash_errors=errors,
                 template=template,
-                rest_minutes=template.rest_threshold_minutes,
+                rest_minutes=template.rest_threshold_minutes if template else None,
                 tz_name=self.tournament.timezone,
                 settings_url=reverse(
                     "tournament:schedule_settings", kwargs={"slug": self.tournament.slug}
