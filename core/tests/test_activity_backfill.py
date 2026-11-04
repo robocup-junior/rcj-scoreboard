@@ -187,3 +187,24 @@ def test_it_writes_even_for_an_archived_tournament(tournament, league):
     _run("--apply")
     assert _latest(team, CREATE).additional_data["tag_v"] == TAG_VERSION
     assert Team.objects.filter(pk=team.pk).exists()
+
+
+def test_an_entry_the_backfill_cannot_tag_stops_counting_as_pending(world):
+    from django.contrib.contenttypes.models import ContentType
+
+    from core.activity_backfill import pending
+
+    tournament_id = world.stage.league.tournament_id
+    team_ct = ContentType.objects.get_for_model(Team)
+    entry = LogEntry.objects.create(
+        content_type=team_ct,
+        object_pk="not-a-number",  # its pk cannot be read: always skipped
+        object_repr="x",
+        action=LogEntry.Action.UPDATE,
+        changes={},
+        additional_data={"tournament_id": tournament_id},
+    )
+    assert pending(tournament_id=tournament_id).filter(pk=entry.pk).exists()
+    _run("--apply")
+    assert not pending(tournament_id=tournament_id).filter(pk=entry.pk).exists()
+    assert entry.__class__.objects.get(pk=entry.pk).additional_data["tag_v"] == TAG_VERSION

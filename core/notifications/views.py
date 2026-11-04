@@ -20,6 +20,7 @@ from django.views.generic import TemplateView, UpdateView
 from django_ratelimit.core import is_ratelimited
 from django_ratelimit.decorators import ratelimit
 
+from core import reminders
 from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
 from core.audit import audit_context
@@ -108,6 +109,7 @@ class NotificationSettingsView(
         ctx["notifier"] = status
         ctx["notifier_stale"] = status is None or status.is_stale()
         ctx["notifier_age"] = status.age_seconds() if status else None
+        ctx.update(reminder_context(self.tournament, self.get_object()))
         return ctx
 
 
@@ -565,3 +567,108 @@ class NotifyFollowManageView(View):
         if request.POST.get("List-Unsubscribe") == "One-Click":
             return HttpResponse("Unsubscribed.", content_type="text/plain")
         return render(request, self.template_name, {"follow": follow, "done": True})
+
+
+class NotificationRemindersView(TournamentLockedPostMixin, CapabilityRequiredMixin, View):
+    """POST: the several reminders per kind (S16), the minimum set teams cannot go below
+    (S26) and the fixed times of one-off events. ``action=defaults`` puts the defaults back.
+
+    Creates the settings row when there is none (notifications stay off until switched on on
+    the settings page).
+    """
+
+    required_caps = Cap.TOURNAMENT_SETTINGS
+    http_method_names = ["post"]
+
+    def post(self, request, *args, **kwargs):
+        tournament = self.tournament
+        conf = NotificationSettings.objects.filter(tournament=tournament).first()
+        if conf is None:
+            conf = NotificationSettings(tournament=tournament)
+        if request.POST.get("action") == "defaults":
+            plan = reminder_defaults()
+            message = "The default reminders are back."
+        else:
+            try:
+                plan = plan_from_post(request.POST, tournament)
+            except reminders.ReminderError as exc:
+                messages.error(request, f"Nothing was saved. {exc}")
+                return redirect(_safe_next(request, self.url("tournament:notification_settings")))
+            message = "Reminders saved."
+        conf.reminder_plan = plan
+        conf.save()
+        messages.success(request, message)
+        return redirect(_safe_next(request, self.url("tournament:notification_settings")))
+
+
+def reminder_defaults() -> dict:
+    """The decided defaults (S16) as a stored plan: no minimum, no fixed times."""
+    return {
+        "offsets": {kind: list(minutes) for kind, minutes in reminders.DEFAULTS.items()},
+        "minimum": {},
+        "once": {},
+    }
+
+
+def plan_from_post(post, tournament) -> dict:
+    """The plan a posted editor describes. ``offsets_<kind>``, ``minimum_<kind>`` (rows of
+    ``__value``/``__unit``) and ``once_<event pk>`` (datetime-local inputs, tournament time)."""
+    from core.models import tournament_tz
+    from core.team_event_models import TeamEvent
+
+    offsets, floor = {}, {}
+    for kind in reminders.KINDS:
+        offsets[kind] = reminders.parse_rows(post, f"offsets_{kind}")
+        low = reminders.parse_rows(post, f"minimum_{kind}")
+        if low:
+            floor[kind] = low
+    tz = tournament_tz(tournament)
+    once = {}
+    for pk in TeamEvent.objects.filter(tournament=tournament).values_list("pk", flat=True):
+        times = reminders.parse_once(post, f"once_{pk}", tz)
+        if times:
+            once[str(pk)] = times
+    return {"offsets": offsets, "minimum": floor, "once": once}
+
+
+def reminder_context(tournament, conf) -> dict:
+    """What the reminders editor shows: a block per kind, the one-off events, the minimum."""
+    from core.models import tournament_tz
+    from core.team_event_models import VENUE_KINDS, TeamEvent
+
+    plan_empty = not reminders.plan_of(conf)
+    tz = tournament_tz(tournament)
+    blocks = []
+    for kind in reminders.KINDS:
+        title, hint = reminders.LABELS[kind]
+        offsets = reminders.host_offsets(conf, kind)
+        if offsets is None:
+            offsets = list(reminders.DEFAULTS[kind]) if plan_empty else []
+        blocks.append(
+            {
+                "kind": kind,
+                "title": title,
+                "hint": hint,
+                "offsets": reminders.rows(offsets),
+                "minimum": reminders.rows(reminders.minimum(conf, kind)),
+                "teams_can_set": kind == reminders.MATCH,
+            }
+        )
+    events = [
+        {
+            "event": event,
+            "times": [
+                t.astimezone(tz).strftime("%Y-%m-%dT%H:%M")
+                for t in reminders.once_times(conf, event.pk)
+            ],
+        }
+        for event in TeamEvent.objects.filter(tournament=tournament, series="")
+        .exclude(kind__in=[*VENUE_KINDS, TeamEvent.Kind.BRIEFING])
+        .order_by("starts_at")[:40]
+    ]
+    return {
+        "reminder_blocks": blocks,
+        "reminder_events": events,
+        "reminders_unset": plan_empty,
+        "reminder_units": [unit for unit, _ in reminders.UNITS],
+    }

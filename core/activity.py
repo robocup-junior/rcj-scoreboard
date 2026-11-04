@@ -47,7 +47,7 @@ DATETIME_FORMAT = "D j M H:i"
 #: How many of a created object's values the Change column shows.
 SUMMARY_FIELDS = 3
 #: Values that say nothing about a created / deleted object (empty JSON included).
-_EMPTY_VALUES = frozenset({BLANK, "{}", "[]"})
+_EMPTY_VALUES = frozenset({BLANK, "{}", "[]", "null"})
 
 
 def tournament_entries(tournament: Tournament) -> QuerySet[LogEntry]:
@@ -121,7 +121,7 @@ def involves_q(key: str, value: int) -> Q:
     )
 
 
-def unindexed_count_exists(tournament: Tournament) -> bool:
+def unindexed_entries_exist(tournament: Tournament) -> bool:
     """Whether older entries still wait for ``backfill_activity_tags``.
 
     Proving "none" scans the tournament's entries, so the answer is cached for a minute
@@ -151,22 +151,6 @@ class ActivityFilter:
     source: str | None = None
     event: str | None = None  # created / updated / deleted, or a named event
     categories: tuple[str, ...] = ()
-
-    #: ``from_query`` reads these GET names, in this order (the saved-filter spec reuses it).
-    NAMES = (
-        "who",
-        "what",
-        "from",
-        "to",
-        "league",
-        "team",
-        "referee",
-        "field",
-        "match",
-        "source",
-        "event",
-        "cat",
-    )
 
     @classmethod
     def cleaners(cls, tournament: Tournament) -> dict[str, Callable[[str], str | None]]:
@@ -956,6 +940,21 @@ def _display_by_name(entry, pairs, fk_names, *, tz) -> dict:
     return values
 
 
+def _named_events(tournament: Tournament, entries) -> set:
+    """The event names the tournament's log holds. A distinct over a JSON key scans the log, so
+    it is cached for a minute like the pending flag."""
+    key = f"activity-events:{tournament.pk}"
+    names = cache.get(key)
+    if names is None:
+        names = list(
+            entries.filter(additional_data__event__isnull=False)
+            .values_list("additional_data__event", flat=True)
+            .distinct()
+        )
+        cache.set(key, names, UNINDEXED_CACHE_SECONDS)
+    return set(names)
+
+
 def filter_choices(tournament: Tournament) -> dict:
     entries = tournament_entries(tournament)
     actors = get_user_model().objects.filter(pk__in=entries.values("actor_id")).order_by("email")
@@ -967,11 +966,7 @@ def filter_choices(tournament: Tournament) -> dict:
         .order_by("league__order", "league__abbrev", "name", "pk")
     ):
         teams.setdefault(team.league, []).append(team)
-    named = set(
-        entries.filter(additional_data__event__isnull=False)
-        .values_list("additional_data__event", flat=True)
-        .distinct()
-    )
+    named = _named_events(tournament, entries)
     return {
         "actors": list(actors),
         "kinds": sorted(((kind.pk, kind.name) for kind in kinds), key=lambda pair: pair[1]),

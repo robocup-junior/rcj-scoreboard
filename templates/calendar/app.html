@@ -13,5 +13,6 @@
 {% endblock %}
 
 {% block tournament_content %}
+{% if breaks_lines %}{% include "calendar/_wizard_breaks.html" %}{% endif %}
 {% include "calendar/_component.html" %}
 {% endblock %}

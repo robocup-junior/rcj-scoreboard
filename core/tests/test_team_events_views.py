@@ -323,7 +323,13 @@ def test_committee_edits_any_event_but_the_whole_competition_one(
     assert committee.post(url("team_event_delete", tournament, pk=everyone.pk)).status_code == 403
     assert committee.post(url("team_event_cancel", tournament, pk=everyone.pk)).status_code == 403
     assert committee.post(url("team_event_delete", tournament, pk=mine.pk)).status_code == 302
-    assert committee.post(url("team_event_cancel", tournament, pk=theirs.pk)).status_code == 302
+    # V3-4: another league's event asks first, on cancel and delete as on edit.
+    cancel = url("team_event_cancel", tournament, pk=theirs.pk)
+    assert committee.get(cancel).status_code == 200
+    assert committee.post(cancel).status_code == 400
+    theirs.refresh_from_db()
+    assert not theirs.is_cancelled
+    assert committee.post(cancel, {"confirm_leagues": "1"}).status_code == 302
     assert set(TeamEvent.objects.values_list("name", flat=True)) == {
         "Rescue's",
         "Both",
@@ -454,3 +460,34 @@ def test_a_volunteers_account_can_be_chosen_to_run_an_event(tournament):
     user = UserFactory()
     Volunteer.objects.create(tournament=tournament, user=user, first_name="V", last_name="Olunteer")
     assert user in staff_users_for(tournament)
+
+
+def test_v3_4_a_committee_deleting_or_cancelling_another_leagues_event_confirms_first(
+    client_for, tournament, soccer_league, rescue_league
+):
+    both = event(tournament, leagues=[soccer_league, rescue_league], name="Both")
+    committee = client_for("soccer.committee")
+    delete = url("team_event_delete", tournament, pk=both.pk)
+    page = committee.get(delete)
+    assert b"whose schedule you may not edit" in page.content and b"confirm_leagues" in page.content
+    asked = committee.post(delete)
+    assert asked.status_code == 400 and b"Nothing has been changed" in asked.content
+    assert TeamEvent.objects.filter(pk=both.pk).exists()
+    assert committee.post(delete, {"confirm_leagues": "1"}).status_code == 302
+    assert not TeamEvent.objects.filter(pk=both.pk).exists()
+    # A host has no foreign league, so it is not asked.
+    mine = event(tournament, leagues=[rescue_league], name="Rescue's")
+    host = client_for("host")
+    assert (
+        b"confirm_leagues" not in host.get(url("team_event_cancel", tournament, pk=mine.pk)).content
+    )
+    assert host.post(url("team_event_cancel", tournament, pk=mine.pk)).status_code == 302
+
+
+def test_v3_21_the_delete_page_says_notified_people_get_a_no_longer_on_your_schedule_notice(
+    host_client, tournament, soccer_league
+):
+    mine = event(tournament, leagues=[soccer_league], name="Mine")
+    page = host_client.get(url("team_event_delete", tournament, pk=mine.pk))
+    assert b"No longer on your" in page.content
+    assert b"are not told it is gone" not in page.content

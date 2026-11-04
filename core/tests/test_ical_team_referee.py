@@ -378,6 +378,19 @@ def test_team_feed_shows_lunch_and_blocked_periods_for_its_league_only(world):
     assert "Other league ceremony" not in names
 
 
+def test_v3_9_draft_lunch_and_blocked_events_never_reach_a_team_feed(world):
+    _block(world, "VIP visit", "blocked", public=False)
+    _block(world, "Staff lunch", "lunch", public=False)
+    _block(world, "Ceremony", "blocked")
+    teams_only = _block(world, "Briefing break", "blocked")
+    teams_only.visibility = "published"
+    teams_only.save(update_fields=["visibility"])
+    _, events = feed(team_link(world))
+    names = {str(e["SUMMARY"]) for e in events}
+    assert {"Ceremony", "Briefing break"} <= names
+    assert names.isdisjoint({"VIP visit", "Staff lunch"})
+
+
 def test_team_feed_hides_non_public_info_blocks_and_referee_feed_has_no_blocks(world):
     _block(world, "Staff note", "info", public=False)
     _block(world, "Lunch", "lunch")

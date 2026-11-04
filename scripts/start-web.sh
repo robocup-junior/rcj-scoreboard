@@ -37,23 +37,18 @@ python manage.py createcachetable
 # Catch-up for robot photos, run after migrate in one background job and never blocking
 # startup: a failure is logged and the web server starts anyway. The thumbnail backfill only
 # queries photos with no thumbnail, so it is cheap when there is nothing to do. The
-# metadata strip reads every original, so it runs once: it leaves a marker file on the
-# media volume only after it succeeded, and later starts skip it. Delete the marker (or bump
+# metadata strip reads every original, so it runs once: it leaves a marker file in
+# MEDIA_ROOT only after it succeeded, and later starts skip it. Delete the marker (or bump
 # the version in its name) to run it again. Both take long on a first deploy over many
 # photos, hence the background.
 (
   python manage.py backfill_robot_photo_thumbnails && echo "maintenance: backfill_robot_photo_thumbnails ok" >&2 \
     || echo "WARNING: maintenance step backfill_robot_photo_thumbnails failed; web server continues" >&2
 
-  PHOTO_STRIP_MARKER="${MEDIA_ROOT:-/data/media}/.photo-metadata-stripped-v1"
-  if [ -e "$PHOTO_STRIP_MARKER" ]; then
-    echo "maintenance: strip_robot_photo_metadata already done (marker present), skipping" >&2
-  elif python manage.py strip_robot_photo_metadata; then
-    if touch "$PHOTO_STRIP_MARKER"; then
-      echo "maintenance: strip_robot_photo_metadata ok, marker written" >&2
-    else
-      echo "WARNING: strip_robot_photo_metadata ok but the marker $PHOTO_STRIP_MARKER could not be written; it will run again on the next start" >&2
-    fi
+  # --once: the command keeps its marker in Django's MEDIA_ROOT, skips when it is there, and
+  # writes it only after a run with no failures (a missing file is not a failure).
+  if python manage.py strip_robot_photo_metadata --once; then
+    echo "maintenance: strip_robot_photo_metadata ok" >&2
   else
     echo "WARNING: maintenance step strip_robot_photo_metadata failed (no marker, retried on the next start); web server continues" >&2
   fi

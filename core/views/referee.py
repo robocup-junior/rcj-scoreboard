@@ -18,7 +18,7 @@ from django.views.generic.edit import CreateView, UpdateView
 
 from core.archive_views import TournamentLockedPostMixin
 from core.crud import ConfirmDeleteView, FormPageMixin
-from core.default_roles import grant_default_roles
+from core.default_roles import assignable_keys, grant_default_roles
 from core.forms.referee import (
     RefereeAvailabilityForm,
     RefereeConflictAddForm,
@@ -145,9 +145,14 @@ class RefereeListView(NextUrlMixin, PublicOrMemberMixin, ListView):
         if Cap.TOURNAMENT_SETTINGS in self.staff.caps():
             ctx["host_join_panel"] = True
             ctx["join_links"] = join_links(self.request, self.tournament, only_active=False)
-            ctx["new_link_ticks"] = link_role_ticks(self.tournament, self.request.user)
+            allowed = assignable_keys(self.request.user, self.tournament)
+            ctx["new_link_ticks"] = link_role_ticks(
+                self.tournament, self.request.user, allowed=allowed
+            )
             for entry in ctx["join_links"]:
-                entry["ticks"] = link_role_ticks(self.tournament, self.request.user, entry["link"])
+                entry["ticks"] = link_role_ticks(
+                    self.tournament, self.request.user, entry["link"], allowed=allowed
+                )
             # A requester may have joined meanwhile (join link, a host linking them).
             already_referee = Exists(self.tournament.referees.filter(user=OuterRef("user")))
             ctx["volunteer_requests"] = add_role_ticks(

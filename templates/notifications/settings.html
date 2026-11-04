@@ -23,4 +23,5 @@
   </div>
 </div>
 <p class="mb-3"><a href="{% url 'tournament:notification_welcome' slug=tournament.slug %}">Welcome emails: see who has had one, or send it now</a></p>
+{% include "notifications/_reminder_editor.html" %}
 {% endblock %}

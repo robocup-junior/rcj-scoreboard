@@ -55,7 +55,9 @@ def archive_tournament(tournament_id, *, actor=None, archived=True, refuse_archi
     """
     tournament = lock_tournament(tournament_id, refuse_archived=refuse_archived)
     purged = 0
-    if tournament.is_archived != archived:
+    # Read by callers that must act only when this call flipped the state.
+    tournament.archive_changed = tournament.is_archived != archived
+    if tournament.archive_changed:
         if archived:
             purged = purge_unconsented_messaging(tournament, actor)
         tournament.is_archived = archived

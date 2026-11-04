@@ -413,6 +413,12 @@ class TestJoinLinkActions:
             False,
         )
 
+    def test_save_without_a_tick_list_keeps_the_preset_roles(self, client_for, tournament):
+        link = JoinLink.create_for(tournament, role_keys=["soccer.scorekeeper"])
+        client_for("host").post(self._url(tournament, link), {"action": "save", "label": "New"})
+        link.refresh_from_db()
+        assert (link.label, link.role_keys) == ("New", ["soccer.scorekeeper"])
+
     def test_rotate_disable_enable(self, client_for, tournament):
         client = client_for("host")
         link = JoinLink.create_for(tournament)
@@ -625,6 +631,23 @@ class TestCanVersusWant:
             for e in Referee.objects.get(user=joiner).league_eligibilities.all()
         }
         assert rows == {"AA": False, "BB": True}
+
+    def test_ticking_only_want_is_accepted(self, client, joiner, tournament, code):
+        b = LeagueFactory(tournament=tournament, abbrev="BB")
+        client.post(
+            _join_url(code), {"first_name": "G", "last_name": "H", "wanted_leagues": [b.pk]}
+        )
+        rows = {
+            e.league.abbrev: e.wants
+            for e in Referee.objects.get(user=joiner).league_eligibilities.all()
+        }
+        assert rows == {"BB": True}
+
+    def test_ticking_neither_list_is_refused(self, client, joiner, tournament, code):
+        LeagueFactory(tournament=tournament, abbrev="AA")
+        response = client.post(_join_url(code), {"first_name": "G", "last_name": "H"})
+        assert response.status_code == 200
+        assert not Referee.objects.filter(user=joiner).exists()
 
     def test_the_form_has_two_separate_choices_per_league(self, client, joiner, tournament, code):
         LeagueFactory(tournament=tournament, abbrev="AA")

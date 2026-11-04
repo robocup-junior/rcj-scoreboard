@@ -1,0 +1,196 @@
+"""The pre-create list of the setup wizard's "Breaks and ceremonies" step (S4, S12).
+
+Ticking a line makes ordinary calendar events (``TeamEvent``), which the host then edits or
+moves on the calendar. Lines: lunch every day, the opening and the closing ceremony, and a
+referee briefing for each discipline that has a league. Each line has an editable start time;
+the opening ceremony defaults to one hour after the day starts. Adding never deletes and never
+duplicates: a line whose event (same name, same day) is already there is shown as present.
+"""
+
+from __future__ import annotations
+
+import datetime
+import zoneinfo
+from dataclasses import dataclass
+
+from django.db import transaction
+
+from core.models import League, TeamEvent
+
+#: The day when the tournament gives no hours.
+FALLBACK_START = datetime.time(9, 0)
+FALLBACK_END = datetime.time(17, 0)
+
+DISCIPLINE_OF = {
+    League.Type.RESCUE: TeamEvent.Discipline.RESCUE,
+    League.Type.ONSTAGE: TeamEvent.Discipline.ONSTAGE,
+    League.Type.SOCCER: TeamEvent.Discipline.SOCCER,
+}
+
+
+@dataclass(frozen=True)
+class Line:
+    key: str  # the form value, unique
+    label: str
+    name: str  # the event's name
+    kind: str
+    day: str  # "each", "first" or "last"
+    start: datetime.time  # the default start
+    minutes: int
+    discipline: str = ""
+    #: Days this line has no event on yet, as dates.
+    missing: tuple[datetime.date, ...] = ()
+    present: tuple[datetime.date, ...] = ()
+
+    @property
+    def complete(self) -> bool:
+        return not self.missing
+
+    @property
+    def days_label(self) -> str:
+        return {"each": "every day", "first": "the first day", "last": "the last day"}[self.day]
+
+
+def event_days(tournament) -> list[datetime.date]:
+    count = (tournament.end_date - tournament.start_date).days + 1
+    return [tournament.start_date + datetime.timedelta(days=n) for n in range(max(count, 0))]
+
+
+def _shift(time: datetime.time, minutes: int) -> datetime.time:
+    base = datetime.datetime.combine(datetime.date.min, time) + datetime.timedelta(minutes=minutes)
+    if base.date() != datetime.date.min:
+        return time
+    return base.time()
+
+
+def _days_of(tournament, rule: str) -> list[datetime.date]:
+    days = event_days(tournament)
+    if not days:
+        return []
+    return {"each": days, "first": days[:1], "last": days[-1:]}[rule]
+
+
+def _local_date(tournament, moment) -> datetime.date:
+    return moment.astimezone(zoneinfo.ZoneInfo(tournament.timezone)).date()
+
+
+def lines(tournament) -> list[Line]:
+    """The lines on offer, each with the days that already have its event."""
+    start = tournament.day_starts_at or FALLBACK_START
+    end = tournament.day_ends_at or FALLBACK_END
+    specs = [
+        ("lunch", "Lunch", "Lunch", TeamEvent.Kind.LUNCH, "each", datetime.time(12, 0), 60, ""),
+        (
+            "opening",
+            "Opening ceremony",
+            "Opening ceremony",
+            TeamEvent.Kind.CEREMONY,
+            "first",
+            _shift(start, 60),
+            30,
+            "",
+        ),
+        (
+            "closing",
+            "Closing ceremony",
+            "Closing ceremony",
+            TeamEvent.Kind.CEREMONY,
+            "last",
+            end,
+            30,
+            "",
+        ),
+    ]
+    types = set(tournament.leagues.values_list("league_type", flat=True))
+    for league_type in (League.Type.RESCUE, League.Type.ONSTAGE, League.Type.SOCCER):
+        if league_type not in types:
+            continue
+        discipline = DISCIPLINE_OF[league_type]
+        specs.append(
+            (
+                f"briefing-{discipline.value}",
+                f"Referee briefing ({discipline.label})",
+                f"Referee briefing, {discipline.label}",
+                TeamEvent.Kind.BRIEFING,
+                "first",
+                _shift(start, -30),
+                30,
+                discipline.value,
+            )
+        )
+    existing = list(tournament.team_events.all())
+    out = []
+    for key, label, name, kind, day, at, minutes, discipline in specs:
+        days = _days_of(tournament, day)
+        have = {
+            _local_date(tournament, e.starts_at)
+            for e in existing
+            if e.name == name and e.kind == kind
+        }
+        out.append(
+            Line(
+                key,
+                label,
+                name,
+                kind,
+                day,
+                at,
+                minutes,
+                discipline,
+                missing=tuple(d for d in days if d not in have),
+                present=tuple(d for d in days if d in have),
+            )
+        )
+    return out
+
+
+def parse_time(raw: str) -> datetime.time | None:
+    try:
+        return datetime.time.fromisoformat((raw or "").strip()).replace(second=0, microsecond=0)
+    except ValueError:
+        return None
+
+
+def create(tournament, chosen: dict[str, str]) -> tuple[list[TeamEvent], list[str]]:
+    """Make the ticked lines' missing events. ``chosen`` maps a line key to its start time
+    ("HH:MM", empty for the default). Returns ``(created events, errors)``; any error means
+    nothing is created. The caller holds the tournament lock inside a transaction."""
+    by_key = {line.key: line for line in lines(tournament)}
+    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    plan, errors = [], []
+    for key, raw in chosen.items():
+        line = by_key.get(key)
+        if line is None or not line.missing:
+            continue
+        at = parse_time(raw) if raw else line.start
+        if at is None:
+            errors.append(f"{line.label}: {raw!r} is not a time (use HH:MM).")
+            continue
+        length = datetime.timedelta(minutes=line.minutes)
+        for day in line.missing:
+            starts = datetime.datetime.combine(day, at, tzinfo=tz)
+            ends = starts + length
+            if ends.date() != day:
+                errors.append(f"{line.label}: it would run past midnight.")
+                break
+            plan.append((line, starts, ends))
+    if errors:
+        return [], errors
+    created = []
+    with transaction.atomic():
+        for line, starts, ends in plan:
+            event = TeamEvent.objects.create(
+                tournament=tournament,
+                name=line.name,
+                kind=line.kind,
+                starts_at=starts,
+                ends_at=ends,
+                disciplines=line.discipline,
+                visibility=(
+                    TeamEvent.Visibility.INTERNAL
+                    if line.kind == TeamEvent.Kind.BRIEFING
+                    else TeamEvent.Visibility.PUBLISHED
+                ),
+            )
+            created.append(event)
+    return created, []

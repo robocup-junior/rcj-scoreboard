@@ -35,6 +35,7 @@ from core.models import (
     VolunteerRequest,
     normalize_join_code,
 )
+from core.nav import safe_next_url
 from core.ratelimit import client_ip
 from core.roles import ROLES, Cap
 from core.widgets import SelectListCheckboxes
@@ -116,6 +117,7 @@ class JoinForm(forms.Form):
     leagues = forms.ModelMultipleChoiceField(
         queryset=None,
         widget=SelectListCheckboxes,
+        required=False,  # ``clean`` asks for one here or under "Want to referee"
         label="Can referee",
         help_text="The leagues you can referee.",
     )
@@ -148,6 +150,14 @@ class JoinForm(forms.Form):
         can = list(self.cleaned_data.get("leagues") or [])
         self.cleaned_data["leagues"] = can + [league for league in wanted if league not in can]
         return wanted
+
+    def clean(self):
+        cleaned = super().clean()
+        # Only the join form has both lists; the volunteer request form has its own rule.
+        both = "leagues" in self.fields and "wanted_leagues" in self.fields
+        if both and not self.errors and not cleaned.get("leagues"):
+            self.add_error("leagues", "Pick at least one league you can or want to referee.")
+        return cleaned
 
 
 class JoinView(FormView):
@@ -386,20 +396,25 @@ class JoinLinkActionView(CapabilityRequiredMixin, View):
         except TournamentArchived as exc:
             return archived_response(request, exc.tournament)
 
-    def _back(self):
-        return redirect("tournament:referee_list", slug=self.tournament.slug)
+    def _back(self, request):
+        # The Users & roles panel (and the setup wizard) send ``next`` to come back to.
+        return redirect(
+            safe_next_url(request)
+            or reverse("tournament:referee_list", kwargs={"slug": self.tournament.slug})
+        )
 
     def _fields(self, request) -> dict | None:
         label = (request.POST.get("label") or "").strip()[:100]
         if not label:
             messages.error(request, "Give the join link a label, e.g. Referees.")
             return None
-        keys = chosen_role_keys(request.POST.getlist("roles"), self.tournament, request.user)
-        return {
-            "label": label,
-            "role_keys": keys,
-            "auto_approve": request.POST.get("auto_approve") == "on",
-        }
+        fields = {"label": label, "auto_approve": request.POST.get("auto_approve") == "on"}
+        # A post that carried no tick list (a stale form, a script) leaves the roles as they are.
+        if "roles_shown" in request.POST or "roles" in request.POST:
+            fields["role_keys"] = chosen_role_keys(
+                request.POST.getlist("roles"), self.tournament, request.user
+            )
+        return fields
 
     def _apply(self, request):
         tournament = self.tournament
@@ -410,7 +425,7 @@ class JoinLinkActionView(CapabilityRequiredMixin, View):
                 if fields is not None:
                     link = JoinLink.create_for(tournament, created_by=request.user, **fields)
                     messages.success(request, f"Join link {link.label!r} created.")
-            return self._back()
+            return self._back(request)
         link = get_object_or_404(tournament.join_links, pk=self.kwargs["pk"])
         if action == "save":
             fields = self._fields(request)
@@ -435,10 +450,12 @@ class JoinLinkActionView(CapabilityRequiredMixin, View):
             link.active = True
             link.save(update_fields=["active"])
             messages.success(request, f"Join link {link.label!r} turned on.")
-        return self._back()
+        return self._back(request)
 
 
-def link_role_ticks(tournament, actor, link=None):
-    """The tick list for a join link form: the link's roles, or the tournament default."""
+def link_role_ticks(tournament, actor, link=None, *, allowed=None):
+    """The tick list for a join link form: the link's roles, or the tournament default.
+
+    ``allowed`` is ``assignable_keys(actor, tournament)`` when the caller builds many lists."""
     ticked = None if link is None else link.role_keys
-    return role_ticks(tournament, actor, ticked=ticked, added_by=HOST_ADDED)
+    return role_ticks(tournament, actor, ticked=ticked, added_by=HOST_ADDED, allowed=allowed)

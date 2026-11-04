@@ -463,6 +463,25 @@ def test_viewers_and_visitors_are_refused(world, client_for):
     )
 
 
+def test_v3_8_a_read_only_viewer_of_a_league_cannot_rotate_or_revoke_its_link(world, client_for):
+    t = world["tournament"]
+    link = league_link(t, world["league"])
+    token = link.token
+    viewer = client_for("soccer.scorekeeper")  # schedule.view, not schedule.edit
+    assert viewer.get(url("ical_links", t)).status_code == 200
+    page = viewer.get(url("ical_links", t)).content
+    assert token in page.decode() and b"Rotate" not in page and b"Revoke" not in page
+    assert viewer.post(url("ical_link_rotate", t, pk=link.pk)).status_code == 403
+    assert viewer.post(url("ical_link_revoke", t, pk=link.pk)).status_code == 403
+    link.refresh_from_db()
+    assert link.token == token and link.revoked_at is None
+    committee = client_for("soccer.committee")
+    assert b"Rotate" in committee.get(url("ical_links", t)).content
+    assert committee.post(url("ical_link_rotate", t, pk=link.pk)).status_code == 302
+    link.refresh_from_db()
+    assert link.token != token
+
+
 def test_another_tournaments_link_cannot_be_rotated(world, host_client):
     other = TournamentFactory()
     foreign = links.get_or_create_link(other, "event")[0]

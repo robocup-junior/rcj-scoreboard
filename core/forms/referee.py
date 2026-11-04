@@ -7,7 +7,7 @@ from django.utils import timezone as dj_timezone
 
 from core.affiliation import OrganizationsField, add_regions_fields, clean_regions_fields
 from core.csv_import import MAX_ROWS
-from core.default_roles import assignable_keys, chosen_role_keys, role_ticks
+from core.default_roles import chosen_role_keys, role_ticks, stored_login_roles
 from core.forms.datetime import TournamentDateTimeField
 from core.models import League, Team
 from core.notifications import optin
@@ -344,18 +344,15 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
             ticked = self.instance.login_roles  # None: the tournament's default roles
         return role_ticks(self._tournament, self.recorded_by, ticked=ticked)
 
-    def _stored_login_roles(self):
+    def _stored_login_roles(self, email):
         """What to store for the later, actorless grant at the person's first login."""
-        chosen = self.chosen_roles
-        if chosen is None:
-            return self.instance.login_roles
-        # Roles this actor cannot give (shown disabled) stay as another host set them.
-        kept = [
-            key
-            for key in self.instance.login_roles or ()
-            if key not in assignable_keys(self.recorded_by, self._tournament)
-        ]
-        return [*chosen, *[key for key in kept if key not in chosen]]
+        return stored_login_roles(
+            self.recorded_by,
+            self._tournament,
+            posted=self.data.getlist("grant_roles") if self.roles_shown else None,
+            previous=self.instance.login_roles,
+            email_changed=(self.instance.login_email or "").lower() != email.lower(),
+        )
 
     def clean(self):
         cleaned = super().clean()
@@ -431,8 +428,9 @@ class RefereeForm(UnassignConfirmMixin, forms.ModelForm):
             conflicted_assignments(referee=self.instance) if self.instance.pk else {}
         )
         email = self.cleaned_data.get("email", "")
+        stored_roles = self._stored_login_roles(email) if email else None
         self.instance.login_email = email
-        self.instance.login_roles = self._stored_login_roles() if email else None
+        self.instance.login_roles = stored_roles
         if not email:
             self.instance.user = None
         else:

@@ -16,11 +16,12 @@ from django.views import View
 from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, UpdateView
 
+from core import setup_templates, wizard
 from core.archive import TournamentArchived, lock_tournament
 from core.archive_views import TournamentLockedPostMixin
 from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.tournament import LeagueForm
-from core.league_catalog import CATALOG, CatalogLeague, catalog_entry_by_name
+from core.league_catalog import BY_KEY, CATALOG, CatalogLeague, catalog_entry_by_name
 from core.league_setup import create_catalog_leagues
 from core.mixins import (
     CapabilityRequiredMixin,
@@ -317,7 +318,20 @@ class LeagueUpdateView(CapabilityRequiredMixin, LeagueScopedMixin, _LeagueFormMi
     required_caps = Cap.LEAGUE_CONFIGURE
 
     def get_object(self, queryset=None):
+        # The code as the page was opened: the form may change it on the instance.
+        self._opened_abbrev = self.league.abbrev
         return self.league
+
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        if response.status_code == 302 and wizard.on_step(
+            self.request, self.tournament, wizard.WALK, league=self._opened_abbrev
+        ):
+            # In the wizard's league walk, saving goes on to the next league (S5). A changed
+            # code is followed first, so the cursor does not lose its place.
+            wizard.go(self.tournament, wizard.Position(wizard.WALK, self.object.abbrev))
+            return redirect(wizard.page_url(self.tournament, wizard.advance(self.tournament)))
+        return response
 
     def get_form_title(self):
         return f"Edit {self.object.abbrev}"
@@ -447,7 +461,12 @@ def _picker_rows(tournament, ticked=None) -> tuple[list[_PickerRow], list[League
     leagues = list(_with_usage(tournament.leagues.all()).order_by("order", "name"))
     by_abbrev = {league.abbrev.upper(): league for league in leagues}
     by_name = {league.name.casefold(): league for league in leagues}
-    rows = [_PickerRow(entry) for entry in CATALOG]
+    # Rescue, OnStage, Soccer: the order disciplines are listed in everywhere (2026-11-04).
+    rank = {"rescue": 0, "onstage": 1, "soccer": 2}
+    rows = [
+        _PickerRow(entry)
+        for entry in sorted(CATALOG, key=lambda e: rank.get(e.league_type, len(rank)))
+    ]
     claimed = set()
     # Strongest evidence first, so a weaker match of an earlier entry cannot steal a league.
     by_key = {league.catalog_key: league for league in leagues if league.catalog_key}
@@ -498,10 +517,31 @@ class LeagueSelectView(CapabilityRequiredMixin, TemplateView):
     required_caps = Cap.TOURNAMENT_LEAGUES_MANAGE
     template_name = "league/select.html"
 
+    def _template_ticks(self) -> set[str] | None:
+        """In the wizard, a tournament without leagues starts with its template's leagues
+        ticked (the four Soccer leagues in the standard one). Nothing is made until it is saved."""
+        t = self.tournament
+        if not wizard.on_step(self.request, t, "leagues") or t.leagues.exists():
+            return None
+        template = setup_templates.load(t.setup_template)
+        if template is None:
+            return None
+        return {
+            BY_KEY[key].abbrev
+            for key in template.preticked
+            if key in BY_KEY and BY_KEY[key].selectable
+        } or None
+
     def get_context_data(self, ticked=None, errors=(), **kwargs):
-        rows, custom = _picker_rows(self.tournament, ticked)
+        preticked = self._template_ticks() if ticked is None else None
+        rows, custom = _picker_rows(self.tournament, ticked if preticked is None else preticked)
         return super().get_context_data(
-            rows=rows, custom_leagues=custom, errors=list(errors), **kwargs
+            rows=rows,
+            custom_leagues=custom,
+            errors=list(errors),
+            wizard_mode=wizard.on_step(self.request, self.tournament, "leagues"),
+            wizard_preticked=bool(preticked),
+            **kwargs,
         )
 
     def post(self, request, *args, **kwargs):
@@ -542,6 +582,9 @@ class LeagueSelectView(CapabilityRequiredMixin, TemplateView):
             messages.warning(request, warning)
         if not changes and not warnings:
             messages.info(request, "No changes to the leagues.")
+        if wizard.on_step(request, self.tournament, "leagues"):
+            # In the wizard, saving goes on: to the settings of the first ticked league.
+            return redirect(wizard.page_url(self.tournament, wizard.advance(self.tournament)))
         return redirect("tournament:league_list", slug=self.tournament.slug)
 
     def _delete_unticked(self, rows, ticked, shown, removable):

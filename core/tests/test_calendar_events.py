@@ -191,6 +191,30 @@ def test_deleting_a_league_or_team_removes_the_events_only_it_scoped(
     assert both.pk and everyone.pk
 
 
+def test_v3_1_deleting_every_team_of_a_group_event_removes_it_instead_of_widening_it(
+    tournament, soccer_league, world
+):
+    group = make(tournament, name="group", teams=[world["soccer_a"], world["soccer_b"]])
+    league_and_team = make(
+        tournament, name="league+team", leagues=[soccer_league], teams=[world["soccer_a"]]
+    )
+    make(tournament, name="everyone")
+    soccer_league.delete()  # its teams and the league go in one cascade
+    assert set(TeamEvent.objects.values_list("name", flat=True)) == {"everyone"}
+    assert group.pk and league_and_team.pk
+
+
+def test_v3_1_deleting_all_the_teams_of_a_group_event_in_one_query(tournament, world):
+    from core.models import Team
+
+    group = make(tournament, name="group", teams=[world["soccer_a"], world["soccer_b"]])
+    make(tournament, name="partial", teams=[world["soccer_a"], world["rescue_a"]])
+    Team.objects.filter(pk__in=[world["soccer_a"].pk, world["soccer_b"].pk]).delete()
+    left = set(TeamEvent.objects.values_list("name", flat=True))
+    assert left == {"partial"}
+    assert not TeamEvent.objects.filter(pk=group.pk).exists()
+
+
 def test_an_event_cannot_name_a_league_of_another_tournament(tournament):
     with pytest.raises(ValueError):
         make(tournament).leagues.add(LeagueFactory())

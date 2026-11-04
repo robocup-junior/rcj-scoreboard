@@ -1,0 +1,46 @@
+{% load static %}
+{% comment %}
+  The tournament's reminders (S16, S26), on the notification settings page and so the wizard's
+  Reminders step. Context: reminder_blocks, reminder_events, reminders_unset, reminder_units.
+{% endcomment %}
+<section class="panel mb-3" aria-labelledby="reminders-title" id="reminders">
+  <div class="panel-head"><div class="panel-title" id="reminders-title">Reminders</div></div>
+  <form method="post" action="{% url 'tournament:notification_reminders' slug=tournament.slug %}" class="p-3">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    {% if reminders_unset %}
+      <div class="alert alert-info" role="status">These are the suggested reminders. Nothing is saved yet: until you save, every reminder goes out {{ form.instance.reminder_lead_minutes }} minutes before.</div>
+    {% endif %}
+    <p class="text-muted">People are reminded before the start of something that happens again and again, so each kind has a list of times before the start. Add as many as you like. One reminder that falls due late (a plan changed shortly before) goes out once, not several at once.</p>
+    {% for block in reminder_blocks %}
+      <fieldset class="border rounded p-2 mb-3">
+        <legend class="h6 px-1">{{ block.title }} <small class="text-muted">{{ block.hint }}</small></legend>
+        {% include "notifications/_reminder_rows.html" with name="offsets_"|add:block.kind rows=block.offsets units=reminder_units %}
+        {% if block.teams_can_set %}
+          <div class="mt-2">
+            <strong class="small">The least a team may be sent</strong>
+            <p class="text-muted small mb-1">A team can set its own match reminders on its team page, but never below this set: these reminders are always sent, whatever the team chose. Leave empty for no minimum.</p>
+            {% include "notifications/_reminder_rows.html" with name="minimum_"|add:block.kind rows=block.minimum units=reminder_units %}
+          </div>
+        {% endif %}
+      </fieldset>
+    {% endfor %}
+    <fieldset class="border rounded p-2 mb-3">
+      <legend class="h6 px-1">One-off events <small class="text-muted">at a fixed time, not before the start</small></legend>
+      {% for item in reminder_events %}
+        <div class="mb-2">
+          <strong>{{ item.event.name }}</strong> <span class="text-muted">{{ item.event.starts_at|date:"D j M H:i" }}</span>
+          <ul class="list-unstyled mb-1" data-once-list>
+            {% for value in item.times %}<li class="mb-1"><input type="datetime-local" class="form-control form-control-sm d-inline-block" style="width: 14rem" name="once_{{ item.event.pk }}" value="{{ value }}"> <button type="button" class="btn btn-sm btn-outline-secondary" data-once-remove>Remove</button></li>{% endfor %}
+          </ul>
+          <button type="button" class="btn btn-sm" data-once-add data-name="once_{{ item.event.pk }}">Add</button>
+        </div>
+      {% empty %}
+        <p class="text-muted mb-0">No one-off events on the calendar yet. Ceremonies and other single events added there show up here.</p>
+      {% endfor %}
+    </fieldset>
+    <button type="submit" class="btn btn-primary">Save reminders</button>
+    <button type="submit" class="btn" name="action" value="defaults" formnovalidate>Back to the suggested reminders</button>
+  </form>
+</section>
+<script src="{% static 'js/reminder_rows.js' %}" defer></script>

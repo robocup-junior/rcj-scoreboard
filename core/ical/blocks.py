@@ -11,11 +11,11 @@ from core.team_events import scope_league_ids
 
 
 def team_visible(event: TeamEvent) -> bool:
-    """May a team's feed show this venue event? Lunch and blocked periods always (they explain
-    the gaps in a team's day); notes only when they are public (decision, 2026-10-29). Soft
-    blocks are a planning aid and stay out."""
+    """May a team's feed show this venue event? Lunch and blocked periods (they explain the gaps
+    in a team's day) unless they are drafts, which are staff only as the form promises; notes only
+    when they are public (decision, 2026-10-29). Soft blocks are a planning aid and stay out."""
     if event.kind in (TeamEvent.Kind.LUNCH, TeamEvent.Kind.BLOCKED):
-        return True
+        return event.visibility != TeamEvent.Visibility.INTERNAL
     return event.kind == TeamEvent.Kind.INFO and event.visibility == TeamEvent.Visibility.PUBLISHED
 
 

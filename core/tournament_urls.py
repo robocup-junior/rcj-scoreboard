@@ -15,10 +15,13 @@ from core.views import (
     league,
     referee,
     referee_import,
+    setup_breaks,
+    setup_inspection,
     setup_wizard,
     staff,
     stage,
     stage_entry,
+    stage_series,
     team,
     team_event,
     team_event_people,
@@ -117,6 +120,7 @@ field_patterns = [
 tournament_field_patterns = [
     path("", field.TournamentFieldListView.as_view(), name="field_list_all"),
     path("new/", field.TournamentFieldCreateView.as_view(), name="field_create_all"),
+    path("names/", field.TournamentFieldNamesView.as_view(), name="field_names_all"),
     path("<int:pk>/", field.TournamentFieldDetailView.as_view(), name="field_detail_all"),
     path("<int:pk>/edit/", field.TournamentFieldUpdateView.as_view(), name="field_edit_all"),
     path("<int:pk>/delete/", field.TournamentFieldDeleteView.as_view(), name="field_delete_all"),
@@ -159,6 +163,7 @@ league_patterns = [
     path("teams/new/", team.TeamCreateView.as_view(), name="team_create"),
     path("teams/<int:pk>/edit/", team.TeamUpdateView.as_view(), name="team_edit"),
     path("teams/<int:pk>/delete/", team.TeamDeleteView.as_view(), name="team_delete"),
+    path("teams/<int:pk>/reminders/", team.TeamRemindersView.as_view(), name="team_reminders"),
     path("teams/import/", team_import.TeamImportUploadView.as_view(), name="team_import"),
     path(
         "teams/import/template.csv",
@@ -300,12 +305,19 @@ urlpatterns = [
     path("edit/", tournament.TournamentUpdateView.as_view(), name="edit"),
     path("schedule/edit/", tournament.ScheduleSettingsView.as_view(), name="schedule_settings"),
     path("setup/", setup_wizard.SetupOverviewView.as_view(), name="setup"),
-    path("setup/leagues/", setup_wizard.SetupLeaguesView.as_view(), name="setup_leagues"),
-    path("setup/days/", setup_wizard.SetupDaysView.as_view(), name="setup_days"),
-    path("setup/venue/", setup_wizard.SetupVenueView.as_view(), name="setup_venue"),
-    path("setup/plans/", setup_wizard.SetupPlansView.as_view(), name="setup_plans"),
-    path("setup/people/", setup_wizard.SetupPeopleView.as_view(), name="setup_people"),
-    path("setup/review/", setup_wizard.SetupReviewView.as_view(), name="setup_review"),
+    path("setup/move/", setup_wizard.SetupMoveView.as_view(), name="setup_move"),
+    path("setup/step/<slug:key>/", setup_wizard.SetupStepView.as_view(), name="setup_step"),
+    path(
+        "setup/inspection/", setup_inspection.SetupInspectionView.as_view(), name="setup_inspection"
+    ),
+    path("setup/breaks/add/", setup_breaks.SetupBreaksAddView.as_view(), name="setup_breaks_add"),
+    # The addresses of the old wizard's pages, now steps inside the normal pages.
+    path("setup/leagues/", setup_wizard.SetupLeaguesRedirect.as_view(), name="setup_leagues"),
+    path("setup/days/", setup_wizard.SetupDaysRedirect.as_view(), name="setup_days"),
+    path("setup/venue/", setup_wizard.SetupVenueRedirect.as_view(), name="setup_venue"),
+    path("setup/plans/", setup_wizard.SetupPlansRedirect.as_view(), name="setup_plans"),
+    path("setup/people/", setup_wizard.SetupPeopleRedirect.as_view(), name="setup_people"),
+    path("setup/review/", setup_wizard.SetupReviewRedirect.as_view(), name="setup_review"),
     path(
         "setup-checklist/",
         tournament.SetupChecklistToggleView.as_view(),
@@ -321,6 +333,7 @@ urlpatterns = [
     path("todo/dismiss/", todo.TodoDismissView.as_view(), name="todo_dismiss"),
     path("todo/restore/", todo.TodoRestoreView.as_view(), name="todo_restore"),
     path("leagues/", league.LeagueListView.as_view(), name="league_list"),
+    path("stage-series/", stage_series.StageSeriesView.as_view(), name="stage_series"),
     path("leagues/new/", league.LeagueCreateView.as_view(), name="league_create"),
     path("leagues/select/", league.LeagueSelectView.as_view(), name="league_select"),
     path("leagues/reorder/", league.LeagueReorderView.as_view(), name="league_reorder"),
@@ -382,6 +395,7 @@ urlpatterns = [
     path("fields/", include(tournament_field_patterns)),
     path("referees/", include(referee_patterns)),
     path("staff/", staff.StaffRolesView.as_view(), name="staff_roles"),
+    path("staff/join-settings/", staff.JoinSettingsView.as_view(), name="join_settings"),
     path("volunteers/", include(volunteer_patterns)),
     path("my-matches/", referee.MyMatchesView.as_view(), name="my_matches"),
     path(
@@ -410,6 +424,11 @@ urlpatterns = [
         "notifications/settings/",
         notification_views.NotificationSettingsView.as_view(),
         name="notification_settings",
+    ),
+    path(
+        "notifications/reminders/",
+        notification_views.NotificationRemindersView.as_view(),
+        name="notification_reminders",
     ),
     path(
         "notifications/",
