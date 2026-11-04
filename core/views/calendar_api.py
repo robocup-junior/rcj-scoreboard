@@ -268,12 +268,14 @@ class CalendarSwapView(TournamentLockedPostMixin, _Api):
         for match in (a, b):
             if not self.may_move(match):
                 return _json({"error": f"You may not move {match.code}."}, 403)
-        versions = body.get("versions") or {}
+        versions = body.get("versions")
         if (
-            isinstance(versions, dict)
-            and versions
-            and (versions.get("a") != a.version or versions.get("b") != b.version)
+            not isinstance(versions, dict)
+            or type(versions.get("a")) is not int
+            or type(versions.get("b")) is not int
         ):
+            raise _BadRequest("Name both matches' versions.")
+        if versions["a"] != a.version or versions["b"] != b.version:
             return _refuse(["A match changed since you loaded the page. Reload."], stale=True)
         confirm = _confirm(body)
         try:

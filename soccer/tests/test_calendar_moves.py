@@ -281,6 +281,19 @@ def test_a_swap_with_a_stale_version_changes_nothing(host_client, w):
     assert w.m.scheduled_start == at(w.t, 9) and w.m.field_id == w.f2.pk
 
 
+def test_v3_3_a_swap_without_both_versions_is_a_400_and_writes_nothing(host_client, w):
+    url = api("calendar_swap", w.t)
+    full = swap_payload(w.m, w.o, confirm={"swap": True})
+    for versions in (None, {}, {"a": w.m.version}, {"a": "1", "b": 0}, [1, 2]):
+        payload = {k: v for k, v in full.items() if k != "versions"}
+        if versions is not None:
+            payload["versions"] = versions
+        r = post(host_client, url, payload)
+        assert r.status_code == 400, (versions, r.content)
+    w.m.refresh_from_db()
+    assert w.m.scheduled_start == at(w.t, 9) and w.m.field_id == w.f2.pk
+
+
 def test_swap_match_slots_service_swaps_and_refuses_unplaced(w):
     swap_match_slots(w.m, w.o, confirmed_kinds={"off_grid", "team_rest"})
     w.m.refresh_from_db()
