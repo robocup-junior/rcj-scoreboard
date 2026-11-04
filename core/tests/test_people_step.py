@@ -146,6 +146,16 @@ def test_committee_scope_counts_the_leagues_a_requester_can_referee(tournament):
     assert _approve(_client(soccer_chair), req).status_code == 302
 
 
+def test_the_dashboard_request_row_shows_the_leagues_they_can_referee(tournament):
+    from core.tests.factories import LeagueFactory
+
+    league = LeagueFactory(tournament=tournament, abbrev="ZQ")
+    req = VolunteerRequestFactory(tournament=tournament, referee=True)
+    req.can_leagues.set([league])
+    page = _client(_referee_user(tournament)).get(_url("dashboard", tournament)).content.decode()
+    assert ">ZQ</code>" in page
+
+
 def test_a_non_host_approver_cannot_grant_a_role_they_lack(tournament, pending):
     approver = _grant(tournament, UserFactory(), "soccer.scorekeeper")
     Volunteer.objects.create(
