@@ -33,4 +33,3 @@ def test_switch_is_host_only(client_for, tournament):
     assert_access(
         client_for, _switch(tournament), method="post", anon=404, viewer=403, scorer=403, host=302
     )
-
