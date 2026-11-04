@@ -118,6 +118,7 @@
         id="import-confirm" class="d-inline">
     {% csrf_token %}
     <input type="hidden" name="preview_id" value="{{ preview_id }}">
+    {% if replace_confirm %}{% include "_replace_confirm.html" with inline=True replaces=replace_confirm.replaces by=replace_confirm.by kind="warning" %}{% endif %}
     {% if needs_staff_confirmation %}
     <div class="confirm-box" data-testid="staff-confirm">
       <h3>&#9888; This import also gives out staff roles</h3>
