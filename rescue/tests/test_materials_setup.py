@@ -150,8 +150,8 @@ def test_hub_needs_the_documents_capability(client, tournament, league):
 
 def test_any_material_can_be_switched_off_including_video(client, host, league):
     url = _config_url(league, "video")
+    config, _ = ensure_material(league, "video")
     assert client.get(url).status_code == 200
-    config = DocumentConfig.objects.get(league=league, kind="video")
     data = {
         "requirement": "off",
         "hand_in": "link",
@@ -241,3 +241,31 @@ def test_file_hand_in_follows_the_configured_formats_and_size(league):
         "poster.pdf", "application/pdf", size=2 * 1024 * 1024, formats=["pdf"], max_mb=1
     )
     assert not check("poster.png", "image/png", formats=["pdf"], max_mb=None)
+
+
+def test_opening_a_material_that_is_not_set_up_creates_nothing_until_saved(
+    client, host, tournament, league
+):
+    """V4-3: the page shows the unsaved defaults; only the host's save creates the config."""
+    url = _config_url(league, "tdp")
+    response = client.get(url)
+    assert response.status_code == 200
+    assert response.context["not_set_up"] is True
+    assert "nothing is created" in response.content.decode()
+    assert not DocumentConfig.objects.filter(league=league).exists()
+    data = {
+        "requirement": "required",
+        "hand_in": "form",
+        "formats": "",
+        "late_policy": "accept_late",
+        "late_penalty_percent": "0",
+        "blocks_json": json.dumps(blocks_for("tdp", "form")),
+        "blocks_editor": "json",
+        "counts_toward_ranking": "on",
+        "ranking_points": "7",
+        "scoring_max_points": "7",
+        "scoring_bonus_points": "2",
+    }
+    assert client.post(url, data).status_code == 302
+    assert DocumentConfig.objects.filter(league=league, kind="tdp").count() == 1
+    assert client.get(url).context["not_set_up"] is False

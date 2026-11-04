@@ -17,7 +17,7 @@ from django.views.generic import View
 
 from core.archive import lock_tournament
 from core.audit import audit_context
-from core.mixins import CapabilityRequiredMixin, archive_lock
+from core.mixins import CapabilityRequiredMixin, archive_lock, refusing_late_archive
 from core.models import League, Team, Tournament
 from core.roles import Cap, Sport
 from core.scopes import can
@@ -131,7 +131,8 @@ class TeamPortalMixin:
                 "via_portal": {"team": self.team.pk, "name": self.team.name},
             }
         ):
-            return super().dispatch(request, *args, **kwargs)
+            # An archive that lands after the check above is refused on the locked row (423).
+            return refusing_late_archive(request, super().dispatch, *args, **kwargs)
 
     #: A view that renders without touching the profile sets this, so a first visit
     #: through an account does not write on a GET (see ``TeamPortalHomeView``).
