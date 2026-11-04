@@ -358,6 +358,17 @@ class VolunteerRequestDecideView(_VolunteerRequestDeciderMixin, View):
                 preferences=req.note,
             )
         peer = self.decider == PEER
+        # A peer grants at most the roles they hold themselves: never host, and a committee
+        # role only if they hold it (V5-1).
+        held = (
+            set(
+                self.request.user.staff_grants.filter(tournament=tournament).values_list(
+                    "role", flat=True
+                )
+            )
+            if peer
+            else None
+        )
         grant_default_roles(
             self.request,
             tournament,
@@ -365,6 +376,7 @@ class VolunteerRequestDecideView(_VolunteerRequestDeciderMixin, View):
             actor=None if peer else self.request.user,
             added_by=SELF_ADDED if peer else HOST_ADDED,
             granted_by=self.request.user,
+            limit_to=held,
         )
 
     def _notify_approved(self, req):
