@@ -336,3 +336,23 @@ def test_v1_25_the_teams_table_opts_out_of_ticked_first_ordering(host_client, ad
     html = host_client.get(_url(target, "soccer:advance_preview")).content.decode()
 
     assert "data-select-list-keep-order" in html
+
+
+def test_v1_27_a_refused_reset_does_not_leave_the_implied_source_link(host_client, advanceable):
+    target = advanceable(n=4, size=4, complete=False)  # the source still has matches to play
+    with unlogged_writes("test data: a stage whose source is only implied by its position"):
+        SoccerStageConfig.objects.filter(stage=target).update(seed_source_stage=None)
+    url = reverse(
+        "tournament:entry_populate_from_source",
+        kwargs={
+            "slug": target.league.tournament.slug,
+            "abbrev": target.league.abbrev,
+            "pk": target.pk,
+        },
+    )
+
+    response = host_client.post(url)
+
+    assert response.status_code == 302
+    assert not target.entries.exists()
+    assert SoccerStageConfig.objects.get(stage=target).seed_source_stage_id is None
