@@ -37,6 +37,11 @@ class Item:
     #: A reminder is pointless once the item is cancelled.
     cancelled: bool = False
     extra: dict = field(default_factory=dict)
+    #: ``briefing``, ``shift`` or ``match``: which several-reminders list applies (S16);
+    #: ``""`` keeps the one lead time. See ``core.reminders``.
+    kind: str = ""
+    #: Fixed reminder times of a one-off event, whatever its start.
+    absolute: tuple = ()
 
 
 def _iso(dt) -> str | None:
@@ -89,6 +94,7 @@ def soccer_team_items(tournament) -> list[Item]:
                     },
                     finished=match.status in match.REPORTED_STATUSES,
                     cancelled=match.status == match.Status.CANCELLED,
+                    kind="match",
                 )
             )
     return items
@@ -128,6 +134,7 @@ def soccer_referee_items(tournament) -> list[Item]:
                 },
                 finished=match.status in match.REPORTED_STATUSES,
                 cancelled=match.status == match.Status.CANCELLED,
+                kind="shift",
             )
         )
     return items
@@ -159,6 +166,7 @@ def rescue_run_items(tournament) -> list[Item]:
                 },
                 finished=run.status in done and run.status != RescueRun.Status.CANCELLED,
                 cancelled=run.status == RescueRun.Status.CANCELLED,
+                kind="match",
             )
         )
     return items

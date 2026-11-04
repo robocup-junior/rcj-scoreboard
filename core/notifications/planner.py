@@ -36,6 +36,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
+from core import reminders
 from core.archive import TournamentArchived, lock_tournament
 from core.models import (
     NotificationRecipientState,
@@ -81,6 +82,28 @@ def next_quiet_end(conf: NotificationSettings, tz: ZoneInfo, now):
     local = now.astimezone(tz)
     day = local.date() if local.time() < conf.quiet_end else local.date() + datetime.timedelta(1)
     return datetime.datetime.combine(day, conf.quiet_end, tzinfo=tz)
+
+
+LEAD = "lead"  # the point key of the one reminder of ``reminder_lead_minutes``
+
+
+def reminder_points(item, conf, lead, teams_by_id) -> list[tuple[str, datetime.datetime]]:
+    """``[(key, when)]``: every reminder of one item, from the plan of ``core.reminders``.
+
+    The kind's list (a team's own list, plus the minimum);
+    else the one lead time of the tournament. Fixed times of a one-off event come on top.
+    """
+    own = None
+    if item.kind == reminders.MATCH and item.scope[0] == "team":
+        team = teams_by_id.get(item.scope[1])
+        own = team.reminder_minutes if team is not None else None
+    offsets = reminders.effective(conf, item.kind, own) if item.kind else None
+    if offsets is None:
+        points = [(LEAD, item.start - lead)]
+    else:
+        points = [(f"m{m}", item.start - datetime.timedelta(minutes=m)) for m in offsets]
+    points += [(f"a{int(at.timestamp())}", at) for at in item.absolute if at < item.start]
+    return points
 
 
 # --- the plan of one recipient -----------------------------------------------------------
@@ -281,29 +304,43 @@ def plan_recipient(
         if not want_reminders:
             plan.notes[key] = "no reminder: reminders are off"
             continue
-        remind_at = item.start - lead
+        points = reminder_points(item, conf, lead, teams_by_id)
+        stamp = item.start.isoformat()
+        sent = (
+            set(st.reminded_points.get("sent", []))
+            if st.reminded_points.get("start") == stamp
+            else set()
+        )
         if st.reminded_for == item.start:
-            plan.notes[key] = f"reminder already sent for {fmt_when(item.start, tz)}"
+            sent.add(LEAD)  # the one reminder of before several were possible
+        due = [(k, at) for k, at in points if at <= now and k not in sent]
+        later = [at for k, at in points if at > now and k not in sent]
+        if not due:
+            if later:
+                plan.notes[key] = f"reminder due at {fmt_when(min(later), tz)}"
+            else:
+                plan.notes[key] = f"reminder already sent for {fmt_when(item.start, tz)}"
             continue
-        if now < remind_at:
-            plan.notes[key] = f"reminder due at {fmt_when(remind_at, tz)}"
-            continue
-        lines = [
-            f"{item.title}, {fmt_when(item.start, tz)}"
-            + (f", {item.fp['field']}" if item.fp.get("field") else "")
-            + "."
-        ]
+        # Reminders that fell due together (a late plan, a skipped pass) go out as one: the
+        # closest to the start, so nobody gets "1 day before" an hour before.
+        chosen_key = max(due, key=lambda point: point[1])[0]
+        place = f", {item.fp['field']}" if item.fp.get("field") else ""
+        lines = [f"{item.title}, {fmt_when(item.start, tz)}{place}."]
+        subject = f"Reminder: {item.title} at {fmt_when(item.start, tz)}"
         if st.pending_since:
             lines.append("Changed since your last notice: " + _describe_change(st, tz))
             st.notified_fp, st.pending_since = st.current_fp, None
+        suffix = "" if chosen_key == LEAD else f":{chosen_key}"
         make(
             Kind.REMINDER,
-            f"rem:{ctx.tournament.pk}:{aud.email}:{key}:{item.start.isoformat()}",
-            f"Reminder: {item.title} at {fmt_when(item.start, tz)}",
+            f"rem:{ctx.tournament.pk}:{aud.email}:{key}:{item.start.isoformat()}{suffix}",
+            subject,
             lines,
             f"Coming up at {fmt_when(item.start, tz)}",
             expires=item.start,
         )
+        sent |= {k for k, _ in due}
+        st.reminded_points = {"start": stamp, "sent": sorted(sent)}
         st.reminded_for = item.start
         plan.notes[key] = f"reminder queued for {fmt_when(item.start, tz)}"
 
@@ -453,7 +490,15 @@ def _write(tournament, plans, known, now) -> None:
     NotifiedItemState.objects.bulk_create(new, ignore_conflicts=True)
     NotifiedItemState.objects.bulk_update(
         old,
-        ["notified_fp", "current_fp", "title", "pending_since", "reminded_for", "updated_at"],
+        [
+            "notified_fp",
+            "current_fp",
+            "title",
+            "pending_since",
+            "reminded_for",
+            "reminded_points",
+            "updated_at",
+        ],
     )
     gone = [s.pk for p in plans for s in p.delete if s.pk is not None]
     if gone:
