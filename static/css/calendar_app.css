@@ -73,6 +73,7 @@
 .cal2-sb.k-league { background: var(--emphasis); }
 .cal2-sb.k-discipline { background: #3a6ea5; }
 .cal2-sb.k-team, .cal2-sb.k-group { background: hsl(var(--eh, 20) 55% 38%); }
+.cal2-m, .cal2-ev, .cal2-gb { -webkit-user-select: none; user-select: none; }
 .cal2-m { position: absolute; z-index: 3; border-radius: 4px; overflow: hidden; cursor: grab; padding: 1px 3px; font-size: .66rem; line-height: 1.2;
   background: hsl(var(--lh) 70% 90%); border: 1px solid hsl(var(--lh) 55% 55%); border-left: 4px solid hsl(var(--lh) 55% 45%); }
 .cal2-m.pend { border-style: dashed; border-left-style: solid; }
@@ -131,3 +132,8 @@
 .cal2-embed .cal2-host { max-height: 60vh; }
 .cal2-tray.over { outline: 2px dashed var(--bs-primary, #6b0f1a); }
 .cal2 .lg-fade { background: var(--surface); border: 1px solid var(--line); opacity: .55; }
+
+/* Painting playing times (W-11) */
+.cal2-host.paintmode { cursor: crosshair; }
+#cal2-paint .cal2-paintdays { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+#cal2-paint label { margin-right: 8px; }

@@ -125,22 +125,30 @@ def test_the_conversion_is_configurable_per_tournament(league):
     assert [ar.gameplay_points(p, scoring) for p in (1, 2, 3, 10)] == [10, 5, 17, 10]
 
 
-def test_gameplay_places_come_from_the_last_finished_stage(league):
-    from core.models import Stage
-    from core.tests.factories import StageFactory
+def test_gameplay_places_come_from_the_last_complete_stage_derived_from_results(league):
+    """Completion is derived from the matches, never from ``Stage.status``."""
+    from core.tests.factories import StageEntryFactory, StageFactory
+    from soccer.tests.factories import MatchFactory, report_match
 
     assert ar.gameplay_places(league) == {}
-    StageFactory(league=league, status=Stage.Status.DRAFT)
+    StageFactory(league=league)  # no matches: not complete
     assert ar.gameplay_places(league) == {}
-    from core.tests.factories import StageEntryFactory
 
-    stage = StageFactory(league=league, status=Stage.Status.COMPLETE, order=5)
+    stage = StageFactory(league=league, order=5)
     teams = TeamFactory.create_batch(2, league=league)
     for team in teams:
         StageEntryFactory(stage=stage, team=team)
-    assert sorted(ar.gameplay_places(league).values()) == [1, 2] or set(
-        ar.gameplay_places(league).values()
-    ) == {1}
+    played = MatchFactory(stage=stage, home_team=teams[0], away_team=teams[1])
+    assert ar.gameplay_places(league) == {}  # a scheduled match is still to play
+    # The stored status is ignored in both directions.
+    assert stage.status == "draft"
+    report_match(played, 2, 0)
+    assert ar.gameplay_places(league) == {teams[0].pk: 1, teams[1].pk: 2}
+
+    # A later stage with an unplayed match is not finished: the places stay with stage 5.
+    later = StageFactory(league=league, order=9)
+    MatchFactory(stage=later)
+    assert ar.gameplay_places(league) == {teams[0].pk: 1, teams[1].pk: 2}
 
 
 def test_the_page_is_hidden_until_disclosed(client, league):

@@ -70,7 +70,8 @@ STEPS: tuple[Step, ...] = (
     Step(
         "lset",
         "League settings",
-        "The normal settings page of each ticked league, one after another.",
+        "Points, tiebreaks, goal-difference cap and daily hours of each ticked league, one after "
+        "another. The format (Swiss rounds, finals) is set later, in the Stages step.",
         pages=("league_edit",),
         needs=("leagues",),
         side="Leagues",

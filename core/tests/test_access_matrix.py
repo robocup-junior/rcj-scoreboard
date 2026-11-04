@@ -233,6 +233,7 @@ CAPABILITIES = {
     "tournament:notification_lookup": CapabilityRule(Cap.MAIL_SEND, None),
     "tournament:calendar": CapabilityRule(Cap.SCHEDULE_VIEW, None),
     "tournament:calendar_paint": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
+    "tournament:field_hours": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, None),
     # The calendar page's JSON: its data, the drag marks and the writes. Each write also checks
     # the league (matches) or who may edit the event, tested in soccer/tests/test_calendar_moves.py.
     "tournament:calendar_data": CapabilityRule(Cap.SCHEDULE_VIEW, None),
@@ -308,6 +309,7 @@ CAPABILITIES = {
     "tournament:team_import": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:team_import_confirm": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:team_import_template": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
+    "tournament:team_import_example": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
     "tournament:field_create": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, "league"),
     "tournament:field_fill_availability": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, "league"),
     "tournament:field_edit": CapabilityRule(Cap.TOURNAMENT_FIELDS_MANAGE, "league"),
@@ -546,6 +548,7 @@ OBJECT_SPORT_403 = {
 # no visibility check, no sign-in, identical for every caller. A wrong token is a 404.
 TOKEN = frozenset(
     {
+        "materials:team_portal_calendar",
         "materials:team_portal_home",
         "materials:team_material",
         "materials:team_material_upload_image",

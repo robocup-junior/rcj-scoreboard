@@ -12,7 +12,7 @@ def refuse_if_soccer_materials(apps, schema_editor):
     Config = apps.get_model("rescue", "RescueDocumentConfig")
     if Config.objects.exclude(kind="document").exists():
         raise RuntimeError(
-            "Cannot reverse rescue.0003: configs of another material kind exist. "
+            "Cannot reverse rescue.0004-0006: configs of another material kind exist. "
             "Delete them first."
         )
 

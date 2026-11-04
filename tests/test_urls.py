@@ -96,6 +96,7 @@ EXPECTED_GATES = {
         "tournament:team_import",
         "tournament:team_import_confirm",
         "tournament:team_import_template",
+        "tournament:team_import_example",
     },
     "CapabilityRequiredMixin(LEAGUE_CONFIGURE; sport=rescue)": {
         "rescue:field_delete",
@@ -294,6 +295,7 @@ EXPECTED_GATES = {
     },
     "CapabilityRequiredMixin(TOURNAMENT_FIELDS_MANAGE)": {
         "tournament:calendar_paint",
+        "tournament:field_hours",
         "tournament:availability_create",
         "tournament:availability_delete",
         "tournament:availability_edit",
@@ -424,6 +426,7 @@ EXPECTED_GATES = {
     "TeamPortalMixin": {
         "materials:team_material",
         "materials:team_material_upload_image",
+        "materials:team_portal_calendar",
         "materials:team_portal_home",
         "rescue:team_cabinet",
         "rescue:team_cabinet_file",

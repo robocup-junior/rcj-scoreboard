@@ -13,8 +13,8 @@ def warning_heading(level):
 
 
 @register.simple_tag
-def warning_button_suffix(level):
-    return registry.RED_BUTTON_SUFFIX if level == registry.RED else ""
+def warning_button_suffix(level, kinds=()):
+    return registry.button_suffix(level, kinds or ())
 
 
 @register.simple_tag
@@ -25,3 +25,8 @@ def warning_logged_note():
 @register.simple_tag
 def warning_legend():
     return registry.legend()
+
+
+@register.simple_tag
+def warning_sentence(key):
+    return registry.sentence(key)

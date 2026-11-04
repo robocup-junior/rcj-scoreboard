@@ -135,6 +135,7 @@ READ_ONLY = frozenset(
         "rescue:team_cabinet_file",
         "tournament:team_schedule",
         "tournament:team_import_template",
+        "tournament:team_import_example",
         "tournament:referee_import_template",
         "tournament:volunteer_list",
         "tournament:volunteer_detail",
@@ -292,6 +293,7 @@ LOCKED = frozenset(
         "materials:review_team",
         "materials:team_material",
         "materials:team_material_upload_image",
+        "materials:team_portal_calendar",
         "rescue:document_config",
         "rescue:document_config_teams",
         "rescue:document_review_config",
@@ -328,6 +330,7 @@ LOCKED = frozenset(
         "tournament:volunteer_event_edit",
         "tournament:volunteer_event_delete",
         "tournament:calendar_paint",
+        "tournament:field_hours",
         "tournament:calendar_move",
         "tournament:calendar_swap",
         "tournament:calendar_unplace",
@@ -975,7 +978,12 @@ def test_a_first_read_of_a_live_tournament_still_creates_the_row(name, settings,
     response, snapshot = _first_read(name, settings, tmp_path, archived=False)
     assert response.status_code == 200, response.status_code
     assert not _is_read_only(name, response)
-    assert snapshot.changes() != []
+    if name == "materials:config":
+        # A material that is not set up shows its defaults and creates nothing until the
+        # host saves (V4-3).
+        assert snapshot.changes() == []
+    else:
+        assert snapshot.changes() != []
 
 
 # ---------------------------------------------------------------------------

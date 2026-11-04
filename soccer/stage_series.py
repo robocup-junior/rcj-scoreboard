@@ -116,7 +116,8 @@ def rows_for(league) -> list[Row]:
             row.intake = info.get("intake", BEST_N)
             if row.intake == GROUP_TOP:
                 row.n = info.get("k")
-            elif config is not None and stage.stage_type != STAGE_TYPE_SINGLE_ELIM:
+            elif config is not None:
+                # A knockout shows how many teams it takes too, so the typed "4" survives Save.
                 row.n = config.takes_to_place
         rows.append(row)
     return rows
@@ -127,8 +128,12 @@ def _group_count(stage, info) -> int:
     return max([len(set(used)), int(info.get("groups", 0) or 0)])
 
 
-def parse_rows(post, abbrev: str) -> list[Row]:
-    """The rows a league's section posted (``s.<abbrev>.<n>.<field>``), in row order."""
+def parse_rows(post, abbrev: str, *, keep_blank: bool = False) -> list[Row]:
+    """The rows a league's section posted (``s.<abbrev>.<n>.<field>``), in row order.
+
+    A new row without a name is dropped, unless ``keep_blank``: the page is shown again with
+    "Add stage" and must keep what was typed (a Swiss round count before the name, say).
+    """
     pattern = re.compile(rf"^s\.{re.escape(abbrev)}\.(\d+)\.name$")
     indexes = sorted(int(m.group(1)) for key in post if (m := pattern.match(key)))
     rows = []
@@ -154,7 +159,7 @@ def parse_rows(post, abbrev: str) -> list[Row]:
             intake=get("intake", BEST_N),
             n=number("n"),
         )
-        if row.name or row.stage_id:
+        if row.name or row.stage_id or keep_blank:
             rows.append(row)
     return rows
 

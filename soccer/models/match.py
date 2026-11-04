@@ -315,8 +315,21 @@ class Match(models.Model):
 
     @property
     def is_assignable(self) -> bool:
-        """Referees can only be assigned to a match that has not been played."""
-        return self.status == self.Status.SCHEDULED
+        """Referees can be added to a match still to play and, for the record, to a played one
+        (W-26): who officiated is part of the match's history. Cancelled, forfeited and
+        withdrawn matches have no referees to change."""
+        return self.status in (self.Status.SCHEDULED, self.Status.COMPLETED)
+
+    @property
+    def is_played(self) -> bool:
+        """Completed: its result stays when the schedule record is corrected (W-3)."""
+        return self.status == self.Status.COMPLETED
+
+    @property
+    def is_reschedulable(self) -> bool:
+        """The schedule (time, field, referees) can change: a match still to play or, with the
+        red confirmation, a played one (W-3). Byes have no slot to move."""
+        return not self.is_bye and self.is_assignable
 
     @classmethod
     def allowed_next_statuses(cls, current_status):

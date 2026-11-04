@@ -19,6 +19,7 @@ from core.affiliation import (
     validate_regions,
 )
 from core.models import League
+from core.regions import REGIONS
 from core.team_contacts import MAX_CONTACTS, clean_contact, parse_contact_lines
 
 CONTACT_COLUMNS = ("contact_kind", "contact_name", "contact_email")
@@ -35,9 +36,15 @@ COLUMNS = (
     *AFFILIATION_COLUMNS,
     *CONTACT_COLUMNS,
 )
-EXPECTED_COLUMNS = frozenset(COLUMNS) - set(CONTACT_COLUMNS) - set(AFFILIATION_COLUMNS)
-# Header spellings older files used, read as the current column.
-HEADER_ALIASES = {"region": "regions"}
+# A team file needs only a name column; every other column is optional.
+EXPECTED_COLUMNS = frozenset({"name"})
+# Header spellings older files or other tools use, read as the current column.
+HEADER_ALIASES = {
+    "region": "regions",
+    "organization": "organizations",
+    "team": "name",
+    "team_name": "name",
+}
 # Older files may put all of a team's contacts in one quoted ``contacts`` cell instead.
 _ALLOWED_COLUMNS = frozenset(COLUMNS) | {"contacts"}
 
@@ -130,8 +137,12 @@ def read_csv(
     file_like: IO[bytes],
     expected_columns: frozenset[str],
     optional_columns: frozenset[str] = frozenset(),
+    ignored: list[str] | None = None,
 ):
-    """Decoded data rows, or the ``ParsedImport`` holding the whole-file errors."""
+    """Decoded data rows, or the ``ParsedImport`` holding the whole-file errors.
+
+    With ``ignored`` given, unknown columns are not an error: their names are appended to it.
+    """
     text = decode_upload(file_like)
     if isinstance(text, ParsedImport):
         return text
@@ -152,6 +163,9 @@ def read_csv(
     header = set(fieldnames)
     missing = sorted(expected_columns - header)
     extra = sorted(header - expected_columns - optional_columns)
+    if ignored is not None:
+        ignored.extend(extra)
+        extra = []
     if missing:
         file_errors.append(f"Missing columns: {', '.join(missing)}")
     if extra:
@@ -170,11 +184,19 @@ def summarize(rows: list[ParsedRow]) -> dict:
 
 
 def parse_teams_csv(file_like: IO[bytes], league: League) -> ParsedImport:
-    data_rows = read_csv(file_like, EXPECTED_COLUMNS, _ALLOWED_COLUMNS - EXPECTED_COLUMNS)
+    ignored: list[str] = []
+    data_rows = read_csv(
+        file_like, EXPECTED_COLUMNS, _ALLOWED_COLUMNS - EXPECTED_COLUMNS, ignored=ignored
+    )
     if isinstance(data_rows, ParsedImport):
         return data_rows
+    # Unknown columns are left out, so a stray column cannot turn a contact line into a team.
+    data_rows = [{k: v for k, v in raw.items() if k not in ignored} for raw in data_rows]
     rows = _validate_and_classify(data_rows, league)
-    return ParsedImport(rows=rows, file_errors=[], summary=summarize(rows))
+    warnings = (
+        [f"Ignored column(s) this import does not use: {', '.join(ignored)}."] if ignored else []
+    )
+    return ParsedImport(rows=rows, file_errors=[], summary=summarize(rows), file_warnings=warnings)
 
 
 def _check_length(value, field_name, max_len, errors):
@@ -350,6 +372,12 @@ def _parse_lines(data_rows) -> list[ParsedRow]:
     return rows
 
 
+def _default_country(league) -> str:
+    """The tournament region's country when it has exactly one, else "" (country is then required)."""
+    region = REGIONS.get(league.tournament.region)
+    return region.country_codes[0] if region and len(region.country_codes) == 1 else ""
+
+
 def _validate_and_classify(data_rows, league):
     """Order matters: classify before create-only checks so blank cells mean "leave alone"."""
     rows = _parse_lines(data_rows)
@@ -364,10 +392,15 @@ def _validate_and_classify(data_rows, league):
             if row.existing_pk is not None and row.action == "create":
                 row.action = "update"
 
+    default_country = _default_country(league)
     for row in rows:
         if row.action == "create" and not row.data.get("country"):
-            row.errors.setdefault("country", "Required.")
-            row.action = "error"
+            if default_country:
+                row.data["country"] = default_country
+                row.warnings["country"] = f"No country given, using {default_country}."
+            else:
+                row.errors.setdefault("country", "Required.")
+                row.action = "error"
 
     _flag_duplicates(rows, "name", lambda _, others: f"Duplicate of row(s) {others} in this file.")
     _flag_duplicates(

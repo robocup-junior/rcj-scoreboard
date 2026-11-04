@@ -154,6 +154,10 @@ class LeagueCreateView(
                         "League created. Its team materials (team description paper, poster, video "
                         "and engineering journal) are not set up yet: this page offers to do that.",
                     )
+        if self.object is not None and wizard.on_step(self.request, self.tournament, "leagues"):
+            # In the wizard, a new league counts as the Leagues step's save: carry on, as
+            # Continue does (W-14).
+            return redirect(wizard.page_url(self.tournament, wizard.advance(self.tournament)))
         return response
 
 
@@ -379,6 +383,11 @@ class _PickerRow:
         return self.blocked
 
     @property
+    def also_called(self) -> str:
+        """Other names for this league, shown beside the catalog name (never matched)."""
+        return ", ".join(self.entry.also_called)
+
+    @property
     def abbrev(self) -> str:
         return self.league.abbrev if self.league else self.entry.abbrev
 
@@ -534,6 +543,10 @@ class LeagueSelectView(CapabilityRequiredMixin, TemplateView):
             if key in BY_KEY and BY_KEY[key].selectable
         } or None
 
+    def _template_label(self) -> str:
+        template = setup_templates.load(self.tournament.setup_template)
+        return template.label if template else ""
+
     def get_context_data(self, ticked=None, errors=(), **kwargs):
         preticked = self._template_ticks() if ticked is None else None
         rows, custom = _picker_rows(self.tournament, ticked if preticked is None else preticked)
@@ -543,6 +556,7 @@ class LeagueSelectView(CapabilityRequiredMixin, TemplateView):
             errors=list(errors),
             wizard_mode=wizard.on_step(self.request, self.tournament, "leagues"),
             wizard_preticked=bool(preticked),
+            template_label=self._template_label() if preticked else "",
             **kwargs,
         )
 

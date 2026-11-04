@@ -283,10 +283,13 @@ class TestPost:
     def test_odd_n_creates_bye(self, host_client, swiss):
         stage, teams = swiss(3, rounds=4)
         play_round(stage, 1, [teams[1:]], byes=teams[:1])
-        assert _post(host_client, stage).status_code == 302
+        resp = _post(host_client, stage)
+        assert resp.status_code == 302
         round_2 = StageRound.objects.get(stage=stage, index=2)
         assert round_2.matches.filter(is_bye=True).count() == 1
         assert round_2.matches.filter(is_bye=False).count() == 1
+        [flash] = [str(m) for m in get_messages(resp.wsgi_request)]
+        assert "Generated round 2 with 1 match and 1 bye." in flash
 
 
 class TestPostRefusesFailingPreconditions:
