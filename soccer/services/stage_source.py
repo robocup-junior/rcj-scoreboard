@@ -199,6 +199,6 @@ def expected_team_ids(stage: Stage):
     candidates = candidate_rows(stage.stage_type, source, rows)
     config = getattr(stage, "soccer_config", None)
     capacity = capacity_for(
-        stage.stage_type, config.se_bracket_size if config else None, source, candidates
+        stage.stage_type, config.se_bracket_size if config else None, config, candidates
     )
-    return {row.team.pk for row in candidates[:capacity]}, source
+    return {row.team.pk for row in take(config, candidates, capacity)}, source
