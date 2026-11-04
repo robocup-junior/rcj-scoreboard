@@ -44,7 +44,14 @@
     window.addEventListener('load', function () { setTimeout(snapshot, 0); });
   }
 
-  function saveThen(entry, move) {
+  // Save every changed form of the page in turn, then make the move (V5-20). A refused save
+  // stops the chain and shows why.
+  function saveAllThen(entries, move) {
+    if (!entries.length) { move.submit(); return; }
+    saveThen(entries[0], move, function () { saveAllThen(entries.slice(1), move); });
+  }
+
+  function saveThen(entry, move, next) {
     var form = entry.form;
     fetch(form.getAttribute('action') || window.location.href, {
       method: 'POST',
@@ -56,7 +63,7 @@
       // or refused with the page to open to see why (an error, a login after a timeout).
       var saved = response.headers.get('X-Wizard-Saved');
       if (saved === '1') {
-        move.submit();
+        next();
         return null;
       }
       var where = response.headers.get('X-Wizard-Location');
@@ -78,7 +85,11 @@
     var changed = dirty();
     if (!changed.length || !dialog || typeof dialog.showModal !== 'function') return;
     event.preventDefault();
-    pending = { entry: changed[0], move: move };
+    pending = { entries: changed, move: move };
+    // The button names what will happen: Save and continue / go back / close (V5-21).
+    var label = move.getAttribute('data-wizard-label');
+    var saveButton = dialog.querySelector('[data-wizard-save]');
+    if (saveButton && label) saveButton.textContent = label;
     dialog.showModal();
   });
 
@@ -93,7 +104,7 @@
         var action = p.move.querySelector('input[name="action"]');
         if (action) action.value = 'continue';
       }
-      if (p) saveThen(p.entry, p.move);
+      if (p) saveAllThen(p.entries, p.move);
     });
     if (stay) stay.addEventListener('click', function () { pending = null; dialog.close(); });
     dialog.addEventListener('cancel', function () { pending = null; });
