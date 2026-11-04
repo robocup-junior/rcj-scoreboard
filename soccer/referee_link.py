@@ -14,8 +14,8 @@ def link_referees(user, request=None) -> int:
     tournament that already has a referee on this account keeps that one.
 
     The host typed the referee, so a new link counts as host-added (#413): the person gets
-    the tournament's full default role set (committee roles too, never host) and one
-    mail when ``request`` is given. Nothing is granted in an archived tournament.
+    the tournament's default roles, never a committee role and never host (whoever typed the
+    address may not hold the right to hand those out), and one mail when ``request`` is given. Nothing is granted in an archived tournament.
     """
     email = (user.email or "").strip()
     if not email:
@@ -42,5 +42,6 @@ def link_referees(user, request=None) -> int:
             user,
             added_by=HOST_ADDED,
             reason="referee login link",
+            skip_committee=True,
         )
     return linked

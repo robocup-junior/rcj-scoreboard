@@ -27,6 +27,7 @@ from tests.audit_guard import unlogged_writes
 pytestmark = pytest.mark.django_db
 
 ALL = set(ROLES)
+NON_COMMITTEE = {key for key, role in ROLES.items() if not role.committee}
 SOCCER_PEER = {"soccer.scorekeeper", "soccer.inspector", "soccer.reviewer"}
 
 
@@ -316,13 +317,13 @@ def test_a_committee_member_cannot_post_a_role_it_may_not_grant(client, tourname
 # -- referee login link ---------------------------------------------------------
 
 
-def test_linking_a_referee_login_grants_the_full_default_set(tournament, client):
+def test_linking_a_referee_login_grants_the_default_set_without_committee_roles(tournament, client):
     RefereeFactory(tournament=tournament, login_email="ref@example.test")
     user = UserFactory(email="ref@example.test")
     request = client.get("/").wsgi_request
     request.user = user
     assert link_referees(user, request) == 1
-    assert _held(tournament, "ref@example.test") == ALL  # committee roles too, host never
+    assert _held(tournament, "ref@example.test") == NON_COMMITTEE  # never committee, never host
     assert not TournamentMembership.objects.filter(user=user).exists()
     assert len(mail.outbox) == 1
 
@@ -334,9 +335,9 @@ def test_login_time_grants_carry_an_audit_reason(tournament, client):
     request.user = user
     link_referees(user, request)
     grants = StaffGrant.objects.filter(tournament=tournament, user=user)
-    assert grants.count() == len(ROLES)
+    assert grants.count() == len(NON_COMMITTEE)
     entries = LogEntry.objects.get_for_objects(grants)
-    assert entries.count() == len(ROLES)
+    assert entries.count() == len(NON_COMMITTEE)
     assert {e.additional_data["reason"] for e in entries} == {"referee login link"}
 
 
@@ -381,13 +382,23 @@ def test_linking_in_an_archived_tournament_grants_nothing():
     assert not StaffGrant.objects.filter(user=user).exists()
 
 
-def test_a_committee_role_excluded_from_the_defaults_is_not_granted_at_login(tournament):
-    tournament.default_roles_excluded = ["soccer.committee"]
+def test_a_login_link_never_grants_committee_roles_even_with_no_exclusions(tournament):
+    assert tournament.default_roles_excluded == []
+    RefereeFactory(tournament=tournament, login_email="ref@example.test")
+    user = UserFactory(email="ref@example.test")
+    link_referees(user)
+    held = _held(tournament, "ref@example.test")
+    assert not {"soccer.committee", "rescue.committee"} & held
+    assert held == NON_COMMITTEE
+
+
+def test_a_role_excluded_from_the_defaults_is_not_granted_at_login(tournament):
+    tournament.default_roles_excluded = ["soccer.inspector"]
     tournament.save()
     RefereeFactory(tournament=tournament, login_email="ref@example.test")
     user = UserFactory(email="ref@example.test")
     link_referees(user)
-    assert _held(tournament, "ref@example.test") == ALL - {"soccer.committee"}
+    assert _held(tournament, "ref@example.test") == NON_COMMITTEE - {"soccer.inspector"}
 
 
 # -- referee form with an existing account ---------------------------------------
