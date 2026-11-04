@@ -45,10 +45,11 @@ from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
-from django.utils.html import escape, strip_tags
+from django.utils.html import escape
 from django.views.generic import DetailView, TemplateView, View
 
 from core.forms.mail import MailComposeForm, MailTemplateForm
+from core.html_text import html_to_text
 from core.mixins import CapabilityRequiredMixin, NotGrantableDenied
 from core.models import League, MailTemplate, OutboundEmail, Team
 from core.richtext import sanitize_host_html
@@ -108,9 +109,11 @@ def send_outbound_email(
     send error it is reset so the next message starts on a fresh one. ``headers`` adds
     extra message headers (notification mail sets ``List-Unsubscribe``).
     """
+    # Every outgoing HTML mail carries a text part: derive one when the row has none.
+    plain_body = outbound_email.plain_body or html_to_text(outbound_email.html_body)
     message = EmailMultiAlternatives(
         subject=outbound_email.subject,
-        body=outbound_email.plain_body,
+        body=plain_body,
         to=[outbound_email.to_email],
         connection=connection,
         headers=headers,
@@ -324,7 +327,7 @@ class MailComposeView(_MailScopeMixin, View):
         teams = form.cleaned_data["teams"]
         subject_raw = form.cleaned_data["subject"]
         html_raw = sanitize_host_html(form.cleaned_data["html_body"])
-        plain_raw = form.cleaned_data["plain_body"] or strip_tags(html_raw)
+        plain_raw = form.cleaned_data["plain_body"] or html_to_text(html_raw)
         sent = errors = unsent = 0
 
         recipients, skipped = _recipients(teams, mentors_only=form.cleaned_data["mentors_only"])
