@@ -33,8 +33,8 @@ def chain(tournament, stage):
     slot_25(tournament)
     template = tournament.schedule_template
     template.grid_anchor = datetime.time(9)
-    template.rest_free_slots = 0
-    template.save(update_fields=["grid_anchor", "rest_free_slots"])
+    template.rest_threshold_minutes = 0
+    template.save(update_fields=["grid_anchor", "rest_threshold_minutes"])
     field = open_field(tournament, start=datetime.time(9), end=datetime.time(13))
     return [
         scheduled_match(stage, sequence=i + 1, start=at(tournament, 9, 25 * i), field=field)

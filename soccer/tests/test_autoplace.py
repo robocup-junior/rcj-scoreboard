@@ -40,13 +40,13 @@ pytestmark = pytest.mark.django_db
 def no_rest(tournament):
     """The placement tests below predate the rest rule; rest has its own tests."""
     template = tournament.schedule_template
-    template.rest_free_slots = 0
+    template.rest_threshold_minutes = 0
     template.save()
 
 
 def with_rest(tournament, slots=1):
     template = tournament.schedule_template
-    template.rest_free_slots = slots
+    template.rest_threshold_minutes = slots * 25
     template.save()
 
 

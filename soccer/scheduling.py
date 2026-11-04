@@ -96,9 +96,11 @@ def league_grid_anchor(league, window_starts: list[datetime.time]) -> datetime.t
 
 
 def rest_gap(league) -> datetime.timedelta:
-    """The free time a team of ``league`` gets between two matches: whole slots (0 = off)."""
-    template = league.tournament.schedule_template
-    return template.rest_free_slots * league_slot(league)
+    """The least free time a team should get between two matches (0 = off).
+
+    The same number is the "very short notice" limit from now (``schedule_changes``).
+    """
+    return datetime.timedelta(minutes=league.tournament.schedule_template.rest_threshold_minutes)
 
 
 def effective_match_timing(match: Match) -> MatchTiming:
