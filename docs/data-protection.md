@@ -114,3 +114,5 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   yet. It has to settle the audit log question above first.
 - **Consent when a contact row's person changes.** The host records the new person's consent
   in the same edit; review whether a separate confirmation from the contact is needed.
+- **Notifications are on by default.** Notifications are on by default; depending on how we
+  notify, some form of authorization or consent may be needed. Review before production.
