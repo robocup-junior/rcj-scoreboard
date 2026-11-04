@@ -326,3 +326,13 @@ def test_v1_24_plan_the_referees_needs_the_referee_right(host_client, advanceabl
     )
     page = host_client.get(url)
     assert page.status_code == 200 and b"Plan the referees" not in page.content
+
+
+def test_v1_25_the_teams_table_opts_out_of_ticked_first_ordering(host_client, advanceable):
+    from soccer.tests.test_advance_wizard import _url
+
+    target = advanceable(n=6, size=4)
+
+    html = host_client.get(_url(target, "soccer:advance_preview")).content.decode()
+
+    assert "data-select-list-keep-order" in html
