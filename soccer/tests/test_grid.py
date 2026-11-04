@@ -298,7 +298,7 @@ def test_a_longer_slot_runs_through_the_conflict_check(stage):
         change_schedule(
             [ScheduleChange(match, match.version, match.scheduled_start, field, None, 50 * MIN)]
         )
-    assert "Field overlaps another match" in " ".join(error.value.errors)
+    assert "The field is already used by another match" in " ".join(error.value.errors)
     match.refresh_from_db()
     assert match.duration is None
 
