@@ -1,0 +1,170 @@
+{% load static %}
+{# The stage fixtures page of a soccer stage (soccer/stage_fixtures_page.py): step cards, Teams, Fixtures with Generate, the calendar. #}
+<link rel="stylesheet" href="{% static 'css/stage_fixtures.css' %}">
+{% url 'tournament:stage_generate_fixtures_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk as generate_url %}
+{% url 'tournament:stage_autoplace_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk as autoplace_url %}
+{% url 'tournament:stage_continue_checks' slug=tournament.slug abbrev=league.abbrev pk=stage.pk as checks_url %}
+<div class="fx2" id="fx-app" data-page-url="{{ request.path }}" data-checks-url="{{ checks_url }}"
+     data-stage="{{ stage.pk }}" data-editable="{% if fx.editable %}1{% endif %}">
+
+  <ol class="fx2-steps" aria-label="Steps">
+    {% for s in fx.steps %}
+      <li class="fx2-step is-{{ s.state }}">
+        <a href="{{ s.href }}"><span class="fx2-n">{{ forloop.counter }}</span>
+          <b>{{ s.title }}</b><span class="fx2-st">{{ s.text }}</span></a>
+      </li>
+    {% endfor %}
+  </ol>
+
+  <div class="fx2-top" id="fx-continue">
+    <span class="fx2-muted" data-continue-note role="status">{% if fx.checks %}{{ fx.checks|length }} thing{{ fx.checks|length|pluralize }} to check before you continue{% endif %}</span>
+    <a class="btn btn-primary" id="fx-continue-btn" href="{{ fx.next_url }}" data-next-label="{{ fx.next_label }}">Continue to {{ fx.next_label }} &rarr;</a>
+  </div>
+
+  <div class="fx2-boxes">
+    <section class="panel fx2-box" id="fx-teams" aria-labelledby="fx-teams-h">
+      <div class="panel-head">
+        <h2 class="panel-title" id="fx-teams-h">Teams</h2>
+        <span class="fx2-muted">{{ fx.teams|length }} listed</span>
+      </div>
+      <p class="fx2-muted fx2-hint">
+        {% if fx.editable %}All teams are in. Untick one to leave it out of the fixtures, tick a team
+        from outside to bring it in, or drag a team to a slot.{% else %}The teams of this stage.{% endif %}
+      </p>
+      {% if fx.teams %}
+        <div data-select-list id="fx-team-list" class="fx2-teamlist">
+          {% for t in fx.teams %}
+            <div class="fx2-team" data-team="{{ t.team.pk }}" data-state="{{ t.state }}" data-base="{% if t.base %}1{% endif %}"
+                 {% if fx.editable %}draggable="true"{% endif %}>
+              <input type="checkbox" id="fx-team-{{ t.team.pk }}" {% if t.checked %}checked{% endif %}
+                     {% if not fx.editable %}disabled{% endif %} aria-label="{{ t.team.name }} plays in this stage">
+              <label for="fx-team-{{ t.team.pk }}">{{ t.team.name }}</label>
+              <span class="fx2-note">{{ t.note }}</span>
+              {% if t.withdraw_url and t.state != "withdrawn" and t.state != "outside" %}<a class="fx2-link" href="{{ t.withdraw_url }}" title="Opens the team page">Withdraw&hellip;</a>{% endif %}
+            </div>
+          {% endfor %}
+        </div>
+      {% else %}
+        <p class="fx2-muted px-3">No teams in this stage yet.
+          {% if "league.configure" in caps and not is_frozen %}Use <em>Copy all teams</em> above, or <a href="{% url 'tournament:entry_create' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">add one</a>.{% endif %}</p>
+      {% endif %}
+    </section>
+
+    <section class="panel fx2-box" id="fx-fixtures" aria-labelledby="fx-fixtures-h" data-fixtures-box>
+      <div class="panel-head">
+        <h2 class="panel-title" id="fx-fixtures-h">Fixtures
+          <small class="fx2-muted">{% if fx.generated %}{{ fx.total }} generated{% elif fx.preview %}{{ fx.preview.proposal.match_count }} proposed{% endif %}</small></h2>
+        {% if fx.can_generate %}
+          <form method="post" action="{{ generate_url }}" id="fx-generate" class="fx2-gen">
+            {% csrf_token %}
+            <input type="hidden" name="fingerprint" value="{{ fx.plan.fingerprint }}">
+            <input type="hidden" name="rendered-roster" value="{% for team in fx.preview.roster_teams %}{{ team.pk }}{% if not forloop.last %},{% endif %}{% endfor %}">
+            {% for pk in fx.edits.bench %}<input type="hidden" name="bench" value="{{ pk }}">{% endfor %}
+            {% for pk in fx.edits.bring %}<input type="hidden" name="bring" value="{{ pk }}">{% endfor %}
+            {% for key, pk in fx.edits.seats.items %}<input type="hidden" name="seat-{{ key }}" value="{{ pk }}">{% endfor %}
+            <button type="submit" class="btn btn-primary" id="fx-generate-btn">Generate</button>
+          </form>
+        {% elif fx.can_try_generate %}
+          <button type="button" class="btn btn-primary" id="fx-generate-btn" disabled aria-describedby="generate-help">Generate</button>
+        {% elif fx.generated and stage.stage_type == "swiss" and "schedule.edit" in caps %}
+          <a class="btn" href="{% url 'tournament:stage_next_round' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Next round&hellip;</a>
+        {% endif %}
+      </div>
+      {% if fx.can_try_generate and not fx.can_generate %}
+        <p class="fx2-muted fx2-hint" id="generate-help">Generate is available once the checks below pass (for example two or more teams in the stage).</p>
+      {% endif %}
+      {% if fx.editable %}
+        <p class="fx2-muted fx2-hint" id="fx-gen-help">
+          Drag a team onto a slot to swap it with the team there; drag a team to the Teams list to leave it out.
+          Nothing is saved until you press Generate, which freezes the team list.
+          <a href="{{ generate_url }}">Edit with lists instead</a>
+        </p>
+      {% endif %}
+      {% if not fx.generated %}
+        {% for p in fx.plan.preconditions %}{% if p.status != "ok" %}
+          <div class="fx2-pre is-{{ p.status }}">
+            <b>{{ p.label }}</b> {{ p.detail }}
+            {% if p.fix_url and p.fix_label and not p.fix_cap or p.fix_url and p.fix_cap in caps %}<a href="{{ p.fix_url }}">{{ p.fix_label }}</a>{% endif %}
+          </div>
+        {% endif %}{% endfor %}
+        {% if fx.preview %}
+          {% for text in fx.preview.review.notices %}<div class="fx2-pre is-warn">{{ text }}</div>{% endfor %}
+          {% for text in fx.preview.general_warnings %}<div class="fx2-pre is-warn">{{ text }}</div>{% endfor %}
+        {% endif %}
+      {% endif %}
+
+      <div data-fixture-cards>
+      {% for title, rows in fx.sections %}
+        <h3 class="fx2-section">{{ title }}</h3>
+        <div class="fx2-cards">
+          {% for r in rows %}
+            {% if fx.generated %}
+              <article class="fx2-card{% if not r.placed %} is-unplaced{% endif %}" data-key="{{ r.key }}" data-match="{{ r.id }}">
+                <div class="fx2-hd">
+                  {% if r.movable %}<input type="checkbox" data-card-select aria-label="Select {{ r.code }}">{% endif %}
+                  <b>{{ r.code }}</b>
+                  <span class="fx2-where" data-where>{% if r.placed %}{{ r.where }}{% else %}unplaced{% endif %}</span>
+                  {% if r.movable %}<span class="fx2-grip" draggable="true" data-grip title="Drag onto the calendar">drag</span>{% endif %}
+                </div>
+                <div class="fx2-slots">
+                  <div class="fx2-slot{% if r.home_empty %} is-empty{% endif %}">{% if r.home_empty %}empty{% else %}{{ r.home }}{% endif %}</div>
+                  <span class="fx2-muted">v</span>
+                  <div class="fx2-slot{% if r.away_empty %} is-empty{% endif %}">{% if r.away_empty %}empty{% else %}{{ r.away }}{% endif %}</div>
+                </div>
+              </article>
+            {% else %}
+              <article class="fx2-card{% if r.is_bye %} is-bye{% endif %}">
+                <div class="fx2-hd"><b>{{ r.code }}</b>{% if r.is_bye %}<span class="fx2-muted">bye</span>{% endif %}
+                  {% if r.fills %}<span class="fx2-muted">{{ r.keeps|default:"planned, no time yet" }}</span>{% endif %}</div>
+                <div class="fx2-slots">
+                  {% if r.home_seat %}
+                    <div class="fx2-slot is-seat" data-seat="{{ r.home_seat }}" data-team="{{ r.home_id }}">
+                      <span class="fx2-chip" {% if fx.editable %}draggable="true"{% endif %} data-team="{{ r.home_id }}">{{ r.home }}</span></div>
+                  {% else %}<div class="fx2-slot is-lock">{{ r.home }}</div>{% endif %}
+                  <span class="fx2-muted">v</span>
+                  {% if r.is_bye %}<div class="fx2-slot is-lock">&mdash;</div>
+                  {% elif r.away_seat %}
+                    <div class="fx2-slot is-seat" data-seat="{{ r.away_seat }}" data-team="{{ r.away_id }}">
+                      <span class="fx2-chip" {% if fx.editable %}draggable="true"{% endif %} data-team="{{ r.away_id }}">{{ r.away }}</span></div>
+                  {% else %}<div class="fx2-slot is-lock">{{ r.away }}</div>{% endif %}
+                </div>
+                {% for text in r.warnings %}<div class="fx2-warn">&#9888; {{ text }}</div>{% endfor %}
+              </article>
+            {% endif %}
+          {% endfor %}
+        </div>
+      {% empty %}
+        <p class="fx2-muted px-3">No fixtures yet.</p>
+      {% endfor %}
+      </div>
+      {% if fx.generated %}<p class="fx2-muted fx2-hint"><a href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Open Progress</a>.</p>{% endif %}
+      {% if fx.generated %}<p class="fx2-muted fx2-hint">Drag a match from the calendar back here to take it off the calendar. To change the pairings, unfreeze the stage.</p>{% endif %}
+    </section>
+  </div>
+
+  <section class="panel fx2-box" id="fx-calendar" aria-labelledby="fx-cal-h">
+    <div class="panel-head">
+      <h2 class="panel-title" id="fx-cal-h">Calendar</h2>
+      {% if "schedule.edit" in caps and is_frozen and fx.total and fx.unplaced %}
+        <a class="btn" id="fx-autoplace" href="{{ autoplace_url }}?next={{ request.path|urlencode }}"
+           title="Places the matches without a time, as the Auto-place page does">Auto-place</a>
+      {% elif "schedule.edit" in caps and is_frozen and fx.total and rerunnable_count %}
+        <a class="btn" id="fx-autoplace" href="{{ autoplace_url }}?next={{ request.path|urlencode }}"
+           title="Every match has a time: clear the schedule and place the matches again">Re-run auto-place</a>
+      {% endif %}
+    </div>
+    <p class="fx2-muted fx2-hint">This stage's matches are in front; other stages and leagues are faded, and moving one asks first. Dropping on a match swaps (it asks).</p>
+    {{ fx.calendar_html }}
+  </section>
+
+  <dialog id="fx-continue-dialog" aria-labelledby="fx-continue-h">
+    <h3 id="fx-continue-h">Before you continue</h3>
+    <ul data-continue-list></ul>
+    <div class="fx2-actions">
+      <button type="button" class="btn" data-continue-stay>Stay here</button>
+      <a class="btn btn-primary" data-continue-go href="{{ fx.next_url }}">Continue anyway</a>
+    </div>
+  </dialog>
+</div>
+{{ fx.edits|json_script:"fx-edits" }}
+<script src="{% static 'js/stage_fixtures.js' %}" defer></script>

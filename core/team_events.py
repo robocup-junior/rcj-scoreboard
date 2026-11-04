@@ -28,7 +28,7 @@ from django.utils import timezone
 from core.archive import lock_tournament
 from core.audit import log_change
 from core.models import Field, Team, TeamContact, Tournament
-from core.team_event_models import TeamEvent
+from core.team_event_models import VENUE_KINDS, TeamEvent
 
 Span = tuple[datetime.datetime, datetime.datetime]
 
@@ -91,11 +91,36 @@ class Probe:
 # --- Who an event is for ---------------------------------------------------------------
 
 
-def audiences(events: Iterable[TeamEvent]) -> dict[int, set[int]]:
-    """``{event pk: team ids}``: the event's teams plus every team of its leagues, as of now.
+def _team_rows(tournament_ids) -> list[tuple[int, int, str, int]]:
+    """``(team id, league id, league type, tournament id)`` of every team of the tournaments."""
+    return list(
+        Team.objects.filter(league__tournament_id__in=tournament_ids).values_list(
+            "pk", "league_id", "league__league_type", "league__tournament_id"
+        )
+    )
 
-    One query for the league teams and the (prefetched) link tables, whatever the number of
-    events, so a late-added team is included and a ceremony for 150 teams costs the same.
+
+def scope_team_ids(rows, *, disciplines=(), league_ids=(), team_ids=(), tournament_id=None) -> set:
+    """The teams a scope covers, from ``_team_rows``. Nothing selected is every team of the
+    tournament (the whole competition); otherwise the union of the three parts."""
+    disciplines, league_ids, team_ids = set(disciplines), set(league_ids), set(team_ids)
+    everyone = not (disciplines or league_ids or team_ids)
+    found = set()
+    for team_id, league_id, league_type, tid in rows:
+        if tournament_id is not None and tid != tournament_id:
+            continue
+        if everyone or team_id in team_ids or league_id in league_ids or league_type in disciplines:
+            found.add(team_id)
+    return found
+
+
+def audiences(events: Iterable[TeamEvent]) -> dict[int, set[int]]:
+    """``{event pk: team ids}``: the teams in the event's scope, as of now.
+
+    The scope is any combination of disciplines, leagues and single teams / groups of teams;
+    nothing selected is the whole competition. One query for the teams and the (prefetched)
+    link tables, whatever the number of events, so a late-added team is included and a
+    ceremony for 150 teams costs the same.
     """
     events = list(events)
     if events:
@@ -109,19 +134,24 @@ def audiences(events: Iterable[TeamEvent]) -> dict[int, set[int]]:
                 if not all(name in getattr(e, "_prefetched_objects_cache", {}) for e in events)
             ),
         )
-    league_ids = {league.pk for event in events for league in event.leagues.all()}
-    by_league: dict[int, set[int]] = defaultdict(set)
-    if league_ids:
-        for team_id, league_id in Team.objects.filter(league_id__in=league_ids).values_list(
-            "pk", "league_id"
-        ):
-            by_league[league_id].add(team_id)
+    rows = None
     found = {}
     for event in events:
-        ids = {team.pk for team in event.teams.all()}
-        for league in event.leagues.all():
-            ids |= by_league.get(league.pk, set())
-        found[event.pk] = ids
+        own = {team.pk for team in event.teams.all()}
+        league_ids = {league.pk for league in event.leagues.all()}
+        disciplines = event.discipline_list
+        if not (league_ids or disciplines) and own:
+            found[event.pk] = own  # explicit teams only: no need to read every team
+            continue
+        if rows is None:
+            rows = _team_rows({e.tournament_id for e in events})
+        found[event.pk] = scope_team_ids(
+            rows,
+            disciplines=disciplines,
+            league_ids=league_ids,
+            team_ids=own,
+            tournament_id=event.tournament_id,
+        )
     return found
 
 
@@ -130,17 +160,118 @@ def audience_team_ids(event: TeamEvent) -> set[int]:
 
 
 def event_league_ids(event: TeamEvent) -> set[int]:
-    """Every league the event touches: its leagues and the leagues of its single teams."""
+    """Every league the event touches: its leagues, the leagues of its disciplines and the
+    leagues of its single teams. The whole competition touches every league."""
     ids = {league.pk for league in event.leagues.all()}
     ids |= set(event.teams.values_list("league_id", flat=True))
+    leagues = event.tournament.leagues.all()
+    if event.is_competition_wide:
+        return {lg.pk for lg in leagues}
+    wanted = set(event.discipline_list)
+    ids |= {lg.pk for lg in leagues if lg.league_type in wanted}
     return ids
+
+
+def scope_league_ids(event: TeamEvent, leagues) -> frozenset[int] | None:
+    """The leagues a venue-level event (blocked period, lunch, soft block, note) applies to:
+    ``None`` for the whole competition, else the set (its leagues and those of its
+    disciplines). ``leagues`` are the tournament's leagues."""
+    if event.is_competition_wide:
+        return None
+    wanted = set(event.discipline_list)
+    ids = {lg.pk for lg in event.leagues.all()}
+    ids |= {lg.pk for lg in leagues if lg.league_type in wanted}
+    return frozenset(ids)
+
+
+def venue_events(tournament, kinds, *, day_range=None) -> list[tuple[TeamEvent, int | None]]:
+    """``(event, league id or None)`` for every venue-level event of ``kinds``: an event
+    for two leagues is two entries, one for the whole competition has league ``None``. What
+    auto-place and the problem scan read as "blocks", "soft blocks" and "lunch windows"."""
+    rows = (
+        TeamEvent.objects.filter(
+            tournament=tournament, kind__in=list(kinds), status=TeamEvent.Status.SCHEDULED
+        )
+        .prefetch_related("leagues")
+        .order_by("starts_at", "pk")
+    )
+    leagues = list(tournament.leagues.all())
+    found = []
+    for event in rows:
+        ids = scope_league_ids(event, leagues)
+        for league_id in [None] if ids is None else sorted(ids):
+            found.append((event, league_id))
+    return found
+
+
+# --- Who may change an event -----------------------------------------------------------
+
+
+def is_host(staff) -> bool:
+    from core.roles import Cap
+
+    return Cap.TOURNAMENT_SETTINGS in staff.caps()
+
+
+def editable_leagues(staff, tournament) -> list:
+    """The tournament's leagues whose schedule the caller may edit."""
+    from core.roles import Cap
+
+    return [
+        league
+        for league in tournament.leagues.order_by("order", "abbrev")
+        if Cap.SCHEDULE_EDIT in staff.caps(league)
+    ]
+
+
+def can_edit_event(staff, event: TeamEvent, *, editable=None) -> bool:
+    """Hosts any event. Anyone else who may edit some league's schedule any event except one
+    for the whole competition (C-CAL-1); an event that touches leagues they cannot schedule
+    asks for a confirmation when they save it (``unschedulable_leagues``)."""
+    if is_host(staff):
+        return True
+    if event.is_competition_wide:
+        return False
+    return bool(editable if editable is not None else editable_leagues(staff, event.tournament))
+
+
+def unschedulable_leagues(staff, tournament, league_ids: Iterable[int], *, editable=None) -> list:
+    """The leagues among ``league_ids`` the caller may not edit the schedule of: what a save
+    must ask the caller to confirm. Hosts have none."""
+    if is_host(staff):
+        return []
+    mine = {
+        lg.pk for lg in (editable if editable is not None else editable_leagues(staff, tournament))
+    }
+    return [
+        lg
+        for lg in tournament.leagues.order_by("order", "abbrev")
+        if lg.pk in set(league_ids) and lg.pk not in mine
+    ]
+
+
+def scope_league_ids_of_data(tournament, data: dict) -> set[int]:
+    """Every league a to-be-saved scope (``data``: disciplines, leagues, teams) touches. Nothing
+    selected touches every league."""
+    leagues = list(tournament.leagues.all())
+    chosen = {lg.pk for lg in data.get("leagues", ())}
+    chosen |= {t.league_id for t in data.get("teams", ())}
+    wanted = set(data.get("disciplines", ()))
+    chosen |= {lg.pk for lg in leagues if lg.league_type in wanted}
+    if not (chosen or wanted or data.get("teams")):
+        return {lg.pk for lg in leagues}
+    return chosen
 
 
 # --- Busy time -------------------------------------------------------------------------
 
 
 def _blocking(tournament, start, end):
-    qs = TeamEvent.objects.filter(tournament=tournament, status=TeamEvent.Status.SCHEDULED)
+    """Scheduled events that keep teams, tables and people busy. "Info only" events and the
+    venue-level kinds (read by ``venue_events``) never do."""
+    qs = TeamEvent.objects.filter(
+        tournament=tournament, status=TeamEvent.Status.SCHEDULED, info_only=False
+    ).exclude(kind__in=VENUE_KINDS)
     if start is not None:
         qs = qs.filter(ends_at__gt=start)
     if end is not None:
@@ -513,14 +644,14 @@ def conflict_count(tournament, events: list[TeamEvent]) -> dict[int, int]:
             key=event.pk,
             starts_at=event.starts_at,
             ends_at=event.ends_at,
-            team_ids=frozenset(members[event.pk]),
+            team_ids=frozenset(members[event.pk] if event.warns else ()),
             field_id=event.field_id,
             exclude_pk=event.pk,
             staff_referee_ids=frozenset(r.pk for r in event.staff_referees.all()),
             staff_user_ids=frozenset(u.pk for u in event.staff_users.all()),
         )
         for event in events
-        if not event.is_cancelled
+        if not event.is_cancelled and not event.info_only and not event.is_venue
     ]
     return {key: len(found) for key, found in overlap_warnings(tournament, probes).items()}
 
@@ -563,16 +694,51 @@ def _check(tournament, data, *, event=None) -> list[str]:
         if row.tournament_id != tournament.pk:
             errors.append("A referee outside this tournament cannot be added.")
             break
+    kind = data.get("kind", getattr(event, "kind", TeamEvent.Kind.OTHER))
+    if kind in ("blocked", "lunch", "soft") and data.get("teams"):
+        errors.append(
+            "A blocked period, lunch window or soft block applies to the whole competition, a "
+            "discipline or a league, not to single teams."
+        )
+    for name in data.get("disciplines", ()):
+        if name not in TeamEvent.Discipline.values:
+            errors.append("Unknown discipline.")
+            break
+    if kind == TeamEvent.Kind.LUNCH and starts is not None and not timezone.is_naive(starts):
+        errors += _lunch_clash(tournament, data, event)
     visibility = data.get("visibility", TeamEvent.Visibility.DRAFT)
-    if visibility != TeamEvent.Visibility.DRAFT:
-        if not data.get("leagues") and not data.get("teams"):
-            errors.append(
-                "Name the teams or leagues before showing the event to teams: "
-                "an event for nobody would appear nowhere."
-            )
-        if not data.get("place") and pitch is None:
-            errors.append("Give a place or a table before showing the event to teams.")
+    shown = visibility != TeamEvent.Visibility.DRAFT and kind not in VENUE_KINDS
+    if shown and not data.get("place") and pitch is None:
+        errors.append("Give a place or a table before showing the event to teams.")
     return errors
+
+
+def _lunch_clash(tournament, data, event) -> list[str]:
+    """Two lunch windows on one day clash when both cover every league or share a league."""
+    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    day = data["starts_at"].astimezone(tz).date()
+    leagues = list(tournament.leagues.all())
+    chosen = {lg.pk for lg in data.get("leagues", ())}
+    chosen |= {lg.pk for lg in leagues if lg.league_type in set(data.get("disciplines", ()))}
+    wanted_all = not (chosen or data.get("disciplines") or data.get("teams"))
+    others = TeamEvent.objects.filter(
+        tournament=tournament, kind=TeamEvent.Kind.LUNCH, status=TeamEvent.Status.SCHEDULED
+    ).prefetch_related("leagues")
+    if event is not None:
+        others = others.exclude(pk=event.pk)
+    for other in others:
+        if other.starts_at.astimezone(tz).date() != day:
+            continue
+        theirs = scope_league_ids(other, leagues)
+        shared = chosen & (theirs or set())
+        if (wanted_all and theirs is None) or shared:
+            where = (
+                ", ".join(sorted(lg.abbrev for lg in leagues if lg.pk in shared))
+                if shared
+                else "all leagues"
+            )
+            return [f"There is already a lunch window on this day for {where}."]
+    return []
 
 
 def date_warnings(tournament, starts_at, ends_at) -> list[EventWarning]:
@@ -590,11 +756,15 @@ def date_warnings(tournament, starts_at, ends_at) -> list[EventWarning]:
     return []
 
 
-def _probe(data, *, key=None, exclude_pk=None) -> Probe:
-    ids = {team.pk for team in data.get("teams", ())}
-    league_ids = [league.pk for league in data.get("leagues", ())]
-    if league_ids:
-        ids |= set(Team.objects.filter(league_id__in=league_ids).values_list("pk", flat=True))
+def _probe(tournament, data, *, key=None, exclude_pk=None) -> Probe:
+    ids = set()
+    if data.get("kind") not in VENUE_KINDS and not data.get("info_only"):
+        ids = scope_team_ids(
+            _team_rows([tournament.pk]),
+            disciplines=data.get("disciplines", ()),
+            league_ids=[league.pk for league in data.get("leagues", ())],
+            team_ids=[team.pk for team in data.get("teams", ())],
+        )
     pitch = data.get("field")
     return Probe(
         key=key,
@@ -619,6 +789,9 @@ _PLAIN = (
     "visibility",
     "status",
     "reminder_lead_minutes",
+    "info_only",
+    "grid_after",
+    "custom_start",
 )
 
 
@@ -638,8 +811,9 @@ def save_team_event(
 ) -> TeamEvent:
     """Create (``event=None``) or update one event.
 
-    ``data`` holds the plain fields (``name`` ... ``reminder_lead_minutes``) and the four link
-    lists. Raises ``TournamentArchived``, ``TeamEventError`` or ``TeamEventNeedsConfirmation``;
+    ``data`` holds the plain fields (``name`` ... ``custom_start``), ``disciplines`` (a list of
+    ``TeamEvent.Discipline`` values) and the four link lists. The scope is the disciplines,
+    leagues and teams together; none of them is the whole competition. Raises ``TournamentArchived``, ``TeamEventError`` or ``TeamEventNeedsConfirmation``;
     nothing is written then.
     """
     with transaction.atomic():
@@ -650,7 +824,7 @@ def save_team_event(
             raise TeamEventError(errors)
         warnings = []
         if data.get("status", getattr(event, "status", None)) != TeamEvent.Status.CANCELLED:
-            probe = _probe(data, key="one", exclude_pk=event.pk if event else None)
+            probe = _probe(tournament, data, key="one", exclude_pk=event.pk if event else None)
             warnings = overlap_warnings(tournament, [probe])["one"]
             warnings += date_warnings(tournament, data["starts_at"], data["ends_at"])
         if warnings and not confirm:
@@ -661,6 +835,10 @@ def save_team_event(
         for name in _PLAIN:
             if name in data:
                 setattr(event, name, data[name])
+        if "disciplines" in data:
+            event.disciplines = ",".join(data["disciplines"])
+        if event.kind == TeamEvent.Kind.INFO:
+            event.info_only = True
         event.full_clean(exclude=["series", "external_ref"])
         event.save()
         _set_links(event, data, creating=creating)
@@ -698,7 +876,7 @@ def delete_team_event(tournament, event: TeamEvent) -> None:
 def set_visibility(tournament, events: Iterable[TeamEvent], visibility: str) -> list[TeamEvent]:
     """Publish (or pull back) events one by one, each checked like a save.
 
-    Refuses the whole batch if any event would be shown to nobody or without a place.
+    Refuses the whole batch if any event would be shown without a place.
     """
     with transaction.atomic():
         lock_tournament(tournament.pk)
@@ -711,9 +889,7 @@ def set_visibility(tournament, events: Iterable[TeamEvent], visibility: str) -> 
         errors = []
         if visibility != TeamEvent.Visibility.DRAFT:
             for row in rows:
-                if not row.leagues.all() and not row.teams.all():
-                    errors.append(f"{row.name}: no teams or leagues yet.")
-                elif not row.place and row.field_id is None:
+                if not row.is_venue and not row.place and row.field_id is None:
                     errors.append(f"{row.name}: no place or table yet.")
         if errors:
             raise TeamEventError(errors)
@@ -857,22 +1033,78 @@ def create_series(
 # --- Reading for display ---------------------------------------------------------------
 
 
-def events_for_team(team, *, public: bool):
+def scope_q(*, team=None, league=None, discipline=None) -> Q:
+    """Events whose scope includes the given team, league or discipline: the whole competition,
+    its discipline, its league, and (for a team) the team itself. A league also matches events
+    for single teams of that league."""
+    q = Q(disciplines="", leagues__isnull=True, teams__isnull=True)
+    if team is not None:
+        league = team.league
+        q |= Q(teams=team)
+    if league is not None:
+        q |= Q(leagues=league.pk)
+        discipline = discipline or league.league_type
+        if team is None:
+            q |= Q(teams__league_id=league.pk)
+    if discipline:
+        q |= Q(disciplines__contains=discipline)
+    return q
+
+
+def events_for_team(team, *, public: bool, include_venue: bool = False):
     """The events a team may see: public ones for the public page, else teams and public.
 
-    Draft events never. Cancelled events are returned (the team is told) unless ``public``.
+    An event is for a team when its scope includes it (the whole competition, the team's
+    discipline or league, or the team itself). Draft events never. Cancelled events are
+    returned (the team is told) unless ``public``. The venue-level kinds (lunch, blocked
+    period, soft block, note) are left out unless ``include_venue``.
     """
     levels = [TeamEvent.Visibility.PUBLIC]
     if not public:
         levels.append(TeamEvent.Visibility.TEAMS)
     rows = TeamEvent.objects.filter(
-        Q(teams=team) | Q(leagues=team.league_id),
+        scope_q(team=team),
         tournament_id=team.league.tournament_id,
         visibility__in=levels,
     ).select_related("field")
+    if not include_venue:
+        rows = rows.exclude(kind__in=VENUE_KINDS)
     if public:
         rows = rows.exclude(status=TeamEvent.Status.CANCELLED)
     return rows.distinct().order_by("starts_at", "pk")
+
+
+def calendar_events(tournament, *, league=None, team=None, discipline=None, start=None, end=None):
+    """The events that belong on a calendar filtered to a league, a team or a discipline.
+
+    No filter: every event. A league filter keeps the events for the whole competition, for
+    the league's discipline, for the league and for single teams of it; a team filter
+    keeps the team's own events plus every event of a higher scope it belongs to (its
+    league, its discipline, the whole competition). ``start``/``end`` (aware datetimes) clip
+    to events that overlap the window. Visibility is not applied here: the caller does.
+    """
+    rows = TeamEvent.objects.filter(tournament=tournament)
+    if team is not None:
+        rows = rows.filter(scope_q(team=team))
+    elif league is not None:
+        rows = rows.filter(scope_q(league=league))
+    elif discipline:
+        rows = rows.filter(
+            Q(disciplines="", leagues__isnull=True, teams__isnull=True)
+            | Q(disciplines__contains=discipline)
+            | Q(leagues__league_type=discipline)
+            | Q(teams__league__league_type=discipline)
+        )
+    if start is not None:
+        rows = rows.filter(ends_at__gt=start)
+    if end is not None:
+        rows = rows.filter(starts_at__lt=end)
+    return (
+        rows.select_related("field")
+        .prefetch_related("leagues", "teams__league")
+        .distinct()
+        .order_by("starts_at", "pk")
+    )
 
 
 def events_for_staff(tournament, *, referee_ids=(), user=None, include_draft: bool):
@@ -897,6 +1129,7 @@ def public_events(tournament):
             visibility=TeamEvent.Visibility.PUBLIC,
             status=TeamEvent.Status.SCHEDULED,
         )
+        .exclude(kind__in=VENUE_KINDS)
         .select_related("field")
         .prefetch_related("leagues", "teams")
         .order_by("starts_at", "pk")
@@ -922,7 +1155,7 @@ def write_imported_event(
     ``conflict`` (hand-edited since the last import, left alone) or ``unchanged``.
 
     The caller holds the tournament lock (the import's own transaction). New events are
-    drafts; an update touches only name, time and place, never the audience or visibility,
+    internal drafts (kind interview); an update touches only name, time and place, never the audience or visibility,
     so teams a host attached stay.
     """
     fingerprint = import_fingerprint(name, starts_at, ends_at, place)
@@ -943,6 +1176,9 @@ def write_imported_event(
             ends_at=ends_at,
             place=place,
             external_ref=new_ref,
+            # An imported entry that names no league and no team would otherwise be read as
+            # an event for the whole competition: it stays a note until a host sets its scope.
+            info_only=not (leagues or teams),
         )
         event.leagues.set(leagues)
         event.teams.set(teams)
