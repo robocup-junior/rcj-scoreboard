@@ -273,3 +273,22 @@ def test_v8_15_copy_names_the_verbs_the_same_everywhere(world, host_client, monk
 
     monkeypatch.setattr(publishing, "set_visibility", archived)
     assert post("publish").status_code == 423
+
+
+def test_v8_19_the_welcome_page_copy_and_the_confirm_step_edge_cases(world, host_client):
+    from core.models import NotificationOptIn
+
+    m = world.match(1, home_team=world.mine, away_team=world.rival)
+    welcome = reverse("tournament:notification_welcome", kwargs={"slug": world.t.slug})
+    optin = NotificationOptIn.objects.get(tournament=world.t, email="mum@example.test")
+    html = host_client.get(welcome).content.decode()
+    assert "send it earlier or again" not in html
+    assert "to a contact who has not had it yet" in html
+    # Not yet sent: the confirm step names the address and hides the per-row buttons.
+    page = host_client.post(welcome, {"optin": optin.pk}).content.decode()
+    assert "Send a welcome email to 1 address?" in page
+    assert page.count("Send welcome email</button>") == 0
+    # Already sent (a stale single opt-in): nothing to send, no "to 0 addresses" question.
+    publish(world, m)
+    page = host_client.post(welcome, {"optin": optin.pk}).content.decode()
+    assert "0 address" not in page and "Nothing to send" in page
