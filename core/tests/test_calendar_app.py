@@ -349,3 +349,31 @@ def test_v3_6_a_match_with_a_start_but_no_table_waits_in_the_tray(host_client, w
     tray = next(m for m in data["unplaced"] if m["id"] == loose.pk)
     assert (tray["table"], tray["start"], tray["day"]) == (None, None, None) and tray["edit"]
     assert w.m1.pk in {m["id"] for m in data["matches"]}
+
+
+def test_v3_23_the_grid_range_follows_the_playing_times_not_where_the_matches_are(
+    host_client, w, stage
+):
+    before = data_of(host_client.get(page(w.t)))
+    assert (before["from"], before["to"]) == (8 * 60, 13 * 60)  # tables 09:00-12:00 + 1 hour
+    MatchFactory(
+        stage=stage,
+        home_team=w.alpha,
+        away_team=w.beta,
+        field=w.f1,
+        scheduled_start=at(w.t, 11, 30),
+        duration=MIN25,
+    )
+    inside = data_of(host_client.get(page(w.t)))
+    assert (inside["from"], inside["to"]) == (before["from"], before["to"])
+    # A match beyond the margin still widens it: nothing is cut off.
+    MatchFactory(
+        stage=stage,
+        home_team=w.alpha,
+        away_team=w.beta,
+        field=w.f1,
+        scheduled_start=at(w.t, 14, 10),
+        duration=MIN25,
+    )
+    beyond = data_of(host_client.get(page(w.t)))
+    assert beyond["from"] == 8 * 60 and beyond["to"] == 15 * 60

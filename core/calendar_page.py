@@ -37,6 +37,8 @@ from core.team_events import (
 DISCIPLINES = [(value, label) for value, label in TeamEvent.Discipline.choices]
 WIDE = ("competition", "discipline", "league")
 DEFAULT_FROM, DEFAULT_TO = 8 * 60, 18 * 60
+#: Minutes added around the tables' playing times in the grid's range, so it can be dropped on.
+RANGE_MARGIN = 60
 
 
 def _minutes(moment: datetime.datetime) -> int:
@@ -368,7 +370,9 @@ class CalendarData:
         return out
 
     def window(self, matches, events, tables):
-        """The shared vertical range: whole hours around everything on the page."""
+        """The shared vertical range: whole hours around the tables' playing times plus a margin,
+        so a move does not change it and the grid does not jump. Anything outside that (a match
+        or an event placed beyond the margin) widens it, so nothing is cut off."""
         low, high = None, None
 
         def take(a, b):
@@ -376,16 +380,18 @@ class CalendarData:
             low = a if low is None else min(low, a)
             high = b if high is None else max(high, b)
 
+        for table in tables:
+            for spans in table["windows"].values():
+                for a, b in spans:
+                    take(a, b)
+        if low is not None:
+            low, high = low - RANGE_MARGIN, high + RANGE_MARGIN
         for item in matches:
             if item["start"] is not None:
                 take(item["start"], item["start"] + item["dur"])
         for event in events:
             for seg in event["segments"]:
                 take(seg["start"], seg["end"])
-        for table in tables:
-            for spans in table["windows"].values():
-                for a, b in spans:
-                    take(a, b)
         if low is None:
             return DEFAULT_FROM, DEFAULT_TO
         first = max(0, (low // 60) * 60)
