@@ -37,15 +37,16 @@ def auto_pair_next_round(match: Match, *, actor) -> StageRound | None:
     # Only the newest paired round triggers: re-saving an older result pairs nothing.
     if latest is None or latest.pk != match.stage_round_id or latest.index >= config.swiss_rounds:
         return None
-    # Imported here: the view module imports the services layer.
-    from soccer.views.swiss import build_next_round_plan
-
-    plan = build_next_round_plan(stage)
-    if not plan.can_run:  # outstanding matches, no feasible pairing, round limit, ...
-        return None
     try:
-        # Pairs "whatever the stage plans now": the preview is not shown to anyone.
-        return generate_swiss_round(stage, actor=actor)
+        # Imported here: the view module imports the services layer.
+        from soccer.views.swiss import build_next_round_plan
+
+        plan = build_next_round_plan(stage)
+        if not plan.can_run:  # outstanding matches, no feasible pairing, round limit, ...
+            return None
+        # Pairs "whatever the stage plans now": the preview is not shown to anyone. Planned
+        # rows are filled and kept: nothing is deleted or unassigned where nobody looks.
+        return generate_swiss_round(stage, actor=actor, keep_planned=True)
     except Exception:
         logger.exception("Automatic pairing of the next Swiss round failed for stage %s", stage.pk)
         return None

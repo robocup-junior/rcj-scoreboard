@@ -40,23 +40,17 @@ class StageRestClashesView(CapabilityRequiredMixin, SoccerStageMixin, StageScope
     required_caps = Cap.SCHEDULE_EDIT
 
     def stage_problems(self):
-        rows = []
-        for problem in schedule_problems.detect(self.tournament):
-            mine = problem.match.stage_id == self.stage.pk or (
-                problem.other is not None and problem.other.stage_id == self.stage.pk
-            )
-            if mine:
-                rows.append(
-                    {
-                        "label": registry.name(problem.kind),
-                        "kind": problem.kind,
-                        "match": problem.match,
-                        "other": problem.other,
-                        "detail": problem.detail,
-                        "url": schedule_url(problem.match),
-                    }
-                )
-        return rows
+        return [
+            {
+                "label": registry.name(problem.kind),
+                "kind": problem.kind,
+                "match": problem.match,
+                "other": problem.other,
+                "detail": problem.detail,
+                "url": schedule_url(problem.match),
+            }
+            for problem in schedule_problems.detect(self.tournament, self.stage)
+        ]
 
     def render_page(self, *, errors=(), status=200):
         error = ""
@@ -67,7 +61,7 @@ class StageRestClashesView(CapabilityRequiredMixin, SoccerStageMixin, StageScope
             ValueError
         ) as exc:  # no schedule template, bad timezone: the same refusals as auto-place
             error = str(exc)
-        template = self.tournament.schedule_template
+        template = getattr(self.tournament, "schedule_template", None)
         return render(
             self.request,
             "soccer/rest_clashes.html",
@@ -77,7 +71,7 @@ class StageRestClashesView(CapabilityRequiredMixin, SoccerStageMixin, StageScope
                 clash_error=error,
                 clash_errors=errors,
                 template=template,
-                rest_minutes=template.rest_threshold_minutes,
+                rest_minutes=template.rest_threshold_minutes if template else None,
                 tz_name=self.tournament.timezone,
                 settings_url=reverse(
                     "tournament:schedule_settings", kwargs={"slug": self.tournament.slug}
@@ -88,6 +82,14 @@ class StageRestClashesView(CapabilityRequiredMixin, SoccerStageMixin, StageScope
 
     def get(self, request, *args, **kwargs):
         return self.render_page()
+
+    def is_offered(self, match, start, pitch) -> bool:
+        """The posted slot is one of the options the page offers for this match."""
+        return any(
+            clash.match.pk == match.pk and option.start == start and option.field.pk == pitch.pk
+            for clash in rest_clashes(self.stage)
+            for option in clash.options
+        )
 
     def post(self, request, *args, **kwargs):
         if request.POST.get("confirm") != "1":
@@ -110,11 +112,23 @@ class StageRestClashesView(CapabilityRequiredMixin, SoccerStageMixin, StageScope
         if version is None or start is None or start.tzinfo is None or pitch is None:
             return self.render_page(errors=["Reload this page before trying again."], status=400)
         try:
+            if not self.is_offered(match, start, pitch):
+                return self.render_page(
+                    errors=[
+                        "That option is not offered any more. Choose one of the options below."
+                    ],
+                    status=409,
+                )
             state = _build_preload(self.stage, exclude_match_ids=[match.pk])
             count = referees_per_match_for(self.stage)[0]
-            referees = [ref for ref, _ in _pick_referees(match, start, state, count)]
+            # Referees already on the match stay; a machine pick only fills what is missing,
+            # and it is not pinned, so "Re-plan unpinned" can still move it.
+            kept = [row.referee for row in match.match_referees.select_related("referee")]
+            kept_ids = {ref.pk for ref in kept}
+            picks = [ref for ref, _ in _pick_referees(match, start, state, count)]
+            fill = [ref for ref in picks if ref.pk not in kept_ids][: max(count - len(kept), 0)]
             change_schedule(
-                [ScheduleChange(match, version, start, pitch, referees)],
+                [ScheduleChange(match, version, start, pitch, kept + fill, pin_referees=False)],
                 actor=request.user,
                 accepted_problems={(match.pk, schedule_problems.TEAM_REST)},
             )

@@ -44,9 +44,10 @@
       {% if moves %}
         {% include "soccer/_warning_confirm.html" with part="banner" errors=moves_lines needs_confirm=True level="amber" verb_phrase="apply it" change_phrase="Untick the matches you do not want to change" %}
       {% endif %}
-      <button type="submit" class="btn btn-primary">Apply selected</button>
-      <button type="submit" name="all" value="1" class="btn btn-outline-primary">Apply all</button>
-      {% if moves %}
+      {% if not moves %}
+        <button type="submit" class="btn btn-primary">Apply selected</button>
+        <button type="submit" name="all" value="1" class="btn btn-outline-primary">Apply all</button>
+      {% else %}
         {% include "soccer/_warning_confirm.html" with part="buttons" level="amber" name="confirm_moves" value="on" verb="Apply selected" %}
         {% include "soccer/_warning_confirm.html" with part="buttons" level="amber" name="confirm_all" value="1" verb="Apply all" %}
       {% endif %}

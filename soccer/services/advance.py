@@ -16,6 +16,7 @@ from core.archive import TournamentArchived, lock_tournament
 from core.models import Stage, StageEntry
 from soccer.fixtures.common import actor_context
 from soccer.fixtures.single_elim import is_planned_row
+from soccer.fixtures.swiss import discard_unpaired_rounds
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.run_state import CutInfo
 from soccer.run_state import IneligibilityReason as Reason
@@ -191,10 +192,31 @@ def save_team_selection(target: Stage, selected_team_ids, *, actor=None) -> Sele
     keep_order = None
     if current and [e.team_id for e in current] != ranked_order(target, current):
         keep_order = [e.team_id for e in current if e.team_id in set(ids)]
+    # The source's planned Swiss rounds stay until Generate: the host may still leave.
     result = auto_seed_from_source(
-        target, actor=actor, selected_team_ids=ids, keep_seed_order=keep_order
+        target,
+        actor=actor,
+        selected_team_ids=ids,
+        keep_seed_order=keep_order,
+        discard_planned_rounds=False,
     )
     return SelectionSaved(len(result.entries), changed=True, kept_manual_seeds=bool(keep_order))
+
+
+def discard_source_planned_rounds(target: Stage, *, actor=None) -> int:
+    """After Generate: the source's Swiss rounds that were planned ahead and never paired go
+    (stage ended early), one audit entry each. Returns the number of matches deleted."""
+    with transaction.atomic(), actor_context(actor):
+        try:
+            lock_tournament(target.league.tournament_id)
+        except TournamentArchived as exc:
+            raise AutoSeedError(str(exc)) from exc
+        locked = Stage.objects.select_for_update().get(pk=target.pk)
+        config = getattr(locked, "soccer_config", None)
+        if config is None or config.seed_source_stage_id is None:
+            return 0
+        source = Stage.objects.select_for_update().get(pk=config.seed_source_stage_id)
+        return discard_unpaired_rounds(source)
 
 
 def ranked_order(target: Stage, entries: list[StageEntry]) -> list[int]:

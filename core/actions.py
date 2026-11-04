@@ -155,8 +155,10 @@ class StageActionView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixi
         )
         return ctx
 
-    def render_error(self, message: str, *, plan=None):
-        return self.render_to_response(self.get_context_data(plan=plan, error_message=message))
+    def render_error(self, message: str, *, plan=None, **extra):
+        return self.render_to_response(
+            self.get_context_data(plan=plan, error_message=message, **extra)
+        )
 
     def flash_autoplace_link(self, text: str, link_text: str, *, fixtures_url: str = "") -> None:
         """Success flash ending in a "Schedule these matches" link, optionally after a "View fixtures" one."""

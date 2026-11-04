@@ -30,6 +30,7 @@ from core.mixins import (
 )
 from core.models import Stage, StageEntry, StageRound
 from core.roles import Cap
+from soccer.fixtures.single_elim import is_planned_row
 from soccer.models import Match
 from soccer.services import (
     AutoSeedError,
@@ -450,7 +451,9 @@ class _ResetToSourceBase(_EntryPageMixin, View):
     template_name = "stage_entry/reset_to_source_confirm.html"
 
     def refusal(self):
-        if _stage_has_frozen_entries(self.stage) or Match.objects.filter(stage=self.stage).exists():
+        # Rows planned ahead (no teams yet) are not fixtures: Advance treats them as empty too.
+        has_fixtures = any(not is_planned_row(m) for m in Match.objects.filter(stage=self.stage))
+        if _stage_has_frozen_entries(self.stage) or has_fixtures:
             return (
                 "This stage has fixtures, so its teams can no longer be reset. Unfreeze it "
                 "first if you intend to regenerate fixtures."
@@ -543,24 +546,30 @@ class _ResetToSourceBase(_EntryPageMixin, View):
     def reset_from_stage(self, source):
         stage, request = self.stage, self.request
         _lock_stage_for_write(stage)
-        config = getattr(stage, "soccer_config", None)
-        if config is not None and config.seed_source_stage_id != source.pk:
-            # The default source was implied (the previous stage); record it. Through
-            # save(), so auditlog logs the link.
-            config.seed_source_stage = source
-            config.save(update_fields=["seed_source_stage"])
-        stage.refresh_from_db()
-        confirm_cut = _deserialize_cut_snapshot(request.POST.get("confirmed_cut_token"))
         selected = None
         if request.POST.get("selection"):
             try:
                 selected = [int(v) for v in request.POST.getlist("advance")]
             except ValueError:
                 return self.refuse("A ticked team is not a valid team id.")
+        confirm_cut = _deserialize_cut_snapshot(request.POST.get("confirmed_cut_token"))
         try:
-            result = auto_seed_from_source(
-                stage, confirm_cut=confirm_cut, actor=request.user, selected_team_ids=selected
-            )
+            # The implied source is recorded in the same transaction as the seeding: when the
+            # seeding is refused (or waits for the tie confirmation), the link is not left behind.
+            with transaction.atomic():
+                config = getattr(stage, "soccer_config", None)
+                if config is not None and config.seed_source_stage_id != source.pk:
+                    # The default source was implied (the previous stage); record it. Through
+                    # save(), so auditlog logs the link.
+                    config.seed_source_stage = source
+                    config.save(update_fields=["seed_source_stage"])
+                stage.refresh_from_db()
+                result = auto_seed_from_source(
+                    stage,
+                    confirm_cut=confirm_cut,
+                    actor=request.user,
+                    selected_team_ids=selected,
+                )
         except AutoSeedTieAtCut as exc:
             return render(request, TIE_TEMPLATE, self.tie_context(exc, source))
         except AutoSeedError as exc:

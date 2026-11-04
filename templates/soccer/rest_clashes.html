@@ -6,7 +6,7 @@
 {% block tournament_actions %}<a class="btn" href="{% url 'soccer:stage_schedule' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Stage schedule</a> <a class="btn" href="{% url 'tournament:stage_autoplace_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Auto-place</a>{% endblock %}
 {% block tournament_content %}
 <div class="rest-clashes">
-  <p class="muted">Teams should have at least {{ rest_minutes }} minute{{ rest_minutes|pluralize }} between matches (the warning threshold in the schedule settings). Auto-place leaves a match unplaced when every slot left would put a team closer than that. Each option below says who is dangerously close to another match. Nothing is placed until you choose Place it anyway, and the confirmation is logged. All times in <strong>{{ tz_name }}</strong>.
+  <p class="muted">{% if rest_minutes is not None %}Teams should have at least {{ rest_minutes }} minute{{ rest_minutes|pluralize }} between matches (the warning threshold in the schedule settings). {% endif %}Auto-place leaves a match unplaced when every slot left would put a team closer than that. Each option below says who is dangerously close to another match. Nothing is placed until you choose Place it anyway, and the confirmation is logged. All times in <strong>{{ tz_name }}</strong>.
     {% if "tournament.settings" in caps %}<a href="{{ settings_url }}">Change the rest rule and how the options are ranked</a>.{% endif %}</p>
 
   {% if clash_error %}<div class="alert alert-error" role="alert">{{ clash_error }}</div>{% endif %}

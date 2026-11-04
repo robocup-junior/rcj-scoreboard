@@ -145,6 +145,8 @@ class PlannedPlacement:
     assignments: list[tuple[Referee, MatchReferee.Role]]
     # Referees the stage asked for; fewer ``assignments`` means the match is understaffed.
     required: int = 0
+    # Referees a hand change adds are pinned; a machine pick (rest clashes) is not.
+    pin_new: bool = True
 
     @property
     def understaffed(self) -> bool:

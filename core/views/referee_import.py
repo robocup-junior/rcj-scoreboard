@@ -271,6 +271,7 @@ class RefereeImportUploadView(FormPageMixin, _RefereeImportAccessMixin, FormView
             else affiliation_conflicts_if(
                 self.tournament.pk,
                 lambda: _write_affiliations(self.tournament, parsed.rows, parsed.columns),
+                referee_ids=[row.existing_pk for row in parsed.rows if row.existing_pk],
             )
         )
         context = _preview_context(
