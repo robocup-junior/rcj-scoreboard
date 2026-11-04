@@ -246,7 +246,6 @@ def _write_affiliations(league, rows) -> None:
 
 
 _DIFF_FIELDS = (
-    ("country", "country"),
     ("start_number", "start number"),
     ("seed", "seed"),
     ("organizations", "school"),
