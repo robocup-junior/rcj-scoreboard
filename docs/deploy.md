@@ -160,7 +160,7 @@ House style matches `rcj-slot-manager`.
   and recreates the containers.
 - `scripts/start-web.sh` waits for Postgres, runs
   `manage.py migrate --noinput` and `createcachetable`, starts
-  `backfill_robot_photo_thumbnails` and then, once, `strip_robot_photo_metadata`
+  `backfill_robot_photo_thumbnails` and then, once, `strip_robot_photo_metadata --once`
   (skipped when `$MEDIA_ROOT/.photo-metadata-stripped-v1` exists) in one
   background job (a failure is logged as a `WARNING` and never stops startup),
   then execs gunicorn.
@@ -168,6 +168,20 @@ House style matches `rcj-slot-manager`.
 - Health: Docker probes `/healthz/` (200 = DB reachable, 503
   otherwise); `db` has a `pg_isready` healthcheck and `web` waits for
   it to be healthy.
+
+## Notes for the people-and-misc release (migrations core 0058, 0060, 0061)
+
+- **Join links:** core `0060` drops `Tournament.join_code`. Printed QR codes and shared
+  join links of the old kind stop working at deploy; hosts create new links on the referee
+  list and re-share them.
+- **Team country:** core `0061` copies `Team.country` into `Team.regions` (teams with no
+  regions only) and drops the column; the reverse does nothing. Countries with no RCJ
+  region are lost and appear once each in the migrate log at `WARNING`
+  ("Team.country dropped without a region"). The write is not audited. Referee conflicts
+  follow team regions, so after deploy check each tournament's referee conflicts.
+- **Activity index:** core `0058` builds a GIN index concurrently on PostgreSQL; on a large
+  log table `migrate` (and so startup) waits for it. After deploy run
+  `python manage.py backfill_activity_tags --apply` to tag old entries.
 
 ## Operational notes
 
