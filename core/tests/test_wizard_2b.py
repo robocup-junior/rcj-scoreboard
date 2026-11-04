@@ -421,3 +421,17 @@ def test_reminder_lists_are_labelled_by_what_they_are_for(host_client, started):
     assert "Remove Match reminders" in html or "reminder 1, number" in html
     assert "Add a reminder to" in html
     assert "data-confirm-button=" in html  # the suggested-reminders reset asks first
+
+
+def test_a_refused_inspection_save_is_not_reported_as_saved_to_the_wizard(
+    host_client, started, two
+):
+    # V5-29 / V5-7: a mode the league cannot have is refused with an error message.
+    response = host_client.post(
+        _url("setup_inspection", started),
+        {"mode__SV": "rescue"},
+        HTTP_X_REQUESTED_WITH="wizard",
+    )
+    assert response["X-Wizard-Saved"] == "0"
+    assert response["X-Wizard-Location"] == _url("setup_inspection", started)
+    assert not LeagueInspectionProfile.objects.filter(league=two[0]).exists()
