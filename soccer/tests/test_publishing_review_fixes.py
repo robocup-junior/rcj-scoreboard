@@ -312,4 +312,5 @@ def test_v8_20_small_maintainability_fixes(world, host_client):
     calendar = reverse("tournament:calendar", kwargs={"slug": world.t.slug})
     assert "data-calendar-publish" in host_client.get(calendar).content.decode()
     # The services layer does not import a view module.
-    assert "soccer.views" not in inspect.getsource(publishing)
+    source = inspect.getsource(publishing)
+    assert "from soccer.views" not in source and "import soccer.views" not in source

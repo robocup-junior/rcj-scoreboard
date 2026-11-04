@@ -15,6 +15,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
+from soccer.stage_sections import _se_round_label
 from soccer.tests.factories import (
     FieldAvailabilityFactory,
     MatchFactory,
@@ -25,7 +26,7 @@ from soccer.tests.factories import (
     SoccerStageConfigFactory,
     make_swiss_stage_with_completed_round_1,
 )
-from soccer.views.progress import SCORE_SEPARATOR, _se_round_label
+from soccer.views.progress import SCORE_SEPARATOR
 from tests.audit_guard import unlogged_writes
 from tests.helpers import assert_access, make_scorer
 
@@ -375,7 +376,7 @@ class TestEmptyStageNextSteps:
 
 
 def test_se_round_label_names_the_page_playoff():
-    from soccer.views.progress import _se_round_label
+    from soccer.stage_sections import _se_round_label
 
     assert [_se_round_label(f"L#1:{x}") for x in ("PO", "F", "3RD")] == [
         "Play-off",
