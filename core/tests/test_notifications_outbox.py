@@ -324,9 +324,7 @@ def test_a_stale_claim_that_used_up_its_attempts_ends_as_error(tourney):
     assert delivery.status == "error" and not mail.outbox and result.sent == 0
 
 
-def test_an_unexpected_error_on_the_last_attempt_counts_as_failed_not_retried(
-    tourney, monkeypatch
-):
+def test_an_unexpected_error_on_the_last_attempt_counts_as_failed_not_retried(tourney, monkeypatch):
     def boom(*a, **k):
         raise RuntimeError("render broke")
 

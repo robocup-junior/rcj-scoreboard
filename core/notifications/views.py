@@ -227,11 +227,6 @@ class _NotificationScopeMixin(_MailScopeMixin):
     leagues it holds ``mail.send`` in, plus referee deliveries with ``referees.manage`` in
     soccer. Addresses of visitors who follow a team are for hosts only."""
 
-    def sees_referees(self) -> bool:
-        from core.roles import Sport
-
-        return self.staff.everything or Cap.REFEREES_MANAGE in self.staff.caps(None, Sport.SOCCER)
-
     def visible_deliveries(self):
         from django.db.models import Q
 

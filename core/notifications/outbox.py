@@ -81,7 +81,9 @@ def _requeue_stale(now) -> int:
     stale.filter(attempts__gte=MAX_ATTEMPTS).update(
         status=Status.ERROR, reason=f"Did not finish {MAX_ATTEMPTS} times; giving up."
     )
-    return stale.update(status=Status.QUEUED, reason="Earlier attempt did not finish; trying again.")
+    return stale.update(
+        status=Status.QUEUED, reason="Earlier attempt did not finish; trying again."
+    )
 
 
 def _claim(now, *, dry_run: bool) -> tuple[list[OutboundEmail], str]:

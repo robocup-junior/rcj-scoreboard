@@ -180,3 +180,14 @@ def test_a_notification_about_teams_of_several_sports_opens_for_each_committee(c
         ).status_code
         == 404
     )
+
+
+def test_a_committee_can_open_the_referee_mail_the_log_lists(client, world):
+    """V2-15: listed in the log, so the detail must open too."""
+    url = reverse(
+        "tournament:mail_detail", kwargs={"slug": world.tournament.slug, "pk": world.ref.pk}
+    )
+    login(client, "soccer.committee", world)
+    assert client.get(url).status_code == 200
+    login(client, "rescue.committee", world)
+    assert client.get(url).status_code == 404
