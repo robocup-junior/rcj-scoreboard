@@ -99,6 +99,17 @@ class ScheduleChange:
     pin_referees: bool = True
 
 
+def _open_hours_hint(pitch, windows, start) -> str:
+    """ " The field is open Sat 14 Mar 09:20-12:40." for the day of ``start`` (W-9), or ``""``."""
+    tz = zoneinfo.ZoneInfo(pitch.tournament.timezone)
+    day = start.astimezone(tz).date()
+    same_day = sorted((ws, we) for ws, we in windows if ws.astimezone(tz).date() == day)
+    if not same_day:
+        return f" {pitch.name} has no opening hours on {day:%a %d %b}."
+    spans = ", ".join(f"{ws.astimezone(tz):%H:%M}-{we.astimezone(tz):%H:%M}" for ws, we in same_day)
+    return f" {pitch.name} is open {day:%a %d %b} {spans} ({pitch.tournament.timezone})."
+
+
 def placement_conflicts(placement, state, *, allow_unconfigured_field=False):
     """Report all hard conflicts, including the match's existing referee assignments."""
     return [
@@ -137,7 +148,7 @@ def placement_problems(placement, state, *, allow_unconfigured_field=False):
         problems.append(
             (
                 OUTSIDE_WINDOW,
-                registry.sentence(OUTSIDE_WINDOW),
+                registry.sentence(OUTSIDE_WINDOW) + _open_hours_hint(pitch, windows, start),
             )
         )
     tournament = match.stage.league.tournament

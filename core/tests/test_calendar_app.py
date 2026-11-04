@@ -407,3 +407,16 @@ def test_v3_7_the_dataset_names_the_whole_round_and_the_ripple_preview_takes_all
     assert response.status_code == 200
     html = response.content.decode()
     assert w.m1.code in html and later.code in html
+
+
+def test_the_calendar_data_tells_the_page_which_tables_can_be_painted(host_client, tournament):
+    """W-11: painting playing times lives on the new calendar; the data carries the digest."""
+    from core.tests.factories import FieldFactory
+
+    table = FieldFactory(tournament=tournament)
+    data = host_client.get(
+        reverse("tournament:calendar_data", kwargs={"slug": tournament.slug})
+    ).json()
+    row = next(t for t in data["tables"] if t["id"] == table.pk)
+    assert row["paintable"] is True and row["digest"]
+    assert data["canPaint"] is True and data["urls"]["paint"]

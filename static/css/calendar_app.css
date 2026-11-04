@@ -132,3 +132,8 @@
 .cal2-embed .cal2-host { max-height: 60vh; }
 .cal2-tray.over { outline: 2px dashed var(--bs-primary, #6b0f1a); }
 .cal2 .lg-fade { background: var(--surface); border: 1px solid var(--line); opacity: .55; }
+
+/* Painting playing times (W-11) */
+.cal2-host.paintmode { cursor: crosshair; }
+#cal2-paint .cal2-paintdays { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+#cal2-paint label { margin-right: 8px; }
