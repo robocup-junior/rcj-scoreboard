@@ -418,6 +418,18 @@ def test_referee_form_by_a_committee_member_grants_only_what_it_may(
     assert _held(tournament, "ref@example.test") == SOCCER_PEER
 
 
+def test_a_login_link_typed_by_a_committee_member_grants_no_committee_role(
+    client, tournament, soccer_chair
+):
+    client.force_login(soccer_chair)
+    assert _referee_post(client, tournament, email="later@example.test").status_code == 302
+    user = UserFactory(email="later@example.test")
+    assert link_referees(user) == 1
+    held = _held(tournament, "later@example.test")
+    assert held == SOCCER_PEER
+    assert not {"soccer.committee", "rescue.committee"} & held
+
+
 def test_referee_form_with_an_unknown_email_grants_nothing_yet(host_client, tournament):
     _referee_post(host_client, tournament, email="new@example.test")
     assert not StaffGrant.objects.filter(
