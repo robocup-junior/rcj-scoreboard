@@ -167,6 +167,31 @@ def assign_referee(
     return rows[0]
 
 
+def ensure_user_assigned(match, user, *, actor=None):
+    """Add the referee behind ``user`` to ``match`` when they open it in the referee app.
+
+    Goes through :func:`assign_referee`, so the audit log and guards apply. Returns the new
+    ``MatchReferee``, or ``None`` when ``user`` is no active referee of the tournament (a host
+    opening the match) or is already assigned. A conflict of interest is not overridden:
+    :class:`ConflictNeedsConfirmation` is raised for the caller to present.
+    """
+    if user is None or not user.is_authenticated:
+        return None
+    referee = Referee.objects.filter(
+        user=user, tournament_id=match.stage.league.tournament_id, active=True
+    ).first()
+    if referee is None or MatchReferee.objects.filter(match=match, referee=referee).exists():
+        return None
+    has_main = MatchReferee.objects.filter(match=match, role=MatchReferee.Role.MAIN).exists()
+    role = MatchReferee.Role.ASSISTANT if has_main else MatchReferee.Role.MAIN
+    try:
+        return assign_referee(match, referee, role, actor=actor or user)
+    except ConflictNeedsConfirmation:
+        raise
+    except AssignmentError:
+        return None
+
+
 def assignable_referees(match):
     """Active referees in the match's tournament not already assigned, in seniority order."""
     assigned_ids = MatchReferee.objects.filter(match=match).values_list("referee_id", flat=True)
