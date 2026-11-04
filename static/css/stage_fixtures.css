@@ -19,7 +19,7 @@
 .fx2-top { display: flex; gap: 1rem; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
 
 /* the two boxes side by side */
-.fx2-boxes { display: grid; grid-template-columns: minmax(15rem, 20rem) minmax(0, 1fr); gap: .9rem; align-items: start; }
+.fx2-boxes { display: grid; grid-template-columns: minmax(18rem, 24rem) minmax(0, 1fr); gap: .9rem; align-items: start; }
 @media (max-width: 1000px) { .fx2-boxes { grid-template-columns: 1fr; } }
 .fx2-box .panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: .6rem; flex-wrap: wrap; }
 .fx2-box .panel-title { font-size: 1rem; margin: 0; }

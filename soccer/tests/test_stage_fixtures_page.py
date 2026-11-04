@@ -243,6 +243,7 @@ def placed(rr, tournament):
 def test_the_calendar_is_embedded_with_this_stage_in_front_and_the_rest_faded(host_client, placed):
     r, body = get(host_client, placed)
     assert f'data-stage="{placed.pk}"' in body and 'class="cal2 cal2-embed"' in body
+    assert f"All times in <strong>{placed.league.tournament.timezone}</strong>" in body
     assert "Calendar" in body and 'data-view-btn="list"' in body  # the Calendar | List toggle
     states = {
         row["data"]["id"]: row["state"]

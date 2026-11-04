@@ -130,7 +130,11 @@ class _FixturesPageMixin:
         )
         page = build_page(self, plan, calendar)
         page.calendar_html = mark_safe(
-            render_to_string("calendar/_component.html", calendar, request=self.request)
+            render_to_string(
+                "calendar/_component.html",
+                {**calendar, "tournament": self.tournament},
+                request=self.request,
+            )
         )
         return page
 
