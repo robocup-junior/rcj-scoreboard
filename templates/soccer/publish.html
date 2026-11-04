@@ -53,12 +53,11 @@
         </select>
         <button type="submit" name="action" value="selected" class="btn btn-primary" id="publish-selected" disabled>selected</button>
       </span>
-      <button type="submit" name="action" value="publish_all" class="btn btn-warning" title="Publish every pending change in this stage: internal matches and unpublished changes">Publish all{% if pending_count %} ({{ pending_count }}){% endif %}</button>
+      <button type="button" class="btn" id="publish-select-all" title="Tick every match in the table, so you see what you are about to publish">Select all</button>
     </div>
     {% for title, rows in sections %}
       <div class="panel mb-3">
         <div class="panel-head"><div class="panel-title">{{ title }}</div>
-          {% for index, round_title, count in round_changes %}{% if index == forloop.parentloop.counter0 and count %}<button type="submit" name="action" value="publish_all_round_{{ index }}" class="btn btn-sm btn-warning">Publish all ({{ count }})</button>{% endif %}{% endfor %}
         </div>
         <table class="table align-middle mb-0">
           <thead>
@@ -97,6 +96,10 @@
       function sync() { button.disabled = !document.querySelector('input[name=matches]:checked'); }
       document.querySelectorAll('input[name=matches], .publish-all').forEach(function (c) {
         c.addEventListener('change', sync);
+      });
+      document.getElementById('publish-select-all').addEventListener('click', function () {
+        document.querySelectorAll('input[name=matches], .publish-all').forEach(function (c) { c.checked = true; });
+        sync();
       });
       sync();
     })();

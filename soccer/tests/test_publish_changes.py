@@ -238,7 +238,7 @@ def test_a_save_without_publish_shows_old_values_to_the_public_new_ones_to_staff
             kwargs={"slug": world.t.slug, "abbrev": "SO", "pk": world.stage.pk},
         )
     ).content.decode()
-    assert "Published, with unpublished changes" in table and "Publish all (1)" in table
+    assert "Published, with unpublished changes" in table and "Publish all" not in table
     assert "start time, table, home team" in table
 
 
@@ -324,7 +324,7 @@ def test_publish_changes_by_stage_round_and_tournament(world):
     assert publishing.changed_count(world.t) == 0
 
 
-def test_the_publish_table_has_publish_all_and_a_greyed_publish_selected(host_client, world):
+def test_the_publish_table_has_select_all_and_a_greyed_publish_selected(host_client, world):
     a = world.match(1, home_team=world.mine, away_team=world.rival)
     b = world.match(2, home_team=world.mine, away_team=world.third)
     internal = world.match(3, home_team=world.rival, away_team=world.third)
@@ -335,33 +335,23 @@ def test_the_publish_table_has_publish_all_and_a_greyed_publish_selected(host_cl
         "soccer:stage_publish", kwargs={"slug": world.t.slug, "abbrev": "SO", "pk": world.stage.pk}
     )
     html = host_client.get(page).content.decode()
-    assert 'value="publish_all"' in html and "Publish all (3)" in html
-    assert "Publish changes" not in html
+    # No "Publish all": "Select all" only ticks the boxes, so the host sees what will be published.
+    assert "Publish all" not in html and 'value="publish_all' not in html
+    select_all = re.search(r'<button[^>]*id="publish-select-all"[^>]*>(.*?)</button>', html, re.S)
+    assert select_all and select_all.group(1) == "Select all"
+    assert 'type="button"' in select_all.group(0)  # it submits nothing
     selected = re.search(r'<button[^>]*id="publish-selected"[^>]*>', html).group(0)
     assert " disabled" in selected  # nothing ticked
-    host_client.post(page, {"action": "publish_all_round_0"})
+    for m in (a, b, internal):  # every match of the table has its own tick box for it to tick
+        assert f'name="matches" value="{m.pk}"' in html
+    # Ticking everything and choosing Publish publishes the internal match and the changes.
+    host_client.post(
+        page, {"action": "selected", "verb": "publish", "matches": [a.pk, b.pk, internal.pk]}
+    )
     for m in (a, b, internal):
         m.refresh_from_db()
         assert m.publish_state == PUBLISHED
-    resave(a, scheduled_start=at(20))
-    host_client.post(page, {"action": "publish_all"})
-    a.refresh_from_db()
-    assert a.publish_state == PUBLISHED
-
-
-def test_publish_all_covers_internal_matches_and_changes(host_client, world):
-    a = world.match(1, home_team=world.mine, away_team=world.rival)
-    internal = world.match(2, home_team=world.mine, away_team=world.third)
-    publish(world, a)
-    resave(a, scheduled_start=at(18))
-    page = reverse(
-        "soccer:stage_publish", kwargs={"slug": world.t.slug, "abbrev": "SO", "pk": world.stage.pk}
-    )
-    host_client.post(page, {"action": "publish_all"})
-    a.refresh_from_db()
-    internal.refresh_from_db()
-    assert a.publish_state == PUBLISHED and a.published_snapshot["start"] == at(18).isoformat()
-    assert internal.publish_state == PUBLISHED
+    assert a.published_snapshot["start"] == at(18).isoformat()
 
 
 def test_hide_placeholders_is_a_change_to_publish(world, host_client):

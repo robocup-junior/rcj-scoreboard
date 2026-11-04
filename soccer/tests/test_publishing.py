@@ -164,9 +164,10 @@ def test_the_publish_table_lists_matches_with_checkboxes(host_client, world):
         "Make internal",
         "Hide placeholders",
         "Show placeholders",
-        "Publish all",
+        "Select all",
     ):
         assert label in html
+    assert "Publish all" not in html
     assert 'id="publish-verb"' in html and "Internal" in html
     assert " disabled" in re.search(r'<button[^>]*id="publish-selected"[^>]*>', html).group(0)
 
