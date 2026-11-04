@@ -305,3 +305,24 @@ def test_v1_23_only_teams_this_page_chose_count_as_chosen_earlier(host_client, a
     _teams_step(host_client, target, "Team1", "Team2", "Team3", "Team4")
 
     assert b"advance-resumed" in host_client.get(url).content
+
+
+def test_v1_24_plan_the_referees_needs_the_referee_right(host_client, advanceable, monkeypatch):
+    from core.roles import Cap
+    from core.scopes import StaffSnapshot
+    from soccer.tests.test_advance_wizard import _url, _walk
+
+    target = advanceable(n=6, size=4)
+    assert _walk(host_client, target).status_code == 302
+    url = _url(target, "soccer:advance_placement")
+
+    assert b"Plan the referees" in host_client.get(url).content
+
+    original = StaffSnapshot.caps
+    monkeypatch.setattr(
+        StaffSnapshot,
+        "caps",
+        lambda self, *a, **k: original(self, *a, **k) - {Cap.REFEREES_MANAGE},
+    )
+    page = host_client.get(url)
+    assert page.status_code == 200 and b"Plan the referees" not in page.content
