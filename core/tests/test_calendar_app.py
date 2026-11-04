@@ -377,3 +377,33 @@ def test_v3_23_the_grid_range_follows_the_playing_times_not_where_the_matches_ar
     )
     beyond = data_of(host_client.get(page(w.t)))
     assert beyond["from"] == 8 * 60 and beyond["to"] == 15 * 60
+
+
+def test_v3_7_the_dataset_names_the_whole_round_and_the_ripple_preview_takes_all_of_it(
+    host_client, w, stage
+):
+    """The block drag moves every editable match of the group key, hidden or not: the data carries
+    the key and the edit flag of each, and the preview the page posts to names them all."""
+    later = MatchFactory(
+        stage=stage,
+        home_team=w.alpha,
+        away_team=w.beta,
+        field=w.f2,
+        scheduled_start=at(w.t, 11),
+        duration=MIN25,
+    )
+    data = data_of(host_client.get(page(w.t)))
+    ours = [m for m in data["matches"] if m["stage"] == stage.pk]
+    assert {m["id"] for m in ours} == {w.m1.pk, later.pk}
+    assert len({m["groupKey"] for m in ours}) == 1 and all(m["edit"] for m in ours)
+    ripple = reverse(
+        "soccer:stage_ripple",
+        kwargs={"slug": w.t.slug, "abbrev": w.ir.abbrev, "pk": stage.pk},
+    )
+    body = {"minutes": "25", "action": "preview", "matches": [w.m1.pk, later.pk]}
+    for m in (w.m1, later):
+        body[f"version_{m.pk}"] = m.version
+    response = host_client.post(ripple, body)
+    assert response.status_code == 200
+    html = response.content.decode()
+    assert w.m1.code in html and later.code in html

@@ -402,7 +402,7 @@
       el.addEventListener('click', zoom);
       el.addEventListener('keydown', (x) => { if (x.key === 'Enter') { x.preventDefault(); zoom(); } });
       if (editable) {
-        el.addEventListener('dragstart', (x) => startDrag(x, { kind: 'block', obj: g, grab: 0, startY: x.clientY, top: s, dur: e - s, key: 'block:' + gk }, el));
+        el.addEventListener('dragstart', (x) => startDrag(x, { kind: 'block', obj: Object.assign({ key: gk }, g), grab: 0, startY: x.clientY, top: s, dur: e - s, key: 'block:' + gk }, el));
         el.addEventListener('dragend', endDrag);
       }
       body.append(el);
@@ -587,7 +587,7 @@
       await write(D.urls.eventMove, { event: d.obj.id, start: when });
     } else if (d.kind === 'block') {
       if (!t.delta) return;
-      shiftPost(d.obj.ms, t.delta);
+      await moveRound(d.obj, t.delta);
     } else {
       const m = d.obj;
       if (m.day === t.day && m.start === t.start && m.table === t.col.id) return;
@@ -659,6 +659,24 @@
     S.area = on;
     const b = $('[data-select-area]'); b.setAttribute('aria-pressed', on ? 'true' : 'false');
     host().classList.toggle('areamode', on);
+  }
+
+  /* A block stands for a whole round: dragging it moves every match of the round you may edit,
+     including those a filter hides, those in a collapsed column and those on other days. */
+  async function moveRound(g, delta) {
+    const all = D.matches.filter((m) => m.kind === 'match' && m.groupKey === g.key && m.edit);
+    const shown = new Set(g.ms.map((m) => m.id));
+    const hidden = all.filter((m) => !shown.has(m.id));
+    if (hidden.length) {
+      const names = hidden.slice(0, 12).map((m) => m.code + (m.day ? ' (' + m.day + ' ' + hhmm(m.start) + ')' : '')).join(', ') + (hidden.length > 12 ? ' and ' + (hidden.length - 12) + ' more' : '');
+      const res = await ask([
+        'Moving ' + g.name + ' by ' + (delta > 0 ? '+' : '') + delta + ' minutes moves the whole round: ' + all.length + ' matches.',
+        hidden.length + ' of them are not shown in this block (hidden by a filter, in a collapsed column or on another day): ' + names + '.',
+        'You see a preview of the collisions before anything is saved.',
+      ], { title: 'Move the whole round?', button: 'Preview the move', neutral: true });
+      if (!res.ok) return;
+    }
+    shiftPost(all, delta);
   }
 
   /* ---- shifting matches through the existing ripple preview ---- */
