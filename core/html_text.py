@@ -37,6 +37,9 @@ class _TextExtractor(HTMLParser):
         elif tag in _BLOCK_TAGS:
             self._emit("\n\n")
         elif tag == "a":
+            if self._href is not None:  # a nested <a> (invalid HTML): close the outer one first
+                self.handle_endtag("a")
+                self.parts.append(" ")
             href = dict(attrs).get("href") or ""
             self._href = href.strip()
             self._link_text = []
@@ -47,7 +50,8 @@ class _TextExtractor(HTMLParser):
         elif tag == "a" and self._href is not None:
             text = " ".join("".join(self._link_text).split())
             href = self._href
-            if not href or href == text or href.startswith("#"):
+            bare = href.removeprefix("mailto:")
+            if not href or bare == text or href.startswith("#"):
                 out = text or href
             elif not text:
                 out = href
