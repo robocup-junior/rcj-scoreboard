@@ -119,7 +119,7 @@ class JoinForm(forms.Form):
         widget=SelectListCheckboxes,
         required=False,  # ``clean`` asks for one here or under "Want to referee"
         label="Can referee",
-        help_text="The leagues you can referee.",
+        help_text="Every league you are able to referee. The planner only gives you these.",
     )
     wanted_leagues = forms.ModelMultipleChoiceField(
         queryset=None,
@@ -127,8 +127,8 @@ class JoinForm(forms.Form):
         required=False,
         label="Want to referee",
         help_text=(
-            "The leagues you would like to referee. Ticking one here also ticks it above. "
-            "The planner gives you these first and the others only when it has to."
+            "Of those, the leagues you would prefer. Ticking one here also ticks it under "
+            "\"Can referee\". The planner gives you these first and the others only when it has to."
         ),
     )
 
