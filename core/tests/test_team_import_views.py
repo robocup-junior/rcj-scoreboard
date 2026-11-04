@@ -536,3 +536,91 @@ def test_example_download_has_messaging_cells_that_preview_cleanly(host_client, 
     body = host_client.get(_url("team_import_template", league)).content
     html = _upload(host_client, league, body=body).content.decode()
     assert "Discord juergen.m" in html
+
+
+def _seed_consented_pat(host_client, league):
+    _upload(
+        host_client,
+        league,
+        body=_contacts_body(
+            _messaging_row(contact_name="Pat Old", contact_discord="pat.m", contact_consent="yes")
+        ),
+    )
+    host_client.post(_url("team_import_confirm", league))
+    return TeamContact.objects.get()
+
+
+def _reupload(host_client, league, **cells):
+    narrow = tuple(
+        c
+        for c in COLUMNS
+        if c not in {"contact_discord", "contact_phone", "contact_consent", "contact_keep"}
+    )
+    return _upload(
+        host_client, league, body=_contacts_body(_messaging_row(**cells), columns=narrow)
+    )
+
+
+def test_preview_counts_contacts_that_lose_consent_and_offers_choices(host_client, league):
+    _seed_consented_pat(host_client, league)
+    response = _reupload(host_client, league, contact_name="pat old ")
+    body = response.content.decode()
+    assert "1 contact loses consent" in body
+    assert 'name="decision-' in body
+    assert "Skip" in body and "Change" in body and "Replace" in body
+
+
+def test_preview_without_a_loss_shows_no_warning(host_client, league):
+    _seed_consented_pat(host_client, league)
+    response = _reupload(host_client, league, contact_name="Pat Old")
+    assert "lose consent" not in response.content.decode()
+
+
+def _confirm(host_client, league, choice):
+    stash = host_client.session[_stash_key(league)]
+    [row] = [r for r in stash["rows"] if r["decisions"]]
+    return host_client.post(
+        _url("team_import_confirm", league), {f"decision-{row['row_number']}-0": choice}
+    )
+
+
+def test_default_choice_is_the_exact_replace(host_client, league):
+    _seed_consented_pat(host_client, league)
+    _reupload(host_client, league, contact_name="Pat New")
+    host_client.post(_url("team_import_confirm", league))
+    contact = TeamContact.objects.get()
+    assert contact.name == "Pat New" and contact.consent_at is None
+
+
+def test_choice_change_keeps_consent_and_takes_the_new_name(host_client, league):
+    first = _seed_consented_pat(host_client, league)
+    _reupload(host_client, league, contact_name="pat old ")
+    _confirm(host_client, league, "change")
+    contact = TeamContact.objects.get()
+    assert contact.name == "pat old"
+    assert contact.consent_at == first.consent_at and contact.discord_handle == "pat.m"
+
+
+def test_choice_skip_leaves_the_stored_contact_untouched(host_client, league):
+    first = _seed_consented_pat(host_client, league)
+    _reupload(host_client, league, contact_name="Pat New")
+    _confirm(host_client, league, "skip")
+    contact = TeamContact.objects.get()
+    assert (contact.pk, contact.name) == (first.pk, "Pat Old")
+    assert contact.consent_at == first.consent_at
+
+
+def test_choice_add_keeps_the_old_record_and_adds_the_line_as_new(host_client, league):
+    first = _seed_consented_pat(host_client, league)
+    _reupload(host_client, league, contact_name="Pat Old", contact_email="pat.new@example.org")
+    _confirm(host_client, league, "add")
+    old, new = TeamContact.objects.order_by("pk")
+    assert old.pk == first.pk and old.consent_at == first.consent_at
+    assert new.email == "pat.new@example.org" and new.consent_at is None
+
+
+def test_an_unknown_choice_falls_back_to_replace(host_client, league):
+    _seed_consented_pat(host_client, league)
+    _reupload(host_client, league, contact_name="Pat New")
+    _confirm(host_client, league, "bogus")
+    assert TeamContact.objects.get().consent_at is None

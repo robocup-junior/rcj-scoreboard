@@ -5,6 +5,8 @@ the host sets, per league and material, whether it is required, optional or off,
 handed in, the deadline and the late rule, the rubric and its points.
 """
 
+from decimal import Decimal
+
 from django import forms
 from django.contrib import messages
 from django.contrib.auth.views import redirect_to_login
@@ -86,7 +88,7 @@ def ensure_material(league, kind, tournament=None, deadline=None):
             "counts_toward_ranking": spec.counts_toward_ranking,
             "ranking_points": spec.ranking_points,
             "score_mode": DocumentConfig.ScoreMode.ABSOLUTE,
-            "scoring": template["scoring"],
+            "scoring": {**template["scoring"], **({"unscored": True} if spec.unscored else {})},
             "order": spec.order,
             "blocks": blocks_for(kind, spec.hand_in),
         },
@@ -127,7 +129,9 @@ def materials_offer(league) -> list[dict]:
                 "label": spec.label,
                 "requirement": requirements.get(spec.requirement, spec.requirement),
                 "hand_in": hand_ins.get(spec.hand_in, spec.hand_in),
-                "points": spec.ranking_points if spec.counts_toward_ranking else None,
+                "points": spec.ranking_points
+                if spec.counts_toward_ranking and not spec.unscored
+                else None,
             }
         )
     return offer
@@ -353,7 +357,19 @@ class MaterialConfigForm(RescueDocumentConfigForm):
         help_text="Comma-separated, for file hand-in: pdf, png, jpg, webp, mp4, zip.",
     )
     scoring_max_points = forms.DecimalField(
-        label="Maximum points", min_value=0, decimal_places=2, required=False
+        label="Maximum points",
+        min_value=0,
+        decimal_places=2,
+        required=False,
+        help_text="The most this material can give. The ranking weight is this number.",
+    )
+    unscored = forms.BooleanField(
+        required=False,
+        label="Unscored submission",
+        help_text=(
+            "Collected and reviewed, but gives no number and is left out of the ranking and "
+            "its total. The page only shows whether it was reviewed."
+        ),
     )
     scoring_bonus_points = forms.DecimalField(
         label="Of which bonus points", min_value=0, decimal_places=2, required=False
@@ -369,7 +385,6 @@ class MaterialConfigForm(RescueDocumentConfigForm):
             "late_policy",
             "late_penalty_percent",
             "counts_toward_ranking",
-            "ranking_points",
             "max_length",
         ]
 
@@ -381,8 +396,8 @@ class MaterialConfigForm(RescueDocumentConfigForm):
         "default_deadline",
         "late_policy",
         "late_penalty_percent",
+        "unscored",
         "counts_toward_ranking",
-        "ranking_points",
         "scoring_max_points",
         "scoring_bonus_points",
         "max_length",
@@ -393,7 +408,12 @@ class MaterialConfigForm(RescueDocumentConfigForm):
         instance = self.instance
         self.fields["formats"].initial = ", ".join(instance.file_formats or [])
         scoring = instance.scoring or {}
-        self.fields["scoring_max_points"].initial = scoring.get("max_points")
+        maximum = scoring.get("max_points")
+        self.fields["scoring_max_points"].initial = (
+            maximum if maximum is not None else instance.ranking_points
+        )
+        self.fields["unscored"].initial = instance.is_unscored
+        self.fields["counts_toward_ranking"].help_text = "Ignored while the submission is unscored."
         self.fields["scoring_bonus_points"].initial = scoring.get("bonus_points")
 
     def clean_formats(self):
@@ -414,6 +434,13 @@ class MaterialConfigForm(RescueDocumentConfigForm):
             and not cleaned["formats"]
         ):
             self.add_error("formats", "Name at least one file format for a file hand-in.")
+        maximum, bonus = cleaned.get("scoring_max_points"), cleaned.get("scoring_bonus_points")
+        if maximum is not None and bonus is not None and bonus > maximum:
+            self.add_error(
+                "scoring_bonus_points",
+                f"The bonus points ({bonus:f}) are part of the maximum ({maximum:f}) and can't "
+                "be higher than it.",
+            )
         return cleaned
 
     def clean_late_penalty_percent(self):
@@ -437,8 +464,14 @@ class MaterialConfigForm(RescueDocumentConfigForm):
             value = self.cleaned_data.get(field)
             if value is not None:
                 scoring[key] = float(value)
+        scoring["unscored"] = bool(self.cleaned_data.get("unscored"))
         instance.scoring = scoring
+        # The maximum is the source; the ranking weight follows it (V4-6).
+        if scoring.get("max_points") is not None:
+            instance.ranking_points = Decimal(str(scoring["max_points"]))
         saved = super().save(commit=False)
+        if scoring["unscored"]:
+            saved.counts_toward_ranking = False
         # A changed hand-in mode with the questions left alone swaps in that mode's questions.
         if previous_hand_in and previous_hand_in != instance.hand_in and unchanged_blocks:
             instance.blocks = blocks_for(instance.kind, instance.hand_in)

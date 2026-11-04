@@ -35,6 +35,7 @@
         {% for criterion in ranking.criteria %}<th scope="col">{{ criterion|capfirst }}</th>{% endfor %}
         <th scope="col">Total</th>
         {% for config in ranking.review_only_columns %}<th scope="col" class="muted">{{ config.get_kind_display }} (review only)</th>{% endfor %}
+        {% for config in ranking.unscored_columns %}<th scope="col" class="muted">{{ config.get_kind_display }} (unscored)</th>{% endfor %}
       </tr>
     </thead>
     <tbody>
@@ -58,6 +59,7 @@
                 </form></details>
             {% endif %}</td>
           {% for config in ranking.review_only_columns %}<td class="muted" data-label="{{ config.get_kind_display }}">{% for kind, value in row.review_only.items %}{% if kind == config.kind %}{{ value|floatformat:"-2" }}{% endif %}{% endfor %}</td>{% endfor %}
+          {% for config in ranking.unscored_columns %}<td class="muted" data-label="{{ config.get_kind_display }}">{% for kind, reviewed in row.unscored.items %}{% if kind == config.kind %}{% if reviewed %}Reviewed{% else %}Not reviewed{% endif %}{% endif %}{% endfor %}</td>{% endfor %}
         </tr>
       {% empty %}
         <tr><td colspan="{{ column_count }}" class="muted">This league has no teams.</td></tr>

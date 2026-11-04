@@ -101,8 +101,8 @@ def test_the_total_is_a_plain_sum_and_review_only_is_not_added(league, monkeypat
     by_name = {row.team.name: row for row in ranking.rows}
     # 9 (place 19) + 7 + 1 + 5 + 3 + 2 + 5, the example row of the rubric.
     assert by_name["A"].total == 32
-    assert set(by_name["A"].review_only) == {"journal"}
-    assert "journal" not in by_name["A"].materials
+    assert by_name["A"].unscored == {"journal": True}  # reviewed, no number (V4-16)
+    assert "journal" not in by_name["A"].materials and not by_name["A"].review_only
     assert by_name["B"].total == 30  # the winner of the gameplay only
     assert [row.team.name for row in ranking.rows] == ["A", "B"]
     assert [row.rank for row in ranking.rows] == [1, 2]

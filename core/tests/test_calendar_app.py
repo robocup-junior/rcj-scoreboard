@@ -420,3 +420,31 @@ def test_the_calendar_data_tells_the_page_which_tables_can_be_painted(host_clien
     row = next(t for t in data["tables"] if t["id"] == table.pk)
     assert row["paintable"] is True and row["digest"]
     assert data["canPaint"] is True and data["urls"]["paint"]
+
+
+# --- Q6: drafts are for people who can edit the schedule ------------------------------------
+
+
+def test_q6_viewers_see_published_events_only_and_editors_see_drafts(client_for, host_client, w):
+    event(w.t, name="Staff briefing", visibility="draft", hour=15, place="Secret room")
+    event(w.t, name="Teams briefing", visibility="teams", hour=16)
+    for role in ("host", "soccer.committee"):
+        client = host_client if role == "host" else client_for(role)
+        names = {e["name"] for e in data_of(client.get(page(w.t)))["events"]}
+        assert {"Staff briefing", "Teams briefing"} <= names, role
+    viewer = client_for("soccer.scorekeeper")  # schedule.view only
+    response = viewer.get(page(w.t))
+    names = {e["name"] for e in data_of(response)["events"]}
+    assert "Teams briefing" in names and "Staff briefing" not in names
+    assert "Staff briefing" not in response.content.decode()
+    assert "Secret room" not in response.content.decode()
+    # The refresh endpoint and the list view say the same.
+    refreshed = {
+        e["name"]
+        for e in viewer.get(reverse("tournament:calendar_data", kwargs={"slug": w.t.slug})).json()[
+            "events"
+        ]
+    }
+    assert "Staff briefing" not in refreshed
+    assert "Staff briefing" not in viewer.get(page(w.t, view="list")).content.decode()
+    assert "Staff briefing" not in viewer.get(page(w.t, classic=1)).content.decode()

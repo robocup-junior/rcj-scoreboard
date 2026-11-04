@@ -224,6 +224,12 @@ def editable_leagues(staff, tournament) -> list:
     ]
 
 
+def can_see_drafts(staff, *, editable=()) -> bool:
+    """Draft (staff only) events are for people who can edit a schedule, hosts included.
+    Someone who may only view the schedule sees published events (decision Q6, 2026-11-05)."""
+    return is_host(staff) or bool(editable)
+
+
 def can_edit_event(staff, event: TeamEvent, *, editable=None) -> bool:
     """Hosts any event. Anyone else who may edit some league's schedule any event except one
     for the whole competition (C-CAL-1); an event that touches leagues they cannot schedule

@@ -47,6 +47,7 @@ from core.models import (
     Tournament,
     tournament_tz,
 )
+from core.notifications import optin as optins
 from core.notifications.audience import Audience, FollowerPrefs, audience
 from core.notifications.items import Item, all_items
 from core.notifications.passes import register_planner
@@ -576,6 +577,7 @@ def plan_all(now=None) -> int:
         if not (tournament.start_date - slack <= today <= tournament.end_date + slack):
             continue
         try:
+            optins.enroll_unactivated_referees(tournament)  # no-op unless the setting is on
             queued += sum(len(p.deliveries) for p in plan_tournament(tournament, now))
         except Exception:
             # One broken tournament must not stop the others: go on, report at the end.

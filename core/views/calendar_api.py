@@ -41,6 +41,7 @@ from core.team_events import (
     unschedulable_leagues,
 )
 from soccer import calendar_moves, publishing
+from soccer import warnings as registry
 from soccer.models import Match
 from soccer.schedule_changes import ScheduleChange, ScheduleChangeError
 
@@ -187,6 +188,7 @@ def _confirm(body) -> dict:
         "swap": bool(confirm.get("swap")),
         "leagues": bool(confirm.get("leagues")),
         "overlaps": bool(confirm.get("overlaps")),
+        "referees": confirm["referees"] if type(confirm.get("referees")) is int else None,
     }
 
 
@@ -201,9 +203,10 @@ def _strong_confirmed(verdict, confirm) -> bool:
     return set(_accepted_keys(verdict)) <= confirm["accepted"]
 
 
-def _ask(lines, *, strong=False, kinds=(), faded=False, swap=False, accepted=()):
+def _ask(lines, *, strong=False, kinds=(), faded=False, swap=False, accepted=(), referees=None):
     return _json(
         {
+            "referees": referees,
             "needs_confirm": True,
             "strong": strong,
             "faded": faded,
@@ -360,16 +363,35 @@ class CalendarUnplaceView(_Api):
             raise _BadRequest("Name the match's version.")
         stage_hint = body.get("stage")
         faded = isinstance(stage_hint, int) and stage_hint != match.stage_id
-        if faded and not _confirm(body)["faded"]:
+        confirm = _confirm(body)
+        assigned = calendar_moves.referee_count(match)
+        played = match.is_played
+        lines = []
+        if faded and not confirm["faded"]:
+            lines.append(
+                f"{match.code} belongs to {match.stage.league.abbrev} {match.stage.name}, "
+                "which is not what you are working on here. Take it off the calendar?"
+            )
+        if played and registry.PLAYED_MATCH not in confirm["kinds"]:
+            lines.append(f"{match.code}: {registry.sentence(registry.PLAYED_MATCH)}")
+        if assigned and confirm["referees"] != assigned:
+            lines.append(calendar_moves.removes_referees_sentence(assigned))
+        if lines:
             return _ask(
-                [
-                    f"{match.code} belongs to {match.stage.league.abbrev} {match.stage.name}, "
-                    "which is not what you are working on here. Take it off the calendar?"
-                ],
-                faded=True,
+                lines,
+                strong=played and registry.PLAYED_MATCH not in confirm["kinds"],
+                kinds=[registry.PLAYED_MATCH] if played else [],
+                faded=faded,
+                referees=assigned,
             )
         try:
-            calendar_moves.unplace_match(match, version, actor=request.user)
+            calendar_moves.unplace_match(
+                match,
+                version,
+                actor=request.user,
+                confirmed_referees=confirm["referees"],
+                confirmed_played=played,
+            )
         except ScheduleChangeError as exc:
             return _refuse(exc.errors, stale=exc.stale)
         return _json({"ok": True, "message": f"{match.code} is unplaced."})

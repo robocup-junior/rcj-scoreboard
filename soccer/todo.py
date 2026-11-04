@@ -21,6 +21,7 @@ from core.todo import (
     TodoItem,
     TodoSport,
 )
+from soccer.conflict_alerts import open_conflicts
 from soccer.models import (
     STAGE_TYPE_SWISS,
     FieldAvailability,
@@ -52,6 +53,8 @@ class SoccerData:
     final_ranking_state: dict = field(default_factory=dict)
     #: ``{league_id: disclosed}`` of the award ranking (D-V4-14).
     awards_published: dict = field(default_factory=dict)
+    #: Referee conflicts of interest standing after a change (D-V1-14).
+    referee_conflicts: list = field(default_factory=list)
 
 
 @dataclass
@@ -191,6 +194,7 @@ def load(ctx: TodoContext) -> SoccerData:
         final_ranking_state={league.pk: final_ranking_published(league) for league in leagues},
         awards_published={league.pk: awards_published(ctx.tournament) for league in leagues},
         double_booked=team_overlaps(ctx.tournament),
+        referee_conflicts=open_conflicts(tournament_id=ctx.tournament.pk),
         # Only people with a role read the unpublished-changes count (V8-20).
         summaries=fixture_summaries(stages, with_changes=ctx.staff is None or ctx.staff.has_role),
         entry_counts=entry_counts,
@@ -332,6 +336,40 @@ def _with_stages(out, league, ctx, data, stages) -> list[TodoItem]:
     out.extend(_double_booked_items(league, stages, ctx, data))
     out.extend(_publish_next_round_items(league, stages, ctx, data))
     out.extend(_overall_results_items(league, stages, ctx, data))
+    out.extend(_referee_conflict_items(league, stages, ctx, data))
+    return out
+
+
+def _referee_conflict_items(league, stages, ctx, data) -> list[TodoItem]:
+    """ "Referee X has a conflict in match Y": open while the assignment stands (D-V1-14).
+
+    Only for the people who can change referee assignments (``REFEREES_MANAGE``). It goes
+    when the referee is swapped, the conflict is removed or a host confirms it by assigning.
+    """
+    stage_index = {stage.pk: index for index, stage in enumerate(stages)}
+    out = []
+    for conflict in data.referee_conflicts:
+        match = conflict.match
+        if match.stage.league_id != league.pk or match.stage_id not in stage_index:
+            continue
+        out.append(
+            ctx.item(
+                key=f"league:{league.pk}:referee_conflict:{match.pk}:{conflict.row.referee_id}",
+                league=league,
+                stage=match.stage,
+                phase=PHASE_STAGES + stage_index[match.stage_id] * PHASE_STAGE_STEP + 9,
+                step="referee_conflict",
+                title=f"{conflict.referee} has a conflict in {match.code}",
+                hint=f"{conflict.label.capitalize()}. Swap the referee for someone without one.",
+                url=reverse(
+                    "soccer:match_edit", kwargs={"slug": ctx.tournament.slug, "code": match.code}
+                ),
+                cap=Cap.REFEREES_MANAGE,
+                required=True,
+                due=match.scheduled_start,
+                done=False,
+            )
+        )
     return out
 
 

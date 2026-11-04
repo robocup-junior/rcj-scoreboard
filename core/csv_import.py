@@ -83,6 +83,9 @@ class ParsedRow:
     warnings: dict[str, str] = field(default_factory=dict)
     # Contacts read from this line, for the preview; ``data["contacts"]`` holds the team's.
     contacts: list[dict] = field(default_factory=list)
+    # Update rows with a contact list: stored contacts that would lose consent, each with the
+    # host's options (see ``core.team_contacts.import_decisions``).
+    decisions: list[dict] = field(default_factory=list)
 
 
 @dataclass

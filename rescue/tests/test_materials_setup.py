@@ -118,7 +118,7 @@ def test_hub_sets_up_defaults_and_lists_the_grid(client, host, tournament, leagu
     assert DocumentConfig.objects.filter(league=league).count() == 4
     assert not DocumentConfig.objects.filter(league__league_type="rescue").exists()
     page = client.get(_hub(tournament)).content.decode()
-    assert "Required" in page and "Not set up" not in page and "Review only" in page
+    assert "Required" in page and "Not set up" not in page and "Unscored (reviewed only)" in page
 
 
 def test_hub_shows_deadlines_in_the_tournament_timezone(client, host, tournament, league):

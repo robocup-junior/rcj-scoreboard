@@ -10,6 +10,7 @@ from django.urls import reverse
 
 from core.models import TeamEvent
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory
+from soccer import warnings as registry
 from soccer.models import Match
 from soccer.schedule_changes import ScheduleChange, ScheduleChangeError, swap_match_slots
 from soccer.tests.factories import MatchFactory
@@ -189,8 +190,8 @@ def test_v3_17_the_red_confirmation_covers_only_the_clashes_that_were_shown(host
     # A bare "strong" flag no longer passes.
     payload["confirm"] = {"kinds": first["kinds"], "strong": True}
     assert post(host_client, url, payload).status_code == 409
-    # Another red clash appears after the question: table 2 at 09:50 is now taken too.
-    play(w.stage, w.t, (9, 50), w.f2, w.teams["A"], w.teams["F"])
+    # Another red clash appears after the question: table 2 stops serving the league.
+    w.f2.leagues.set([LeagueFactory(tournament=w.t, abbrev="OTH", league_type="soccer")])
     payload = move_payload(w, w.m, "09:50", w.f2)
     payload["confirm"] = {"kinds": first["kinds"], "accepted": first["accepted"]}
     again = post(host_client, url, payload)
@@ -220,12 +221,61 @@ def test_a_faded_match_needs_its_own_confirmation(host_client, w):
     assert post(host_client, url, payload).status_code == 200
 
 
-def test_a_table_that_does_not_take_the_league_is_refused_not_confirmable(host_client, w):
+def test_q3_a_table_that_does_not_take_the_league_is_a_red_confirmation(host_client, w):
     other = LeagueFactory(tournament=w.t, abbrev="OTH", league_type="soccer")
     only_other = open_field(w.t, name="Table 9")
     only_other.leagues.set([other])
-    r = post(host_client, api("calendar_move", w.t), move_payload(w, w.m, "11:05", only_other))
-    assert r.status_code == 400 and "accepts this league" in r.json()["error"]
+    url = api("calendar_move", w.t)
+    payload = move_payload(w, w.m, "11:05", only_other)
+    r = post(host_client, url, payload)
+    body = r.json()
+    assert r.status_code == 409 and body["needs_confirm"] and body["strong"]
+    assert any("Table 9 is not set up for" in line and "OTH" in line for line in body["warnings"])
+    assert registry.WRONG_LEAGUE_TABLE in {k.split(":", 1)[1] for k in body["accepted"]}
+    w.m.refresh_from_db()
+    assert w.m.scheduled_start == at(w.t, 9) and w.m.field_id == w.f2.pk
+    # An amber-only answer is not enough; the red one writes it and the audit names it.
+    payload["confirm"] = {"kinds": body["kinds"]}
+    assert post(host_client, url, payload).status_code == 409
+    payload["confirm"] = {"kinds": body["kinds"], "accepted": body["accepted"]}
+    assert post(host_client, url, payload).status_code == 200
+    w.m.refresh_from_db()
+    assert w.m.field_id == only_other.pk
+    assert LogEntry.objects.filter(
+        object_pk=str(w.m.pk), changes__has_key="accepted_problems"
+    ).exists()
+
+
+def test_q3_marks_show_a_table_of_another_league_red(host_client, w):
+    other = LeagueFactory(tournament=w.t, abbrev="OTH", league_type="soccer")
+    only_other = open_field(w.t, name="Table 9")
+    only_other.leagues.set([other])
+    _data, found = marks(host_client, w, w.m)
+    red = found[(only_other.pk, minutes(11, 5))]
+    assert red["level"] == "red" and "not set up for" in " ".join(red["reasons"])
+
+
+def test_q3_a_time_outside_the_tournament_dates_is_a_red_confirmation(host_client, w):
+    url = api("calendar_move", w.t)
+    late = (w.t.end_date + datetime.timedelta(days=3)).isoformat()
+    payload = move_payload(w, w.m, "11:05", w.f2)
+    payload["start"] = f"{late}T11:05"
+    r = post(host_client, url, payload)
+    assert r.status_code == 409 and r.json()["strong"]
+    assert any("tournament dates" in line for line in r.json()["warnings"])
+    payload["confirm"] = {"kinds": r.json()["kinds"], "accepted": r.json()["accepted"]}
+    # (The table has no playing time that day either: both red clashes are accepted together.)
+    assert post(host_client, url, payload).status_code == 200
+
+
+def test_q3_two_matches_on_one_table_at_one_time_stay_refused_as_a_swap(host_client, w):
+    # x sits on Table 1 at 09:50; dropping m there on Table 1 overlaps it: a swap, never red.
+    url = api("calendar_move", w.t)
+    r = post(host_client, url, move_payload(w, w.m, "09:50", w.f1))
+    assert r.status_code == 400
+    assert "swap" in r.json()["error"]
+    w.m.refresh_from_db()
+    assert w.m.scheduled_start == at(w.t, 9) and w.m.field_id == w.f2.pk
 
 
 def test_a_stale_version_is_a_conflict(host_client, w):
@@ -476,9 +526,23 @@ def test_a_match_dropped_back_is_unplaced_audited_and_loses_its_referees(host_cl
     from soccer.tests.factories import MatchRefereeFactory
 
     MatchRefereeFactory(match=w.m)
+    MatchRefereeFactory(match=w.m)
     before = w.m.version
+    url = api("calendar_unplace", w.t)
+    payload = unplace_payload(w.m, stage=w.stage.pk)
+    # Q5: it asks first and says how many referee assignments go; nothing is written.
+    asked = post(host_client, url, payload)
+    assert asked.status_code == 409 and asked.json()["needs_confirm"]
+    assert asked.json()["referees"] == 2
+    assert asked.json()["warnings"] == ["This removes 2 referee assignments."]
+    w.m.refresh_from_db()
+    assert w.m.scheduled_start is not None and MatchReferee.objects.filter(match=w.m).count() == 2
+    # A confirmation for another number does not pass (one was added meanwhile).
+    payload["confirm"] = {"referees": 1}
+    assert post(host_client, url, payload).status_code == 409
     logs = LogEntry.objects.count()
-    r = post(host_client, api("calendar_unplace", w.t), unplace_payload(w.m, stage=w.stage.pk))
+    payload["confirm"] = {"referees": 2}
+    r = post(host_client, url, payload)
     assert r.status_code == 200 and r.json()["ok"]
     w.m.refresh_from_db()
     assert w.m.scheduled_start is None and w.m.field_id is None
@@ -488,6 +552,31 @@ def test_a_match_dropped_back_is_unplaced_audited_and_loses_its_referees(host_cl
     assert LogEntry.objects.count() > logs
     assert entry.object_pk == str(w.m.pk) and "scheduled_start" in entry.changes
     assert entry.additional_data.get("unplaced") is True
+    assert entry.additional_data.get("referees_removed") == 2
+
+
+def test_q5_one_assignment_is_named_in_the_singular_and_none_asks_nothing(host_client, w):
+    from soccer.tests.factories import MatchRefereeFactory
+
+    MatchRefereeFactory(match=w.m)
+    asked = post(host_client, api("calendar_unplace", w.t), unplace_payload(w.m))
+    assert asked.json()["warnings"] == ["This removes 1 referee assignment."]
+    # w.o has no referees: no question.
+    r = post(host_client, api("calendar_unplace", w.t), unplace_payload(w.o))
+    assert r.status_code == 200
+
+
+def test_q5_a_stale_count_under_the_lock_changes_nothing(w, host):
+    from soccer.calendar_moves import unplace_match
+    from soccer.models import MatchReferee
+    from soccer.tests.factories import MatchRefereeFactory
+
+    MatchRefereeFactory(match=w.m)
+    with pytest.raises(ScheduleChangeError) as exc:
+        unplace_match(w.m, w.m.version, actor=host)  # nobody was asked
+    assert exc.value.stale
+    w.m.refresh_from_db()
+    assert w.m.scheduled_start is not None and MatchReferee.objects.filter(match=w.m).count() == 1
 
 
 def test_unplacing_an_unplaced_match_changes_nothing(host_client, w):
@@ -687,17 +776,19 @@ def test_swapping_with_a_played_match_is_a_red_confirmation(host_client, w):
     assert w.m.field_id == w.f1.pk and w.o.field_id == w.f2.pk
 
 
-def test_a_played_match_cannot_be_taken_off_the_calendar_and_the_message_says_why(host_client, w):
+def test_a_played_match_taken_off_the_calendar_is_a_red_confirmation(host_client, w):
     _played(w.m)
-    r = post(
-        host_client,
-        api("calendar_unplace", w.t),
-        {"match": w.m.pk, "version": w.m.version},
-    )
-    assert r.status_code == 400
-    assert "has already been played" in r.json()["error"]
+    url = api("calendar_unplace", w.t)
+    payload = {"match": w.m.pk, "version": w.m.version}
+    r = post(host_client, url, payload)
+    assert r.status_code == 409 and r.json()["strong"]
+    assert any(PLAYED_SENTENCE in line for line in r.json()["warnings"])
     w.m.refresh_from_db()
     assert w.m.scheduled_start == at(w.t, 9)
+    payload["confirm"] = {"kinds": r.json()["kinds"]}
+    assert post(host_client, url, payload).status_code == 200
+    w.m.refresh_from_db()
+    assert w.m.scheduled_start is None and w.m.is_played  # the result stays
 
 
 def test_the_calendar_page_marks_a_played_match_as_editable(host_client, w):

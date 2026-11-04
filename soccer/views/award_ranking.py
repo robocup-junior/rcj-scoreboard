@@ -45,7 +45,8 @@ class AwardRankingView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
                 "column_count": 4
                 + len(ranking.material_columns)
                 + len(ranking.criteria)
-                + len(ranking.review_only_columns),
+                + len(ranking.review_only_columns)
+                + len(ranking.unscored_columns),
                 "can_configure": Cap.DOCS_CONFIGURE in caps,
                 "can_enter_scores": Cap.DOCS_REVIEW in caps,
                 "top_points_text": ", ".join(f"{p:g}" for p in ranking.scoring["top_points"]),
