@@ -1,5 +1,6 @@
 // Robot photo upload. The original photo is sent unchanged and the server makes
-// the thumbnail. A slot form submits as soon as a file is chosen. Only a photo
+// the thumbnail. Each form has a camera field and a file field; the chosen one is sent.
+// A slot form submits as soon as a file is chosen. Only a photo
 // over the server's limit (data-max-bytes) is downscaled here, so the upload
 // still works; the server then says that a reduced copy was saved.
 (() => {
@@ -49,8 +50,11 @@
   }
 
   function enhanceForm(form) {
-    const input = form.querySelector("[data-robot-photo-input]");
-    if (!input) return;
+    // Two fields per form: the camera (capture) and a plain file picker. Whichever one
+    // holds a file is the photo; choosing one clears the other.
+    const inputs = [...form.querySelectorAll("[data-robot-photo-input]")];
+    if (!inputs.length) return;
+    const chosenInput = () => inputs.find((field) => field.files && field.files.length) || null;
     const status = form.querySelector("[data-robot-photo-status]");
     const button = form.querySelector('button[type="submit"]');
     const maxBytes = Number(form.dataset.maxBytes) || 0;
@@ -63,7 +67,8 @@
 
     form.addEventListener("submit", async (event) => {
       if (submitting) return;
-      const file = input.files && input.files[0];
+      const input = chosenInput();
+      const file = input && input.files[0];
       if (!file) {
         event.preventDefault();
         setStatus("Choose a photo first.");
@@ -96,8 +101,14 @@
     if (isSlotForm) {
       // The slot form saves on file choice; the button stays as the no-JS fallback.
       if (button) button.hidden = true;
-      input.addEventListener("change", () => {
-        if (input.files && input.files.length) form.requestSubmit();
+    }
+    for (const field of inputs) {
+      field.addEventListener("change", () => {
+        if (!field.files || !field.files.length) return;
+        for (const other of inputs) {
+          if (other !== field) other.value = "";
+        }
+        if (isSlotForm) form.requestSubmit();
       });
     }
   }

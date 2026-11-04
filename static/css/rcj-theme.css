@@ -1627,6 +1627,7 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 
 /* Upload row and module combobox */
 .photo-upload-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.photo-source { font-size: 12px; }
 .photo-upload-row .form-control { width: auto; flex: 1 1 200px; max-width: 320px; }
 .module-combobox { position: relative; flex: 1 1 200px; max-width: 320px; }
 .module-combobox .form-control { width: 100%; max-width: none; }
