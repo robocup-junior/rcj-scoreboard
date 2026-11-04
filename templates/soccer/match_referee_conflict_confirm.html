@@ -28,6 +28,7 @@
   <input type="hidden" name="referee" value="{{ referee.pk }}">
   <input type="hidden" name="role" value="{{ role }}">
   <input type="hidden" name="confirm_step" value="1">
+  {% if confirm_played %}<input type="hidden" name="confirm_kinds" value="played_match"><input type="hidden" name="confirm_red" value="1">{% endif %}
   <div class="form-check mb-3">
     <input class="form-check-input{% if confirm_error %} is-invalid{% endif %}" type="checkbox"
            name="confirm_conflict" id="confirm_conflict" value="on" required

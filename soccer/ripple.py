@@ -89,7 +89,17 @@ class Ripple:
         return list(seen.values())
 
 
+def shiftable(match) -> bool:
+    """A match the host may select for a shift: one still to play or, with the red confirmation,
+    a played one (W-3). It needs a kickoff and a table to shift from."""
+    return (
+        match.is_reschedulable and match.scheduled_start is not None and match.field_id is not None
+    )
+
+
 def movable(match) -> bool:
+    """A match a shift may pull along when it is in the way: only one still to play. A played
+    match is never moved just because a shift lands on it; the host adds it by hand."""
     return (
         match.status == Match.Status.SCHEDULED
         and not match.is_bye
@@ -176,9 +186,10 @@ def preview(stage, selection: dict[int, int], minutes: int) -> Ripple:
         match = rows.get(pk)
         if match is None:
             ripple.errors.append("All matches must belong to this tournament.")
-        elif not movable(match):
+        elif not shiftable(match):
             ripple.errors.append(
-                f"{match.code}: only scheduled matches with a kickoff and field can be shifted."
+                f"{match.code}: only scheduled or played matches with a kickoff and field can "
+                "be shifted."
             )
         else:
             changes.append(
@@ -213,6 +224,10 @@ def preview(stage, selection: dict[int, int], minutes: int) -> Ripple:
                 ripple.collisions.append(Collision(match, kind, _label(kind, other), other))
         for label in event_overlap_labels(placement, state, tz):
             ripple.collisions.append(Collision(match, kinds.TEAM_EVENT_OVERLAP, label))
+        if match.is_played:
+            ripple.collisions.append(
+                Collision(match, registry.PLAYED_MATCH, registry.sentence(registry.PLAYED_MATCH))
+            )
         if short_notice(placement):
             # change_schedule asks about it too: without it here the token could never apply it.
             notice = registry.sentence(registry.SHORT_NOTICE, minutes=rest_minutes(match))

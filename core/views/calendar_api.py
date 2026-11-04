@@ -93,10 +93,7 @@ class _Api(CapabilityRequiredMixin, View):
         return match
 
     def may_move(self, match) -> bool:
-        return (
-            Cap.SCHEDULE_EDIT in self.staff.caps(match.stage.league)
-            and match.status == Match.Status.SCHEDULED
-        )
+        return Cap.SCHEDULE_EDIT in self.staff.caps(match.stage.league) and match.is_reschedulable
 
     def dispatch(self, request, *args, **kwargs):
         try:
