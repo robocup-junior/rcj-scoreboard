@@ -21,7 +21,9 @@ def decider_kind(user, tournament, staff, volunteer_request) -> str | None:
         return None
     if Cap.TOURNAMENT_SETTINGS in staff.caps():
         return HOST_OR_COMMITTEE
-    leagues = list(volunteer_request.leagues.all())
+    # What the person offers to referee counts too: a request ticking only "can referee" has an
+    # empty ``leagues`` but still names leagues.
+    leagues = [*volunteer_request.leagues.all(), *volunteer_request.can_leagues.all()]
     if leagues:
         committee = any(Cap.VOLUNTEERS_MANAGE in staff.caps(league) for league in leagues)
     else:
@@ -43,15 +45,14 @@ def decidable_requests(user, tournament, staff) -> list[VolunteerRequest]:
     pending = (
         tournament.volunteer_requests.filter(status=VolunteerRequest.Status.PENDING)
         .select_related("user", "join_link")
-        .prefetch_related("leagues")
+        .prefetch_related("leagues", "can_leagues")
         .order_by("created_at", "id")
     )
-    return add_role_ticks(
-        user, tournament, staff, [r for r in pending if decider_kind(user, tournament, staff, r)]
-    )
+    kinds = {r.pk: decider_kind(user, tournament, staff, r) for r in pending}
+    return add_role_ticks(user, tournament, staff, [r for r in pending if kinds[r.pk]], kinds=kinds)
 
 
-def add_role_ticks(user, tournament, staff, requests) -> list[VolunteerRequest]:
+def add_role_ticks(user, tournament, staff, requests, *, kinds=None) -> list[VolunteerRequest]:
     """Give each request ``role_ticks`` (U007) and ``role_idp``: the roles ``user`` may hand out.
 
     Pre-ticked: the tournament's default roles that ``user`` may give; a peer approver gets
@@ -59,7 +60,7 @@ def add_role_ticks(user, tournament, staff, requests) -> list[VolunteerRequest]:
     """
     allowed = assignable_keys(user, tournament)
     for req in requests:
-        kind = decider_kind(user, tournament, staff, req)
+        kind = kinds[req.pk] if kinds else decider_kind(user, tournament, staff, req)
         req.role_ticks = role_ticks(
             tournament,
             user,

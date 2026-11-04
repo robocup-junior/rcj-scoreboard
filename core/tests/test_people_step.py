@@ -134,6 +134,18 @@ def test_approval_without_a_tick_list_grants_the_defaults(host_client, tournamen
     assert _held(tournament, pending.user) == ALL
 
 
+def test_committee_scope_counts_the_leagues_a_requester_can_referee(tournament):
+    from core.tests.factories import LeagueFactory
+
+    soccer = LeagueFactory(tournament=tournament, league_type="soccer")
+    rescue_chair = _grant(tournament, UserFactory(), "rescue.committee")
+    soccer_chair = _grant(tournament, UserFactory(), "soccer.committee")
+    req = VolunteerRequestFactory(tournament=tournament, referee=True)
+    req.can_leagues.set([soccer])  # ticked only "can referee": ``leagues`` stays empty
+    assert _approve(_client(rescue_chair), req).status_code == 403
+    assert _approve(_client(soccer_chair), req).status_code == 302
+
+
 def test_a_non_host_approver_cannot_grant_a_role_they_lack(tournament, pending):
     approver = _grant(tournament, UserFactory(), "soccer.scorekeeper")
     Volunteer.objects.create(
