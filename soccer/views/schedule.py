@@ -278,7 +278,7 @@ class StageScheduleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
         rows = []
         for match in self.get_matches():
             can_shift = (
-                match.status == "scheduled"
+                match.is_reschedulable
                 and match.scheduled_start is not None
                 and match.field_id is not None
             )

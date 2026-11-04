@@ -643,7 +643,7 @@ def test_match_schedule_page_for_a_finished_match_says_it_cannot_be_scheduled(ho
     with unlogged_writes("test data: a cancelled match"):
         Match.objects.filter(pk=match.pk).update(status=Match.Status.CANCELLED)
     page = host_client.get(url(match)).content.decode()
-    assert "Only matches still to be played can be scheduled." in page
+    assert "Only matches that are scheduled or played can be rescheduled." in page
     assert "adjusted" not in page
 
 
@@ -812,3 +812,145 @@ def test_moving_a_back_to_back_match_still_asks_about_rest(stage):
         change_schedule([change(match, field, at(tournament, 9, 30))])
 
     assert caught.value.needs_confirm
+
+
+# --- W-3: a played match can be moved and re-staffed, with the red confirmation -----------------
+
+PLAYED_SENTENCE = (
+    "This match has already been played. Its result stays; only the schedule record changes."
+)
+
+
+def played_match(stage, field, *, hour=9):
+    match = scheduled_match(stage, field=field, start=at(stage.league.tournament, hour))
+    win = stage.league.scoring().points_win
+    with unlogged_writes("test data: a played match"):
+        Match.objects.filter(pk=match.pk).update(
+            status=Match.Status.COMPLETED,
+            home_goals=2,
+            away_goals=1,
+            home_points=win,
+            away_points=0,
+        )
+    match.refresh_from_db()
+    return match
+
+
+def test_moving_a_played_match_asks_red_and_writes_nothing_until_confirmed(stage):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = played_match(stage, field)
+    with pytest.raises(ScheduleChangeError) as exc:
+        change_schedule([change(match, field, at(tournament, 11))])
+    assert exc.value.needs_confirm and exc.value.level == "red"
+    assert exc.value.errors == [f"{match.code}: {PLAYED_SENTENCE}"]
+    assert "played_match" in exc.value.confirm_kinds
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 9) and match.version == 0
+
+    # The preview (dry run) asks the same and still writes nothing.
+    with pytest.raises(ScheduleChangeError) as exc:
+        change_schedule([change(match, field, at(tournament, 11))], persist=False)
+    assert exc.value.needs_confirm
+
+    change_schedule([change(match, field, at(tournament, 11))], confirmed_kinds={"played_match"})
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 11) and match.version == 1
+    assert (match.status, match.home_goals, match.away_goals) == (Match.Status.COMPLETED, 2, 1)
+    entry = LogEntry.objects.filter(
+        object_pk=str(match.pk), changes__has_key="confirmed_played_match"
+    )
+    assert entry.exists()  # the confirmation is on the audit trail
+
+
+def test_a_save_that_changes_nothing_on_a_played_match_does_not_ask(stage):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = played_match(stage, field)
+    change_schedule([change(match, field, at(tournament, 9))])  # same slot, same referees
+    match.refresh_from_db()
+    assert match.version == 1
+
+
+def test_referees_of_a_played_match_change_through_the_schedule_with_the_red_confirmation(stage):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = played_match(stage, field)
+    ref = eligible_referee(stage.league)
+    with pytest.raises(ScheduleChangeError) as exc:
+        change_schedule([change(match, field, at(tournament, 9), refs=[ref])])
+    assert exc.value.needs_confirm and exc.value.level == "red"
+    assert not match.match_referees.exists()
+    change_schedule(
+        [change(match, field, at(tournament, 9), refs=[ref])], confirmed_kinds={"played_match"}
+    )
+    assert match.match_referees.filter(referee=ref).exists()
+
+
+def test_a_played_match_still_cannot_be_put_where_it_physically_cannot_be(stage):
+    """The red confirmation covers the played match, not a table used twice."""
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = played_match(stage, field)
+    scheduled_match(StageFactory(league=stage.league), start=at(tournament, 11), field=field)
+    with pytest.raises(ScheduleChangeError) as exc:
+        change_schedule(
+            [change(match, field, at(tournament, 11))], confirmed_kinds={"played_match"}
+        )
+    assert not exc.value.needs_confirm
+
+
+def test_a_cancelled_match_is_refused_with_a_clear_message(stage):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = scheduled_match(stage, field=field)
+    with unlogged_writes("test data: a cancelled match"):
+        Match.objects.filter(pk=match.pk).update(status=Match.Status.CANCELLED)
+    match.refresh_from_db()
+    with pytest.raises(ScheduleChangeError) as exc:
+        change_schedule([change(match, field, at(tournament, 11))])
+    assert "Only scheduled or played, non-bye matches can be rescheduled." in exc.value.errors[0]
+
+
+def test_match_schedule_page_for_a_played_match_shows_the_red_note_and_confirms_red(
+    host_client, stage
+):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = played_match(stage, field)
+    page = host_client.get(url(match)).content.decode()
+    assert "data-played-note" in page and PLAYED_SENTENCE in page
+    assert "Resolve automatically" not in page  # auto-resolve is for matches still to play
+
+    payload = data(match, field, hour=11)
+    asked = host_client.post(url(match), payload)
+    assert asked.status_code == 400
+    body = asked.content.decode()
+    assert PLAYED_SENTENCE in body and 'data-confirm-level="red"' in body
+    assert "the match was already played" in body
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 9)
+
+    # The amber button never covers it.
+    amber = host_client.post(
+        url(match), {**payload, "confirm_blocked": "1", "confirm_kinds": "played_match"}
+    )
+    assert amber.status_code == 400
+    done = host_client.post(
+        url(match), {**payload, "confirm_red": "1", "confirm_kinds": "played_match"}
+    )
+    assert done.status_code == 302
+    match.refresh_from_db()
+    assert match.scheduled_start == at(tournament, 11)
+    assert match.status == Match.Status.COMPLETED
+
+
+def test_stage_schedule_offers_played_matches_for_edit_and_shift(host_client, stage):
+    tournament = stage.league.tournament
+    field = open_field(tournament)
+    match = played_match(stage, field)
+    response = host_client.get(stage_url(stage))
+    row = next(r for r in response.context["rows"] if r["match"].pk == match.pk)
+    assert row["can_shift"]
+    page = response.content.decode()
+    assert f'data-quick-edit-toggle aria-controls="editor-{match.pk}"' in page

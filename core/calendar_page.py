@@ -250,7 +250,7 @@ class CalendarData:
                 "pending": match.is_pairing_pending,
                 "version": match.version,
                 "done": match.status in Match.TERMINAL_STATUSES,
-                "edit": edit[league.pk] and not locked and match.status == Match.Status.SCHEDULED,
+                "edit": edit[league.pk] and not locked and match.is_reschedulable,
                 "url": self._url("soccer:match_schedule", code=match.code)
                 if edit[league.pk] and match.code
                 else None,

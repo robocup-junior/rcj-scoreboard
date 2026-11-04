@@ -93,22 +93,83 @@ def _make_non_scheduled(match, status):
         Match.objects.filter(pk=match.pk).update(**updates)
 
 
-@pytest.mark.parametrize("status", [Match.Status.COMPLETED, Match.Status.CANCELLED])
 @pytest.mark.parametrize("action", ["assign", "remove"])
-def test_host_cannot_change_referees_on_non_scheduled_match(
-    host_client, match, referee, status, action
+def test_host_cannot_change_referees_on_a_cancelled_match_and_is_told_why(
+    host_client, match, referee, action
 ):
     mr = assignments.assign_referee(match, referee) if action == "remove" else None
     before = _assignments(match)
-    _make_non_scheduled(match, status)
+    _make_non_scheduled(match, Match.Status.CANCELLED)
     if action == "assign":
         resp = host_client.post(_assign_url(match), {"referee": referee.pk, "role": "main"})
     else:
         resp = host_client.post(_remove_url(match, mr))
-    assert resp.status_code in {302, 403}
-    if resp.status_code == 302:
-        assert resp.url == _url("match_edit", match)
+    assert resp.status_code == 302 and resp.url == _url("match_edit", match)
     assert _assignments(match) == before
+    page = host_client.get(resp.url).content.decode()
+    assert "scheduled or played" in page and "cancelled" in page  # never a silent no-op
+
+
+@pytest.mark.parametrize("action", ["assign", "remove"])
+def test_referees_on_a_played_match_change_only_with_the_red_confirmation(
+    host_client, match, referee, action
+):
+    """W-3: never blocked. The played match shows the red step; its result stays."""
+    mr = assignments.assign_referee(match, referee) if action == "remove" else None
+    before = _assignments(match)
+    _make_non_scheduled(match, Match.Status.COMPLETED)
+    match.refresh_from_db()
+    score = (match.home_goals, match.away_goals, match.status)
+    post = {"referee": referee.pk, "role": "main"} if action == "assign" else {}
+    url = _assign_url(match) if action == "assign" else _remove_url(match, mr)
+
+    resp = host_client.post(url, post)
+    assert resp.status_code == 200
+    page = resp.content.decode()
+    assert (
+        "This match has already been played. Its result stays; only the schedule record changes."
+        in page
+    )
+    assert 'name="confirm_red"' in page and "played_match" in page
+    assert _assignments(match) == before  # nothing written by the question
+
+    # An amber confirmation never covers it.
+    amber = host_client.post(url, {**post, "confirm_blocked": "1", "confirm_kinds": "played_match"})
+    assert amber.status_code == 200 and _assignments(match) == before
+
+    done = host_client.post(url, {**post, "confirm_red": "1", "confirm_kinds": "played_match"})
+    assert done.status_code == 302 and done.url == _url("match_edit", match)
+    if action == "assign":
+        assert MatchReferee.objects.filter(match=match, referee=referee).exists()
+    else:
+        assert not MatchReferee.objects.filter(pk=mr.pk).exists()
+    match.refresh_from_db()
+    assert (match.home_goals, match.away_goals, match.status) == score  # the result stays
+
+
+def test_played_match_page_shows_the_referee_section_with_the_red_note(host_client, match):
+    _make_non_scheduled(match, Match.Status.COMPLETED)
+    page = host_client.get(_url("match_edit", match)).content.decode()
+    assert "data-played-note" in page and 'name="referee"' in page
+
+
+def test_played_match_with_a_conflicted_referee_asks_red_then_the_conflict(
+    host_client, match, referee
+):
+    RefereeTeamConflictFactory(referee=referee, team=match.home_team)
+    _make_non_scheduled(match, Match.Status.COMPLETED)
+    post = {
+        "referee": referee.pk,
+        "role": "main",
+        "confirm_red": "1",
+        "confirm_kinds": "played_match",
+    }
+    resp = host_client.post(_assign_url(match), post)
+    assert resp.status_code == 200 and "confirm_conflict" in resp.content.decode()
+    assert 'name="confirm_red"' in resp.content.decode()  # carried to the next step
+    resp = host_client.post(_assign_url(match), {**post, "confirm_conflict": "on"})
+    assert resp.status_code == 302
+    assert MatchReferee.objects.filter(match=match, referee=referee).exists()
 
 
 def test_assign_unknown_referee_is_rejected(host_client, match):

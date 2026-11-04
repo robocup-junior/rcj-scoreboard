@@ -544,11 +544,21 @@
     const mark = d.idx ? d.idx.get(col.id + '|' + day + '|' + start) : null;
     return { day, col, start, end: start + m.dur, mark, takes };
   }
+  /* The placed match under the pointer: dropping on it means "swap with it", whatever the grid
+   * snapping says (a slightly off drop must not turn into a clash with the match it covers). */
+  function matchUnder(e, d) {
+    if (d.kind !== 'match') return null;
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    const hit = el && el.closest ? el.closest('.cal2-m[data-key^="match:"]') : null;
+    const other = hit && MATCH[hit.dataset.key];
+    return other && other.id !== d.obj.id && other.table != null ? other : null;
+  }
   function onOver(e, body) {
     const t = target(e, body);
     if (!t || t.takes === false) { clearGhost(); return; }
     e.preventDefault(); e.dataTransfer.dropEffect = 'move';
     S.drag.last = { e: { clientX: e.clientX, clientY: e.clientY }, body };
+    t.over = matchUnder(e, S.drag);
     showGhost(t, body);
   }
   function showGhost(t, body) {
@@ -565,6 +575,10 @@
       const hit = d.idx && d.idx.get(t.day + '|' + t.start);
       if (hit) { cls = 'warn'; text += ' ' + hit.reasons[0]; }
       ghost.style.cssText = 'left:2px;width:' + (LW - 4) + 'px;top:' + Y(t.start) + 'px;height:' + d.dur * PXM + 'px';
+    } else if (t.over) {
+      const o = t.over, oc = G.cols.find((c) => c.id === o.table);
+      cls = 'swap'; text = 'Swap with ' + o.code + ' (' + hhmm(o.start) + ' ' + TBL[o.table].name + ')';
+      ghost.style.cssText = 'left:' + oc.x + 'px;width:' + oc.w + 'px;top:' + Y(o.start) + 'px;height:' + o.dur * PXM + 'px;pointer-events:none';
     } else {
       const mk = t.mark;
       if (mk) {
@@ -592,9 +606,12 @@
       const m = d.obj;
       if (m.day === t.day && m.start === t.start && m.table === t.col.id) return;
       const faded = matchState(m) === 'grey';
-      if (t.mark && t.mark.level === 'swap' && t.mark.swap) {
-        const other = MATCH['match:' + t.mark.swap];
+      const covered = matchUnder(e, d);
+      const swapId = covered ? covered.id : t.mark && t.mark.level === 'swap' && t.mark.swap;
+      if (swapId) {
+        const other = MATCH['match:' + swapId];
         if (!other) { toast('The match in that slot is gone. The calendar was reloaded.', 'bad'); await reload(); return; }
+        if (!other.edit) { toast('You may not move ' + other.code + ', so you cannot swap with it. Nothing was changed.', 'bad'); return; }
         await write(D.urls.swap, { a: m.id, b: other.id, versions: { a: m.version, b: other.version }, faded: faded || matchState(other) === 'grey' });
       } else {
         await write(D.urls.move, { match: m.id, version: m.version, start: when, table: t.col.id, faded, stage: STAGE });
