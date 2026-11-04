@@ -12,7 +12,19 @@
 {% endblock %}
 
 {% block tournament_content %}
-{% if not ranking.scoring.disclosed %}<p class="muted"><span class="pill mute">Not disclosed</span> Only staff can see this page until it is disclosed.</p>{% endif %}
+{% if not ranking.scoring.disclosed %}<p class="muted"><span class="pill mute">Awards internal</span> Only staff can see this page until a host publishes the awards. Review the scores first: they can still be edited.</p>{% endif %}
+{% if can_configure and not tournament.is_archived %}
+  <form method="post" action="{% url 'soccer:award_ranking_publish' slug=tournament.slug abbrev=league.abbrev %}" class="mb-3" data-awards-publish
+        {% if not ranking.scoring.disclosed %}data-confirm="Publish the awards? The award ranking becomes visible to everyone for every league of {{ tournament.name }}. You can make it internal again."{% endif %}>
+    {% csrf_token %}
+    {% if ranking.scoring.disclosed %}
+      <span class="pill ok">Awards published</span>
+      <button type="submit" class="btn btn-sm" name="action" value="unpublish">Make internal again</button>
+    {% else %}
+      <button type="submit" class="btn btn-primary" name="action" value="publish">Publish awards</button>
+    {% endif %}
+  </form>
+{% endif %}
 {% if not ranking.has_gameplay %}<p class="muted">No stage is finished yet, so no gameplay points are counted.</p>{% endif %}
 <div class="table-responsive">
   <table class="table award-ranking">
@@ -47,7 +59,7 @@
 {% if can_configure and not tournament.is_archived %}
 <form method="post" action="{% url 'soccer:award_ranking_settings' slug=tournament.slug abbrev=league.abbrev %}" class="panel mt-3">
   {% csrf_token %}
-  <div class="panel-head"><div class="panel-title">Gameplay points (Table 1) and disclosure</div></div>
+  <div class="panel-head"><div class="panel-title">Gameplay points (Table 1) and score maxima</div></div>
   <div class="panel-body">
     <label class="d-block">Points of the first places, in order <input type="text" name="top_points" value="{{ top_points_text }}"></label>
     <label class="d-block">Later places score this number minus the place <input type="number" step="any" name="base" value="{{ ranking.scoring.base|floatformat:'-2' }}"></label>
@@ -56,7 +68,6 @@
       <label>Sportsmanship <input type="number" step="any" min="0" name="max_sportsmanship" value="{{ ranking.scoring.maxima.sportsmanship|floatformat:'-2' }}"></label>
       <label>Community <input type="number" step="any" min="0" name="max_community" value="{{ ranking.scoring.maxima.community|floatformat:'-2' }}"></label>
     </div>
-    <label class="d-block"><input type="checkbox" name="disclosed"{% if ranking.scoring.disclosed %} checked{% endif %}> Disclosed (visible to everyone)</label>
     <button type="submit" class="btn btn-primary mt-2">Save</button>
   </div>
 </form>

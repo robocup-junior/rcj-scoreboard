@@ -167,12 +167,22 @@ def test_the_page_is_hidden_until_disclosed(client, league):
     response = client.post(settings_url, {"top_points": "10, 8", "base": "20", "disclosed": "on"})
     assert response.status_code == 302
     league.tournament.refresh_from_db()
+    # Saving points never publishes (D-V4-14): publishing is its own action.
     assert league.tournament.award_scoring == {
         "top_points": [10.0, 8.0],
         "base": 20.0,
-        "disclosed": True,
+        "disclosed": False,
         "maxima": {"interview": 5.0, "sportsmanship": 3.0, "community": 5.0},
     }
+    client.logout()
+    assert client.get(url).status_code == 404
+    client.force_login(host)
+    publish_url = reverse(
+        "soccer:award_ranking_publish", kwargs={"slug": league.tournament.slug, "abbrev": "SOC"}
+    )
+    assert client.post(publish_url, {"action": "publish"}).status_code == 302
+    league.tournament.refresh_from_db()
+    assert league.tournament.award_scoring["disclosed"] is True
     client.logout()
     assert client.get(url).status_code == 200
 

@@ -102,7 +102,8 @@ class AwardRankingSettingsView(CapabilityRequiredMixin, LeagueScopedMixin, View)
         self.tournament.award_scoring = {
             "top_points": [float(p) for p in top] or [float(p) for p in current["top_points"]],
             "base": float(base),
-            "disclosed": request.POST.get("disclosed") == "on",
+            # Publishing is its own action (D-V4-14): saving points never changes it.
+            "disclosed": current["disclosed"],
             "maxima": maxima,
         }
         self.tournament.save(update_fields=["award_scoring"])

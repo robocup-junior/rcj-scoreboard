@@ -431,6 +431,8 @@ CAPABILITIES = {
     "rescue:fields": CapabilityRule(Cap.LEAGUE_CONFIGURE, RESCUE),
     "materials:hub": CapabilityRule(Cap.DOCS_CONFIGURE, SOCCER),
     "soccer:award_ranking_settings": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
+    "soccer:award_ranking_publish": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
+    "soccer:final_ranking_publish": CapabilityRule(Cap.SCHEDULE_EDIT, "league"),
     "soccer:award_scores": CapabilityRule(Cap.DOCS_REVIEW, "league"),
     "materials:league_setup": CapabilityRule(Cap.DOCS_CONFIGURE, "league"),
     "materials:team_portal_create": CapabilityRule(Cap.DOCS_CONFIGURE, SOCCER),

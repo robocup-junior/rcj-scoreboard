@@ -8,6 +8,7 @@ from core.mixins import LeagueScopedMixin, PublicOrMemberMixin, SoccerStageMixin
 from core.models import Stage
 from soccer import run_state
 from soccer.models import Match
+from soccer.overall_results import final_ranking_context
 from soccer.scoring import counted_note_context
 
 
@@ -25,7 +26,7 @@ def _selectable_stages(league, current_stage=None):
     return stages
 
 
-def _standings_context(league, stage):
+def _standings_context(league, stage, caps=frozenset()):
     """Page context; ``stage`` is ``None`` on the empty state of a league with no stages yet."""
     context = {
         "stage": stage,
@@ -34,7 +35,9 @@ def _standings_context(league, stage):
         "is_final_table": False,
         "stages_for_selector": _selectable_stages(league, stage),
         "last_updated_at": None,
+        "final_ready": False,
     }
+    context.update(final_ranking_context(league, caps))
     context.update(
         counted_note_context(
             league.goal_diff_cap if league.league_type == "soccer" else None, league
@@ -48,13 +51,16 @@ def _standings_context(league, stage):
         context["last_updated_at"] = matches.aggregate(m=Max("updated_at"))["m"]
         # The league's last stage with every match closed: its table is the final ranking (W-32).
         last = Stage.objects.filter(league=league).order_by("-order").first()
-        context["is_final_table"] = bool(
+        context["final_ready"] = bool(
             last is not None
             and last.pk == stage.pk
             and state.total
             and not state.blocking_count
             and context["has_results"]
         )
+        # The wording "Final ranking" is the declaration: published by hand (D-V4-14); the
+        # table itself stays public as the live standings.
+        context["is_final_table"] = context["final_ready"] and context["final_visible"]
     return context
 
 
@@ -70,11 +76,15 @@ class LeagueStandingsRedirectView(PublicOrMemberMixin, LeagueScopedMixin, Templa
         return super().get(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
-        return super().get_context_data(**_standings_context(self.league, None), **kwargs)
+        return super().get_context_data(
+            **_standings_context(self.league, None, self.staff.caps(self.league)), **kwargs
+        )
 
 
 class StageStandingsView(PublicOrMemberMixin, SoccerStageMixin, StageScopedMixin, TemplateView):
     template_name = "soccer/standings/host.html"
 
     def get_context_data(self, **kwargs):
-        return super().get_context_data(**_standings_context(self.league, self.stage), **kwargs)
+        return super().get_context_data(
+            **_standings_context(self.league, self.stage, self.staff.caps(self.league)), **kwargs
+        )

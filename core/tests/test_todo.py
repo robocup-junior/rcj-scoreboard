@@ -303,8 +303,12 @@ def test_finished_knockout_counts_final_ranking_as_done(soccer):
     item = _by_step(items, "final_ranking")
     assert (item.done, item.title) == (True, "Final ranking")
     assert item.state == State.DONE
-    # Nothing is left to do, and the list is complete.
-    assert next_step(items, HOST) is None
+    # Only the manual publishing of the overall results is left (D-V4-14).
+    assert next_step(items, HOST).step == "publish_final_ranking"
+    assert {i.step for i in items if not i.done and i.required} == {
+        "publish_final_ranking",
+        "publish_awards",
+    }
     assert all_done(items) is False  # optional inspection setup is still open
 
 
