@@ -222,3 +222,24 @@ def test_only_hosts_see_follower_addresses_in_the_log(client, world):
     assert b"v@example.test" not in client.get(log).content
     client.force_login(make_caller("host", world.tournament))
     assert b"v@example.test" in client.get(log).content
+
+
+def _confirmed_then_unsubscribed(client, world):
+    follow(client, world)
+    f = TeamFollow.objects.get()
+    client.post(reverse("core:notify_confirm", args=[f.token]))
+    client.post(reverse("core:notify_follow", args=[f.token]))
+    f.refresh_from_db()
+    assert f.confirmed_at and f.unsubscribed_at and not f.active
+    return f
+
+
+def test_refollowing_an_unsubscribed_address_needs_a_new_confirmation(client, world):
+    """V2-1: typing a stranger's address must not re-activate it."""
+    f = _confirmed_then_unsubscribed(client, world)
+    cache.clear()
+    follow(client, world)
+    f.refresh_from_db()
+    assert f.confirmed_at is None and f.unsubscribed_at is None and not f.active
+    assert OutboundEmail.objects.filter(kind="follow_confirm").count() == 2
+

@@ -429,7 +429,10 @@ class TeamFollowView(PublicOrMemberMixin, LeagueScopedMixin, View):
                 )
                 follow.record("requested")
             else:
+                # Consent is given again by the confirm click, not by whoever typed the
+                # address: clear the old confirmation too (double opt-in).
                 follow.unsubscribed_at = None
+                follow.confirmed_at = None
                 follow.record("requested again")
             follow.save()
             delivery = OutboundEmail.objects.create(
