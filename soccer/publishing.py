@@ -270,6 +270,49 @@ def publish_quietly(matches) -> int:
     return len(rows)
 
 
+# --- The reminder after a cancel (P-4, V8-11) -----------------------------------------------
+
+REMINDER_SESSION_KEY = "publish_reminder"
+
+
+def remind_to_publish_cancels(request, stage, *, can_publish: bool) -> int:
+    """Queue the in-page "publish this change" dialog for the cancelled matches of ``stage``
+    whose cancellation is not published yet. Every cancel path calls it after the save (the
+    result form, the automatic Swiss pairing); the dialog shows on the next page that renders
+    the base template, once (``pop_publish_reminder``). Returns how many matches it names."""
+    codes = [
+        m.code
+        for m in Match.objects.published().filter(stage=stage, status=Match.Status.CANCELLED)
+        if "cancelled" in (m.published_snapshot or {}) and not m.published_snapshot["cancelled"]
+    ]
+    if not codes:
+        return 0
+    from django.urls import reverse
+
+    league = stage.league
+    entry = {
+        "codes": codes,
+        "url": reverse(
+            "soccer:stage_publish",
+            kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
+        )
+        if can_publish
+        else "",
+    }
+    queued = [e for e in request.session.get(REMINDER_SESSION_KEY, []) if e["url"] != entry["url"]]
+    request.session[REMINDER_SESSION_KEY] = [*queued, entry]
+    return len(codes)
+
+
+def pop_publish_reminder(request) -> list[dict]:
+    """The queued reminders, once: ``[{"codes": [...], "url": "..."}]`` (empty without a
+    session or when nothing is queued)."""
+    session = getattr(request, "session", None)
+    if session is None or REMINDER_SESSION_KEY not in session:
+        return []
+    return session.pop(REMINDER_SESSION_KEY)
+
+
 def unpublished_count(stage) -> int:
     """Matches of ``stage`` a host could still publish: internal, not a bye, not cancelled."""
     return (

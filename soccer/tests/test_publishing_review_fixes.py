@@ -186,3 +186,40 @@ def test_v8_10_a_snapshot_without_referees_does_not_read_as_changed(world):
     assert Match.objects.get(pk=m.pk).publish_state == PUBLISHED
     # Its notices fall back to the live assignments until the next publish.
     assert [i.scope for i in soccer_referee_items(world.t)] == [("referee", ref.pk)]
+
+
+def test_v8_11_the_cancel_reminder_is_an_in_page_dialog_with_a_link_for_publishers(
+    world, host_client
+):
+    m = world.match(1, home_team=world.mine, away_team=world.rival)
+    publish(world, m)
+    edit = reverse("soccer:match_edit", kwargs={"slug": world.t.slug, "code": m.code})
+    m.refresh_from_db()
+    response = host_client.post(
+        edit,
+        {"status": "cancelled", "home_goals": "", "away_goals": "", "version": m.version},
+    )
+    assert response.status_code == 302
+    page = host_client.get(response["Location"]).content.decode()
+    assert '<dialog id="publish-reminder"' in page
+    assert "Remember to publish this change so teams get notified." in page
+    assert publish_url(world) in page.split('id="publish-reminder"')[1]
+    assert 'id="publish-reminder"' not in host_client.get(response["Location"]).content.decode()
+
+
+def test_v8_11_the_automatic_pairing_path_queues_the_reminder_too(world, rf):
+    from django.contrib.sessions.backends.db import SessionStore
+
+    m = world.match(1, home_team=world.mine, away_team=world.rival)
+    other = world.match(2, home_team=world.mine, away_team=world.third)
+    publish(world, m, other)
+    resave(m, status=Match.Status.CANCELLED)  # as the pairing's kept rows are
+    request = rf.get("/")
+    request.session = SessionStore()
+    assert publishing.remind_to_publish_cancels(request, world.stage, can_publish=True) == 1
+    (entry,) = publishing.pop_publish_reminder(request)
+    assert entry["codes"] == [m.code] and entry["url"] == publish_url(world)
+    assert publishing.pop_publish_reminder(request) == []
+    # Nothing to remind once the cancel is published.
+    publishing.publish_changes(world.t)
+    assert publishing.remind_to_publish_cancels(request, world.stage, can_publish=True) == 0

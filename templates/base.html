@@ -1,4 +1,4 @@
-{% load static %}
+{% load static publish_reminder %}
 <!doctype html>
 <html lang="en">
   <head>
@@ -110,6 +110,7 @@
           </div>
         {% endif %}
 
+        {% publish_reminder %}
         {% block content %}{% endblock %}
         {# Sticky bottom bar: Back/Cancel left, the one primary right (see _page_actions.html). #}
         {% block page_actions %}{% endblock %}
