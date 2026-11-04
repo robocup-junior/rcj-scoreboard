@@ -40,11 +40,27 @@ def final_ranking_context(league, caps) -> dict:
 
 
 def set_final_ranking_published(league, published: bool) -> bool:
-    """Publish or take back the league's final ranking; True when something changed."""
-    if final_ranking_published(league) == published:
+    """Publish, republish or take back the league's final ranking; True when something changed.
+
+    Publishing takes a snapshot of the place overrides, which is what the public sees; publishing
+    again while published takes a new one (the "publish the changes" button)."""
+    from soccer import place_overrides
+
+    if not published:
+        if not final_ranking_published(league):
+            return False
+        league.final_ranking_published_at = None
+        league.final_ranking_published_places = None
+        league.save(update_fields=["final_ranking_published_at", "final_ranking_published_places"])
+        return True
+    snapshot = place_overrides.snapshot_for(league)
+    if final_ranking_published(league) and not place_overrides.unpublished_change(
+        league, snapshot["stage"] if snapshot else None
+    ):
         return False
-    league.final_ranking_published_at = timezone.now() if published else None
-    league.save(update_fields=["final_ranking_published_at"])
+    league.final_ranking_published_at = timezone.now()
+    league.final_ranking_published_places = snapshot
+    league.save(update_fields=["final_ranking_published_at", "final_ranking_published_places"])
     return True
 
 

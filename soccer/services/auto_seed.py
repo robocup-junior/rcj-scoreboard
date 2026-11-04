@@ -329,6 +329,16 @@ def selection_plan(target: Stage, source: Stage | None = None) -> SelectionPlan:
     else:
         capacity = None
         top = rows[first - 1 :]  # no last place: every team that still plays qualifies
+    # An organizer's qualified / not qualified mark on the computed cut is followed here; Advance
+    # still lets the host tick anyone.
+    from soccer.place_overrides import qualify_forced
+
+    forced = qualify_forced(source)
+    if forced:
+        top_ids = {row.team.pk for row in top}
+        keep = [row for row in top if forced.get(row.team.pk, True)]
+        added = [row for row in rows if forced.get(row.team.pk) and row.team.pk not in top_ids]
+        top = sorted([*keep, *added], key=lambda row: row.rank)
     suggested = [row for row in top if row.team.pk not in withdrawn]
     lost = [row.team for row in top if row.team.pk in withdrawn]
     ticked = {row.team.pk for row in suggested}

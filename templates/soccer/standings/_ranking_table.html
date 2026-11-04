@@ -10,7 +10,8 @@
     <tbody>
       {% for row in ranking.rows %}
         <tr{% if row.place is None %} data-playing="true"{% endif %}>
-          <td class="mono st-rank">{% if row.place is None %}–{% else %}{{ row.place }}{% if row.shared %}<abbr title="Shared place: the teams could not be separated on sporting criteria">=</abbr>{% endif %}{% endif %}</td>
+          <td class="mono st-rank">{% if row.place is None %}–{% else %}{{ row.place }}{% if row.shared %}<abbr title="Shared place: the teams could not be separated on sporting criteria">=</abbr>{% endif %}{% endif %}
+            {% include "soccer/standings/_place_override.html" %}</td>
           <td class="st-team">{{ row.team.name }}</td>
           <td class="muted">{{ row.how }}</td>
         </tr>
