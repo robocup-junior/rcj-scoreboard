@@ -371,3 +371,21 @@ def test_a_change_builds_on_the_stored_state_not_a_stale_copy(started):
     fresh = Tournament.objects.get(pk=started.pk)
     assert wizard.status(fresh, "teams") == wizard.DONE
     assert wizard.series_meta(fresh) == {"7": {"groups": 3}}
+
+
+def test_close_is_guarded_and_every_move_names_its_save_button(host_client, started):
+    # V5-21 (and the save-every-form script of V5-20).
+    _at(started, "tables")
+    html = host_client.get(_url("field_list_all", started)).content.decode()
+    bar = html[html.index("data-wizard-bar") : html.index("<dialog")]
+    for action, label in (
+        ("back", "Save and go back"),
+        ("continue", "Save and continue"),
+        ("close", "Save and close"),
+    ):
+        at = bar.index(f'value="{action}"')
+        form = bar[bar.rindex("<form", 0, at) : at]
+        assert "data-wizard-guard" in form and f'data-wizard-label="{label}"' in form, action
+    script = Path("static/js/wizard.js").read_text()
+    assert "data-wizard-label" in script and "saveAllThen" in script
+    assert "(needs an earlier step first)" in html or 'class="wizard-pill' in html
