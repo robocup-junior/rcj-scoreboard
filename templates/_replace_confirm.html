@@ -11,6 +11,7 @@
     confirm  text of the final button (defaults to the label)
     kind     bootstrap colour: danger (default), warning, primary
     detail   optional extra sentence
+    id       optional id of the first button
     name, value  optional name/value of the final submit button, for views that read it
     inline   true: show only the panel (no button), for a page whose own Confirm button
              must stay as it is; the panel then sits right above that button
@@ -23,7 +24,7 @@
 </div>
 {% else %}
 <details class="replace-confirm d-inline-block align-top">
-  <summary class="btn btn-outline-{{ kind|default:'danger' }}" style="list-style:none">{{ label }}</summary>
+  <summary{% if id %} id="{{ id }}"{% endif %} class="btn btn-outline-{{ kind|default:'danger' }}" style="list-style:none">{{ label }}</summary>
   <div class="alert alert-{{ kind|default:'danger' }} mt-2 mb-2 text-start" role="alert" style="max-width:42rem">
     <p class="mb-1"><strong>Replaces:</strong> <span data-replace-what>{{ replaces }}</span></p>
     <p class="mb-2"><strong>With:</strong> <span data-replace-with>{{ by }}</span></p>
