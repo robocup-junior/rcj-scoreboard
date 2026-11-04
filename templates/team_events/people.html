@@ -3,7 +3,7 @@
 
 {% block tournament_content %}
 {% include "_back_link.html" %}
-<p class="text-muted">Accounts that can run team events. Tick "Schedule emails" and that they agreed to record their consent; they get one welcome mail with a login hint and a one-click stop link, and can switch it off themselves.</p>
+<p class="text-muted">Accounts that can run events. Tick "Schedule emails" and that they agreed to record their consent; they get one welcome mail with a login hint and a one-click stop link, and can switch it off themselves.</p>
 {% for error in errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
 <form method="post">
   {% csrf_token %}

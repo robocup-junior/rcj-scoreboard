@@ -317,9 +317,21 @@ def rest_shortfalls(placement, state) -> list[str]:
     return short
 
 
-def rest_slots_label(match) -> str:
-    slots = match.stage.league.tournament.schedule_template.rest_free_slots
-    return f"{slots} free slot{'s' if slots != 1 else ''}"
+def rest_minutes(match) -> int:
+    return match.stage.league.tournament.schedule_template.rest_threshold_minutes
+
+
+def short_notice(placement, now=None) -> bool:
+    """The match is created, moved or swapped to start less than the threshold from now.
+
+    The same number as the rest between a team's matches. A start already in the past is not
+    "short notice": it is a late record, not a surprise for the teams.
+    """
+    threshold = rest_gap(placement.match.stage.league)
+    if threshold <= datetime.timedelta(0) or not slot_changes(placement):
+        return False
+    now = now or timezone.now()
+    return now <= placement.start < now + threshold
 
 
 def team_event_overlaps(placement, state, tz) -> list[str]:
@@ -350,6 +362,29 @@ def team_event_overlaps(placement, state, tz) -> list[str]:
                 found.append(
                     f"{ref} runs {name} ({e_start.astimezone(tz):%H:%M}-{e_end.astimezone(tz):%H:%M})"
                 )
+    return found
+
+
+def event_overlap_labels(placement, state, tz) -> list[str]:
+    """Everything the ripple preview calls "overlaps an event" for a proposed slot: the events of
+    a team, table or referee, a lunch window and a soft block. All of them warn, none refuses."""
+    from soccer.scheduling import lunch_overlaps
+
+    found = [
+        registry.sentence(TEAM_EVENT_OVERLAP, what=what)
+        for what in team_event_overlaps(placement, state, tz)
+    ]
+    found += [
+        registry.sentence(
+            TEAM_EVENT_OVERLAP,
+            what=f"Lunch ({s.astimezone(tz):%H:%M}-{e.astimezone(tz):%H:%M})",
+        )
+        for s, e in lunch_overlaps(placement.match, placement.start, state)
+    ]
+    found += [
+        registry.sentence(SOFT_BLOCK, label=_block_label(b, tz))
+        for b in soft_blocked_overlaps(placement, state)
+    ]
     return found
 
 
@@ -403,6 +438,8 @@ def _apply_changes(
     )
     errors = []
     rest_short = {}
+    soon = set()
+    now = timezone.now()
     flagged: dict[int, list[str]] = {}
     # Red: a team in two places at once. Asked about, not refused (M-C4b), unless the red
     # confirmation was posted back for it.
@@ -421,6 +458,8 @@ def _apply_changes(
             rest_short[placement.match.pk] = " and ".join(short).lower() + (
                 " teams" if len(short) > 1 else " team"
             )
+        if short_notice(placement, now):
+            soon.add(pk)
         state.add_placement(placement)
     if errors:
         raise ScheduleChangeError(errors)
@@ -474,6 +513,7 @@ def _apply_changes(
     }
     open_soft = {pk: label for pk, label in soft_confirmed.items() if not _accepted(SOFT_BLOCK, pk)}
     open_test = {pk: name for pk, name in test_confirmed.items() if not _accepted(TEST_TABLE, pk)}
+    open_soon = {pk for pk in soon if not _accepted(registry.SHORT_NOTICE, pk)}
     open_grid = {} if confirm_grid or OFF_GRID in confirmed_kinds else dict(grid_confirmed)
     open_double = (
         {}
@@ -488,6 +528,7 @@ def _apply_changes(
         or open_events
         or open_soft
         or open_test
+        or open_soon
     ):
         by_pk = {p.match.pk: p.match for p in placements}
         warnings = (
@@ -502,12 +543,17 @@ def _apply_changes(
             ]
             + [
                 f"{by_pk[pk].code}: "
-                f"{registry.sentence(TEAM_REST, who=who, slots=rest_slots_label(by_pk[pk]))}"
+                f"{registry.sentence(TEAM_REST, who=who, minutes=rest_minutes(by_pk[pk]))}"
                 for pk, who in open_rest.items()
             ]
             + [
                 f"{by_pk[pk].code}: {registry.sentence(TEST_TABLE, name=name)}"
                 for pk, name in open_test.items()
+            ]
+            + [
+                f"{by_pk[pk].code}: "
+                f"{registry.sentence(registry.SHORT_NOTICE, minutes=rest_minutes(by_pk[pk]))}"
+                for pk in sorted(open_soon)
             ]
             + [f"{by_pk[pk].code}: {label}." for pk, label in open_grid.items()]
             + [
@@ -521,6 +567,7 @@ def _apply_changes(
                 (BLOCKED_PERIOD, open_blocked),
                 (TEAM_REST, open_rest),
                 (OFF_GRID, open_grid),
+                (registry.SHORT_NOTICE, open_soon),
                 (TEAM_OVERLAP, open_double),
                 (TEAM_EVENT_OVERLAP, open_events),
                 (SOFT_BLOCK, open_soft),
@@ -575,6 +622,8 @@ def _apply_changes(
                 slot_change["confirmed_soft_block"] = ["", soft_confirmed[match.pk]]
             if match.pk in rest_confirmed:
                 slot_change["confirmed_team_rest"] = ["", rest_confirmed[match.pk]]
+            if match.pk in soon:
+                slot_change["confirmed_short_notice"] = ["", str(placement.start)]
             if match.pk in double_booked:
                 slot_change["confirmed_team_overlap"] = ["", " ".join(double_booked[match.pk])]
             if match.pk in flagged:
@@ -748,3 +797,47 @@ def overlapping_matches(placement):
         if field_collision or people_collision:
             collisions.append(other)
     return collisions
+
+
+def swap_match_slots(
+    a,
+    b,
+    *,
+    actor=None,
+    confirmed_kinds=frozenset(),
+    persist=True,
+    accepted_problems=frozenset(),
+):
+    """Swap the slots (start, field and slot length) of two scheduled matches, as one operation.
+
+    Dropping a match onto another on the calendar swaps them instead of refusing (decided
+    2026-11-04). It is one ``change_schedule`` call: both matches move under the tournament lock
+    (so an archived tournament refuses), the usual checks run for both (each match is checked
+    against the other's old slot as free), both get an audit entry, and a stale version on either
+    refuses the whole swap. Referees stay with their matches, as in any reschedule. Nothing is
+    published: the working values change, the published snapshots do not
+    (``soccer.published``).
+
+    Both matches need a start and a field. ``persist=False`` only checks. Returns the placements.
+    ``accepted_problems`` (``{(match pk, kind)}``) lets a host accept the hard clashes the
+    calendar's red confirmation named (the same team in two places), as in ``change_schedule``.
+    """
+    if a.pk == b.pk:
+        raise ScheduleChangeError(["Pick two different matches to swap."])
+    if a.stage.league.tournament_id != b.stage.league.tournament_id:
+        raise ScheduleChangeError(["Both matches must be in the same tournament."])
+    for match in (a, b):
+        if match.scheduled_start is None or match.field_id is None:
+            raise ScheduleChangeError(
+                [f"{match.code} has no slot yet, so there is nothing to swap."]
+            )
+    return change_schedule(
+        [
+            ScheduleChange(a, a.version, b.scheduled_start, b.field, duration=b.duration),
+            ScheduleChange(b, b.version, a.scheduled_start, a.field, duration=a.duration),
+        ],
+        actor=actor,
+        persist=persist,
+        confirmed_kinds=confirmed_kinds,
+        accepted_problems=accepted_problems,
+    )

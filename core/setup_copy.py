@@ -18,9 +18,11 @@ lock (``core.archive.lock_tournament``) inside its transaction.
 """
 
 import datetime
+import zoneinfo
 from dataclasses import dataclass, field
 
-from core.models import EventBlock, Field, League, Stage
+from core.models import Field, League, Stage, TeamEvent
+from core.team_event_models import VENUE_KINDS
 from rescue.league_provisioning import provision_rescue_league
 from rescue.models import RescueField, RescueLeagueConfig, RescueRankingConfig, RescueRound
 from soccer.models import (
@@ -196,22 +198,63 @@ def _copy_tables(source, target, leagues, shift, report) -> None:
 
 
 def _copy_blocks(source, target, leagues, shift, report) -> None:
+    """Copy the venue-level events (breaks, ceremonies, lunch, blocked periods) onto the new days.
+
+    An event keeps its time of day and its scope; one limited to leagues that are not copied is
+    left out, because it would turn into a whole-competition event. Events of single teams are
+    never copied (the teams are not).
+    """
     dropped = 0
     dropped_leagues = 0
-    for block in source.event_blocks.prefetch_related("leagues"):
-        date = shift(block.date)
+    src_tz = zoneinfo.ZoneInfo(source.timezone)
+    dst_tz = zoneinfo.ZoneInfo(target.timezone)
+    for event in source.team_events.filter(kind__in=VENUE_KINDS).prefetch_related(
+        "leagues", "teams"
+    ):
+        if event.teams.exists():
+            continue
+        start = event.starts_at.astimezone(src_tz)
+        end = event.ends_at.astimezone(src_tz)
+        date = shift(start.date())
         if date is None:
             dropped += 1
             continue
-        old_leagues = list(block.leagues.all())
+        old_leagues = list(event.leagues.all())
         new_leagues = [leagues[lg.pk] for lg in old_leagues if lg.pk in leagues]
         if old_leagues and not new_leagues:
-            # A block limited to leagues that are not copied must not turn into an every-league one.
+            # An event limited to leagues that are not copied must not turn into an every-league one.
             dropped_leagues += 1
             continue
-        values = _values(block, skip={"tournament", "date"})
+        values = _values(
+            event,
+            skip={
+                "tournament",
+                "starts_at",
+                "ends_at",
+                "custom_start",
+                "field",
+                "external_ref",
+                "series",
+            },
+        )
         values.pop("tournament_id", None)
-        copy = EventBlock.objects.create(tournament=target, date=date, **values)
+        values.pop("field_id", None)
+        shift_days = date - start.date()
+        copy = TeamEvent.objects.create(
+            tournament=target,
+            starts_at=datetime.datetime.combine(date, start.time(), tzinfo=dst_tz),
+            ends_at=datetime.datetime.combine(end.date() + shift_days, end.time(), tzinfo=dst_tz),
+            custom_start=(
+                datetime.datetime.combine(
+                    event.custom_start.astimezone(src_tz).date() + shift_days,
+                    event.custom_start.astimezone(src_tz).time(),
+                    tzinfo=dst_tz,
+                )
+                if event.custom_start
+                else None
+            ),
+            **values,
+        )
         copy.leagues.set(new_leagues)
         report.add("event blocks")
     if dropped:

@@ -14,8 +14,8 @@ import zoneinfo
 from dataclasses import dataclass
 from itertools import combinations
 
-from core.models import EventBlock
-from core.team_events import field_event_spans, team_event_spans
+from core.models import TeamEvent
+from core.team_events import field_event_spans, team_event_spans, venue_events
 from soccer import warnings as registry
 from soccer.models import Match
 from soccer.scheduling import (
@@ -38,7 +38,7 @@ from soccer.warnings import (
 )
 
 #: Problems a host may live with; everything else is an error.
-WARNING_KINDS = frozenset({SOFT_BLOCK})
+WARNING_KINDS = frozenset({SOFT_BLOCK, TEAM_EVENT_OVERLAP})
 
 
 @dataclass(frozen=True)
@@ -52,7 +52,8 @@ class Problem:
 
     @property
     def severity(self) -> str:
-        """``"warning"`` for a soft block (avoided, allowed), else ``"error"``."""
+        """``"warning"`` for a soft block or an event in the match's way (avoided, allowed), else
+        ``"error"``."""
         return "warning" if self.kind in WARNING_KINDS else "error"
 
 
@@ -183,21 +184,15 @@ def _event_overlaps(tournament, matches) -> list[Problem]:
 
 
 def _blocked(tournament, matches) -> list[Problem]:
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
-    blocks = EventBlock.objects.filter(
-        tournament=tournament, kind__in=[EventBlock.Kind.BLOCKED, EventBlock.Kind.SOFT]
-    )
-    blocks = list(blocks.prefetch_related("leagues"))
+    rows = venue_events(tournament, [TeamEvent.Kind.BLOCKED, TeamEvent.Kind.SOFT])
     found = []
     for match in matches:
         start, end = _span(match)
-        for block in blocks:
-            if not block.applies_to(match.stage.league_id):
+        for block, league_id in rows:
+            if league_id is not None and league_id != match.stage.league_id:
                 continue
-            b_start = datetime.datetime.combine(block.date, block.starts_at, tzinfo=tz)
-            b_end = datetime.datetime.combine(block.date, block.ends_at, tzinfo=tz)
-            if start < b_end and b_start < end:
-                kind = SOFT_BLOCK if block.kind == EventBlock.Kind.SOFT else BLOCKED_PERIOD
+            if start < block.ends_at and block.starts_at < end:
+                kind = SOFT_BLOCK if block.kind == TeamEvent.Kind.SOFT else BLOCKED_PERIOD
                 found.append(
                     Problem(
                         kind,

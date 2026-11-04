@@ -1,18 +1,18 @@
-"""Team events: the host list, the editor, the series generator and the publish step (#435).
+"""Calendar events: the host list, the editor, the series generator and the publish step (#435).
 
-Who may change an event: a host any event; anyone else an event of which at least one league
-(its own and those of its single teams) they can edit schedules in (a mixed-sport event is
-editable by any committee involved). An event for nobody (no league,
-no team) is host-only. The writes are services in ``core.team_events``; this module reads,
+Who may change an event (C-CAL-1): a host any event; anyone else who may edit the schedule of
+some league any event except one for the whole competition (nothing selected in the scope),
+which is host-only. Saving an event that touches leagues the caller may not schedule asks for
+a confirmation first. The writes are services in ``core.team_events``; this module reads,
 validates the form and shows the warnings.
 """
 
 import datetime
 import zoneinfo
 from functools import cached_property
+from urllib.parse import urlencode
 
 from django.contrib import messages
-from django.db.models import Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.views.generic import TemplateView
@@ -20,23 +20,26 @@ from django.views.generic import TemplateView
 from core.archive import TournamentArchived
 from core.forms.team_event import SeriesForm, TeamEventForm
 from core.mixins import CapabilityRequiredMixin, archived_response, role_denied_message
-from core.models import Team
+from core.nav import safe_next_url
 from core.roles import Cap
 from core.team_event_models import TeamEvent
 from core.team_events import (
     TeamEventError,
     TeamEventNeedsConfirmation,
     audiences,
-    conflict_count,
+    can_edit_event,
     create_series,
     delete_team_event,
     event_league_ids,
     plan_series,
     publish_notice,
     save_team_event,
+    scope_league_ids_of_data,
+    scope_q,
     set_cancelled,
     set_visibility,
     summarise,
+    unschedulable_leagues,
 )
 
 
@@ -59,12 +62,7 @@ class _EventAccessMixin(CapabilityRequiredMixin):
         return Cap.TOURNAMENT_SETTINGS in self.staff.caps()
 
     def can_edit(self, event) -> bool:
-        if self.is_host:
-            return True
-        # Any committee involved: one of the event's leagues is a league they edit.
-        league_ids = event_league_ids(event)
-        editable = {league.pk for league in self.editable_leagues}
-        return bool(league_ids & editable)
+        return can_edit_event(self.staff, event, editable=self.editable_leagues)
 
     def event_queryset(self):
         return self.tournament.team_events.select_related("field").prefetch_related(
@@ -80,76 +78,19 @@ def _archived(request, exc):
 
 
 class TeamEventListView(_EventAccessMixin, TemplateView):
-    template_name = "team_events/list.html"
+    """The old events page is the calendar's list view now: this URL redirects there (the
+    league, day and team filters carry over)."""
 
-    def _filters(self):
-        get = self.request.GET
-        return {
-            "kind": get.get("kind", ""),
-            "league": get.get("league", ""),
-            "team": get.get("team", ""),
-            "day": get.get("day", ""),
-            "visibility": get.get("visibility", ""),
-        }
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        tournament = self.tournament
-        tz = zoneinfo.ZoneInfo(tournament.timezone)
-        filters = self._filters()
-        events = self.event_queryset()
-        if filters["kind"] in TeamEvent.Kind.values:
-            events = events.filter(kind=filters["kind"])
-        if filters["visibility"] in TeamEvent.Visibility.values:
-            events = events.filter(visibility=filters["visibility"])
-        if filters["league"].isdigit():
-            events = events.filter(
-                Q(leagues=filters["league"]) | Q(teams__league_id=filters["league"])
-            ).distinct()
-        if filters["team"].isdigit():
-            team = Team.objects.filter(pk=filters["team"], league__tournament=tournament).first()
-            if team is not None:
-                events = events.filter(Q(teams=team) | Q(leagues=team.league_id)).distinct()
-        if filters["day"]:
-            try:
-                day = datetime.date.fromisoformat(filters["day"])
-            except ValueError:
-                day = None
-            if day is not None:
-                begin = datetime.datetime.combine(day, datetime.time(), tzinfo=tz)
-                events = events.filter(
-                    starts_at__gte=begin, starts_at__lt=begin + datetime.timedelta(days=1)
-                )
-        rows = list(events.order_by("starts_at", "pk"))
-        members = audiences(rows)
-        conflicts = conflict_count(tournament, rows)
-        for event in rows:
-            event.editable = self.can_edit(event)
-            event.team_count = len(members[event.pk])
-            event.conflicts = conflicts.get(event.pk, 0)
-        groups, by_series = [], {}
-        for event in rows:
-            if event.series and event.series in by_series:
-                by_series[event.series]["events"].append(event)
-                continue
-            group = {"series": event.series, "events": [event]}
-            groups.append(group)
-            if event.series:
-                by_series[event.series] = group
-        for group in groups:
-            group["drafts"] = sum(1 for e in group["events"] if e.is_draft and e.editable)
-        ctx.update(
-            groups=groups,
-            total=len(rows),
-            filters=filters,
-            leagues=list(tournament.leagues.order_by("order", "abbrev")),
-            kinds=TeamEvent.Kind.choices,
-            visibilities=TeamEvent.Visibility.choices,
-            can_add=self.is_host or bool(self.editable_leagues),
-            draft_count=sum(1 for e in rows if e.is_draft and e.editable),
-            has_filters=any(filters.values()),
-        )
-        return ctx
+    def get(self, request, *args, **kwargs):
+        params = {"view": "list"}
+        get = request.GET
+        if get.get("league", "").isdigit():
+            params["league"] = get["league"]
+        if get.get("team", "").isdigit():
+            params["team"] = get["team"]
+        if get.get("day"):
+            params["day"] = get["day"]
+        return redirect(self.url("tournament:calendar") + "?" + urlencode(params))
 
 
 # --- Create and edit -------------------------------------------------------------------
@@ -168,17 +109,9 @@ class _EventFormView(_EventAccessMixin, TemplateView):
     form_title = ""
 
     def get_form(self):
-        if self.is_host:
-            offered = list(self.tournament.leagues.all())
-        else:
-            # An event of several sports keeps its other leagues and teams when a committee
-            # of one of them edits it, so those are offered (and kept) too.
-            keep = event_league_ids(self.event) if self.event is not None else set()
-            offered = [
-                league
-                for league in self.tournament.leagues.order_by("order", "abbrev")
-                if league in self.editable_leagues or league.pk in keep
-            ]
+        # Anyone who may schedule offers every league: one they cannot schedule asks for a
+        # confirmation on save.
+        offered = list(self.tournament.leagues.order_by("order", "abbrev"))
         kwargs = {
             "tournament": self.tournament,
             "leagues": offered,
@@ -201,8 +134,12 @@ class _EventFormView(_EventAccessMixin, TemplateView):
             "ends_at": event.ends_at,
             "place": event.place,
             "field": event.field_id,
+            "disciplines": event.discipline_list,
             "leagues": list(event.leagues.all()),
             "teams": list(event.teams.all()),
+            "info_only": event.info_only,
+            "grid_after": event.grid_after,
+            "custom_start": event.custom_start,
             "staff_referees": list(event.staff_referees.all()),
             "staff_users": list(event.staff_users.all()),
             "staff": event.staff,
@@ -211,14 +148,17 @@ class _EventFormView(_EventAccessMixin, TemplateView):
             "reminder_lead_minutes": event.reminder_lead_minutes,
         }
 
-    def render(self, form, *, status=200, warnings=(), errors=()):
+    def render(self, form, *, status=200, warnings=(), errors=(), foreign=(), leagues_ok=False):
         ctx = self.get_context_data(
+            foreign_leagues=list(foreign),
+            leagues_confirmed=leagues_ok,
             form=form,
             form_title=self.form_title,
             warnings=summarise(list(warnings)),
             warning_count=len(warnings),
             service_errors=list(errors),
-            cancel_url=self.url("tournament:team_event_list"),
+            cancel_url=safe_next_url(self.request) or self.url("tournament:team_event_list"),
+            next_url=safe_next_url(self.request) or "",
             event=self.event,
         )
         response = self.render_to_response(ctx)
@@ -233,26 +173,63 @@ class _EventFormView(_EventAccessMixin, TemplateView):
         if not form.is_valid():
             return self.render(form, status=400)
         confirm = request.POST.get("confirm_overlaps") == "1"
+        data = form.service_data()
+        # C-CAL-1: touching leagues the caller may not schedule asks for a confirmation first,
+        # for the leagues the event had as well as those it gets.
+        touched = scope_league_ids_of_data(self.tournament, data)
+        if self.event is not None:
+            touched |= event_league_ids(self.event)
+        foreign = unschedulable_leagues(
+            self.staff, self.tournament, touched, editable=self.editable_leagues
+        )
+        leagues_ok = request.POST.get("confirm_leagues") == "1"
+        if foreign and not leagues_ok:
+            return self.render(form, status=400, foreign=foreign)
         try:
-            event = save_team_event(
-                self.tournament, form.service_data(), event=self.event, confirm=confirm
-            )
+            event = save_team_event(self.tournament, data, event=self.event, confirm=confirm)
         except TournamentArchived as exc:
             return _archived(request, exc)
         except TeamEventNeedsConfirmation as exc:
-            return self.render(form, status=400, warnings=exc.warnings)
+            return self.render(
+                form, status=400, warnings=exc.warnings, leagues_ok=leagues_ok and bool(foreign)
+            )
         except TeamEventError as exc:
-            return self.render(form, status=400, errors=exc.errors)
+            return self.render(
+                form, status=400, errors=exc.errors, leagues_ok=leagues_ok and bool(foreign)
+            )
         except TeamEvent.DoesNotExist:
             raise Http404 from None
         messages.success(request, f"Saved {event.name}.")
-        return redirect(self.url("tournament:team_event_list"))
+        return redirect(safe_next_url(request) or self.url("tournament:team_event_list"))
 
 
 class TeamEventCreateView(_EventFormView):
     """Anyone who can edit some league's schedule; the form offers the leagues they can edit."""
 
-    form_title = "New team event"
+    form_title = "New event"
+
+    def initial(self):
+        """The calendar pre-fills an event from the range picked on it (``date``, ``start``,
+        ``end`` as local times; optionally ``kind``, ``name`` and ``leagues``); the form
+        validates every value."""
+        get = self.request.GET
+        initial = {}
+        tz = zoneinfo.ZoneInfo(self.tournament.timezone)
+        try:
+            day = datetime.date.fromisoformat(get["date"]) if get.get("date") else None
+            if day is not None:
+                begin = datetime.time.fromisoformat(get.get("start") or "09:00")
+                finish = datetime.time.fromisoformat(get.get("end") or "10:00")
+                initial["starts_at"] = datetime.datetime.combine(day, begin, tzinfo=tz)
+                initial["ends_at"] = datetime.datetime.combine(day, finish, tzinfo=tz)
+        except ValueError:
+            initial.pop("starts_at", None)
+        for param in ("kind", "name"):
+            if get.get(param):
+                initial[param] = get[param]
+        if get.getlist("leagues"):
+            initial["leagues"] = [v for v in get.getlist("leagues") if v.isdigit()]
+        return initial
 
 
 class _EventObjectMixin:
@@ -264,18 +241,11 @@ class _EventObjectMixin:
     def event(self):
         return get_object_or_404(self.event_queryset(), pk=self.kwargs["pk"])
 
-    def capability_league(self):
-        ids = event_league_ids(self.event)
-        mine = [league for league in self.editable_leagues if league.pk in ids]
-        if mine:
-            return mine[0]
-        return self.tournament.leagues.filter(pk=min(ids)).first() if ids else None
-
     def has_required_role(self, user, tournament) -> bool:
         return self.can_edit(self.event) and super().has_required_role(user, tournament)
 
     def permission_denied_message(self) -> str:
-        if not event_league_ids(self.event):
+        if self.event.is_competition_wide:
             return role_denied_message("hosts", self.tournament)
         return super().permission_denied_message()
 
@@ -435,9 +405,8 @@ class TeamEventSeriesView(_EventAccessMixin, TemplateView):
 
 
 def _publishable(event) -> bool:
-    """Named for someone, somewhere, and not cancelled (the service checks the same)."""
-    named = bool(event.leagues.all() or event.teams.all())
-    return named and bool(event.place or event.field_id) and not event.is_cancelled
+    """Somewhere (a place or a table) and not cancelled (the service checks the same)."""
+    return bool(event.is_venue or event.place or event.field_id) and not event.is_cancelled
 
 
 class TeamEventPublishView(_EventAccessMixin, TemplateView):
@@ -455,9 +424,18 @@ class TeamEventPublishView(_EventAccessMixin, TemplateView):
         league = self.request.GET.get("league") or self.request.POST.get("league")
         if series:
             events = events.filter(series=series)
-        if league and league.isdigit():
-            events = events.filter(Q(leagues=league) | Q(teams__league_id=league)).distinct()
-        return [e for e in events.order_by("starts_at", "pk") if self.can_edit(e)]
+        league_row = self.tournament.leagues.filter(pk=league).first() if league else None
+        if league_row is not None:
+            events = events.filter(scope_q(league=league_row)).distinct()
+        # Publishing in bulk stays with the caller's own leagues, even though one event at a
+        # time may be edited across leagues (with a confirmation): a host publishes any draft,
+        # anyone else the drafts that touch a league they schedule.
+        mine = {league.pk for league in self.editable_leagues}
+        return [
+            e
+            for e in events.order_by("starts_at", "pk")
+            if self.can_edit(e) and (self.is_host or event_league_ids(e) & mine)
+        ]
 
     def target(self) -> str:
         wanted = self.request.POST.get("visibility") or self.request.GET.get("visibility")

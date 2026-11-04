@@ -5,11 +5,18 @@ from auditlog.models import LogEntry
 from django.core.cache import cache
 from django.test import Client, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from core.models import NotificationOptIn, NotificationSettings, OutboundEmail
 from core.notifications import optin as optins
 from core.notifications.audience import audience, enable_counts
-from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
+from core.tests.factories import (
+    LeagueFactory,
+    OutboundEmailFactory,
+    TeamFactory,
+    TournamentFactory,
+    UserFactory,
+)
 from soccer.tests.factories import RefereeFactory
 from tests.helpers import make_caller
 
@@ -505,3 +512,59 @@ def test_a_welcome_mail_is_scoped_to_its_teams_sport_and_referee_flag(host_clien
     row, _ = optins.record_optin(tournament, "ref2@example.test", source="host")
     mail_row = optins.queue_welcome(row)
     assert mail_row.for_referee and mail_row.sport == "soccer" and referee.pk
+
+
+# --- V2-3: opting in again forgets the old pending and unsent items ------------------------
+
+
+def test_switching_back_on_from_the_manage_page_forgets_the_pending_state(optin, client):
+    from core.models import NotificationRecipientState, NotifiedItemState
+
+    NotifiedItemState.objects.create(
+        tournament=optin.tournament, email=optin.email, channel="email", item_key="match:1"
+    )
+    NotificationRecipientState.objects.create(
+        tournament=optin.tournament, email=optin.email, channel="email", baselined_at=timezone.now()
+    )
+    client.post(manage_url(optin), {"action": "optout"})
+    client.post(manage_url(optin), {"reminders": "on", "changes": "on"})
+    assert not NotifiedItemState.objects.filter(email=optin.email).exists()
+    assert not NotificationRecipientState.objects.filter(email=optin.email).exists()
+
+
+def test_reopting_in_drops_queued_reminders_and_changes_but_keeps_sent_mail(world, optin):
+    from core.models import NotificationRecipientState
+
+    tournament = optin.tournament
+    NotificationRecipientState.objects.create(
+        tournament=tournament, email=optin.email, channel="email", baselined_at=timezone.now()
+    )
+    optins.opt_out(optin)
+    queued_change = OutboundEmailFactory(
+        tournament=tournament, to_email=optin.email, kind="change", status="queued"
+    )
+    queued_welcome = OutboundEmailFactory(
+        tournament=tournament, to_email=optin.email, kind="welcome", status="queued"
+    )
+    sent_reminder = OutboundEmailFactory(
+        tournament=tournament, to_email=optin.email, kind="reminder", status="sent"
+    )
+    optins.record_optin(tournament, optin.email, source="self")
+    assert not OutboundEmail.objects.filter(pk=queued_change.pk).exists()
+    assert OutboundEmail.objects.filter(pk=queued_welcome.pk).exists()
+    assert OutboundEmail.objects.filter(pk=sent_reminder.pk).exists()
+    assert not NotificationRecipientState.objects.filter(email=optin.email).exists()
+
+
+def test_a_host_switching_emails_on_again_on_the_persons_page_reactivates(world):
+    tournament, _, team = world
+    team.contacts.create(email="back@example.test", kind="mentor")
+    optins.record_optin(tournament, "back@example.test", source="host")
+    optins.apply_host_choice(
+        tournament, "back@example.test", notify=False, recorded_by=None, note=""
+    )
+    assert not optins.has_active_optin(tournament, "back@example.test")
+    optins.apply_host_choice(
+        tournament, "back@example.test", notify=True, recorded_by=None, note="agreed again"
+    )
+    assert optins.has_active_optin(tournament, "back@example.test")
