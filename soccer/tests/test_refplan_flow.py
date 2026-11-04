@@ -10,7 +10,8 @@ from django.db import connection
 from django.urls import reverse
 
 from core.archive import TournamentArchived
-from core.models import EventBlock
+from core.models import TeamEvent
+from core.tests.factories import make_event_block
 from core.tests.test_archive_under_lock_pg import race
 from soccer.assignments import assign_referee
 from soccer.models import Match, MatchReferee, RefereePlanDraft
@@ -245,13 +246,13 @@ def test_unrated_referees_are_called_out(world):
 def test_the_snapshot_reads_lunch_windows_and_the_staffing_limits(world):
     world.match(0)
     world.referee(3)
-    EventBlock.objects.create(
+    make_event_block(
         tournament=world.tournament,
         name="Lunch",
         date=world.day.date(),
         starts_at=datetime.time(12),
         ends_at=datetime.time(13),
-        kind=EventBlock.Kind.LUNCH,
+        kind=TeamEvent.Kind.LUNCH,
     )
     snapshot = build_snapshot(world.tournament, world.scope, FILL)
     assert len(snapshot.input.lunch) == 1

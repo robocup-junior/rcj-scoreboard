@@ -319,11 +319,21 @@ def test_saving_places_the_blocks_on_the_right_days(host_client, three_days):
     form = host_client.get(_url("days", three_days)).context["form"]
     response = _days_post(host_client, three_days, form.initial["blocks"])
     assert response.status_code == 302
-    blocks = list(
-        three_days.event_blocks.order_by("date", "starts_at").values_list(
-            "name", "date", "starts_at", "ends_at", "kind", "grid_after", "leagues"
+    import zoneinfo
+
+    tz = zoneinfo.ZoneInfo(three_days.timezone)
+    blocks = [
+        (
+            e.name,
+            e.starts_at.astimezone(tz).date(),
+            e.starts_at.astimezone(tz).time(),
+            e.ends_at.astimezone(tz).time(),
+            e.kind,
+            e.grid_after,
+            e.leagues.first(),
         )
-    )
+        for e in three_days.team_events.order_by("starts_at")
+    ]
     assert blocks == [
         (
             "Opening ceremony",
@@ -374,9 +384,9 @@ def test_saving_places_the_blocks_on_the_right_days(host_client, three_days):
 
 
 def test_saving_twice_adds_nothing_and_a_hand_made_lunch_counts(host_client, three_days):
-    from core.models import EventBlock
+    from core.tests.factories import make_event_block
 
-    EventBlock.objects.create(
+    make_event_block(
         tournament=three_days,
         name="Meal",
         date=datetime.date(2026, 7, 2),
@@ -387,11 +397,11 @@ def test_saving_twice_adds_nothing_and_a_hand_made_lunch_counts(host_client, thr
     form = host_client.get(_url("days", three_days)).context["form"]
     assert len(form.initial["blocks"]) == 4  # the 2 July lunch is already there
     _days_post(host_client, three_days, form.initial["blocks"])
-    count = three_days.event_blocks.count()
+    count = three_days.team_events.count()
     again = host_client.get(_url("days", three_days)).context["form"]
     assert again.initial["blocks"] == []
     _days_post(host_client, three_days, [])
-    assert three_days.event_blocks.count() == count == 5
+    assert three_days.team_events.count() == count == 5
 
 
 def test_unticked_blocks_are_not_created_and_hours_save_alone(host_client, three_days):
@@ -402,7 +412,7 @@ def test_unticked_blocks_are_not_created_and_hours_save_alone(host_client, three
         datetime.time(8, 30),
         datetime.time(17),
     )
-    assert not three_days.event_blocks.exists()
+    assert not three_days.team_events.exists()
 
 
 @pytest.mark.parametrize(
@@ -422,7 +432,7 @@ def test_bad_days_re_render_without_saving(host_client, three_days, bad):
         )
     )
     assert response.status_code == 400
-    assert not three_days.event_blocks.exists()
+    assert not three_days.team_events.exists()
 
 
 def test_a_tournament_without_a_template_has_no_blocks_to_add(host_client, tournament):

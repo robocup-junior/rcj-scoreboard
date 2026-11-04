@@ -253,6 +253,7 @@ class NotifyManageView(View):
                 else:
                     optin.reminders, optin.changes = reminders, changes
                     if not optin.active:  # they chose to switch it back on themselves
+                        optins.forget_pending(optin)
                         optin.opted_out_at = None
                         optin.opted_in_at = timezone.now()
                         optin.source = NotificationOptIn.Source.SELF

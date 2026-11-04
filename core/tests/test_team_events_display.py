@@ -178,3 +178,18 @@ def test_a_mixed_league_and_sport_event_shows_on_every_audience_team_once(
     assert "Joint recap" not in titles(team_schedule(bystander))
     dashboard = client.get(reverse("tournament:dashboard", kwargs={"slug": tournament.slug}))
     assert dashboard.content.decode().count("Joint recap") == 1
+
+
+def test_team_schedule_follows_the_scope_whole_competition_discipline_league_team(
+    tournament, league, team
+):
+    rescue = LeagueFactory(tournament=tournament, league_type="rescue", abbrev="RES")
+    make(tournament, name="Opening", hour=8)  # nothing selected: the whole competition
+    make(tournament, name="Soccer talk", hour=9, disciplines="soccer")
+    make(tournament, name="Rescue talk", hour=9, disciplines="rescue")
+    make(tournament, name="League talk", hour=11, leagues=[league])
+    make(tournament, name="Other league", hour=11, leagues=[rescue])
+    make(tournament, name="Group", hour=12, teams=[team, TeamFactory(league=rescue)])
+    make(tournament, name="Lunch", hour=13, kind="lunch")  # venue kinds stay off the schedule
+    shown = sorted(r.title for r in team_schedule(team)["upcoming"] + team_schedule(team)["past"])
+    assert shown == ["Group", "League talk", "Opening", "Soccer talk"]

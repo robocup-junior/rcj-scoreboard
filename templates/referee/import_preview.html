@@ -67,6 +67,17 @@
       {% endif %}
     </div>
   {% endif %}
+  {% if unlinks %}
+    <div class="confirm-box" role="alert">
+      <h3>&#9888; {{ unlinks|length }} linked account{{ unlinks|length|pluralize }} would be unlinked</h3>
+      <p class="small mb-1">The login email cell is blank for {% for name in unlinks %}<strong>{{ name }}</strong>{% if not forloop.last %}, {% endif %}{% endfor %}. Their account would lose its link to this referee. Without the tick below, the account stays linked and the rest of the row still imports.</p>
+      {% if not has_errors %}
+        <label class="d-flex gap-2 align-items-center small">
+          <input type="checkbox" name="confirm_unlink" id="confirm-unlink"> Yes, unlink {% if unlinks|length == 1 %}this account{% else %}these {{ unlinks|length }} accounts{% endif %}
+        </label>
+      {% endif %}
+    </div>
+  {% endif %}
   {% if affiliation_conflicts %}
     <div class="confirm-box" role="alert">
       <h3>&#9888; {{ affiliation_conflicts|length }} assigned referee{{ affiliation_conflicts|length|pluralize }} would conflict with a team</h3>

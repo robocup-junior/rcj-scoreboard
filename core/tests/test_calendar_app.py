@@ -1,0 +1,335 @@
+"""The tournament calendar page: its data, the chip filters, the list view, the old URLs."""
+
+import datetime
+import json
+import re
+
+import pytest
+from django.urls import reverse
+
+from core.calendar_filters import event_state, match_state, parse
+from core.models import TeamEvent
+from core.tests.factories import LeagueFactory, StageFactory, TeamFactory
+from soccer.tests.factories import MatchFactory
+from soccer.tests.scheduling_helpers import at, open_field, slot_25
+
+pytestmark = pytest.mark.django_db
+
+MIN25 = datetime.timedelta(minutes=25)
+
+
+def page(tournament, **query):
+    base = reverse("tournament:calendar", kwargs={"slug": tournament.slug})
+    return base + ("?" + "&".join(f"{k}={v}" for k, v in query.items()) if query else "")
+
+
+def data_of(response):
+    html = response.content.decode()
+    raw = re.search(r'<script id="cal-data" type="application/json">(.*?)</script>', html, re.S)
+    return json.loads(raw.group(1))
+
+
+def event(tournament, *, teams=(), leagues=(), disciplines="", hour=14, **fields):
+    row = TeamEvent.objects.create(
+        tournament=tournament,
+        disciplines=disciplines,
+        **{
+            "name": "Event",
+            "kind": "briefing",
+            "starts_at": at(tournament, hour),
+            "ends_at": at(tournament, hour, 30),
+            "place": "Hall",
+            "visibility": "published",
+            **fields,
+        },
+    )
+    row.teams.set(teams)
+    row.leagues.set(leagues)
+    return row
+
+
+def _world(tournament, league, stage):
+    slot_25(tournament)
+    w = type("W", (), {})()
+    w.t, w.ir = tournament, league
+    w.rescue = LeagueFactory(
+        tournament=tournament, abbrev="RMZ", name="Rescue Maze", league_type="rescue"
+    )
+    w.vis = LeagueFactory(tournament=tournament, abbrev="VIS", name="Vision", league_type="soccer")
+    vstage = StageFactory(league=w.vis, name="Round 1", stage_type="round_robin")
+    w.alpha, w.beta = (
+        TeamFactory(league=league, name="Alpha"),
+        TeamFactory(league=league, name="Beta"),
+    )
+    w.gamma, w.delta = (
+        TeamFactory(league=w.vis, name="Gamma"),
+        TeamFactory(league=w.vis, name="Delta"),
+    )
+    w.rho = TeamFactory(league=w.rescue, name="Rho")
+    w.f1 = open_field(tournament, name="Table 1")
+    w.f2 = open_field(tournament, name="Table 2")
+    w.m1 = MatchFactory(
+        stage=stage,
+        home_team=w.alpha,
+        away_team=w.beta,
+        field=w.f1,
+        scheduled_start=at(tournament, 9),
+        duration=MIN25,
+    )
+    w.m2 = MatchFactory(
+        stage=vstage,
+        home_team=w.gamma,
+        away_team=w.delta,
+        field=w.f2,
+        scheduled_start=at(tournament, 9, 25),
+        duration=MIN25,
+    )
+    return w
+
+
+@pytest.fixture
+def w(tournament, league, stage):
+    return _world(tournament, league, stage)
+
+
+# --- the data and the page ------------------------------------------------------------------
+
+
+def test_the_new_page_renders_with_its_data(host_client, w):
+    response = host_client.get(page(w.t))
+    assert response.status_code == 200
+    html = response.content.decode()
+    assert 'id="cal-app"' in html and "js/calendar_app.js" in html and "cal-page" not in html
+    data = data_of(response)
+    assert data["days"][0]["date"] == w.t.start_date.isoformat()
+    assert {t["name"] for t in data["tables"]} == {"Table 1", "Table 2"}
+    assert {m["code"] for m in data["matches"]} == {w.m1.code, w.m2.code}
+    mine = next(m for m in data["matches"] if m["id"] == w.m1.pk)
+    assert (mine["start"], mine["dur"], mine["table"], mine["edit"]) == (540, 25, w.f1.pk, True)
+    assert mine["url"].endswith(f"/matches/{w.m1.code}/schedule/") or "schedule" in mine["url"]
+
+
+def test_every_event_day_is_in_the_data_for_a_long_tournament(host_client, w):
+    w.t.end_date = w.t.start_date + datetime.timedelta(days=5)
+    w.t.save()
+    data = data_of(host_client.get(page(w.t)))
+    assert len(data["days"]) == 6
+    html = host_client.get(page(w.t)).content.decode()
+    assert "Tournament (all 6 days)" in html
+
+
+def test_grid_lines_follow_each_leagues_slot_length(host_client, w):
+    from soccer.models import LeagueScheduleOverrides as LeagueScheduleOverride
+
+    LeagueScheduleOverride.objects.update_or_create(
+        league=w.rescue, defaults={"match_duration": datetime.timedelta(minutes=14)}
+    )
+    data = data_of(host_client.get(page(w.t)))
+    slots = {lg["abbrev"]: lg["slot"] for lg in data["leagues"]}
+    assert slots["RMZ"] == 14 and slots["IR"] == 25 and slots["VIS"] == 25
+    # The anchor is the earliest table opening of the day (09:00).
+    ir = next(lg for lg in data["leagues"] if lg["abbrev"] == "IR")
+    assert ir["anchors"][w.t.start_date.isoformat()] == 540
+
+
+def test_disciplines_are_listed_rescue_onstage_soccer(host_client, w):
+    LeagueFactory(tournament=w.t, abbrev="ONS", league_type="onstage")
+    html = host_client.get(page(w.t)).content.decode()
+    chips = re.findall(r'data-chip="d:(\w+)"', html)
+    assert chips == ["rescue", "onstage", "soccer"]
+    assert [d["key"] for d in data_of(host_client.get(page(w.t)))["disciplines"]] == chips
+
+
+def test_test_tables_and_blocked_ranges_are_in_the_data(host_client, w):
+    held = event(
+        w.t, name="Cabling", kind="blocked", grid_after="restart", field=w.f2, place="", hour=10
+    )
+    data = data_of(host_client.get(page(w.t)))
+    table = next(t for t in data["tables"] if t["id"] == w.f2.pk)
+    assert table["test"] is False and table["windows"]  # test flag arrives with step 5
+    blocked = next(e for e in data["events"] if e["id"] == held.pk)
+    assert blocked["table"] == w.f2.pk and blocked["segments"][0]["start"] == 600
+
+
+def test_event_scope_kinds_and_wide_bands_are_in_the_data(host_client, w):
+    event(w.t, name="Lunch", kind="lunch", hour=12)
+    event(w.t, name="Soccer briefing", disciplines="soccer", hour=13)
+    event(w.t, name="IR briefing", leagues=[w.ir], hour=15)
+    event(w.t, name="Interview", teams=[w.alpha], hour=16)
+    event(w.t, name="Jury", teams=[w.alpha, w.beta], hour=17)
+    data = data_of(host_client.get(page(w.t)))
+    kinds = {e["name"]: e["scope"]["kind"] for e in data["events"]}
+    assert kinds == {
+        "Lunch": "competition",
+        "Soccer briefing": "discipline",
+        "IR briefing": "league",
+        "Interview": "team",
+        "Jury": "group",
+    }
+
+
+def test_the_page_is_cut_to_the_leagues_the_caller_may_see(client_for, w):
+    event(w.t, name="Rescue only", leagues=[w.rescue])
+    event(w.t, name="Everyone")
+    data = data_of(client_for("rescue.committee").get(page(w.t)))
+    assert {lg["abbrev"] for lg in data["leagues"]} == {"RMZ"}
+    assert data["matches"] == []
+    assert {e["name"] for e in data["events"]} == {"Rescue only", "Everyone"}
+    assert all(not m["edit"] for m in data["matches"])
+    # Nobody sees the staff text.
+    event(w.t, name="Jury", staff="Jury 2: private")
+    assert "Jury 2: private" not in client_for("rescue.committee").get(page(w.t)).content.decode()
+
+
+def test_an_archived_tournament_shows_the_calendar_without_edit_rights(host_client, w):
+    w.t.is_archived = True
+    w.t.save()
+    data = data_of(host_client.get(page(w.t)))
+    assert data["archived"] and not data["canAdd"]
+    assert all(not m["edit"] for m in data["matches"])
+
+
+def test_the_data_endpoint_is_the_same_dataset(host_client, w):
+    r = host_client.get(reverse("tournament:calendar_data", kwargs={"slug": w.t.slug}))
+    assert r.status_code == 200
+    assert r.json() == data_of(host_client.get(page(w.t)))
+
+
+# --- the filters ----------------------------------------------------------------------------
+
+
+def test_chip_states_come_from_the_query_and_hide_list_rows(host_client, w):
+    html = host_client.get(
+        page(w.t, view="list", hide=f"l:{w.ir.pk}", grey="d:rescue")
+    ).content.decode()
+    assert re.search(rf'data-chip="l:{w.ir.pk}"[^>]*data-state="hide"', html)
+    assert (
+        re.search(r'data-chip="d:rescue"[^>]*data-state="grey"', html)
+        or 'data-chip="d:rescue"' not in html
+    )
+    row = html.split(f'data-item="match:{w.m1.pk}"')[1].split(">")[0]
+    assert "hidden" in row
+    other = html.split(f'data-item="match:{w.m2.pk}"')[1].split(">")[0]
+    assert "hidden" not in other
+
+
+def test_the_team_filter_keeps_the_teams_matches_and_the_events_tied_to_it(host_client, w):
+    mine = event(w.t, name="Alpha interview", teams=[w.alpha], hour=10)
+    league_wide = event(w.t, name="IR briefing", leagues=[w.ir], hour=11)
+    soccer_wide = event(w.t, name="Soccer briefing", disciplines="soccer", hour=12)
+    everyone = event(w.t, name="Lunch", kind="lunch", hour=13)
+    theirs = event(w.t, name="Gamma interview", teams=[w.gamma], hour=14)
+    rescue_only = event(w.t, name="Rescue briefing", disciplines="rescue", hour=15)
+    html = host_client.get(page(w.t, view="list", team=w.alpha.pk)).content.decode()
+
+    def state(item):
+        return re.search(rf'data-item="{item}" data-state="(\w+)"', html).group(1)
+
+    assert state(f"match:{w.m1.pk}") == "show"  # the team's own match
+    assert state(f"match:{w.m2.pk}") == "grey"  # other teams' matches are greyed
+    for kept in (mine, league_wide, soccer_wide, everyone):
+        assert state(f"event:{kept.pk}") == "show", kept.name
+    for dimmed in (theirs, rescue_only):
+        assert state(f"event:{dimmed.pk}") == "grey", dimmed.name
+    hidden = host_client.get(
+        page(w.t, view="list", team=w.alpha.pk, others="hide")
+    ).content.decode()
+    assert re.search(rf'data-item="match:{w.m2.pk}" data-state="hide"', hidden)
+
+
+def test_filter_rules_in_python_match_the_documented_semantics(w):
+    leagues = {1: {"id": 1, "discipline": "soccer"}, 2: {"id": 2, "discipline": "rescue"}}
+    teams = {10: {"league": 1}, 20: {"league": 2}}
+    state = parse(
+        type(
+            "Q",
+            (),
+            {
+                "getlist": lambda s, k: {"hide": ["d:rescue"], "grey": ["l:1"], "team": []}.get(
+                    k, []
+                ),
+                "get": lambda s, k, d=None: d,
+            },
+        )()
+    )
+    soccer = {"league": 1, "homeTeam": 10, "awayTeam": None}
+    maze = {"league": 2, "homeTeam": 20, "awayTeam": None}
+    assert (
+        match_state(state, soccer, leagues) == "grey"
+        and match_state(state, maze, leagues) == "hide"
+    )
+    both = {
+        "scope": {
+            "kind": "discipline",
+            "disciplines": ["soccer", "rescue"],
+            "leagues": [],
+            "teams": [],
+        }
+    }
+    assert event_state(state, both, leagues, teams) == "grey"  # the best of its teams' states
+    rescue = {
+        "scope": {"kind": "discipline", "disciplines": ["rescue"], "leagues": [], "teams": []}
+    }
+    assert event_state(state, rescue, leagues, teams) == "hide"
+    everyone = {"scope": {"kind": "competition", "disciplines": [], "leagues": [], "teams": []}}
+    assert event_state(state, everyone, leagues, teams) == "show"
+
+
+def test_an_old_league_link_hides_the_other_leagues(host_client, w):
+    html = host_client.get(
+        page(w.t, view="day", date=w.t.start_date.isoformat(), league=w.ir.pk)
+    ).content.decode()
+    assert re.search(rf'data-chip="l:{w.vis.pk}"[^>]*data-state="hide"', html)
+    assert re.search(rf'data-chip="l:{w.ir.pk}"[^>]*data-state="show"', html)
+    assert f'data-day="{w.t.start_date.isoformat()}"' in html
+
+
+# --- the list view --------------------------------------------------------------------------
+
+
+def test_the_list_is_chronological_per_day_with_a_checkbox_per_row(host_client, w):
+    event(w.t, name="Opening", kind="ceremony", hour=8)
+    html = host_client.get(page(w.t, view="list")).content.decode()
+    assert 'data-view="list"' in html
+    order = [m.group(1) for m in re.finditer(r'data-item="(\w+:\d+)"', html)]
+    first_event = next(i for i, k in enumerate(order) if k.startswith("event:"))
+    assert first_event < order.index(f"match:{w.m1.pk}") < order.index(f"match:{w.m2.pk}")
+    assert html.count("data-row-select") >= 3  # events and matches can be selected
+    assert "Select all" in html and "Select area" in html
+
+
+def test_the_list_hides_the_checkbox_where_the_caller_cannot_edit(client_for, w):
+    html = client_for("rescue.committee").get(page(w.t, view="list")).content.decode()
+    assert f"match:{w.m1.pk}" not in html
+
+
+def test_the_calendar_list_toggle_is_a_plain_view_switch(host_client, w):
+    html = host_client.get(page(w.t)).content.decode()
+    assert 'data-view-btn="calendar"' in html and 'data-view-btn="list"' in html
+    assert 'data-level-btn="blocks"' in html and 'data-level-btn="every"' in html
+
+
+# --- the old URLs ---------------------------------------------------------------------------
+
+
+def test_the_classic_renderer_stays_for_painting_and_picking(host_client, w):
+    html = host_client.get(
+        page(w.t, classic=1, view="day", date=w.t.start_date.isoformat())
+    ).content.decode()
+    assert "cal-page" in html and "cal-app" not in html
+    pick = host_client.get(
+        page(w.t, view="day", date=w.t.start_date.isoformat(), pick=w.m1.code)
+    ).content.decode()
+    assert "cal-page" in pick
+    paint = host_client.get(page(w.t, paint=f"field:{w.f1.pk}")).content.decode()
+    assert "cal-page" in paint
+
+
+def test_old_view_links_still_work(host_client, w):
+    for query in ({"view": "week"}, {"view": "day", "date": "2000-01-01"}, {"view": "list"}):
+        assert host_client.get(page(w.t, **query)).status_code == 200
+
+
+def test_the_events_page_redirects_to_the_list(host_client, w):
+    r = host_client.get(reverse("tournament:team_event_list", kwargs={"slug": w.t.slug}))
+    assert r.status_code == 302 and r["Location"] == page(w.t, view="list")

@@ -14,7 +14,8 @@ from dataclasses import dataclass, field
 
 from django.utils import timezone
 
-from core.models import EventBlock
+from core.models import TeamEvent
+from core.team_events import venue_events
 from soccer.conflicts import conflict_map
 from soccer.importance import ImportanceContext, match_importance
 from soccer.models import (
@@ -229,15 +230,8 @@ def build_snapshot(tournament, scope: dict, mode: str) -> Snapshot:
         fixed_count[row.referee_id] = fixed_count.get(row.referee_id, 0) + 1
 
     lunch = [
-        LunchWindow(
-            datetime.datetime.combine(b.date, b.starts_at, tzinfo=tz),
-            datetime.datetime.combine(b.date, b.ends_at, tzinfo=tz),
-            league_id,
-        )
-        for b in EventBlock.objects.filter(
-            tournament=tournament, kind=EventBlock.Kind.LUNCH
-        ).prefetch_related("leagues")
-        for league_id in sorted(b.league_ids) or [None]
+        LunchWindow(row.starts_at.astimezone(tz), row.ends_at.astimezone(tz), league_id)
+        for row, league_id in venue_events(tournament, [TeamEvent.Kind.LUNCH])
     ]
 
     weights = Weights(

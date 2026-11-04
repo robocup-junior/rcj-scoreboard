@@ -1,15 +1,18 @@
 """Place a setup template's event blocks on a tournament's days (#310 W3).
 
-The blocks are plain ``EventBlock`` rows, edited afterwards on the Event blocks page. Placing
+The blocks are venue-level calendar events (``TeamEvent`` rows of a venue kind, for the whole
+competition), edited afterwards on the calendar. Placing
 is idempotent: a block already there (same name, day and start) or a second lunch on a day
 that has one is reported as present and never duplicated.
 """
 
 import datetime
+import zoneinfo
 from dataclasses import dataclass
 
-from core.models import EventBlock
+from core.models import TeamEvent
 from core.setup_templates import BlockSpec, SetupTemplate, day_numbers
+from core.team_event_models import VENUE_KINDS
 
 
 @dataclass(frozen=True)
@@ -28,6 +31,11 @@ class PlannedBlock:
     @property
     def label(self) -> str:
         return f"{self.spec.name}, {self.date:%a %d %b}, {self.start:%H:%M}-{self.end:%H:%M}"
+
+
+def venue_events(tournament):
+    """The venue-level events of a tournament (the old "event blocks"), in time order."""
+    return tournament.team_events.filter(kind__in=VENUE_KINDS).order_by("starts_at")
 
 
 def event_days(tournament) -> list[datetime.date]:
@@ -66,44 +74,57 @@ def plan_blocks(tournament, template: SetupTemplate | None) -> list[PlannedBlock
         return []
     days = event_days(tournament)
     origin = day_start(tournament, template)
-    present = list(tournament.event_blocks.filter(leagues__isnull=True))
+    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    present = [
+        (e.name, e.kind, e.starts_at.astimezone(tz))
+        for e in venue_events(tournament).filter(
+            leagues__isnull=True, teams__isnull=True, disciplines=""
+        )
+    ]
     planned = []
     for spec in template.blocks:
         start, end = _resolve(spec.start, origin), _resolve(spec.end, origin)
         for number in day_numbers(spec.day, len(days)):
             date = days[number - 1]
             exists = any(
-                b.date == date
+                local.date() == date
                 and (
-                    (b.name == spec.name and b.starts_at == start)
-                    or (spec.kind == EventBlock.Kind.LUNCH and b.kind == EventBlock.Kind.LUNCH)
+                    (name == spec.name and local.time().replace(tzinfo=None) == start)
+                    or (spec.kind == TeamEvent.Kind.LUNCH and kind == TeamEvent.Kind.LUNCH)
                 )
-                for b in present
+                for name, kind, local in present
             )
             planned.append(PlannedBlock(spec, date, exists, start, end))
     planned.sort(key=lambda p: (p.date, p.start))
     return planned
 
 
-def create_blocks(tournament, planned: list[PlannedBlock]) -> list[EventBlock]:
+def create_blocks(tournament, planned: list[PlannedBlock]) -> list[TeamEvent]:
     """Create the blocks that do not exist yet, one row at a time (each reaches the audit log).
 
     The caller holds the tournament lock inside its transaction.
     """
     created = []
+    tz = zoneinfo.ZoneInfo(tournament.timezone)
     for item in planned:
         if item.exists:
             continue
         spec = item.spec
         created.append(
-            EventBlock.objects.create(
+            TeamEvent.objects.create(
                 tournament=tournament,
                 name=spec.name,
-                date=item.date,
-                starts_at=item.start,
-                ends_at=item.end,
+                starts_at=datetime.datetime.combine(item.date, item.start, tzinfo=tz),
+                ends_at=datetime.datetime.combine(item.date, item.end, tzinfo=tz),
                 kind=spec.kind,
                 grid_after=spec.grid_after,
+                # As the old event blocks: public, except a soft block (staff only).
+                visibility=(
+                    TeamEvent.Visibility.INTERNAL
+                    if spec.kind == TeamEvent.Kind.SOFT
+                    else TeamEvent.Visibility.PUBLISHED
+                ),
+                info_only=spec.kind == TeamEvent.Kind.INFO,
             )
         )
     return created

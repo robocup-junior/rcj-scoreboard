@@ -6,8 +6,8 @@ import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
 
-from core.models import EventBlock, StaffGrant
-from core.tests.factories import FieldFactory, UserFactory
+from core.models import StaffGrant
+from core.tests.factories import FieldFactory, UserFactory, make_event_block
 from soccer.models import FieldAvailability, Match
 from soccer.table_swap import (
     MOVED,
@@ -152,13 +152,13 @@ def test_move_also_closes_later_days_of_the_broken_table(tournament, stage):
 def test_a_soft_warning_needs_the_hosts_confirmation_per_match(tournament, stage, tables):
     broken, spare = tables
     warned = _on(stage, broken, 10)
-    EventBlock.objects.create(
+    make_event_block(
         tournament=tournament,
         name="Avoid",
         date=tournament.start_date,
         starts_at=datetime.time(10),
         ends_at=datetime.time(10, 25),
-        kind=EventBlock.Kind.SOFT,
+        kind="soft",
     )
     plan = _swap(tournament, broken, spare, apply=True)
     assert plan.rows[0].status == NEEDS_CONFIRM
@@ -280,13 +280,13 @@ def test_page_preview_then_apply(client, tournament, stage, tables, host):
 def test_page_asks_per_match_and_leaves_unconfirmed_ones(client, tournament, stage, tables, host):
     broken, spare = tables
     asked = _on(stage, broken, 10)
-    EventBlock.objects.create(
+    make_event_block(
         tournament=tournament,
         name="Avoid",
         date=tournament.start_date,
         starts_at=datetime.time(10),
         ends_at=datetime.time(10, 25),
-        kind=EventBlock.Kind.SOFT,
+        kind="soft",
     )
     client.force_login(host)
     html = client.post(

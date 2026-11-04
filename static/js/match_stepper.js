@@ -15,8 +15,8 @@
   // double press; the server ignores a missing or odd value.
   document.addEventListener("submit", function (event) {
     var input = event.target.querySelector && event.target.querySelector("[data-device-time]");
-    // The conflict page keeps the clock of the first press (data-device-time-keep) when it has one.
-    if (input && !(input.hasAttribute("data-device-time-keep") && input.value)) {
+    // On the conflict page "Keep mine" uses my_device_submitted_at instead; this one is the save's own.
+    if (input) {
       input.value = new Date().toISOString();
     }
   });

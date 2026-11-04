@@ -14,7 +14,7 @@ from core.ical import blocks as ical_blocks
 from core.ical import team as ical_team
 from core.ical import team_events as ical_team_events
 from core.ical.export import ExportRequest
-from core.models import EventBlock, TeamEvent
+from core.models import TeamEvent
 from core.notifications.items import soccer_team_items
 from core.team_events import public_events
 from core.team_events_notify import team_event_items
@@ -25,6 +25,7 @@ from core.tests.factories import (
     StageFactory,
     TeamFactory,
     UserFactory,
+    make_event_block,
 )
 from soccer import ical as soccer_ical
 from soccer import publishing
@@ -145,10 +146,10 @@ def _event(w, *, visibility):
 
 
 def _block(w, *, public):
-    return EventBlock.objects.create(
+    return make_event_block(
         tournament=w["t"],
         name="Welcome note",
-        kind=EventBlock.Kind.INFO,
+        kind="info",
         date=START.date(),
         starts_at=dt.time(9),
         ends_at=dt.time(9, 30),
@@ -234,12 +235,12 @@ def _staff_texts(w, kind, obj):
         return [f"{m.home_label} v {m.away_label}" for m in page.context["upcoming_matches"]]
     if kind == "event":
         html = client.get(
-            reverse("tournament:team_event_list", kwargs={"slug": slug})
+            reverse("tournament:calendar", kwargs={"slug": slug}) + "?view=list"
         ).content.decode()
         return [obj.name] if obj.name in html else []
     if kind == "block":
         html = client.get(
-            reverse("tournament:event_block_list", kwargs={"slug": slug})
+            reverse("tournament:calendar", kwargs={"slug": slug}) + "?view=list"
         ).content.decode()
         return [obj.name] if obj.name in html else []
     page = client.get(

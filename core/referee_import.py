@@ -821,8 +821,16 @@ def _check_notify_consent(row: ParsedRow, tournament) -> None:
         )
         row.data["notify_consent"] = False
         return
-    from core.notifications.optin import has_active_optin
+    from core.notifications.optin import has_active_optin, has_opted_out
 
+    if has_opted_out(tournament, email):
+        # Only the host can switch emails back on, on the person's page (never by a re-import).
+        row.warnings["notify_consent"] = (
+            "Schedule emails not switched on: this address opted out. Only the host can switch "
+            "them on again, on the referee's page."
+        )
+        row.data["notify_consent"] = False
+        return
     if not has_active_optin(tournament, email):
         row.diff["notify_consent"] = "no → yes (schedule emails)"
 

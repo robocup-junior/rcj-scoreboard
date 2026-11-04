@@ -400,6 +400,29 @@ def test_team_feed_shows_info_blocks_only_when_public(world):
     assert "Soft thing" not in names
 
 
+# --- scoped events in the team feed (the merged calendar events) -------------------------
+
+
+def test_team_feed_follows_the_scope_and_keeps_the_old_block_uid(world):
+    _team_event(world, "Opening briefing", "teams")  # the whole competition
+    _team_event(world, "Soccer talk", "teams", disciplines="soccer")
+    _team_event(world, "Rescue talk", "teams", disciplines="rescue")
+    _team_event(world, "Draft talk", "draft", disciplines="soccer")
+    _team_event(
+        world,
+        "Lunch",
+        "teams",
+        kind="lunch",
+        external_ref={"event_block_id": 77},
+    )
+    _team_event(world, "Soft thing", "teams", kind="soft")
+    _, events = feed(team_link(world))
+    by_name = {str(e["SUMMARY"]): e for e in events}
+    assert {"Opening briefing", "Soccer talk", "Lunch"} <= set(by_name)
+    assert not {"Rescue talk", "Draft talk", "Soft thing"} & set(by_name)
+    assert "block-77@" in str(by_name["Lunch"]["UID"])  # a migrated block keeps its UID
+
+
 # --- team events in personal feeds (U011) ---------------------------------------------------
 
 

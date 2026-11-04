@@ -29,7 +29,7 @@ from core.actions import (
 )
 from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
 from core.models import Field
-from core.nav import append_next
+from core.nav import append_next, safe_next_url
 from core.roles import Cap
 from soccer import warnings as registry
 from soccer.importance import ImportanceContext, match_importance
@@ -217,6 +217,8 @@ class _AutoplaceReport:
     reset: bool = False
     # Who has no free meal slot in a lunch window after the run.
     lunch_missed: list[str] = field(default_factory=list)
+    # Event overlaps the run accepted or avoided, one line per match.
+    event_notes: list[str] = field(default_factory=list)
     # ``[name, match count]`` per referee used: the workload the run leaves.
     referee_loads: list[list] = field(default_factory=list)
     # Matches with no time that were cancelled: why "nothing left to place" can be true.
@@ -491,12 +493,21 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
                 placed=[_proposed_row(p, tz_name, ctx)._asdict() for p in result.placed],
                 reset=reset,
                 lunch_missed=list(result.lunch_missed),
+                event_notes=list(result.event_notes),
                 referee_loads=[list(load) for load in result.referee_loads],
                 cancelled_remaining=Match.objects.filter(
                     stage=self.stage, status=Match.Status.CANCELLED, scheduled_start__isnull=True
                 ).count(),
             )
         )
+        if back := safe_next_url(request):
+            # Sent here from the stage's fixtures page: say what happened there, and go back.
+            n_left = len(result.unplaced)
+            text = f"Auto-placed {result.placed_count} match{pluralize(result.placed_count, 'es')}."
+            if n_left:
+                text += f" {n_left} could not be placed; place them by hand or see Progress."
+            (messages.warning if n_left else messages.success)(request, text)
+            return redirect(back)
         # Progress shows what was placed and what's next; no flash, the report panel says it.
         return redirect(self.url("soccer:stage_progress"))
 

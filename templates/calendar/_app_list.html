@@ -1,0 +1,26 @@
+{# The list view: one chronological list per day. Rows carry data-item, so the browser's filters and selection work on them. #}
+{% for day_rows in rows %}
+  <section class="cal2-day" data-list-day="{{ day_rows.day.date }}">
+    <h3 class="cal2-dayh">{{ day_rows.day.full }} <span class="cal2-muted">{{ day_rows.rows|length }} item{{ day_rows.rows|length|pluralize }}</span></h3>
+    {% if day_rows.rows %}
+    <ul class="cal2-rows">
+      {% for row in day_rows.rows %}
+        <li class="cal2-row cal2-row-{{ row.kind }}{% if row.state == 'grey' %} is-grey{% endif %}" data-item="{{ row.item }}" data-state="{{ row.state }}"{% if row.state == "hide" %} hidden{% endif %}{% if row.hue is not None %} style="--lh:{{ row.hue }}"{% endif %}>
+          {% if row.selectable or row.data.edit %}
+            <input type="checkbox" data-row-select aria-label="Select {{ row.title }}">
+          {% else %}<span class="cal2-nocheck"></span>{% endif %}
+          <span class="cal2-time">{{ row.time }}</span>
+          <span class="cal2-kind">{% if row.kind == "event" %}Event{% elif row.kind == "run" %}Run{% else %}Match{% endif %}</span>
+          <span class="cal2-title">
+            {% if row.url %}<a href="{{ row.url }}{% if row.kind == 'event' %}?next={{ return_to|urlencode }}{% endif %}">{{ row.title }}</a>{% else %}{{ row.title }}{% endif %}
+            <span class="cal2-muted">{{ row.detail }}</span>
+          </span>
+          <span class="cal2-where">{{ row.where }}</span>
+          <span class="cal2-scope">{% if row.kind == "event" %}<span class="cal2-sb">{{ row.selected_scope }}</span>{% if row.data.draft %} <span class="cal2-pill">draft</span>{% endif %}{% if row.data.info %} <span class="cal2-pill">info only</span>{% endif %}{% if row.data.conflicts %} <span class="cal2-pill warn">{{ row.data.conflicts }} conflict{{ row.data.conflicts|pluralize }}</span>{% endif %}{% else %}{{ row.league }}{% if row.data.pending %} <span class="cal2-pill">to be paired</span>{% endif %}{% endif %}</span>
+        </li>
+      {% endfor %}
+    </ul>
+    {% else %}<p class="cal2-muted px-3">Nothing planned.</p>{% endif %}
+  </section>
+{% endfor %}
+{% if not total_rows %}<p class="cal2-muted">Nothing on the calendar yet.</p>{% endif %}

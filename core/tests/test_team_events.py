@@ -191,7 +191,7 @@ def test_save_creates_with_links_and_audits(tournament, league, team):
     assert entries.filter(action=LogEntry.Action.UPDATE).exists()
 
 
-def test_save_refuses_bad_times_foreign_rows_and_empty_publish(tournament, league, team):
+def test_save_refuses_bad_times_foreign_rows_and_a_nowhere_publish(tournament, league, team):
     foreign_team = TeamFactory(league=LeagueFactory(tournament=TournamentFactory()))
     foreign_field = FieldFactory(tournament=foreign_team.league.tournament)
     foreign_ref = RefereeFactory(tournament=foreign_team.league.tournament)
@@ -201,8 +201,8 @@ def test_save_refuses_bad_times_foreign_rows_and_empty_publish(tournament, leagu
         {"leagues": [foreign_team.league]},
         {"field": foreign_field},
         {"staff_referees": [foreign_ref]},
-        {"visibility": "published"},  # for nobody
         {"visibility": "published", "teams": [team], "place": ""},  # nowhere
+        {"kind": "blocked", "teams": [team], "grid_after": "restart"},  # a venue kind, one team
     ):
         with pytest.raises(TeamEventError):
             save_team_event(tournament, data(tournament, **bad))
@@ -285,9 +285,9 @@ def test_archived_tournament_refuses_every_writer(tournament, team):
     assert event.status == "scheduled" and TeamEvent.objects.count() == 1
 
 
-def test_set_visibility_refuses_a_batch_with_an_event_for_nobody(tournament, team):
+def test_set_visibility_refuses_a_batch_with_an_event_without_a_place(tournament, team):
     good = make(tournament, teams=[team])
-    nobody = make(tournament, name="Nobody")
+    nobody = make(tournament, name="Nowhere", place="")
     with pytest.raises(TeamEventError):
         set_visibility(tournament, [good, nobody], "published")
     good.refresh_from_db()

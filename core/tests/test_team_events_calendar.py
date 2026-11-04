@@ -18,7 +18,9 @@ SECRET = "Jury 2: private note"
 
 def url(tournament, **query):
     base = reverse("tournament:calendar", kwargs={"slug": tournament.slug})
-    return base + ("?" + "&".join(f"{k}={v}" for k, v in query.items()) if query else "")
+    # These tests are about the classic renderer (the new page is tested in test_calendar_app.py).
+    query = {"classic": 1, **query}
+    return base + "?" + "&".join(f"{k}={v}" for k, v in query.items())
 
 
 def day(tournament):

@@ -478,8 +478,8 @@ def test_the_conflict_page_carries_the_device_time_through_keep_mine(scorer_clie
     )
     assert stale.status_code == 409
     page = stale.content.decode()
-    assert 'name="device_submitted_at" value="2026-11-03T12:05:09+00:00"' in page
-    assert "data-device-time-keep" in page
+    assert 'name="my_device_submitted_at" value="2026-11-03T12:05:09+00:00"' in page
+    assert 'name="device_submitted_at" value=""' in page
     match.refresh_from_db()
     assert match.device_submitted_at is None  # the lost entry stored nothing
     # "Keep mine" posts the page's form: the first press's clock, not a new one.
@@ -489,7 +489,8 @@ def test_the_conflict_page_carries_the_device_time_through_keep_mine(scorer_clie
         home_goals="6",
         away_goals="3",
         resolution="keep_mine",
-        device_submitted_at="2026-11-03T12:05:09+00:00",
+        my_device_submitted_at="2026-11-03T12:05:09+00:00",
+        device_submitted_at="2026-11-03T12:09:00+00:00",
     )
     assert response.status_code == 302
     match.refresh_from_db()
@@ -497,6 +498,41 @@ def test_the_conflict_page_carries_the_device_time_through_keep_mine(scorer_clie
         6,
         "2026-11-03T12:05:09+00:00",
     )
+
+
+def test_conflict_merge_stores_the_merge_saves_own_device_time(scorer_client, scorer, match):
+    _write_elsewhere(match, scorer)
+    stale = _post(scorer_client, match, home_goals="6", away_goals="3")
+    assert stale.status_code == 409
+    response = _post(
+        scorer_client,
+        match,
+        home_goals="5",
+        away_goals="3",
+        resolution="manual",
+        version=Match.objects.get(pk=match.pk).version,
+        my_device_submitted_at="2026-11-03T12:05:09+00:00",
+        device_submitted_at="2026-11-03T12:09:00+00:00",
+    )
+    assert response.status_code == 302
+    match.refresh_from_db()
+    assert match.device_submitted_at.isoformat() == "2026-11-03T12:09:00+00:00"
+
+
+def test_conflict_use_theirs_keeps_their_device_time(scorer_client, scorer, match):
+    _write_elsewhere(match, scorer, device_submitted_at=datetime(2026, 11, 3, 11, 0, tzinfo=UTC))
+    response = _post(
+        scorer_client,
+        match,
+        home_goals="6",
+        away_goals="3",
+        resolution="use_theirs",
+        my_device_submitted_at="2026-11-03T12:05:09+00:00",
+        device_submitted_at="2026-11-03T12:09:00+00:00",
+    )
+    assert response.status_code == 302
+    match.refresh_from_db()
+    assert match.device_submitted_at.isoformat() == "2026-11-03T11:00:00+00:00"
 
 
 def test_the_conflict_page_drops_a_bad_device_time(scorer_client, scorer, match):

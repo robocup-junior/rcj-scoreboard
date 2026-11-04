@@ -237,16 +237,41 @@ def volunteer_csv(*rows: dict, header: str | None = None) -> io.BytesIO:
 
 
 def make_event_block(**kwargs):
-    """An ``EventBlock``; ``league=`` / ``leagues=`` name the leagues it is limited to (none:
-    every league)."""
-    from core.models import EventBlock
+    """A venue-level calendar event (the old event block): ``date`` plus wall-clock
+    ``starts_at`` / ``ends_at`` times in the tournament's zone, ``kind``, ``grid_after``,
+    ``custom_start`` (a time), ``public``; ``league=`` / ``leagues=`` name the leagues it is
+    limited to (none: every league)."""
+    import datetime
+    import zoneinfo
+
+    from core.models import TeamEvent
 
     leagues = list(kwargs.pop("leagues", ()))
     if kwargs.get("league") is not None:
         leagues.append(kwargs.pop("league"))
     else:
         kwargs.pop("league", None)
-    block = EventBlock.objects.create(**kwargs)
+    tournament = kwargs.pop("tournament")
+    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    day = kwargs.pop("date")
+
+    def at(time):
+        return datetime.datetime.combine(day, time, tzinfo=tz)
+
+    custom = kwargs.pop("custom_start", None)
+    public = kwargs.pop("public", True)
+    kind = kwargs.pop("kind", "blocked")
+    kwargs.setdefault("grid_after", "restart" if kind == "blocked" else "")
+    event = TeamEvent.objects.create(
+        tournament=tournament,
+        kind=kind,
+        starts_at=at(kwargs.pop("starts_at")),
+        ends_at=at(kwargs.pop("ends_at")),
+        custom_start=at(custom) if custom else None,
+        visibility="published" if public and kind != "soft" else "internal",
+        info_only=kind == "info",
+        **kwargs,
+    )
     if leagues:
-        block.leagues.set(leagues)
-    return block
+        event.leagues.set(leagues)
+    return event
