@@ -6,7 +6,7 @@
   var button = document.getElementById("publish-selected");
   if (!form || !button) return;
 
-  function boxes() { return Array.prototype.slice.call(form.querySelectorAll("input[name=matches]")); }
+  function boxes() { return Array.prototype.slice.call(form.querySelectorAll("input[name=match_ids]")); }
   function heads() { return Array.prototype.slice.call(form.querySelectorAll(".publish-all")); }
   function group(head) { return Array.prototype.slice.call(form.querySelectorAll("input." + head.dataset.group)); }
 
@@ -32,6 +32,63 @@
   });
   document.getElementById("publish-select-all").addEventListener("click", function () { setAll(true); });
   document.getElementById("publish-clear").addEventListener("click", function () { setAll(false); });
+  // "Select area": drag a rectangle over the table; every match row it touches gets ticked
+  // (Shift or Ctrl adds to the ticks already there). One drag, then the mode switches off.
+  var areaButton = document.getElementById("publish-select-area");
+  var areaOn = false, box = null, start = null, shift = false;
+  function setArea(on) {
+    areaOn = on;
+    form.classList.toggle("areamode", on);
+    areaButton.setAttribute("aria-pressed", on ? "true" : "false");
+    if (!on) endDrag();
+  }
+  function endDrag() {
+    if (box) box.remove();
+    box = start = null;
+    form.querySelectorAll("tr.area-hit").forEach(function (r) { r.classList.remove("area-hit"); });
+  }
+  function rect(e) {
+    return {
+      left: Math.min(start.x, e.clientX), right: Math.max(start.x, e.clientX),
+      top: Math.min(start.y, e.clientY), bottom: Math.max(start.y, e.clientY)
+    };
+  }
+  function touched(r) {
+    return boxes().filter(function (c) {
+      var b = c.closest("tr").getBoundingClientRect();
+      return !(b.right < r.left || b.left > r.right || b.bottom < r.top || b.top > r.bottom);
+    });
+  }
+  areaButton.addEventListener("click", function () { setArea(!areaOn); });
+  form.addEventListener("pointerdown", function (e) {
+    if (!areaOn || e.button !== 0) return;
+    e.preventDefault();
+    start = { x: e.clientX, y: e.clientY };
+    shift = e.shiftKey || e.ctrlKey || e.metaKey;
+    box = document.createElement("div");
+    box.className = "publish-areasel";
+    document.body.appendChild(box);
+    if (form.setPointerCapture) form.setPointerCapture(e.pointerId);
+  });
+  form.addEventListener("pointermove", function (e) {
+    if (!box) return;
+    var r = rect(e);
+    box.style.cssText = "left:" + r.left + "px;top:" + r.top + "px;width:" + (r.right - r.left) + "px;height:" + (r.bottom - r.top) + "px";
+    var hit = touched(r).map(function (c) { return c.closest("tr"); });
+    form.querySelectorAll("tr.area-hit").forEach(function (row) { if (hit.indexOf(row) < 0) row.classList.remove("area-hit"); });
+    hit.forEach(function (row) { row.classList.add("area-hit"); });
+  });
+  form.addEventListener("pointerup", function (e) {
+    if (!box) return;
+    var hit = touched(rect(e));
+    if (!shift) boxes().forEach(function (c) { c.checked = false; });
+    hit.forEach(function (c) { c.checked = true; });
+    setArea(false);
+    sync();
+  });
+  form.addEventListener("pointercancel", function () { setArea(false); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && areaOn) setArea(false); });
+
   window.rcjPublishTable = { boxes: boxes, sync: sync };
   sync();
 })();

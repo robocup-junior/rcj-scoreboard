@@ -31,9 +31,9 @@ def test_v8_2_a_cancelled_published_match_can_be_published_from_the_table(world,
     resave(m, status=Match.Status.CANCELLED)
     resave(internal_cancelled, status=Match.Status.CANCELLED)
     html = host_client.get(publish_url(world)).content.decode()
-    assert f'name="matches" value="{m.pk}"' in html
+    assert f'name="match_ids" value="{m.pk}"' in html
     # An internal cancelled match still has nothing to publish.
-    assert f'name="matches" value="{internal_cancelled.pk}"' not in html
+    assert f'name="match_ids" value="{internal_cancelled.pk}"' not in html
     host_client.post(
         publish_url(world), {"action": "selected", "verb": "publish", "matches": [m.pk]}
     )
@@ -223,3 +223,16 @@ def test_v8_11_the_automatic_pairing_path_queues_the_reminder_too(world, rf):
     # Nothing to remind once the cancel is published.
     publishing.publish_changes(world.t)
     assert publishing.remind_to_publish_cancels(request, world.stage, can_publish=True) == 0
+
+
+def test_the_publish_table_ticks_do_not_shadow_form_matches(world, host_client):
+    """A form field called ``matches`` replaces ``form.matches`` (a DOM method) and made the
+    page's other scripts throw; the ticks are ``match_ids`` and both names are still read."""
+    m = world.match(1, home_team=world.mine, away_team=world.rival)
+    html = host_client.get(publish_url(world)).content.decode()
+    assert f'name="match_ids" value="{m.pk}"' in html and 'name="matches"' not in html
+    host_client.post(
+        publish_url(world), {"action": "selected", "verb": "publish", "match_ids": [m.pk]}
+    )
+    m.refresh_from_db()
+    assert m.is_published

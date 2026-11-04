@@ -41,12 +41,18 @@
   {% if not sections %}
     <div class="panel"><div class="panel-empty">No matches in this stage yet.</div></div>
   {% else %}
+  <style>
+    #publish-form.areamode { cursor: crosshair; user-select: none; touch-action: none; }
+    #publish-form tr.area-hit { background: var(--bs-primary-bg-subtle, rgba(13, 110, 253, .12)); }
+    .publish-areasel { position: fixed; z-index: 1040; pointer-events: none; border: 1px dashed var(--bs-primary, #0d6efd); background: rgba(13, 110, 253, .12); }
+  </style>
   <form method="post" id="publish-form">
     {% csrf_token %}
     <div class="d-flex flex-wrap gap-2 mb-3 align-items-center" role="group" aria-label="Publishing actions">
       {% include "soccer/_publish_split.html" with verb_id="publish-verb" button_id="publish-selected" %}
       <noscript><button type="submit" name="action" value="selected" class="btn btn-primary btn-sm" id="publish-selected-nojs">Apply to the ticked matches</button></noscript>
       <button type="button" class="btn" id="publish-select-all" title="Tick every match in the table, so you see what you are about to publish">Select all</button>
+      <button type="button" class="btn" id="publish-select-area" aria-pressed="false" title="Drag a rectangle over the table to tick the matches it touches (hold Shift or Ctrl to add to the ticks); Escape cancels">Select area</button>
       <button type="button" class="btn" id="publish-clear" title="Untick every match">Clear</button>
     </div>
     {% for title, rows in sections %}
@@ -65,7 +71,7 @@
           {% for row in rows %}
             {% with m=row.match %}
             <tr>
-              <td>{% if row.publishable %}<input type="checkbox" name="matches" value="{{ m.pk }}" class="g{{ forloop.parentloop.counter }}" aria-label="Select {{ row.label }}">{% endif %}</td>
+              <td>{% if row.publishable %}<input type="checkbox" name="match_ids" value="{{ m.pk }}" class="g{{ forloop.parentloop.counter }}" aria-label="Select {{ row.label }}">{% endif %}</td>
               <td><span class="mono">{{ row.label }}</span> {{ row.home }} vs {{ row.away }}</td>
               <td>{% if m.scheduled_start %}{{ m.scheduled_start|date:"D H:i" }}{% else %}<span class="text-muted">no time yet</span>{% endif %}</td>
               <td>{% if m.field %}{{ m.field.name }}{% else %}<span class="text-muted">&ndash;</span>{% endif %}</td>

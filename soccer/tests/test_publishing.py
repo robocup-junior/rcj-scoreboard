@@ -158,7 +158,7 @@ def test_the_publish_table_lists_matches_with_checkboxes(host_client, world):
     response = host_client.get(url("stage_publish", world))
     html = response.content.decode()
     assert response.status_code == 200
-    assert f'name="matches" value="{first.pk}"' in html
+    assert f'name="match_ids" value="{first.pk}"' in html
     for label in (
         "Publish",
         "Make internal",

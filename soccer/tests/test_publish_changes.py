@@ -339,6 +339,7 @@ def test_the_publish_table_has_select_all_and_a_greyed_publish_selected(host_cli
     assert "Publish all" not in html and 'value="publish_all' not in html
     select_all = re.search(r'<button[^>]*id="publish-select-all"[^>]*>(.*?)</button>', html, re.S)
     assert select_all and select_all.group(1) == "Select all"
+    assert 'id="publish-select-area"' in html and 'id="publish-clear"' in html  # V8-12, V8-6
     assert 'type="button"' in select_all.group(0)  # it submits nothing
     selected = re.search(r'<button[^>]*id="publish-selected"[^>]*>', html).group(0)
     assert " disabled" in selected  # nothing ticked
@@ -346,7 +347,7 @@ def test_the_publish_table_has_select_all_and_a_greyed_publish_selected(host_cli
     assert re.search(r"<noscript><button[^>]*type=\"submit\"[^>]*>Apply to the ticked", html)
     assert 'class="table-responsive"' in html  # V8-18: six columns scroll on a phone
     for m in (a, b, internal):  # every match of the table has its own tick box for it to tick
-        assert f'name="matches" value="{m.pk}"' in html
+        assert f'name="match_ids" value="{m.pk}"' in html
     # Ticking everything and choosing Publish publishes the internal match and the changes.
     host_client.post(
         page, {"action": "selected", "verb": "publish", "matches": [a.pk, b.pk, internal.pk]}
