@@ -26,7 +26,7 @@ from soccer import schedule_problems
 from soccer.fixtures.edits import moved_seats
 from soccer.models import Match
 from soccer.published import CHANGED
-from soccer.views.progress import _sections
+from soccer.stage_sections import sections as _sections
 
 
 def _internal_matches(stage: Stage, matches: list[Match]) -> list[str]:

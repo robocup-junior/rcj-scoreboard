@@ -131,7 +131,8 @@ def load(ctx: TodoContext) -> SoccerData:
     )
     return SoccerData(
         double_booked=team_overlaps(ctx.tournament),
-        summaries=fixture_summaries(stages),
+        # Only people with a role read the unpublished-changes count (V8-20).
+        summaries=fixture_summaries(stages, with_changes=ctx.staff is None or ctx.staff.has_role),
         entry_counts=entry_counts,
         field_counts=field_counts,
         referees_ready=any(referee_flags),

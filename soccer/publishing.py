@@ -38,6 +38,7 @@ from core.audit import log_bulk
 from core.visibility import Visibility
 from soccer.models import Match
 from soccer.published import CHANGED, snapshot_of
+from soccer.stage_sections import sections
 
 PUBLISH = "publish"
 UNPUBLISH = "unpublish"
@@ -83,15 +84,13 @@ def _update(rows, fields: dict, actor=None) -> None:
 def rounds_of(stage) -> list[tuple[str, list[Match]]]:
     """``(title, matches)`` for each round (Swiss), group (round robin) or knockout round of
     the stage's non-bye matches. The same grouping as the stage progress board."""
-    from soccer.views.progress import _sections
-
     matches = list(
         Match.objects.filter(stage=stage, is_bye=False)
         .select_related("stage_round", "home_team", "away_team", "field")
         .prefetch_related("match_referees")
         .order_by("sequence", "id")
     )
-    return _sections(stage, matches)
+    return sections(stage, matches)
 
 
 def _skip_reason(match) -> str:

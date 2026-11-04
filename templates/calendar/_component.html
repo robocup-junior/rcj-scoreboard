@@ -56,7 +56,7 @@
     <button type="button" class="btn btn-sm" data-select-none disabled>Clear selection</button>
     <span class="cal2-count" data-sel-count>Nothing selected</span>
     <span class="cal2-bulk" data-bulk-actions>
-      {% if can_publish %}{% include "soccer/_publish_split.html" with verb_id="cal2-publish-verb" button_id="cal2-publish-selected" extra='data-calendar-publish' %}{% endif %}
+      {% if can_publish %}{% include "soccer/_publish_split.html" with verb_id="cal2-publish-verb" button_id="cal2-publish-selected" calendar=True %}{% endif %}
       <button type="button" class="btn btn-sm" data-shift-btn disabled title="Move the selected matches earlier or later, with a preview of what it collides with">Shift selected&hellip;</button>
     </span>
   </div>

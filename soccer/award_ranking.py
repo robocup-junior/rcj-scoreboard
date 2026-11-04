@@ -72,7 +72,7 @@ def gameplay_places(league: League) -> dict[int, int]:
     candidates = list(
         Stage.objects.filter(league=league, league_app=SOCCER_LEAGUE_APP).order_by("-order")
     )
-    summaries = fixture_summaries(candidates)
+    summaries = fixture_summaries(candidates, with_changes=False)
     stages = [
         stage for stage in candidates if stage.pk in summaries and summaries[stage.pk].is_complete
     ][:1]

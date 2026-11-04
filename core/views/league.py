@@ -192,7 +192,7 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
         summaries = (
             todo_ctx.data["soccer"].summaries
             if "soccer" in todo_ctx.data
-            else fixture_summaries(stages)
+            else fixture_summaries(stages, with_changes=False)
         )
         can_schedule_edit = Cap.SCHEDULE_EDIT in self.staff.caps(self.league)
         ctx["can_cabinet"] = Cap.TEAM_RESOURCES in self.staff.caps(self.league)

@@ -1,5 +1,7 @@
 """Regression tests for the step 8 review findings (V8-*), over the publishing test world."""
 
+from pathlib import Path
+
 import pytest
 from django.urls import reverse
 
@@ -292,3 +294,22 @@ def test_v8_19_the_welcome_page_copy_and_the_confirm_step_edge_cases(world, host
     publish(world, m)
     page = host_client.post(welcome, {"optin": optin.pk}).content.decode()
     assert "0 address" not in page and "Nothing to send" in page
+
+
+def test_v8_20_small_maintainability_fixes(world, host_client):
+    import inspect
+
+    from core.stage_summary import fixture_summaries
+
+    m = world.match(1, home_team=world.mine, away_team=world.rival)
+    publish(world, m)
+    resave(m, scheduled_start=at(18))
+    assert fixture_summaries([world.stage])[world.stage.pk].changed_count == 1
+    # Without the count, no snapshot is read for it (a visitor's league page).
+    assert fixture_summaries([world.stage], with_changes=False)[world.stage.pk].changed_count == 0
+    # The split button has no |safe attribute string; the calendar still finds its button.
+    assert "|safe" not in Path("templates/soccer/_publish_split.html").read_text()
+    calendar = reverse("tournament:calendar", kwargs={"slug": world.t.slug})
+    assert "data-calendar-publish" in host_client.get(calendar).content.decode()
+    # The services layer does not import a view module.
+    assert "soccer.views" not in inspect.getsource(publishing)

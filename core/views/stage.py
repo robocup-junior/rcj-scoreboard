@@ -125,7 +125,7 @@ class _DefaultEntriesMixin:
         previous = self._source_stage(form)
         if previous is None:
             return self._enter_league_teams(form)
-        summary = fixture_summaries([previous]).get(previous.pk)
+        summary = fixture_summaries([previous], with_changes=False).get(previous.pk)
         fill = self.fills_from_source(summary)
         if fill:
             rows = standings.compute(previous)
@@ -269,7 +269,7 @@ class _NextStageMixin:
         if last_pk != source.pk:
             problem = "it is no longer the last stage of the league"
         else:
-            summary = fixture_summaries([source]).get(source.pk)
+            summary = fixture_summaries([source], with_changes=False).get(source.pk)
             problem = _next_stage_problem(summary)
         if problem:
             messages.error(

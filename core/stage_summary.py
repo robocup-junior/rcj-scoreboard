@@ -152,7 +152,7 @@ def _summarise(stage, rows, round_ids, planned_round_ids=frozenset()) -> Fixture
             row["visibility"] != "published" and row["status"] != Match.Status.CANCELLED
             for row in played
         ),
-        changed_count=sum(row_has_changes(row) for row in played),
+        changed_count=sum(row_has_changes(row) for row in played if "published_snapshot" in row),
         first_start=min(
             (row["scheduled_start"] for row in played if row["scheduled_start"]), default=None
         ),
@@ -168,8 +168,12 @@ def _summarise(stage, rows, round_ids, planned_round_ids=frozenset()) -> Fixture
     )
 
 
-def fixture_summaries(stages) -> dict[int, FixtureSummary]:
+def fixture_summaries(stages, *, with_changes: bool = True) -> dict[int, FixtureSummary]:
     """``{stage_id: summary}`` for stages with matches, in two queries however many stages.
+
+    ``with_changes=False`` skips the published snapshots and the referee assignments they hold
+    (``changed_count`` stays 0): only the staff to-do list reads the count, so a visitor's
+    league page does not load a JSON column per match for it.
 
     The stages may belong to several leagues (the dashboard's to-do list reads a whole
     tournament at once).
@@ -189,7 +193,7 @@ def fixture_summaries(stages) -> dict[int, FixtureSummary]:
         "is_bye",
         "scheduled_start",
         "visibility",
-        "published_snapshot",
+        *(("published_snapshot",) if with_changes else ()),
         "duration",
         "field_id",
         "home_placeholder",
@@ -198,7 +202,9 @@ def fixture_summaries(stages) -> dict[int, FixtureSummary]:
     ):
         rows_by_stage[row["stage_id"]].append(row)
     # The snapshot holds the referee assignments (V8-10): only published rows need them.
-    if any(row["visibility"] == "published" for rows in rows_by_stage.values() for row in rows):
+    if with_changes and any(
+        row["visibility"] == "published" for rows in rows_by_stage.values() for row in rows
+    ):
         referees = defaultdict(list)
         for match_id, referee_id, role in MatchReferee.objects.filter(
             match__stage_id__in=stage_ids, match__visibility="published"
