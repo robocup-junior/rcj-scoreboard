@@ -179,7 +179,7 @@ def _confirm(body) -> dict:
     kinds = confirm.get("kinds") or []
     return {
         "kinds": frozenset(k for k in kinds if isinstance(k, str)),
-        "strong": bool(confirm.get("strong")),
+        "accepted": frozenset(k for k in (confirm.get("accepted") or []) if isinstance(k, str)),
         "faded": bool(confirm.get("faded")),
         "swap": bool(confirm.get("swap")),
         "leagues": bool(confirm.get("leagues")),
@@ -187,7 +187,18 @@ def _confirm(body) -> dict:
     }
 
 
-def _ask(lines, *, strong=False, kinds=(), faded=False, swap=False):
+def _accepted_keys(verdict) -> list[str]:
+    """The red clashes a verdict shows, as ``"<match pk>:<kind>"`` (what the user is asked about)."""
+    return sorted(f"{pk}:{kind}" for pk, kind in verdict.accepted)
+
+
+def _strong_confirmed(verdict, confirm) -> bool:
+    """Red needs the strong confirmation for exactly the clashes the user was shown: one that
+    appeared after the question was asked asks again (the same per-kind rule as the amber ones)."""
+    return set(_accepted_keys(verdict)) <= confirm["accepted"]
+
+
+def _ask(lines, *, strong=False, kinds=(), faded=False, swap=False, accepted=()):
     return _json(
         {
             "needs_confirm": True,
@@ -195,6 +206,7 @@ def _ask(lines, *, strong=False, kinds=(), faded=False, swap=False):
             "faded": faded,
             "swap": swap,
             "kinds": sorted(kinds),
+            "accepted": list(accepted),
             "warnings": lines,
         },
         409,
@@ -240,13 +252,14 @@ class CalendarMoveView(TournamentLockedPostMixin, _Api):
                 f"{match.code} belongs to {match.stage.league.abbrev} {match.stage.name}, which "
                 "is not what you are working on here. It is only shown faded as context."
             )
-        need_strong = bool(verdict.hard) and not confirm["strong"]
+        need_strong = bool(verdict.hard) and not _strong_confirmed(verdict, confirm)
         if need_faded or need_strong or verdict.soft:
             return _ask(
                 lines + verdict.hard + verdict.soft,
                 strong=bool(verdict.hard),
                 kinds=verdict.soft_kinds | confirm["kinds"],
                 faded=faded,
+                accepted=_accepted_keys(verdict),
             )
         try:
             calendar_moves.commit(
@@ -289,7 +302,12 @@ class CalendarSwapView(TournamentLockedPostMixin, _Api):
         if verdict.refused:
             return _refuse(verdict.refused, stale=verdict.stale)
         faded = bool(body.get("faded")) and not confirm["faded"]
-        if not confirm["swap"] or (verdict.hard and not confirm["strong"]) or verdict.soft or faded:
+        if (
+            not confirm["swap"]
+            or (verdict.hard and not _strong_confirmed(verdict, confirm))
+            or verdict.soft
+            or faded
+        ):
             lines = [
                 f"{a.code} and {b.code} swap slots: {b.code} goes to {a.field} "
                 f"{self._when(a)}, {a.code} to {b.field} {self._when(b)}."
@@ -300,6 +318,7 @@ class CalendarSwapView(TournamentLockedPostMixin, _Api):
                 kinds=verdict.soft_kinds | confirm["kinds"],
                 faded=bool(body.get("faded")),
                 swap=True,
+                accepted=_accepted_keys(verdict),
             )
         try:
             calendar_moves.commit(

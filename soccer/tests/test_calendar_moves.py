@@ -173,12 +173,33 @@ def test_a_red_slot_needs_the_stronger_confirmation_and_is_never_refused(host_cl
     # An amber-only confirmation is not enough for a red slot.
     payload["confirm"] = {"kinds": r.json()["kinds"]}
     assert post(host_client, url, payload).status_code == 409
-    payload["confirm"] = {"kinds": r.json()["kinds"], "strong": True}
+    payload["confirm"] = {"kinds": r.json()["kinds"], "accepted": r.json()["accepted"]}
     assert post(host_client, url, payload).status_code == 200
     w.m.refresh_from_db()
     assert w.m.scheduled_start == at(w.t, 9, 50)
     log = LogEntry.objects.filter(object_pk=str(w.m.pk), changes__has_key="accepted_problems")
     assert log.exists()  # the accepted clash is on the audit trail
+
+
+def test_v3_17_the_red_confirmation_covers_only_the_clashes_that_were_shown(host_client, w):
+    url = api("calendar_move", w.t)
+    payload = move_payload(w, w.m, "09:50", w.f2)
+    first = post(host_client, url, payload).json()
+    assert first["strong"] and first["accepted"]
+    # A bare "strong" flag no longer passes.
+    payload["confirm"] = {"kinds": first["kinds"], "strong": True}
+    assert post(host_client, url, payload).status_code == 409
+    # Another red clash appears after the question: table 2 at 09:50 is now taken too.
+    play(w.stage, w.t, (9, 50), w.f2, w.teams["A"], w.teams["F"])
+    payload = move_payload(w, w.m, "09:50", w.f2)
+    payload["confirm"] = {"kinds": first["kinds"], "accepted": first["accepted"]}
+    again = post(host_client, url, payload)
+    assert again.status_code == 409 and again.json()["strong"]
+    assert set(again.json()["accepted"]) > set(first["accepted"])  # the new clash is named
+    w.m.refresh_from_db()
+    assert w.m.scheduled_start == at(w.t, 9)
+    payload["confirm"] = {"kinds": again.json()["kinds"], "accepted": again.json()["accepted"]}
+    assert post(host_client, url, payload).status_code == 200
 
 
 def test_a_faded_match_needs_its_own_confirmation(host_client, w):
@@ -257,7 +278,11 @@ def test_a_swap_always_asks_and_is_one_audited_operation(host_client, w):
     assert r.status_code == 409 and r.json()["swap"] and "swap slots" in r.json()["warnings"][0]
     w.m.refresh_from_db()
     assert (w.m.scheduled_start, w.m.field_id) == first  # nothing written without the answer
-    payload["confirm"] = {"swap": True, "kinds": r.json()["kinds"], "strong": r.json()["strong"]}
+    payload["confirm"] = {
+        "swap": True,
+        "kinds": r.json()["kinds"],
+        "accepted": r.json()["accepted"],
+    }
     r = post(host_client, url, payload)
     assert r.status_code == 200, r.content
     w.m.refresh_from_db()

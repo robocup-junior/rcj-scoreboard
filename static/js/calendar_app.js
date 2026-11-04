@@ -167,7 +167,7 @@
         }
         if (!ok) return false;
         confirm = {
-          kinds: j.kinds || [], strong: !!j.strong, faded: !!j.faded, swap: !!j.swap,
+          kinds: j.kinds || [], strong: !!j.strong, accepted: j.accepted || [], faded: !!j.faded, swap: !!j.swap,
           leagues: !!j.leagues || !!confirm.leagues, overlaps: !!j.overlaps || !!confirm.overlaps,
         };
         continue;
