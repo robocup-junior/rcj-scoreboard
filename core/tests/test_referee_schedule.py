@@ -103,7 +103,21 @@ def test_my_matches_empty_state(client, public_tournament):
     user = UserFactory()
     RefereeFactory(tournament=public_tournament, user=user)
     client.force_login(user)
-    assert b"No upcoming matches" in client.get(my_matches_url(public_tournament)).content
+    page = client.get(my_matches_url(public_tournament)).content.decode()
+    assert "No matches are assigned to you yet" in page
+
+
+def test_my_matches_empty_state_says_everything_is_played(client, public_tournament):
+    """W-20: nothing upcoming because the matches are played, not because none are assigned."""
+    user = UserFactory()
+    ref = RefereeFactory(tournament=public_tournament, user=user)
+    done = assign(ref, at(1, 1, year=2025))
+    with unlogged_writes("test data: a completed match"):
+        Match.objects.filter(pk=done.match_id).update(status=Match.Status.COMPLETED)
+    client.force_login(user)
+    page = client.get(my_matches_url(public_tournament)).content.decode()
+    assert "all 1 match assigned to you is played" in page
+    assert "No matches are assigned to you yet" not in page
 
 
 def test_my_matches_access(client_for, client, tournament):

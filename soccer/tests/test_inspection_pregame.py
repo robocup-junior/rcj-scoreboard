@@ -224,7 +224,7 @@ class TestReporting:
         two_matches(stage, team)
         url = reverse("soccer:results_entry", kwargs={"slug": stage.league.tournament.slug})
         page = scorer_client.get(url).content.decode()
-        assert "Needs inspection before this match" in page
+        assert "Inspection due: robot" in page
         assert '<details class="inspection-reasons">' in page
         assert 'class="mre-stepper' in page or "stepper" in page  # steppers stay enabled
 

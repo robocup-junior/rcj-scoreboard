@@ -106,7 +106,8 @@ class TeamClearance:
             return f"Robot {self.cant_play[0].number} blocked"
         if any(Need.CONDITIONS in robot.needs for robot in self.cant_play):
             return "Blocked: confirm conditions"
-        return "Needs inspection before this match"
+        robots = ", ".join(f"robot {robot.number}" for robot in self.cant_play)
+        return f"Inspection due: {robots}"
 
     @property
     def message(self) -> str:

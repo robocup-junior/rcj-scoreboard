@@ -115,6 +115,9 @@ def test_warning_for_a_score_already_at_the_cap():
     (warning,) = result_warnings(scheme, 13, 3)
     assert warning["code"] == "at_cap"
     assert "13:3" in warning["message"]
+    # W-21: says the entered score is kept; does not read as if scores were cut.
+    assert "save it as it is" in warning["message"]
+    assert "reduces" not in warning["message"]
     assert unconfirmed([warning], ["at_cap"]) == []
     assert unconfirmed([warning], []) == [warning]
 

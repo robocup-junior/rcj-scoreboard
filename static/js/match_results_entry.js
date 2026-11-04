@@ -210,15 +210,26 @@
       lockRow(row, "⚠ Updated elsewhere.", body.edit_url, "Resolve");
     } else if (status === 409 && body.reason === "confirm" && Array.isArray(body.warnings)) {
       // Soft checks (#433): points that do not fit the score, a score already cut to the cap.
-      var text = body.warnings.map(function (w) { return w.message; }).join("\n\n");
-      if (window.confirm(text)) {
-        // Kept on the row, not in a shared variable: submitRow resends it when this request ends.
-        row.resubmitConfirmed = body.warnings.map(function (w) { return w.code; });
-      } else {
-        setStatus(row, [el("div", "mre-warn", "Not saved. Check the score.")]);
+      // Shown in the row itself, never as a browser popup (W-21): the host sees which row
+      // it concerns and what saving does.
+      var codes = body.warnings.map(function (w) { return w.code; });
+      var box = el("div", "mre-warn");
+      body.warnings.forEach(function (w) { box.appendChild(el("div", "", w.message)); });
+      var keep = el("button", "btn btn-sm btn-primary me-2", "Save as entered");
+      keep.type = "button";
+      keep.addEventListener("click", function () { submitRow(row, codes); });
+      var change = el("button", "btn btn-sm btn-link", "Change the score");
+      change.type = "button";
+      change.addEventListener("click", function () {
+        setStatus(row, []);
         var first = row.querySelector('input[type="number"]');
         if (first) first.focus();
-      }
+      });
+      var actions = el("div", "mt-1");
+      actions.appendChild(keep);
+      actions.appendChild(change);
+      setStatus(row, [box, actions]);
+      keep.focus();
     } else if (status === 409 && body.reason === "terminal") {
       lockRow(row, "Match is terminal.", body.edit_url, "Open");
     } else if (status === 423 && body.reason === "archived") {
