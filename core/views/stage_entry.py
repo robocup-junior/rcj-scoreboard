@@ -150,7 +150,9 @@ class _FixturesPageMixin:
         ctx["entries"] = entries
         ctx["is_frozen"] = _stage_has_frozen_entries(self.stage)
         ctx["has_matches"] = Match.objects.filter(stage=self.stage).exists()
-        matches, ctx["fixture_sections"] = stage_match_sections(self.stage)
+        # Without schedule.view the panel shows the published version only (V1).
+        public = Cap.SCHEDULE_VIEW not in self.staff.caps(self.league)
+        matches, ctx["fixture_sections"] = stage_match_sections(self.stage, public=public)
         ctx["fixture_count"] = len(matches)
         ctx["unplaced_count"] = unplaced_count(matches)
         ctx["rerunnable_count"] = rerunnable_count(matches)

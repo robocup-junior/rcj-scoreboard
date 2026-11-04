@@ -6,7 +6,8 @@ is a table of the stage's matches (``soccer.views.publish``) with checkboxes.
 
 Rules, all in this module:
 
-* Byes and cancelled matches are never published (nothing to tell anyone).
+* Byes and cancelled matches are never published first (nothing to tell anyone). A published
+  match that is cancelled later is the exception: its cancellation is published like any change.
 * A match without a start time may be published: teams see it under "to be scheduled", a
   planned round reads "not yet scheduled" (the host decides, nothing is refused).
 * One ``UPDATE`` per action under the tournament lock; ``Match.version`` is not bumped
@@ -37,6 +38,7 @@ from core.audit import log_bulk
 from core.visibility import Visibility
 from soccer.models import Match
 from soccer.published import CHANGED, snapshot_of
+from soccer.stage_sections import sections
 
 PUBLISH = "publish"
 UNPUBLISH = "unpublish"
@@ -82,14 +84,13 @@ def _update(rows, fields: dict, actor=None) -> None:
 def rounds_of(stage) -> list[tuple[str, list[Match]]]:
     """``(title, matches)`` for each round (Swiss), group (round robin) or knockout round of
     the stage's non-bye matches. The same grouping as the stage progress board."""
-    from soccer.views.progress import _sections
-
     matches = list(
         Match.objects.filter(stage=stage, is_bye=False)
         .select_related("stage_round", "home_team", "away_team", "field")
+        .prefetch_related("match_referees")
         .order_by("sequence", "id")
     )
-    return _sections(stage, matches)
+    return sections(stage, matches)
 
 
 def _skip_reason(match) -> str:
@@ -117,7 +118,9 @@ def set_visibility(tournament, match_ids, action: str, *, actor=None, stage=None
         )
         if stage is not None:
             rows = rows.filter(stage=stage)
-        rows = list(rows.select_related("stage__league").order_by("pk"))
+        rows = list(
+            rows.select_related("stage__league").prefetch_related("match_referees").order_by("pk")
+        )
         todo = []
         for match in rows:
             if action == UNPUBLISH:
@@ -131,7 +134,8 @@ def set_visibility(tournament, match_ids, action: str, *, actor=None, stage=None
                 if match.publish_state == CHANGED or match.published_snapshot is None:
                     todo.append(match)
                 continue
-            if reason := _skip_reason(match):
+            # A published match that was cancelled meanwhile can still be republished.
+            if (reason := _skip_reason(match)) and not (match.is_published and not match.is_bye):
                 result.skipped.append(f"{_label(match)}: {reason}")
             else:
                 todo.append(match)
@@ -159,7 +163,11 @@ def changed_matches(tournament, *, stage=None, match_ids=None) -> list[Match]:
     if match_ids is not None:
         rows = rows.filter(pk__in=list(match_ids))
     return [
-        m for m in rows.select_related("stage__league").order_by("pk") if m.publish_state == CHANGED
+        m
+        for m in rows.select_related("stage__league")
+        .prefetch_related("match_referees")
+        .order_by("pk")
+        if m.publish_state == CHANGED
     ]
 
 
@@ -183,16 +191,16 @@ def _after_publish(tournament) -> None:
     after_publish(tournament)
 
 
-def set_hide_placeholders(tournament, match_ids, hide: bool, *, actor=None) -> int:
+def set_hide_placeholders(tournament, match_ids, hide: bool, *, actor=None, stage=None) -> int:
     """Per-match "hide placeholders": an unresolved slot reads "Opponent to be decided"."""
     with transaction.atomic():
         lock_tournament(tournament.pk)
-        rows = list(
-            Match.objects.select_for_update(of=("self",))
-            .filter(pk__in=list(match_ids), stage__league__tournament=tournament)
-            .exclude(hide_placeholders=hide)
-            .order_by("pk")
+        rows = Match.objects.select_for_update(of=("self",)).filter(
+            pk__in=list(match_ids), stage__league__tournament=tournament
         )
+        if stage is not None:
+            rows = rows.filter(stage=stage)
+        rows = list(rows.exclude(hide_placeholders=hide).order_by("pk"))
         if not rows:
             return 0
         _update(rows, {"hide_placeholders": hide}, actor)
@@ -249,7 +257,7 @@ def answer_prompt(tournament, stage, publish: bool, *, actor=None) -> PublishRes
 def publish_quietly(matches) -> int:
     """Publish a queryset of matches without the welcome mail: for seeding the demo and the
     CatiGoal replay, where the schedule is already public elsewhere. Still audited."""
-    rows = list(matches.filter(visibility=Visibility.INTERNAL))
+    rows = list(matches.filter(visibility=Visibility.INTERNAL).prefetch_related("match_referees"))
     _update(
         rows,
         {
@@ -259,6 +267,49 @@ def publish_quietly(matches) -> int:
         },
     )
     return len(rows)
+
+
+# --- The reminder after a cancel (P-4, V8-11) -----------------------------------------------
+
+REMINDER_SESSION_KEY = "publish_reminder"
+
+
+def remind_to_publish_cancels(request, stage, *, can_publish: bool) -> int:
+    """Queue the in-page "publish this change" dialog for the cancelled matches of ``stage``
+    whose cancellation is not published yet. Every cancel path calls it after the save (the
+    result form, the automatic Swiss pairing); the dialog shows on the next page that renders
+    the base template, once (``pop_publish_reminder``). Returns how many matches it names."""
+    codes = [
+        m.code
+        for m in Match.objects.published().filter(stage=stage, status=Match.Status.CANCELLED)
+        if "cancelled" in (m.published_snapshot or {}) and not m.published_snapshot["cancelled"]
+    ]
+    if not codes:
+        return 0
+    from django.urls import reverse
+
+    league = stage.league
+    entry = {
+        "codes": codes,
+        "url": reverse(
+            "soccer:stage_publish",
+            kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
+        )
+        if can_publish
+        else "",
+    }
+    queued = [e for e in request.session.get(REMINDER_SESSION_KEY, []) if e["url"] != entry["url"]]
+    request.session[REMINDER_SESSION_KEY] = [*queued, entry]
+    return len(codes)
+
+
+def pop_publish_reminder(request) -> list[dict]:
+    """The queued reminders, once: ``[{"codes": [...], "url": "..."}]`` (empty without a
+    session or when nothing is queued)."""
+    session = getattr(request, "session", None)
+    if session is None or REMINDER_SESSION_KEY not in session:
+        return []
+    return session.pop(REMINDER_SESSION_KEY)
 
 
 def unpublished_count(stage) -> int:

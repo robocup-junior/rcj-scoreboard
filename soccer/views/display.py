@@ -17,7 +17,11 @@ def upcoming_matches(tournament, league=None):
     """Published, scheduled, dated, non-bye matches in time order; undated bracket rows are
     left out. The page is public, so internal matches never appear, and the times, tables and
     teams are those of the published snapshot (not the working values). A list."""
-    matches = Match.objects.published().filter(status=Match.Status.SCHEDULED, is_bye=False)
+    # Not filtered on the working status: a match cancelled but not yet published still reads
+    # as scheduled in the published version, and filtering waits for that view (P-4).
+    matches = (
+        Match.objects.published().filter(is_bye=False).exclude(status__in=Match.REPORTED_STATUSES)
+    )
     if league is not None:
         matches = matches.filter(stage__league=league)
     else:

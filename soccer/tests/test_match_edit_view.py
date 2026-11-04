@@ -17,6 +17,7 @@ from core.tests.factories import (
     TournamentFactory,
     UserFactory,
 )
+from soccer import publishing
 from soccer.fixtures import FixtureGenerationError, generate_single_elim
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
@@ -200,10 +201,17 @@ def test_cancel_clears_result_fields(scorer_client, match):
 
 
 def test_cancelling_a_published_match_reminds_the_host_to_publish_in_the_page(scorer_client, stage):
-    published = MatchFactory(stage=stage, visibility="published")
+    published = MatchFactory(stage=stage, visibility="internal")
+    publishing.publish_quietly(Match.objects.filter(pk=published.pk))  # with its snapshot
+    published.refresh_from_db()
     response = _post(scorer_client, published, status="cancelled", home_goals="", away_goals="")
     page = scorer_client.get(response["Location"]).content.decode()
     assert "Remember to publish this change so teams get notified." in page
+    # An in-page dialog, not a flash message; shown once; no link for someone who cannot publish.
+    assert '<dialog id="publish-reminder"' in page
+    assert page.count("Remember to publish this change") == 1  # not also a flash message
+    assert "data-publish-reminder-go" not in page
+    assert "publish-reminder" not in scorer_client.get(response["Location"]).content.decode()
     published.refresh_from_db()
     assert published.status == Match.Status.CANCELLED
 

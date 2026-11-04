@@ -15,7 +15,7 @@ from soccer.published import CHANGED, published_view
 
 ACTION_LABELS = {
     publishing.PUBLISH: "Published",
-    publishing.UNPUBLISH: "Unpublished",
+    publishing.UNPUBLISH: "Made internal",
     publishing.REPUBLISH: "Republished",
 }
 
@@ -30,7 +30,10 @@ def _row(match, published=None):
         "home": match.home_label,
         "away": match.away_label,
         "open_slot": match.home_team_id is None or match.away_team_id is None,
-        "publishable": not match.is_bye and match.status != Match.Status.CANCELLED,
+        # A cancelled match that is already published stays selectable: its cancellation is an
+        # unpublished change teams must be able to hear about (P-4).
+        "publishable": not match.is_bye
+        and (match.status != Match.Status.CANCELLED or match.is_published),
     }
 
 
@@ -63,7 +66,11 @@ class StagePublishView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMix
         action = request.POST.get("action", "")
         if action == "selected":  # the split button: the verb dropdown picks what it does
             action = request.POST.get("verb", "")
-        ids = [int(raw) for raw in request.POST.getlist("matches") if raw.isdigit()]
+        # ``match_ids``: a field called ``matches`` would shadow ``form.matches`` in the page's
+        # other scripts (kbar.js and the results desk call it as a function). ``matches`` is
+        # still read, for older callers.
+        raw_ids = [*request.POST.getlist("match_ids"), *request.POST.getlist("matches")]
+        ids = [int(raw) for raw in raw_ids if raw.isdigit()]
         try:
             if action in ("prompt_yes", "prompt_no"):
                 result = publishing.answer_prompt(
@@ -78,7 +85,11 @@ class StagePublishView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMix
                     messages.error(request, "Select at least one match first.")
                 else:
                     changed = publishing.set_hide_placeholders(
-                        self.tournament, ids, action == "hide_placeholders", actor=request.user
+                        self.tournament,
+                        ids,
+                        action == "hide_placeholders",
+                        actor=request.user,
+                        stage=self.stage,
                     )
                     messages.success(request, f"Placeholder settings saved ({changed} changed).")
             elif action in publishing.ACTIONS:
@@ -93,7 +104,7 @@ class StagePublishView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMix
                         text += " Skipped: " + "; ".join(result.skipped[:8]) + "."
                     messages.success(request, text)
             else:
-                messages.error(request, "Choose Publish, Unpublish or Republish.")
+                messages.error(request, "Choose Publish, Make internal or a placeholder setting.")
         except TournamentArchived:
             messages.error(request, "This tournament is archived.")
         return self._back()

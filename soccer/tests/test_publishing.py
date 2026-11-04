@@ -7,6 +7,7 @@ import re
 
 import pytest
 from auditlog.models import LogEntry
+from django.conf import settings
 from django.core.cache import cache
 from django.test import Client, override_settings
 from django.urls import reverse
@@ -158,7 +159,7 @@ def test_the_publish_table_lists_matches_with_checkboxes(host_client, world):
     response = host_client.get(url("stage_publish", world))
     html = response.content.decode()
     assert response.status_code == 200
-    assert f'name="matches" value="{first.pk}"' in html
+    assert f'name="match_ids" value="{first.pk}"' in html
     for label in (
         "Publish",
         "Make internal",
@@ -334,6 +335,7 @@ def test_a_match_added_to_a_fully_published_round_asks_and_yes_publishes(world, 
     progress = host_client.get(reverse("soccer:stage_progress", kwargs=kwargs)).content.decode()
     assert "Everything else in this round is published." in progress
     assert "Publish this one too?" in progress and "prompt_yes" in progress
+    assert "<dialog" in progress and "publish_prompt.js" in progress  # V8-17: a real modal dialog
 
     page = reverse("soccer:stage_publish", kwargs=kwargs)
     assert host_client.post(page, {"action": "prompt_yes"}).status_code == 302
@@ -544,4 +546,6 @@ def test_the_schedule_page_links_to_publish(host_client, world):
 def test_the_publish_button_names_the_count_and_header_boxes_enable_it(host_client, world):
     world.match(1, home_team=world.mine, away_team=world.rival)
     html = host_client.get(url("stage_publish", world)).content.decode()
-    assert "(tick matches first)" in html and "selected)" in html
+    assert 'src="/static/js/publish_table.js"' in html or "publish_table.js" in html
+    script = (settings.BASE_DIR / "static/js/publish_table.js").read_text()
+    assert "(tick matches first)" in script and "selected)" in script

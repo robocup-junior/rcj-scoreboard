@@ -63,6 +63,7 @@ def test_published_matches_get_a_snapshot_that_equals_their_values(old_apps):
         "away_placeholder": "",
         "hide_placeholders": True,
         "cancelled": True,
+        "referees": [],
     }
     assert Match.objects.get(pk=undated.pk).published_snapshot["start"] is None
     assert Match.objects.get(pk=internal.pk).published_snapshot is None

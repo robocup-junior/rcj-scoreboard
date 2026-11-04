@@ -1,0 +1,26 @@
+{% comment %}
+  The reminder after cancelling a published match (P-4, V8-11): an in-page dialog, not a flash
+  message and not a native popup. Context: reminders [{codes, url}]. ``method="dialog"`` closes
+  it without JavaScript; publish_reminder.js makes it modal and focuses the first button.
+{% endcomment %}
+{% load static %}
+<dialog id="publish-reminder" class="publish-reminder" open aria-labelledby="publish-reminder-title" role="alertdialog">
+  <h2 class="h5" id="publish-reminder-title">Remember to publish this change so teams get notified.</h2>
+  {% for reminder in reminders %}
+    <p>
+      {% if reminder.codes|length == 1 %}Match {{ reminder.codes.0 }} is cancelled{% else %}{{ reminder.codes|length }} matches are cancelled ({{ reminder.codes|join:", " }}){% endif %},
+      but teams still see {% if reminder.codes|length == 1 %}it{% else %}them{% endif %} as scheduled until you publish.
+    </p>
+  {% endfor %}
+  <form method="dialog" class="d-flex flex-wrap gap-2">
+    {% for reminder in reminders %}{% if reminder.url %}
+      <a class="btn btn-primary" href="{{ reminder.url }}" data-publish-reminder-go>Review and publish</a>
+    {% endif %}{% endfor %}
+    <button type="submit" class="btn btn-outline-secondary" data-publish-reminder-later>Later</button>
+  </form>
+</dialog>
+<style>
+  .publish-reminder { max-width: 32rem; width: calc(100% - 2rem); border: 0; border-radius: .5rem; padding: 1.25rem 1.5rem; background: var(--bs-body-bg, #fff); color: var(--bs-body-color, inherit); box-shadow: 0 .5rem 2rem rgba(0, 0, 0, .3); }
+  .publish-reminder::backdrop { background: rgba(0, 0, 0, .45); }
+</style>
+<script src="{% static 'js/publish_reminder.js' %}" defer></script>

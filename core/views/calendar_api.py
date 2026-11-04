@@ -46,7 +46,7 @@ from soccer.schedule_changes import ScheduleChange, ScheduleChangeError
 
 PUBLISH_LABELS = {
     publishing.PUBLISH: "Published",
-    publishing.UNPUBLISH: "Made internal:",
+    publishing.UNPUBLISH: "Made internal",
     publishing.REPUBLISH: "Republished",
 }
 
@@ -398,14 +398,21 @@ class CalendarPublishView(_Api):
         mine = [m.pk for m in rows if Cap.SCHEDULE_EDIT in self.staff.caps(m.stage.league)]
         if not mine:
             raise _BadRequest("Select at least one match you may publish.")
-        if verb in ("hide_placeholders", "show_placeholders"):
-            changed = publishing.set_hide_placeholders(
-                self.tournament, mine, verb == "hide_placeholders", actor=request.user
-            )
-            return _json(
-                {"ok": True, "message": f"Placeholder settings saved ({changed} changed)."}
-            )
-        result = publishing.set_visibility(self.tournament, mine, verb, actor=request.user)
+        try:
+            if verb in ("hide_placeholders", "show_placeholders"):
+                changed = publishing.set_hide_placeholders(
+                    self.tournament, mine, verb == "hide_placeholders", actor=request.user
+                )
+                return _json(
+                    {"ok": True, "message": f"Placeholder settings saved ({changed} changed)."}
+                )
+            result = publishing.set_visibility(self.tournament, mine, verb, actor=request.user)
+        except TournamentArchived as exc:
+            # Archived between the page load and the locked write: the same 423 as the other
+            # calendar writes.
+            from core.mixins import archived_response
+
+            return archived_response(request, exc.tournament)
         text = f"{PUBLISH_LABELS[verb]} {result.changed} match(es)."
         if result.skipped:
             text += " Skipped: " + "; ".join(result.skipped[:6]) + "."

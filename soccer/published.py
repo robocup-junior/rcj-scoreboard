@@ -6,8 +6,9 @@ it without telling anyone; teams, the public pages, the calendar feeds and the n
 read the snapshot until the host publishes the changes (``soccer.publishing``).
 
 In the snapshot: start, duration (the explicit override only), field, both teams or
-placeholders, ``hide_placeholders`` and whether the match is cancelled. Not in it: referees
-(staff only), results and status (standings and results stay public and live).
+placeholders, ``hide_placeholders``, whether the match is cancelled and the referee assignments
+(``[referee id, role]`` pairs; only the referees' own notices read them, V8-10). Not in it:
+results and status (standings and results stay public and live).
 
 States (``publish_state``): ``internal`` (never published, or unpublished), ``published`` (the
 snapshot equals the working values) and ``changed`` (they differ). A published match without a
@@ -48,6 +49,7 @@ FIELD_LABELS = {
     "home_placeholder": "home placeholder",
     "away_placeholder": "away placeholder",
     "hide_placeholders": "placeholder display",
+    "referees": "referees",
     "cancelled": "cancelled",
 }
 
@@ -66,10 +68,19 @@ SNAPSHOT_COLUMNS = (
 )
 
 
+def referees_of(match) -> list[list]:
+    """The match's referee assignments as ``[referee id, role]`` pairs, sorted. Uses a
+    ``match_referees`` prefetch when there is one."""
+    if match.pk is None:
+        return []
+    return sorted([mr.referee_id, mr.role] for mr in match.match_referees.all())
+
+
 def snapshot_from(values) -> dict:
-    """The snapshot of a mapping with the ``SNAPSHOT_COLUMNS`` (a ``values()`` row)."""
+    """The snapshot of a mapping with the ``SNAPSHOT_COLUMNS`` (a ``values()`` row) and,
+    optionally, ``referees`` (a list of ``[referee id, role]``)."""
     start, duration = values["scheduled_start"], values["duration"]
-    return {
+    snap = {
         "start": start.astimezone(dt.UTC).isoformat() if start else None,
         "duration": duration.total_seconds() if duration is not None else None,
         "field": values["field_id"],
@@ -80,11 +91,24 @@ def snapshot_from(values) -> dict:
         "hide_placeholders": bool(values["hide_placeholders"]),
         "cancelled": values["status"] == "cancelled",
     }
+    if values.get("referees") is not None:
+        snap["referees"] = [list(pair) for pair in values["referees"]]
+    return snap
 
 
 def snapshot_of(match) -> dict:
     """The working values the public and teams would see if the match were published now."""
-    return snapshot_from({name: getattr(match, name) for name in SNAPSHOT_COLUMNS})
+    values = {name: getattr(match, name) for name in SNAPSHOT_COLUMNS}
+    return snapshot_from({**values, "referees": referees_of(match)})
+
+
+def same_snapshot(published: dict, current: dict) -> bool:
+    """Equal snapshots. A published one without the referees (written before they were part of
+    it, or by a ``values()`` row that has none) is not compared on them."""
+    if "referees" not in published or "referees" not in current:
+        published = {k: v for k, v in published.items() if k != "referees"}
+        current = {k: v for k, v in current.items() if k != "referees"}
+    return published == current
 
 
 def row_has_changes(values) -> bool:
@@ -93,7 +117,7 @@ def row_has_changes(values) -> bool:
     return (
         values["visibility"] == Visibility.PUBLISHED
         and snap is not None
-        and snap != snapshot_from(values)
+        and not same_snapshot(snap, snapshot_from(values))
     )
 
 
@@ -101,7 +125,7 @@ def publish_state(match) -> str:
     if match.visibility != Visibility.PUBLISHED:
         return INTERNAL
     snap = match.published_snapshot
-    if snap is None or snap == snapshot_of(match):
+    if snap is None or same_snapshot(snap, snapshot_of(match)):
         return PUBLISHED
     return CHANGED
 
@@ -110,7 +134,12 @@ def changed_fields(old: dict | None, new: dict | None) -> list[str]:
     """Snapshot keys that differ (everything, when one side is missing)."""
     if old is None or new is None:
         return list(FIELD_LABELS)
-    return [key for key in FIELD_LABELS if old.get(key) != new.get(key)]
+    return [
+        key
+        for key in FIELD_LABELS
+        if (key != "referees" or ("referees" in old and "referees" in new))
+        and old.get(key) != new.get(key)
+    ]
 
 
 def differences(match) -> list[str]:
