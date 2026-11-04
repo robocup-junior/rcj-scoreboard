@@ -1,6 +1,7 @@
 import pytest
 
 from soccer import schedule_problems as problems
+from soccer.models import Match
 from soccer.tests.scheduling_helpers import at, open_field, scheduled_match, slot_25
 
 pytestmark = pytest.mark.django_db
@@ -59,3 +60,42 @@ def test_v3_12_an_event_for_both_teams_of_a_match_is_one_problem(tournament, sta
     event.teams.set([match.home_team, match.away_team])
     found = [p for p in problems.detect(tournament) if p.kind == problems.TEAM_EVENT_OVERLAP]
     assert len(found) == 1 and found[0].match.pk == match.pk
+
+
+def test_v1_17_grouping_finds_the_same_problems_as_comparing_every_pair(
+    tournament, stage, league, monkeypatch
+):
+    from itertools import combinations
+
+    from core.tests.factories import StageFactory
+    from soccer.tests.factories import MatchRefereeFactory
+    from soccer.tests.scheduling_helpers import eligible_referee
+
+    slot_25(tournament)
+    field, other_field = open_field(tournament), open_field(tournament)
+    second_stage = StageFactory(league=league, order=stage.order + 1)
+    first = scheduled_match(stage, start=at(tournament, 9), field=field)
+    scheduled_match(stage, start=at(tournament, 9, 10), field=field)
+    scheduled_match(
+        second_stage, start=at(tournament, 9, 25), field=other_field, home_team=first.home_team
+    )
+    ref = eligible_referee(league)
+    shared = scheduled_match(second_stage, start=at(tournament, 9), field=other_field)
+    MatchRefereeFactory(match=first, referee=ref)
+    MatchRefereeFactory(match=shared, referee=ref)
+
+    def summary(found):
+        return [(p.kind, p.match.pk, p.other.pk if p.other else None) for p in found]
+
+    grouped = summary(problems.detect(tournament))
+    monkeypatch.setattr(
+        problems, "_candidate_pairs", lambda ms: list(combinations(range(len(ms)), 2))
+    )
+
+    assert grouped == summary(problems.detect(tournament))
+    assert len(grouped) >= 3
+    mine = summary(problems.detect(tournament, second_stage))
+    assert mine and all(
+        second_stage.pk in {Match.objects.get(pk=pk).stage_id for pk in pks if pk}
+        for _kind, *pks in mine
+    )

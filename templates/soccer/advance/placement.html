@@ -56,13 +56,15 @@
         </ul>
       {% endif %}
 
-      <div class="panel-subhead">Referees</div>
-      <ul class="progress-list">
-        <li class="progress-row">
-          <a class="btn" href="{% url 'soccer:referee_plan' slug=tournament.slug %}">Plan the referees</a>
-          <span class="muted">Once the matches have times.</span>
-        </li>
-      </ul>
+      {% if "referees.manage" in caps %}
+        <div class="panel-subhead">Referees</div>
+        <ul class="progress-list">
+          <li class="progress-row">
+            <a class="btn" href="{% url 'soccer:referee_plan' slug=tournament.slug %}">Plan the referees</a>
+            <span class="muted">Once the matches have times.</span>
+          </li>
+        </ul>
+      {% endif %}
     {% endif %}
   </div>
 {% endblock %}

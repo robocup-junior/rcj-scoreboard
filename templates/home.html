@@ -90,16 +90,21 @@
   <section class="panel" aria-labelledby="start-duties">
     <div class="panel-head"><div class="panel-title" id="start-duties">Official duties</div></div>
     <div class="panel-body">
-      <p>
-        Hosts, scorekeepers, referees and region admins: sign in to enter
-        results, see your matches and manage your tournaments.
-      </p>
+      {% if request.user.is_authenticated %}
+        <p>Enter results, see your matches and manage your tournaments.</p>
+      {% else %}
+        <p>
+          Hosts, scorekeepers, referees and region admins: sign in to enter
+          results, see your matches and manage your tournaments.
+        </p>
+      {% endif %}
       {% if not request.user.is_authenticated %}
         <a class="btn btn-primary" href="{{ login_url }}">Sign in</a>
       {% elif my_upcoming %}
         <a class="btn" href="#upcoming">Your upcoming matches ↓</a>
       {% else %}
-        <p class="text-muted">You have no upcoming referee duties.</p>
+        <a class="btn btn-primary" href="#tournaments">Open your tournaments ↓</a>
+        <p class="text-muted mt-2 mb-0">You have no upcoming referee duties.</p>
       {% endif %}
     </div>
   </section>

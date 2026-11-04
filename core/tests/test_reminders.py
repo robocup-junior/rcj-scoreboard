@@ -153,3 +153,29 @@ def test_the_plan_from_post_is_what_the_planner_reads(tournament):
     saved = plan_from_post(post, tournament)
     conf = _conf(tournament, **saved)
     assert reminders.host_offsets(conf, "shift") == [12]
+
+
+def test_saving_keeps_one_off_times_of_events_the_editor_did_not_list(host_client, tournament):
+    # V5-3: the editor lists 40 events; the 41st and later keep their stored times.
+    from core.models import TeamEvent
+
+    events = [
+        TeamEvent.objects.create(
+            tournament=tournament,
+            name=f"Event {i}",
+            kind="ceremony",
+            starts_at=dt.datetime(2030, 3, 15, 10, i, tzinfo=dt.UTC),
+            ends_at=dt.datetime(2030, 3, 15, 11, i, tzinfo=dt.UTC),
+        )
+        for i in range(45)
+    ]
+    hidden, listed = events[44], events[0]
+    stored = ["2030-03-15T09:00:00+00:00"]
+    _conf(tournament, offsets={}, once={str(hidden.pk): stored, str(listed.pk): stored})
+    host_client.post(
+        _url("notification_reminders", tournament),
+        {f"once_{listed.pk}": ["2030-03-15T08:30"]},
+    )
+    plan = NotificationSettings.objects.get(tournament=tournament).reminder_plan
+    assert plan["once"][str(hidden.pk)] == stored
+    assert plan["once"][str(listed.pk)] != stored

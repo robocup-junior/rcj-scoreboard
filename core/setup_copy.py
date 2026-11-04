@@ -107,7 +107,8 @@ def copy_setup(source, target) -> CopyReport:
     new.save()
 
     leagues = _copy_leagues(source, target, report)
-    _copy_stages(leagues, report)
+    stages = _copy_stages(leagues, report)
+    _copy_series_meta(source, target, stages)
     _copy_rescue(source, target, leagues, report)
     _copy_tables(source, target, leagues, shift, report)
     _copy_blocks(source, target, leagues, shift, report)
@@ -131,6 +132,21 @@ def _copy_leagues(source, target, report) -> dict:
                 grid_anchor=override.grid_anchor,
             )
     return leagues
+
+
+def _copy_series_meta(source, target, stages) -> None:
+    """The wizard's per-stage memory (a group phase's group count, how a stage takes its
+    teams), moved onto the copied stages' ids, so a copied group phase is still one."""
+    from core import wizard
+
+    meta = wizard.series_meta(source)
+    mapped = {
+        str(stages[int(old)].pk): dict(info)
+        for old, info in meta.items()
+        if old.isdigit() and int(old) in stages and isinstance(info, dict)
+    }
+    if mapped:
+        wizard.save_series_meta(target, mapped)
 
 
 def _copy_stages(leagues, report) -> dict:

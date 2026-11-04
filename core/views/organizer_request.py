@@ -47,6 +47,10 @@ def _notify(recipients, *, level, text, subject, body):
         logger.warning("send_mail failed for organizer request notification: %s", exc)
 
 
+#: Pending requests one person may have at once; each one mails every admin of its region.
+MAX_PENDING_PER_USER = 5
+
+
 class OrganizerRequestCreateView(LoginRequiredMixin, FormView):
     template_name = "organizer_request/form.html"
     form_class = OrganizerRequestForm
@@ -58,6 +62,16 @@ class OrganizerRequestCreateView(LoginRequiredMixin, FormView):
 
     def form_valid(self, form):
         form.instance.requester = self.request.user
+        pending = OrganizerRequest.objects.filter(
+            requester=self.request.user, status=OrganizerRequest.Status.PENDING
+        ).count()
+        if pending >= MAX_PENDING_PER_USER:
+            form.add_error(
+                None,
+                f"You already have {pending} requests waiting for a decision. "
+                "Wait for an answer before asking for more.",
+            )
+            return self.form_invalid(form)
         try:
             with transaction.atomic():
                 organizer_request = form.save()

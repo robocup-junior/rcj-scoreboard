@@ -8,8 +8,10 @@
 {% block tournament_content %}
 <p class="text-muted">Each league plays a series of stages. Pick the first stage's type, then add more. Usually the stages without a knockout come first and the knockouts after, but any order works. Saving builds the stages, and the fixtures of the first stage when the league has teams. Saving again edits; it never repeats a stage.</p>
 
-<form method="post" data-stage-series>
+<form method="post" data-stage-series{% if unsaved %} data-wizard-unsaved{% endif %}>
   {% csrf_token %}
+  {# Enter in a text box presses the first submit button: that must be Save, not "Add stage". #}
+  <button class="visually-hidden" type="submit" tabindex="-1" aria-hidden="true">Save</button>
   {% for section in sections %}
     <section class="panel mb-3" aria-labelledby="series-{{ section.league.abbrev }}" data-league="{{ section.league.abbrev }}">
       <div class="panel-head"><div class="panel-title" id="series-{{ section.league.abbrev }}">{{ section.league.abbrev }} &middot; {{ section.league.name }} <span class="muted">&middot; {{ section.teams }} team{{ section.teams|pluralize }}</span></div></div>
@@ -55,13 +57,13 @@
                   <select class="form-select form-select-sm" id="{{ prefix }}intake" name="{{ prefix }}intake">{% for value, label in intakes %}<option value="{{ value }}"{% if row.intake == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
                 </div>
                 <div class="col-md-3">
-                  <label class="form-label" for="{{ prefix }}n">N or K</label>
+                  <label class="form-label" for="{{ prefix }}n">How many teams advance</label>
                   <input class="form-control form-control-sm" id="{{ prefix }}n" name="{{ prefix }}n" type="number" min="1" value="{{ row.n|default_if_none:'' }}" placeholder="all / by size">
                 </div>
-                <p class="form-text col-12 mb-0">Best N takes the N best teams of the stage before. Top K takes the K best of every group of a group phase just before this stage. A knockout always takes as many teams as it needs.</p>
+                <p class="form-text col-12 mb-0">"The best N teams overall" takes the N best teams of the stage before. "The top K of each group" takes the K best teams of every group of a group phase just before this stage. A knockout always takes as many teams as it needs.</p>
               </div>
             {% endif %}
-            {% if row.locked %}<p class="form-text mb-0">This stage has fixtures: its type and size change on the stage page. Its name and intake can change here.</p>{% endif %}
+            {% if row.locked %}<p class="form-text mb-0">This stage has fixtures: its type, size, groups and intake change on the stage page. Only its name can change here.</p>{% endif %}
           </fieldset>
           {% endwith %}
         {% endfor %}

@@ -153,3 +153,84 @@ def test_the_referee_page_lists_the_derived_conflicts(host_client, tournament, s
     url = reverse("tournament:referee_detail", kwargs={"slug": tournament.slug, "pk": referee.pk})
     html = host_client.get(url).content.decode()
     assert "data-derived-conflicts" in html and team.name in html and "same organization" in html
+
+
+def test_v1_14_a_team_edit_without_referee_rights_saves_and_does_not_unassign(
+    host_client, assigned, monkeypatch
+):
+    from django.contrib.messages import get_messages
+
+    from core.roles import Cap
+    from core.scopes import StaffSnapshot
+
+    original = StaffSnapshot.caps
+    monkeypatch.setattr(
+        StaffSnapshot,
+        "caps",
+        lambda self, *args, **kwargs: original(self, *args, **kwargs) - {Cap.REFEREES_MANAGE},
+    )
+    match, referee = assigned
+
+    response = host_client.post(_team_url(match), _team_post(match))
+
+    assert response.status_code == 302
+    match.home_team.refresh_from_db()
+    assert match.home_team.organizations == ["Ada School"]  # saved
+    assert MatchReferee.objects.filter(match=match, referee=referee).exists()  # not unassigned
+    assert "conflict" in " ".join(str(m) for m in get_messages(response.wsgi_request))
+    assert not LogEntry.objects.filter(
+        content_type__model="matchreferee", action=LogEntry.Action.DELETE
+    ).exists()
+
+
+def test_v1_14_a_rescue_team_edit_takes_no_tournament_lock(host_client, monkeypatch):
+    from core.models import League
+    from core.tests.factories import LeagueFactory, TeamFactory
+    from core.views import team as team_views
+
+    league = LeagueFactory(league_type=League.Type.RESCUE)
+    team = TeamFactory(league=league)
+    calls = []
+    monkeypatch.setattr(team_views, "lock_tournament", lambda pk: calls.append(pk))
+    from tests.helpers import make_caller
+
+    host_client.force_login(make_caller("host", league.tournament))
+
+    response = host_client.post(
+        reverse(
+            "tournament:team_edit",
+            kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": team.pk},
+        ),
+        {
+            "name": team.name,
+            "country": team.country or "SK",
+            "start_number": team.start_number or "",
+            "seed": team.seed or "",
+            "contacts-TOTAL_FORMS": 0,
+            "contacts-INITIAL_FORMS": 0,
+            "contacts-MIN_NUM_FORMS": 0,
+            "contacts-MAX_NUM_FORMS": 1000,
+        },
+    )
+
+    assert response.status_code == 302
+    assert calls == []
+
+
+def test_v1_19_the_import_preview_only_reads_the_assignments_of_the_rows_in_the_file(assigned):
+    from soccer.assignments import affiliation_conflicts_if
+
+    match, _referee = assigned
+    team = match.home_team
+
+    def change():
+        team.organizations = ["Ada School"]
+        team.save()
+
+    tournament_id = team.league.tournament_id
+    outside = affiliation_conflicts_if(tournament_id, change, team_ids=[team.pk + 1000])
+    inside = affiliation_conflicts_if(tournament_id, change, team_ids=[team.pk])
+    everything = affiliation_conflicts_if(tournament_id, change)
+
+    assert outside == []
+    assert inside == everything and len(inside) == 1

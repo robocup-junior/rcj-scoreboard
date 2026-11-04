@@ -201,6 +201,15 @@ def pending(tournament) -> list[Step]:
     return [step for step in STEPS if step.key not in done]
 
 
+def open_count(tournament) -> int:
+    """The setup steps still open: not done, a skipped one included (S25). The one count the
+    dashboard banner, the sidebar badge and the to-do list share (``todo_items`` lists exactly
+    these steps; the final review is not a to-do)."""
+    if not enabled(tournament):
+        return 0
+    return sum(1 for step in STEPS if step.key != LAST and status(tournament, step.key) != DONE)
+
+
 def bar_open(tournament) -> bool:
     return enabled(tournament) and not state(tournament).get("closed")
 
@@ -306,8 +315,28 @@ def _save(tournament, data: dict) -> None:
     tournament.save(update_fields=["setup_wizard", "updated_at"])
 
 
+def _fresh_state(tournament) -> dict:
+    """The stored wizard state, read again under a row lock: the in-memory tournament may be
+    older than the row (another tab saved since the page loaded), and a change must build on
+    what is stored (V5-15)."""
+    from django.db import transaction
+
+    from core.models import Tournament
+
+    if tournament.pk is None:
+        return state(tournament)
+    with transaction.atomic():
+        stored = (
+            Tournament.objects.select_for_update()
+            .filter(pk=tournament.pk)
+            .values_list("setup_wizard", flat=True)
+            .first()
+        )
+    return stored if isinstance(stored, dict) else {}
+
+
 def _update(tournament, **changes) -> dict:
-    data = dict(state(tournament))
+    data = dict(_fresh_state(tournament))
     steps = dict(data.get("steps", {}))
     for key, value in changes.pop("steps", {}).items():
         if value:
@@ -322,16 +351,17 @@ def _update(tournament, **changes) -> dict:
 
 def enable(tournament, *, steps: dict | None = None) -> None:
     """Give the tournament a wizard, at the first step. Done when a tournament is created."""
-    _save(
-        tournament,
-        {
-            "enabled": True,
-            "closed": False,
-            "current": FIRST,
-            "league": "",
-            "steps": dict(steps or {}),
-        },
-    )
+    data = {
+        "enabled": True,
+        "closed": False,
+        "current": FIRST,
+        "league": "",
+        "steps": dict(steps or {}),
+    }
+    series = series_meta(tournament)  # a copied setup brings its group-phase counts (V5-18)
+    if series:
+        data["series"] = series
+    _save(tournament, data)
 
 
 def go(tournament, pos: Position) -> Position:
@@ -383,8 +413,25 @@ def on_step(request, tournament, key: str, *, league: str = "") -> bool:
     (and, in the walk, on this league). A view calls it to decide whether saving goes on."""
     if not bar_open(tournament):
         return False
+    if not _is_host_request(request, tournament):
+        return False  # only a host moves the wizard: a committee member's save stays put
     here = position(tournament)
     return here.step == key and (key != WALK or here.league == league)
+
+
+def _is_host_request(request, tournament) -> bool:
+    """Whether the request's user holds ``Cap.TOURNAMENT_SETTINGS`` (the wizard is the
+    host's). Remembered on the request: a page calls ``on_step`` several times."""
+    from core.roles import Cap
+    from core.scopes import staff_snapshot
+
+    user = getattr(request, "user", None)
+    if user is None or not user.is_authenticated:
+        return False
+    cache = request.__dict__.setdefault("_wizard_host", {})
+    if tournament.pk not in cache:
+        cache[tournament.pk] = Cap.TOURNAMENT_SETTINGS in staff_snapshot(user, tournament).caps()
+    return cache[tournament.pk]
 
 
 def step_for_page(view_name: str | None, kwargs: dict | None = None) -> str | None:

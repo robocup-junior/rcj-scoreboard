@@ -127,6 +127,10 @@ def _grouped_ranking(source: Stage):
     groups = sorted(
         set(source.entries.values_list("group", flat=True)), key=lambda g: (g is None, g)
     )
+    if any(g is not None for g in groups):
+        # A team added without a group has no place in any group's ranking; ``compute`` with
+        # ``group=None`` would rank every team again (V5-6).
+        groups = [g for g in groups if g is not None]
     place_in_group: dict[int, int] = {}
     rows = []
     for group in groups:
@@ -420,6 +424,7 @@ def auto_seed_from_source(
     actor=None,
     selected_team_ids=None,
     keep_seed_order=None,
+    discard_planned_rounds=True,
 ) -> AutoSeedResult:
     """Replace ``target_stage``'s entries with the source's top-N by standings.
 
@@ -430,6 +435,9 @@ def auto_seed_from_source(
 
     Raises ``AutoSeedTieAtCut`` when the fallback decided the cut and ``confirm_cut``
     does not match the live snapshot exactly.
+
+    Swiss rounds the source planned ahead but will not play go with the seeding, unless
+    ``discard_planned_rounds`` is off (the wizard's Teams step: they go when it generates).
     """
     with transaction.atomic(), actor_context(actor):
         # The tournament row first, as every writer that locks it does; an archive that
@@ -447,7 +455,8 @@ def auto_seed_from_source(
         _assert_target_empty(target)
         _lock_source(source)
         # Swiss rounds that were planned ahead but will not be played go (one entry each).
-        discard_unpaired_rounds(source)
+        if discard_planned_rounds:
+            discard_unpaired_rounds(source)
         if selected_team_ids is None:
             # The host changed nothing: the pre-ticked set (a tie at the cut still needs
             # the host's confirmation).

@@ -7,7 +7,10 @@ the target stage's own entries, so the host can leave and come back. Whether a s
 advanced into at all comes from ``services.advance.advance_state`` for the league page and every
 step alike. Each write commits on its own, so a later failure keeps earlier writes."""
 
+import hashlib
+from contextlib import suppress
 from dataclasses import dataclass, field, replace
+from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.shortcuts import redirect
@@ -28,6 +31,7 @@ from soccer.services.advance import (
     AdvanceState,
     active_entries,
     advance_state,
+    discard_source_planned_rounds,
     placement_summary,
     ranked_order,
     save_seed_order,
@@ -36,8 +40,6 @@ from soccer.services.advance import (
 )
 from soccer.services.auto_seed import (
     AutoSeedError,
-    AutoSeedTieAtCut,
-    auto_seed_from_source,
     selection_plan,
 )
 from soccer.views.fixture_preview import parse_edits
@@ -78,13 +80,15 @@ class _Wizard:
         index = [key for key, _label, _name in STEPS].index(self.step)
         # Going back is possible until Generate; after it the stage has fixtures.
         can_go_back = self.step != "placement"
+        # A step is ticked when it was passed; "Teams" only once teams were actually chosen.
+        has_teams = bool(active_entries(self.stage))
         return {
             "wizard_steps": [
                 {
                     "number": i,
                     "label": label,
                     "current": key == self.step,
-                    "done": i < index + 1,
+                    "done": i < index + 1 and (key != "teams" or has_teams),
                     "url": self.url(name) if can_go_back and i <= index + 1 else "",
                 }
                 for i, (key, label, name) in enumerate(STEPS, start=1)
@@ -133,8 +137,11 @@ class AdvancePreviewView(_WizardView, TemplateView):
         if state.plan is not None:
             entries = active_entries(self.stage)
             fresh = self.request.GET.get("qualifiers") == "1"
-            # Back on the page: the stage's own teams are the selection.
-            resumed = bool(entries) and not fresh
+            # Back on the page: the stage's own teams are the selection, when this page (or
+            # Advance) put them there. Teams entered by hand are not "chosen earlier".
+            config = getattr(self.stage, "soccer_config", None)
+            seeded_here = config is not None and config.auto_seeded_at is not None
+            resumed = bool(entries) and seeded_here and not fresh
             if resumed:
                 ticked = {e.team_id for e in entries}
                 ctx["choices"] = [
@@ -200,6 +207,12 @@ class AdvanceTeamsView(_WizardView, View):
         return redirect(self.url("soccer:advance_seeding"))
 
 
+def _entries_token(entries) -> str:
+    """Which entries, with which seeds, a seeding form was rendered for."""
+    raw = ",".join(f"{e.pk}:{e.team_id}:{e.seed}" for e in entries)
+    return hashlib.sha256(raw.encode()).hexdigest()[:16]
+
+
 class AdvanceSeedingView(_WizardView, TemplateView):
     """Step 2, Seeding: seeds come from the ranks; the host can renumber."""
 
@@ -229,7 +242,12 @@ class AdvanceSeedingView(_WizardView, TemplateView):
             for e in entries
         ]
         ctx = super().get_context_data(**kwargs)
-        ctx.update(state=state, rows=rows, differs=any(r["differs"] for r in rows))
+        ctx.update(
+            state=state,
+            rows=rows,
+            differs=any(r["differs"] for r in rows),
+            entries_token=_entries_token(entries),
+        )
         return ctx
 
     def post(self, request, *args, **kwargs):
@@ -238,6 +256,14 @@ class AdvanceSeedingView(_WizardView, TemplateView):
             return redirected
         here = self.url("soccer:advance_seeding")
         entries = active_entries(self.stage)
+        posted = request.POST.get("entries_token")
+        if posted and posted != _entries_token(entries):
+            # The form was rendered for other entries (another tab, or a Teams step in
+            # between): its numbers would renumber the wrong teams.
+            messages.error(
+                request, "The teams or their seeds changed since you opened this page. Check them."
+            )
+            return redirect(here)
         try:
             if request.POST.get("reset"):
                 order = ranked_order(self.stage, entries)
@@ -255,8 +281,9 @@ class AdvanceSeedingView(_WizardView, TemplateView):
         return redirect(self.url("soccer:advance_pairings"))
 
     def order_from_post(self, entries) -> list[int]:
-        """Team ids by the numbers typed; a team whose number was changed goes first among
-        equals, so typing "1" on the third team puts it ahead of the current first."""
+        """Team ids by the numbers typed. A team moved up goes first among equals (typing "1"
+        on the third team puts it ahead of the current first); one moved down goes last
+        (typing "3" on the first team puts it behind the current third)."""
         keyed = []
         for e in entries:
             raw = self.request.POST.get(f"seed-{e.pk}", "").strip()
@@ -269,7 +296,9 @@ class AdvanceSeedingView(_WizardView, TemplateView):
                 number = 0
             if number < 1:
                 raise ValueError(f"The seed of {e.team.name} must be a whole number from 1.")
-            keyed.append((number, 0 if number != e.seed else 1, e.seed or 0, e.pk, e))
+            moved_down = e.seed is not None and number > e.seed
+            tie = 1 if number == e.seed else 2 if moved_down else 0
+            keyed.append((number, tie, e.seed or 0, e.pk, e))
         return [e.team_id for *_, e in sorted(keyed, key=lambda k: k[:4])]
 
 
@@ -288,6 +317,13 @@ class AdvanceConfirmView(
         preflight = advance_state(target)
         if preflight.reason == Reason.TARGET_SOURCE_INVARIANTS_BROKEN.value:
             return self._fail(report, "seed", preflight.reason_copy)
+        if (
+            preflight.reason == Reason.TARGET_HAS_MATCHES.value
+            and self.session_key() in request.session
+        ):
+            # A second click (or a retried request) after the first one went through: keep
+            # its report, do not replace it with "already has fixtures".
+            return redirect(self.url("soccer:advance_report"))
 
         confirm_cut = _deserialize_cut_snapshot(request.POST.get("confirmed_cut_token"))
         # The host's ticks decide who advances; a POST without the pick list takes the
@@ -313,22 +349,39 @@ class AdvanceConfirmView(
                 selected = [int(v) for v in request.POST.getlist("advance")]
             except ValueError:
                 return self._fail(report, "seed", "A ticked team is not a valid team id.")
+            plan = preflight.plan
+            entered = {e.team_id for e in active_entries(target)}
+            # The same rule as the Teams step: start number would settle the tie unseen, so
+            # the host ticks "keep this order" (or picks other teams) first.
+            if (
+                plan is not None
+                and plan.snapshot is not None
+                and set(selected) == set(plan.suggested_ids)
+                and set(selected) != entered
+                and not request.POST.get("tie_ok")
+            ):
+                messages.warning(
+                    request,
+                    "Some teams are level at the cut line. Start number put the ticked ones "
+                    "ahead. Tick the teams you want, or choose to keep this order, then press "
+                    "the button again.",
+                )
+                return redirect(self.url("soccer:advance_preview"))
         try:
-            seeded = auto_seed_from_source(
-                target, confirm_cut=confirm_cut, actor=request.user, selected_team_ids=selected
-            )
-        except AutoSeedTieAtCut:
-            messages.warning(
-                request,
-                "Qualification at the cut line was decided by start number. Review the tied "
-                "teams and click Advance again to confirm.",
-            )
-            return redirect(self.url("soccer:advance_preview"))
+            # What the Teams and Seeding steps would have left: seeds set by hand are kept.
+            save_team_selection(target, selected, actor=request.user)
         except AutoSeedError as exc:
             return self._fail(report, "seed", str(exc))
-        report.seeded_count = len(seeded.entries)
-        report.seeded = [{"seed": e.seed, "team": e.team.name} for e in seeded.entries]
-        report.tied_at_cut_names = [team.name for team in seeded.tied_at_cut]
+        seeded = active_entries(target)
+        report.seeded_count = len(seeded)
+        report.seeded = [{"seed": e.seed, "team": e.team.name} for e in seeded]
+        plan = preflight.plan
+        if (
+            plan is not None
+            and plan.snapshot is not None
+            and set(selected) == set(plan.suggested_ids)
+        ):
+            report.tied_at_cut_names = [team.name for team in plan.tied_run]
 
         try:
             generated = generate_fixtures(target, actor=request.user)
@@ -445,13 +498,21 @@ class AdvanceGenerateView(_Wizard, StageGenerateFixturesView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx["edit_params"] = _edit_params(self.request.GET)
+        # The Generate form posts the edits back: after a stale or failed Generate the page
+        # is rendered from that POST, and its hidden fields must still carry them.
+        params = self.request.POST if self.request.method == "POST" else self.request.GET
+        edit_params = _edit_params(params)
+        ctx["edit_params"] = edit_params
         ctx["back_url"] = self.url("soccer:advance_pairings") + (
-            "?" + self.request.GET.urlencode() if self.request.GET else ""
+            "?" + urlencode(edit_params) if edit_params else ""
         )
         return ctx
 
     def generated(self, result):
+        # The source's Swiss rounds that were planned ahead and will not be played go now. The
+        # fixtures are written already: if this fails, the source's planned rows can wait.
+        with suppress(AutoSeedError):
+            discard_source_planned_rounds(self.stage, actor=self.request.user)
         count = generated_match_count(result)
         notes = result.notes() if isinstance(result, GeneratedBracket) else ""
         messages.success(

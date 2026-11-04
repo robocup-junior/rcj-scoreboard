@@ -23,6 +23,7 @@
     <form id="seeding-form" method="post"
           action="{% url 'soccer:advance_seeding' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
       {% csrf_token %}
+      <input type="hidden" name="entries_token" value="{{ entries_token }}">
       <div class="table-wrap">
         <table class="table table-sm align-middle" id="advance-seeds">
           <thead>

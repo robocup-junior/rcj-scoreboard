@@ -19,6 +19,7 @@ from core.actions import (
 from core.models import StageRound
 from soccer.fixtures import (
     GENERATED_MATCH_COUNT_ATTR,
+    FillNeedsConfirmation,
     FixtureGenerationError,
     StaleProposal,
     first_message_of,
@@ -49,7 +50,14 @@ from soccer.models import (
     knockout_choices,
     knockout_label,
 )
-from soccer.views.fixture_preview import PreviewData, build_preview, parse_edits, roster_for_checks
+from soccer.views.fixture_preview import (
+    PreviewData,
+    build_preview,
+    confirmed_kinds,
+    fill_confirm_context,
+    parse_edits,
+    roster_for_checks,
+)
 
 
 @dataclass(kw_only=True)
@@ -331,6 +339,11 @@ class StageGenerateFixturesView(StageActionView):
                 actor=request.user,
                 fingerprint=require_fingerprint(request.POST.get("fingerprint")),
                 edits=edits,
+                confirmed_kinds=confirmed_kinds(request.POST),
+            )
+        except FillNeedsConfirmation as exc:
+            return self.render_error(
+                "Nothing was generated.", fill_confirm=fill_confirm_context(exc)
             )
         except StaleProposal as exc:
             # Re-render with the current preview; the new fingerprint confirms that one.

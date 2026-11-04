@@ -192,7 +192,7 @@ def test_the_fixtures_page_keeps_the_wizard_bar_on_the_stages_step(host_client, 
 def test_the_blocks_step_is_a_stub_with_no_slot_counters(host_client, started):
     _at(started, "blocks")
     html = host_client.get(_url("setup_step", started, key="blocks")).content.decode()
-    assert "waiting for a decision" in html
+    assert "not available yet" in html
     assert "counter" in html and "data-block-counter" not in html
 
 
@@ -240,13 +240,15 @@ def test_choosing_a_mode_saves_the_leagues_profile_with_the_profile_form(host_cl
     assert LeagueInspectionProfile.objects.filter(league=sv).count() == 1
 
 
-def test_not_inspected_leaves_no_profile_and_keeps_an_existing_one(host_client, started, two):
+def test_not_inspected_switches_inspection_off_also_when_a_profile_exists(
+    host_client, started, two
+):
     sv, _ = two
     host_client.post(_url("setup_inspection", started), {"mode__SV": "none"})
     assert not LeagueInspectionProfile.objects.filter(league=sv).exists()
     host_client.post(_url("setup_inspection", started), {"mode__SV": "infrared"})
     host_client.post(_url("setup_inspection", started), {"mode__SV": "none"})
-    assert LeagueInspectionProfile.objects.filter(league=sv).exists()
+    assert not LeagueInspectionProfile.objects.filter(league=sv).exists()  # V5-19
 
 
 def test_the_profile_page_goes_back_to_the_step_inside_the_wizard(host_client, started, two):
@@ -285,7 +287,7 @@ def test_the_hand_in_step_is_the_materials_page_with_a_guide_and_the_bar(host_cl
     for part in (
         "Which materials",
         "The deadline",
-        "Rubric and builder",
+        "The rubric",
         "Who reviews",
         "Send the links",
     ):
@@ -332,3 +334,104 @@ def test_the_reminders_step_is_the_notification_page_with_the_editor(host_client
     assert "Step 12 of 13: Reminders" in html
     assert "reminders-title" in html and "The least a team may be sent" in html
     assert "digest" not in html.lower()
+
+
+# -- review fixes (V5-9, V5-10, V5-11) ---------------------------------------------------------------
+
+
+def _first_submit(html):
+    import re
+
+    return re.search(r'<button[^>]*type="submit"[^>]*>(.*?)</button>', html.split("<form", 2)[-1])
+
+
+def test_added_stage_rows_count_as_unsaved_and_enter_saves(host_client, started):
+    LeagueFactory(tournament=started, abbrev="SV", league_type="soccer")
+    _at(started, "stages")
+    plain = host_client.get(_url("stage_series", started)).content.decode()
+    assert "data-wizard-unsaved" not in plain
+    added = host_client.post(_url("stage_series", started), {"add_stage": "SV"}).content.decode()
+    form = added[added.index("data-stage-series") :]
+    assert "data-wizard-unsaved" in form[:80]
+    # The first submit button of the form is Save, so Enter in a name saves.
+    assert _first_submit(form).group(1) == "Save"
+
+
+def test_names_editor_drafts_count_as_unsaved_and_enter_saves(host_client, started):
+    _at(started, "fields")
+    url = _url("field_names_all", started)
+    response = host_client.post(url, {"add": "one"})
+    html = response.content.decode()
+    assert "data-field-names" in html and "data-wizard-unsaved" in html
+    assert _first_submit(html[html.index("data-field-names") :]).group(1) == "Save"
+
+
+def test_reminders_that_are_only_suggested_count_as_unsaved(host_client, started):
+    _at(started, "remind")
+    html = host_client.get(_url("notification_settings", started)).content.decode()
+    assert "data-wizard-unsaved" in html[html.index("reminders-title") :][:400]
+    host_client.post(
+        _url("notification_reminders", started),
+        {"offsets_match__value": ["10"], "offsets_match__unit": ["minutes"]},
+    )
+    html = host_client.get(_url("notification_settings", started)).content.decode()
+    assert "data-wizard-unsaved" not in html[html.index("reminders-title") :][:400]
+
+
+def test_a_renamed_or_moved_event_is_not_made_again(host_client, started):
+    # V5-17: a re-run matches the events this step made by their tag, not only by name.
+    data = {"line": ["opening", "lunch"]}
+    host_client.post(_url("setup_breaks_add", started), data)
+    opening = started.team_events.get(name="Opening ceremony")
+    lunch = started.team_events.filter(name="Lunch").first()
+    opening.name = "Welcome"
+    opening.save()
+    lunch.starts_at += datetime.timedelta(days=1)
+    lunch.ends_at += datetime.timedelta(days=1)
+    lunch.save()
+    count = started.team_events.count()
+    host_client.post(_url("setup_breaks_add", started), data)
+    assert started.team_events.count() == count
+    assert not started.team_events.filter(name="Opening ceremony").exists()
+
+
+def test_first_time_wording_has_no_issue_numbers_or_commands(host_client, started):
+    # V5-22
+    _at(started, "teams")
+    html = host_client.get(_url("team_list_all", started)).content.decode()
+    assert "#524" not in html
+    _at(started, "remind")
+    html = host_client.get(_url("notification_settings", started)).content.decode()
+    assert "send_due_notifications" not in html
+    _at(started, "stages")
+    LeagueFactory(tournament=started, abbrev="SV", league_type="soccer")
+    post = {"add_stage": "SV", "s.SV.0.name": "Swiss", "s.SV.0.kind": "swiss"}
+    html = host_client.post(_url("stage_series", started), post).content.decode()
+    assert ">N or K<" not in html and "How many teams advance" in html
+    _at(started, "blocks")
+    html = host_client.get(_url("setup_step", started, key="blocks")).content.decode()
+    assert "waiting for a decision" not in html and "not available yet" in html
+
+
+def test_reminder_lists_are_labelled_by_what_they_are_for(host_client, started):
+    # V5-23 and V5-24
+    _at(started, "remind")
+    html = host_client.get(_url("notification_settings", started)).content.decode()
+    assert 'aria-label="Number"' not in html and 'aria-label="Unit"' not in html
+    assert "Remove Match reminders" in html or "reminder 1, number" in html
+    assert "Add a reminder to" in html
+    assert "data-confirm-button=" in html  # the suggested-reminders reset asks first
+
+
+def test_a_refused_inspection_save_is_not_reported_as_saved_to_the_wizard(
+    host_client, started, two
+):
+    # V5-29 / V5-7: a mode the league cannot have is refused with an error message.
+    response = host_client.post(
+        _url("setup_inspection", started),
+        {"mode__SV": "rescue"},
+        HTTP_X_REQUESTED_WITH="wizard",
+    )
+    assert response["X-Wizard-Saved"] == "0"
+    assert response["X-Wizard-Location"] == _url("setup_inspection", started)
+    assert not LeagueInspectionProfile.objects.filter(league=two[0]).exists()
