@@ -34,6 +34,7 @@ from soccer.services.match_writes import (
     result_body,
     shadow_validate_match_payload,
 )
+from soccer.services.swiss_auto_pair import auto_pair_next_round
 from soccer.views.match_edit import MatchMixin
 from soccer.views.progress import SCORE_SEPARATOR
 
@@ -284,6 +285,7 @@ class MatchResultJSONView(MatchMixin, CapabilityRequiredMixin, View):
         propagation_failed = not resolve_downstream_placeholders_best_effort(
             match, actor=request.user, expected_feeder_version=match.version, unlocked=unlocked
         )
+        auto_pair_next_round(match, actor=request.user)
         body = result_body(match, propagation_failed)
         body["unlocked"] = self._enterable_codes(request.user, unlocked)
         return JsonResponse(body)

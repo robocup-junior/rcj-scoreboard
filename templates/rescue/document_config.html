@@ -34,7 +34,7 @@
     <form method="post" id="document-config-form" novalidate>
       {% csrf_token %}
       {% if material %}
-        {% for field in material_fields %}{% include "tournament/_form_field.html" with field=field %}{% endfor %}
+        {% for field in material_fields %}{% include "tournament/_form_field.html" with field=field %}{% if field.name == "default_deadline" and not read_only %}{% include "materials/_deadline_buttons.html" with input_id=field.auto_id %}{% endif %}{% endfor %}
       {% else %}
       {% include "tournament/_form_field.html" with field=form.enabled %}
       {% include "tournament/_form_field.html" with field=form.default_deadline %}

@@ -42,7 +42,7 @@ NO_TABLE = "field:none"
 _PROBLEM_TEXT = {
     schedule_problems.FIELD_OVERLAP: "Field used by two matches at once",
     schedule_problems.TEAM_OVERLAP: "Team plays two matches at once",
-    schedule_problems.TEAM_REST: "Team gets less rest than the league allows",
+    schedule_problems.TEAM_REST: "Team is below minimum rest",
     schedule_problems.REFEREE_OVERLAP: "Referee is on two matches at once",
     schedule_problems.BLOCKED_PERIOD: "During a blocked period",
     schedule_problems.BEFORE_FEEDERS: "Starts before the match that feeds it ends",
@@ -129,7 +129,7 @@ def candidate_slots(match, ctx) -> list[Candidate]:
                             for b in blocked_overlaps(placement, state)
                         ]
                         if rest_shortfalls(placement, state):
-                            reasons.append("Team gets less rest than the league allows")
+                            reasons.append("Team is below minimum rest")
                         if pitch.is_test:
                             reasons.append(TEST_TABLE_WARNING)
                         if feeder_end is not None and start < feeder_end:

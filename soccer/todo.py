@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from itertools import pairwise
 
 from django.db.models import Count, Exists, OuterRef
@@ -39,6 +40,36 @@ class SoccerData:
     referees_ready: bool
     referees_per_match: int
     inspection_leagues: frozenset[int]
+    #: ``{league_id: HandInLinks}`` for leagues with a soccer material that is on
+    hand_in_links: dict[int, HandInLinks]
+
+
+@dataclass
+class HandInLinks:
+    materials: int
+    unsent: int
+    required: bool
+    earliest_deadline: datetime | None
+
+
+def _hand_in_links(league_ids) -> dict[int, HandInLinks]:
+    from rescue.documents import DocumentConfig
+
+    out: dict[int, HandInLinks] = {}
+    configs = (
+        DocumentConfig.objects.filter(league_id__in=league_ids, enabled=True)
+        .exclude(kind=DocumentConfig.Kind.DOCUMENT)
+        .exclude(requirement=DocumentConfig.Requirement.OFF)
+        .values_list("league_id", "requirement", "default_deadline", "links_sent_at")
+    )
+    for league_id, requirement, deadline, sent_at in configs:
+        info = out.setdefault(league_id, HandInLinks(0, 0, False, None))
+        info.materials += 1
+        info.unsent += sent_at is None
+        info.required |= requirement == DocumentConfig.Requirement.REQUIRED
+        if deadline and (info.earliest_deadline is None or deadline < info.earliest_deadline):
+            info.earliest_deadline = deadline
+    return out
 
 
 def load(ctx: TodoContext) -> SoccerData:
@@ -101,6 +132,7 @@ def load(ctx: TodoContext) -> SoccerData:
         field_counts=field_counts,
         referees_ready=any(referee_flags),
         referees_per_match=1 if per_match is None else per_match,
+        hand_in_links=_hand_in_links(league_ids),
         inspection_leagues=frozenset(
             LeagueInspectionProfile.objects.filter(league__in=leagues).values_list(
                 "league_id", flat=True
@@ -203,6 +235,27 @@ def _setup_items(league, ctx, data, stages) -> list[TodoItem]:
         step="plan",
     )
 
+    links = data.hand_in_links.get(league.pk)
+    if links is not None:
+        add(
+            key=f"league:{league.pk}:handin_links",
+            stage=None,
+            phase=PHASE_SETUP + 5,
+            title="Send the hand-in links to teams",
+            hint=(
+                "Each team has a private link to hand in its materials; send it with a team "
+                "mail, then mark the links as sent."
+                if links.unsent
+                else "The hand-in links were sent."
+            ),
+            url=reverse("materials:hub", kwargs={"slug": slug}),
+            cap=Cap.DOCS_CONFIGURE,
+            required=links.required,
+            due=links.earliest_deadline or ctx.event_start,
+            done=links.unsent == 0,
+            step="handin_links",
+        )
+
     return out
 
 
@@ -297,6 +350,25 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
             during_event=True,
         )
         if stage.stage_type == STAGE_TYPE_SWISS and summary and not summary.round_plan_unknown:
+            config = getattr(stage, "soccer_config", None)
+            if config is not None and config.auto_pair_next_round and summary.current_round > 1:
+                # Rounds from 2 on are paired by the host's setting; placing and publishing
+                # their matches stays manual. Done once the paired round has times.
+                add(
+                    "swiss_round_ready",
+                    5,
+                    title=f"Round {summary.current_round} is paired: place and publish its matches",
+                    hint=(
+                        f"{summary.unscheduled_count} match(es) without a time."
+                        if summary.unscheduled_count
+                        else ""
+                    ),
+                    url=reverse("tournament:stage_autoplace_confirm", kwargs=kw),
+                    cap=Cap.SCHEDULE_EDIT,
+                    required=True,
+                    due=None,
+                    done=not summary.unscheduled_count,
+                )
             if summary.rounds_left:
                 reported = not summary.outstanding_count
                 add(

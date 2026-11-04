@@ -350,7 +350,7 @@ def _block_label(block, tz):
 
 
 def off_grid_label(placement, state) -> str | None:
-    """Why the placement's start is not a slot-grid point of its league that day, if it is not.
+    """Why the placement's start is an unaligned slot (not a slot-grid point of its league that day), if it is.
 
     ``None`` when it is on the grid, when the start did not change (an off-grid time that is
     already stored stays valid) or when the league has no grid that day (no anchor).
@@ -368,7 +368,8 @@ def off_grid_label(placement, state) -> str | None:
     anchor = grid.anchor.astimezone(tz)
     minutes = int(grid.step.total_seconds() // 60)
     return (
-        f"{local:%H:%M} is not on the {league.abbrev} grid ({anchor:%H:%M} + {minutes} min steps)"
+        f"{local:%H:%M} is an unaligned slot: {league.abbrev} slots start at {anchor:%H:%M} "
+        f"in {minutes} min steps"
     )
 
 
@@ -443,7 +444,7 @@ def _apply_changes(
                 )
 
     # ``confirmed_kinds`` accepts the warning kinds the host saw; ``accepted_problems`` only
-    # the named ``(match pk, kind)`` pairs. A confirmed rest clash never waves a blocked period.
+    # the named ``(match pk, kind)`` pairs. A confirmed below-minimum-rest warning never waves a blocked period.
     def _accepted(kind, pk):
         return kind in confirmed_kinds or (pk, kind) in accepted_problems
 
@@ -470,8 +471,8 @@ def _apply_changes(
                 for pk, label in open_soft.items()
             ]
             + [
-                f"{by_pk[pk].code}: the {who} would get less rest than the "
-                f"{rest_slots_label(by_pk[pk])} between matches."
+                f"{by_pk[pk].code}: the {who} would be below minimum rest "
+                f"({rest_slots_label(by_pk[pk])} between matches)."
                 for pk, who in open_rest.items()
             ]
             + [
@@ -608,7 +609,7 @@ def change_schedule(
 ):
     """All selected rows change together, or none do. Preview follows the same checks.
 
-    A warning (blocked period, soft block, team rest, team-event overlap, off-grid) is refused
+    A warning (blocked period, soft block, below-minimum rest, team-event overlap, unaligned slot) is refused
     (``needs_confirm``) unless its kind is in ``confirmed_kinds``, the kinds the host was shown;
     a warning of another kind asks again. A confirmed placement is logged on the match.
     ``accepted_problems`` is a set of ``(match pk, kind)`` pairs

@@ -284,7 +284,7 @@ class TestTiePage:
         target = _target(league, source, size=4)
         resp = host_client.get(_url(target))
         assert "confirmed_cut_token" not in (resp.context or {})
-        assert "Reset to source" in resp.content.decode()
+        assert "Add all 3 teams from" in resp.content.decode()
         host_client.post(_url(target))
         assert _seeded(target) == ["B", "C", "D"]
 

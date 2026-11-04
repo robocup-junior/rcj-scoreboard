@@ -65,9 +65,10 @@ def rubric_payload(template: dict) -> list[dict]:
 
 
 @transaction.atomic
-def ensure_material(league, kind, tournament=None):
+def ensure_material(league, kind, tournament=None, deadline=None):
     """``(config, created)``: the league's ``kind`` config with the catalogue defaults and the
-    published rubric as a starting point, created when missing. Existing rows are untouched."""
+    published rubric as a starting point, created when missing. Existing rows are untouched.
+    ``deadline`` is the hand-in deadline a newly created config starts with."""
     spec = CATALOGUE[kind]
     template = load_template(kind)
     config, created = DocumentConfig.objects.get_or_create(
@@ -80,6 +81,7 @@ def ensure_material(league, kind, tournament=None):
             "hand_in": spec.hand_in,
             "file_formats": list(spec.file_formats),
             "max_file_mb": spec.max_file_mb,
+            "default_deadline": deadline,
             "late_policy": DocumentConfig.LatePolicy.ACCEPT_LATE,
             "counts_toward_ranking": spec.counts_toward_ranking,
             "ranking_points": spec.ranking_points,
@@ -131,18 +133,62 @@ def materials_offer(league) -> list[dict]:
     return offer
 
 
-def set_up_materials(league, kinds=None) -> int:
+def set_up_materials(league, kinds=None, deadline=None) -> int:
     """Create the missing standard materials of a soccer league (all, or only ``kinds``);
-    returns how many were created. Only ever called from an explicit request: a league never
+    returns how many were created, each starting with ``deadline`` as its hand-in deadline
+    (none when ``None``). Only ever called from an explicit request: a league never
     gets its materials by itself. The tournament row is locked first, so an archive that lands
     meanwhile refuses the write (``TournamentArchived``)."""
     with transaction.atomic():
         lock_tournament(league.tournament_id)
         return sum(
-            ensure_material(league, kind)[1]
+            ensure_material(league, kind, deadline=deadline)[1]
             for kind in KINDS
             if kinds is None or kind in set(kinds)
         )
+
+
+def parse_deadline(tournament, raw):
+    """``(deadline, ok)``: the ``datetime-local`` text ``raw`` read in the tournament's time
+    zone. Blank is ``(None, True)`` (no deadline); unreadable text is ``(None, False)``."""
+    from datetime import datetime
+
+    from core.models import tournament_tz
+
+    raw = (raw or "").strip()
+    if not raw:
+        return None, True
+    for fmt in ("%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M:%S"):
+        try:
+            return datetime.strptime(raw, fmt).replace(tzinfo=tournament_tz(tournament)), True
+        except ValueError:
+            continue
+    return None, False
+
+
+def mark_links_sent(league, *, at=None) -> int:
+    """Record that the teams of ``league`` were sent their hand-in links: stamps every soccer
+    material that is on and still unstamped; returns how many were stamped. The tournament row
+    is locked first, so an archive that lands meanwhile refuses the write."""
+    from django.utils import timezone
+
+    at = at or timezone.now()
+    with transaction.atomic():
+        lock_tournament(league.tournament_id)
+        configs = list(
+            DocumentConfig.objects.filter(league=league, links_sent_at=None, enabled=True)
+            .exclude(kind=DocumentConfig.Kind.DOCUMENT)
+            .exclude(requirement=DocumentConfig.Requirement.OFF)
+        )
+        for config in configs:
+            # One save per row, so each stamp is audit-logged.
+            config.links_sent_at = at
+            config.save(update_fields=["links_sent_at"])
+        return len(configs)
+
+
+def _is_on(config) -> bool:
+    return config.enabled and config.requirement != DocumentConfig.Requirement.OFF
 
 
 def _require_soccer_league(league):
@@ -210,7 +256,18 @@ class MaterialsHubView(CapabilityRequiredMixin, TemplateView):
                         "on_time_kept": kept_on_time.get(config.pk, 0) if config else 0,
                     }
                 )
-            rows.append({"league": league, "cells": cells, "team_count": teams.get(league.pk, 0)})
+            on = [c for c in (cell["config"] for cell in cells) if c is not None and _is_on(c)]
+            rows.append(
+                {
+                    "league": league,
+                    "cells": cells,
+                    "team_count": teams.get(league.pk, 0),
+                    "links_pending": bool(on) and any(c.links_sent_at is None for c in on),
+                    "links_sent_at": max(
+                        (c.links_sent_at for c in on if c.links_sent_at), default=None
+                    ),
+                }
+            )
         ctx.update(
             {
                 "tournament": self.tournament,
@@ -221,6 +278,7 @@ class MaterialsHubView(CapabilityRequiredMixin, TemplateView):
                     for key, text in RULES.items()
                 ],
                 "todo": materials_todo(self.tournament),
+                "links_rows": [row for row in rows if row["links_pending"] or row["links_sent_at"]],
                 "offers": [
                     (row["league"], offer)
                     for row in rows
@@ -234,11 +292,29 @@ class MaterialsHubView(CapabilityRequiredMixin, TemplateView):
     def post(self, request, *args, **kwargs):
         if request.POST.get("action") == "conflict_rules":
             return self._save_conflict_rules(request)
-        created = sum(set_up_materials(league) for league in self._leagues())
+        if request.POST.get("action") == "links_sent":
+            return self._links_sent(request)
+        deadline, ok = parse_deadline(self.tournament, request.POST.get("deadline"))
+        if not ok:
+            messages.error(
+                request, "The deadline is not a valid date and time; nothing was set up."
+            )
+            return redirect("materials:hub", slug=self.tournament.slug)
+        created = sum(set_up_materials(league, deadline=deadline) for league in self._leagues())
         messages.success(
             request,
             f"Set up {created} material(s) with the defaults." if created else "Nothing to set up.",
         )
+        return redirect("materials:hub", slug=self.tournament.slug)
+
+    def _links_sent(self, request):
+        league = next(
+            (lg for lg in self._leagues() if str(lg.pk) == request.POST.get("league")), None
+        )
+        if league is None:
+            raise Http404
+        mark_links_sent(league)
+        messages.success(request, f"Marked the hand-in links of {league.abbrev} as sent.")
         return redirect("materials:hub", slug=self.tournament.slug)
 
     def _save_conflict_rules(self, request):
@@ -562,10 +638,15 @@ class LeagueMaterialsSetupView(CapabilityRequiredMixin, LeagueScopedMixin, View)
         league = _require_soccer_league(self.league)
         offered = {item["kind"] for item in materials_offer(league)}
         wanted = set(request.POST.getlist("kinds")) & offered
-        if not wanted:
+        deadline, ok = parse_deadline(self.tournament, request.POST.get("deadline"))
+        if not ok:
+            messages.error(
+                request, "The deadline is not a valid date and time; nothing was set up."
+            )
+        elif not wanted:
             messages.info(request, "No material was selected, so nothing was set up.")
         else:
-            created = set_up_materials(league, wanted)
+            created = set_up_materials(league, wanted, deadline=deadline)
             messages.success(
                 request,
                 f"Set up {created} material{'s' if created != 1 else ''} for {league.abbrev}."

@@ -479,6 +479,15 @@ class StageForm(forms.ModelForm):
         label="Swiss rounds",
         help_text="Total number of Swiss rounds to run.",
     )
+    auto_pair_next_round = forms.BooleanField(
+        required=False,
+        label="Pair the next round automatically when all results are in",
+        help_text=(
+            "Off by default. When on, the next Swiss round is paired as soon as the last "
+            "result of a round is saved, up to the rounds planned. Placing and publishing "
+            "stay with you."
+        ),
+    )
     # Holds a bracket size ("4") or a format name; ``clean`` turns it into the stored pair.
     se_bracket_size = forms.ChoiceField(
         choices=knockout_choices(),
@@ -575,6 +584,7 @@ class StageForm(forms.ModelForm):
                 if getattr(config, name) is not None:
                     self.initial.setdefault(name, getattr(config, name))
             self.initial["third_place_match"] = config.third_place_match
+            self.initial["auto_pair_next_round"] = config.auto_pair_next_round
             if config.se_bracket_size is not None:
                 self.initial["se_bracket_size"] = knockout_choice_for(config)
             self.initial.setdefault("referees_per_match", config.referees_per_match)
@@ -708,6 +718,9 @@ class StageForm(forms.ModelForm):
         field_name = _STAGE_TYPE_CONFIG_FIELD[stage.stage_type]
         defaults[field_name] = self.cleaned_data[field_name]
         defaults["knockout_format"] = KNOCKOUT_BRACKET
+        defaults["auto_pair_next_round"] = bool(
+            stage.stage_type == STAGE_TYPE_SWISS and self.cleaned_data.get("auto_pair_next_round")
+        )
         if stage.stage_type == STAGE_TYPE_SINGLE_ELIM:
             defaults["knockout_format"] = self.cleaned_data["knockout_format"]
             defaults["third_place_match"] = self.cleaned_data["third_place_match"]
