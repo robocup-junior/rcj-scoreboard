@@ -870,3 +870,33 @@ class TestEntryListCta:
 
     def test_hidden_from_viewers(self, viewer_client, public_tournament, frozen_stage):
         assert b">Auto-place</a>" not in self._body(viewer_client, frozen_stage)
+
+
+class TestFromTheFixturesPage:
+    """The fixtures page's Auto-place button sends the host through this page and back (``next``)."""
+
+    def _page(self, stage):
+        return _url(stage, "tournament:entry_list")
+
+    def test_the_button_names_the_page_to_come_back_to(self, host_client, ready_stage):
+        body = host_client.get(self._page(ready_stage)).content.decode()
+        assert f'href="{_url(ready_stage)}?next={quote(self._page(ready_stage))}"' in body
+
+    def test_confirm_page_cancels_and_posts_back_to_the_page(self, host_client, ready_stage):
+        page = self._page(ready_stage)
+        resp = host_client.get(_url(ready_stage), {"next": page})
+        assert resp.context["cancel_url"] == page
+        assert f'<input type="hidden" name="next" value="{page}">' in resp.content.decode()
+
+    def test_post_places_and_returns_to_the_page_with_a_message(self, host_client, ready_stage):
+        page = self._page(ready_stage)
+        resp = host_client.post(_url(ready_stage), {"next": page}, follow=True)
+        assert resp.redirect_chain[-1][0] == page
+        assert Match.objects.get(stage=ready_stage).scheduled_start is not None
+        assert any("Auto-placed 1 match." in m.message for m in resp.context["messages"])
+        # The report is still there for Progress.
+        assert host_client.get(_progress_url(ready_stage)).status_code == 200
+
+    def test_an_offsite_next_is_ignored(self, host_client, ready_stage):
+        resp = host_client.post(_url(ready_stage), {"next": "https://evil.example/x"})
+        assert resp.url == _progress_url(ready_stage)

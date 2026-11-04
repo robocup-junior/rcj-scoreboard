@@ -364,3 +364,77 @@ def test_event_moves_follow_who_may_edit_the_event(client_for, host_client, w, t
     tournament.is_archived = True
     tournament.save()
     assert post(host_client, api("calendar_event_move", w.t), body).status_code == 423
+
+
+# --- dropping a match back: unplace ------------------------------------------------------------
+
+
+def unplace_payload(match, **extra):
+    match.refresh_from_db()
+    return {"match": match.pk, "version": match.version, **extra}
+
+
+def test_a_match_dropped_back_is_unplaced_audited_and_loses_its_referees(host_client, w):
+    from soccer.models import MatchReferee
+    from soccer.tests.factories import MatchRefereeFactory
+
+    MatchRefereeFactory(match=w.m)
+    before = w.m.version
+    logs = LogEntry.objects.count()
+    r = post(host_client, api("calendar_unplace", w.t), unplace_payload(w.m, stage=w.stage.pk))
+    assert r.status_code == 200 and r.json()["ok"]
+    w.m.refresh_from_db()
+    assert w.m.scheduled_start is None and w.m.field_id is None
+    assert w.m.version == before + 1
+    assert not MatchReferee.objects.filter(match=w.m).exists()
+    entry = LogEntry.objects.order_by("-pk").first()
+    assert LogEntry.objects.count() > logs
+    assert entry.object_pk == str(w.m.pk) and "scheduled_start" in entry.changes
+    assert entry.additional_data.get("unplaced") is True
+
+
+def test_unplacing_an_unplaced_match_changes_nothing(host_client, w):
+    m = MatchFactory(stage=w.stage, scheduled_start=None, field=None, duration=MIN25)
+    version = m.version
+    r = post(host_client, api("calendar_unplace", w.t), unplace_payload(m))
+    assert r.status_code == 200
+    m.refresh_from_db()
+    assert m.version == version
+
+
+def test_unplace_with_a_stale_version_is_a_conflict(host_client, w):
+    payload = unplace_payload(w.m)
+    payload["version"] += 5
+    r = post(host_client, api("calendar_unplace", w.t), payload)
+    assert r.status_code == 409 and r.json()["stale"]
+    w.m.refresh_from_db()
+    assert w.m.scheduled_start == at(w.t, 9)
+
+
+def test_unplacing_a_faded_match_asks_first(host_client, w, league):
+    other = StageFactory(league=league, name="Other", order=7)
+    m = play(other, w.t, (10, 0), w.f1, w.teams["E"], w.teams["F"])
+    asked = post(host_client, api("calendar_unplace", w.t), unplace_payload(m, stage=w.stage.pk))
+    assert asked.status_code == 409 and asked.json()["needs_confirm"] and asked.json()["faded"]
+    m.refresh_from_db()
+    assert m.scheduled_start is not None
+    ok = post(
+        host_client,
+        api("calendar_unplace", w.t),
+        unplace_payload(m, stage=w.stage.pk, confirm={"faded": True}),
+    )
+    assert ok.status_code == 200
+    m.refresh_from_db()
+    assert m.scheduled_start is None
+
+
+def test_unplace_respects_the_league_and_the_archive_lock(client_for, host_client, w):
+    committee = client_for("rescue.committee")
+    r = post(committee, api("calendar_unplace", w.t), unplace_payload(w.m))
+    assert r.status_code in (403, 404)
+    w.t.is_archived = True
+    w.t.save()
+    r = post(host_client, api("calendar_unplace", w.t), unplace_payload(w.m))
+    assert r.status_code == 423
+    w.m.refresh_from_db()
+    assert w.m.scheduled_start == at(w.t, 9)
