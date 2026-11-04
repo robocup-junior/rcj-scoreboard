@@ -10,7 +10,7 @@ from django.shortcuts import redirect
 from django.utils.functional import cached_property
 from django.views.generic import TemplateView, View
 
-from core.archive import lock_tournament
+from core.archive import lock_tournament, locks_tournament
 from core.audit import audit_context
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
 from core.models import League
@@ -55,6 +55,7 @@ class AwardRankingSettingsView(CapabilityRequiredMixin, LeagueScopedMixin, View)
     required_caps = Cap.DOCS_CONFIGURE
     http_method_names = ["post", "options"]
 
+    @locks_tournament
     def post(self, request, *args, **kwargs):
         if self.league.league_type != League.Type.SOCCER:
             raise Http404

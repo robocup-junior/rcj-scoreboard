@@ -15,7 +15,7 @@ from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.generic import TemplateView, View
 
-from core.archive import lock_tournament
+from core.archive import lock_tournament, locks_tournament
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, TournamentScopedMixin
 from core.models import League
 from core.roles import Cap, Sport
@@ -220,9 +220,7 @@ class MaterialsHubView(CapabilityRequiredMixin, TemplateView):
             )
         }
         handed_in = dict(
-            TeamDocument.objects.filter(
-                config__in=configs.values(), submitted_at__isnull=False
-            )
+            TeamDocument.objects.filter(config__in=configs.values(), submitted_at__isnull=False)
             .values_list("config")
             .annotate(n=Count("pk"))
         )
@@ -318,6 +316,7 @@ class MaterialsHubView(CapabilityRequiredMixin, TemplateView):
         messages.success(request, f"Marked the hand-in links of {league.abbrev} as sent.")
         return redirect("materials:hub", slug=self.tournament.slug)
 
+    @locks_tournament
     def _save_conflict_rules(self, request):
         on = set(request.POST.getlist("rules")) & set(RULES)
         self.tournament.materials_conflicts_off = [rule for rule in RULES if rule not in on]
@@ -484,6 +483,7 @@ class MaterialConfigView(RescueDocumentConfigView):
         form = self._form_class()(instance=config, tournament=self.tournament)
         return render(request, self.template_name, self._context(league, config, form))
 
+    @locks_tournament
     def post(self, request, *args, **kwargs):
         if request.POST.get("action") == "load_template":
             league, config = self._get_or_create_config()

@@ -58,3 +58,19 @@ def test_non_finite_or_huge_ranking_points_are_refused(client, host, league, pos
     assert response.status_code == 302
     league.tournament.refresh_from_db()
     assert (league.tournament.award_scoring or {}) == before
+
+
+# V4-11 -----------------------------------------------------------------------------------
+
+
+def test_a_late_archive_refuses_the_ranking_settings(client, host, league, monkeypatch):
+    from core.archive import TournamentArchived
+
+    def refuse(*args, **kwargs):
+        raise TournamentArchived(league.tournament)
+
+    monkeypatch.setattr("core.archive.lock_tournament", refuse)
+    response = client.post(_settings_url(league), {"top_points": "10, 8", "base": "20"})
+    assert response.status_code == 423
+    league.tournament.refresh_from_db()
+    assert not league.tournament.award_scoring

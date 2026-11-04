@@ -50,6 +50,7 @@ from django.utils import timezone
 from django.utils.html import escape
 from django.views.generic import TemplateView, View
 
+from core.archive import locks_tournament
 from core.audit import audit_context
 from core.csv_import import ParsedImport, decode_upload
 from core.mail_models import OutboundEmail
@@ -503,6 +504,7 @@ class RescueReviewConfigView(
         league = _require_review_league(self.league)
         return render(request, self.template_name, self._context(league))
 
+    @locks_tournament
     def post(self, request, *args, **kwargs):
         league = _require_review_league(self.league)
         raw = request.POST.get("blocks_json") or "[]"
@@ -601,6 +603,7 @@ class RescueReviewAssignmentView(
         league = _require_review_league(self.league)
         return render(request, self.template_name, self._context(league))
 
+    @locks_tournament
     def post(self, request, *args, **kwargs):
         league = _require_review_league(self.league)
         action = request.POST.get("action")
@@ -1212,6 +1215,7 @@ class RescueDocumentReviewFormView(_ReviewerOrHostRequiredMixin, LeagueScopedMix
             request, league, team, document, review, allowed_block_ids=allowed_block_ids
         )
 
+    @locks_tournament
     def post(self, request, *args, **kwargs):
         league, team, document, review, allowed_block_ids = self._load(request)
         rows = _review_questions(league, allowed_block_ids)

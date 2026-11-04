@@ -59,6 +59,7 @@ from django.utils import timezone
 from django.utils.html import strip_tags
 from django.views.generic import TemplateView, View
 
+from core.archive import locks_tournament
 from core.audit import created_changes, log_bulk, not_yet_logged
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, TournamentScopedMixin
 from core.models import League, StaffGrant, Team
@@ -877,6 +878,7 @@ class RescueDocumentConfigView(CapabilityRequiredMixin, LeagueScopedMixin, Templ
         form = self._form_class()(instance=config, tournament=self.tournament)
         return render(request, self.template_name, self._context(league, config, form))
 
+    @locks_tournament
     def post(self, request, *args, **kwargs):
         league, config = self._get_or_create_config()
         form = self._form_class()(request.POST, instance=config, tournament=self.tournament)

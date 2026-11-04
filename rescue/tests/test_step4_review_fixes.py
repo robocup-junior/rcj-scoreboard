@@ -3,15 +3,15 @@
 import json
 
 import pytest
-from django.utils import timezone
 from django.urls import reverse
+from django.utils import timezone
 
 from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from rescue.documents import DocumentConfig, TeamDocument
+from rescue.materials import ensure_material, set_up_materials
 from rescue.portal import get_or_create_team_profile
 from rescue.tests.factories import RescueDocumentFileFactory
-from rescue.materials import ensure_material, set_up_materials
 
 pytestmark = pytest.mark.django_db
 
@@ -132,3 +132,47 @@ def test_the_hub_counts_file_hand_ins_without_answers(client, host, tournament, 
     page = client.get(reverse("materials:hub", kwargs={"slug": tournament.slug}))
     cells = [c for row in page.context["rows"] for c in row["cells"] if c["kind"] == "poster"]
     assert cells[0]["handed_in"] == 1
+
+
+# V4-11 -----------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "target",
+    ["hub_rules", "config", "load_template", "review_config", "review_assignments", "review_form"],
+)
+def test_a_late_archive_refuses_the_material_writes_on_the_locked_row(
+    client, host, tournament, league, monkeypatch, target
+):
+    from core.archive import TournamentArchived
+
+    config, _ = ensure_material(league, "tdp")
+    team = TeamFactory(league=league)
+    kwargs = {"slug": tournament.slug, "abbrev": league.abbrev, "kind": "tdp"}
+    posts = {
+        "hub_rules": (
+            reverse("materials:hub", kwargs={"slug": tournament.slug}),
+            {"action": "conflict_rules"},
+        ),
+        "config": (reverse("materials:config", kwargs=kwargs), {"requirement": "off"}),
+        "load_template": (
+            reverse("materials:config", kwargs=kwargs),
+            {"action": "load_template"},
+        ),
+        "review_config": (_review_url(league, "config", "tdp"), {"blocks_json": "[]"}),
+        "review_assignments": (
+            _review_url(league, "assignments", "tdp"),
+            {"action": "remove"},
+        ),
+        "review_form": (_review_url(league, "team", "tdp", team_pk=team.pk), {"action": "draft"}),
+    }
+    url, data = posts[target]
+
+    def refuse(*args, **kwargs):
+        raise TournamentArchived(tournament)
+
+    monkeypatch.setattr("core.archive.lock_tournament", refuse)
+    assert client.post(url, data).status_code == 423
+    config.refresh_from_db()
+    assert config.requirement == "required" and config.review_blocks.exists()
+    assert tournament.materials_conflicts_off == []
