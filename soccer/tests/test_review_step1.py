@@ -123,3 +123,20 @@ class TestSkipTheSteps:
         accepted = self._skip(host_client, target, *names, tie_ok="1")
         assert accepted.status_code == 302 and accepted.url != state_url
         assert Match.objects.filter(stage=target).exists()
+
+
+def test_v1_13_a_second_advance_post_keeps_the_first_report(host_client, advanceable):
+    from soccer.tests.test_advance_wizard import _url
+
+    target = advanceable(n=4, size=4)
+    ids = [t.pk for t in Team.objects.filter(league=target.league)]
+    body = {"selection": "1", "advance": ids}
+    first = host_client.post(_url(target, "soccer:advance_confirm"), body)
+    assert first.status_code == 302 and first.url == _url(target, "soccer:advance_report")
+
+    second = host_client.post(_url(target, "soccer:advance_confirm"), body)
+
+    assert second.status_code == 302 and second.url == _url(target, "soccer:advance_report")
+    page = host_client.get(second.url)
+    assert b"already has fixtures" not in page.content
+    assert b"Generated" in page.content or b"match" in page.content

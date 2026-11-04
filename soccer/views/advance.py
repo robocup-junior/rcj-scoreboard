@@ -288,6 +288,13 @@ class AdvanceConfirmView(
         preflight = advance_state(target)
         if preflight.reason == Reason.TARGET_SOURCE_INVARIANTS_BROKEN.value:
             return self._fail(report, "seed", preflight.reason_copy)
+        if (
+            preflight.reason == Reason.TARGET_HAS_MATCHES.value
+            and self.session_key() in request.session
+        ):
+            # A second click (or a retried request) after the first one went through: keep
+            # its report, do not replace it with "already has fixtures".
+            return redirect(self.url("soccer:advance_report"))
 
         confirm_cut = _deserialize_cut_snapshot(request.POST.get("confirmed_cut_token"))
         # The host's ticks decide who advances; a POST without the pick list takes the

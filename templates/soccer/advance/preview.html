@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load static %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
@@ -102,7 +103,7 @@
         {% include "soccer/advance/_picks.html" with plan=state.plan source=state.source %}
 
         <div class="inline-actions" style="padding:0 18px 14px">
-          <button type="submit" class="btn btn-outline-secondary" id="advance-one-step"
+          <button type="submit" class="btn btn-outline-secondary" id="advance-one-step" data-submit-once
                   formaction="{% url 'soccer:advance_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
             Skip the steps: seed and generate now
           </button>
@@ -111,6 +112,7 @@
       </form>
     {% endif %}
   </div>
+  <script src="{% static 'js/submit_once.js' %}" defer></script>
 {% endblock %}
 
 {% block page_actions %}
