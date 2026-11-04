@@ -15,6 +15,8 @@ from core.views import (
     league,
     referee,
     referee_import,
+    setup_breaks,
+    setup_inspection,
     setup_wizard,
     staff,
     stage,
@@ -303,6 +305,8 @@ urlpatterns = [
     path("setup/", setup_wizard.SetupOverviewView.as_view(), name="setup"),
     path("setup/move/", setup_wizard.SetupMoveView.as_view(), name="setup_move"),
     path("setup/step/<slug:key>/", setup_wizard.SetupStepView.as_view(), name="setup_step"),
+    path("setup/inspection/", setup_inspection.SetupInspectionView.as_view(), name="setup_inspection"),
+    path("setup/breaks/add/", setup_breaks.SetupBreaksAddView.as_view(), name="setup_breaks_add"),
     # The addresses of the old wizard's pages, now steps inside the normal pages.
     path("setup/leagues/", setup_wizard.SetupLeaguesRedirect.as_view(), name="setup_leagues"),
     path("setup/days/", setup_wizard.SetupDaysRedirect.as_view(), name="setup_days"),

@@ -21,6 +21,7 @@ from django.utils import timezone
 from django.views import View
 from django.views.generic import TemplateView
 
+from core import breaks_setup, wizard
 from core.archive_views import TournamentLockedPostMixin
 from core.availability import diff, digest, paint
 from core.calendar import CalendarContext, build_calendar
@@ -231,11 +232,18 @@ class CalendarView(CapabilityRequiredMixin, TemplateView):
 
     def app_context(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
+        in_wizard = wizard.on_step(self.request, self.tournament, "breaks")
         ctx.update(
             app_page_context(
-                self.tournament, self.staff, self.request.GET, self.request.get_full_path()
+                self.tournament,
+                self.staff,
+                self.request.GET,
+                self.request.get_full_path(),
+                compact=in_wizard,
             )
         )
+        if in_wizard and Cap.TOURNAMENT_SETTINGS in self.staff.caps(None):
+            ctx["breaks_lines"] = breaks_setup.lines(self.tournament)
         return ctx
 
     def classic_context(self, **kwargs):

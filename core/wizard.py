@@ -46,7 +46,10 @@ class Step:
 
     @property
     def url_name(self) -> str | None:
-        return f"tournament:{self.pages[0]}" if self.pages else None
+        if not self.pages:
+            return None
+        first = self.pages[0]
+        return first if ":" in first else f"tournament:{first}"
 
 
 STEPS: tuple[Step, ...] = (
@@ -102,16 +105,21 @@ STEPS: tuple[Step, ...] = (
     Step(
         "breaks",
         "Breaks and ceremonies",
-        "Lunch, ceremonies and briefings on the calendar.",
-        pages=("event_block_list", "event_block_create", "event_block_edit"),
-        part2=True,
-        side="Event blocks",
+        "Lunch, ceremonies and briefings on the calendar. Tick what to add, then draw anything else.",
+        pages=(
+            "calendar",
+            "team_event_list",
+            "team_event_create",
+            "team_event_edit",
+            "team_event_series",
+        ),
+        side="Calendar",
     ),
     Step(
         "stages",
         "Stages",
         "Each league plays a series of stages.",
-        pages=("stage_series", "league_list"),
+        pages=("stage_series", "league_list", "entry_list"),
         needs=("leagues",),
         side="Leagues",
     ),
@@ -124,17 +132,36 @@ STEPS: tuple[Step, ...] = (
     ),
     Step(
         "inspect",
-        "Inspection and hand-ins",
-        "How teams are inspected and what they hand in.",
+        "Inspection",
+        "How each league's robots are inspected.",
+        pages=(
+            "setup_inspection",
+            "soccer:inspection_profile",
+            "soccer:inspection_items",
+            "soccer:inspection_modules",
+            "soccer:inspection_module_edit",
+        ),
         needs=("leagues",),
-        part2=True,
+        side="Leagues",
+    ),
+    Step(
+        "handin",
+        "Hand-in materials",
+        "Which materials teams hand in, by when, how they are scored and who reviews them.",
+        pages=(
+            "materials:hub",
+            "materials:config",
+            "materials:review_config",
+            "materials:review_assignments",
+        ),
+        needs=("leagues",),
+        side="Materials",
     ),
     Step(
         "remind",
         "Reminders",
-        "What the app reminds people of on its own.",
+        "What the app reminds people of on its own, and the least a team may be sent.",
         pages=("notification_settings",),
-        part2=True,
         side="Mail",
     ),
     Step(
@@ -362,9 +389,10 @@ def on_step(request, tournament, key: str, *, league: str = "") -> bool:
 
 def step_for_page(view_name: str | None, kwargs: dict | None = None) -> str | None:
     """The step whose page ``view_name`` is, if any."""
-    name = (view_name or "").removeprefix("tournament:")
+    full = view_name or ""
+    name = full.removeprefix("tournament:")
     for step in STEPS:
-        if name in step.pages:
+        if name in step.pages or full in step.pages:
             return step.key
     return None
 

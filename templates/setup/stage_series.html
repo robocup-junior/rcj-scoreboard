@@ -78,6 +78,24 @@
     <a class="btn btn-link" href="{% url 'tournament:stage_series' slug=tournament.slug %}">Cancel changes</a>
   {% endif %}
 </form>
+
+{% if placement %}
+<section class="panel mt-4" aria-labelledby="place-title">
+  <div class="panel-head"><div class="panel-title" id="place-title">Place the fixtures on the calendar</div></div>
+  <div class="p-3">
+    <p class="text-muted">Each stage's Fixtures page has the calendar with its generated fixtures: press Auto-place on the calendar or drag the matches onto tables and times. Matches of other stages are faded and ask before they move.</p>
+    <ul class="list-unstyled mb-3">
+      {% for block in placement %}
+        {% for item in block.stages %}
+          <li class="mb-1"><strong>{{ block.league.abbrev }}</strong> {{ item.stage.name }}: {{ item.fixtures }} fixture{{ item.fixtures|pluralize }}{% if item.fixtures %}, {% if item.unplaced %}{{ item.unplaced }} not on the calendar yet{% else %}all placed{% endif %}{% endif %}
+            &middot; <a href="{{ item.url }}">Open the fixtures and calendar</a></li>
+        {% endfor %}
+      {% endfor %}
+    </ul>
+    <p class="mb-0 text-muted small">Reserving calendar slots for every core block of a stage (with a counter of the slots still needed) is the next step, Schedule blocks, which is not built yet.</p>
+  </div>
+</section>
+{% endif %}
 <script>
   (function () {
     function sync(row) {

@@ -10,6 +10,7 @@ from django.contrib import messages
 from django.db import transaction
 from django.shortcuts import redirect
 from django.template.defaultfilters import pluralize
+from django.urls import reverse
 from django.views.generic import TemplateView
 
 from core.archive import TournamentArchived, lock_tournament
@@ -17,6 +18,7 @@ from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import League
 from core.roles import Cap
 from soccer import stage_series as series
+from soccer.models import Match
 
 
 class StageSeriesView(CapabilityRequiredMixin, TemplateView):
@@ -31,6 +33,34 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
         return list(
             self.tournament.leagues.filter(league_type=League.Type.SOCCER).order_by("order", "name")
         )
+
+    def placement(self) -> list[dict]:
+        """Per league, each saved stage with its fixtures and how many are not on the calendar
+        yet, and the link to its Fixtures page (the embedded calendar, Auto-place, dragging)."""
+        rows = []
+        for league in self.soccer_leagues():
+            stages = []
+            for stage in league.stages.order_by("order", "pk"):
+                matches = Match.objects.filter(stage=stage, is_bye=False)
+                total = matches.count()
+                stages.append(
+                    {
+                        "stage": stage,
+                        "fixtures": total,
+                        "unplaced": matches.filter(scheduled_start__isnull=True).count(),
+                        "url": reverse(
+                            "tournament:entry_list",
+                            kwargs={
+                                "slug": self.tournament.slug,
+                                "abbrev": league.abbrev,
+                                "pk": stage.pk,
+                            },
+                        ),
+                    }
+                )
+            if stages:
+                rows.append({"league": league, "stages": stages})
+        return rows
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -58,6 +88,7 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
                 }
             )
         ctx.update(
+            placement=self.placement(),
             sections=sections,
             kinds=series.KINDS,
             intakes=series.INTAKES,

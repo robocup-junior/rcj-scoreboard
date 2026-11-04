@@ -58,7 +58,7 @@ class SetupOverviewView(_SetupMixin, TemplateView):
 
 
 class SetupStepView(_SetupMixin, TemplateView):
-    """``setup/step/<key>/``: the page of a step that has no app page yet (part 2 of the rework)."""
+    """``setup/step/<key>/``: the page of a step that has no app page yet (schedule blocks)."""
 
     template_name = "setup/stub.html"
 
@@ -77,22 +77,9 @@ class SetupStepView(_SetupMixin, TemplateView):
         return ctx
 
     def _links(self, step) -> list[tuple[str, str]]:
-        """Where the job of this step is done today, until its part-2 page exists."""
-        slug = self.tournament.slug
-        if step.key == "inspect":
-            return [
-                (
-                    f"{league.abbrev}: inspection",
-                    reverse(
-                        "soccer:inspection_dashboard",
-                        kwargs={"slug": slug, "abbrev": league.abbrev},
-                    ),
-                )
-                for league in self.tournament.leagues.filter(league_type="soccer").order_by(
-                    "order", "name"
-                )
-            ]
+        """Where the job of this step is done meanwhile."""
         if step.key == "blocks":
+            slug = self.tournament.slug
             return [("The calendar", reverse("tournament:calendar", kwargs={"slug": slug}))]
         return []
 

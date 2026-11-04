@@ -1,0 +1,43 @@
+{% extends "tournament/_base_tournament.html" %}
+{% comment %}
+  The wizard's Inspection step (core.views.setup_inspection.SetupInspectionView): the inspection
+  mode of each league, saved with the same form as the league's inspection profile page.
+{% endcomment %}
+{% block tournament_heading %}Inspection{% endblock %}
+
+{% block tournament_content %}
+<p class="text-muted">Choose how each league's robots are inspected: the rulebook checklist they are checked against, or not at all. The choices are the ones the app supports. Everything is editable later on the league's inspection profile page, which also sets how many robots a team has.</p>
+
+{% if rows %}
+<form method="post">
+  {% csrf_token %}
+  {% for row in rows %}
+    <section class="panel mb-3" aria-labelledby="insp-{{ row.league.abbrev }}">
+      <div class="panel-head"><div class="panel-title" id="insp-{{ row.league.abbrev }}">{{ row.league.abbrev }} &middot; {{ row.league.name }}</div></div>
+      <div class="p-3">
+        {% if row.inspectable %}
+          <fieldset>
+            <legend class="visually-hidden">Inspection of {{ row.league.name }}</legend>
+            <label class="d-block"><input type="radio" name="mode__{{ row.league.abbrev }}" value="none"{% if row.none_checked %} checked{% endif %}> Not inspected here (no profile)</label>
+            {% for value, label, checked in row.choices %}
+              <label class="d-block"><input type="radio" name="mode__{{ row.league.abbrev }}" value="{{ value }}"{% if checked %} checked{% endif %}> Inspect against the {{ label }} checklist</label>
+            {% endfor %}
+          </fieldset>
+          <p class="mt-2 mb-0 small">
+            {% if row.profile %}{{ row.profile.robots_per_team }} robot{{ row.profile.robots_per_team|pluralize }} per team.{% endif %}
+            <a href="{{ row.profile_url }}">Inspection profile</a>
+            {% if row.profile %}&middot; <a href="{{ row.items_url }}">Checklist items</a> &middot; <a href="{{ row.dashboard_url }}">Inspection desk</a>{% endif %}
+          </p>
+        {% else %}
+          <p class="mb-0 text-muted">This league type has no inspection.</p>
+        {% endif %}
+      </div>
+    </section>
+  {% endfor %}
+  <p><a href="{{ modules_url }}">Module registry</a> (parts teams may reuse across robots) &middot; shared by every league.</p>
+  <button type="submit" class="btn btn-primary">Save inspection</button>
+</form>
+{% else %}
+  <p class="text-muted">No league is ticked yet, so there is nothing to inspect.</p>
+{% endif %}
+{% endblock %}
