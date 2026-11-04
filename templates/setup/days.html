@@ -42,9 +42,9 @@
       {% elif template %}
         <p class="mb-0">The template's blocks are all on the calendar already.</p>
       {% else %}
-        <p class="mb-0">This tournament has no template. Add blocks on the Event blocks page.</p>
+        <p class="mb-0">This tournament has no template. Add blocks on the Breaks and ceremonies page.</p>
       {% endif %}
-      <p class="form-text mt-2"><a href="{% url 'tournament:event_block_list' slug=tournament.slug %}">Event blocks</a></p>
+      <p class="form-text mt-2"><a href="{% url 'tournament:event_block_list' slug=tournament.slug %}">Breaks and ceremonies</a></p>
     </div>
   </div>
   <div class="page-actions d-flex gap-2">
