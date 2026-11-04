@@ -36,7 +36,13 @@
     });
   }
 
-  window.addEventListener('load', function () { setTimeout(snapshot, 0); });
+  // A page written in after a refused save runs this script when 'load' has already fired:
+  // take the snapshot at once then, or a second Continue would skip the dialog (V5-28).
+  if (document.readyState === 'complete') {
+    setTimeout(snapshot, 0);
+  } else {
+    window.addEventListener('load', function () { setTimeout(snapshot, 0); });
+  }
 
   function saveThen(entry, move) {
     var form = entry.form;
