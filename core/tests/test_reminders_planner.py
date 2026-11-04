@@ -108,6 +108,25 @@ def test_effective_unions_the_minimum_and_ignores_a_team_list_for_other_kinds():
     assert reminders.effective(Empty, "shift") is None
 
 
+def test_a_one_off_event_reminds_at_a_fixed_time(world):  # noqa: F811
+    from core.models import TeamEvent
+
+    event = TeamEvent.objects.create(
+        tournament=world.tournament,
+        name="Opening ceremony",
+        kind="ceremony",
+        starts_at=at(9, 0, day=1),
+        ends_at=at(9, 30, day=1),
+        visibility="public",
+    )
+    set_plan(world, once={str(event.pk): [at(18, 0).isoformat()]})
+    plan(world, at(8))
+    plan(world, at(17, 59))
+    assert not deliveries("reminder").filter(dedupe_key__contains=f"event:{event.pk}")
+    plan(world, at(18, 0))
+    assert deliveries("reminder").filter(dedupe_key__contains=f"event:{event.pk}").count() == 1
+
+
 def test_parse_rows_reads_numbers_and_units_and_refuses_nonsense():
     from django.http import QueryDict
 
