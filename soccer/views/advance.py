@@ -36,8 +36,6 @@ from soccer.services.advance import (
 )
 from soccer.services.auto_seed import (
     AutoSeedError,
-    AutoSeedTieAtCut,
-    auto_seed_from_source,
     selection_plan,
 )
 from soccer.views.fixture_preview import parse_edits
@@ -269,10 +267,8 @@ class AdvanceSeedingView(_WizardView, TemplateView):
                 number = 0
             if number < 1:
                 raise ValueError(f"The seed of {e.team.name} must be a whole number from 1.")
-            if number == e.seed:
-                tie = 1
-            else:
-                tie = 2 if e.seed is not None and number > e.seed else 0
+            moved_down = e.seed is not None and number > e.seed
+            tie = 1 if number == e.seed else 2 if moved_down else 0
             keyed.append((number, tie, e.seed or 0, e.pk, e))
         return [e.team_id for *_, e in sorted(keyed, key=lambda k: k[:4])]
 
@@ -317,22 +313,39 @@ class AdvanceConfirmView(
                 selected = [int(v) for v in request.POST.getlist("advance")]
             except ValueError:
                 return self._fail(report, "seed", "A ticked team is not a valid team id.")
+            plan = preflight.plan
+            entered = {e.team_id for e in active_entries(target)}
+            # The same rule as the Teams step: start number would settle the tie unseen, so
+            # the host ticks "keep this order" (or picks other teams) first.
+            if (
+                plan is not None
+                and plan.snapshot is not None
+                and set(selected) == set(plan.suggested_ids)
+                and set(selected) != entered
+                and not request.POST.get("tie_ok")
+            ):
+                messages.warning(
+                    request,
+                    "Some teams are level at the cut line. Start number put the ticked ones "
+                    "ahead. Tick the teams you want, or choose to keep this order, then press "
+                    "the button again.",
+                )
+                return redirect(self.url("soccer:advance_preview"))
         try:
-            seeded = auto_seed_from_source(
-                target, confirm_cut=confirm_cut, actor=request.user, selected_team_ids=selected
-            )
-        except AutoSeedTieAtCut:
-            messages.warning(
-                request,
-                "Qualification at the cut line was decided by start number. Review the tied "
-                "teams and click Advance again to confirm.",
-            )
-            return redirect(self.url("soccer:advance_preview"))
+            # What the Teams and Seeding steps would have left: seeds set by hand are kept.
+            save_team_selection(target, selected, actor=request.user)
         except AutoSeedError as exc:
             return self._fail(report, "seed", str(exc))
-        report.seeded_count = len(seeded.entries)
-        report.seeded = [{"seed": e.seed, "team": e.team.name} for e in seeded.entries]
-        report.tied_at_cut_names = [team.name for team in seeded.tied_at_cut]
+        seeded = active_entries(target)
+        report.seeded_count = len(seeded)
+        report.seeded = [{"seed": e.seed, "team": e.team.name} for e in seeded]
+        plan = preflight.plan
+        if (
+            plan is not None
+            and plan.snapshot is not None
+            and set(selected) == set(plan.suggested_ids)
+        ):
+            report.tied_at_cut_names = [team.name for team in plan.tied_run]
 
         try:
             generated = generate_fixtures(target, actor=request.user)

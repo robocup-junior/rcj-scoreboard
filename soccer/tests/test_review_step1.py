@@ -3,9 +3,10 @@
 import pytest
 from django.urls import reverse
 
-from core.models import Stage, StageRound
+from core.models import Stage, StageRound, Team
 from core.tests.factories import StageFactory
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match, SoccerStageConfig
+from soccer.services.advance import advance_state
 from soccer.services.stage_source import expected_team_ids, source_has_results, source_is_complete
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from soccer.tests.test_auto_seed import _source, _target
@@ -77,3 +78,48 @@ def test_v1_7_generate_keeps_the_hand_edits_after_a_stale_re_render(host_client,
     assert response.status_code == 200
     assert not Match.objects.filter(stage=target).exists()
     assert _hidden(response.content.decode())["bench"] == [str(benched)]
+
+
+class TestSkipTheSteps:
+    """V1-9: "Skip the steps" keeps the seeds set by hand and asks about a tie at the cut."""
+
+    def _skip(self, client, target, *names, **extra):
+        from soccer.tests.test_advance_wizard import _team, _url
+
+        ids = [_team(target, n).pk for n in names]
+        return client.post(
+            _url(target, "soccer:advance_confirm"),
+            {"selection": "1", "advance": ids, **extra},
+        )
+
+    def test_hand_set_seeds_survive_a_skip(self, host_client, advanceable):
+        from core.models import StageEntry
+        from soccer.tests.test_advance_wizard import _seeds, _team, _teams_step, _url
+
+        target = advanceable(n=6, size=4)
+        _teams_step(host_client, target, "Team1", "Team2", "Team3", "Team4")
+        entry = StageEntry.objects.get(stage=target, team=_team(target, "Team3"))
+        host_client.post(_url(target, "soccer:advance_seeding"), {f"seed-{entry.pk}": 1})
+        by_hand = _seeds(target)
+        assert by_hand["Team3"] == 1
+
+        self._skip(host_client, target, "Team1", "Team2", "Team3", "Team4")
+
+        assert _seeds(target) == by_hand
+        assert Match.objects.filter(stage=target).exists()
+
+    def test_a_tie_at_the_cut_needs_the_tick_on_skip(self, host_client, advanceable):
+        from soccer.tests.test_advance_wizard import _url
+
+        target = advanceable(n=4, size=2, draws=True)
+        state_url = _url(target, "soccer:advance_preview")
+        suggested = advance_state(target).plan.suggested_ids
+        names = [t.name for t in Team.objects.filter(pk__in=suggested)]
+
+        refused = self._skip(host_client, target, *names)
+
+        assert refused.status_code == 302 and refused.url == state_url
+        assert not Match.objects.filter(stage=target).exists()
+        accepted = self._skip(host_client, target, *names, tie_ok="1")
+        assert accepted.status_code == 302 and accepted.url != state_url
+        assert Match.objects.filter(stage=target).exists()
