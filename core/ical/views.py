@@ -255,6 +255,8 @@ class _ObjectAction(_LinkAction):
     never done by accident or by a schedule editor. A referee's own link is rotated from
     their My matches page, not here."""
 
+    required_caps = Cap.TOURNAMENT_SETTINGS
+
     @cached_property
     def link(self):
         return get_object_or_404(
@@ -264,9 +266,6 @@ class _ObjectAction(_LinkAction):
             scope__in=MANAGED_SCOPES,
             revoked_at__isnull=True,
         )
-
-    def has_required_role(self, user, tournament) -> bool:
-        return self.is_host
 
     def permission_denied_message(self) -> str:
         return role_denied_message("hosts", self.tournament)
