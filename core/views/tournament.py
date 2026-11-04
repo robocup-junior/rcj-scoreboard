@@ -279,7 +279,7 @@ class TournamentCreateView(RegionAdminRequiredMixin, FailedSaveStatusMixin, Form
             messages.info(self.request, report.summary())
         # On to the setup wizard (#310): the create form was its Basics step, so it opens on
         # the Leagues step.
-        return redirect(wizard.page_url(tournament, wizard.cursor(tournament)))
+        return redirect(wizard.page_url(tournament, wizard.position(tournament)))
 
 
 # The form saves the tournament loaded at dispatch, is_archived included: under the

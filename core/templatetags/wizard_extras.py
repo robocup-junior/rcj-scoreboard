@@ -38,7 +38,7 @@ def wizard_bar(context) -> str:
     match = request.resolver_match
     view_name = getattr(match, "view_name", "") or ""
     kwargs = getattr(match, "kwargs", {}) or {}
-    here = wizard.normalized(tournament, wizard.cursor(tournament), codes)
+    here = wizard.normalized(tournament, wizard.position(tournament), codes)
     page_step = wizard.step_for_page(view_name)
     if view_name == "tournament:setup_step":
         page_step = kwargs.get("key")

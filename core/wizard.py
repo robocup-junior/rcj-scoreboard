@@ -219,7 +219,7 @@ def positions(tournament, codes: list[str] | None = None) -> list[Position]:
     return out
 
 
-def cursor(tournament) -> Position:
+def position(tournament) -> Position:
     data = state(tournament)
     key = data.get("current")
     if key not in BY_KEY:
@@ -323,7 +323,7 @@ def close(tournament) -> None:
 def advance(tournament, *, mark_done: bool = True) -> Position:
     """Continue: on to the next league of the walk, else mark the step done and go to the next
     step. At the last step, stays there."""
-    here = normalized(tournament, cursor(tournament))
+    here = normalized(tournament, position(tournament))
     _, nxt = neighbours(tournament, here)
     if nxt is not None and nxt.step == here.step:
         return go(tournament, nxt)
@@ -334,13 +334,13 @@ def advance(tournament, *, mark_done: bool = True) -> Position:
 
 
 def retreat(tournament) -> Position:
-    previous, _ = neighbours(tournament, cursor(tournament))
-    return go(tournament, previous or normalized(tournament, cursor(tournament)))
+    previous, _ = neighbours(tournament, position(tournament))
+    return go(tournament, previous or normalized(tournament, position(tournament)))
 
 
 def skip(tournament) -> Position:
     """Skip the current step (the whole league walk) and go to the next one."""
-    here = normalized(tournament, cursor(tournament))
+    here = normalized(tournament, position(tournament))
     mark(tournament, here.step, SKIPPED)
     nxt = next_step_position(tournament, here.step)
     return go(tournament, nxt or here)
@@ -354,7 +354,7 @@ def on_step(request, tournament, key: str, *, league: str = "") -> bool:
     (and, in the walk, on this league). A view calls it to decide whether saving goes on."""
     if not bar_open(tournament):
         return False
-    here = cursor(tournament)
+    here = position(tournament)
     return here.step == key and (key != WALK or here.league == league)
 
 

@@ -53,7 +53,7 @@ class SetupOverviewView(_SetupMixin, TemplateView):
         ctx = super().get_context_data(**kwargs)
         ctx.update(_context(self.tournament))
         ctx["wizard_enabled"] = wizard.enabled(self.tournament)
-        ctx["wizard_current"] = wizard.cursor(self.tournament)
+        ctx["wizard_current"] = wizard.position(self.tournament)
         return ctx
 
 
@@ -127,10 +127,10 @@ class SetupMoveView(_SetupMixin, View):
         if action == "open":
             if not wizard.enabled(tournament):
                 wizard.enable(tournament)
-            return wizard.go(tournament, wizard.cursor(tournament))
+            return wizard.go(tournament, wizard.position(tournament))
         if not wizard.enabled(tournament):
             return None
-        here = wizard.normalized(tournament, wizard.cursor(tournament))
+        here = wizard.normalized(tournament, wizard.position(tournament))
         if action == "close":
             wizard.close(tournament)
             return None

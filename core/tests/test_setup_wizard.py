@@ -306,7 +306,7 @@ def test_skipping_never_blocks_the_next_step(host_client, started):
     for _ in range(10):
         response = _move(host_client, started, "skip", step=_fresh(started).setup_wizard["current"])
         assert response.status_code == 302
-    assert wizard.cursor(_fresh(started)).step == "review"
+    assert wizard.position(_fresh(started)).step == "review"
     assert len(wizard.pending(_fresh(started))) == 1  # the review itself
 
 
