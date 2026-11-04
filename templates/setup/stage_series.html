@@ -61,7 +61,7 @@
                 <p class="form-text col-12 mb-0">Best N takes the N best teams of the stage before. Top K takes the K best of every group of a group phase just before this stage. A knockout always takes as many teams as it needs.</p>
               </div>
             {% endif %}
-            {% if row.locked %}<p class="form-text mb-0">This stage has fixtures: its type and size change on the stage page. Its name and intake can change here.</p>{% endif %}
+            {% if row.locked %}<p class="form-text mb-0">This stage has fixtures: its type, size, groups and intake change on the stage page. Only its name can change here.</p>{% endif %}
           </fieldset>
           {% endwith %}
         {% endfor %}
