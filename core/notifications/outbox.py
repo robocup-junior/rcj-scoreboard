@@ -66,11 +66,16 @@ def _outbox():
 
 
 def _requeue_stale(now) -> int:
-    return OutboundEmail.objects.filter(
+    stale = OutboundEmail.objects.filter(
         kind__in=OutboundEmail.NOTIFICATION_KINDS,
         status=Status.SENDING,
         claimed_at__lt=now - CLAIM_TTL,
-    ).update(status=Status.QUEUED, reason="Earlier attempt did not finish; trying again.")
+    )
+    # A row that keeps killing the process must end too, like any other failing row.
+    stale.filter(attempts__gte=MAX_ATTEMPTS).update(
+        status=Status.ERROR, reason=f"Did not finish {MAX_ATTEMPTS} times; giving up."
+    )
+    return stale.update(status=Status.QUEUED, reason="Earlier attempt did not finish; trying again.")
 
 
 def _claim(now, *, dry_run: bool) -> tuple[list[OutboundEmail], str]:
@@ -204,13 +209,17 @@ def drain(now=None, *, dry_run: bool = False) -> DrainResult:
                 _send_one(delivery, connection, now, result)
             except Exception:
                 logger.exception("Notification %s could not be sent", delivery.pk)
+                will_retry = delivery.attempts < MAX_ATTEMPTS
                 _finish(
                     delivery,
-                    status=Status.QUEUED if delivery.attempts < MAX_ATTEMPTS else Status.ERROR,
+                    status=Status.QUEUED if will_retry else Status.ERROR,
                     send_after=now + _retry_delay(delivery.attempts),
                     reason="Unexpected error while sending; see the server log.",
                 )
-                result.retried += 1
+                if will_retry:
+                    result.retried += 1
+                else:
+                    result.failed += 1
     finally:
         connection.close()
     return result

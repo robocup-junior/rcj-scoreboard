@@ -306,3 +306,29 @@ def test_spent_fuse_does_not_starve_welcome_mail_behind_fused_rows(tourney):
     later = now + datetime.timedelta(minutes=2)  # the minute window is clear, the hour is not
     claimed, blocked = outbox._claim(later, dry_run=True)
     assert [d.to_email for d in claimed] == ["w@example.test"]
+
+
+def test_a_stale_claim_that_used_up_its_attempts_ends_as_error(tourney):
+    """V2-11: no endless resend every 10 minutes."""
+    delivery = queue(
+        tourney,
+        status="sending",
+        attempts=outbox.MAX_ATTEMPTS,
+        claimed_at=timezone.now() - datetime.timedelta(minutes=30),
+    )
+    result = outbox.drain()
+    delivery.refresh_from_db()
+    assert delivery.status == "error" and not mail.outbox and result.sent == 0
+
+
+def test_an_unexpected_error_on_the_last_attempt_counts_as_failed_not_retried(
+    tourney, monkeypatch
+):
+    def boom(*a, **k):
+        raise RuntimeError("render broke")
+
+    monkeypatch.setattr(outbox, "render_delivery", boom)
+    delivery = queue(tourney, attempts=outbox.MAX_ATTEMPTS - 1)
+    result = outbox.drain()
+    delivery.refresh_from_db()
+    assert delivery.status == "error" and result.failed == 1 and result.retried == 0
