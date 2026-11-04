@@ -603,6 +603,47 @@ def plan_from_post(post, tournament, previous=None) -> dict:
     return {"offsets": offsets, "minimum": floor, "once": once}
 
 
+def _plan_text(offsets: dict, floor: dict, once: dict) -> str:
+    """A reminder plan in words: the times per kind, the least a team may be sent, one-offs."""
+    parts = []
+    for kind in reminders.KINDS:
+        title = reminders.LABELS[kind][0]
+        times = ", ".join(reminders.describe(m) for m in offsets.get(kind) or []) or "none"
+        parts.append(f"{title}: {times} before")
+    least = "; ".join(
+        f"{reminders.LABELS[kind][0]} {', '.join(reminders.describe(m) for m in floor[kind])}"
+        for kind in reminders.KINDS
+        if floor.get(kind)
+    )
+    parts.append(f"least a team may be sent: {least or 'no minimum'}")
+    fixed = sum(len(times) for times in once.values())
+    parts.append(
+        f"{fixed} fixed time{'s' if fixed != 1 else ''} for one-off events"
+        if fixed
+        else "no fixed times for one-off events"
+    )
+    return "; ".join(parts)
+
+
+def reminder_reset_text(conf) -> dict:
+    """What "Back to the suggested reminders" drops and what it puts in their place."""
+    plan_empty = not reminders.plan_of(conf)
+    saved = reminders.plan_of(conf)
+    offsets = {kind: reminders.host_offsets(conf, kind) for kind in reminders.KINDS}
+    floor = {kind: reminders.minimum(conf, kind) for kind in reminders.KINDS}
+    once = saved.get("once") if isinstance(saved.get("once"), dict) else {}
+    defaults = reminder_defaults()
+    return {
+        "replaces": (
+            "nothing is saved yet, so only what you have typed on this page and not saved"
+            if plan_empty
+            else f"the saved reminders ({_plan_text(offsets, floor, once)}), "
+            "and anything typed on this page and not saved"
+        ),
+        "by": f"the suggested reminders ({_plan_text(defaults['offsets'], {}, {})})",
+    }
+
+
 def reminder_context(tournament, conf) -> dict:
     """What the reminders editor shows: a block per kind, the one-off events, the minimum."""
     from core.models import tournament_tz
@@ -639,5 +680,6 @@ def reminder_context(tournament, conf) -> dict:
         "reminder_blocks": blocks,
         "reminder_events": events,
         "reminders_unset": plan_empty,
+        "reminder_reset": reminder_reset_text(conf),
         "reminder_units": [unit for unit, _ in reminders.UNITS],
     }
