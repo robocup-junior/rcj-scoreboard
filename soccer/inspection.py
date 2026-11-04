@@ -112,10 +112,9 @@ def rollup_status(robots) -> str:
     """The team status for ``league_inspection_robots()`` rows, as ``team_inspection_statuses()``."""
     from soccer.inspection_rules import worst_status
 
-    statuses = {row["status"] for row in robots}
-    if not robots or "missing" in statuses:
+    if not robots:
         return "missing"
-    return worst_status(statuses)
+    return worst_status(row["status"] for row in robots)
 
 
 def sync_conditions(inspection, lines) -> bool:

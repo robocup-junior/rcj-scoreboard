@@ -279,10 +279,9 @@ def _robot_clearance(req, number, robots, by_robot, conditions, pregame) -> Robo
 def resolve_days(items) -> dict:
     """``{(team_id, date): TeamClearance}`` for ``(team_id, date, team, profile)`` items."""
     items = list(items)
-    resolved = _resolve(
+    return _resolve(
         _Request((tid, date), team, profile, date) for tid, date, team, profile in items
     )
-    return resolved
 
 
 def day_clearances(teams, profile, date) -> dict:
