@@ -77,3 +77,11 @@ def review_url(context, page, league, **extra):
     match = getattr(context.get("request"), "resolver_match", None)
     kind = extra.pop("kind", None) or (match.kwargs.get("kind") if match else None) or "document"
     return review_path(page, context["tournament"], league, kind=kind, **extra)
+
+
+@register.simple_tag(name="deadline_shortcuts")
+def deadline_shortcuts_tag(tournament):
+    """The deadline buttons (first day, two weeks before) of ``tournament``."""
+    from soccer.materials import deadline_shortcuts
+
+    return deadline_shortcuts(tournament)

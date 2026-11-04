@@ -58,6 +58,12 @@ def test_list_gates_member_fields_and_host_chrome(
     assert (b"Import CSV" in body) is sees_host_chrome
 
 
+def test_list_heading_names_the_league_and_keeps_its_code_small(client_for, league, team):
+    body = client_for("host").get(_url("team_list", league)).content.decode()
+    assert f"Teams — {league.name} " in body
+    assert f'<span class="small text-muted">{league.abbrev}</span>' in body
+
+
 def test_list_is_alphabetical_with_empty_state(client_for, league):
     host = client_for("host")
     assert b"No teams yet" in host.get(_url("team_list", league)).content

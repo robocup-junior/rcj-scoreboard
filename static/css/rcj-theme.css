@@ -1627,6 +1627,7 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 
 /* Upload row and module combobox */
 .photo-upload-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.photo-source { font-size: 12px; }
 .photo-upload-row .form-control { width: auto; flex: 1 1 200px; max-width: 320px; }
 .module-combobox { position: relative; flex: 1 1 200px; max-width: 320px; }
 .module-combobox .form-control { width: 100%; max-width: none; }
@@ -2632,3 +2633,8 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .team-reach-name { color: var(--bs-secondary-color, #6c757d); }
 .team-reach-list { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 6px; }
 .team-reach-list li { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+
+/* Select lists (static/js/select-list.js): search box and "N selected" count. */
+.select-list-tools { margin-bottom: 0.5rem; }
+.select-list-search { max-width: 22rem; }
+.select-list-count { margin-top: 0.25rem; }

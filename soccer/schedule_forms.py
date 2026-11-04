@@ -16,9 +16,10 @@ from soccer.schedule_changes import KEEP_SLOT
 
 def table_label(field) -> str:
     """ "Table 5 · 1v1" for a typed table, the bare name for "other"."""
-    if field.table_type == "other":
-        return field.name
-    return f"{field.name} \u00b7 {field.get_table_type_display()}"
+    parts = [] if field.table_type == "other" else [field.get_table_type_display()]
+    if field.is_test:
+        parts.append("test table")
+    return " \u00b7 ".join([field.name, *parts])
 
 
 class MatchScheduleForm(forms.Form):
@@ -81,7 +82,7 @@ class MatchScheduleForm(forms.Form):
     def clean_scheduled_start(self):
         value = self.cleaned_data["scheduled_start"]
         if value == self.match.scheduled_start:
-            return value  # existing off-grid times stay valid; only changes are checked
+            return value  # existing unaligned times stay valid; only changes are checked
         tz = zoneinfo.ZoneInfo(self.match.stage.league.tournament.timezone)
         if not is_five_minute_mark(value.astimezone(tz)):
             raise forms.ValidationError(
@@ -137,3 +138,43 @@ class BatchShiftForm(forms.Form):
         if not value:
             raise forms.ValidationError("Enter a nonzero number of minutes.")
         return value
+
+
+class TableSwapForm(forms.Form):
+    """ "Move the remaining matches from table X to table Y, from a time on" (R12)."""
+
+    source = forms.ModelChoiceField(queryset=Field.objects.none(), label="Broken table")
+    target = forms.ModelChoiceField(queryset=Field.objects.none(), label="Use this table instead")
+    since = TournamentDateTimeField(label="From")
+    availability = forms.ChoiceField(
+        label="Playing times",
+        choices=[
+            ("move", "Move the broken table's playing times from then on to the other table"),
+            ("copy", "Copy them to the other table and keep them on the broken one"),
+            ("none", "Leave all playing times as they are"),
+        ],
+        widget=forms.RadioSelect,
+        initial="move",
+    )
+
+    def __init__(self, *args, tournament, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.tournament = tournament
+        tables = sorted(tournament.fields.all(), key=natural_name_key)
+        queryset = Field.objects.filter(pk__in=[f.pk for f in tables])
+        choices = [("", "---------"), *((f.pk, table_label(f)) for f in tables)]
+        for name in ("source", "target"):
+            self.fields[name].queryset = queryset
+            self.fields[name].choices = choices
+        self.fields["since"].tournament_timezone = zoneinfo.ZoneInfo(tournament.timezone)
+        self.fields["since"].help_text = f"Local time in {tournament.timezone}."
+
+    def clean(self):
+        cleaned = super().clean()
+        if (
+            cleaned.get("source")
+            and cleaned.get("target")
+            and cleaned["source"].pk == cleaned["target"].pk
+        ):
+            self.add_error("target", "Choose a different table than the broken one.")
+        return cleaned

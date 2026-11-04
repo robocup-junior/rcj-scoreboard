@@ -11,6 +11,7 @@ from core.default_roles import assignable_keys, chosen_role_keys, role_ticks
 from core.forms.datetime import TournamentDateTimeField
 from core.models import League, Team
 from core.notifications import optin
+from core.widgets import SelectListCheckboxes
 from soccer.assignments import (
     conflicted_assignments,
     settle_affiliation_conflicts,
@@ -45,7 +46,8 @@ UNASSIGN_STEP_FIELD = "unassign_step"
 def conflict_team_choices(tournament, *, exclude=(), reasons=()):
     """The tournament's soccer teams, grouped by league, for a conflict checkbox list.
 
-    Teams in ``reasons`` (conflicts with a reason) say so, without the reason itself.
+    Teams in ``reasons`` (conflicts with a reason) say so, without the reason itself. The
+    team's organizations (schools) follow its name, so the search box finds them too.
     """
     teams = (
         Team.objects.filter(league__tournament=tournament, league__league_type=League.Type.SOCCER)
@@ -55,7 +57,11 @@ def conflict_team_choices(tournament, *, exclude=(), reasons=()):
     )
     groups: dict[str, list[tuple[int, str]]] = {}
     for team in teams:
-        label = f"{team.name} ({REASON_RECORDED})" if team.pk in reasons else team.name
+        label = team.name
+        if team.organizations:
+            label = f"{label} ({'; '.join(team.organizations)})"
+        if team.pk in reasons:
+            label = f"{label} ({REASON_RECORDED})"
         groups.setdefault(team.league.name, []).append((team.pk, label))
     return list(groups.items())
 
@@ -68,7 +74,7 @@ class ConflictTeamsField(forms.TypedMultipleChoiceField):
     """Team checkboxes; ``also_valid`` ids (existing conflicts) pass without being offered."""
 
     def __init__(self, **kwargs):
-        super().__init__(coerce=int, widget=forms.CheckboxSelectMultiple, **kwargs)
+        super().__init__(coerce=int, widget=SelectListCheckboxes, **kwargs)
         self.also_valid: frozenset[str] = frozenset()
 
     def valid_value(self, value):

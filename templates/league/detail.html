@@ -24,6 +24,9 @@
   {% endif %}
   <a class="btn" href="{% url 'tournament:team_list' slug=tournament.slug abbrev=league.abbrev %}">Teams</a>
   <a class="btn" href="{% url 'tournament:field_list' slug=tournament.slug abbrev=league.abbrev %}">Fields</a>
+  {% if can_cabinet %}
+    <a class="btn" href="{% url 'rescue:cabinet_league' slug=tournament.slug abbrev=league.abbrev %}">Cabinet</a>
+  {% endif %}
   {# Robot inspection is soccer-only for now. #}
   {% if league.league_type == "soccer" %}
     {% if league.inspection_profile %}
@@ -60,7 +63,7 @@
 
 {% if materials_offer %}{% include "materials/_offer.html" with offer=materials_offer next="" %}{% endif %}
 
-<div class="panel">
+<div class="panel" id="stages-panel">
   <div class="panel-head">
     <div class="panel-title">
       Stages <span class="muted">· {{ stages|length }}{% if "league.configure" in caps %} · drag the grips to reorder{% endif %}</span>

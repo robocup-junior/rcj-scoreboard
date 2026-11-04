@@ -11,7 +11,7 @@
 {% endblock %}
 
 {% block tournament_content %}
-<h2 class="h4 mb-3">Teams — {{ league.abbrev }}</h2>
+<h2 class="h4 mb-3">Teams — {{ league.name }} <span class="small text-muted">{{ league.abbrev }}</span></h2>
 
 {% if teams %}
   <div class="table-wrap">

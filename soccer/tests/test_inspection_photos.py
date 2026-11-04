@@ -502,3 +502,10 @@ class TestStorageCleanup:
             photo.delete()
         assert not RobotPhoto.objects.exists()
         assert "Failed to delete robot photo file" in caplog.text
+
+
+def test_photo_forms_offer_a_camera_field_and_a_plain_file_field(inspector_client, team):
+    page = inspector_client.get(_url(team, "robot_inspection")).content.decode()
+    # Three slots and "other": each form has a camera field and a plain file field.
+    assert page.count('capture="environment"') == 4
+    assert page.count("data-robot-photo-input") == 8

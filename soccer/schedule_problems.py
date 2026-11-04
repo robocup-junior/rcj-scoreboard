@@ -112,7 +112,7 @@ def detect(tournament) -> list[Problem]:
                             TEAM_REST,
                             later,
                             earlier,
-                            "the team gets less rest than the league allows",
+                            "the team is below minimum rest",
                         )
                     )
         refs = {r.referee_id for r in first.match_referees.all()} & {

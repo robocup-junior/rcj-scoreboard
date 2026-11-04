@@ -235,10 +235,10 @@ def test_next_stage_single_elim_is_seeded_from_the_source_and_opens_advance(host
         "soccer:advance_preview",
         kwargs={"slug": new.league.tournament.slug, "abbrev": new.league.abbrev, "pk": new.pk},
     )
-    # The source has fewer than 4 teams: the stage stays empty and points at Reset to source.
+    # The source has fewer than 4 teams: the stage stays empty and points at the Fixtures button.
     assert [m.message for m in response.wsgi_request._messages] == [
         "Finals could not be filled from Round 1 automatically. "
-        "Review on Fixtures \u2192 Reset to source."
+        "Review the teams on Fixtures, then use the button there to fill them."
     ]
     assert not new.entries.exists()
 

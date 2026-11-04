@@ -165,7 +165,7 @@ class _DefaultEntriesMixin:
             messages.info(
                 self.request,
                 f"{stage.name} could not be filled from {source.name} automatically. "
-                "Review on Fixtures \u2192 Reset to source.",
+                "Review the teams on Fixtures, then use the button there to fill them.",
             )
             return
         n = len(result.entries)

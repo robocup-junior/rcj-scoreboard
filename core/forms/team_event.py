@@ -11,6 +11,7 @@ from core.forms.datetime import TournamentDateTimeField
 from core.models import Field, StaffGrant, Team, TournamentMembership, User, Volunteer
 from core.numbering import natural_name_key
 from core.team_event_models import TeamEvent
+from core.widgets import SelectListMultiple
 
 
 def _team_label(team) -> str:
@@ -18,6 +19,8 @@ def _team_label(team) -> str:
 
 
 class _TeamChoice(forms.ModelMultipleChoiceField):
+    widget = SelectListMultiple
+
     def label_from_instance(self, obj):
         return _team_label(obj)
 

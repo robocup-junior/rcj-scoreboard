@@ -13,7 +13,7 @@
   "days": {
     "hours": ["09:00", "18:00"],
     "blocks": [
-      {"name": "Opening ceremony", "day": "first", "start": "09:00", "end": "09:45",
+      {"name": "Opening ceremony", "day": "first", "start": "+01:00", "end": "+01:45",
        "kind": "blocked", "grid_after": "restart"},
       {"name": "Lunch", "day": "each", "start": "12:00", "end": "13:00", "kind": "lunch"},
       {"name": "Awards ceremony", "day": "last", "start": "15:30", "end": "16:30",

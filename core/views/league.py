@@ -191,6 +191,7 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
             else fixture_summaries(stages)
         )
         can_schedule_edit = Cap.SCHEDULE_EDIT in self.staff.caps(self.league)
+        ctx["can_cabinet"] = Cap.TEAM_RESOURCES in self.staff.caps(self.league)
         for stage in stages:
             stage.fixture_summary = summaries.get(stage.id)
             stage.advance_state = None

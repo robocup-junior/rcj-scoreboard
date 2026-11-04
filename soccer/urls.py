@@ -19,6 +19,7 @@ from soccer.views import (
     ripple,
     schedule,
     standings,
+    table_swap,
 )
 
 app_name = "soccer"
@@ -215,6 +216,7 @@ urlpatterns = [
         name="referee_plan_apply",
     ),
     path("display/", display.NextMatchesView.as_view(), name="next_matches"),
+    path("tables/swap/", table_swap.TableSwapView.as_view(), name="table_swap"),
     path("matches/enter/", results_entry.MatchResultsEntryView.as_view(), name="results_entry"),
     path("matches/<str:code>/", include(match_patterns)),
     path(

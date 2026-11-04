@@ -25,6 +25,46 @@ class MatchQuerySet(models.QuerySet):
         return self.filter(visibility=Visibility.INTERNAL)
 
 
+class AmbiguousMatchCode(ValueError):
+    """A plain number that fits more than one match in the context it was typed in."""
+
+
+def find_match(tournament, text: str, *, league=None):
+    """The match a typed code names, or ``None``.
+
+    The full code always works. A plain number ("12") names the match with that sequence number
+    when only one match in the context has it: the given league, else the whole tournament.
+    Several matches (say, one per stage of a league) raise ``AmbiguousMatchCode``.
+    """
+    text = (text or "").strip()
+    if not text:
+        return None
+    matches = Match.objects.filter(stage__league__tournament=tournament).select_related(
+        "stage__league"
+    )
+    exact = matches.filter(code=text).first()
+    if exact is not None:
+        return exact
+    if not text.isdecimal():
+        return None
+    if league is not None:
+        matches = matches.filter(stage__league=league)
+    hits = list(
+        matches.filter(sequence=int(text), is_bye=False).order_by(
+            "stage__league__abbrev", "stage__order", "pk"
+        )[:2]
+    )
+    if not hits:
+        return None
+    if len(hits) > 1:
+        where = f"league {league.abbrev}" if league is not None else "this tournament"
+        raise AmbiguousMatchCode(
+            f"{text} is the number of more than one match in {where}. "
+            f"Type the full code, such as {hits[0].code}."
+        )
+    return hits[0]
+
+
 class Match(models.Model):
     """A fixture that carries its own result; byes are ``is_bye=True`` rows.
 

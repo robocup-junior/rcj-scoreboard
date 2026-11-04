@@ -754,7 +754,7 @@ def test_breaking_team_rest_by_hand_warns_then_confirms_and_logs(stage):
     # 09:25 directly after the team's 09:00-09:25 match: no free slot between them.
     with pytest.raises(ScheduleChangeError) as caught:
         change_schedule([change(match, field, at(tournament, 9, 25))])
-    assert caught.value.needs_confirm and "less rest" in caught.value.errors[0]
+    assert caught.value.needs_confirm and "minimum rest" in caught.value.errors[0]
     match.refresh_from_db()
     assert match.scheduled_start is None
 
@@ -802,7 +802,7 @@ def test_a_changed_slot_length_still_asks_about_rest(stage):
             [ScheduleChange(match, match.version, at(tournament, 9, 25), field, None, 20 * MIN)]
         )
 
-    assert caught.value.needs_confirm and "less rest" in caught.value.errors[0]
+    assert caught.value.needs_confirm and "minimum rest" in caught.value.errors[0]
 
 
 def test_moving_a_back_to_back_match_still_asks_about_rest(stage):

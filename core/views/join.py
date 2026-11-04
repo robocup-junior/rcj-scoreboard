@@ -25,6 +25,7 @@ from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import PendingToast, Tournament, TournamentMembership, normalize_join_code
 from core.ratelimit import client_ip
 from core.roles import Cap
+from core.widgets import SelectListCheckboxes
 from soccer.models import Referee, RefereeLeagueEligibility
 from soccer.models.referee import fill_availability_from_time_window
 
@@ -94,7 +95,7 @@ class JoinForm(forms.Form):
     last_name = forms.CharField(max_length=100)
     leagues = forms.ModelMultipleChoiceField(
         queryset=None,
-        widget=forms.CheckboxSelectMultiple,
+        widget=SelectListCheckboxes,
         help_text="The leagues you can referee.",
     )
 

@@ -53,6 +53,7 @@ from soccer.services.match_writes import (
     resolve_downstream_placeholders_best_effort,
     shadow_validate_match_payload,
 )
+from soccer.services.swiss_auto_pair import auto_pair_next_round
 from soccer.views.referee_app import no_store
 
 logger = logging.getLogger(__name__)
@@ -265,6 +266,11 @@ class MatchEditView(MatchEditAccessMixin, View):
         messages.success(request, f"Result saved for {match.code}.")
         if blocks:
             messages.warning(request, f"Inspection: {block_message(blocks)}")
+        if (paired := auto_pair_next_round(match, actor=request.user)) is not None:
+            messages.info(
+                request,
+                f"Round {paired.index} was paired automatically. Place and publish its matches.",
+            )
         return self.dashboard()
 
     @staticmethod
@@ -511,17 +517,10 @@ class MatchCapabilityTokenCreateView(MatchEditAccessMixin, View):
             )
         # Reversed so the link keeps its trailing slash: a CommonMiddleware 301 would log
         # the token and drop the no-store/no-referrer headers.
-        # The server the app must talk to: the configured public URL, else this request's host.
-        base = settings.PUBLIC_BASE_URL or request.build_absolute_uri("/").rstrip("/")
-        app_link = base + reverse("referee_app_link", kwargs={"token": raw})
+        app_link = request.build_absolute_uri(reverse("referee_app_link", kwargs={"token": raw}))
         # iOS suppresses Universal Links tapped from the same domain, so the primary
         # button uses the custom scheme (accepted trade-off: schemes are not domain-verified).
-        # ``base_url`` names the server; the app honours it in debug builds for local hosts and
-        # otherwise uses its built-in server (see the app's ``_parseDeepLink``).
-        app_deeplink = (
-            f"{settings.REFEREE_APP_DEEPLINK_SCHEME}://r/{quote(raw, safe='')}"
-            f"?base_url={quote(base, safe='')}"
-        )
+        app_deeplink = f"{settings.REFEREE_APP_DEEPLINK_SCHEME}://r/{quote(raw, safe='')}"
         context = {"app_link": app_link, "app_deeplink": app_deeplink, "match": match}
         return no_store(render(request, "soccer/referee_app_handoff.html", context))
 

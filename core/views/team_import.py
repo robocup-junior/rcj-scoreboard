@@ -116,7 +116,7 @@ class TeamImportUploadView(FormPageMixin, CapabilityRequiredMixin, LeagueScopedM
     submit_label = "Upload and preview"
 
     def get_form_title(self):
-        return f"Import teams — {self.league.abbrev}"
+        return f"Import teams — {self.league.name}"
 
     def get_cancel_url(self):
         return self.url("tournament:team_list")
