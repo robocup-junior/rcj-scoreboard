@@ -214,3 +214,27 @@ def test_a_discipline_scoped_blocked_period_blocks_only_that_disciplines_leagues
     autoplace_stage(stage, n_referees_per_match=0)
     assert Match.objects.get(pk=again.pk).scheduled_start == at(tournament, 9)
     assert rescue.pk
+
+
+def test_a_soccer_event_warns_on_soccer_leagues_not_on_rescue_or_onstage(tournament, world):
+    from core.team_events import audience_team_ids
+
+    onstage = LeagueFactory(tournament=tournament, abbrev="OS", league_type="onstage")
+    o1 = TeamFactory(league=onstage, name="O1")
+    soccer = TeamEvent.objects.create(
+        tournament=tournament,
+        name="Soccer briefing",
+        disciplines="soccer",
+        starts_at=at(tournament, 10),
+        ends_at=at(tournament, 10, 15),
+    )
+    assert audience_team_ids(soccer) == {world[k].pk for k in ("a1", "a2", "b1", "b2")}
+    assert world["r1"].pk not in audience_team_ids(soccer) and o1.pk not in audience_team_ids(
+        soccer
+    )
+    soccer.delete()
+    texts = warned_matches(tournament, disciplines=["soccer"])
+    assert mentions(texts, world["ma"], world["mb"]) == {world["ma"].code, world["mb"].code}
+    # A league event warns only on that league.
+    league_texts = warned_matches(tournament, leagues=[world["other"]])
+    assert mentions(league_texts, world["ma"], world["mb"]) == {world["mb"].code}

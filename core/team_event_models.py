@@ -65,9 +65,10 @@ class TeamEvent(models.Model):
         CUSTOM = "custom", "Restart the grid at a time I choose"
 
     class Discipline(models.TextChoices):
-        SOCCER = "soccer", "Soccer"
+        # Listed in this order everywhere (forms, filters, the scope picker).
         RESCUE = "rescue", "Rescue"
         ONSTAGE = "onstage", "OnStage"
+        SOCCER = "soccer", "Soccer"
 
     class Visibility(models.TextChoices):
         DRAFT = "draft", "Draft (staff only)"
