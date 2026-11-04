@@ -1,5 +1,7 @@
 """Regression tests for the step 1 (Scheduling) review findings, 2026-11-04 (V1-n)."""
 
+import re
+
 import pytest
 from django.urls import reverse
 from django.utils import timezone
@@ -356,3 +358,16 @@ def test_v1_27_a_refused_reset_does_not_leave_the_implied_source_link(host_clien
     assert response.status_code == 302
     assert not target.entries.exists()
     assert SoccerStageConfig.objects.get(stage=target).seed_source_stage_id is None
+
+
+def test_v1_28_step_bar_marks_the_span_and_next_posts_no_ignored_value(host_client, advanceable):
+    from soccer.tests.test_advance_wizard import _url
+
+    target = advanceable(n=6, size=4)
+
+    html = host_client.get(_url(target, "soccer:advance_preview")).content.decode()
+
+    assert re.search(r'<span class="pill ok" aria-current="step">1\. Teams', html)
+    assert "<li" in html and not re.search(r"<li[^>]*aria-current", html)
+    assert 'name="confirm"' not in html
+    assert "✓" not in html  # nothing was chosen yet, so no step is ticked

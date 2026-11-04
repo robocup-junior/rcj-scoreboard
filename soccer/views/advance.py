@@ -79,13 +79,15 @@ class _Wizard:
         index = [key for key, _label, _name in STEPS].index(self.step)
         # Going back is possible until Generate; after it the stage has fixtures.
         can_go_back = self.step != "placement"
+        # A step is ticked when it was passed; "Teams" only once teams were actually chosen.
+        has_teams = bool(active_entries(self.stage))
         return {
             "wizard_steps": [
                 {
                     "number": i,
                     "label": label,
                     "current": key == self.step,
-                    "done": i < index + 1,
+                    "done": i < index + 1 and (key != "teams" or has_teams),
                     "url": self.url(name) if can_go_back and i <= index + 1 else "",
                 }
                 for i, (key, label, name) in enumerate(STEPS, start=1)

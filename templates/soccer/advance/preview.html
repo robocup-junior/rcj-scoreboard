@@ -118,7 +118,7 @@
 {% block page_actions %}
   {% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev as league_url %}
   {% if state.is_eligible %}
-    {% include "_page_actions.html" with back_url=league_url back_label="Cancel" primary_label="Next: Seeding" form_id="advance-form" primary_name="confirm" primary_value="1" %}
+    {% include "_page_actions.html" with back_url=league_url back_label="Cancel" primary_label="Next: Seeding" form_id="advance-form" %}
   {% else %}
     {% include "_page_actions.html" with back_url=league_url back_label="Back" %}
   {% endif %}
