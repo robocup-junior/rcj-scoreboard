@@ -121,7 +121,7 @@ def involves_q(key: str, value: int) -> Q:
     )
 
 
-def unindexed_count_exists(tournament: Tournament) -> bool:
+def unindexed_entries_exist(tournament: Tournament) -> bool:
     """Whether older entries still wait for ``backfill_activity_tags``.
 
     Proving "none" scans the tournament's entries, so the answer is cached for a minute
@@ -956,6 +956,21 @@ def _display_by_name(entry, pairs, fk_names, *, tz) -> dict:
     return values
 
 
+def _named_events(tournament: Tournament, entries) -> set:
+    """The event names the tournament's log holds. A distinct over a JSON key scans the log, so
+    it is cached for a minute like the pending flag."""
+    key = f"activity-events:{tournament.pk}"
+    names = cache.get(key)
+    if names is None:
+        names = list(
+            entries.filter(additional_data__event__isnull=False)
+            .values_list("additional_data__event", flat=True)
+            .distinct()
+        )
+        cache.set(key, names, UNINDEXED_CACHE_SECONDS)
+    return set(names)
+
+
 def filter_choices(tournament: Tournament) -> dict:
     entries = tournament_entries(tournament)
     actors = get_user_model().objects.filter(pk__in=entries.values("actor_id")).order_by("email")
@@ -967,11 +982,7 @@ def filter_choices(tournament: Tournament) -> dict:
         .order_by("league__order", "league__abbrev", "name", "pk")
     ):
         teams.setdefault(team.league, []).append(team)
-    named = set(
-        entries.filter(additional_data__event__isnull=False)
-        .values_list("additional_data__event", flat=True)
-        .distinct()
-    )
+    named = _named_events(tournament, entries)
     return {
         "actors": list(actors),
         "kinds": sorted(((kind.pk, kind.name) for kind in kinds), key=lambda pair: pair[1]),

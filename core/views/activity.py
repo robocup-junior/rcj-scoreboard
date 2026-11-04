@@ -23,7 +23,7 @@ from core.activity import (
     filter_choices,
     record_states,
     snapshot_rows,
-    unindexed_count_exists,
+    unindexed_entries_exist,
     who_label,
 )
 from core.csv_safe import csv_safe
@@ -130,7 +130,7 @@ class ActivityListView(_ActivityMixin, ListView):
             state=self.filter_state,
             chips=filter_chips(self.filter_spec, self._active_chips(flt, choices)),
             count_label=self._count_label(ctx["paginator"].count, flt),
-            unindexed=unindexed_count_exists(self.tournament),
+            unindexed=unindexed_entries_exist(self.tournament),
             gameplay_only=("gameplay",),
         )
         return ctx
