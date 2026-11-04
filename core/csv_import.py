@@ -196,9 +196,7 @@ def parse_teams_csv(file_like: IO[bytes], league: League) -> ParsedImport:
     warnings = (
         [f"Ignored column(s) this import does not use: {', '.join(ignored)}."] if ignored else []
     )
-    return ParsedImport(
-        rows=rows, file_errors=[], summary=summarize(rows), file_warnings=warnings
-    )
+    return ParsedImport(rows=rows, file_errors=[], summary=summarize(rows), file_warnings=warnings)
 
 
 def _check_length(value, field_name, max_len, errors):

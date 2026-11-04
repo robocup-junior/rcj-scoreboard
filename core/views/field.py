@@ -472,7 +472,9 @@ class TournamentFieldNamesView(
         }
         names = post.getlist("new")
         league = post.get("league", "")
-        draft_leagues = post.getlist("new_league") if "new_league" in post else [league] * len(names)
+        draft_leagues = (
+            post.getlist("new_league") if "new_league" in post else [league] * len(names)
+        )
         draft_leagues += [""] * (len(names) - len(draft_leagues))
         # Each draft row remembers the league it was added for, so changing the "For" choice
         # for the next batch never moves the rows already queued.
@@ -546,7 +548,10 @@ class TournamentFieldNamesView(
         names = numbered_names(
             self.tournament, prefix, count, pending=[d["name"] for d in state["drafts"]]
         )
-        state["drafts"] = [*state["drafts"], *({"name": n, "league": state["league"]} for n in names)]
+        state["drafts"] = [
+            *state["drafts"],
+            *({"name": n, "league": state["league"]} for n in names),
+        ]
         state["count"] = ""
         return ""
 
