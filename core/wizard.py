@@ -351,16 +351,17 @@ def _update(tournament, **changes) -> dict:
 
 def enable(tournament, *, steps: dict | None = None) -> None:
     """Give the tournament a wizard, at the first step. Done when a tournament is created."""
-    _save(
-        tournament,
-        {
-            "enabled": True,
-            "closed": False,
-            "current": FIRST,
-            "league": "",
-            "steps": dict(steps or {}),
-        },
-    )
+    data = {
+        "enabled": True,
+        "closed": False,
+        "current": FIRST,
+        "league": "",
+        "steps": dict(steps or {}),
+    }
+    series = series_meta(tournament)  # a copied setup brings its group-phase counts (V5-18)
+    if series:
+        data["series"] = series
+    _save(tournament, data)
 
 
 def go(tournament, pos: Position) -> Position:

@@ -383,3 +383,24 @@ def test_setup_template_holds_a_copy_of_the_longest_slug():
 
     longest = len("copy:") + Tournament._meta.get_field("slug").max_length
     assert Tournament._meta.get_field("setup_template").max_length >= longest
+
+
+def test_the_group_phase_counts_follow_the_copied_stages(source):
+    # V5-18: the wizard's series memory is keyed by stage id; the copy has new ids.
+    from core import wizard
+
+    swiss = source.leagues.get(abbrev="SIR").stages.get(name="Swiss")
+    finals = source.leagues.get(abbrev="SIR").stages.get(name="Finals")
+    wizard.save_series_meta(
+        source, {str(swiss.pk): {"groups": 3}, str(finals.pk): {"intake": "group_top", "k": 2}}
+    )
+    target = _target()
+    copy_setup(source, target)
+    wizard.enable(target, steps={"basics": wizard.DONE})  # what creating a tournament does next
+    target.refresh_from_db()
+    new_swiss = target.leagues.get(abbrev="SIR").stages.get(name="Swiss")
+    new_finals = target.leagues.get(abbrev="SIR").stages.get(name="Finals")
+    assert wizard.series_meta(target) == {
+        str(new_swiss.pk): {"groups": 3},
+        str(new_finals.pk): {"intake": "group_top", "k": 2},
+    }
