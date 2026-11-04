@@ -5,6 +5,8 @@
   <div class="panel-title" id="names-title">Fields and tables <span class="muted">· edit the names, then Save</span></div>
   <form method="post" action="{% url 'tournament:field_names_all' slug=tournament.slug %}" class="p-3"{% if editor.drafts %} data-wizard-unsaved{% endif %}>
     {% csrf_token %}
+    {# Enter in a text box presses the first submit button: that must be Save, not Add. #}
+    <button class="visually-hidden" type="submit" tabindex="-1" aria-hidden="true">Save</button>
     {% if editor.error %}<div class="alert alert-danger" role="alert">{{ editor.error }}</div>{% endif %}
     <ul class="list-unstyled mb-2" data-field-name-rows>
       {% for row in editor.rows %}
@@ -45,7 +47,7 @@
             {% for lg in editor.leagues %}<option value="{{ lg.pk }}"{% if editor.league == lg.pk|stringformat:"s" %} selected{% endif %}>{{ lg.name }} ({{ lg.abbrev }})</option>{% endfor %}
           </select>
         </div>
-        <div class="col-sm-2"><button class="btn btn-sm btn-outline-primary" type="submit" name="add" value="bulk">Add to the list</button></div>
+        <div class="col-sm-2"><button class="btn btn-sm btn-outline-primary" type="submit" name="add" value="bulk">Add these rows</button></div>
       </div>
       <p class="form-text mb-0">Numbering continues after the highest number already in use, so a second run never repeats a name. Nothing is created until you press Save.</p>
     </fieldset>

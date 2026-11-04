@@ -10,6 +10,8 @@
 
 <form method="post" data-stage-series{% if unsaved %} data-wizard-unsaved{% endif %}>
   {% csrf_token %}
+  {# Enter in a text box presses the first submit button: that must be Save, not "Add stage". #}
+  <button class="visually-hidden" type="submit" tabindex="-1" aria-hidden="true">Save</button>
   {% for section in sections %}
     <section class="panel mb-3" aria-labelledby="series-{{ section.league.abbrev }}" data-league="{{ section.league.abbrev }}">
       <div class="panel-head"><div class="panel-title" id="series-{{ section.league.abbrev }}">{{ section.league.abbrev }} &middot; {{ section.league.name }} <span class="muted">&middot; {{ section.teams }} team{{ section.teams|pluralize }}</span></div></div>
