@@ -197,9 +197,6 @@
     return value !== null && typeof value === "object" && !Array.isArray(value);
   }
 
-  // Set by handleResponse when the user confirmed the server's warnings; submitRow resends.
-  var resubmitConfirmed = null;
-
   function handleResponse(row, status, body) {
     if (!isObject(body)) {
       setStatusError(row, "Unexpected response from server.");
@@ -215,7 +212,8 @@
       // Soft checks (#433): points that do not fit the score, a score already cut to the cap.
       var text = body.warnings.map(function (w) { return w.message; }).join("\n\n");
       if (window.confirm(text)) {
-        resubmitConfirmed = body.warnings.map(function (w) { return w.code; });
+        // Kept on the row, not in a shared variable: submitRow resends it when this request ends.
+        row.resubmitConfirmed = body.warnings.map(function (w) { return w.code; });
       } else {
         setStatus(row, [el("div", "mre-warn", "Not saved. Check the score.")]);
         var first = row.querySelector('input[type="number"]');
@@ -275,9 +273,9 @@
       .catch(function () { setStatusError(row, "Network error — try again."); })
       .finally(function () {
         release();
-        if (resubmitConfirmed) {
-          var codes = resubmitConfirmed;
-          resubmitConfirmed = null;
+        if (row.resubmitConfirmed) {
+          var codes = row.resubmitConfirmed;
+          row.resubmitConfirmed = null;
           submitRow(row, codes);
         }
       });
