@@ -295,12 +295,13 @@ def day_clearances(teams, profile, date) -> dict:
     return _resolve(_Request(team.pk, team, profile, date) for team in teams)
 
 
-def match_clearances(matches, *, today=None) -> dict:
+def match_clearances(matches, *, today=None, profile=None) -> dict:
     """``{(match_id, side): TeamClearance}`` for the scheduled-with-teams matches.
 
     The date is the match's local date (today when unscheduled). Byes and sides whose team is
     not known yet (pairing pending) are skipped. Matches need ``stage__league__tournament``,
-    ``home_team`` and ``away_team`` loaded.
+    ``home_team`` and ``away_team`` loaded. ``profile`` (unsaved is fine) replaces the saved
+    profile of their league, for asking what another mode would require.
     """
     from soccer.models import LeagueInspectionProfile
 
@@ -308,9 +309,12 @@ def match_clearances(matches, *, today=None) -> dict:
     if not matches:
         return {}
     league_ids = {m.stage.league_id for m in matches}
-    profiles = {
-        p.league_id: p for p in LeagueInspectionProfile.objects.filter(league_id__in=league_ids)
-    }
+    if profile is not None:
+        profiles = {league_id: profile for league_id in league_ids}
+    else:
+        profiles = {
+            p.league_id: p for p in LeagueInspectionProfile.objects.filter(league_id__in=league_ids)
+        }
     todays = {}
     requests = []
     for match in matches:
@@ -406,11 +410,12 @@ def pregame_warning_text(count: int) -> str:
 def pregame_matches_today(league, *, today=None) -> int:
     """How many matches of ``league`` on its local day need a pre-game inspection (#403).
 
-    Scheduled matches with a team on each side that are not yet cleared by a full inspection
-    recorded for that match: what switching the league to every-game mode puts in front of the
-    inspection desk.
+    Scheduled matches with a team on each side, where the resolver still asks for a pre-game
+    inspection of at least one fielded robot: what switching the league to every-game mode
+    puts in front of the inspection desk. Read as every-game whatever is saved, with the saved
+    robot count (the model default when there is no profile yet).
     """
-    from soccer.models import Inspection, Match
+    from soccer.models import LeagueInspectionProfile, Match
 
     tournament = league.tournament
     today = today or tournament_today(tournament)
@@ -423,15 +428,19 @@ def pregame_matches_today(league, *, today=None) -> int:
             scheduled_start__lt=end,
             home_team__isnull=False,
             away_team__isnull=False,
-        ).exclude(is_bye=True)
+        )
+        .exclude(is_bye=True)
+        .select_related("stage__league__tournament", "home_team", "away_team")
     )
-    if not matches:
-        return 0
-    cleared = {}
-    for match_id, team_id in Inspection.objects.filter(
-        for_match_id__in=[m.pk for m in matches]
-    ).values_list("for_match_id", "robot__team_id"):
-        cleared.setdefault(match_id, set()).add(team_id)
-    return sum(
-        1 for m in matches if not {m.home_team_id, m.away_team_id} <= cleared.get(m.pk, set())
-    )
+    profile = LeagueInspectionProfile.objects.filter(league=league).first()
+    profile = profile or LeagueInspectionProfile(league=league)
+    profile.mode = LeagueInspectionProfile.Mode.EVERY_GAME
+    clearances = match_clearances(matches, today=today, profile=profile)
+    count = 0
+    for match in matches:
+        for side in ("home", "away"):
+            clearance = clearances.get((match.pk, side))
+            if clearance and any(Need.PREGAME_INSPECTION in r.needs for r in clearance.robots):
+                count += 1
+                break
+    return count
