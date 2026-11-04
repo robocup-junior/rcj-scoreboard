@@ -1401,7 +1401,8 @@ class RescueDocumentFormView(TeamPortalMixin, View):
             document = TeamDocument.objects.select_for_update().get(pk=document.pk)
             if _is_repeat_hand_in(document, answers, digests):
                 # The same hand-in again (a double submit): already saved, nothing to add.
-                messages.info(request, "Already saved \u2013 nothing changed.")
+                late = document.late and document.is_late(config, at=now)
+                messages.success(request, saved_message(self.tournament, deadline, late, now))
                 return redirect(self._done_url())
             fields = ["answers", "submitted_at"]
             staff = self.staff_can(Cap.DOCS_CONFIGURE)
