@@ -206,7 +206,7 @@ def preview(stage, selection: dict[int, int], minutes: int) -> Ripple:
 _LABELS = {
     kinds.FIELD_OVERLAP: "uses the same field at the same time as",
     kinds.TEAM_OVERLAP: "has a team that also plays in",
-    kinds.TEAM_REST: "gives a team less rest than the league allows around",
+    kinds.TEAM_REST: "puts a team below minimum rest around",
     kinds.REFEREE_OVERLAP: "has a referee who is on",
     kinds.BLOCKED_PERIOD: "is during a blocked period",
     kinds.OUTSIDE_WINDOW: "ends outside the field's availability",

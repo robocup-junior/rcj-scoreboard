@@ -81,7 +81,7 @@ class MatchScheduleForm(forms.Form):
     def clean_scheduled_start(self):
         value = self.cleaned_data["scheduled_start"]
         if value == self.match.scheduled_start:
-            return value  # existing off-grid times stay valid; only changes are checked
+            return value  # existing unaligned times stay valid; only changes are checked
         tz = zoneinfo.ZoneInfo(self.match.stage.league.tournament.timezone)
         if not is_five_minute_mark(value.astimezone(tz)):
             raise forms.ValidationError(

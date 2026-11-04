@@ -479,12 +479,14 @@ class _ResetToSourceBase(_EntryPageMixin, View):
         return self.render_diff(stage_reset_diff(self.stage, plan), source=source, plan=plan)
 
     def render_diff(self, diff, *, source, plan=None):
+        action_label = source_status(self.stage).label
         return render(
             self.request,
             self.template_name,
             {
                 **self.scope_context(),
-                "breadcrumbs": self.entry_breadcrumbs("Reset to source"),
+                "breadcrumbs": self.entry_breadcrumbs(action_label),
+                "action_label": action_label,
                 "source": source,
                 "league_source": source is None,
                 "diff": diff,

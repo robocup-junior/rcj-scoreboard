@@ -183,7 +183,7 @@ def test_an_off_grid_shift_is_previewed_and_confirmed_when_applied(host_client, 
     assert result.has_off_grid
     response = host_client.post(_url(stage), body)
     assert response.status_code == 200
-    assert b"Off-grid start" in response.content
+    assert b"Unaligned slot" in response.content
     assert b"Confirm with Shift anyway" in response.content
     applied = host_client.post(_url(stage), {"action": "apply", "token": result.token})
     assert applied.status_code == 302
