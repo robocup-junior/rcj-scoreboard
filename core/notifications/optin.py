@@ -7,6 +7,7 @@ sent once notifications are enabled.
 """
 
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from core.models import NotificationOptIn, NotificationSettings, OutboundEmail
@@ -93,6 +94,26 @@ def _is_team_contact(optin: NotificationOptIn) -> bool:
     ).exists()
 
 
+def _contact_teams_and_referee(optin: NotificationOptIn):
+    """The teams this address is a contact of, and whether it is an active referee here."""
+    from core.models import Team
+    from soccer.models import Referee
+
+    teams = list(
+        Team.objects.filter(
+            league__tournament_id=optin.tournament_id, contacts__email__iexact=optin.email
+        )
+        .select_related("league")
+        .distinct()
+    )
+    is_referee = (
+        Referee.objects.filter(tournament_id=optin.tournament_id, active=True)
+        .filter(Q(user__email__iexact=optin.email) | Q(login_email__iexact=optin.email))
+        .exists()
+    )
+    return teams, is_referee
+
+
 def welcome_payload(optin: NotificationOptIn, tournament) -> dict:
     who = "a host recorded your agreement" if optin.source != Source.SELF else "you asked for them"
     lines = [
@@ -124,17 +145,26 @@ def queue_welcome(optin: NotificationOptIn) -> OutboundEmail | None:
     conf = NotificationSettings.objects.filter(tournament_id=optin.tournament_id).first()
     if conf is None or not conf.enabled:
         return None  # sent when notifications are switched on (queue_pending_welcomes)
+    # Team-scoped like every notification: committees see the welcome mail of their contacts.
+    teams, is_referee = _contact_teams_and_referee(optin)
+    sport, team_name = OutboundEmail.sport_and_name(teams, for_referee=is_referee)
     delivery, created = OutboundEmail.objects.get_or_create(
         dedupe_key=f"welcome:{optin.pk}:{optin.opted_in_at:%s}",
         defaults={
             "tournament_id": optin.tournament_id,
             "to_email": optin.email,
             "kind": OutboundEmail.Kind.WELCOME,
+            "team": teams[0] if len(teams) == 1 else None,
+            "sport": sport,
+            "team_name": team_name,
+            "for_referee": is_referee,
             "send_after": timezone.now(),
             "subject": f"Schedule emails for {optin.tournament.name}",
             "payload": welcome_payload(optin, optin.tournament),
         },
     )
+    if created and teams:
+        delivery.teams.set(teams)
     return delivery if created else None
 
 

@@ -489,3 +489,19 @@ def test_changing_a_contacts_email_needs_the_consent_tick_for_the_new_address(ho
     data["contacts-0-notify_consent"] = "on"
     assert host_client.post(url, data).status_code == 302
     assert NotificationOptIn.objects.get(email="other@example.test").source == "host"
+
+
+def test_a_welcome_mail_is_scoped_to_its_teams_sport_and_referee_flag(host_client, world):
+    """V2-14: committees must see the welcome mail of their contacts."""
+    tournament, _, team = world
+    settings_on(tournament)
+    team_post(host_client, team, notify=True, consent=True)
+    welcome = OutboundEmail.objects.get(kind="welcome")
+    assert welcome.sport == team.league.league_type and welcome.team_name == team.name
+    assert welcome.team_id == team.pk and list(welcome.teams.all()) == [team]
+    assert not welcome.for_referee
+    # A referee-only address is soccer referee mail.
+    referee = RefereeFactory(tournament=tournament, login_email="ref2@example.test", active=True)
+    row, _ = optins.record_optin(tournament, "ref2@example.test", source="host")
+    mail_row = optins.queue_welcome(row)
+    assert mail_row.for_referee and mail_row.sport == "soccer" and referee.pk
