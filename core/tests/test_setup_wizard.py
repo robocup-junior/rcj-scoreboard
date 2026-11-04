@@ -101,7 +101,7 @@ def test_the_bar_shows_on_the_step_page_with_progress_and_the_next_step(host_cli
 
 def test_the_bar_says_so_when_the_host_is_on_another_page(host_client, started):
     html = host_client.get(_url("team_list_all", started)).content.decode()
-    assert "You left the wizard" in html
+    assert "this page is not part of the setup wizard" in html
     assert "Return to step 2" in html
     assert "Continue to" not in html
 
