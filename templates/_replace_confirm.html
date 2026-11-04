@@ -1,0 +1,38 @@
+{% comment %}
+  In-page confirmation for a button that replaces or removes data (decision D-V1-15).
+  Put it INSIDE the <form method="post"> it submits. It replaces the plain submit button:
+  the first click opens a panel that says exactly what is replaced and with what, and only
+  its second button submits. No native popup, and it works without JavaScript.
+
+  Context:
+    label    text of the first button
+    replaces what goes away, with counts and names where reasonable
+    by       what takes its place ("nothing" for a pure removal)
+    confirm  text of the final button (defaults to the label)
+    kind     bootstrap colour: danger (default), warning, primary
+    detail   optional extra sentence
+    novalidate  true: the final button skips form validation (a reset that ignores typed values)
+    small    true: small buttons (btn-sm)
+    id       optional id of the first button
+    name, value  optional name/value of the final submit button, for views that read it
+    inline   true: show only the panel (no button), for a page whose own Confirm button
+             must stay as it is; the panel then sits right above that button
+{% endcomment %}
+{% if inline %}
+<div class="alert alert-{{ kind|default:'danger' }} mb-2 text-start" role="alert" style="max-width:42rem">
+  <p class="mb-1"><strong>Replaces:</strong> <span data-replace-what>{{ replaces }}</span></p>
+  <p class="mb-0"><strong>With:</strong> <span data-replace-with>{{ by }}</span></p>
+  {% if detail %}<p class="mt-2 mb-0">{{ detail }}</p>{% endif %}
+</div>
+{% else %}
+<details class="replace-confirm d-inline-block align-top">
+  <summary{% if id %} id="{{ id }}"{% endif %} class="btn{% if small %} btn-sm{% endif %} btn-outline-{{ kind|default:'danger' }}" style="list-style:none">{{ label }}</summary>
+  <div class="alert alert-{{ kind|default:'danger' }} mt-2 mb-2 text-start" role="alert" style="max-width:42rem">
+    <p class="mb-1"><strong>Replaces:</strong> <span data-replace-what>{{ replaces }}</span></p>
+    <p class="mb-2"><strong>With:</strong> <span data-replace-with>{{ by }}</span></p>
+    {% if detail %}<p class="mb-2">{{ detail }}</p>{% endif %}
+    <button type="submit"{% if novalidate %} formnovalidate{% endif %}{% if name %} name="{{ name }}" value="{{ value }}"{% endif %} class="btn btn-{{ kind|default:'danger' }} btn-sm">{{ confirm|default:label }}</button>
+    <span class="text-muted small ms-2">Click "{{ label }}" again to cancel.</span>
+  </div>
+</details>
+{% endif %}

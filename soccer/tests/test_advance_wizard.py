@@ -51,7 +51,8 @@ def _flashes(response):
 def _teams_step(client, target, *names, **extra):
     ids = [_team(target, n).pk for n in names]
     return client.post(
-        _url(target, "soccer:advance_teams"), {"selection": "1", "advance": ids, **extra}
+        _url(target, "soccer:advance_teams"),
+        {"selection": "1", "advance": ids, "confirm_replace": "1", **extra},
     )
 
 
@@ -74,7 +75,10 @@ def _walk(client, target, *, ticks=None):
     ids = re.findall(r'name="advance" value="(\d+)"[^>]*checked', preview.content.decode())
     if ticks is None:
         assert ids  # the qualifiers are pre-ticked
-        resp = client.post(_url(target, "soccer:advance_teams"), {"selection": "1", "advance": ids})
+        resp = client.post(
+            _url(target, "soccer:advance_teams"),
+            {"selection": "1", "advance": ids, "confirm_replace": "1"},
+        )
     else:
         resp = _teams_step(client, target, *ticked)
     assert resp.status_code == 302 and resp.url == _url(target, "soccer:advance_seeding")
@@ -465,6 +469,32 @@ class TestSeedingStep:
         resp = host_client.post(_url(target, "soccer:advance_seeding"), {"reset": "1"})
         assert resp.url == _url(target, "soccer:advance_seeding")
         assert _seeded(target) == ["Team1", "Team2", "Team3", "Team4"]
+
+    def test_the_reset_button_lists_the_seeds_it_overwrites(self, host_client, advanceable):
+        target = advanceable(n=6, size=4)
+        _teams_step(host_client, target, "Team1", "Team2", "Team3", "Team4")
+        host_client.post(
+            _url(target, "soccer:advance_seeding"), {f"seed-{self._entry(target, 'Team4').pk}": 1}
+        )
+        html = host_client.get(_url(target, "soccer:advance_seeding")).content.decode()
+        assert "<strong>Replaces:</strong>" in html
+        assert "including any you set by hand" in html
+        assert "Team4 1" in html  # the hand-set seed that goes
+        assert "the order of the ranking: " in html and "Team4 4" in html
+
+    def test_changing_the_teams_first_names_who_goes_and_who_comes(self, host_client, advanceable):
+        target = advanceable(n=6, size=4)
+        _teams_step(host_client, target, "Team1", "Team2", "Team3", "Team4")
+        ids = [_team(target, n).pk for n in ("Team1", "Team2", "Team3", "Team5")]
+        resp = host_client.post(
+            _url(target, "soccer:advance_teams"), {"selection": "1", "advance": ids}
+        )
+        html = resp.content.decode()
+        assert resp.status_code == 200
+        assert "removes 1 team (Team4) and adds 1 (Team5)" in html
+        assert 'name="confirm_replace"' in html
+        assert "Team4" in _seeded(target)  # nothing written yet
+        assert "Team5" not in _seeded(target)
 
     def test_without_teams_the_step_sends_the_host_back(self, host_client, advanceable):
         target = advanceable(n=6, size=4)

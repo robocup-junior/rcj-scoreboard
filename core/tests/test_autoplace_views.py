@@ -486,6 +486,9 @@ class TestNothingLeftToPlace:
         assert "The stage&#x27;s only match already has a time." in body
         assert "Resolve the failing preconditions" not in body
         assert "Clear the schedule and re-run" in body
+        assert "<strong>Replaces:</strong>" in body
+        assert "the time and field of 1 match (" in body
+        assert "0 referee assignments on them, including anything set by hand" in body
 
     def test_blocked_reason_mentions_cancelled_matches(self, ready_stage):
         _place_all(ready_stage)

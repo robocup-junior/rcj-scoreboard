@@ -99,11 +99,10 @@
       <form method="post" action="{{ post_url }}" style="padding:12px 18px">
         {% csrf_token %}
         <p style="margin:0 0 10px">
-          Removes the time, field and referees from the {{ plan.clearable_match_count }}
-          match{{ plan.clearable_match_count|pluralize:"es" }} in this stage without a result,
-          then places them again. Changes made by hand are lost; matches with a result keep theirs.
+          Matches with a result keep theirs. Everything else in this stage is cleared
+          and placed again.
         </p>
-        <button type="submit" name="action" value="reset" class="btn btn-outline-danger">Clear the schedule and re-run</button>
+        {% include "_replace_confirm.html" with label="Clear the schedule and re-run" replaces=plan.reset_replaces by="a new placement: the matches are placed again by the same auto-place rules, with referees assigned again" confirm="Yes, clear and re-run" name="action" value="reset" %}
       </form>
     </div>
   {% endif %}

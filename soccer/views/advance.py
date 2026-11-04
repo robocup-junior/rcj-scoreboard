@@ -152,11 +152,12 @@ class AdvancePreviewView(_WizardView, TemplateView):
         return ctx
 
 
-class AdvanceTeamsView(_WizardView, View):
+class AdvanceTeamsView(_WizardView, TemplateView):
     """Saves the ticked teams (the stage's entries, seeded by the ranking) and goes on."""
 
     http_method_names = ["post", "options"]
     step = "teams"
+    template_name = "soccer/advance/confirm_teams.html"
 
     def post(self, request, *args, **kwargs):
         state, redirected = self.ready()
@@ -186,6 +187,26 @@ class AdvanceTeamsView(_WizardView, View):
                 "Tick the teams you want, or choose to keep this order, then press Next.",
             )
             return redirect(preview)
+        current = active_entries(self.stage)
+        ids = [int(i) for i in dict.fromkeys(selected)]
+        if (
+            current
+            and set(ids) != {e.team_id for e in current}
+            and not request.POST.get("confirm_replace")
+        ):
+            # The stage already has teams: say which go and which come before writing.
+            names = {c.team.pk: c.team.name for c in plan.choices}
+            hand_set = [e.team_id for e in current] != ranked_order(self.stage, current)
+            return self.render_to_response(
+                self.get_context_data(
+                    replace_confirm=_teams_change_text(state.source, current, ids, names, hand_set),
+                    chosen=ids,
+                    tie_ok=request.POST.get("tie_ok", ""),
+                    cut_token=request.POST.get("confirmed_cut_token", ""),
+                    next_url=self.url("soccer:advance_teams"),
+                    back_url=self.url("soccer:advance_preview"),
+                )
+            )
         try:
             saved = save_team_selection(self.stage, selected, actor=request.user)
         except AutoSeedError as exc:
@@ -203,6 +224,53 @@ class AdvanceTeamsView(_WizardView, View):
                 ),
             )
         return redirect(self.url("soccer:advance_seeding"))
+
+
+def _seed_list(pairs) -> str:
+    shown = ", ".join(f"{name} {seed}" for name, seed in pairs[:10])
+    more = len(pairs) - 10
+    return shown + (f", and {more} more" if more > 0 else "")
+
+
+def _reset_seeds_text(entries, by_rank, rank) -> dict:
+    """What "Use the ranking order again" overwrites and the numbers that replace it."""
+    new_seed = {team_id: n for n, team_id in enumerate(by_rank, start=1)}
+    changed = [e for e in entries if e.seed != new_seed[e.team_id]]
+    return {
+        "replaces": (
+            f"the seed numbers of {len(changed)} team{pluralize(len(changed))}, "
+            "including any you set by hand: " + _seed_list([(e.team.name, e.seed) for e in changed])
+        ),
+        "by": "the order of the ranking: "
+        + _seed_list([(e.team.name, new_seed[e.team_id]) for e in changed]),
+    }
+
+
+def _teams_change_text(source, current, chosen, names, hand_set) -> dict:
+    """What saving the ticked teams does to the stage's current entries."""
+    removed = [e for e in current if e.team_id not in chosen]
+    added = [names[i] for i in chosen if i not in {e.team_id for e in current}]
+    parts = []
+    if removed:
+        parts.append(
+            f"removes {len(removed)} team{pluralize(len(removed))} "
+            f"({', '.join(e.team.name for e in removed)})"
+        )
+    if added:
+        parts.append(f"adds {len(added)} ({', '.join(added)})")
+    seeds = (
+        "The seeds you set by hand for the teams that stay are kept; the others follow "
+        f"the ranking in {source.name}."
+        if hand_set
+        else f"Seeds follow the ranking in {source.name}, so some teams may change seed."
+    )
+    return {
+        "replaces": (
+            f"the {len(current)} team{pluralize(len(current))} now entered "
+            f"({', '.join(e.team.name for e in current)}); this {' and '.join(parts)}"
+        ),
+        "by": f"the {len(chosen)} ticked team{pluralize(len(chosen))}. {seeds}",
+    }
 
 
 def _entries_token(entries) -> str:
@@ -245,6 +313,7 @@ class AdvanceSeedingView(_WizardView, TemplateView):
             rows=rows,
             differs=any(r["differs"] for r in rows),
             entries_token=_entries_token(entries),
+            reset_confirm=_reset_seeds_text(entries, by_rank, rank),
         )
         return ctx
 
