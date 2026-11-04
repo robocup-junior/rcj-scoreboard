@@ -20,6 +20,7 @@ from core.calendar import CalendarContext, CalItem, Lane, register
 from core.numbering import natural_name_key
 from core.roles import Cap
 from soccer import schedule_problems
+from soccer import warnings as registry
 from soccer.models import Match
 from soccer.schedule_changes import blocked_overlaps, placement_conflicts, rest_shortfalls
 from soccer.scheduling import (
@@ -34,14 +35,8 @@ from soccer.scheduling import (
 
 NO_TABLE = "field:none"
 
-_PROBLEM_TEXT = {
-    schedule_problems.FIELD_OVERLAP: "Field used by two matches at once",
-    schedule_problems.TEAM_OVERLAP: "Team plays two matches at once",
-    schedule_problems.TEAM_REST: "Team is below minimum rest",
-    schedule_problems.REFEREE_OVERLAP: "Referee is on two matches at once",
-    schedule_problems.BLOCKED_PERIOD: "During a blocked period",
-    schedule_problems.BEFORE_FEEDERS: "Starts before the match that feeds it ends",
-}
+# Every problem kind reads its name from the warning registry.
+_PROBLEM_TEXT = {key: kind.name for key, kind in registry.REGISTRY.items()}
 
 
 def table_badge(field) -> str:
@@ -117,13 +112,13 @@ def candidate_slots(match, ctx) -> list[Candidate]:
                     reasons = []
                     if not hard:
                         reasons += [
-                            f"During a blocked period: {b.name}"
+                            f"{registry.name(registry.BLOCKED_PERIOD)}: {b.name}"
                             for b in blocked_overlaps(placement, state)
                         ]
                         if rest_shortfalls(placement, state):
-                            reasons.append("Team is below minimum rest")
+                            reasons.append(registry.name(registry.TEAM_REST))
                         if feeder_end is not None and start < feeder_end:
-                            reasons.append("Starts before the match that feeds it ends")
+                            reasons.append(registry.name(registry.BEFORE_FEEDERS))
                     found.append(
                         Candidate(
                             day,
