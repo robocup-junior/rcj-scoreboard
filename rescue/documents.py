@@ -40,6 +40,7 @@ contract is unchanged: ``blocks`` is still one JSON field validated by
 produced it.
 """
 
+import hashlib
 import json
 import secrets
 from uuid import uuid4
@@ -59,7 +60,7 @@ from django.utils import timezone
 from django.utils.html import strip_tags
 from django.views.generic import TemplateView, View
 
-from core.archive import locks_tournament
+from core.archive import lock_tournament, locks_tournament
 from core.audit import created_changes, log_bulk, not_yet_logged
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, TournamentScopedMixin
 from core.models import League, StaffGrant, Team
@@ -1247,6 +1248,43 @@ def _validate_answers(config, document, request):
     return answers, file_uploads, errors
 
 
+def _upload_digest(upload):
+    """``(name, size, sha256)`` of an uploaded file; the file is left rewound."""
+    digest = hashlib.sha256()
+    upload.seek(0)
+    for chunk in upload.chunks():
+        digest.update(chunk)
+    upload.seek(0)
+    return upload.name, upload.size, digest.hexdigest()
+
+
+def _file_matches(stored, digest):
+    """Whether the kept ``DocumentFile`` holds exactly the upload ``digest`` describes: the
+    name, the size, then (only for an equal size) the bytes."""
+    name, size, sha = digest
+    if stored.original_name != name:
+        return False
+    try:
+        if stored.file.size != size:
+            return False
+        check = hashlib.sha256()
+        with stored.file.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                check.update(chunk)
+    except OSError, ValueError:
+        return False
+    return check.hexdigest() == sha
+
+
+def _is_repeat_hand_in(document, answers, digests):
+    """Whether a POST repeats what is already saved: the same answers and, for every file
+    sent, the very file that is kept. Such a POST is a double submit (V4-9)."""
+    if not document.submitted_at or document.answers != answers:
+        return False
+    stored = {f.question_id: f for f in document.files.all()}
+    return all(qid in stored and _file_matches(stored[qid], d) for qid, d in digests.items())
+
+
 class RescueDocumentFormView(TeamPortalMixin, View):
     """Team-facing document submission form. GET renders ``config.blocks``
     with the team's current answers, read-only (no form controls at all --
@@ -1351,10 +1389,20 @@ class RescueDocumentFormView(TeamPortalMixin, View):
                 status=400,
             )
 
+        # What each upload holds, worked out before any lock is taken (a movie is large).
+        digests = {qid: _upload_digest(upload) for qid, upload in file_uploads.items()}
         now = timezone.now()
         deadline = document.deadline or config.default_deadline
         marked_late = False
         with transaction.atomic():
+            # Tournament first (and the archive re-checked on it), then this team's document:
+            # a double click, or two tabs, queue here and the second sees the first's save.
+            lock_tournament(self.tournament.pk)
+            document = TeamDocument.objects.select_for_update().get(pk=document.pk)
+            if _is_repeat_hand_in(document, answers, digests):
+                # The same hand-in again (a double submit): already saved, nothing to add.
+                messages.info(request, "Already saved \u2013 nothing changed.")
+                return redirect(self._done_url())
             fields = ["answers", "submitted_at"]
             staff = self.staff_can(Cap.DOCS_CONFIGURE)
             if document.submitted_at and not document.versions.exists():
@@ -1372,15 +1420,17 @@ class RescueDocumentFormView(TeamPortalMixin, View):
             document.answers = answers
             document.submitted_at = now
             document.save(update_fields=fields)
+            stored = {f.question_id: f for f in document.files.all()}
             for qid, upload in file_uploads.items():
+                if qid in stored and _file_matches(stored[qid], digests[qid]):
+                    continue  # the very file already kept: no delete and re-create
                 DocumentFile.objects.filter(document=document, question_id=qid).delete()
+                upload.seek(0)
                 DocumentFile.objects.create(
                     document=document, question_id=qid, file=upload, original_name=upload.name
                 )
             document.record_version(
-                saved_by=self.request.user
-                if staff and self.request.user.is_authenticated
-                else None,
+                saved_by=request.user if staff and request.user.is_authenticated else None,
                 late=document.is_late(config, at=now),
                 at=now,
             )

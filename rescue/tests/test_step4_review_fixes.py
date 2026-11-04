@@ -409,3 +409,84 @@ def test_the_reverse_guard_names_the_migrations_it_belongs_to():
     migration = importlib.import_module("rescue.migrations.0006_document_config_required")
     source = importlib.import_module("inspect").getsource(migration.refuse_if_soccer_materials)
     assert "rescue.0004-0006" in source and "rescue.0003" not in source
+
+
+# V4-9 and V4-26 --------------------------------------------------------------------------
+
+
+def _portal(league, team, kind, token=None):
+    profile = get_or_create_team_profile(team)
+    return reverse(
+        "materials:team_material",
+        kwargs={
+            "slug": league.tournament.slug,
+            "team_pk": team.pk,
+            "token": token or profile.access_token,
+            "kind": kind,
+        },
+    )
+
+
+def _pdf(content=b"%PDF-1.4 one"):
+    from django.core.files.uploadedfile import SimpleUploadedFile
+
+    return SimpleUploadedFile("poster.pdf", content, content_type="application/pdf")
+
+
+def test_a_double_submit_of_a_link_keeps_one_version(client, league):
+    ensure_material(league, "video")
+    team = TeamFactory(league=league)
+    url = _portal(league, team, "video")
+    first = client.post(url, {"link": "https://example.org/v"})
+    second = client.post(url, {"link": "https://example.org/v"})
+    assert first.status_code == second.status_code == 302
+    document = TeamDocument.objects.get(config__league=league, config__kind="video")
+    assert document.versions.count() == 1
+    client.post(url, {"link": "https://example.org/other"})
+    assert document.versions.count() == 2  # a real change is still a new version
+
+
+def test_a_double_submit_of_an_upload_neither_errors_nor_duplicates(client, league):
+    ensure_material(league, "poster")
+    team = TeamFactory(league=league)
+    url = _portal(league, team, "poster")
+    assert client.post(url, {"file": _pdf()}).status_code == 302
+    assert client.post(url, {"file": _pdf()}).status_code == 302
+    document = TeamDocument.objects.get(config__league=league, config__kind="poster")
+    assert document.versions.count() == 1 and document.files.count() == 1
+    # A different file under the same name is a change: kept as a new version.
+    assert client.post(url, {"file": _pdf(b"%PDF-1.4 two")}).status_code == 302
+    assert document.versions.count() == 2 and document.files.count() == 1
+    with document.files.get().file.open("rb") as handle:
+        assert handle.read() == b"%PDF-1.4 two"
+
+
+def test_the_legacy_first_version_is_backfilled_once(client, league):
+    ensure_material(league, "video")
+    team = TeamFactory(league=league)
+    config = DocumentConfig.objects.get(league=league, kind="video")
+    document = TeamDocument.objects.create(
+        profile=get_or_create_team_profile(team),
+        config=config,
+        answers={"link": "https://old.example.org"},
+        submitted_at=timezone.now(),
+    )
+    url = _portal(league, team, "video")
+    client.post(url, {"link": "https://new.example.org"})
+    client.post(url, {"link": "https://new.example.org"})
+    assert document.versions.count() == 2  # the legacy hand-in, then the new one
+
+
+def test_a_late_archive_refuses_a_team_hand_in(client, league, monkeypatch):
+    from core.archive import TournamentArchived
+
+    ensure_material(league, "video")
+    team = TeamFactory(league=league)
+
+    def refuse(*args, **kwargs):
+        raise TournamentArchived(league.tournament)
+
+    monkeypatch.setattr("rescue.documents.lock_tournament", refuse)
+    response = client.post(_portal(league, team, "video"), {"link": "https://example.org/v"})
+    assert response.status_code == 423
+    assert not TeamDocument.objects.filter(submitted_at__isnull=False).exists()
