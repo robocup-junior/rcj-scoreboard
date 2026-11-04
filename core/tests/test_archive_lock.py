@@ -279,6 +279,7 @@ LOCKED = frozenset(
         "tournament:volunteer_event_edit",
         "tournament:volunteer_event_delete",
         "tournament:calendar_paint",
+        "tournament:field_hours",
         "tournament:calendar_move",
         "tournament:calendar_swap",
         "tournament:calendar_unplace",
