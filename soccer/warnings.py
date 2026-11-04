@@ -26,6 +26,7 @@ RED = "red"
 FIELD_OVERLAP = "field_overlap"
 TEAM_OVERLAP = "team_overlap"
 TEAM_REST = "team_rest"
+SHORT_NOTICE = "short_notice"
 REFEREE_OVERLAP = "referee_overlap"
 BLOCKED_PERIOD = "blocked_period"
 BEFORE_FEEDERS = "before_feeders"
@@ -100,13 +101,22 @@ REGISTRY: dict[str, WarningKind] = {
         ),
         WarningKind(
             TEAM_REST,
-            "Team below minimum rest",
+            "Dangerously close to the team's previous/next match",
             AMBER,
-            "the {who} would be below minimum rest ({slots} between matches).",
-            detail="the team is below minimum rest",
-            collision="puts a team below minimum rest around",
-            unplaced="A team would be below minimum rest",
-            only_fits="only fits if a team is below minimum rest",
+            "the {who} would be dangerously close to its previous or next match "
+            "(less than {minutes} minutes apart).",
+            detail="the team is dangerously close to its previous or next match",
+            collision="puts a team dangerously close to its other match around",
+            unplaced="A team would be dangerously close to its other match",
+            only_fits="only fits if a team is dangerously close to its other match",
+        ),
+        WarningKind(
+            SHORT_NOTICE,
+            "Dangerously close to now",
+            AMBER,
+            "this starts less than {minutes} minutes from now, so the teams get very short notice.",
+            detail="starts very soon, so the teams get very short notice",
+            collision="starts very soon after",
         ),
         WarningKind(
             BLOCKED_PERIOD,
