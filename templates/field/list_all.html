@@ -31,7 +31,7 @@
       {% for field in fields %}
         <tr>
           <td class="stack-title">
-            <a href="{% field_url 'detail' True pk=field.pk %}">{{ field.name }}</a>
+            <a href="{% field_url 'detail' True pk=field.pk %}">{{ field.name }}</a>{% if field.is_test %} <span class="badge text-bg-warning" title="Auto-place never uses this table">Test table</span>{% endif %}
           </td>
           <td data-label="Short"><code>{{ field.short_name }}</code></td>
           <td data-label="Type">{% include "field/_type_badge.html" %}</td>

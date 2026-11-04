@@ -35,6 +35,7 @@ from soccer.services.match_writes import (
     result_body,
     shadow_validate_match_payload,
 )
+from soccer.services.swiss_auto_pair import auto_pair_next_round
 
 from .auth import authenticate_capability_token
 from .ratelimit import ADDRESS_RATE, capability_token_key
@@ -452,6 +453,7 @@ class MatchResultAPIView(View):
         propagation_failed = not resolve_downstream_placeholders_best_effort(
             match, actor=token.created_by, expected_feeder_version=match.version
         )
+        auto_pair_next_round(match, actor=token.created_by)
         out = result_body(match, propagation_failed, confirmations=True)
         if warning:
             out["inspection_warning"] = warning

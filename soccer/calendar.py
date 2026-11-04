@@ -21,7 +21,12 @@ from core.numbering import natural_name_key
 from core.roles import Cap
 from soccer import schedule_problems
 from soccer.models import Match
-from soccer.schedule_changes import blocked_overlaps, placement_conflicts, rest_shortfalls
+from soccer.schedule_changes import (
+    TEST_TABLE_WARNING,
+    blocked_overlaps,
+    placement_conflicts,
+    rest_shortfalls,
+)
 from soccer.scheduling import (
     RUNNERUP_PREFIX,
     WINNER_PREFIX,
@@ -37,7 +42,7 @@ NO_TABLE = "field:none"
 _PROBLEM_TEXT = {
     schedule_problems.FIELD_OVERLAP: "Field used by two matches at once",
     schedule_problems.TEAM_OVERLAP: "Team plays two matches at once",
-    schedule_problems.TEAM_REST: "Team gets less rest than the league allows",
+    schedule_problems.TEAM_REST: "Team is below minimum rest",
     schedule_problems.REFEREE_OVERLAP: "Referee is on two matches at once",
     schedule_problems.BLOCKED_PERIOD: "During a blocked period",
     schedule_problems.BEFORE_FEEDERS: "Starts before the match that feeds it ends",
@@ -45,7 +50,10 @@ _PROBLEM_TEXT = {
 
 
 def table_badge(field) -> str:
-    return "" if field.table_type == "other" else field.get_table_type_display()
+    parts = [] if field.table_type == "other" else [field.get_table_type_display()]
+    if field.is_test:
+        parts.append("Test table")
+    return " \u00b7 ".join(parts)
 
 
 def side_label(match, side: str) -> str:
@@ -121,7 +129,9 @@ def candidate_slots(match, ctx) -> list[Candidate]:
                             for b in blocked_overlaps(placement, state)
                         ]
                         if rest_shortfalls(placement, state):
-                            reasons.append("Team gets less rest than the league allows")
+                            reasons.append("Team is below minimum rest")
+                        if pitch.is_test:
+                            reasons.append(TEST_TABLE_WARNING)
                         if feeder_end is not None and start < feeder_end:
                             reasons.append("Starts before the match that feeds it ends")
                     found.append(

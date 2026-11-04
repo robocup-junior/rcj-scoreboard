@@ -32,7 +32,15 @@ def test_the_standard_template_has_the_decided_defaults():
     assert setup_templates.load("rcj-standard@1") == t
     assert t.hours == (datetime.time(9), datetime.time(18))
     assert [(b.name, b.day, b.start, b.end, b.kind, b.grid_after) for b in t.blocks] == [
-        ("Opening ceremony", "first", datetime.time(9), datetime.time(9, 45), "blocked", "restart"),
+        # The ceremony is an hour after the day starts, so it moves with the day's start.
+        (
+            "Opening ceremony",
+            "first",
+            datetime.timedelta(hours=1),
+            datetime.timedelta(hours=1, minutes=45),
+            "blocked",
+            "restart",
+        ),
         ("Lunch", "each", datetime.time(12), datetime.time(13), "lunch", ""),
         (
             "Awards ceremony",
@@ -78,7 +86,8 @@ def _broken(mutate):
         (lambda r: r["days"]["blocks"][0].update(kind="party"), "kind"),
         (lambda r: r["days"]["blocks"][0].update(day="sometimes"), "day must be"),
         (lambda r: r["days"]["blocks"][1].update(grid_after="restart"), "grid_after"),
-        (lambda r: r["days"]["blocks"][0].update(end="08:00"), "end after it starts"),
+        (lambda r: r["days"]["blocks"][1].update(end="11:00"), "end after it starts"),
+        (lambda r: r["days"]["blocks"][0].update(end="09:45"), "both be offsets or both be times"),
         (lambda r: r["soccer"].update(referees_per_match=9), "referees_per_match"),
         (lambda r: r["soccer"]["tables"][0].update(table_type="3v3"), "table_type"),
         (lambda r: r["soccer"]["stage_plan"][0].update(type="ladder"), "type must be"),

@@ -16,9 +16,10 @@ from soccer.schedule_changes import KEEP_SLOT
 
 def table_label(field) -> str:
     """ "Table 5 · 1v1" for a typed table, the bare name for "other"."""
-    if field.table_type == "other":
-        return field.name
-    return f"{field.name} \u00b7 {field.get_table_type_display()}"
+    parts = [] if field.table_type == "other" else [field.get_table_type_display()]
+    if field.is_test:
+        parts.append("test table")
+    return " \u00b7 ".join([field.name, *parts])
 
 
 class MatchScheduleForm(forms.Form):
@@ -81,7 +82,7 @@ class MatchScheduleForm(forms.Form):
     def clean_scheduled_start(self):
         value = self.cleaned_data["scheduled_start"]
         if value == self.match.scheduled_start:
-            return value  # existing off-grid times stay valid; only changes are checked
+            return value  # existing unaligned times stay valid; only changes are checked
         tz = zoneinfo.ZoneInfo(self.match.stage.league.tournament.timezone)
         if not is_five_minute_mark(value.astimezone(tz)):
             raise forms.ValidationError(

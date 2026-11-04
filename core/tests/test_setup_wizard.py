@@ -6,7 +6,7 @@ import pytest
 from django.urls import reverse
 
 from core import setup_templates
-from core.models import League
+from core.models import League, NotificationSettings
 from core.setup_apply import apply_template
 from core.tests.factories import LeagueFactory
 from soccer.models import LeagueScheduleOverrides
@@ -306,6 +306,15 @@ def test_the_days_step_lists_the_days_and_the_templates_blocks(host_client, thre
     assert form.initial["day_starts_at"] == datetime.time(9)
 
 
+def test_the_opening_ceremony_is_planned_an_hour_after_the_day_starts(host_client, three_days):
+    three_days.day_starts_at = datetime.time(8, 30)
+    three_days.save()
+    days = host_client.get(_url("days", three_days)).context["days"]
+    ceremony = days[0]["planned"][0]
+    assert ceremony.spec.name == "Opening ceremony"
+    assert (ceremony.start, ceremony.end) == (datetime.time(9, 30), datetime.time(10, 15))
+
+
 def test_saving_places_the_blocks_on_the_right_days(host_client, three_days):
     form = host_client.get(_url("days", three_days)).context["form"]
     response = _days_post(host_client, three_days, form.initial["blocks"])
@@ -319,8 +328,8 @@ def test_saving_places_the_blocks_on_the_right_days(host_client, three_days):
         (
             "Opening ceremony",
             datetime.date(2026, 7, 1),
-            datetime.time(9),
-            datetime.time(9, 45),
+            datetime.time(10),
+            datetime.time(10, 45),
             "blocked",
             "restart",
             None,
@@ -585,6 +594,22 @@ def test_the_people_step_links_and_counts(host_client, soccer_leagues):
     assert response.context["counts"]["referees"] == 2
     assert (
         reverse("tournament:staff_roles", kwargs={"slug": soccer_leagues.slug}).encode()
+        in response.content
+    )
+
+
+def test_the_review_shows_the_reminder_settings_with_a_link(host_client, templated):
+    response = host_client.get(_url("review", templated))
+    assert response.status_code == 200
+    assert b"Notification reminders" in response.content
+    assert b"notifications are switched off" in response.content
+    NotificationSettings.objects.create(
+        tournament=templated, enabled=True, reminders_enabled=True, reminder_lead_minutes=45
+    )
+    response = host_client.get(_url("review", templated))
+    assert b"on, 45 minutes before each match" in response.content
+    assert (
+        reverse("tournament:notification_settings", kwargs={"slug": templated.slug}).encode()
         in response.content
     )
 

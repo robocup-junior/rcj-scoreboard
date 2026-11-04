@@ -26,7 +26,7 @@ from soccer.views.schedule import stage_schedule_url
 PROBLEM_LABELS = {
     **PROBLEM_LABELS,
     "outside_window": "Outside the field's availability",
-    ripple.OFF_GRID: "Off-grid start",
+    ripple.OFF_GRID: "Unaligned slot",
 }
 
 

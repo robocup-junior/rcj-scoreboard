@@ -97,7 +97,7 @@ def test_list_shows_entries_and_host_chrome(client_for, public_tournament, entry
     body = client_for(role).get(_url("entry_list", entry.stage)).content
     assert b"Entered" in body
     assert (b"Add team" in body) is chrome
-    assert (b"Reset to source" in body) is chrome
+    assert (b"Add missing teams from" in body) is chrome
 
 
 @pytest.mark.parametrize("app", ["soccer", "rescue"])
@@ -556,7 +556,7 @@ def se_target(public_tournament, league):
 def test_reset_button_and_source_notice_shown_to_host_for_a_seeded_stage(client_for, se_target):
     body = client_for("host").get(_url("entry_list", se_target)).content.decode()
     # The source has no results yet: the button is there but disabled, and the notice says why.
-    assert "Reset to source" in body
+    assert "Add teams from Source Groups" in body
     assert _url("entry_populate_from_source", se_target) not in body
     assert "Teams come from Source Groups once it" in body
 
@@ -585,7 +585,7 @@ def test_frozen_stage_shows_a_disabled_add_with_reason(client_for, frozen_entry)
     assert body.count('aria-describedby="frozen-help"') == 1
     assert 'id="frozen-help"' in body
     assert _url("entry_create", frozen_entry.stage) not in body
-    assert "Reset to source" not in body
+    assert "Add missing teams from" not in body
 
 
 @pytest.mark.parametrize(
@@ -637,7 +637,7 @@ def test_list_shows_fixtures_per_round_with_unplaced_reason(client_for, swiss_st
     for match in Match.objects.filter(stage=swiss_stage).select_related("home_team"):
         assert match.code in body
         assert match.home_team.name in body
-    assert "no time or field yet" in body
+    assert "Generating fixtures only pairs the teams" in body
     autoplace = _url("stage_autoplace_confirm", swiss_stage)
     assert f'Not scheduled; <a href="{autoplace}">run Auto-place</a>' in body
     assert body.count(">Not scheduled</span>") == 2  # the status pill of each match
@@ -663,7 +663,7 @@ def test_list_fixtures_show_kickoff_and_field_once_placed(
     body = client_for("host").get(_url("entry_list", swiss_stage)).content.decode()
     assert "Pitch A" in body
     assert "Not scheduled" not in body
-    assert "no time or field yet" not in body
+    assert "Generating fixtures only pairs the teams" not in body
     # Nothing left to place: the Auto-place button is replaced by Re-run (#376).
     assert "Auto-place schedule" not in body
     assert "Re-run auto-place" in body

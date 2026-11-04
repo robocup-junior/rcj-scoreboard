@@ -10,7 +10,13 @@ from dataclasses import dataclass
 from core.models import League, Stage, StageEntry, StageRound
 from soccer.intake import take
 from soccer.models import STAGE_TYPE_SWISS, Match
-from soccer.services.auto_seed import candidate_rows, capacity_for, source_ranking
+from soccer.services.auto_seed import (
+    AutoSeedError,
+    candidate_rows,
+    capacity_for,
+    preview_auto_seed,
+    source_ranking,
+)
 
 
 @dataclass(frozen=True)
@@ -21,6 +27,26 @@ class SourceStatus:
     notice: str | None
     can_reset: bool
     is_league_source: bool
+    label: str
+
+
+def reset_label(
+    source_name: str, count: int | None, *, filled: bool, league_source: bool = False
+) -> str:
+    """The name of the Fixtures action that fills the stage from its source (#374).
+
+    An empty stage adds its teams; a filled one replaces them with the top ``count``. The
+    league source never replaces: it only adds the league teams that are missing.
+    """
+    if league_source and filled:
+        return f"Add missing teams from {source_name}…"
+    if filled and not league_source:
+        if count:
+            return f"Replace teams with the top {count} from {source_name}…"
+        return f"Replace teams from {source_name}…"
+    if count:
+        return f"Add all {count} teams from {source_name}"
+    return f"Add teams from {source_name}"
 
 
 def previous_stage(stage: Stage) -> Stage | None:
@@ -56,12 +82,21 @@ def source_is_complete(source: Stage) -> bool:
     return True
 
 
+def _planned_count(stage: Stage, source: Stage) -> int | None:
+    """How many teams the reset would seed, as its confirmation page lists them."""
+    try:
+        return len(preview_auto_seed(stage, source).seeded_rows)
+    except AutoSeedError:
+        return None
+
+
 def source_status(stage: Stage) -> SourceStatus | None:
     """The source notice for the Fixtures page, or ``None`` for a stage without teams to source."""
     source = default_source(stage)
     entered = {
         team_id: status for team_id, status in stage.entries.values_list("team_id", "status")
     }
+    filled = bool(entered)
     if source is None:
         league_ids = set(stage.league.teams.values_list("pk", flat=True))
         missing = league_ids - set(entered)
@@ -69,12 +104,14 @@ def source_status(stage: Stage) -> SourceStatus | None:
         if missing:
             notice = f"{len(league_ids) - len(missing)} of {len(league_ids)} teams from "
             notice += f"{stage.league.abbrev} are entered."
-        return SourceStatus(stage.league.abbrev, notice, True, True)
+        label = reset_label(stage.league.abbrev, len(league_ids), filled=filled, league_source=True)
+        return SourceStatus(stage.league.abbrev, notice, True, True, label)
 
     can_reset = source_has_results(source)
     if not source_is_complete(source):
         notice = f"Teams come from {source.name} once it's complete (Advance fills this list)."
-        return SourceStatus(source.name, notice, can_reset, False)
+        label = reset_label(source.name, None, filled=filled)
+        return SourceStatus(source.name, notice, can_reset, False, label)
 
     rows = source_ranking(source)
     candidates = candidate_rows(stage.stage_type, source, rows)
@@ -83,13 +120,14 @@ def source_status(stage: Stage) -> SourceStatus | None:
         stage.stage_type, config.se_bracket_size if config else None, config, candidates
     )
     expected_rows = take(config, candidates, capacity)
+    label = reset_label(source.name, _planned_count(stage, source), filled=filled)
     if len(expected_rows) < capacity:
         notice = (
             f"Fewer qualify than planned: {source.name} has {len(expected_rows)} team"
             f"{'s' if len(expected_rows) != 1 else ''} for the {capacity} places this stage "
-            "takes. Review with Reset to source."
+            "takes. Review them before you continue."
         )
-        return SourceStatus(source.name, notice, can_reset, False)
+        return SourceStatus(source.name, notice, can_reset, False, label)
     expected = {row.team.pk for row in expected_rows}
     present = set(entered)
     notice = None
@@ -98,12 +136,12 @@ def source_status(stage: Stage) -> SourceStatus | None:
             notice = f"{len(present)} of {capacity} teams from {source.name} are entered."
         else:
             notice = f"Teams differ from the {capacity} that qualified from {source.name}."
-    return SourceStatus(source.name, notice, can_reset, False)
+    return SourceStatus(source.name, notice, can_reset, False, label)
 
 
 @dataclass(frozen=True)
 class ResetDiff:
-    """What Reset to source would change, as team names."""
+    """What the Fixtures reset would change, as team names."""
 
     added: list[str]
     reactivated: list[str]
