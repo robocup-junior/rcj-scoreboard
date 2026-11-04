@@ -9,6 +9,7 @@ from core.affiliation import (
 )
 from core.csv_import import MAX_ROWS
 from core.models import Team, TeamContact, normalize_discord, normalize_phone
+from core.notifications import optin
 
 
 class PinnedParentUniqueMixin:
@@ -115,13 +116,9 @@ class TeamContactForm(forms.ModelForm):
         self.recorded_by = recorded_by
         self._had_optin = False
         if self.instance.pk:
-            from core.models import NotificationOptIn
-
-            self._had_optin = NotificationOptIn.objects.filter(
-                tournament=self.instance.team.league.tournament_id,
-                email__iexact=self.instance.email,
-                opted_out_at__isnull=True,
-            ).exists()
+            self._had_optin = optin.has_active_optin(
+                self.instance.team.league.tournament_id, self.instance.email
+            )
             self.initial["notify"] = self._had_optin
 
     def save(self, commit=True):
@@ -141,8 +138,6 @@ class TeamContactForm(forms.ModelForm):
 
     def record_notification_choice(self, contact):
         """Called after the contact row exists; hosts only reach this through the team form."""
-        from core.notifications import optin
-
         if "notify" not in self.changed_data and not (
             self.cleaned_data.get("notify") and not self._had_optin
         ):
@@ -181,6 +176,11 @@ class TeamContactForm(forms.ModelForm):
             instance.consent_by = None
             instance.consent_source = ""
             instance.keep_after_archive = False
+        if instance.pk and cleaned.get("email"):
+            # Consent belongs to the address being saved, not to the one it replaces.
+            self._had_optin = optin.has_active_optin(
+                instance.team.league.tournament_id, cleaned["email"]
+            )
         consent = cleaned.get("consent")
         has_values = bool(cleaned.get("discord_handle") or cleaned.get("phone"))
         if consent and not instance.consent_at:

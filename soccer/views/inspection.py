@@ -109,6 +109,7 @@ class LeagueInspectionProfileView(
         already = saved.pk is not None and saved.mode == LeagueInspectionProfile.Mode.EVERY_GAME
         # Shown while "before every game" is selected and not yet saved (JS follows the radios).
         ctx["pregame_today"] = 0 if already else pregame_matches_today(self.league)
+        ctx["pregame_warning"] = pregame_warning_text(ctx["pregame_today"])
         ctx["pregame_selected"] = ctx["form"]["mode"].value() == "every_game"
         return ctx
 

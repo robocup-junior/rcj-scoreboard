@@ -248,9 +248,10 @@ def test_query_count_does_not_grow_per_match(scorer_client, stage, django_assert
     scorer_client.get(progress_url(stage))
     # 32 plus the to-do engine's fixed load (stage steps only) for the Next button (#386),
     # plus 1: the shell looks up reviewer rows whenever the tournament has a soccer league (#402),
-    # plus 1: the teams' Discord/phone for "Reach team" (#384).
-    # plus 1: the hand-in links to-do (R52).
-    with django_assert_max_num_queries(41):
+    # plus 1: the teams' Discord/phone for "Reach team" (#384),
+    # plus 1: the hand-in links to-do (R52),
+    # plus 1: the team-overlap to-do (warning registry).
+    with django_assert_max_num_queries(42):
         scorer_client.get(progress_url(stage))
 
 

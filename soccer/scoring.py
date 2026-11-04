@@ -8,9 +8,6 @@ cap (15:3 with cap 10 counts as 13:3). Byes and forfeits have a fixed score and 
 from __future__ import annotations
 
 SEPARATOR = "\N{EN DASH}"
-CAP_RULE = (
-    "Rules: a game counts for at most {cap} goals of difference; a bigger win is rounded down."
-)
 
 
 def counted_goals(home: int, away: int, cap: int | None) -> tuple[int, int]:
@@ -24,8 +21,11 @@ def counted_goals(home: int, away: int, cap: int | None) -> tuple[int, int]:
     return home, away
 
 
-def is_capped(home: int, away: int, cap: int | None) -> bool:
-    return cap is not None and counted_goals(home, away, cap) != (home, away)
+def counted_note_context(cap: int | None) -> dict:
+    """Template context for the counted-goals footnote (``_cap_note.html``); empty without a cap."""
+    if cap is None:
+        return {"goal_diff_cap": None, "cap_example": ""}
+    return {"goal_diff_cap": cap, "cap_example": f"{cap + 5}:3 counts as {cap + 3}:3"}
 
 
 def at_cap(home: int, away: int, cap: int | None) -> bool:
@@ -51,10 +51,6 @@ def result_text(match, cap: int | None, *, separator: str = SEPARATOR) -> str:
     if counted is None or counted == (match.home_goals, match.away_goals):
         return actual
     return f"{actual} (counts as {counted[0]}{separator}{counted[1]})"
-
-
-def cap_rule_text(cap: int | None) -> str:
-    return CAP_RULE.format(cap=cap) if cap is not None else ""
 
 
 def result_warnings(scheme, home: int, away: int, home_points=None, away_points=None):

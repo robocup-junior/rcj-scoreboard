@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from itertools import pairwise
 
@@ -28,6 +28,7 @@ from soccer.models import (
     RefereeAvailability,
     ScheduleTemplate,
 )
+from soccer.schedule_problems import team_overlaps
 from soccer.services.advance import advance_state
 
 
@@ -42,6 +43,8 @@ class SoccerData:
     inspection_leagues: frozenset[int]
     #: ``{league_id: HandInLinks}`` for leagues with a soccer material that is on
     hand_in_links: dict[int, HandInLinks]
+    #: ``(team id, earlier match, later match)``: a team in two places at once (red, M-C4b).
+    double_booked: list = field(default_factory=list)
 
 
 @dataclass
@@ -127,6 +130,7 @@ def load(ctx: TodoContext) -> SoccerData:
         .first()
     )
     return SoccerData(
+        double_booked=team_overlaps(ctx.tournament),
         summaries=fixture_summaries(stages),
         entry_counts=entry_counts,
         field_counts=field_counts,
@@ -264,6 +268,42 @@ def _with_stages(out, league, ctx, data, stages) -> list[TodoItem]:
     follower = dict(pairwise(stages))
     for index, stage in enumerate(stages):
         out.extend(_stage_items(league, stage, index, follower.get(stage), stages, ctx, data))
+    out.extend(_double_booked_items(league, stages, ctx, data))
+    return out
+
+
+def _double_booked_items(league, stages, ctx, data) -> list[TodoItem]:
+    """ "Team X has two matches at the same time": open until the matches no longer overlap.
+
+    Placing a team twice at once is allowed with the red confirmation (M-C4b); this keeps it
+    on the list until someone moves one of the matches. The item disappears when resolved.
+    """
+    stage_index = {stage.pk: index for index, stage in enumerate(stages)}
+    out = []
+    for team_id, first, second in data.double_booked:
+        if first.stage.league_id != league.pk or first.stage_id not in stage_index:
+            continue
+        team = first.home_team if first.home_team_id == team_id else first.away_team
+        stage = next(s for s in stages if s.pk == first.stage_id)
+        out.append(
+            ctx.item(
+                key=f"league:{league.pk}:team_overlap:{team_id}:{first.pk}:{second.pk}",
+                league=league,
+                stage=stage,
+                phase=PHASE_STAGES + stage_index[stage.pk] * PHASE_STAGE_STEP + 8,
+                step="team_overlap",
+                title=f"{team.name} has two matches at the same time",
+                hint=f"{first.code} and {second.code} overlap. Move one of them.",
+                url=reverse(
+                    "soccer:match_schedule",
+                    kwargs={"slug": ctx.tournament.slug, "code": first.code},
+                ),
+                cap=Cap.SCHEDULE_EDIT,
+                required=True,
+                due=first.scheduled_start,
+                done=False,
+            )
+        )
     return out
 
 

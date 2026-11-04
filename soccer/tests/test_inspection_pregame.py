@@ -9,6 +9,7 @@ from django.urls import reverse
 from core.models import StaffGrant
 from core.tests.factories import TeamFactory, UserFactory
 from soccer.inspection import tournament_today
+from soccer.inspection_rules import pregame_matches_today
 from soccer.models import Inspection, Match
 from soccer.tests.factories import (
     InspectionFactory,
@@ -342,3 +343,22 @@ class TestHistoryAndCorrections:
             )
         ).content.decode()
         assert "Inspect robot 1 now" in page
+
+
+def test_the_pregame_count_needs_every_fielded_robot_inspected(profile, league, stage, team):
+    # Two robots fielded; one of the home robots is inspected for the match, the other is not.
+    profile.robots_per_team = 2
+    profile.save()
+    RobotFactory(team=team, number=2)
+    rival = TeamFactory(league=league)
+    RobotFactory(team=rival, number=1)
+    RobotFactory(team=rival, number=2)
+    kickoff = dt.datetime(2026, 6, 10, 12, tzinfo=dt.UTC)
+    match = MatchFactory(stage=stage, home_team=team, away_team=rival, scheduled_start=kickoff)
+    day = dt.date(2026, 6, 10)
+    InspectionFactory(robot=rival.robots.get(number=1), for_match=match, inspection_date=day)
+    InspectionFactory(robot=rival.robots.get(number=2), for_match=match, inspection_date=day)
+    InspectionFactory(robot=team.robots.get(number=1), for_match=match, inspection_date=day)
+    assert pregame_matches_today(league, today=day) == 1  # robot 2 of the home team is not yet
+    InspectionFactory(robot=team.robots.get(number=2), for_match=match, inspection_date=day)
+    assert pregame_matches_today(league, today=day) == 0

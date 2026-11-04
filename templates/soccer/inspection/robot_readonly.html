@@ -30,7 +30,6 @@
       {% endif %}
     </div>
 
-    {% if False %}{% else %}
       <div class="table-wrap">
         <table class="table mb-0">
           <thead>
@@ -90,7 +89,6 @@
         {% if inspection.inspected_by %}Inspected by {{ inspection.inspected_by.email }} · {% endif %}
         last updated {% timezone tournament.timezone %}{{ inspection.updated_at|date:"Y-m-d H:i" }}{% endtimezone %}
       </div>
-    {% endif %}
   </div>
     {% endwith %}
   {% empty %}

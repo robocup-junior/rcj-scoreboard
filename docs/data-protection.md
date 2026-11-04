@@ -100,10 +100,11 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   entries are eventually deleted (see Decided, 2026-10-29).
 - **Mail tracking on archived tournaments.** Whether opens and clicks should stop being
   recorded once a tournament is archived (see Decided, 2026-10-29).
-- **Notification records.** The delivery log, its tracking events and (once built) opt-in
-  records are kept with the tournament and are not purged by the archive. Whether and when
-  to delete them is open. A visitor's follow-by-email address (once built) is deleted on
-  archive.
+- **Notification records.** The delivery log, its tracking events and the opt-in records
+  are kept with the tournament and are not purged by the archive. Whether and when to delete
+  them is open. A visitor's follow-by-email address is deleted on archive, and so is the
+  address in the mail rows sent to it (confirmation, reminders, change notices); the rows
+  stay without an address.
 - **Self-service team accounts.** "Anyone may start a team" does not exist yet; to be designed
   later.
 - **Audit log and deleted people.** Should entries of deleted volunteers or accounts be

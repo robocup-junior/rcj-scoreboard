@@ -95,19 +95,8 @@ def team_inspection_statuses(pairs, profile_by_team) -> dict:
     return {key: clearance.status for key, clearance in resolved.items()}
 
 
-def team_inspection_status(team, date) -> str:
-    profile = getattr(team.league, "inspection_profile", None)
-    return team_inspection_statuses([(team.pk, date)], {team.pk: profile})[(team.pk, date)]
-
-
-def team_inspection_robots(team, date) -> list:
-    """``[{"robot", "status", "note"}, ...]`` for fielded robots 1..N; ``[]`` without a profile."""
-    profile = getattr(team.league, "inspection_profile", None)
-    return league_inspection_robots([team], profile, date)[team.pk]
-
-
 def league_inspection_robots(teams, profile, date) -> dict:
-    """``{team_id: team_inspection_robots(team, date)}`` for teams sharing ``profile``."""
+    """``{team_id: [{"robot", "status", "note"}, ...]}`` for teams sharing ``profile``."""
     from soccer.inspection_rules import day_clearances
 
     teams = list(teams)
@@ -120,22 +109,12 @@ def league_inspection_robots(teams, profile, date) -> dict:
 
 
 def rollup_status(robots) -> str:
-    """The team status for ``team_inspection_robots()`` rows, as ``team_inspection_statuses()``."""
+    """The team status for ``league_inspection_robots()`` rows, as ``team_inspection_statuses()``."""
     from soccer.inspection_rules import worst_status
 
-    statuses = {row["status"] for row in robots}
-    if not robots or "missing" in statuses:
+    if not robots:
         return "missing"
-    return worst_status(statuses)
-
-
-def team_inspection_notes(team, date) -> list:
-    """``[{"robot", "note"}, ...]`` for fielded robots with a non-empty note on ``date``."""
-    return [
-        {"robot": row["robot"], "note": row["note"]}
-        for row in team_inspection_robots(team, date)
-        if row["note"]
-    ]
+    return worst_status(row["status"] for row in robots)
 
 
 def sync_conditions(inspection, lines) -> bool:

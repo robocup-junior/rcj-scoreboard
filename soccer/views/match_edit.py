@@ -69,6 +69,8 @@ def _raw_user_submission(post):
         "home_goals": post.get("home_goals", "") or None,
         "away_goals": post.get("away_goals", "") or None,
         "forfeit_side": post.get("forfeit_side", ""),
+        "home_points": post.get("home_points", "") or None,
+        "away_points": post.get("away_points", "") or None,
         "comment": post.get("comment", ""),
     }
 

@@ -236,6 +236,31 @@ class _MailScopeMixin(CapabilityRequiredMixin):
             return emails
         return emails.filter(sport__in=self.mail_sports())
 
+    def sees_referees(self) -> bool:
+        """Referee notifications are read by those who manage soccer referees."""
+        from core.roles import Sport
+
+        return self.staff.everything or Cap.REFEREES_MANAGE in self.staff.caps(None, Sport.SOCCER)
+
+    def detail_emails(self):
+        """What the email detail may open: ``mail_emails`` plus the notifications the
+        notification log lists (through their teams, or as referee mail)."""
+        qs = self.mail_emails()
+        if self.staff.everything:
+            return qs
+        # A notification about teams of several sports has no single sport; the notification
+        # log lists it through its teams, so the detail opens the same way.
+        linked = Q(teams__in=self.mail_teams())
+        if self.sees_referees():
+            linked |= Q(for_referee=True)
+        extra = OutboundEmail.objects.filter(
+            tournament=self.tournament, kind__in=OutboundEmail.NOTIFICATION_KINDS
+        ).exclude(kind=OutboundEmail.Kind.FOLLOW_CONFIRM)
+        extra = extra.filter(linked)
+        return OutboundEmail.objects.filter(
+            Q(pk__in=qs.values("pk")) | Q(pk__in=extra.values("pk"))
+        )
+
 
 # ---------------------------------------------------------------------------
 # Compose
@@ -436,19 +461,7 @@ class MailDetailView(_MailScopeMixin, DetailView):
     context_object_name = "email"
 
     def get_queryset(self):
-        qs = self.mail_emails()
-        if not self.staff.everything:
-            # A notification about teams of several sports has no single sport; the notification
-            # log lists it through its teams, so the detail opens the same way.
-            linked = OutboundEmail.objects.filter(
-                tournament=self.tournament,
-                kind__in=OutboundEmail.NOTIFICATION_KINDS,
-                teams__in=self.mail_teams(),
-            ).exclude(kind=OutboundEmail.Kind.FOLLOW_CONFIRM)
-            qs = OutboundEmail.objects.filter(
-                Q(pk__in=qs.values("pk")) | Q(pk__in=linked.values("pk"))
-            )
-        return qs.select_related("team")
+        return self.detail_emails().select_related("team")
 
 
 # ---------------------------------------------------------------------------

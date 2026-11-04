@@ -14,9 +14,9 @@ from django.views import View
 from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
 from core.nav import safe_next_url
 from core.roles import Cap
+from soccer import warnings as registry
 from soccer.assignments import needs_referee, required_referees
 from soccer.schedule_changes import (
-    CONFIRMABLE_KINDS,
     KEEP_SLOT,
     ScheduleChange,
     ScheduleChangeError,
@@ -119,6 +119,7 @@ class MatchScheduleView(MatchMixin, CapabilityRequiredMixin, View):
         checked=False,
         needs_confirm=False,
         confirm_kinds=frozenset(),
+        level=None,
     ):
         match = self.get_match()
         return render(
@@ -131,6 +132,7 @@ class MatchScheduleView(MatchMixin, CapabilityRequiredMixin, View):
                 schedule_stale=status == 409,
                 schedule_needs_confirm=needs_confirm,
                 schedule_confirm_kinds=sorted(confirm_kinds),
+                schedule_level=level,
                 schedule_checked=checked,
                 saved_end=(match.scheduled_start + effective_match_duration(match))
                 if match.scheduled_start
@@ -156,6 +158,7 @@ class MatchScheduleView(MatchMixin, CapabilityRequiredMixin, View):
         stale = False
         needs_confirm = False
         confirm_kinds = frozenset()
+        level = None
         if request.POST.get("action") == "resolve" and not preview:
             # Resolve submits only its action/version, not the editing fields.
             # Keep the persisted schedule visible if automatic placement fails.
@@ -182,7 +185,7 @@ class MatchScheduleView(MatchMixin, CapabilityRequiredMixin, View):
                 )
             except ScheduleChangeError as exc:
                 errors, stale, needs_confirm = exc.errors, exc.stale, exc.needs_confirm
-                confirm_kinds = exc.confirm_kinds
+                confirm_kinds, level = exc.confirm_kinds, exc.level
         else:
             errors = [
                 f"{form.fields[name].label or name}: {error}"
@@ -197,6 +200,7 @@ class MatchScheduleView(MatchMixin, CapabilityRequiredMixin, View):
                 status=409 if stale else 400 if errors else 200,
                 needs_confirm=needs_confirm,
                 confirm_kinds=confirm_kinds,
+                level=level,
             )
         if preview:
             overlaps = []
@@ -222,6 +226,7 @@ class MatchScheduleView(MatchMixin, CapabilityRequiredMixin, View):
                     "errors": errors,
                     "overlaps": overlaps,
                     "needs_confirm": needs_confirm,
+                    "level": level,
                 },
                 status=200,
             )
@@ -232,20 +237,25 @@ class MatchScheduleView(MatchMixin, CapabilityRequiredMixin, View):
                 status=409 if stale else 400,
                 needs_confirm=needs_confirm,
                 confirm_kinds=confirm_kinds,
+                level=level,
             )
         messages.success(request, f"Schedule updated for {self.get_match().code}.")
         return redirect(safe_next_url(request) or stage_schedule_url(self.get_match().stage))
 
 
 def _confirmed_kinds(post):
-    """The warning kinds a confirmation covers: those posted back with the Confirm button.
+    """The warning kinds a confirmation covers: those posted back with the confirm button.
 
-    A bare confirmation without them accepts nothing, so only warnings the host was shown
-    are ever waved through.
+    The amber button (``confirm_blocked``) covers amber kinds only. A red kind (a team in two
+    places at once) needs the stronger button (``confirm_red``). A bare confirmation without
+    posted kinds accepts nothing, so only warnings the host was shown are ever waved through.
     """
-    if post.get("confirm_blocked") != "1":
-        return frozenset()
-    return frozenset(post.getlist("confirm_kinds")) & CONFIRMABLE_KINDS
+    posted = frozenset(post.getlist("confirm_kinds"))
+    if post.get("confirm_red") == "1":
+        return posted & registry.CONFIRMABLE_KINDS
+    if post.get("confirm_blocked") == "1":
+        return posted & registry.AMBER_KINDS
+    return frozenset()
 
 
 class StageScheduleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, View):
@@ -267,6 +277,7 @@ class StageScheduleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
         status=200,
         needs_confirm=False,
         confirm_kinds=frozenset(),
+        level=None,
     ):
         manage_refs = Cap.REFEREES_MANAGE in self.staff.caps(self.league)
         selected = (
@@ -317,6 +328,7 @@ class StageScheduleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
                 schedule_stale=status == 409,
                 schedule_needs_confirm=needs_confirm,
                 schedule_confirm_kinds=sorted(confirm_kinds),
+                schedule_level=level,
                 can_manage_referees=manage_refs,
                 shiftable_count=sum(row["can_shift"] for row in rows),
                 selected_count=sum(row["selected"] for row in rows),
@@ -335,6 +347,7 @@ class StageScheduleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
         stale = False
         needs_confirm = False
         confirm_kinds = frozenset()
+        level = None
         if form.is_valid():
             selected = request.POST.getlist("matches")
             matches = {str(match.pk): match for match in self.get_matches()}
@@ -373,7 +386,7 @@ class StageScheduleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
                         )
                     except ScheduleChangeError as exc:
                         errors, stale, needs_confirm = exc.errors, exc.stale, exc.needs_confirm
-                        confirm_kinds = exc.confirm_kinds
+                        confirm_kinds, level = exc.confirm_kinds, exc.level
         else:
             errors = [str(error) for field_errors in form.errors.values() for error in field_errors]
         if errors:
@@ -383,6 +396,7 @@ class StageScheduleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
                 status=409 if stale else 400,
                 needs_confirm=needs_confirm,
                 confirm_kinds=confirm_kinds,
+                level=level,
             )
         messages.success(
             request, f"Shifted {len(changes)} matches by {form.cleaned_data['minutes']} minutes."

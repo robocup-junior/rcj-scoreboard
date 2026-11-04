@@ -5,6 +5,7 @@ from functools import cached_property
 
 from django.db import IntegrityError, transaction
 from django.db.models import Q
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView, UpdateView
@@ -16,6 +17,7 @@ from core.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 from core.forms.team import TeamContactFormSet, TeamForm
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
 from core.models import League, Team
+from core.notifications.audience import follows_on
 from core.roles import Cap
 from core.saved_filters import (
     FilterSpec,
@@ -24,6 +26,7 @@ from core.saved_filters import (
     league_cleaner,
     resolve_filters,
 )
+from core.team_schedule import team_schedule
 from soccer.assignments import (
     AffiliationNeedsConfirmation,
     conflicted_assignments,
@@ -334,19 +337,11 @@ class TeamScheduleView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
     template_name = "team/schedule.html"
 
     def get_context_data(self, **kwargs):
-        from django.shortcuts import get_object_or_404
-
-        from core.team_schedule import team_schedule
-
         ctx = super().get_context_data(**kwargs)
         team = get_object_or_404(Team, pk=self.kwargs["team_pk"], league=self.league)
-        from core.models import NotificationSettings
-
-        follow_on = (
-            not self.tournament.is_archived
-            and NotificationSettings.objects.filter(
-                tournament=self.tournament, enabled=True, public_follow_enabled=True
-            ).exists()
+        ctx.update(
+            team=team,
+            schedule=team_schedule(team, public=True),
+            follow_enabled=not self.tournament.is_archived and follows_on(self.tournament),
         )
-        ctx.update(team=team, schedule=team_schedule(team, public=True), follow_enabled=follow_on)
         return ctx
