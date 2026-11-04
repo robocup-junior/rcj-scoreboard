@@ -415,6 +415,15 @@ def test_the_contact_editor_arms_the_person_reset_only_for_saved_rows(host_clien
     assert "let reset = !isSaved;" in js
 
 
+def test_a_consent_error_is_tied_to_its_checkbox(host_client, team):
+    row = _new_row(discord_handle="late.one")  # a handle with no consent: refused
+    response = host_client.post(_edit_url(team), _post(team, [row]))
+    assert response.status_code == 400  # the form is shown again with its errors
+    page = response.content.decode()
+    assert 'aria-describedby="id_contacts-0-consent_errors"' in page
+    assert 'id="id_contacts-0-consent_errors"' in page
+
+
 def test_changing_only_the_phone_keeps_consent(host_client, team):
     contact = _contact(team, "same@example.test", name="Same", phone="+436601234567")
     before = (contact.consent_at, contact.consent_by_id)

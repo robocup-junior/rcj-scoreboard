@@ -210,6 +210,15 @@ class TeamContactForm(forms.ModelForm):
             )
         return cleaned
 
+    def full_clean(self):
+        super().full_clean()
+        # The row template prints these errors in ``<id>_errors`` spans: tie them to the boxes.
+        for name in ("consent", "keep_after_archive"):
+            if name in self._errors:
+                self.fields[name].widget.attrs["aria-describedby"] = (
+                    f"{self[name].id_for_label}_errors"
+                )
+
     def _update_errors(self, errors):
         # The model's consent rule is on ``consent_at``; the form shows it on the checkbox.
         if hasattr(errors, "error_dict") and "consent_at" in errors.error_dict:
