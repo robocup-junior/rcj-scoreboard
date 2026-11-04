@@ -134,6 +134,28 @@ def test_approval_without_a_tick_list_grants_the_defaults(host_client, tournamen
     assert _held(tournament, pending.user) == ALL
 
 
+def test_committee_scope_counts_the_leagues_a_requester_can_referee(tournament):
+    from core.tests.factories import LeagueFactory
+
+    soccer = LeagueFactory(tournament=tournament, league_type="soccer")
+    rescue_chair = _grant(tournament, UserFactory(), "rescue.committee")
+    soccer_chair = _grant(tournament, UserFactory(), "soccer.committee")
+    req = VolunteerRequestFactory(tournament=tournament, referee=True)
+    req.can_leagues.set([soccer])  # ticked only "can referee": ``leagues`` stays empty
+    assert _approve(_client(rescue_chair), req).status_code == 403
+    assert _approve(_client(soccer_chair), req).status_code == 302
+
+
+def test_the_dashboard_request_row_shows_the_leagues_they_can_referee(tournament):
+    from core.tests.factories import LeagueFactory
+
+    league = LeagueFactory(tournament=tournament, abbrev="ZQ")
+    req = VolunteerRequestFactory(tournament=tournament, referee=True)
+    req.can_leagues.set([league])
+    page = _client(_referee_user(tournament)).get(_url("dashboard", tournament)).content.decode()
+    assert ">ZQ</code>" in page
+
+
 def test_a_non_host_approver_cannot_grant_a_role_they_lack(tournament, pending):
     approver = _grant(tournament, UserFactory(), "soccer.scorekeeper")
     Volunteer.objects.create(
@@ -283,6 +305,39 @@ def test_referee_form_crafted_roles_are_clamped_for_a_committee(tournament):
         grant_roles=["soccer.scorekeeper", "rescue.judge", "soccer.committee", "host"],
     )
     assert _held(tournament, user) == {"soccer.scorekeeper"}
+
+
+def test_referee_form_without_ticks_stores_the_clamped_default_for_a_committee(tournament):
+    chair = _grant(tournament, UserFactory(), "soccer.committee")
+    _referee_post(_client(chair), tournament, email="ada@example.test")
+    stored = tournament.referees.get(first_name="Ada").login_roles
+    assert stored is not None and "soccer.committee" not in stored
+    assert "rescue.judge" not in stored
+    user = UserFactory(email="ada@example.test")
+    assert link_referees(user) == 1
+    assert "soccer.committee" not in _held(tournament, user)
+    assert "rescue.committee" not in _held(tournament, user)
+
+
+def test_a_committee_changing_the_login_email_does_not_pass_on_a_hosts_roles(
+    host_client, tournament
+):
+    chair = _grant(tournament, UserFactory(), "soccer.committee")
+    referee = RefereeFactory(
+        tournament=tournament,
+        login_email="old@example.test",
+        login_roles=["soccer.committee", "rescue.committee"],
+    )
+    data = {
+        "first_name": referee.first_name,
+        "last_name": referee.last_name,
+        "active": "on",
+        "email": "new@example.test",
+    }
+    _client(chair).post(_url("referee_edit", tournament, pk=referee.pk), data)
+    referee.refresh_from_db()
+    assert referee.login_email == "new@example.test"
+    assert not {"soccer.committee", "rescue.committee"} & set(referee.login_roles or ())
 
 
 def test_referee_form_without_ticks_keeps_the_default(host_client, tournament):

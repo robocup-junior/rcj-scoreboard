@@ -114,11 +114,16 @@ class TeamContactForm(forms.ModelForm):
         self.fields["consent"].initial = bool(self.instance.consent_at)
         self.recorded_by = recorded_by
         self._had_optin = False
+        if recorded_by is None:
+            # No host to attribute a choice to (the admin inline): the fields are not rendered,
+            # so an absent post must not read as "switched off".
+            del self.fields["notify"], self.fields["notify_consent"]
         if self.instance.pk:
             self._had_optin = optin.has_active_optin(
                 self.instance.team.league.tournament_id, self.instance.email
             )
-            self.initial["notify"] = self._had_optin
+            if "notify" in self.fields:
+                self.initial["notify"] = self._had_optin
 
     def save(self, commit=True):
         contact = super().save(commit=commit)
@@ -204,6 +209,15 @@ class TeamContactForm(forms.ModelForm):
                 "Tick that the contact agreed before switching schedule emails on.",
             )
         return cleaned
+
+    def full_clean(self):
+        super().full_clean()
+        # The row template prints these errors in ``<id>_errors`` spans: tie them to the boxes.
+        for name in ("consent", "keep_after_archive"):
+            if name in self._errors:
+                self.fields[name].widget.attrs["aria-describedby"] = (
+                    f"{self[name].id_for_label}_errors"
+                )
 
     def _update_errors(self, errors):
         # The model's consent rule is on ``consent_at``; the form shows it on the checkbox.

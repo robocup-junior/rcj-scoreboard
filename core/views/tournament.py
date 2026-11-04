@@ -381,7 +381,7 @@ class TournamentArchiveView(CapabilityRequiredMixin, TemplateView):
             tournament, purged = archive_tournament(
                 self.tournament.pk, actor=request.user, archived=target
             )
-            if target:
+            if target and tournament.archive_changed:
                 purge_notifications_for_archive(tournament)
         if target:
             message = "Tournament archived; it is now read-only."

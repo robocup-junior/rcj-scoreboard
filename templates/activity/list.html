@@ -9,7 +9,7 @@
 
 {% block tournament_content %}
 <p class="activity-quick">
-  <a class="btn btn-sm {% if filter.categories == gameplay_only %}btn-primary{% else %}btn-outline-secondary{% endif %}"
+  <a class="btn btn-sm {% if gameplay_only %}btn-primary{% else %}btn-outline-secondary{% endif %}"
      href="?cat=gameplay">Gameplay only</a>
 </p>
 {% if filter.category_ignored %}

@@ -218,6 +218,7 @@ class StageModelAdmin(admin.ModelAdmin):
 
 
 MESSAGING_CONTACT_FIELDS = frozenset({"discord_handle", "phone", "consent", "keep_after_archive"})
+PERSON_CONTACT_FIELDS = frozenset({"name", "email"})
 ARCHIVED_MESSAGING_MESSAGE = (
     "This tournament is archived, so team contacts' Discord handles, phone numbers and consent "
     "cannot be added or changed. Nothing was saved."
@@ -262,9 +263,17 @@ class TeamContactInline(admin.TabularInline):
                     raise ValidationError(ARCHIVED_MESSAGING_MESSAGE) from exc
 
             def _writes_messaging(self):
+                # A new name or email on a saved row is a new person: the form resets their
+                # consent and records a fresh one from the ticked box, so it counts too.
                 return any(
                     not form.cleaned_data.get("DELETE")
-                    and MESSAGING_CONTACT_FIELDS.intersection(form.changed_data)
+                    and (
+                        MESSAGING_CONTACT_FIELDS.intersection(form.changed_data)
+                        or (
+                            form.instance.pk
+                            and PERSON_CONTACT_FIELDS.intersection(form.changed_data)
+                        )
+                    )
                     for form in self.forms
                 )
 

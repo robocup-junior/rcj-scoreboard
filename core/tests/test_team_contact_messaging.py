@@ -403,12 +403,25 @@ def test_a_new_person_can_be_kept_after_archive_when_consent_is_ticked_with_it(h
     assert contact.consent_at is not None and contact.keep_after_archive is True
 
 
-def test_the_contact_editor_unticks_consent_and_keep_when_the_person_is_edited(host_client, team):
-    _contact(team, "old@example.test", name="Old")
+def test_the_contact_editor_arms_the_person_reset_only_for_saved_rows(host_client, team):
+    # No DOM runner in the suite: the script reads the row's hidden id, and the page renders one
+    # only for a saved contact, so a new row never resets what the host just ticked.
+    saved = _contact(team, "old@example.test", name="Old")
     page = host_client.get(_edit_url(team)).content.decode()
     assert "static/js/team_contacts.js" in page
+    assert f'name="contacts-0-id" value="{saved.pk}"' in page
+    assert 'name="contacts-1-id" value=' not in page  # the empty extra row has no id
     js = (settings.BASE_DIR / "static/js/team_contacts.js").read_text()
-    assert "-keep_after_archive" in js and "consent.checked = false" in js
+    assert "let reset = !isSaved;" in js
+
+
+def test_a_consent_error_is_tied_to_its_checkbox(host_client, team):
+    row = _new_row(discord_handle="late.one")  # a handle with no consent: refused
+    response = host_client.post(_edit_url(team), _post(team, [row]))
+    assert response.status_code == 400  # the form is shown again with its errors
+    page = response.content.decode()
+    assert 'aria-describedby="id_contacts-0-consent_errors"' in page
+    assert 'id="id_contacts-0-consent_errors"' in page
 
 
 def test_changing_only_the_phone_keeps_consent(host_client, team):
@@ -467,6 +480,20 @@ def test_admin_still_saves_contact_names_on_an_archived_tournament(admin_client,
     assert team.contacts.get().email == "late@example.test"
 
 
+def test_admin_refuses_a_person_change_on_an_archived_tournament(admin_client, tournament, team):
+    contact = _contact(team, "old@example.test", name="Old")
+    tournament.is_archived = True
+    tournament.save()
+    data = _admin_contact_data(team, id=str(contact.pk), email="new@example.test", name="New")
+    data["contacts-0-team"] = str(team.pk)
+    data["contacts-INITIAL_FORMS"] = "1"
+    response = admin_client.post(reverse("admin:core_team_change", args=[team.pk]), data)
+    assert response.status_code == 200
+    assert "tournament is archived" in response.content.decode()
+    contact.refresh_from_db()
+    assert contact.email == "old@example.test"
+
+
 def test_admin_inline_refuses_the_same_email_twice(admin_client, team):
     data = _admin_contact_data(team)
     data.update(
@@ -500,3 +527,20 @@ def test_admin_inline_allows_a_duplicate_on_a_row_that_is_being_deleted(admin_cl
     url = reverse("admin:core_team_change", args=[team.pk])
     response = admin_client.post(url, data)
     assert response.status_code == 302, response.content.decode()[:500]
+
+
+def test_admin_inline_save_keeps_the_schedule_email_opt_in(admin_client, team):
+    from core.notifications import optin
+
+    contact = _contact(team, "kept@example.test", name="Kept")
+    tournament = team.league.tournament
+    optin.apply_host_choice(
+        tournament, contact.email, notify=True, recorded_by=None, note="test opt-in"
+    )
+    assert optin.has_active_optin(tournament.pk, contact.email)
+    data = _admin_contact_data(team, id=str(contact.pk), email=contact.email, name="Kept Renamed")
+    data["contacts-0-team"] = str(team.pk)
+    data["contacts-INITIAL_FORMS"] = "1"
+    response = admin_client.post(reverse("admin:core_team_change", args=[team.pk]), data)
+    assert response.status_code == 302
+    assert optin.has_active_optin(tournament.pk, contact.email)
