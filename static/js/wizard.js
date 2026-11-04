@@ -46,8 +46,16 @@
       credentials: 'same-origin',
       headers: { 'X-Requested-With': 'wizard' }
     }).then(function (response) {
-      if (response.redirected && response.ok) {
+      // The server answers a background save with a verdict (core.wizard_middleware): saved,
+      // or refused with the page to open to see why (an error, a login after a timeout).
+      var saved = response.headers.get('X-Wizard-Saved');
+      if (saved === '1') {
         move.submit();
+        return null;
+      }
+      var where = response.headers.get('X-Wizard-Location');
+      if (saved === '0' && where) {
+        window.location.assign(where);
         return null;
       }
       return response.text().then(function (html) {
@@ -55,7 +63,7 @@
         document.write(html);
         document.close();
       });
-    }).catch(function () { move.submit(); });
+    }).catch(function () { /* offline: stay on the page, the edits are still in it */ });
   }
 
   bar.addEventListener('submit', function (event) {
