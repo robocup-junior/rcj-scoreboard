@@ -534,7 +534,10 @@ def test_a_match_dropped_back_is_unplaced_audited_and_loses_its_referees(host_cl
     asked = post(host_client, url, payload)
     assert asked.status_code == 409 and asked.json()["needs_confirm"]
     assert asked.json()["referees"] == 2
-    assert asked.json()["warnings"] == ["This removes 2 referee assignments."]
+    (line,) = asked.json()["warnings"]
+    # It names what goes: the time, the table and the referees, with their names.
+    assert line.startswith(f"Unplacing {w.m.code} removes its time (")
+    assert "its table (" in line and "2 referee assignments (" in line
     w.m.refresh_from_db()
     assert w.m.scheduled_start is not None and MatchReferee.objects.filter(match=w.m).count() == 2
     # A confirmation for another number does not pass (one was added meanwhile).
@@ -560,7 +563,7 @@ def test_q5_one_assignment_is_named_in_the_singular_and_none_asks_nothing(host_c
 
     MatchRefereeFactory(match=w.m)
     asked = post(host_client, api("calendar_unplace", w.t), unplace_payload(w.m))
-    assert asked.json()["warnings"] == ["This removes 1 referee assignment."]
+    assert "1 referee assignment (" in asked.json()["warnings"][0]
     # w.o has no referees: no question.
     r = post(host_client, api("calendar_unplace", w.t), unplace_payload(w.o))
     assert r.status_code == 200

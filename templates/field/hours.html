@@ -20,6 +20,15 @@
 {% endif %}
 {% if not rows %}
   <p class="text-muted">There are no fields you can change yet. Add fields first.</p>
+{% elif replace_confirm %}
+<form method="post" data-field-hours-confirm>
+  {% csrf_token %}
+  <input type="hidden" name="confirm_replace" value="1">
+  {% for key, value in hidden %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
+  {% include "_replace_confirm.html" with inline=True kind="warning" replaces=replace_confirm.replaces by=replace_confirm.by %}
+  <button type="submit" class="btn btn-warning">{{ replace_confirm.confirm }}</button>
+  <a class="btn" href="{% url 'tournament:field_hours' slug=tournament.slug %}">Back to the hours</a>
+</form>
 {% else %}
 <form method="post" data-field-hours>
   {% csrf_token %}
