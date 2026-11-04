@@ -10,7 +10,7 @@
  *
  * POST contract: a single `name="blocks_json"` field carrying a JSON
  * array of blocks, each `{client_key, title, weight, questions: [
- * {client_key, title, description, scale_least, scale_most, required}
+ * {client_key, title, description, scale_least, scale_most, required, levels, bonus}
  * ]}`. `client_key` is minted once per block/question by this file
  * (`uid()`) and never regenerated -- it is the stable identity
  * `rescue.review.sync_review_blocks` diffs the posted tree against on
@@ -26,6 +26,7 @@
   const toggleBtn = root.querySelector("[data-toggle-json]");
   const jsonFallbackEl = root.querySelector("[data-json-fallback]");
   const jsonTextarea = root.querySelector("[data-json-textarea]");
+  const rubricLevels = root.hasAttribute("data-rubric-levels");
   const blockTemplate = document.querySelector("[data-review-block-template]");
   const questionTemplate = document.querySelector("[data-review-question-template]");
 
@@ -35,7 +36,10 @@
   }
 
   function newQuestion() {
-    return { client_key: uid(), title: "", description: "", scale_least: 1, scale_most: 6, required: true };
+    return {
+      client_key: uid(), title: "", description: "", scale_least: 1, scale_most: 6,
+      required: true, levels: null, bonus: false,
+    };
   }
 
   function newBlock() {
@@ -55,6 +59,8 @@
             scale_least: q.scale_least === undefined || q.scale_least === null ? 1 : q.scale_least,
             scale_most: q.scale_most === undefined || q.scale_most === null ? 6 : q.scale_most,
             required: q.required === undefined ? true : !!q.required,
+            levels: Array.isArray(q.levels) ? q.levels.map((l) => Object.assign({}, l)) : null,
+            bonus: !!q.bonus,
           }))
         : [],
     }));
@@ -74,6 +80,73 @@
     if (j < 0 || j >= arr.length) return;
     [arr[i], arr[j]] = [arr[j], arr[i]];
     render();
+  }
+
+  // Level points and the "Bonus point" checkbox (rubric leagues only). A bonus item is a
+  // No (0) / Yes (1) pair, so ticking the box sets exactly that and hides the level rows;
+  // other levels keep their own extra keys (such as `description`) when edited here.
+  function renderLevels(node, question) {
+    node.querySelector("[data-rubric-levels-box]").hidden = false;
+    const bonusInput = node.querySelector("[data-question-bonus]");
+    const editor = node.querySelector("[data-levels-editor]");
+    const list = node.querySelector("[data-levels-list]");
+    const sync = () => { editor.hidden = !!question.bonus; };
+    bonusInput.checked = !!question.bonus;
+    bonusInput.addEventListener("change", () => {
+      question.bonus = bonusInput.checked;
+      if (question.bonus) {
+        const keep = (question.levels || []);
+        const no = keep.find((l) => Number(l.points) === 0) || { label: "No", points: 0 };
+        const yes = keep.find((l) => Number(l.points) === 1) || { label: "Yes", points: 1 };
+        question.levels = [no, yes];
+      }
+      sync();
+      drawRows();
+    });
+    function drawRows() {
+      list.innerHTML = "";
+      (question.levels || []).forEach((level, li) => {
+        const row = document.createElement("div");
+        row.className = "d-flex gap-2 mb-1 align-items-center";
+        const label = document.createElement("input");
+        label.type = "text";
+        label.className = "form-control form-control-sm";
+        label.placeholder = "Level name";
+        label.value = level.label || "";
+        label.addEventListener("input", () => { level.label = label.value; });
+        const points = document.createElement("input");
+        points.type = "number";
+        points.step = "any";
+        points.className = "form-control form-control-sm";
+        points.style.maxWidth = "6rem";
+        points.setAttribute("aria-label", "Points");
+        points.value = level.points === undefined ? "" : level.points;
+        points.addEventListener("input", () => {
+          const v = parseFloat(points.value);
+          level.points = Number.isFinite(v) ? v : 0;
+        });
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "btn btn-sm btn-outline-danger";
+        remove.textContent = "\u00d7";
+        remove.title = "Remove level";
+        remove.addEventListener("click", () => {
+          question.levels.splice(li, 1);
+          if (!question.levels.length) question.levels = null;
+          drawRows();
+        });
+        row.append(label, points, remove);
+        list.appendChild(row);
+      });
+    }
+    node.querySelector("[data-add-level]").addEventListener("click", () => {
+      question.levels = question.levels || [];
+      const top = question.levels.reduce((m, l) => Math.max(m, Number(l.points) || 0), -1);
+      question.levels.push({ label: "", points: top + 1 });
+      drawRows();
+    });
+    sync();
+    drawRows();
   }
 
   function renderQuestion(block, question, qi, questionsListEl) {
@@ -103,6 +176,8 @@
     const requiredInput = node.querySelector("[data-question-required]");
     requiredInput.checked = !!question.required;
     requiredInput.addEventListener("change", () => { question.required = requiredInput.checked; });
+
+    if (rubricLevels) renderLevels(node, question);
 
     node.querySelector('[data-move-question="-1"]').addEventListener("click", () => moveItem(block.questions, qi, -1));
     node.querySelector('[data-move-question="1"]').addEventListener("click", () => moveItem(block.questions, qi, 1));
@@ -175,6 +250,8 @@
         scale_least: q.scale_least,
         scale_most: q.scale_most,
         required: !!q.required,
+        levels: q.levels && q.levels.length ? q.levels : null,
+        bonus: !!q.bonus,
       })),
     }));
   }

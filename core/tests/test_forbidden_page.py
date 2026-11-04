@@ -95,7 +95,9 @@ def test_403_for_a_missing_role_suggests_asking_for_one(client, tournament, leag
     assert TOURNAMENT_ADVICE in client.get(url).content.decode()
 
 
-def test_403_for_a_read_only_system_template_skips_role_advice(client, tournament):
+def test_403_for_a_read_only_system_template_skips_role_advice(
+    client, tournament, system_mail_templates
+):
     client.force_login(make_caller("host", tournament))
     template = MailTemplate.objects.filter(is_system=True).first()
     url = reverse(

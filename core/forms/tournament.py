@@ -302,10 +302,10 @@ class LeagueForm(forms.ModelForm):
 
     abbrev = forms.CharField(max_length=10, label="Short code")
     league_type = forms.ChoiceField(
-        choices=League.Type.choices,
+        choices=League.Type.ordered_choices(),
         initial=League.Type.SOCCER,
         help_text=(
-            "Choose Soccer, Rescue, or OnStage before setting app-specific options. "
+            "Choose Rescue, OnStage, or Soccer before setting app-specific options. "
             "Cannot be changed after the league is created."
         ),
     )

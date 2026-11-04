@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Schedule emails · RCJ Scoreboard{% endblock %}
 {% block content %}
+{# No csrf_token on purpose: this view is csrf_exempt (RFC 8058 one-click needs it) and the secret token in the URL is the authority. Do not "fix" this. #}
 <div class="container" style="max-width: 36rem;">
   <h1 class="h3 mt-4">Schedule emails</h1>
   {% if unknown %}

@@ -1,5 +1,4 @@
-"""U010 + Q13: hand-in messages, the blank rule and the on-time version kept at the first late
-save."""
+"""U010 + C-MAT-1: hand-in messages, the blank rule and every saved version kept."""
 
 import os
 from datetime import timedelta
@@ -12,7 +11,7 @@ from django.utils import timezone
 
 from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
-from rescue.documents import DocumentConfig, DocumentFile, TeamDocument
+from rescue.documents import DocumentConfig, DocumentFile, TeamDocument, TeamDocumentVersion
 from rescue.materials import ensure_soccer_materials
 from rescue.portal import get_or_create_team_profile
 
@@ -169,25 +168,26 @@ def _pass_the_deadline(team):
     _set(team, default_deadline=timezone.now() - timedelta(hours=1))
 
 
-def test_the_first_late_save_keeps_the_on_time_answers_and_files(client, team):
+def _versions(team, kind="poster"):
+    return list(reversed(_document(team, kind).versions.all()))  # oldest first
+
+
+def test_every_save_keeps_a_version_with_answers_and_files(client, team):
     _late_config(team)
-    client.post(_url(team), {"file": _pdf("ontime.pdf", b"on time")})
-    on_time_name = DocumentFile.objects.get().file.name
-    _pass_the_deadline(team)
-    client.post(_url(team), {"file": _pdf("late.pdf", b"late")})
-    document = _document(team)
-    assert document.late
-    snapshot = document.on_time_snapshot
-    assert [f["original_name"] for f in snapshot["files"]] == ["ontime.pdf"]
-    assert snapshot["files"][0]["name"] == on_time_name
-    assert snapshot["deadline"] and snapshot["submitted_at"]
-    # The live file is the late one; the on-time file is still in storage.
+    client.post(_url(team), {"file": _pdf("one.pdf", b"one")})
+    first_name = DocumentFile.objects.get().file.name
+    client.post(_url(team), {"file": _pdf("two.pdf", b"two")})
+    one, two = _versions(team)
+    assert [f["original_name"] for f in one.files] == ["one.pdf"]
+    assert one.files[0]["name"] == first_name
+    assert [f["original_name"] for f in two.files] == ["two.pdf"]
+    assert not one.late and not two.late and one.saved_by is None
+    # The replaced file is still in storage: version one refers to it.
     live = DocumentFile.objects.get()
-    assert live.original_name == "late.pdf" and live.file.name != on_time_name
-    assert os.path.exists(os.path.join(live.file.storage.location, on_time_name))
+    assert os.path.exists(os.path.join(live.file.storage.location, first_name))
 
 
-def test_the_snapshot_keeps_text_answers(client, team):
+def test_a_version_keeps_text_answers(client, team):
     _set(
         team,
         "tdp",
@@ -200,61 +200,62 @@ def test_the_snapshot_keeps_text_answers(client, team):
     client.post(_url(team, "tdp"), {"electrical": "<p>v2</p>"})
     document = _document(team, "tdp")
     assert document.answers == {"electrical": "<p>v2</p>"}
-    assert document.on_time_snapshot["answers"] == {"electrical": "<p>v1</p>"}
+    v1, v2 = _versions(team, "tdp")
+    assert v1.answers == {"electrical": "<p>v1</p>"} and not v1.late
+    assert v2.answers == {"electrical": "<p>v2</p>"} and v2.late
+    assert document.on_time_version() == v1
 
 
-def test_a_second_late_save_keeps_the_first_snapshot_and_frees_other_files(
-    client, team, django_capture_on_commit_callbacks
-):
+def test_the_on_time_version_is_the_last_one_before_the_deadline(client, team):
     _late_config(team)
-    client.post(_url(team), {"file": _pdf("ontime.pdf", b"on time")})
-    _pass_the_deadline(team)
-    client.post(_url(team), {"file": _pdf("late1.pdf", b"one")})
-    late1 = DocumentFile.objects.get().file.name
-    with django_capture_on_commit_callbacks(execute=True):
-        client.post(_url(team), {"file": _pdf("late2.pdf", b"two")})
-    document = _document(team)
-    assert document.on_time_snapshot["files"][0]["original_name"] == "ontime.pdf"
-    root = DocumentFile.objects.get().file.storage.location
-    assert not os.path.exists(os.path.join(root, late1))  # not in the snapshot: replaced as before
-    assert os.path.exists(os.path.join(root, document.on_time_snapshot["files"][0]["name"]))
-
-
-def test_no_snapshot_without_an_on_time_hand_in(client, team):
-    _late_config(team)
-    _pass_the_deadline(team)
-    client.post(_url(team), {"file": _pdf()})
-    document = _document(team)
-    assert document.late and document.on_time_snapshot is None
-
-
-def test_an_on_time_save_makes_no_snapshot(client, team):
-    _late_config(team)
-    client.post(_url(team), {"file": _pdf()})
+    client.post(_url(team), {"file": _pdf("a.pdf", b"a")})
     client.post(_url(team), {"file": _pdf("b.pdf", b"b")})
-    assert _document(team).on_time_snapshot is None
+    _pass_the_deadline(team)
+    client.post(_url(team), {"file": _pdf("c.pdf", b"c")})
+    _, b, c = _versions(team)
+    assert _document(team).on_time_version() == b and c.late
 
 
-def test_a_staff_edit_after_the_deadline_makes_no_snapshot(client, team):
+def test_a_blank_save_makes_no_version(client, team):
+    _late_config(team)
+    client.post(_url(team), {})
+    assert not TeamDocumentVersion.objects.exists()
+
+
+def test_a_hand_in_from_before_versions_is_kept_at_the_next_save(client, team):
+    _late_config(team)
+    document = TeamDocument.objects.create(
+        profile=get_or_create_team_profile(team),
+        config=_config(team),
+        answers={"x": "old"},
+        submitted_at=timezone.now() - timedelta(hours=2),
+    )
+    client.post(_url(team), {"file": _pdf("new.pdf", b"new")})
+    old, new = _versions(team)
+    assert old.answers == {"x": "old"} and new.files
+    assert document.versions.count() == 2
+
+
+def test_a_staff_save_after_the_deadline_is_not_marked_late_but_its_version_is(client, team):
     _late_config(team)
     client.post(_url(team), {"file": _pdf()})
     _pass_the_deadline(team)
     host = UserFactory()
     TournamentMembership.objects.create(user=host, tournament=team.league.tournament, role="host")
     client.force_login(host)
-    token = "account"
     url = reverse(
         "materials:team_material",
         kwargs={
             "slug": team.league.tournament.slug,
             "team_pk": team.pk,
-            "token": token,
+            "token": "account",
             "kind": "poster",
         },
     )
     client.post(url, {"file": _pdf("host.pdf", b"host")})
-    document = _document(team)
-    assert not document.late and document.on_time_snapshot is None
+    assert not _document(team).late
+    first, second = _versions(team)
+    assert second.saved_by == host and second.late and not first.late
 
 
 def test_deleting_the_document_removes_the_kept_files(
@@ -266,11 +267,19 @@ def test_deleting_the_document_removes_the_kept_files(
     client.post(_url(team), {"file": _pdf("late.pdf", b"late")})
     document = _document(team)
     root = DocumentFile.objects.get().file.storage.location
-    kept = os.path.join(root, document.on_time_snapshot["files"][0]["name"])
-    assert os.path.exists(kept)
+    names = [f["name"] for v in document.versions.all() for f in v.files]
+    assert len(set(names)) == 2 and all(os.path.exists(os.path.join(root, n)) for n in names)
     with django_capture_on_commit_callbacks(execute=True):
         document.delete()
-    assert not os.path.exists(kept)
+    assert not any(os.path.exists(os.path.join(root, n)) for n in names)
+
+
+def test_the_team_page_shows_only_the_latest_version(client, team):
+    _late_config(team)
+    client.post(_url(team), {"file": _pdf("one.pdf", b"one")})
+    client.post(_url(team), {"file": _pdf("two.pdf", b"two")})
+    page = client.get(_url(team)).content.decode()
+    assert "two.pdf" in page and "one.pdf" not in page and "Versions" not in page
 
 
 # --- review and hub -----------------------------------------------------------------------
@@ -296,36 +305,38 @@ def _review_url(team, page, kind="poster", **extra):
     )
 
 
-def test_review_and_hub_show_both_versions(client, team, reviewed):
+def test_review_lists_versions_and_opens_each(client, team, reviewed):
     _late_config(team)
     client.post(_url(team), {"file": _pdf("ontime.pdf", b"on time")})
     _pass_the_deadline(team)
     client.post(_url(team), {"file": _pdf("late.pdf", b"late")})
     live = DocumentFile.objects.get()
+    on_time, latest = _versions(team)
     client.force_login(reviewed)
-    page = client.get(_review_url(team, "team", team_pk=team.pk)).content.decode()
-    assert "Latest (late)" in page
-    assert "On-time version (as of" in page and "Asia/Tokyo" in page
-    assert "ontime.pdf" in page and "late.pdf" in page
+    review = _review_url(team, "team", team_pk=team.pk)
+    page = client.get(review).content.decode()
+    assert "Latest (late)" in page and "Versions (2)" in page
+    assert 'class="table-success"' in page  # the on-time row is highlighted
+    assert page.count("On-time version") == 1
+    assert f"?version={on_time.pk}" in page and f"?version={latest.pk}" not in page
+    opened = client.get(f"{review}?version={on_time.pk}").content.decode()
+    assert "Version of" in opened and "ontime.pdf" in opened
     file_url = _review_url(team, "file", team_pk=team.pk, file_pk=live.pk)
-    assert f"{file_url}?on_time=1" in page
-    # The live link serves the late file, the on_time link the kept one.
+    assert f"{file_url}?version={on_time.pk}" in opened
+    # The live link serves the late file, the version link the kept one.
     assert b"late" in b"".join(client.get(file_url).streaming_content)
-    kept = b"".join(client.get(f"{file_url}?on_time=1").streaming_content)
+    kept = b"".join(client.get(f"{file_url}?version={on_time.pk}").streaming_content)
     assert kept.endswith(b"on time")
+    assert client.get(f"{file_url}?version=999999").status_code == 404
+    assert client.get(f"{file_url}?version=x").status_code == 404
     hub = client.get(reverse("materials:hub", kwargs={"slug": team.league.tournament.slug}))
     html = hub.content.decode()
     assert "1 late" in html and "1 with an on-time version" in html
 
 
-def test_review_without_a_snapshot_shows_one_version(client, team, reviewed):
+def test_review_with_one_version_has_no_version_list(client, team, reviewed):
     _late_config(team)
     client.post(_url(team), {"file": _pdf()})
     client.force_login(reviewed)
     page = client.get(_review_url(team, "team", team_pk=team.pk)).content.decode()
-    assert "On-time version" not in page and "Latest (late)" not in page
-    live = DocumentFile.objects.get()
-    response = client.get(
-        _review_url(team, "file", team_pk=team.pk, file_pk=live.pk) + "?on_time=1"
-    )
-    assert response.status_code == 404
+    assert "Versions (" not in page and "Latest (late)" not in page

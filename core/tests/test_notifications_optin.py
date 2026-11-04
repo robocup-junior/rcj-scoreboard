@@ -158,6 +158,8 @@ def host_client(client, world):
 def test_host_ticking_notify_without_consent_is_refused(host_client, world):
     response = team_post(host_client, world[2], notify=True)
     assert response.status_code == 400
+    # V2-8: the host is told why, next to the boxes.
+    assert b"Tick that the contact agreed" in response.content
     assert not NotificationOptIn.objects.exists()
     assert not world[2].contacts.exists()
 
@@ -451,3 +453,55 @@ def test_audience_sources_and_role_checks_open_the_toggle_to_other_accounts(worl
         aud_mod.ROLE_CHECKS.remove(check)
     client.force_login(UserFactory())
     assert client.post(my_url(tournament), {"action": "on"}).status_code == 403
+
+
+def test_token_forms_are_csrf_exempt_by_design(client):
+    """V2-19: the token pages take POSTs without a CSRF token; templates say why."""
+    from django.template.loader import get_template
+
+    for name in ("notifications/manage.html", "notifications/follow_manage.html"):
+        assert "csrf_exempt" in get_template(name).template.source
+
+
+def test_changing_a_contacts_email_needs_the_consent_tick_for_the_new_address(host_client, world):
+    """V2-9: the old address's opt-in must not stand in for the new one."""
+    tournament, _, team = world
+    team_post(host_client, team, notify=True, consent=True)
+    contact = team.contacts.get()
+    url = reverse(
+        "tournament:team_edit",
+        kwargs={"slug": tournament.slug, "abbrev": team.league.abbrev, "pk": team.pk},
+    )
+    data = {
+        "name": team.name,
+        "country": "SK",
+        "contacts-TOTAL_FORMS": "1",
+        "contacts-INITIAL_FORMS": "1",
+        "contacts-0-id": contact.pk,
+        "contacts-0-team": team.pk,
+        "contacts-0-kind": "member",
+        "contacts-0-name": "Kid",
+        "contacts-0-email": "other@example.test",
+        "contacts-0-notify": "on",
+    }
+    assert host_client.post(url, data).status_code == 400
+    assert not NotificationOptIn.objects.filter(email="other@example.test").exists()
+    data["contacts-0-notify_consent"] = "on"
+    assert host_client.post(url, data).status_code == 302
+    assert NotificationOptIn.objects.get(email="other@example.test").source == "host"
+
+
+def test_a_welcome_mail_is_scoped_to_its_teams_sport_and_referee_flag(host_client, world):
+    """V2-14: committees must see the welcome mail of their contacts."""
+    tournament, _, team = world
+    settings_on(tournament)
+    team_post(host_client, team, notify=True, consent=True)
+    welcome = OutboundEmail.objects.get(kind="welcome")
+    assert welcome.sport == team.league.league_type and welcome.team_name == team.name
+    assert welcome.team_id == team.pk and list(welcome.teams.all()) == [team]
+    assert not welcome.for_referee
+    # A referee-only address is soccer referee mail.
+    referee = RefereeFactory(tournament=tournament, login_email="ref2@example.test", active=True)
+    row, _ = optins.record_optin(tournament, "ref2@example.test", source="host")
+    mail_row = optins.queue_welcome(row)
+    assert mail_row.for_referee and mail_row.sport == "soccer" and referee.pk

@@ -16,6 +16,7 @@ from itertools import combinations
 
 from core.models import EventBlock
 from core.team_events import field_event_spans, team_event_spans
+from soccer import warnings as registry
 from soccer.models import Match
 from soccer.scheduling import (
     RUNNERUP_PREFIX,
@@ -23,17 +24,18 @@ from soccer.scheduling import (
     effective_match_duration,
     rest_gap,
 )
-
-FIELD_OVERLAP = "field_overlap"
-TEAM_OVERLAP = "team_overlap"
-TEAM_REST = "team_rest"
-REFEREE_OVERLAP = "referee_overlap"
-BLOCKED_PERIOD = "blocked_period"
-BEFORE_FEEDERS = "before_feeders"
-OUTSIDE_WINDOW = "outside_window"
-TEAM_EVENT_OVERLAP = "team_event_overlap"
-FIELD_EVENT_OVERLAP = "field_event_overlap"
-SOFT_BLOCK = "soft_block"
+from soccer.warnings import (
+    BEFORE_FEEDERS,
+    BLOCKED_PERIOD,
+    FIELD_EVENT_OVERLAP,
+    FIELD_OVERLAP,
+    OUTSIDE_WINDOW,
+    REFEREE_OVERLAP,
+    SOFT_BLOCK,
+    TEAM_EVENT_OVERLAP,
+    TEAM_OVERLAP,
+    TEAM_REST,
+)
 
 #: Problems a host may live with; everything else is an error.
 WARNING_KINDS = frozenset({SOFT_BLOCK})
@@ -88,7 +90,7 @@ def detect(tournament) -> list[Problem]:
                     FIELD_OVERLAP,
                     first,
                     second,
-                    "the field is used by both matches at the same time",
+                    registry.detail(FIELD_OVERLAP),
                 )
             )
         teams = {first.home_team_id, first.away_team_id} & {
@@ -98,11 +100,7 @@ def detect(tournament) -> list[Problem]:
         teams.discard(None)
         if teams:
             if _overlap(first, second):
-                problems.append(
-                    Problem(
-                        TEAM_OVERLAP, first, second, "a team plays in both matches at the same time"
-                    )
-                )
+                problems.append(Problem(TEAM_OVERLAP, first, second, registry.detail(TEAM_OVERLAP)))
             else:
                 gap = rest_gap(first.stage.league)
                 earlier, later = sorted((first, second), key=lambda m: m.scheduled_start)
@@ -112,7 +110,7 @@ def detect(tournament) -> list[Problem]:
                             TEAM_REST,
                             later,
                             earlier,
-                            "the team is below minimum rest",
+                            registry.detail(TEAM_REST),
                         )
                     )
         refs = {r.referee_id for r in first.match_referees.all()} & {
@@ -120,9 +118,7 @@ def detect(tournament) -> list[Problem]:
         }
         if refs and _overlap(first, second):
             problems.append(
-                Problem(
-                    REFEREE_OVERLAP, first, second, "a referee is on both matches at the same time"
-                )
+                Problem(REFEREE_OVERLAP, first, second, registry.detail(REFEREE_OVERLAP))
             )
     problems += _outside_window(tournament, matches)
     problems += _event_overlaps(tournament, matches)
@@ -151,11 +147,7 @@ def _outside_window(tournament, matches) -> list[Problem]:
         ]
         start, end = _span(match)
         if windows and not any(ws <= start and end <= we for ws, we in windows):
-            found.append(
-                Problem(
-                    OUTSIDE_WINDOW, match, None, "the match is outside the hours the field is open"
-                )
-            )
+            found.append(Problem(OUTSIDE_WINDOW, match, None, registry.detail(OUTSIDE_WINDOW)))
     return found
 
 
@@ -169,10 +161,24 @@ def _event_overlaps(tournament, matches) -> list[Problem]:
         for team_id in (match.home_team_id, match.away_team_id):
             for e_start, e_end, name in team_spans.get(team_id, []):
                 if start < e_end and e_start < end:
-                    found.append(Problem(TEAM_EVENT_OVERLAP, match, None, name))
+                    found.append(
+                        Problem(
+                            TEAM_EVENT_OVERLAP,
+                            match,
+                            None,
+                            registry.detail(TEAM_EVENT_OVERLAP, label=name),
+                        )
+                    )
         for e_start, e_end, name in field_spans.get(match.field_id, []):
             if start < e_end and e_start < end:
-                found.append(Problem(FIELD_EVENT_OVERLAP, match, None, name))
+                found.append(
+                    Problem(
+                        FIELD_EVENT_OVERLAP,
+                        match,
+                        None,
+                        registry.detail(FIELD_EVENT_OVERLAP, label=name),
+                    )
+                )
     return found
 
 
@@ -192,7 +198,15 @@ def _blocked(tournament, matches) -> list[Problem]:
             b_end = datetime.datetime.combine(block.date, block.ends_at, tzinfo=tz)
             if start < b_end and b_start < end:
                 kind = SOFT_BLOCK if block.kind == EventBlock.Kind.SOFT else BLOCKED_PERIOD
-                found.append(Problem(kind, match, None, block.name, block_id=block.pk))
+                found.append(
+                    Problem(
+                        kind,
+                        match,
+                        None,
+                        registry.detail(kind, label=block.name),
+                        block_id=block.pk,
+                    )
+                )
     return found
 
 
@@ -210,7 +224,42 @@ def _before_feeders(matches) -> list[Problem]:
                                 BEFORE_FEEDERS,
                                 match,
                                 feeder,
-                                "starts before the match that feeds it has ended",
+                                registry.detail(BEFORE_FEEDERS),
                             )
                         )
+    return found
+
+
+def team_overlaps(tournament) -> list[tuple[int, Match, Match]]:
+    """``(team id, earlier match, later match)`` for every team that plays two matches at once.
+
+    Only matches still to be played count: a finished one cannot be moved.
+
+    Cheaper than ``detect`` (it groups matches by team instead of comparing every pair), for
+    the to-do list.
+    """
+    matches = (
+        Match.objects.filter(
+            stage__league__tournament=tournament, scheduled_start__isnull=False, is_bye=False
+        )
+        .filter(status=Match.Status.SCHEDULED)
+        .select_related(
+            "stage__league__tournament__schedule_template",
+            "stage__league__schedule_overrides",
+            "home_team",
+            "away_team",
+        )
+        .order_by("scheduled_start", "pk")
+    )
+    by_team: dict[int, list[Match]] = {}
+    for match in matches:
+        for team_id in {match.home_team_id, match.away_team_id} - {None}:
+            by_team.setdefault(team_id, []).append(match)
+    found = []
+    for team_id, rows in sorted(by_team.items()):
+        for index, first in enumerate(rows):
+            for second in rows[index + 1 :]:
+                if second.scheduled_start >= _span(first)[1]:
+                    break
+                found.append((team_id, first, second))
     return found
