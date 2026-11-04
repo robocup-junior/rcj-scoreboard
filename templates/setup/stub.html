@@ -1,0 +1,17 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block tournament_heading %}{{ step.label }}{% endblock %}
+
+{% block tournament_content %}
+<div class="panel mb-3">
+  <div class="panel-head"><div class="panel-title">{{ step.label }} <span class="muted">· coming in part 2</span></div></div>
+  <div class="panel-body">
+    <p>{{ step.lead }}</p>
+    <p class="mb-0">This step of the setup wizard is built in part 2 of the rework. Until then it is a place holder: use Skip for now or Continue in the bar above to move on.</p>
+    {% if links %}
+      <p class="mt-3 mb-1">Meanwhile, the job is done here:</p>
+      <ul class="mb-0">{% for label, url in links %}<li><a href="{{ url }}">{{ label }}</a></li>{% endfor %}</ul>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

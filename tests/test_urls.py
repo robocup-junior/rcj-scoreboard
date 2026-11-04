@@ -329,6 +329,9 @@ EXPECTED_GATES = {
         "tournament:setup_plans",
         "tournament:setup_review",
         "tournament:setup_venue",
+        "tournament:setup_move",
+        "tournament:setup_step",
+        "tournament:event_block_from_template",
     },
     "_VolunteerRequestDeciderMixin": {
         "tournament:volunteer_request_decide",

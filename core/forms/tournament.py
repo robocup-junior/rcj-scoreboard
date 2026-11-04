@@ -45,11 +45,20 @@ _DAY_WINDOW_WIDGETS = {
     "day_starts_at": forms.TimeInput(format="%H:%M", attrs={"type": "time"}),
     "day_ends_at": forms.TimeInput(format="%H:%M", attrs={"type": "time"}),
 }
-_DAY_WINDOW_LABELS = {"day_starts_at": "Day starts at", "day_ends_at": "Day ends at"}
+_DAY_WINDOW_LABELS = {
+    "day_starts_at": "Earliest match start",
+    "day_ends_at": "Latest match end",
+}
+# The first and last day: plain date inputs, which ``js/date_range.js`` pairs with a small month
+# calendar to click the range in (S3). Without the script they are just date inputs.
+_DATE_RANGE_START = forms.DateInput(attrs={"type": "date", "data-date-range": "start"})
+_DATE_RANGE_END = forms.DateInput(attrs={"type": "date", "data-date-range": "end"})
 
 
 class TournamentCreateForm(RegionPickerMixin, forms.ModelForm):
     """``user`` scopes the region picker; ``clean_region`` re-checks a tampered choice."""
+
+    uses_date_range = True
 
     class Meta:
         model = Tournament
@@ -66,8 +75,8 @@ class TournamentCreateForm(RegionPickerMixin, forms.ModelForm):
         ]
         labels = _DAY_WINDOW_LABELS
         widgets = {
-            "start_date": forms.DateInput(attrs={"type": "date"}),
-            "end_date": forms.DateInput(attrs={"type": "date"}),
+            "start_date": _DATE_RANGE_START,
+            "end_date": _DATE_RANGE_END,
             **_DAY_WINDOW_WIDGETS,
             "description": forms.Textarea(attrs={"rows": 3}),
         }
@@ -160,6 +169,8 @@ class OrganizerRequestForm(forms.ModelForm):
 class TournamentUpdateForm(forms.ModelForm):
     """Edit form. `region` is not editable — transfers are site-admin only."""
 
+    uses_date_range = True
+
     class Meta:
         model = Tournament
         fields = [
@@ -179,8 +190,8 @@ class TournamentUpdateForm(forms.ModelForm):
             "default_roles_for_self_added",
         ]
         widgets = {
-            "start_date": forms.DateInput(attrs={"type": "date"}),
-            "end_date": forms.DateInput(attrs={"type": "date"}),
+            "start_date": _DATE_RANGE_START,
+            "end_date": _DATE_RANGE_END,
             **_DAY_WINDOW_WIDGETS,
             "description": forms.Textarea(attrs={"rows": 3}),
         }

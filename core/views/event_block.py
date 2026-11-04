@@ -5,15 +5,20 @@ limited to some leagues may be changed by whoever can edit the schedule of every
 (its sport committee, for one league). Every write re-checks the archive on the locked tournament row.
 """
 
+import datetime
+from dataclasses import replace
 from functools import cached_property
 from itertools import groupby
 
-from django.shortcuts import get_object_or_404
-from django.views.generic import TemplateView
+from django.contrib import messages
+from django.shortcuts import get_object_or_404, redirect
+from django.views.generic import TemplateView, View
 from django.views.generic.edit import CreateView, UpdateView
 
+from core import setup_templates
 from core.archive_views import TournamentLockedPostMixin
 from core.crud import ConfirmDeleteView, FormPageMixin
+from core.event_block_setup import create_blocks, plan_blocks
 from core.forms.event_block import EventBlockForm
 from core.mixins import CapabilityRequiredMixin, role_denied_message
 from core.nav import safe_next_url
@@ -55,7 +60,55 @@ class EventBlockListView(_BlockAccessMixin, TemplateView):
             block.editable = self.can_edit(block)
         ctx["days"] = [(day, list(rows)) for day, rows in groupby(blocks, key=lambda b: b.date)]
         ctx["can_add"] = self.is_host or bool(self.editable_leagues)
+        ctx["template_blocks"] = self._template_blocks() if self.is_host else []
         return ctx
+
+    def _template_blocks(self):
+        """The setup template's blocks not on the calendar yet, each with a time to edit.
+        The opening ceremony defaults to one hour after the day starts, never a fixed time."""
+        template = setup_templates.load(self.tournament.setup_template)
+        return [p for p in plan_blocks(self.tournament, template) if not p.exists]
+
+
+class EventBlockFromTemplateView(TournamentLockedPostMixin, CapabilityRequiredMixin, View):
+    """POST ``block`` (ids from the list page) and ``start__<id>`` (HH:MM): add the setup
+    template's blocks at the times the host chose. Adding never deletes and never duplicates:
+    a block with the same name on the same day is left alone."""
+
+    required_caps = Cap.TOURNAMENT_SETTINGS
+    http_method_names = ["post"]
+
+    def post(self, request, *args, **kwargs):
+        template = setup_templates.load(self.tournament.setup_template)
+        planned = {p.id: p for p in plan_blocks(self.tournament, template) if not p.exists}
+        have = {(b.name, b.date) for b in self.tournament.event_blocks.filter(leagues__isnull=True)}
+        chosen, errors = [], []
+        for block_id in request.POST.getlist("block"):
+            item = planned.get(block_id)
+            if item is None or (item.spec.name, item.date) in have:
+                continue
+            raw = request.POST.get(f"start__{block_id}", "").strip()
+            try:
+                start = datetime.time.fromisoformat(raw) if raw else item.start
+            except ValueError:
+                errors.append(f"{item.spec.name}: {raw!r} is not a time (use HH:MM).")
+                continue
+            length = datetime.datetime.combine(item.date, item.end) - datetime.datetime.combine(
+                item.date, item.start
+            )
+            end = datetime.datetime.combine(item.date, start) + length
+            if end.date() != item.date:
+                errors.append(f"{item.spec.name}: it would run past midnight.")
+                continue
+            chosen.append(replace(item, start=start.replace(second=0), end=end.time()))
+        for error in errors:
+            messages.error(request, error)
+        created = create_blocks(self.tournament, chosen) if not errors else []
+        if created:
+            messages.success(request, f"Added {len(created)} block(s) from the template.")
+        elif not errors:
+            messages.info(request, "Nothing to add.")
+        return redirect("tournament:event_block_list", slug=self.tournament.slug)
 
 
 class _BlockObjectMixin(TournamentLockedPostMixin, _BlockAccessMixin):

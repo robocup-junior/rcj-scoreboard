@@ -15,6 +15,27 @@
   blocks change nothing.
   A block with no league ticked applies to every league.
 </p>
+{% if template_blocks %}
+  <div class="panel mb-3">
+    <div class="panel-head"><div class="panel-title">From the setup template <span class="muted">· times can be edited</span></div></div>
+    <form method="post" action="{% url 'tournament:event_block_from_template' slug=tournament.slug %}" class="panel-body">
+      {% csrf_token %}
+      {% for item in template_blocks %}
+        <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+          <div class="form-check mb-0">
+            <input class="form-check-input" type="checkbox" name="block" value="{{ item.id }}" id="tb-{{ forloop.counter }}" checked>
+            <label class="form-check-label" for="tb-{{ forloop.counter }}">{{ item.spec.name }}, {{ item.date|date:"l j F" }}</label>
+          </div>
+          <label class="visually-hidden" for="tb-{{ forloop.counter }}-start">Start of {{ item.spec.name }} on {{ item.date|date:"j F" }}</label>
+          <input type="time" class="form-control form-control-sm w-auto" name="start__{{ item.id }}" id="tb-{{ forloop.counter }}-start" value="{{ item.start|time:'H:i' }}">
+          <span class="text-muted small">default {{ item.start|time:"H:i" }}&ndash;{{ item.end|time:"H:i" }}</span>
+        </div>
+      {% endfor %}
+      <p class="form-text">The length stays as in the template. Adding never deletes and never duplicates.</p>
+      <button type="submit" class="btn btn-primary btn-sm">Add selected</button>
+    </form>
+  </div>
+{% endif %}
 {% for day, rows in days %}
   <div class="panel mb-3">
     <div class="panel-head"><div class="panel-title">{{ day|date:"l j F Y" }}</div></div>

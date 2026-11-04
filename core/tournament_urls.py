@@ -294,12 +294,15 @@ urlpatterns = [
     path("edit/", tournament.TournamentUpdateView.as_view(), name="edit"),
     path("schedule/edit/", tournament.ScheduleSettingsView.as_view(), name="schedule_settings"),
     path("setup/", setup_wizard.SetupOverviewView.as_view(), name="setup"),
-    path("setup/leagues/", setup_wizard.SetupLeaguesView.as_view(), name="setup_leagues"),
-    path("setup/days/", setup_wizard.SetupDaysView.as_view(), name="setup_days"),
-    path("setup/venue/", setup_wizard.SetupVenueView.as_view(), name="setup_venue"),
-    path("setup/plans/", setup_wizard.SetupPlansView.as_view(), name="setup_plans"),
-    path("setup/people/", setup_wizard.SetupPeopleView.as_view(), name="setup_people"),
-    path("setup/review/", setup_wizard.SetupReviewView.as_view(), name="setup_review"),
+    path("setup/move/", setup_wizard.SetupMoveView.as_view(), name="setup_move"),
+    path("setup/step/<slug:key>/", setup_wizard.SetupStepView.as_view(), name="setup_step"),
+    # The addresses of the old wizard's pages, now steps inside the normal pages.
+    path("setup/leagues/", setup_wizard.SetupLeaguesRedirect.as_view(), name="setup_leagues"),
+    path("setup/days/", setup_wizard.SetupDaysRedirect.as_view(), name="setup_days"),
+    path("setup/venue/", setup_wizard.SetupVenueRedirect.as_view(), name="setup_venue"),
+    path("setup/plans/", setup_wizard.SetupPlansRedirect.as_view(), name="setup_plans"),
+    path("setup/people/", setup_wizard.SetupPeopleRedirect.as_view(), name="setup_people"),
+    path("setup/review/", setup_wizard.SetupReviewRedirect.as_view(), name="setup_review"),
     path(
         "setup-checklist/",
         tournament.SetupChecklistToggleView.as_view(),
@@ -323,6 +326,11 @@ urlpatterns = [
     path("calendar/paint/", calendar.CalendarPaintView.as_view(), name="calendar_paint"),
     path("blocks/", event_block.EventBlockListView.as_view(), name="event_block_list"),
     path("blocks/new/", event_block.EventBlockCreateView.as_view(), name="event_block_create"),
+    path(
+        "blocks/from-template/",
+        event_block.EventBlockFromTemplateView.as_view(),
+        name="event_block_from_template",
+    ),
     path(
         "blocks/<int:pk>/edit/", event_block.EventBlockUpdateView.as_view(), name="event_block_edit"
     ),
