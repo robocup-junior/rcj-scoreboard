@@ -236,3 +236,40 @@ def test_the_publish_table_ticks_do_not_shadow_form_matches(world, host_client):
     )
     m.refresh_from_db()
     assert m.is_published
+
+
+def test_v8_15_copy_names_the_verbs_the_same_everywhere(world, host_client, monkeypatch):
+    import json
+
+    from core.archive import TournamentArchived
+
+    m = world.match(1, home_team=world.mine, away_team=world.rival)
+    publish(world, m)
+    calendar = reverse("tournament:calendar_publish", kwargs={"slug": world.t.slug})
+
+    def post(verb):
+        return host_client.post(
+            calendar, json.dumps({"verb": verb, "matches": [m.pk]}), content_type="application/json"
+        )
+
+    assert post("unpublish").json()["message"] == "Made internal 1 match(es)."
+    host_client.post(
+        publish_url(world), {"action": "selected", "verb": "publish", "match_ids": [m.pk]}
+    )
+
+    def flashes(data):
+        response = host_client.post(publish_url(world), data, follow=True)
+        return [str(x) for x in response.context["messages"]]
+
+    verb = {"action": "selected", "verb": "unpublish", "match_ids": [m.pk]}
+    assert "Made internal 1 match(es)." in flashes(verb)
+    assert "Choose Publish, Make internal or a placeholder setting." in flashes(
+        {"action": "bogus", "match_ids": [m.pk]}
+    )
+
+    # An archive that lands between the page and the locked write is a 423, not a 500.
+    def archived(*args, **kwargs):
+        raise TournamentArchived(world.t)
+
+    monkeypatch.setattr(publishing, "set_visibility", archived)
+    assert post("publish").status_code == 423

@@ -15,7 +15,7 @@ from soccer.published import CHANGED, published_view
 
 ACTION_LABELS = {
     publishing.PUBLISH: "Published",
-    publishing.UNPUBLISH: "Unpublished",
+    publishing.UNPUBLISH: "Made internal",
     publishing.REPUBLISH: "Republished",
 }
 
@@ -104,7 +104,7 @@ class StagePublishView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMix
                         text += " Skipped: " + "; ".join(result.skipped[:8]) + "."
                     messages.success(request, text)
             else:
-                messages.error(request, "Choose Publish, Unpublish or Republish.")
+                messages.error(request, "Choose Publish, Make internal or a placeholder setting.")
         except TournamentArchived:
             messages.error(request, "This tournament is archived.")
         return self._back()
