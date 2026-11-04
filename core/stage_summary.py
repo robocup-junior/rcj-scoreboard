@@ -15,6 +15,7 @@ from soccer.models import (
     STAGE_TYPE_SWISS,
     Match,
 )
+from soccer.published import row_has_changes
 
 
 @dataclass
@@ -36,6 +37,8 @@ class FixtureSummary:
     unscheduled_count: int = 0
     # Publication (2026-11-03): non-bye, non-cancelled matches still internal (staff only).
     unpublished_count: int = 0
+    # Published matches whose working values differ from what is published (2026-11-04).
+    changed_count: int = 0
     first_start: datetime | None = None
     oldest_unscored_start: datetime | None = None
 
@@ -148,6 +151,7 @@ def _summarise(stage, rows, round_ids, planned_round_ids=frozenset()) -> Fixture
             row["visibility"] != "published" and row["status"] != Match.Status.CANCELLED
             for row in played
         ),
+        changed_count=sum(row_has_changes(row) for row in played),
         first_start=min(
             (row["scheduled_start"] for row in played if row["scheduled_start"]), default=None
         ),
@@ -183,6 +187,12 @@ def fixture_summaries(stages) -> dict[int, FixtureSummary]:
         "is_bye",
         "scheduled_start",
         "visibility",
+        "published_snapshot",
+        "duration",
+        "field_id",
+        "home_placeholder",
+        "away_placeholder",
+        "hide_placeholders",
     ):
         rows_by_stage[row["stage_id"]].append(row)
     round_ids_by_stage = defaultdict(list)

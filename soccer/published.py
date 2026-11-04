@@ -52,20 +52,49 @@ FIELD_LABELS = {
 }
 
 
-def snapshot_of(match) -> dict:
-    """The working values the public and teams would see if the match were published now."""
-    start = match.scheduled_start
+#: The Match columns the snapshot is made of, as ``Match.objects.values()`` names them.
+SNAPSHOT_COLUMNS = (
+    "scheduled_start",
+    "duration",
+    "field_id",
+    "home_team_id",
+    "away_team_id",
+    "home_placeholder",
+    "away_placeholder",
+    "hide_placeholders",
+    "status",
+)
+
+
+def snapshot_from(values) -> dict:
+    """The snapshot of a mapping with the ``SNAPSHOT_COLUMNS`` (a ``values()`` row)."""
+    start, duration = values["scheduled_start"], values["duration"]
     return {
         "start": start.astimezone(dt.UTC).isoformat() if start else None,
-        "duration": match.duration.total_seconds() if match.duration is not None else None,
-        "field": match.field_id,
-        "home_team": match.home_team_id,
-        "away_team": match.away_team_id,
-        "home_placeholder": match.home_placeholder,
-        "away_placeholder": match.away_placeholder,
-        "hide_placeholders": bool(match.hide_placeholders),
-        "cancelled": match.status == match.Status.CANCELLED,
+        "duration": duration.total_seconds() if duration is not None else None,
+        "field": values["field_id"],
+        "home_team": values["home_team_id"],
+        "away_team": values["away_team_id"],
+        "home_placeholder": values["home_placeholder"],
+        "away_placeholder": values["away_placeholder"],
+        "hide_placeholders": bool(values["hide_placeholders"]),
+        "cancelled": values["status"] == "cancelled",
     }
+
+
+def snapshot_of(match) -> dict:
+    """The working values the public and teams would see if the match were published now."""
+    return snapshot_from({name: getattr(match, name) for name in SNAPSHOT_COLUMNS})
+
+
+def row_has_changes(values) -> bool:
+    """For a ``values()`` row that also has ``visibility`` and ``published_snapshot``."""
+    snap = values["published_snapshot"]
+    return (
+        values["visibility"] == Visibility.PUBLISHED
+        and snap is not None
+        and snap != snapshot_from(values)
+    )
 
 
 def publish_state(match) -> str:

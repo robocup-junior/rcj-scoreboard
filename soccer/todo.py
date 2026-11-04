@@ -19,7 +19,6 @@ from core.todo import (
     TodoItem,
     TodoSport,
 )
-from soccer import publishing
 from soccer.models import (
     STAGE_TYPE_SWISS,
     FieldAvailability,
@@ -296,7 +295,7 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
         )
         # Published matches that were changed since (2026-11-04): only listed while there are
         # any. Notifying from to-dos is on the backlog, not built.
-        changed = publishing.changed_count(ctx.tournament, stage=stage) if summary else 0
+        changed = summary.changed_count if summary else 0
         if changed:
             add(
                 "publish_changes",

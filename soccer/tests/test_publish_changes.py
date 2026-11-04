@@ -488,3 +488,14 @@ def test_swap_respects_the_archive_lock(world):
         swap_match_slots(a, b, confirmed_kinds={"team_rest", "off_grid", "blocked_period"})
     a.refresh_from_db()
     assert a.scheduled_start == at(14)
+
+
+def test_the_stage_summary_counts_changed_matches_without_extra_queries(world):
+    from core.stage_summary import fixture_summaries
+
+    a = world.match(1, home_team=world.mine, away_team=world.rival)
+    b = world.match(2, home_team=world.mine, away_team=world.third)
+    publish(world, a, b)
+    assert fixture_summaries([world.stage])[world.stage.pk].changed_count == 0
+    resave(a, field=world.t5)
+    assert fixture_summaries([world.stage])[world.stage.pk].changed_count == 1
