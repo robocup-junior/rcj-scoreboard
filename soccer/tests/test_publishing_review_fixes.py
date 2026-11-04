@@ -68,3 +68,21 @@ def test_v8_3_a_cancel_reaches_the_display_and_up_next_only_when_published(world
     publishing.publish_changes(world.t)
     assert upcoming_matches(world.t) == []
     assert Client().get(league_page).context["upcoming_matches"] == []
+
+
+def test_v8_4_hiding_placeholders_is_limited_to_the_stage_of_the_publish_page(world, host_client):
+    from core.tests.factories import StageFactory
+
+    mine = world.match(1, home_team=world.mine, away_team=None, away_placeholder="Winner of SF1")
+    other_stage = StageFactory(league=world.league, name="Other", order=900)
+    elsewhere = Match.objects.get(pk=world.match(2).pk)
+    elsewhere.stage = other_stage
+    elsewhere.save()
+    host_client.post(
+        publish_url(world),
+        {"action": "hide_placeholders", "matches": [mine.pk, elsewhere.pk]},
+    )
+    mine.refresh_from_db()
+    elsewhere.refresh_from_db()
+    assert mine.hide_placeholders is True
+    assert elsewhere.hide_placeholders is False

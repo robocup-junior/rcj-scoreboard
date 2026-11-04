@@ -185,16 +185,16 @@ def _after_publish(tournament) -> None:
     after_publish(tournament)
 
 
-def set_hide_placeholders(tournament, match_ids, hide: bool, *, actor=None) -> int:
+def set_hide_placeholders(tournament, match_ids, hide: bool, *, actor=None, stage=None) -> int:
     """Per-match "hide placeholders": an unresolved slot reads "Opponent to be decided"."""
     with transaction.atomic():
         lock_tournament(tournament.pk)
-        rows = list(
-            Match.objects.select_for_update(of=("self",))
-            .filter(pk__in=list(match_ids), stage__league__tournament=tournament)
-            .exclude(hide_placeholders=hide)
-            .order_by("pk")
+        rows = Match.objects.select_for_update(of=("self",)).filter(
+            pk__in=list(match_ids), stage__league__tournament=tournament
         )
+        if stage is not None:
+            rows = rows.filter(stage=stage)
+        rows = list(rows.exclude(hide_placeholders=hide).order_by("pk"))
         if not rows:
             return 0
         _update(rows, {"hide_placeholders": hide}, actor)

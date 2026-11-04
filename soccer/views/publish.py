@@ -81,7 +81,11 @@ class StagePublishView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMix
                     messages.error(request, "Select at least one match first.")
                 else:
                     changed = publishing.set_hide_placeholders(
-                        self.tournament, ids, action == "hide_placeholders", actor=request.user
+                        self.tournament,
+                        ids,
+                        action == "hide_placeholders",
+                        actor=request.user,
+                        stage=self.stage,
                     )
                     messages.success(request, f"Placeholder settings saved ({changed} changed).")
             elif action in publishing.ACTIONS:
