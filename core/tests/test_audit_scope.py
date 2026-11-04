@@ -386,6 +386,11 @@ def test_hand_written_update_stores_the_rest_of_the_record_without_its_changes()
     assert "updated_at" not in unchanged  # auto_now: stamped after the entry is written
 
 
+# Keys that hold a database id: their digits can match a "secret" by chance. Nothing else
+# is skipped, so personal data under an ``_id`` name (``external_id``) stays in the scan.
+_DATABASE_ID_KEYS = frozenset({"id", "pk", "tournament_id", "user_id"})
+
+
 def _without_times(data):
     """``data`` minus its timestamps and database ids, whose digits can hold a secret by chance
     (``…:27.6``, ``tournament_id: 27``): a primary key depends on the tests that ran before."""
@@ -393,7 +398,7 @@ def _without_times(data):
         return {
             k: _without_times(v)
             for k, v in data.items()
-            if k not in ("created_at", "updated_at", "id", "pk") and not k.endswith("_id")
+            if k not in {"created_at", "updated_at"} | _DATABASE_ID_KEYS
         }
     if isinstance(data, list):
         return [_without_times(v) for v in data]
