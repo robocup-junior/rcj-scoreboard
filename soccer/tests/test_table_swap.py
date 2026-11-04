@@ -93,14 +93,15 @@ def test_a_hard_conflict_on_the_new_table_refuses_that_match_only(tournament, st
     assert clash.field == broken and fine.field == spare and blocker.field == spare
 
 
-def test_a_closed_new_table_refuses_unless_the_playing_times_come_along(tournament, stage):
+def test_a_closed_new_table_asks_unless_the_playing_times_come_along(tournament, stage):
+    # Q3 (2026-11-05): a table outside its playing times is a red confirmation, not a refusal.
     broken = open_field(tournament, name="Table 1", short_name="T1")
     closed = open_field(
         tournament, name="Table 3", short_name="T3", start=datetime.time(14), end=datetime.time(15)
     )
     match = _on(stage, broken, 10)
     plan = _swap(tournament, broken, closed, mode="none", apply=False)
-    assert plan.rows[0].status == REFUSED
+    assert plan.rows[0].status == NEEDS_CONFIRM
     plan = _swap(tournament, broken, closed, mode="move", apply=True)
     assert plan.rows[0].status == MOVED
     match.refresh_from_db()
