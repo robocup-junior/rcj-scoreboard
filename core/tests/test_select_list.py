@@ -155,3 +155,11 @@ def test_join_link_leagues_opt_in(tour):
     form = JoinForm(tournament=tour)
     html = str(form["leagues"])
     assert _attr_count(html) == 1 and "Lightweight" in html
+
+
+def test_checkbox_widget_renders_like_the_project_checkbox_group(tour):
+    """Same Bootstrap rows as the default group; only the wrapper marker is added."""
+    choices = [(1, "Alpha"), (2, "Beta")]
+    plain = str(forms.CheckboxSelectMultiple(choices=choices).render("teams", [], {"id": "id_t"}))
+    marked = str(SelectListCheckboxes(choices=choices).render("teams", [], {"id": "id_t"}))
+    assert marked.replace(" data-select-list", "", 1) == plain
