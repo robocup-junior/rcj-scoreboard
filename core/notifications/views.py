@@ -7,6 +7,7 @@ from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.validators import validate_email
 from django.db import transaction
+from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -39,7 +40,7 @@ from core.models import (
     TeamFollow,
 )
 from core.notifications import optin as optins
-from core.notifications.audience import enable_counts, has_extra_role
+from core.notifications.audience import enable_counts, follows_on, has_extra_role
 from core.notifications.forms import NotificationSettingsForm
 from core.ratelimit import client_ip
 from core.roles import Cap
@@ -231,8 +232,6 @@ class _NotificationScopeMixin(_MailScopeMixin):
     soccer. Addresses of visitors who follow a team are for hosts only."""
 
     def visible_deliveries(self):
-        from django.db.models import Q
-
         qs = OutboundEmail.objects.filter(
             tournament=self.tournament, kind__in=OutboundEmail.NOTIFICATION_KINDS
         )
@@ -372,13 +371,6 @@ def _address_key(_group, request):
     return _rate_limit_email_key(_group, request)
 
 
-def _follow_conf(tournament):
-    conf = NotificationSettings.objects.filter(
-        tournament=tournament, enabled=True, public_follow_enabled=True
-    ).first()
-    return conf
-
-
 class TeamFollowView(PublicOrMemberMixin, LeagueScopedMixin, View):
     """POST on the public team schedule: follow a team by email (double opt-in).
 
@@ -393,7 +385,7 @@ class TeamFollowView(PublicOrMemberMixin, LeagueScopedMixin, View):
     def post(self, request, *args, **kwargs):
         team = get_object_or_404(Team, pk=self.kwargs["team_pk"], league=self.league)
         back = self.url("tournament:team_schedule", team_pk=team.pk)
-        if _follow_conf(self.tournament) is None:  # off: same answer, nothing happens
+        if not follows_on(self.tournament):  # off: same answer, nothing happens
             messages.info(request, FOLLOW_NEUTRAL)
             return redirect(back)
         email = (request.POST.get("email") or "").strip().lower()
@@ -489,7 +481,7 @@ class NotifyConfirmView(View):
             return render(request, self.template_name, {"limited": True}, status=429)
         if follow is None:
             return render(request, self.template_name, {"follow": None})
-        if follow.tournament.is_archived or _follow_conf(follow.tournament) is None:
+        if follow.tournament.is_archived or not follows_on(follow.tournament):
             return render(
                 request, self.template_name, {"follow": follow, "refused": True}, status=423
             )

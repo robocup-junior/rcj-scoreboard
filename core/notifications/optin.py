@@ -8,9 +8,16 @@ sent once notifications are enabled.
 
 from django.db import IntegrityError, transaction
 from django.db.models import Q
+from django.urls import reverse
 from django.utils import timezone
 
-from core.models import NotificationOptIn, NotificationSettings, OutboundEmail
+from core.models import (
+    NotificationOptIn,
+    NotificationSettings,
+    OutboundEmail,
+    Team,
+    TeamContact,
+)
 
 Source = NotificationOptIn.Source
 
@@ -87,8 +94,6 @@ def apply_host_choice(tournament, email: str, *, notify: bool, recorded_by, note
 
 
 def _is_team_contact(optin: NotificationOptIn) -> bool:
-    from core.models import TeamContact
-
     return TeamContact.objects.filter(
         team__league__tournament_id=optin.tournament_id, email__iexact=optin.email
     ).exists()
@@ -96,8 +101,7 @@ def _is_team_contact(optin: NotificationOptIn) -> bool:
 
 def _contact_teams_and_referee(optin: NotificationOptIn):
     """The teams this address is a contact of, and whether it is an active referee here."""
-    from core.models import Team
-    from soccer.models import Referee
+    from soccer.models import Referee  # soccer imports core: keep it local
 
     teams = list(
         Team.objects.filter(
@@ -126,8 +130,6 @@ def welcome_payload(optin: NotificationOptIn, tournament) -> dict:
     }
     if not _is_team_contact(optin):
         # A referee or staff member: the schedule they are told about is behind a login.
-        from django.urls import reverse
-
         lines.insert(
             1,
             "To see your own schedule, log in with this email address: you get a sign-in link "
@@ -181,8 +183,6 @@ def queue_pending_welcomes(tournament) -> int:
 def own_toggle(user, tournament) -> dict | None:
     """The self-service switch shown to a contact or referee, or ``None`` when not offered
     (archived, or notifications are off for this tournament)."""
-    from django.urls import reverse
-
     if tournament.is_archived:
         return None
     conf = NotificationSettings.objects.filter(tournament=tournament, enabled=True).first()

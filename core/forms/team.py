@@ -8,6 +8,7 @@ from core.affiliation import (
 )
 from core.csv_import import MAX_ROWS
 from core.models import Team, TeamContact
+from core.notifications import optin
 
 
 class PinnedParentUniqueMixin:
@@ -94,23 +95,18 @@ class TeamContactForm(forms.ModelForm):
         self.recorded_by = recorded_by
         self._had_optin = False
         if self.instance.pk:
-            self._had_optin = self._optin_exists(self.instance.email)
+            self._had_optin = optin.has_active_optin(
+                self.instance.team.league.tournament_id, self.instance.email
+            )
             self.initial["notify"] = self._had_optin
-
-    def _optin_exists(self, email) -> bool:
-        from core.models import NotificationOptIn
-
-        return NotificationOptIn.objects.filter(
-            tournament=self.instance.team.league.tournament_id,
-            email__iexact=email or "",
-            opted_out_at__isnull=True,
-        ).exists()
 
     def clean(self):
         cleaned = super().clean()
         if self.instance.pk and cleaned.get("email"):
             # Consent belongs to the address being saved, not to the one it replaces.
-            self._had_optin = self._optin_exists(cleaned["email"])
+            self._had_optin = optin.has_active_optin(
+                self.instance.team.league.tournament_id, cleaned["email"]
+            )
         if cleaned.get("notify") and not self._had_optin and not cleaned.get("notify_consent"):
             self.add_error(
                 "notify_consent",
@@ -135,8 +131,6 @@ class TeamContactForm(forms.ModelForm):
 
     def record_notification_choice(self, contact):
         """Called after the contact row exists; hosts only reach this through the team form."""
-        from core.notifications import optin
-
         if "notify" not in self.changed_data and not (
             self.cleaned_data.get("notify") and not self._had_optin
         ):
