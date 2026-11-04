@@ -258,7 +258,9 @@ def test_a_ripple_into_lunch_warns_amber_and_confirming_applies_it(host_client, 
         and "Shift anyway" in html
     )
 
-    host_client.post(_url(stage), {"action": "apply", "token": result.token})
+    host_client.post(
+        _url(stage), {"action": "apply", "token": result.token, "confirm_blocked": "1"}
+    )
     chain[0].refresh_from_db()
     assert chain[0].scheduled_start == at(tournament, 9, 25)
 
