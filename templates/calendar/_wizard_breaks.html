@@ -16,7 +16,7 @@
           {% if line.complete %}
             <span class="pill ok">on the calendar</span>
           {% else %}
-            <label class="ms-2">starts <input type="time" name="start__{{ line.key }}" value="{{ line.start|time:'H:i' }}" class="form-control form-control-sm d-inline-block" style="width: 7.5rem"></label>
+            <label class="ms-2">starts <input type="time" name="start__{{ line.key }}" value="{{ line.start|time:'H:i' }}" class="form-control form-control-sm d-inline-block" style="width: 9rem"></label>
             {% if line.present %}<span class="text-muted">({{ line.present|length }} day{{ line.present|length|pluralize }} already have it)</span>{% endif %}
           {% endif %}
         </li>
