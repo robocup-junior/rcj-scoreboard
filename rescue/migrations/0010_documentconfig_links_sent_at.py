@@ -3,7 +3,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("rescue", "0009_teamdocument_on_time_snapshot"),
+        ("rescue", "0009_teamdocumentversion"),
     ]
 
     operations = [
