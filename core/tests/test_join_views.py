@@ -653,6 +653,8 @@ class TestCanVersusWant:
         LeagueFactory(tournament=tournament, abbrev="AA")
         html = client.get(_join_url(code)).content.decode()
         assert 'name="leagues"' in html and 'name="wanted_leagues"' in html
+        # W-25: the page ticks "Can" itself when "Want" is ticked.
+        assert "js/join_leagues.js" in html
 
 
 QR_MARKER = 'class="join-qr-svg"'

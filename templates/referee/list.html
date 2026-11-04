@@ -57,9 +57,9 @@
               <span class="row-actions">
                 <form method="post" action="{{ decide_action }}" class="d-inline">
                   {% csrf_token %}
-                  <details class="text-start mb-1">
+                  <details class="text-start mb-1" open>
                     <summary>Roles they get</summary>
-                    {% include "_role_ticks.html" with ticks=req.role_ticks name="grant_roles" shown_name="grant_roles_shown" idp=req.role_idp legend="Roles they get when accepted" %}
+                    {% include "_role_ticks.html" with ticks=req.role_ticks name="grant_roles" shown_name="grant_roles_shown" idp=req.role_idp legend="Roles they get when accepted" intro="Everyone approved here becomes a referee; these are extra roles on top. Untick any to leave it out." %}
                   </details>
                   <button type="submit" name="action" value="approve" class="btn btn-sm btn-primary">Approve</button>
                 </form>
@@ -216,7 +216,9 @@
   <p class="text-muted">
     No referees yet.
     {% if "referees.manage" in caps %}
-      <a href="{% url_with_next 'tournament:referee_create' slug=tournament.slug%}">Add one.</a>
+      <a href="{% url_with_next 'tournament:referee_create' slug=tournament.slug%}">Add one yourself</a>
+      (you tick their roles on the form), or share a join link above and approve the requests
+      here. Matches can be placed first and staffed later.
     {% endif %}
   </p>
 {% endif %}

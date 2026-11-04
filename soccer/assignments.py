@@ -117,8 +117,10 @@ def assign_referee(
         with transaction.atomic():
             _lock_tournament(match)
             current = Match.objects.select_for_update().get(pk=match.pk)
-            if current.status != Match.Status.SCHEDULED:
-                raise AssignmentError("Only scheduled matches can have their referees changed.")
+            if not current.is_assignable:
+                raise AssignmentError(
+                    "Referees can only be changed on matches that are scheduled or played."
+                )
             conflict = conflict_label(referee, current)
             if conflict and not confirm_conflict:
                 raise ConflictNeedsConfirmation(referee, current, conflict)
@@ -402,8 +404,10 @@ def remove_referee(match, mr_pk) -> bool:
     with transaction.atomic():
         _lock_tournament(match)
         current = Match.objects.select_for_update().get(pk=match.pk)
-        if current.status != Match.Status.SCHEDULED:
-            raise AssignmentError("Only scheduled matches can have their referees changed.")
+        if not current.is_assignable:
+            raise AssignmentError(
+                "Referees can only be changed on matches that are scheduled or played."
+            )
         deleted, _ = MatchReferee.objects.filter(match=match, pk=mr_pk).delete()
         if deleted:
             Match.objects.filter(pk=match.pk).update(version=F("version") + 1)
@@ -419,8 +423,10 @@ def set_pinned(match, mr_pk, pinned: bool, *, actor=None) -> bool:
     with transaction.atomic():
         _lock_tournament(match)
         current = Match.objects.select_for_update().get(pk=match.pk)
-        if current.status != Match.Status.SCHEDULED:
-            raise AssignmentError("Only scheduled matches can have their referees changed.")
+        if not current.is_assignable:
+            raise AssignmentError(
+                "Referees can only be changed on matches that are scheduled or played."
+            )
         row = MatchReferee.objects.filter(match=match, pk=mr_pk).first()
         if row is None or row.pinned == pinned:
             return False

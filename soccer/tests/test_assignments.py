@@ -200,6 +200,26 @@ def test_update_conflicts_leaves_played_and_cancelled_matches_alone(match, statu
     assert ref.conflicts.count() == 1
 
 
+def test_referees_can_be_added_to_and_removed_from_a_played_match(match):
+    """W-26: who officiated is part of the record, so a played match takes referees too."""
+    ref = eligible_referee(match.stage.league)
+    with unlogged_writes("test data: a played match"):
+        Match.objects.filter(pk=match.pk).update(status=Match.Status.COMPLETED)
+    match.refresh_from_db()
+    mr = assignments.assign_referee(match, ref)
+    assert match.is_assignable and mr.match_id == match.pk
+    assert assignments.remove_referee(match, mr.pk)
+
+
+def test_cancelled_matches_still_refuse_referee_changes(match):
+    ref = eligible_referee(match.stage.league)
+    with unlogged_writes("test data: a cancelled match"):
+        Match.objects.filter(pk=match.pk).update(status=Match.Status.CANCELLED)
+    match.refresh_from_db()
+    with pytest.raises(assignments.AssignmentError, match="scheduled or played"):
+        assignments.assign_referee(match, ref)
+
+
 def test_update_conflicts_skips_teams_that_already_have_a_conflict(match):
     ref = eligible_referee(match.stage.league)
     RefereeTeamConflictFactory(referee=ref, team=match.home_team, reason="Kept")
