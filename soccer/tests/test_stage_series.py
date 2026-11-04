@@ -174,3 +174,33 @@ def test_group_count_survives_before_teams_exist(soccer_league):
     rows = series.rows_for(soccer_league)
     assert rows[0].kind == series.GROUPS and rows[0].groups == 2
     assert rows[1].intake == series.GROUP_TOP and rows[1].n == 2
+
+
+def _draw_groups(stage):
+    reporter = UserFactory()
+    for match in Match.objects.filter(stage=stage):
+        match.home_goals = match.away_goals = 0
+        match.status = Match.Status.COMPLETED
+        match.reported_by, match.reported_at = reporter, timezone.now()
+        match.save()
+
+
+def test_a_tie_at_the_cut_inside_a_group_is_flagged_like_the_stage_cut(soccer_league):
+    _teams(soccer_league, 8)
+    series.apply_series(soccer_league, _groups())
+    groups_stage, finals = soccer_league.stages.order_by("order")
+    _draw_groups(groups_stage)  # every team of a group is level: place 2 and 3 tie
+    plan = auto_seed.selection_plan(finals)
+    assert plan.tied_run and plan.snapshot is not None
+    assert plan.snapshot.tied_ids == {t.pk for t in plan.tied_run}
+    with pytest.raises(auto_seed.AutoSeedTieAtCut):
+        auto_seed.auto_seed_from_source(finals)
+
+
+def test_a_clean_cut_inside_the_groups_is_not_flagged(soccer_league):
+    _teams(soccer_league, 8)
+    series.apply_series(soccer_league, _groups())
+    groups_stage, finals = soccer_league.stages.order_by("order")
+    _play_groups(groups_stage)
+    plan = auto_seed.selection_plan(finals)
+    assert not plan.tied_run and plan.snapshot is None
