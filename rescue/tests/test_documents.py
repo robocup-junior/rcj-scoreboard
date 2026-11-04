@@ -891,7 +891,9 @@ def test_post_replaces_existing_file_on_reupload(
     assert DocumentFile.objects.filter(document=document, question_id="q_pdf").count() == 1
     second_file = DocumentFile.objects.get(document=document, question_id="q_pdf")
     assert second_file.original_name == "second.pdf"
-    assert not pathlib.Path(first_path).exists()
+    # Version one still refers to the replaced file, so it stays in storage (C-MAT-1).
+    assert pathlib.Path(first_path).exists()
+    assert pathlib.Path(second_file.file.path).exists()
 
 
 # ---------------------------------------------------------------------------

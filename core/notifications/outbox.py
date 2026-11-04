@@ -26,7 +26,13 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
 from core.mail_views import send_outbound_email
-from core.models import NotificationSettings, OutboundEmail, Tournament
+from core.models import (
+    NotificationOptIn,
+    NotificationSettings,
+    OutboundEmail,
+    TeamFollow,
+    Tournament,
+)
 from core.notifications.render import BaseUrlMissing, apply_rendered, render_delivery
 
 logger = logging.getLogger(__name__)
@@ -66,11 +72,20 @@ def _outbox():
 
 
 def _requeue_stale(now) -> int:
-    return OutboundEmail.objects.filter(
-        kind__in=OutboundEmail.NOTIFICATION_KINDS,
-        status=Status.SENDING,
-        claimed_at__lt=now - CLAIM_TTL,
-    ).update(status=Status.QUEUED, reason="Earlier attempt did not finish; trying again.")
+    def stale():
+        return OutboundEmail.objects.filter(
+            kind__in=OutboundEmail.NOTIFICATION_KINDS,
+            status=Status.SENDING,
+            claimed_at__lt=now - CLAIM_TTL,
+        )
+
+    # A row that keeps killing the process must end too, like any other failing row.
+    OutboundEmail.objects.filter(pk__in=stale().filter(attempts__gte=MAX_ATTEMPTS)).update(
+        status=Status.ERROR, reason=f"Did not finish {MAX_ATTEMPTS} times; giving up."
+    )
+    return OutboundEmail.objects.filter(pk__in=stale()).update(
+        status=Status.QUEUED, reason="Earlier attempt did not finish; trying again."
+    )
 
 
 def _claim(now, *, dry_run: bool) -> tuple[list[OutboundEmail], str]:
@@ -101,6 +116,8 @@ def _claim(now, *, dry_run: bool) -> tuple[list[OutboundEmail], str]:
             .filter(status=Status.QUEUED, send_after__lte=now)
             .order_by("send_after", "id")
         )
+        if fuse_left <= 0:  # spent: fused rows must not crowd out welcome/confirm mail
+            due = due.exclude(kind__in=OutboundEmail.FUSED_KINDS)
         claimed: list[OutboundEmail] = []
         for delivery in due[: minute_left + 50]:
             if len(claimed) >= minute_left:
@@ -130,10 +147,34 @@ def _drop_reason(delivery: OutboundEmail, now) -> str:
         return "Notifications are switched off for this tournament."
     if delivery.kind == Kind.FOLLOW_CONFIRM and not conf.public_follow_enabled:
         return "Following teams is switched off for this tournament."
+    if delivery.kind in (Kind.WELCOME, Kind.REMINDER, Kind.CHANGE) and not _still_consenting(
+        delivery, conf
+    ):
+        return "The recipient has opted out or stopped following."
     expires = (delivery.payload or {}).get("expires_at")
     if expires and (when := parse_datetime(expires)) and when <= now:
         return "Too late: the item has already started."
     return ""
+
+
+def _still_consenting(delivery: OutboundEmail, conf) -> bool:
+    """Consent is checked again at send time: mail queued before an opt-out must not go out."""
+    email = (delivery.to_email or "").strip()
+    if NotificationOptIn.objects.filter(
+        tournament_id=delivery.tournament_id,
+        email__iexact=email,
+        channel="email",
+        opted_out_at__isnull=True,
+    ).exists():
+        return True
+    if delivery.kind == Kind.WELCOME or not conf.public_follow_enabled:
+        return False
+    return TeamFollow.objects.filter(
+        tournament_id=delivery.tournament_id,
+        email__iexact=email,
+        confirmed_at__isnull=False,
+        unsubscribed_at__isnull=True,
+    ).exists()
 
 
 def _finish(mail, *, only=(Status.SENDING,), **fields) -> None:
@@ -202,13 +243,17 @@ def drain(now=None, *, dry_run: bool = False) -> DrainResult:
                 _send_one(delivery, connection, now, result)
             except Exception:
                 logger.exception("Notification %s could not be sent", delivery.pk)
+                will_retry = delivery.attempts < MAX_ATTEMPTS
                 _finish(
                     delivery,
-                    status=Status.QUEUED if delivery.attempts < MAX_ATTEMPTS else Status.ERROR,
+                    status=Status.QUEUED if will_retry else Status.ERROR,
                     send_after=now + _retry_delay(delivery.attempts),
                     reason="Unexpected error while sending; see the server log.",
                 )
-                result.retried += 1
+                if will_retry:
+                    result.retried += 1
+                else:
+                    result.failed += 1
     finally:
         connection.close()
     return result

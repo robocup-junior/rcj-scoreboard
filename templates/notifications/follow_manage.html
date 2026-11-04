@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Stop following · RCJ Scoreboard{% endblock %}
 {% block content %}
+{# No csrf_token on purpose: this view is csrf_exempt (RFC 8058 one-click needs it) and the secret token in the URL is the authority. Do not "fix" this. #}
 <div class="container" style="max-width: 36rem;">
   <h1 class="h3 mt-4">Following a team</h1>
   {% if limited %}<p>Too many requests from your network. Please try again later.</p>

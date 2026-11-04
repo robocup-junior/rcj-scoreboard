@@ -38,3 +38,23 @@ def test_send_outbound_email_derives_text_when_row_has_no_plain_body(tournament)
     )
     send_outbound_email(row)
     assert mail.outbox[-1].body == "Read here (https://r.test)"
+
+
+def test_html_to_text_nested_links_keep_both_texts():
+    html = '<a href="https://a.test">x <a href="https://b.test">y</a> z</a>'
+    assert html_to_text(html) == "x (https://a.test) y (https://b.test) z"
+
+
+def test_html_to_text_li_and_br_inside_a_link_keep_text_and_url():
+    html = '<a href="https://a.test"><li>one</li>t<br>u</a>'
+    text = html_to_text(html)
+    assert "one" in text and "t" in text and "u" in text and text.endswith("(https://a.test)")
+
+
+def test_html_to_text_fragment_links_show_only_the_text():
+    assert html_to_text('<p><a href="#top">Back to top</a></p>') == "Back to top"
+
+
+def test_html_to_text_mailto_links_show_the_address_once():
+    assert html_to_text('<a href="mailto:a@b.test">a@b.test</a>') == "a@b.test"
+    assert html_to_text('<a href="mailto:a@b.test">mail me</a>') == "mail me (mailto:a@b.test)"

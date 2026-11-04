@@ -14,6 +14,7 @@ from django.views import View
 from core.mixins import CapabilityRequiredMixin
 from core.models import Stage
 from core.roles import Cap, Sport
+from soccer import warnings as registry
 from soccer.models import RefereePlanDraft
 from soccer.refplan import quick_solver_status, solver_status
 from soccer.refplan.apply import MovesNeedConfirmation, apply_draft
@@ -163,6 +164,7 @@ class RefereePlanPreviewView(_PlanMixin, View):
                 "unchanged": unchanged,
                 "referees": referees,
                 "moves": draft.result.get("moves", 0),
+                "moves_lines": [registry.referee_moves(draft.result.get("moves", 0))],
                 "found": draft.solver_status in ("OPTIMAL", "FEASIBLE"),
                 "optimal": draft.solver_status == "OPTIMAL",
             },
@@ -173,7 +175,8 @@ class RefereePlanApplyView(_PlanMixin, View):
     def post(self, request, *args, **kwargs):
         draft = self.draft()
         plan = draft.result.get("matches", {})
-        if request.POST.get("all"):
+        confirm_all = request.POST.get("confirm_all") == "1"
+        if request.POST.get("all") or confirm_all:
             chosen = [pk for pk, row in plan.items() if row["add"] or row["remove"]]
         else:
             chosen = [pk for pk in request.POST.getlist("match") if pk in plan]
@@ -189,12 +192,12 @@ class RefereePlanApplyView(_PlanMixin, View):
                 draft,
                 chosen,
                 request.user,
-                confirm_moves=request.POST.get("confirm_moves") == "on",
+                confirm_moves=request.POST.get("confirm_moves") == "on" or confirm_all,
             )
         except MovesNeedConfirmation as exc:
             messages.error(
                 request,
-                f"{exc} Tick the box to apply anyway.",
+                f"{exc} Choose Apply selected anyway or Apply all anyway.",
             )
             return redirect(preview)
         if outcome.applied:

@@ -73,6 +73,7 @@
     {% include "stage/_unplaced_table.html" with rows=report.unplaced only %}
   {% endif %}
 
+  {% if report.rest_clashes %}<p class="muted" style="padding:0 18px">{% include "soccer/_warning_confirm.html" with part="legend" %}</p>{% endif %}
   <div class="autoplace-report-next" style="padding:12px 18px">
     {% if report.unplaced %}
       <strong>Next:</strong>

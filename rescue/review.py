@@ -75,7 +75,7 @@ from rescue.documents import (
     _render_blocks,
     document_config_for,
     get_or_create_document_config,
-    render_on_time_blocks,
+    render_version_blocks,
 )
 from rescue.portal import get_or_create_team_profile
 
@@ -378,6 +378,23 @@ def validate_review_blocks_payload(blocks):
                     f"{qprefix}: 'scale_least'/'scale_most' must be integers with least < most."
                 )
 
+            levels = question.get("levels")
+            if levels is not None:
+                if not isinstance(levels, list) or not all(
+                    isinstance(level, dict)
+                    and isinstance(level.get("label"), str)
+                    and not isinstance(level.get("points"), bool)
+                    and isinstance(level.get("points"), (int, float))
+                    for level in levels
+                ):
+                    errors.append(
+                        f"{qprefix}: 'levels' must be a list of {{label, points}} objects."
+                    )
+                elif len({level["points"] for level in levels}) != len(levels):
+                    errors.append(f"{qprefix}: two levels give the same points.")
+            if "bonus" in question and not isinstance(question["bonus"], bool):
+                errors.append(f"{qprefix}: 'bonus' must be true or false.")
+
     return errors
 
 
@@ -519,6 +536,8 @@ class RescueReviewConfigView(
                         "scale_least": question.scale_least,
                         "scale_most": question.scale_most,
                         "required": question.required,
+                        "levels": question.levels,
+                        "bonus": question.bonus,
                     }
                     for question in block.questions.all()
                 ],
@@ -529,6 +548,7 @@ class RescueReviewConfigView(
             "tournament": self.tournament,
             "league": league,
             "seed": seed,
+            "rubric_levels": league.league_type != League.Type.RESCUE,
             "errors": errors or [],
             "raw_blocks_json": None,
         }
@@ -1259,7 +1279,22 @@ class RescueDocumentReviewFormView(_ReviewerOrHostRequiredMixin, LeagueScopedMix
             if config is not None and _covers_team(allowed_block_ids)
             else None
         )
-        on_time = render_on_time_blocks(config, document) if answer_blocks is not None else None
+        versions, shown = [], None
+        if answer_blocks is not None and document.pk:
+            on_time = document.on_time_version()
+            versions = [
+                {"version": v, "on_time": on_time is not None and v.pk == on_time.pk}
+                for v in document.versions.select_related("saved_by")
+            ]
+            # ``?version=<pk>`` opens one kept version; the newest is the one shown above.
+            wanted = request.GET.get("version", "")
+            chosen = next((r for r in versions if str(r["version"].pk) == wanted), None)
+            if chosen is not None:
+                shown = {
+                    "version": chosen["version"],
+                    "on_time": chosen["on_time"],
+                    "blocks": render_version_blocks(config, document, chosen["version"]),
+                }
         errors = errors or {}
         rendered = [
             {
@@ -1281,7 +1316,8 @@ class RescueDocumentReviewFormView(_ReviewerOrHostRequiredMixin, LeagueScopedMix
                 "review": review,
                 "questions": rendered,
                 "answer_blocks": answer_blocks,
-                "on_time": on_time,
+                "versions": versions,
+                "shown_version": shown,
                 "form_errors": errors.get("__all__") or [],
                 "unassigned": allowed_block_ids is not None and not allowed_block_ids,
             },
@@ -1312,16 +1348,12 @@ class RescueDocumentFileServeView(_ReviewerOrHostRequiredMixin, LeagueScopedMixi
             raise Http404
         _refuse_if_conflicted(request.user, league, team)
         file_field, filename = document_file.file, document_file.original_name
-        if request.GET.get("on_time"):
-            # The on-time version's file of this question (kept in storage, Q13).
-            kept = next(
-                (
-                    f
-                    for f in (document_file.document.on_time_snapshot or {}).get("files", [])
-                    if f["question_id"] == document_file.question_id
-                ),
-                None,
+        if request.GET.get("version"):
+            # One kept version's file of this question (kept in storage, C-MAT-1).
+            version = get_object_or_404(
+                document_file.document.versions, pk=_int_or_none(request.GET["version"])
             )
+            kept = version.file_for(document_file.question_id)
             if kept is None:
                 raise Http404
             file_field = DocumentFile(file=kept["name"]).file
@@ -1530,3 +1562,10 @@ def _compute_absolute_scores(config):
             "block_titles": [],
         }
     return result
+
+
+def _int_or_none(value):
+    try:
+        return int(value)
+    except TypeError, ValueError:
+        return None

@@ -232,9 +232,9 @@ class MaterialsHubView(CapabilityRequiredMixin, TemplateView):
         )
         kept_on_time = dict(
             TeamDocument.objects.filter(config__in=configs.values(), late=True)
-            .exclude(on_time_snapshot=None)
+            .filter(versions__late=False)
             .values_list("config")
-            .annotate(n=Count("pk"))
+            .annotate(n=Count("pk", distinct=True))
         )
         teams = dict(
             League.objects.filter(pk__in=[lg.pk for lg in leagues])

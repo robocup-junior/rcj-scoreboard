@@ -16,21 +16,13 @@ from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
 from core.models import Field
 from core.roles import Cap
 from soccer import schedule_problems
+from soccer import warnings as registry
 from soccer.models import Match
 from soccer.rest_resolution import rest_clashes
 from soccer.schedule_changes import ScheduleChange, ScheduleChangeError, change_schedule
 from soccer.scheduling import _build_preload, _pick_referees, referees_per_match_for
 from soccer.services.match_writes import parse_version
 from soccer.views.schedule import schedule_url
-
-PROBLEM_LABELS = {
-    schedule_problems.FIELD_OVERLAP: "Field used by two matches at once",
-    schedule_problems.TEAM_OVERLAP: "Team plays two matches at once",
-    schedule_problems.TEAM_REST: "Team below minimum rest",
-    schedule_problems.REFEREE_OVERLAP: "Referee is on two matches at once",
-    schedule_problems.BLOCKED_PERIOD: "During a blocked period",
-    schedule_problems.BEFORE_FEEDERS: "Starts before the match that feeds it ends",
-}
 
 
 def rest_clashes_url(stage):
@@ -56,7 +48,7 @@ class StageRestClashesView(CapabilityRequiredMixin, SoccerStageMixin, StageScope
             if mine:
                 rows.append(
                     {
-                        "label": PROBLEM_LABELS.get(problem.kind, problem.kind),
+                        "label": registry.name(problem.kind),
                         "kind": problem.kind,
                         "match": problem.match,
                         "other": problem.other,

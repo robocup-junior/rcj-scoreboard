@@ -34,7 +34,7 @@
   </div>
   <div class="d-flex gap-2">
     <button type="submit" class="btn btn-primary">{% if event %}Save event{% else %}Add event{% endif %}</button>
-    {% if warnings %}<button type="submit" class="btn" name="confirm_overlaps" value="1">Save anyway</button>{% endif %}
+    {% if warnings %}{% include "soccer/_warning_confirm.html" with part="buttons" level="amber" verb="Save" name="confirm_overlaps" %}{% endif %}
     <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a>
   </div>
 </form>

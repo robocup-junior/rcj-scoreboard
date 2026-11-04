@@ -42,10 +42,10 @@ produced it.
 
 import json
 import secrets
-from datetime import datetime
 from uuid import uuid4
 
 from auditlog.models import LogEntry
+from django.conf import settings
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, URLValidator
@@ -396,12 +396,6 @@ class TeamDocument(models.Model):
     answers = models.JSONField(default=dict)
     submitted_at = models.DateTimeField(null=True, blank=True)
     late = models.BooleanField(default=False)
-    #: The on-time version, kept when the first late save replaces it (Q13):
-    #: ``{"deadline", "submitted_at", "answers", "files": [{"question_id", "name",
-    #: "original_name"}]}``, ``name`` being the storage name. The files stay in storage while
-    #: this refers to them (see ``_delete_rescue_document_file``). None = no on-time version
-    #: was replaced.
-    on_time_snapshot = models.JSONField(null=True, blank=True, default=None)
 
     class Meta:
         constraints = [
@@ -434,29 +428,61 @@ class TeamDocument(models.Model):
         deadline = self.deadline or config.default_deadline
         return bool(deadline) and deadline < (at or timezone.now())
 
-    def snapshot_file_names(self):
-        """Storage names the on-time snapshot still refers to."""
-        return {f["name"] for f in (self.on_time_snapshot or {}).get("files", [])}
-
-    def keep_on_time_version(self, *, deadline):
-        """Copy the stored on-time answers and file list into ``on_time_snapshot``, unless a
-        snapshot exists already or there is no on-time hand-in to keep. The caller saves the
-        row; the files are not touched (they stay in storage while referred to)."""
-        if self.on_time_snapshot is not None or self.late or not self.submitted_at:
-            return False
+    def record_version(self, *, saved_by=None, late=False, at=None):
+        """Keep the current answers and file list as a new ``TeamDocumentVersion`` (C-MAT-1).
+        Call it after a save with content; the files stay in storage while a version refers
+        to them (see ``_delete_rescue_document_file``)."""
         files = [
             {"question_id": f.question_id, "name": f.file.name, "original_name": f.original_name}
             for f in self.files.all()
         ]
-        if not self.answers and not files:
-            return False
-        self.on_time_snapshot = {
-            "deadline": deadline.isoformat() if deadline else None,
-            "submitted_at": self.submitted_at.isoformat(),
-            "answers": dict(self.answers),
-            "files": files,
-        }
-        return True
+        return TeamDocumentVersion.objects.create(
+            document=self,
+            saved_at=at or self.submitted_at or timezone.now(),
+            saved_by=saved_by,
+            late=late,
+            answers=dict(self.answers),
+            files=files,
+        )
+
+    def on_time_version(self):
+        """The last version saved before the deadline (None when there is none)."""
+        return self.versions.filter(late=False).order_by("-saved_at", "-pk").first()
+
+
+class TeamDocumentVersion(models.Model):
+    """One kept save of a team hand-in (C-MAT-1): the answers and the file list as saved, with
+    when, by whom (``saved_by`` is None when the team saved through its portal link) and
+    whether it was after the deadline. ``files`` is ``[{"question_id", "name",
+    "original_name"}]``, ``name`` being the storage name. The newest row equals the live
+    document; the on-time version is the newest one that is not ``late``."""
+
+    document = models.ForeignKey(TeamDocument, on_delete=models.CASCADE, related_name="versions")
+    saved_at = models.DateTimeField()
+    saved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    late = models.BooleanField(default=False)
+    answers = models.JSONField(default=dict)
+    files = models.JSONField(default=list)
+
+    class Meta:
+        ordering = ["-saved_at", "-pk"]
+
+    def __str__(self):
+        return f"{self.document} version {self.saved_at:%Y-%m-%d %H:%M}"
+
+    def file_for(self, question_id):
+        return next((f for f in self.files if f["question_id"] == question_id), None)
+
+
+def _version_file_names(document_id):
+    names = set()
+    for files in TeamDocumentVersion.objects.filter(document_id=document_id).values_list(
+        "files", flat=True
+    ):
+        names.update(f["name"] for f in files)
+    return names
 
 
 class DocumentFile(models.Model):
@@ -485,21 +511,24 @@ class DocumentFile(models.Model):
 @receiver(post_delete, sender=DocumentFile)
 def _delete_rescue_document_file(sender, instance, **kwargs):
     """Remove the storage object when a DocumentFile row is deleted
-    (including the delete+recreate upsert on re-upload below). A file the document's on-time
-    snapshot refers to stays; ``_delete_snapshot_files`` removes it with the document."""
-    document = TeamDocument.objects.filter(pk=instance.document_id).only("on_time_snapshot").first()
-    if document is not None and instance.file.name in document.snapshot_file_names():
+    (including the delete+recreate upsert on re-upload below). A file any kept version
+    refers to stays; ``_delete_version_files`` removes it with the last version."""
+    if instance.file.name in _version_file_names(instance.document_id):
         return
     delete_storage_file_on_commit(instance.file, "rescue document file")
 
 
-@receiver(post_delete, sender=TeamDocument)
-def _delete_snapshot_files(sender, instance, **kwargs):
-    """The document is gone, so its on-time snapshot is too: remove the files it kept."""
-    for entry in (instance.on_time_snapshot or {}).get("files", []):
-        delete_storage_file_on_commit(
-            DocumentFile(file=entry["name"]).file, "rescue document snapshot file"
-        )
+@receiver(post_delete, sender=TeamDocumentVersion)
+def _delete_version_files(sender, instance, **kwargs):
+    """A version is gone (its document was deleted): remove the files nothing else refers to."""
+    still_used = _version_file_names(instance.document_id) | set(
+        DocumentFile.objects.filter(document_id=instance.document_id).values_list("file", flat=True)
+    )
+    for entry in instance.files:
+        if entry["name"] not in still_used:
+            delete_storage_file_on_commit(
+                DocumentFile(file=entry["name"]).file, "rescue document version file"
+            )
 
 
 def rescue_document_answer_image_path(instance, filename):
@@ -1069,25 +1098,21 @@ def _render_blocks(config, document, errors=None, answers=None):
     return rendered
 
 
-def render_on_time_blocks(config, document):
-    """The on-time version (Q13) shaped like ``_render_blocks``, for hosts and reviewers, or
-    None when no on-time version was replaced. Each file points at the live row of its
-    question; ``DocumentFileServeView`` swaps in the kept storage object for ``?on_time=1``."""
-    snapshot = document.on_time_snapshot if document.pk else None
-    if not snapshot:
-        return None
+def render_version_blocks(config, document, version):
+    """One kept version shaped like ``_render_blocks``, for hosts and reviewers. Each file
+    points at the live row of its question (that is what the review download URL takes);
+    ``DocumentFileServeView`` swaps in the version's storage object for ``?version=<pk>``."""
     live = {f.question_id: f for f in document.files.all()}
-    kept = {f["question_id"]: f for f in snapshot.get("files", [])}
     blocks = []
     for block in config.blocks:
         questions = []
         for question in block.get("questions", []):
             qid = question["question_id"]
-            entry = kept.get(qid)
+            entry = version.file_for(qid)
             questions.append(
                 {
                     **question,
-                    "answer": snapshot.get("answers", {}).get(qid, ""),
+                    "answer": version.answers.get(qid, ""),
                     "file": (
                         {"pk": live[qid].pk, "original_name": entry["original_name"]}
                         if entry and qid in live
@@ -1097,11 +1122,7 @@ def render_on_time_blocks(config, document):
                 }
             )
         blocks.append({**block, "questions": questions})
-    deadline = snapshot.get("deadline")
-    return {
-        "blocks": blocks,
-        "deadline": datetime.fromisoformat(deadline) if deadline else None,
-    }
+    return blocks
 
 
 def saved_message(tournament, deadline, marked_late, now):
@@ -1329,13 +1350,14 @@ class RescueDocumentFormView(TeamPortalMixin, View):
         marked_late = False
         with transaction.atomic():
             fields = ["answers", "submitted_at"]
+            staff = self.staff_can(Cap.DOCS_CONFIGURE)
+            if document.submitted_at and not document.versions.exists():
+                # A hand-in saved before versions were kept: keep it as the first version.
+                document.record_version(late=document.late, at=document.submitted_at)
             # A hand-in after the deadline is accepted (``accept_late``) and marked late,
-            # with the host's penalty if any. Staff edits are never late.
-            if not self.staff_can(Cap.DOCS_CONFIGURE) and document.is_late(config, at=now):
+            # with the host's penalty if any. Staff edits are never marked late.
+            if not staff and document.is_late(config, at=now):
                 marked_late = True
-                # The first late save replaces the on-time version: keep a copy of it first.
-                if document.keep_on_time_version(deadline=deadline):
-                    fields.append("on_time_snapshot")
                 document.late = True
                 document.penalty_percent = max(
                     document.penalty_percent, config.late_penalty_percent
@@ -1349,6 +1371,13 @@ class RescueDocumentFormView(TeamPortalMixin, View):
                 DocumentFile.objects.create(
                     document=document, question_id=qid, file=upload, original_name=upload.name
                 )
+            document.record_version(
+                saved_by=self.request.user
+                if staff and self.request.user.is_authenticated
+                else None,
+                late=document.is_late(config, at=now),
+                at=now,
+            )
 
         messages.success(request, saved_message(self.tournament, deadline, marked_late, now))
         return redirect(self._done_url())

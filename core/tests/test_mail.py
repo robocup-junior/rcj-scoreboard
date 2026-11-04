@@ -497,7 +497,9 @@ def test_detail_view_404s_for_other_tournaments_row(host_client, tournament):
 # ---------------------------------------------------------------------------
 
 
-def test_template_list_shows_system_and_tournament_templates(host_client, tournament):
+def test_template_list_shows_system_and_tournament_templates(
+    host_client, tournament, system_mail_templates
+):
     MailTemplateFactory(tournament=tournament, name="My Custom Template")
 
     resp = host_client.get(_template_list_url(tournament))
@@ -535,7 +537,7 @@ def test_template_edit_view_updates_own_tournament_template(host_client, tournam
     assert template.name == "New Name"
 
 
-def test_template_edit_view_blocks_system_template(host_client, tournament):
+def test_template_edit_view_blocks_system_template(host_client, tournament, system_mail_templates):
     system_template = MailTemplate.objects.filter(is_system=True).first()
     assert system_template is not None
 
@@ -559,7 +561,9 @@ def test_template_delete_view_deletes_own_tournament_template(host_client, tourn
     assert not MailTemplate.objects.filter(pk=template.pk).exists()
 
 
-def test_template_delete_view_blocks_system_template(host_client, tournament):
+def test_template_delete_view_blocks_system_template(
+    host_client, tournament, system_mail_templates
+):
     system_template = MailTemplate.objects.filter(is_system=True).first()
     assert system_template is not None
 
