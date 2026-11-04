@@ -260,6 +260,7 @@ LOCKED = frozenset(
         "materials:review_team",
         "materials:team_material",
         "materials:team_material_upload_image",
+        "materials:team_portal_calendar",
         "rescue:document_config",
         "rescue:document_config_teams",
         "rescue:document_review_config",
