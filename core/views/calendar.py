@@ -24,6 +24,7 @@ from django.views.generic import TemplateView
 from core.archive_views import TournamentLockedPostMixin
 from core.availability import diff, digest, paint
 from core.calendar import CalendarContext, build_calendar
+from core.calendar_component import app_page_context
 from core.forms.calendar import CalendarPaintForm
 from core.mixins import CapabilityRequiredMixin
 from core.models import Field, Stage
@@ -57,11 +58,26 @@ def stage_cleaner(tournament):
     return clean
 
 
+#: Query parameters that keep the page on the classic renderer: painting a table's playing
+#: times, placing a picked match from its slot list. The new calendar does neither.
+CLASSIC_PARAMS = ("paint", "pick", "classic")
+
+
 class CalendarView(CapabilityRequiredMixin, TemplateView):
-    """Anyone who may see a schedule somewhere; what they see is cut to their leagues."""
+    """The tournament calendar (the new page, ``calendar/app.html``): days by tables, events,
+    chip filters, drag and drop, blocks, selection and a list view. Anyone who may see a
+    schedule somewhere; what they see is cut to their leagues. ``?paint=`` and ``?pick=`` (and
+    ``?classic=1``) still render the classic page, which those two jobs are built on."""
 
     required_caps = Cap.SCHEDULE_VIEW
     template_name = "calendar/page.html"
+
+    @cached_property
+    def classic(self) -> bool:
+        return any(name in self.request.GET for name in CLASSIC_PARAMS)
+
+    def get_template_names(self):
+        return [self.template_name if self.classic else "calendar/app.html"]
 
     @cached_property
     def filter_spec(self) -> FilterSpec:
@@ -197,7 +213,7 @@ class CalendarView(CapabilityRequiredMixin, TemplateView):
         return "?" + urlencode({k: v for k, v in params.items() if v is not None})
 
     def block_add_url(self) -> str | None:
-        """Where a tick on the time ruler starts a new block (day view; anyone who can add one)."""
+        """Where a tick on the time ruler starts a new event (day view; anyone who can add one)."""
         if self.view_name == "week" or self.tournament.is_archived:
             return None
         editable = Cap.TOURNAMENT_SETTINGS in self.staff.caps() or any(
@@ -206,9 +222,23 @@ class CalendarView(CapabilityRequiredMixin, TemplateView):
         if not editable:
             return None
         params = {"date": self.day.isoformat(), "next": self.request.get_full_path()}
-        return self.url("tournament:event_block_create") + "?" + urlencode(params)
+        return self.url("tournament:team_event_create") + "?" + urlencode(params)
 
     def get_context_data(self, **kwargs):
+        if not self.classic:
+            return self.app_context(**kwargs)
+        return self.classic_context(**kwargs)
+
+    def app_context(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx.update(
+            app_page_context(
+                self.tournament, self.staff, self.request.GET, self.request.get_full_path()
+            )
+        )
+        return ctx
+
+    def classic_context(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         values = self.filter_state.values
         league = values.get("league")

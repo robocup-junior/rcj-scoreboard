@@ -6,7 +6,7 @@ import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
 
-from core.models import EventBlock, StaffGrant, Stage, Team, Tournament, TournamentMembership
+from core.models import StaffGrant, Stage, Team, Tournament, TournamentMembership
 from core.setup_copy import copy_setup
 from core.tests.factories import (
     FieldFactory,
@@ -84,7 +84,7 @@ def source():
         FieldAvailability.objects.create(
             field=table, date=D(2025, 7, day), starts_at=datetime.time(9), ends_at=datetime.time(17)
         )
-    EventBlock.objects.create(
+    make_event_block(
         tournament=t,
         name="Opening",
         date=D(2025, 7, 1),
@@ -163,14 +163,19 @@ def test_the_setup_is_copied_and_remapped(source):
         D(2026, 8, 11),
         D(2026, 8, 12),
     ]
-    opening, awards = target.event_blocks.order_by("date")
-    assert (opening.name, opening.date, opening.grid_after, list(opening.leagues.all())) == (
+    opening, awards = target.team_events.order_by("starts_at")
+    assert (
+        opening.name,
+        opening.starts_at.date(),
+        opening.grid_after,
+        list(opening.leagues.all()),
+    ) == (
         "Opening",
         D(2026, 8, 10),
         "restart",
         [],
     )
-    assert (awards.date, list(awards.leagues.all())) == (D(2026, 8, 12), [sir])
+    assert (awards.starts_at.date(), list(awards.leagues.all())) == (D(2026, 8, 12), [sir])
     assert (sir.inspection_profile.category, sir.inspection_profile.robots_per_team) == (
         "infrared",
         2,
@@ -202,7 +207,7 @@ def test_a_block_of_several_leagues_keeps_all_of_them_in_the_copy(source):
     )
     target = _target()
     copy_setup(source, target)
-    copied = target.event_blocks.get(name="Joint briefing")
+    copied = target.team_events.get(name="Joint briefing")
     assert sorted(copied.leagues.values_list("abbrev", flat=True)) == sorted(
         lg.abbrev for lg in both
     )
@@ -226,7 +231,7 @@ def test_nothing_personal_or_recorded_is_copied(source):
 def test_days_beyond_the_new_tournament_are_dropped_and_reported(source):
     target = TournamentFactory(slug="short", start_date=D(2026, 8, 10), end_date=D(2026, 8, 11))
     report = copy_setup(source, target)
-    assert target.event_blocks.count() == 1  # day 3's awards block is gone
+    assert target.team_events.count() == 1  # day 3's awards block is gone
     assert target.fields.get().availability.count() == 2
     assert any("event block" in d for d in report.dropped)
     assert any("table window" in d for d in report.dropped)
@@ -268,7 +273,7 @@ def test_every_copied_row_reaches_the_audit_log(source):
         "soccerstageconfig",
         "field",
         "fieldavailability",
-        "eventblock",
+        "teamevent",
     } <= labels
 
 

@@ -14,7 +14,7 @@ from django.utils import timezone
 from core.ical import links
 from core.ical.export import ExportItem, build_calendar, etag_for
 from core.ical_models import CalendarExportLink
-from core.models import EventBlock, Stage
+from core.models import Stage
 from core.tests.factories import (
     LeagueFactory,
     StageFactory,
@@ -100,7 +100,7 @@ def league_link(tournament, league):
 
 def test_event_feed_lists_matches_and_blocks(world):
     t = world["tournament"]
-    EventBlock.objects.create(
+    make_event_block(
         tournament=t,
         name="Opening",
         date=t.start_date,
@@ -135,7 +135,7 @@ def test_league_feed_has_only_that_league(world):
 def test_league_feed_has_global_blocks_and_its_own_but_not_other_leagues_blocks(world):
     t = world["tournament"]
     common = {"tournament": t, "date": t.start_date, "kind": "info", "grid_after": ""}
-    EventBlock.objects.create(name="Global", starts_at=dt.time(8), ends_at=dt.time(9), **common)
+    make_event_block(name="Global", starts_at=dt.time(8), ends_at=dt.time(9), **common)
     make_event_block(
         name="Mine", starts_at=dt.time(8), ends_at=dt.time(9), league=world["league"], **common
     )

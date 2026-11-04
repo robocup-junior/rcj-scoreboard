@@ -1,15 +1,46 @@
-"""Team events: interviews, technical challenges, presentations (#435).
+"""Calendar events: one model for everything on the calendar that is not a game (#435, #388).
 
-A team event is something a team (or a whole league) attends that is not a game: it has a
-time, a place and who it is for. It is *not* an ``EventBlock`` (a day-level note with no
-teams, #388). Hosts and committees write events through ``core.team_events``, which takes
-the tournament lock; the model only holds the rules that hold for every row.
+An event has a time, a place, a kind (interview, briefing, lunch, blocked period, ...) and a
+**scope**: who it is for. The scope is any combination of disciplines, leagues, single teams
+and groups of teams; nothing selected means the whole competition. It replaces the two old
+kinds of event (the day-level ``EventBlock`` and the team-bound ``TeamEvent``). The class keeps
+the name ``TeamEvent`` (and its table) so the history of the chain's migrations stays intact.
+
+Warnings follow the scope: an event warns (amber, soft) for the matches of the teams in its
+scope that overlap it, unless it is "info only". The venue-level kinds (blocked period, soft
+block, lunch window, info note) are about the venue's day rather than about teams: they
+keep their league-wide behaviour in auto-place and never invite or notify anyone.
+
+Hosts and committees write events through ``core.team_events``, which takes the tournament
+lock; the model only holds the rules that hold for every row.
 """
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
+from django.db.models.signals import m2m_changed, pre_delete
+from django.dispatch import receiver
 
 from core.models import Field, League, Team, Tournament
+
+KIND_VALUES = [
+    "interview",
+    "technical_challenge",
+    "presentation",
+    "recap",
+    "award",
+    "ceremony",
+    "briefing",
+    "other",
+    "blocked",
+    "lunch",
+    "soft",
+    "info",
+]
+#: Kinds about the venue's day, not about teams: they keep their league-wide behaviour in
+#: auto-place (``core.team_events.venue_blocks``), never invite or notify anyone, and warn
+#: nobody on their own.
+VENUE_KINDS = frozenset({"blocked", "lunch", "soft", "info"})
 
 
 class TeamEvent(models.Model):
@@ -19,7 +50,25 @@ class TeamEvent(models.Model):
         PRESENTATION = "presentation", "Presentation"
         RECAP = "recap", "Recap"
         AWARD = "award", "Award ceremony"
+        CEREMONY = "ceremony", "Ceremony"
+        BRIEFING = "briefing", "Briefing"
         OTHER = "other", "Other"
+        # The venue-level kinds (the old event blocks).
+        BLOCKED = "blocked", "Blocked period (nothing is placed)"
+        LUNCH = "lunch", "Lunch (soft window)"
+        SOFT = "soft", "Soft block (avoided, may be used with a warning)"
+        INFO = "info", "Note (no effect)"
+
+    class GridAfter(models.TextChoices):
+        RESTART = "restart", "Restart the grid at the end of the block"
+        KEEP = "keep", "Keep the day's rhythm"
+        CUSTOM = "custom", "Restart the grid at a time I choose"
+
+    class Discipline(models.TextChoices):
+        # Listed in this order everywhere (forms, filters, the scope picker).
+        RESCUE = "rescue", "Rescue"
+        ONSTAGE = "onstage", "OnStage"
+        SOCCER = "soccer", "Soccer"
 
     class Visibility(models.TextChoices):
         DRAFT = "draft", "Draft (staff only)"
@@ -49,6 +98,14 @@ class TeamEvent(models.Model):
         help_text="Only for an event that uses a table games are played on: that table is "
         "then busy for the event's time.",
     )
+    # The scope. Any combination; all three empty means the whole competition.
+    disciplines = models.CharField(
+        max_length=40,
+        blank=True,
+        default="",
+        help_text="Comma-separated Discipline values: every team of the leagues of these "
+        "disciplines.",
+    )
     leagues = models.ManyToManyField(
         League,
         blank=True,
@@ -59,7 +116,23 @@ class TeamEvent(models.Model):
         Team,
         blank=True,
         related_name="team_events",
-        help_text="Single teams, besides the leagues above.",
+        help_text="One team, or a group of teams, besides the scope above.",
+    )
+    info_only = models.BooleanField(
+        default=False,
+        help_text="Info only: the event never warns and auto-place ignores it.",
+    )
+    grid_after = models.CharField(
+        max_length=10,
+        choices=GridAfter.choices,
+        blank=True,
+        default="",
+        help_text="Blocked periods only: where the slot grid continues once the block ends.",
+    )
+    custom_start = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="Where the grid restarts. Only with a custom restart.",
     )
     # The people running the event are linked records, so it shows on their own schedule.
     staff_referees = models.ManyToManyField(
@@ -105,17 +178,26 @@ class TeamEvent(models.Model):
                 name="core_teamevent_ends_after_start",
             ),
             models.CheckConstraint(
-                condition=models.Q(
-                    kind__in=[
-                        "interview",
-                        "technical_challenge",
-                        "presentation",
-                        "recap",
-                        "award",
-                        "other",
-                    ]
-                ),
+                condition=models.Q(kind__in=KIND_VALUES),
                 name="core_teamevent_kind_valid",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(kind="blocked", grid_after__in=["restart", "keep", "custom"])
+                    | (~models.Q(kind="blocked") & models.Q(grid_after=""))
+                ),
+                name="core_teamevent_grid_after_only_when_blocked",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(
+                        grid_after="custom",
+                        custom_start__isnull=False,
+                        custom_start__gte=models.F("ends_at"),
+                    )
+                    | (models.Q(custom_start__isnull=True) & ~models.Q(grid_after="custom"))
+                ),
+                name="core_teamevent_custom_start_when_custom",
             ),
             models.CheckConstraint(
                 condition=models.Q(visibility__in=["draft", "teams", "public"]),
@@ -144,3 +226,79 @@ class TeamEvent(models.Model):
         if self.place:
             return self.place
         return self.field.name if self.field_id else ""
+
+    # --- Scope -------------------------------------------------------------------------
+
+    @property
+    def discipline_list(self) -> list[str]:
+        return [d for d in self.disciplines.split(",") if d]
+
+    @property
+    def is_venue(self) -> bool:
+        return self.kind in VENUE_KINDS
+
+    @property
+    def warns(self) -> bool:
+        """Does the event warn (and does auto-place avoid it) for its teams' matches? Venue
+        kinds have their own league-wide handling; "info only" never warns."""
+        return not self.info_only and not self.is_venue
+
+    @property
+    def is_competition_wide(self) -> bool:
+        """Nothing selected: the whole competition. Reads the prefetch cache when there is one."""
+        return not (self.disciplines or self.leagues.all() or self.teams.all())
+
+    def clean(self):
+        super().clean()
+        errors = {}
+        known = {d.value for d in self.Discipline}
+        if any(d not in known for d in self.discipline_list):
+            errors["disciplines"] = "Unknown discipline."
+        if self.kind == self.Kind.BLOCKED:
+            if not self.grid_after:
+                errors["grid_after"] = "Choose where the grid continues after this block."
+        elif self.grid_after:
+            errors["grid_after"] = "Only blocked periods have a grid restart."
+        if self.grid_after == self.GridAfter.CUSTOM:
+            if self.custom_start is None:
+                errors["custom_start"] = "Enter the time the grid restarts."
+            elif self.ends_at and self.custom_start < self.ends_at:
+                errors["custom_start"] = "The grid cannot restart before the block ends."
+        elif self.custom_start is not None:
+            errors["custom_start"] = "Only a custom restart has a start time."
+        if errors:
+            raise ValidationError(errors)
+
+
+@receiver(m2m_changed, sender=TeamEvent.leagues.through)
+def _validate_event_leagues(sender, instance, action, pk_set, reverse, **kwargs):
+    if action != "pre_add" or not pk_set or reverse:
+        return
+    outside = League.objects.filter(pk__in=pk_set).exclude(tournament_id=instance.tournament_id)
+    if outside.exists():
+        names = ", ".join(sorted(lg.name for lg in outside))
+        raise ValueError(f"Cannot scope an event to leagues of another tournament: {names}")
+
+
+def _delete_events_scoped_only_to(**scope):
+    """An event whose whole scope is the row being deleted goes with it: losing its only
+    league or team must not widen it into an event for the whole competition."""
+    ((name, row),) = scope.items()
+    for event in TeamEvent.objects.filter(**{name: row}).prefetch_related("leagues", "teams"):
+        if event.disciplines:
+            continue
+        leagues = {lg.pk for lg in event.leagues.all()}
+        teams = {t.pk for t in event.teams.all()}
+        only = {"leagues": (leagues, teams), "teams": (teams, leagues)}[name]
+        if only[0] == {row.pk} and not only[1]:
+            event.delete()
+
+
+@receiver(pre_delete, sender=League)
+def _delete_events_of_a_deleted_league(sender, instance, **kwargs):
+    _delete_events_scoped_only_to(leagues=instance)
+
+
+@receiver(pre_delete, sender=Team)
+def _delete_events_of_a_deleted_team(sender, instance, **kwargs):
+    _delete_events_scoped_only_to(teams=instance)

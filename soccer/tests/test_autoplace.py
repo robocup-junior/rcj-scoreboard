@@ -40,13 +40,13 @@ pytestmark = pytest.mark.django_db
 def no_rest(tournament):
     """The placement tests below predate the rest rule; rest has its own tests."""
     template = tournament.schedule_template
-    template.rest_free_slots = 0
+    template.rest_threshold_minutes = 0
     template.save()
 
 
 def with_rest(tournament, slots=1):
     template = tournament.schedule_template
-    template.rest_free_slots = slots
+    template.rest_threshold_minutes = slots * 25
     template.save()
 
 
@@ -744,18 +744,19 @@ def test_rest_zero_turns_the_rule_off(tournament, league, field, ref):
 
 
 def test_a_lunch_window_keeps_a_free_slot_for_the_team_and_the_referee(tournament, league):
-    from core.models import EventBlock
+    from core.models import TeamEvent
+    from core.tests.factories import make_event_block
 
     slot_25(tournament)
     with_rest(tournament, 0)
     open_field(tournament, start=datetime.time(9), end=datetime.time(13))
-    EventBlock.objects.create(
+    make_event_block(
         tournament=tournament,
         name="Lunch",
         date=tournament.start_date,
         starts_at=datetime.time(10),
         ends_at=datetime.time(11),
-        kind=EventBlock.Kind.LUNCH,
+        kind=TeamEvent.Kind.LUNCH,
     )
     stage = StageFactory(league=league)
     team = TeamFactory(league=league)
@@ -780,18 +781,19 @@ def test_a_lunch_window_keeps_a_free_slot_for_the_team_and_the_referee(tournamen
 
 
 def test_the_report_names_people_who_miss_lunch(tournament, league):
-    from core.models import EventBlock
+    from core.models import TeamEvent
+    from core.tests.factories import make_event_block
 
     slot_25(tournament)
     with_rest(tournament, 0)
     open_field(tournament, start=datetime.time(10), end=datetime.time(11))
-    EventBlock.objects.create(
+    make_event_block(
         tournament=tournament,
         name="Lunch",
         date=tournament.start_date,
         starts_at=datetime.time(10),
         ends_at=datetime.time(11),
-        kind=EventBlock.Kind.LUNCH,
+        kind=TeamEvent.Kind.LUNCH,
     )
     stage = StageFactory(league=league)
     team = TeamFactory(league=league, name="Busy Bees")
@@ -808,19 +810,20 @@ def test_a_referee_who_would_lose_their_lunch_gap_is_passed_over_for_one_who_kee
     tournament, league
 ):
     """Lunch keeping outranks the even-workload tie-break when picking referees (#388)."""
-    from core.models import EventBlock
+    from core.models import TeamEvent
+    from core.tests.factories import make_event_block
 
     slot_25(tournament)
     with_rest(tournament, 0)
     lunch_field = open_field(tournament, start=datetime.time(9, 50), end=datetime.time(11, 5))
     morning_field = open_field(tournament, start=datetime.time(9), end=datetime.time(10, 15))
-    EventBlock.objects.create(
+    make_event_block(
         tournament=tournament,
         name="Lunch",
         date=tournament.start_date,
         starts_at=datetime.time(10),
         ends_at=datetime.time(11, 5),
-        kind=EventBlock.Kind.LUNCH,
+        kind=TeamEvent.Kind.LUNCH,
     )
     stage = StageFactory(league=league)
     busy_morning = eligible_referee(league, first_name="Early", last_name="Bird")
@@ -846,18 +849,19 @@ def test_a_referee_who_would_lose_their_lunch_gap_is_passed_over_for_one_who_kee
 
 
 def test_a_lunch_block_shorter_than_a_slot_is_judged_by_its_own_length(tournament, league):
-    from core.models import EventBlock
+    from core.models import TeamEvent
+    from core.tests.factories import make_event_block
 
     slot_25(tournament)
     with_rest(tournament, 0)
     open_field(tournament, start=datetime.time(9), end=datetime.time(10))
-    EventBlock.objects.create(
+    make_event_block(
         tournament=tournament,
         name="Lunch",
         date=tournament.start_date,
         starts_at=datetime.time(12),
         ends_at=datetime.time(12, 15),
-        kind=EventBlock.Kind.LUNCH,
+        kind=TeamEvent.Kind.LUNCH,
     )
     stage = StageFactory(league=league)
     pending_match(
@@ -875,18 +879,19 @@ def test_a_lunch_block_shorter_than_a_slot_is_judged_by_its_own_length(tournamen
 
 
 def _short_lunch(tournament, league, field_start=datetime.time(11, 35)):
-    from core.models import EventBlock
+    from core.models import TeamEvent
+    from core.tests.factories import make_event_block
 
     slot_25(tournament)
     with_rest(tournament, 0)
     open_field(tournament, start=field_start, end=datetime.time(13))
-    EventBlock.objects.create(
+    make_event_block(
         tournament=tournament,
         name="Lunch",
         date=tournament.start_date,
         starts_at=datetime.time(12),
         ends_at=datetime.time(12, 15),
-        kind=EventBlock.Kind.LUNCH,
+        kind=TeamEvent.Kind.LUNCH,
     )
     return StageFactory(league=league)
 
@@ -910,19 +915,20 @@ def test_a_team_keeps_the_gap_of_a_lunch_block_shorter_than_a_slot(tournament, l
 
 
 def test_a_referee_who_would_lose_a_short_lunch_gap_is_picked_last(tournament, league):
-    from core.models import EventBlock
+    from core.models import TeamEvent
+    from core.tests.factories import make_event_block
 
     slot_25(tournament)
     with_rest(tournament, 0)
     # The only slot is 12:10-12:35, which cuts into the 20-minute lunch block (12:00-12:20).
     open_field(tournament, start=datetime.time(12, 10), end=datetime.time(12, 35))
-    EventBlock.objects.create(
+    make_event_block(
         tournament=tournament,
         name="Lunch",
         date=tournament.start_date,
         starts_at=datetime.time(12),
         ends_at=datetime.time(12, 20),
-        kind=EventBlock.Kind.LUNCH,
+        kind=TeamEvent.Kind.LUNCH,
     )
     stage = StageFactory(league=league)
     other = StageFactory(league=league)

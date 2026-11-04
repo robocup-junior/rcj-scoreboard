@@ -1,6 +1,7 @@
 """The warning registry, the two confirmation levels (M-C4b) and the shared confirm include."""
 
 import datetime
+import html
 import pathlib
 
 import pytest
@@ -39,6 +40,8 @@ def _double_booking(stage):
     """A team's 09:00 match on one field, and a second match of the same team to place."""
     tournament = stage.league.tournament
     slot_25(tournament)
+    tournament.schedule_template.rest_threshold_minutes = 25  # one slot, as these tests count
+    tournament.schedule_template.save(update_fields=["rest_threshold_minutes"])
     first_field = open_field(tournament)
     second_field = open_field(tournament)
     first = scheduled_match(stage, start=at(tournament, 9), field=first_field)
@@ -90,7 +93,7 @@ def test_the_sentences_are_not_kept_by_hand_anywhere_else():
     """A sentence that lives in the registry is not retyped in a module or a template."""
     root = pathlib.Path(__file__).resolve().parents[2]
     needles = [
-        "would be below minimum rest",
+        "would be dangerously close",
         "is an unaligned slot",
         "is during a blocked period",
         "is already used by another match at this time",
@@ -166,10 +169,10 @@ def test_an_amber_confirmation_never_saves_a_red_warning(host_client, stage):
 
 def test_red_and_amber_together_need_the_red_button_once(host_client, stage):
     tournament, field, first, second = _double_booking(stage)
-    # 09:25 would be below minimum rest for the team (amber) and, at 09:10, overlap (red).
+    # 09:25 would be dangerously close for the team (amber) and, at 09:10, overlap (red).
     template = tournament.schedule_template
-    template.rest_free_slots = 1
-    template.save(update_fields=["rest_free_slots"])
+    template.rest_threshold_minutes = 25
+    template.save(update_fields=["rest_threshold_minutes"])
     url, _s, _r = _urls(stage, second)
     response = host_client.post(url, _form(second, field, 9, 10))
     assert response.context["schedule_level"] == registry.RED
@@ -301,7 +304,7 @@ def test_the_include_renders_amber_and_red_buttons_from_one_template():
     assert 'name="confirm_red"' in red and "btn-danger" in red
     assert f"Place it anyway{registry.RED_BUTTON_SUFFIX}" in red
     legend = render_to_string("soccer/_warning_confirm.html", {"part": "legend"})
-    assert registry.legend() in legend
+    assert html.escape(registry.legend()) in legend
 
 
 def test_a_confirmed_red_override_is_found_in_the_stored_schedule_scan(stage):

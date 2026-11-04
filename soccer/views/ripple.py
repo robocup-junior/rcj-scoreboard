@@ -25,7 +25,7 @@ from soccer.views.schedule import stage_schedule_url
 
 
 def _kind_lines(result) -> list[str]:
-    """One line per warning kind in the preview: "Team below minimum rest: 2"."""
+    """One line per warning kind in the preview: "Dangerously close to the team's previous/next match: 2"."""
     counts: dict[str, int] = {}
     for collision in result.collisions:
         counts[collision.kind] = counts.get(collision.kind, 0) + 1

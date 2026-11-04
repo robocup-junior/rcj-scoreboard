@@ -72,15 +72,12 @@ def test_action_confirm_pages_use_the_bar(host_client, swiss_stage, name):
     assert 'class="form-actions"' not in html
 
 
-def test_entry_list_bar_is_generate_fixtures(host_client, swiss_stage):
+def test_entry_list_bar_is_back_only_and_generate_is_in_the_fixtures_box(host_client, swiss_stage):
+    # The stage fixtures page keeps Generate on its fixtures box, not in the bottom bar.
     response = host_client.get(reverse("tournament:entry_list", kwargs=_kw(swiss_stage)))
     actions = _assert_flow_bar(response)
-    assert "btn-primary" in actions[-1]
-    # The header keeps no primary of its own.
-    header = (
-        response.content.decode().split('class="main-head-actions"')[1].split("page-actions")[0]
-    )
-    assert "btn-primary" not in header
+    assert len(actions) == 1
+    assert 'id="fx-generate-btn"' in response.content.decode()
 
 
 def test_field_detail_bar(host_client, tournament, league):
