@@ -71,10 +71,13 @@ def opponent_of(match, team_id) -> tuple[str, bool]:
 @provider
 def soccer_team_items(tournament) -> list[Item]:
     from soccer.models import Match
+    from soccer.published import published_view
 
     # Notifications only ever concern published matches (2026-11-03): unpublishing makes an
     # item "gone", which the planner already tells a person about once.
-    matches = (
+    # The published snapshot, not the working values: a plain save changes nothing here, so no
+    # notice; publishing the changes does (2026-11-04).
+    matches = published_view(
         Match.objects.published()
         .filter(stage__league__tournament=tournament, is_bye=False)
         .select_related("field", "home_team", "away_team")
@@ -108,8 +111,9 @@ def soccer_team_items(tournament) -> list[Item]:
 @provider
 def soccer_referee_items(tournament) -> list[Item]:
     from soccer.models import MatchReferee
+    from soccer.published import published_view
 
-    rows = (
+    rows = list(
         MatchReferee.objects.filter(
             match__stage__league__tournament=tournament,
             referee__active=True,
@@ -119,8 +123,9 @@ def soccer_referee_items(tournament) -> list[Item]:
         .select_related("match__field", "match__home_team", "match__away_team")
     )
     items = []
+    views = {v.pk: v for v in published_view([r.match for r in rows])}
     for row in rows:
-        match = row.match
+        match = views[row.match_id]
         home = match.home_team.name if match.home_team else match.home_placeholder or "TBD"
         away = match.away_team.name if match.away_team else match.away_placeholder or "TBD"
         items.append(

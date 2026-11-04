@@ -322,6 +322,7 @@ class StageScheduleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
                 selected_count=sum(row["selected"] for row in rows),
                 unscheduled_count=sum(row["match"].is_unscheduled for row in rows),
                 needs_referee_count=sum(row["needs_referee"] for row in rows),
+                changes_count=sum(row["match"].publish_state == "changed" for row in rows),
             ),
             status=status,
         )

@@ -28,6 +28,16 @@
     Teams, notifications and calendar feeds see published matches only{% if tournament.is_public %}, and so does the public schedule{% else %}; the public schedule needs the tournament to be public{% endif %}.
     Standings and results are public whatever is selected here.
   </p>
+  <p class="text-muted">
+    A published match keeps the times, table and teams it was published with. Changes you save
+    elsewhere stay unpublished (marked below) until you publish them; only then are teams and
+    followers told.
+  </p>
+  {% if tournament_changes_count %}
+    <div class="alert alert-warning" role="status" data-unpublished-changes>
+      <strong>{{ tournament_changes_count }} match{{ tournament_changes_count|pluralize:"es" }} {{ tournament_changes_count|pluralize:"has,have" }} unpublished changes</strong>{% if tournament_changes_count != changes_count %} ({{ changes_count }} in this stage){% endif %}.
+    </div>
+  {% endif %}
   {% if not sections %}
     <div class="panel"><div class="panel-empty">No matches in this stage yet.</div></div>
   {% else %}
@@ -37,11 +47,15 @@
       <button type="submit" name="action" value="publish" class="btn btn-primary">Publish selected</button>
       <button type="submit" name="action" value="unpublish" class="btn btn-outline-secondary">Unpublish selected</button>
       <button type="submit" name="action" value="republish" class="btn btn-outline-secondary" title="Mark the published matches as changed again">Republish selected</button>
+      <button type="submit" name="action" value="publish_changes_stage" class="btn btn-warning"{% if not changes_count %} disabled{% endif %}>Publish changes ({{ changes_count }})</button>
+      {% if tournament_changes_count != changes_count %}<button type="submit" name="action" value="publish_changes_tournament" class="btn btn-outline-secondary">Publish changes in the whole tournament ({{ tournament_changes_count }})</button>{% endif %}
       <button type="submit" name="action" value="hide_placeholders" class="btn btn-outline-secondary" title="Save the placeholder switches below">Save placeholder settings</button>
     </div>
     {% for title, rows in sections %}
       <div class="panel mb-3">
-        <div class="panel-head"><div class="panel-title">{{ title }}</div></div>
+        <div class="panel-head"><div class="panel-title">{{ title }}</div>
+          {% for index, round_title, count in round_changes %}{% if index == forloop.parentloop.counter0 and count %}<button type="submit" name="action" value="publish_changes_round_{{ index }}" class="btn btn-sm btn-warning">Publish changes ({{ count }})</button>{% endif %}{% endfor %}
+        </div>
         <table class="table align-middle mb-0">
           <thead>
             <tr>
@@ -57,7 +71,13 @@
               <td><span class="mono">{{ row.label }}</span> {{ row.home }} vs {{ row.away }}</td>
               <td>{% if m.scheduled_start %}{{ m.scheduled_start|date:"D H:i" }}{% else %}<span class="text-muted">no time yet</span>{% endif %}</td>
               <td>{% if m.field %}{{ m.field.name }}{% else %}<span class="text-muted">&ndash;</span>{% endif %}</td>
-              <td>{% if m.is_published %}<span class="pill ok">Published</span>{% else %}<span class="pill mute">Internal</span>{% endif %}</td>
+              <td>
+                {% if row.state == "changed" %}<span class="pill warn" data-publish-state="changed" title="Differs from what teams see: {{ m.unpublished_changes|join:', ' }}">Published, with unpublished changes</span>
+                  <div class="small text-muted">Changed: {{ m.unpublished_changes|join:", " }}. Teams see
+                    {% with p=row.published %}{% if p.scheduled_start %}{{ p.scheduled_start|date:"D H:i" }}{% else %}no time{% endif %}{% if p.field %}, {{ p.field.name }}{% endif %}, {{ p.home_label }} vs {{ p.away_label }}{% if p.status == "cancelled" %} (cancelled){% endif %}{% endwith %}.</div>
+                {% elif m.is_published %}<span class="pill ok" data-publish-state="published">Published</span>
+                {% else %}<span class="pill mute" data-publish-state="internal">Internal</span>{% endif %}
+              </td>
               <td>
                 <input type="hidden" name="row" value="{{ m.pk }}">
                 <label class="form-check mb-0"{% if not row.open_slot %} title="Only matters while a side has no team"{% endif %}>

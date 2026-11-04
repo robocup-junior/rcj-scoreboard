@@ -11,6 +11,7 @@
     <div><strong>{{ league.name }}</strong><p>{{ rows|length }} match{{ rows|length|pluralize:"es" }}{% if unscheduled_count %} <span class="soccer-needs-time">{{ unscheduled_count }} not scheduled</span>{% endif %}{% if needs_referee_count %} <span class="soccer-needs-time">{{ needs_referee_count }} need{{ needs_referee_count|pluralize:"s," }} a referee</span>{% endif %}</p></div>
     <p class="soccer-timezone">All times in <strong>{{ tournament.timezone }}</strong></p>
   </div>
+  {% include "soccer/_unpublished_banner.html" %}
   {% if schedule_errors %}
   <div class="soccer-error-summary" role="alert" tabindex="-1" data-schedule-errors>
     <h2>{% if schedule_stale %}The schedule has changed{% elif schedule_needs_confirm %}This needs your confirmation{% else %}The matches could not be shifted{% endif %}</h2>
@@ -34,7 +35,7 @@
           </div>
           <div class="soccer-fixture-time">{% if m.scheduled_start %}{% timezone tournament.timezone %}<time datetime="{{ m.scheduled_start|date:'c' }}">{{ m.scheduled_start|date:"H:i" }}</time><span>to {{ row.end|date:"H:i" }}</span>{% endtimezone %}{% elif m.is_unscheduled %}<strong class="soccer-missing">Not set</strong>{% else %}—{% endif %}</div>
           <div class="soccer-fixture-field"><span class="soccer-mobile-label">Field</span>{{ m.field.name|default:"Not set" }}</div>
-          <div class="soccer-fixture-teams"><span class="soccer-fixture-code">{{ m.code }}</span><h3>{{ m.home_label }} <span class="soccer-vs">vs</span> {{ m.away_label }}</h3><p>{% for assignment in m.match_referees.all %}{{ assignment.referee.first_name }} {{ assignment.referee.last_name }}{% if not forloop.last %}, {% endif %}{% empty %}No referees assigned{% endfor %}{% if row.needs_referee %} <strong class="soccer-missing" data-needs-referee>Needs a referee</strong>{% endif %}</p></div>
+          <div class="soccer-fixture-teams"><span class="soccer-fixture-code">{{ m.code }}</span>{% if m.publish_state == "changed" %} <span class="pill warn" data-publish-state="changed" title="Differs from what teams see: {{ m.unpublished_changes|join:', ' }}">Unpublished changes</span>{% elif m.publish_state == "internal" %} <span class="pill mute" data-publish-state="internal">Internal</span>{% endif %}<h3>{{ m.home_label }} <span class="soccer-vs">vs</span> {{ m.away_label }}</h3><p>{% for assignment in m.match_referees.all %}{{ assignment.referee.first_name }} {{ assignment.referee.last_name }}{% if not forloop.last %}, {% endif %}{% empty %}No referees assigned{% endfor %}{% if row.needs_referee %} <strong class="soccer-missing" data-needs-referee>Needs a referee</strong>{% endif %}</p></div>
           <div class="soccer-fixture-status">{% if m.is_unscheduled %}<a class="soccer-status" data-status="unscheduled" href="{{ row.url }}" aria-label="{{ m.code }} is not scheduled: schedule it">{{ m.status_label }}</a>{% else %}<span class="soccer-status" data-status="{{ m.status }}">{{ m.status_label }}</span>{% endif %}</div>
           <div class="soccer-fixture-action">{% if m.status == "scheduled" %}<a class="btn" href="{{ row.url }}" data-quick-edit-toggle aria-controls="editor-{{ m.pk }}" aria-expanded="false" aria-label="Schedule {{ m.code }}">Schedule<span aria-hidden="true"> ↓</span></a>{% endif %}</div>
         </div>

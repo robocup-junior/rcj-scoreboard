@@ -166,6 +166,9 @@ class StageProgressView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
             ),
             # Matches added to a published round wait for "Publish this one too?".
             prompts=publishing.pending_prompts(stage) if can_schedule else [],
+            changes_count=publishing.changed_count(self.tournament, stage=stage)
+            if can_schedule
+            else 0,
             # The one primary action, from the to-do engine (#386).
             todo_next=self._todo_next(),
             **kwargs,

@@ -8,18 +8,19 @@ from django.core.exceptions import ObjectDoesNotExist
 
 from core.ical.export import ExportItem, ExportRequest
 from soccer.models import Match
+from soccer.published import published_view
 from soccer.scheduling import effective_match_duration
 
 _FALLBACK_DURATION = dt.timedelta(minutes=20)
 
 
 def match_queryset(leagues):
-    """Placed, playable, published matches of ``leagues``: no byes, cancelled rows or
-    internal matches (the rule of ``core.team_schedule.team_schedule(public=True)``). One
-    query."""
-    return (
-        Match.objects.filter(stage__league__in=leagues, scheduled_start__isnull=False, is_bye=False)
-        .exclude(status=Match.Status.CANCELLED)
+    """Placed, playable, published matches of ``leagues`` as the public sees them (the published
+    snapshot): no byes, cancelled rows or internal matches (the rule of
+    ``core.team_schedule.team_schedule(public=True)``). A list; one query plus two for the
+    snapshot's teams and fields."""
+    rows = published_view(
+        Match.objects.filter(stage__league__in=leagues, is_bye=False)
         .published()
         .select_related(
             "stage__league__schedule_overrides",
@@ -29,6 +30,7 @@ def match_queryset(leagues):
             "field",
         )
     )
+    return [m for m in rows if m.scheduled_start is not None and m.status != Match.Status.CANCELLED]
 
 
 def duration_of(match) -> dt.timedelta:
@@ -59,7 +61,7 @@ def _referee_items(referee) -> list[ExportItem]:
         "match__stage__league__schedule_overrides",
         "match__stage__league__tournament__schedule_template",
     ):
-        match = assignment.match
+        match = published_view([assignment.match])[0]
         if (
             match.scheduled_start is None
             or match.is_bye

@@ -205,11 +205,15 @@ def test_placeholders_are_shown_by_default_and_hidden_per_match(world, host_clie
     host_client.post(page, {"action": "hide_placeholders", "row": [row.pk], "hide": [row.pk]})
     row.refresh_from_db()
     assert row.hide_placeholders
+    # A working change: teams keep seeing the published text until it is published.
+    assert title() == ["Soccer vs Winner SF1"]
+    publishing.publish_changes(world.t)
     assert title() == ["Soccer vs Opponent to be decided"]
     # Once the slot is filled, the team shows whatever the flag says.
     row.refresh_from_db()
     row.away_team = world.rival
     row.save()
+    publishing.publish_changes(world.t)
     assert title() == ["Soccer vs Rival"]
 
     host_client.post(page, {"action": "hide_placeholders", "row": [row.pk]})

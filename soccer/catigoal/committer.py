@@ -30,6 +30,8 @@ from core.models import (
 from core.team_events import write_imported_event
 from core.visibility import Visibility
 from soccer.models import Match, MatchReferee, Referee, SoccerStageConfig
+from soccer.published import PUBLISHED as PUBLISHED_STATE
+from soccer.published import snapshot_of
 
 from .dto import parse_duration
 from .plan import FIELD_NOT_USABLE, Action, ImportWarning, field_not_usable_message
@@ -402,8 +404,12 @@ def commit_plan(plan, params, *, actor):
                 incoming = {**fixture, **(result if completed else {})}
                 if refused:
                     warnings.append(_field_refused(pm, league))
+            in_step = obj.publish_state == PUBLISHED_STATE
             if _apply_changes(obj, incoming):
                 obj.external_ref = ext
+                if in_step:
+                    # The feed is public elsewhere: a synced match stays as published as it was.
+                    obj.published_snapshot = snapshot_of(obj)
                 obj.save()
                 counts[Action.UPDATE] += 1
                 continue
@@ -424,21 +430,21 @@ def commit_plan(plan, params, *, actor):
         code = f"{stage.league.abbrev}#{stage.order}:{pm.sequence:02d}" + (
             ":BYE" if pm.is_bye else ""
         )
-        new_objs.append(
-            Match(
-                stage=stage,
-                sequence=pm.sequence,
-                code=code,
-                is_bye=pm.is_bye,
-                version=0,
-                external_ref=ext,
-                # CatiGoal's feed is published: imported matches arrive published.
-                visibility=Visibility.PUBLISHED,
-                published_at=djtz.now(),
-                **fixture,
-                **result,
-            )
+        imported = Match(
+            stage=stage,
+            sequence=pm.sequence,
+            code=code,
+            is_bye=pm.is_bye,
+            version=0,
+            external_ref=ext,
+            # CatiGoal's feed is published: imported matches arrive published.
+            visibility=Visibility.PUBLISHED,
+            published_at=djtz.now(),
+            **fixture,
+            **result,
         )
+        imported.published_snapshot = snapshot_of(imported)
+        new_objs.append(imported)
         counts[Action.CREATE] += 1
     Match.objects.bulk_create(new_objs, batch_size=500)
     log_bulk(new_objs, action=LogEntry.Action.CREATE, actor=actor, changes_for=created_changes)

@@ -174,6 +174,9 @@ class Match(models.Model):
     # Set when a match was added to a round whose other matches are all published: the host
     # is asked "Publish this one too?" (see ``soccer.publishing``) until they answer.
     publish_prompt_pending = models.BooleanField(default=False)
+    # What teams and the public see (``soccer.published``): written on publish, cleared on
+    # unpublish. Staff can change the working values without touching it.
+    published_snapshot = models.JSONField(null=True, blank=True)
 
     version = models.PositiveIntegerField(default=0)
     external_ref = models.JSONField(default=dict, blank=True)
@@ -250,6 +253,8 @@ class Match(models.Model):
         return self.code or f"Match #{self.pk or '?'}"
 
     def save(self, *args, **kwargs):
+        if getattr(self, "_published_view", False):
+            raise RuntimeError("A published view of a match is read-only; save the real row.")
         self.clean()
         if self.pk is not None:
             self.version = (self.version or 0) + 1
@@ -272,6 +277,26 @@ class Match(models.Model):
     @property
     def is_published(self) -> bool:
         return self.visibility == Visibility.PUBLISHED
+
+    @property
+    def publish_state(self) -> str:
+        """``internal``, ``published`` or ``changed`` (published, with unpublished changes)."""
+        from soccer.published import publish_state
+
+        return publish_state(self)
+
+    @property
+    def publish_state_label(self) -> str:
+        from soccer.published import STATE_LABELS
+
+        return STATE_LABELS[self.publish_state]
+
+    @property
+    def unpublished_changes(self) -> list[str]:
+        """Names of the working values that differ from what is published."""
+        from soccer.published import differences
+
+        return differences(self)
 
     def side_label_for_teams(self, side: str) -> str:
         """The side as teams and the public see it: the team, else the placeholder text, or

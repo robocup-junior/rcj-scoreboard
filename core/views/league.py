@@ -42,10 +42,12 @@ from soccer.models import (
     Match,
     ScheduleTemplate,
 )
+from soccer.published import published_view
 from soccer.services.advance import advance_state
 
 #: How many upcoming matches the league-detail "Up next" panel shows.
 UPCOMING_MATCHES_LIMIT = 6
+_EPOCH = datetime.datetime.min.replace(tzinfo=datetime.UTC)
 
 
 def _window_minutes(starts_at, ends_at) -> int:
@@ -237,21 +239,40 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
         queue = Match.objects.filter(
             stage__league=self.league, status=Match.Status.SCHEDULED, is_bye=False
         )
-        if Cap.SCHEDULE_VIEW not in self.staff.caps(self.league):
-            # The page is public: only staff see internal matches in "Up next".
-            queue = queue.published()
-        upcoming = list(
-            queue.select_related("home_team", "away_team", "field", "stage").order_by(
-                F("scheduled_start").asc(nulls_last=True), "stage__order", "sequence"
-            )[:UPCOMING_MATCHES_LIMIT]
-        )
+        is_staff = Cap.SCHEDULE_VIEW in self.staff.caps(self.league)
+        if is_staff:
+            upcoming = list(
+                queue.select_related("home_team", "away_team", "field", "stage").order_by(
+                    F("scheduled_start").asc(nulls_last=True), "stage__order", "sequence"
+                )[:UPCOMING_MATCHES_LIMIT]
+            )
+            public_queue = None
+        else:
+            # The page is public: only published matches, as published (the snapshot), so the
+            # order is made here. Staff see the working values.
+            public_queue = [
+                m
+                for m in published_view(
+                    queue.published().select_related("home_team", "away_team", "field", "stage")
+                )
+                if m.status == Match.Status.SCHEDULED
+            ]
+            public_queue.sort(
+                key=lambda m: (
+                    m.scheduled_start is None,
+                    m.scheduled_start or _EPOCH,
+                    m.stage.order,
+                    m.sequence,
+                )
+            )
+            upcoming = public_queue[:UPCOMING_MATCHES_LIMIT]
         ctx["upcoming_matches"] = upcoming
         # Stage tags on each row are noise unless the queue spans several stages.
         ctx["upcoming_multistage"] = len({m.stage_id for m in upcoming}) > 1
         if Cap.SCHEDULE_VIEW in self.staff.caps(self.league):
             ctx["upcoming_total"] = sum(s.outstanding_count for s in summaries.values())
         else:
-            ctx["upcoming_total"] = queue.count()
+            ctx["upcoming_total"] = len(public_queue)
         return ctx
 
     def _format_suggestions_context(self) -> dict:

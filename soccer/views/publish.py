@@ -11,6 +11,7 @@ from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
 from core.roles import Cap
 from soccer import publishing
 from soccer.models import Match
+from soccer.published import CHANGED, published_view
 
 ACTION_LABELS = {
     publishing.PUBLISH: "Published",
@@ -19,9 +20,12 @@ ACTION_LABELS = {
 }
 
 
-def _row(match):
+def _row(match, published=None):
     return {
         "match": match,
+        "state": match.publish_state,
+        # What teams see now, for a match that differs from it.
+        "published": published,
         "label": match.code.partition(":")[2] or match.code,
         "home": match.home_label,
         "away": match.away_label,
@@ -35,13 +39,22 @@ class StagePublishView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMix
     required_caps = Cap.SCHEDULE_EDIT
 
     def get_context_data(self, **kwargs):
+        rounds = publishing.rounds_of(self.stage)
+        changed = [m for _title, matches in rounds for m in matches if m.publish_state == CHANGED]
+        seen = {v.pk: v for v in published_view(changed)}
         sections = [
-            (title, [_row(m) for m in matches])
-            for title, matches in publishing.rounds_of(self.stage)
+            (title, [_row(m, seen.get(m.pk)) for m in matches]) for title, matches in rounds
         ]
         flat = [row["match"] for _title, rows in sections for row in rows]
         return super().get_context_data(
             sections=sections,
+            # (index, title, changed count) per round: the buttons "Publish changes (N)".
+            round_changes=[
+                (i, title, sum(1 for row in rows if row["state"] == CHANGED))
+                for i, (title, rows) in enumerate(sections)
+            ],
+            changes_count=len(changed),
+            tournament_changes_count=publishing.changed_count(self.tournament),
             published_count=sum(1 for m in flat if m.is_published),
             internal_count=sum(1 for m in flat if not m.is_published),
             prompts=publishing.pending_prompts(self.stage),
@@ -50,6 +63,31 @@ class StagePublishView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMix
 
     def _back(self):
         return redirect(self.url("soccer:stage_publish", pk=self.stage.pk))
+
+    def _publish_changes(self, request, action):
+        """``publish_changes_stage``, ``publish_changes_tournament`` or ``publish_changes_round_<i>``:
+        copy the working values of the published matches that differ into what teams see."""
+        scope = action.removeprefix("publish_changes_")
+        kwargs = {"stage": self.stage}
+        if scope == "tournament":
+            kwargs = {}
+        elif scope.startswith("round_") and scope[6:].isdigit():
+            rounds = publishing.rounds_of(self.stage)
+            index = int(scope[6:])
+            if index >= len(rounds):
+                messages.error(request, "That round no longer exists.")
+                return
+            kwargs["match_ids"] = [m.pk for m in rounds[index][1]]
+        elif scope != "stage":
+            messages.error(request, "Choose what to publish.")
+            return
+        result = publishing.publish_changes(self.tournament, actor=request.user, **kwargs)
+        messages.success(
+            request,
+            f"Published the changes of {result.changed} match(es)."
+            if result.changed
+            else "No match has unpublished changes there.",
+        )
 
     def post(self, request, *args, **kwargs):
         action = request.POST.get("action", "")
@@ -75,6 +113,8 @@ class StagePublishView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMix
                     actor=request.user,
                 )
                 messages.success(request, f"Placeholder settings saved ({changed} changed).")
+            elif action.startswith("publish_changes"):
+                self._publish_changes(request, action)
             elif action in publishing.ACTIONS:
                 if not ids:
                     messages.error(request, "Select at least one match first.")

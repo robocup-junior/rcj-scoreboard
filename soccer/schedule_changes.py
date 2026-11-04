@@ -695,3 +695,36 @@ def overlapping_matches(placement):
         if field_collision or people_collision:
             collisions.append(other)
     return collisions
+
+
+def swap_match_slots(a, b, *, actor=None, confirmed_kinds=frozenset(), persist=True):
+    """Swap the slots (start, field and slot length) of two scheduled matches, as one operation.
+
+    Dropping a match onto another on the calendar swaps them instead of refusing (decided
+    2026-11-04). It is one ``change_schedule`` call: both matches move under the tournament lock
+    (so an archived tournament refuses), the usual checks run for both (each match is checked
+    against the other's old slot as free), both get an audit entry, and a stale version on either
+    refuses the whole swap. Referees stay with their matches, as in any reschedule. Nothing is
+    published: the working values change, the published snapshots do not
+    (``soccer.published``).
+
+    Both matches need a start and a field. ``persist=False`` only checks. Returns the placements.
+    """
+    if a.pk == b.pk:
+        raise ScheduleChangeError(["Pick two different matches to swap."])
+    if a.stage.league.tournament_id != b.stage.league.tournament_id:
+        raise ScheduleChangeError(["Both matches must be in the same tournament."])
+    for match in (a, b):
+        if match.scheduled_start is None or match.field_id is None:
+            raise ScheduleChangeError(
+                [f"{match.code} has no slot yet, so there is nothing to swap."]
+            )
+    return change_schedule(
+        [
+            ScheduleChange(a, a.version, b.scheduled_start, b.field, duration=b.duration),
+            ScheduleChange(b, b.version, a.scheduled_start, a.field, duration=a.duration),
+        ],
+        actor=actor,
+        persist=persist,
+        confirmed_kinds=confirmed_kinds,
+    )

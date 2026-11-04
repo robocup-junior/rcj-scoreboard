@@ -19,6 +19,7 @@ from core.todo import (
     TodoItem,
     TodoSport,
 )
+from soccer import publishing
 from soccer.models import (
     STAGE_TYPE_SWISS,
     FieldAvailability,
@@ -293,6 +294,28 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
             done=summary is None or not unpublished,
             ready=summary is not None,
         )
+        # Published matches that were changed since (2026-11-04): only listed while there are
+        # any. Notifying from to-dos is on the backlog, not built.
+        changed = publishing.changed_count(ctx.tournament, stage=stage) if summary else 0
+        if changed:
+            add(
+                "publish_changes",
+                3,
+                title=(
+                    f"{changed} published match{'es have' if changed != 1 else ' has'} "
+                    f"unpublished changes"
+                ),
+                hint=(
+                    f"Teams and the public still see the published values in {stage.name}; "
+                    "nobody is notified until you publish the changes."
+                ),
+                url=reverse("soccer:stage_publish", kwargs=kw),
+                cap=Cap.SCHEDULE_EDIT,
+                required=False,
+                due=early_due,
+                done=False,
+                ready=True,
+            )
         outstanding = summary.outstanding_count if summary else 0
         add(
             "enter_results",
