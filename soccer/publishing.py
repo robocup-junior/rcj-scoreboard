@@ -88,6 +88,7 @@ def rounds_of(stage) -> list[tuple[str, list[Match]]]:
     matches = list(
         Match.objects.filter(stage=stage, is_bye=False)
         .select_related("stage_round", "home_team", "away_team", "field")
+        .prefetch_related("match_referees")
         .order_by("sequence", "id")
     )
     return _sections(stage, matches)
@@ -118,7 +119,9 @@ def set_visibility(tournament, match_ids, action: str, *, actor=None, stage=None
         )
         if stage is not None:
             rows = rows.filter(stage=stage)
-        rows = list(rows.select_related("stage__league").order_by("pk"))
+        rows = list(
+            rows.select_related("stage__league").prefetch_related("match_referees").order_by("pk")
+        )
         todo = []
         for match in rows:
             if action == UNPUBLISH:
@@ -161,7 +164,11 @@ def changed_matches(tournament, *, stage=None, match_ids=None) -> list[Match]:
     if match_ids is not None:
         rows = rows.filter(pk__in=list(match_ids))
     return [
-        m for m in rows.select_related("stage__league").order_by("pk") if m.publish_state == CHANGED
+        m
+        for m in rows.select_related("stage__league")
+        .prefetch_related("match_referees")
+        .order_by("pk")
+        if m.publish_state == CHANGED
     ]
 
 
@@ -251,7 +258,7 @@ def answer_prompt(tournament, stage, publish: bool, *, actor=None) -> PublishRes
 def publish_quietly(matches) -> int:
     """Publish a queryset of matches without the welcome mail: for seeding the demo and the
     CatiGoal replay, where the schedule is already public elsewhere. Still audited."""
-    rows = list(matches.filter(visibility=Visibility.INTERNAL))
+    rows = list(matches.filter(visibility=Visibility.INTERNAL).prefetch_related("match_referees"))
     _update(
         rows,
         {

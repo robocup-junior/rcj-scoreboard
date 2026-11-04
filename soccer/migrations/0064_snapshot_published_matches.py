@@ -46,6 +46,7 @@ def fix_durations(apps, schema_editor):
 
 def snapshot_published_matches(apps, schema_editor):
     Match = apps.get_model("soccer", "Match")
+    MatchReferee = apps.get_model("soccer", "MatchReferee")
     rows = Match.objects.filter(visibility="published", published_snapshot__isnull=True)
     batch = []
     for match in rows.iterator(chunk_size=BATCH):
@@ -60,6 +61,12 @@ def snapshot_published_matches(apps, schema_editor):
             "away_placeholder": match.away_placeholder,
             "hide_placeholders": bool(match.hide_placeholders),
             "cancelled": match.status == "cancelled",
+            "referees": sorted(
+                [referee_id, role]
+                for referee_id, role in MatchReferee.objects.filter(match=match).values_list(
+                    "referee_id", "role"
+                )
+            ),
         }
         batch.append(match)
         if len(batch) >= BATCH:

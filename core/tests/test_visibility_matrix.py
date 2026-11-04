@@ -68,7 +68,7 @@ MATRIX = {
         "named",
         "generic",
         "generic",
-        "named",
+        "generic",
         "generic",
     ),
     "Team event, published": ("yes",) * 7,

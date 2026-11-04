@@ -16,8 +16,11 @@ this table and the code disagree.
   cleared on unpublish).
 - **Publishing with unpublished changes (2026-11-04).** Publishing stores a *snapshot* of what
   teams and the public see: start time, duration, table, the two teams or placeholders,
-  `hide_placeholders` and whether the match is cancelled (`Match.published_snapshot`,
-  `soccer.published`). Referee assignments, results and comments are not in it. A match is in
+  `hide_placeholders`, whether the match is cancelled and the referee assignments
+  (`Match.published_snapshot`, `soccer.published`). Results and comments are not in it. Only
+  the referees' own notices read the assigned referees from it: assigning or removing a referee
+  on a published match is an unpublished change, and the referee is told when it is published.
+  The referees' pages and feed show their live assignments of published matches. A match is in
   one of three states: *internal* (never published, or unpublished: the snapshot is removed),
   *published* (the snapshot equals the working values) and *published, with unpublished changes*
   (they differ). Staff pages show the working values and mark the difference; every reader in
@@ -49,7 +52,7 @@ editing it now.
 | Match, internal | no | no | yes | no | no | no | no |
 | Match, published, with unpublished changes | published | published | working | published | published | published | published |
 | Placeholder slot, shown (published match) | named | named | named | named | named | named | named |
-| Placeholder slot, hidden (published match) | generic | generic | named | generic | generic | named | generic |
+| Placeholder slot, hidden (published match) | generic | generic | named | generic | generic | generic | generic |
 | Team event, published | yes | yes | yes | yes | yes | yes | yes |
 | Team event, internal | no | no | yes | no | no | no | no |
 | Event block, information, public | n/a | n/a | yes | n/a | yes | no | n/a |
@@ -66,7 +69,8 @@ Columns, and the reader each one runs:
   `core.team_events_notify`). Notifications only ever concern published items.
 - **Team iCal:** the team's calendar feed (`core.ical.team`, `core.ical.team_events`,
   `core.ical.blocks`).
-- **Referee iCal:** a referee's own feed (`soccer.ical`, `core.ical.team_events`).
+- **Referee iCal:** a referee's own feed (`soccer.ical`, `core.ical.team_events`). It follows
+  the published version, `hide_placeholders` included (V8-9); the referee notices do the same.
 - **Public pages:** what an anonymous visitor sees of a public tournament: the league page's
   "Up next", the big-screen display, the public events list, standings.
 

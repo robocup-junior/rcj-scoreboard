@@ -79,7 +79,8 @@ def _referee_items(referee) -> list[ExportItem]:
                 key=f"match-{match.pk}",
                 summary=(
                     f"Referee ({assignment.get_role_display()}): "
-                    f"{match.home_label} v {match.away_label} ({league.abbrev})"
+                    f"{public_side_name(match, 'home')} v {public_side_name(match, 'away')} "
+                    f"({league.abbrev})"
                 ),
                 starts_at=match.scheduled_start,
                 ends_at=match.scheduled_start + duration_of(match),

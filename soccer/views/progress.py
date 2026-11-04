@@ -8,8 +8,8 @@ from core.roles import Cap
 from core.team_reach import attach_reach
 from core.todo import TodoContext, league_todo, next_step
 from soccer import publishing, run_state
-from soccer.published import published_view
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
+from soccer.published import published_view
 from soccer.scoring import result_text
 from soccer.views import autoplace
 

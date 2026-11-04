@@ -226,6 +226,7 @@ class CalendarData:
                 "home_team",
                 "away_team",
             )
+            .prefetch_related("match_referees")
             .order_by("scheduled_start", "pk")
         )
         placed, unplaced = [], []

@@ -444,7 +444,12 @@ def commit_plan(plan, params, *, actor):
             **result,
         )
         imported.fix_duration()
-        imported.published_snapshot = snapshot_of(imported)
+        # Without the referees: the officials are synced after the rows exist, and an import
+        # must not read as an unpublished change. A snapshot without them is not compared on
+        # them, and the referee notices read the live assignments (``soccer.published``).
+        imported.published_snapshot = {
+            k: v for k, v in snapshot_of(imported).items() if k != "referees"
+        }
         new_objs.append(imported)
         counts[Action.CREATE] += 1
     Match.objects.bulk_create(new_objs, batch_size=500)

@@ -14,6 +14,7 @@ from soccer.models import (
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
     Match,
+    MatchReferee,
 )
 from soccer.published import row_has_changes
 
@@ -177,6 +178,7 @@ def fixture_summaries(stages) -> dict[int, FixtureSummary]:
     stage_ids = [stage.id for stage in stages]
     rows_by_stage = defaultdict(list)
     for row in Match.objects.filter(stage_id__in=stage_ids).values(
+        "id",
         "stage_id",
         "stage_round_id",
         "code",
@@ -195,6 +197,16 @@ def fixture_summaries(stages) -> dict[int, FixtureSummary]:
         "hide_placeholders",
     ):
         rows_by_stage[row["stage_id"]].append(row)
+    # The snapshot holds the referee assignments (V8-10): only published rows need them.
+    if any(row["visibility"] == "published" for rows in rows_by_stage.values() for row in rows):
+        referees = defaultdict(list)
+        for match_id, referee_id, role in MatchReferee.objects.filter(
+            match__stage_id__in=stage_ids, match__visibility="published"
+        ).values_list("match_id", "referee_id", "role"):
+            referees[match_id].append([referee_id, role])
+        for rows in rows_by_stage.values():
+            for row in rows:
+                row["referees"] = sorted(referees[row["id"]])
     round_ids_by_stage = defaultdict(list)
     planned_ids_by_stage = defaultdict(set)
     for stage_id, round_id, paired_at in (

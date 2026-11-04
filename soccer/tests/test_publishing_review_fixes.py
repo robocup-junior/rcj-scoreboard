@@ -1,21 +1,19 @@
 """Regression tests for the step 8 review findings (V8-*), over the publishing test world."""
 
-import re
-
 import pytest
 from django.urls import reverse
 
-from core.notifications.items import soccer_team_items
+from core.notifications.items import soccer_referee_items, soccer_team_items
 from soccer import publishing
 from soccer.models import Match
-from soccer.published import CHANGED, PUBLISHED
-from soccer.tests.test_publish_changes import (  # noqa: F401  (fixtures)
-    _fresh_cache,
-    at,
-    publish,
-    resave,
-    world,
-)
+from soccer.published import PUBLISHED
+from soccer.tests import test_publish_changes as base
+from tests.audit_guard import unlogged_writes
+
+at, publish, resave = base.at, base.publish, base.resave
+# The publishing world (fixtures) of the publish-changes tests.
+world = base.world
+_fresh_cache = base._fresh_cache
 
 pytestmark = pytest.mark.django_db
 
@@ -100,3 +98,91 @@ def test_v8_5_the_opponent_fingerprint_keeps_the_raw_placeholder_text(world):
     assert item.title == "Soccer match against Winner SF1"
     assert display_opponent("Winner of SO#0:SF1", False) == "Winner SF1"
     assert display_opponent("Rival", True) == "Rival"
+
+
+def _referee(world, email="ref@example.test"):
+    from soccer.tests.factories import RefereeFactory
+
+    return RefereeFactory(tournament=world.t, login_email=email)
+
+
+def test_v8_7_the_referee_feed_reads_the_published_version_in_a_batch(world):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    from soccer.ical import _referee_items
+    from soccer.tests.factories import MatchRefereeFactory
+
+    ref = _referee(world)
+    matches = [world.match(n, home_team=world.mine, away_team=world.rival) for n in range(1, 5)]
+    for m in matches:
+        MatchRefereeFactory(match=m, referee=ref)
+    publish(world, matches[0])
+    with CaptureQueriesContext(connection) as one:
+        assert len(_referee_items(ref)) == 1
+    publish(world, *matches)
+    with CaptureQueriesContext(connection) as four:
+        assert len(_referee_items(ref)) == 4
+    assert len(four) == len(one)
+
+
+def test_v8_9_referee_feed_and_notices_follow_hide_placeholders(world):
+    from soccer.ical import _referee_items
+    from soccer.tests.factories import MatchRefereeFactory
+
+    ref = _referee(world)
+    m = world.match(1, home_team=world.mine, away_team=None, away_placeholder="Winner of SO#0:SF1")
+    MatchRefereeFactory(match=m, referee=ref)
+    publish(world, m)
+    (item,) = _referee_items(ref)
+    assert "Winner SF1" in item.summary
+    (notice,) = soccer_referee_items(world.t)
+    assert notice.fp["away"] == "Winner of SO#0:SF1"
+    resave(m, hide_placeholders=True)
+    # A change to publish, like for the teams: the published version still names the slot.
+    assert "Winner SF1" in _referee_items(ref)[0].summary
+    publishing.publish_changes(world.t)
+    (item,) = _referee_items(ref)
+    assert "Opponent to be decided" in item.summary and "SF1" not in item.summary
+    (notice,) = soccer_referee_items(world.t)
+    assert notice.fp["away"] == "Opponent to be decided" and "SF1" not in notice.title
+
+
+def test_v8_10_a_referee_assignment_change_is_an_unpublished_change_notified_on_publish(world):
+    from soccer.published import CHANGED
+    from soccer.tests.factories import MatchRefereeFactory
+
+    first, second = _referee(world), _referee(world, "second@example.test")
+    m = world.match(1, home_team=world.mine, away_team=world.rival)
+    MatchRefereeFactory(match=m, referee=first)
+    publish(world, m)
+    m.refresh_from_db()
+    assert m.publish_state == PUBLISHED
+    assert [i.scope for i in soccer_referee_items(world.t)] == [("referee", first.pk)]
+    # Assigning a second referee and removing the first: nobody hears yet.
+    MatchRefereeFactory(match=m, referee=second)
+    m.match_referees.filter(referee=first).delete()
+    m = Match.objects.get(pk=m.pk)
+    assert m.publish_state == CHANGED and m.unpublished_changes == ["referees"]
+    assert [i.scope for i in soccer_referee_items(world.t)] == [("referee", first.pk)]
+    publishing.publish_changes(world.t)
+    m.refresh_from_db()
+    assert m.publish_state == PUBLISHED
+    assert [i.scope for i in soccer_referee_items(world.t)] == [("referee", second.pk)]
+
+
+def test_v8_10_a_snapshot_without_referees_does_not_read_as_changed(world):
+    from soccer.tests.factories import MatchRefereeFactory
+
+    ref = _referee(world)
+    m = world.match(1, home_team=world.mine, away_team=world.rival)
+    publish(world, m)
+    legacy = {
+        k: v for k, v in Match.objects.get(pk=m.pk).published_snapshot.items() if k != "referees"
+    }
+    with unlogged_writes("test data: a snapshot from before referees were part of it"):
+        Match.objects.filter(pk=m.pk).update(published_snapshot=legacy)
+    MatchRefereeFactory(match=m, referee=ref)
+    assert Match.objects.get(pk=m.pk).publish_state == PUBLISHED
+    # Its notices fall back to the live assignments until the next publish.
+    assert [i.scope for i in soccer_referee_items(world.t)] == [("referee", ref.pk)]

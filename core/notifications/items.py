@@ -17,7 +17,6 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from core.models import Stage
-from core.visibility import Visibility
 
 PROVIDERS: list[Callable] = []
 
@@ -126,44 +125,68 @@ def soccer_team_items(tournament) -> list[Item]:
 
 @provider
 def soccer_referee_items(tournament) -> list[Item]:
-    from soccer.models import MatchReferee
+    from soccer.models import Match, Referee
     from soccer.published import published_view
 
-    rows = list(
-        MatchReferee.objects.filter(
-            match__stage__league__tournament=tournament,
-            referee__active=True,
-        )
-        .exclude(referee__user__isnull=True, referee__login_email="")
-        .filter(match__visibility=Visibility.PUBLISHED)
-        .select_related("match__field", "match__home_team", "match__away_team")
+    # The published version, referee assignments included (V8-9, V8-10): assigning or removing
+    # a referee on a published match is an unpublished change, and the referee hears about it
+    # when the host publishes. A snapshot written before assignments were part of it falls
+    # back to the live assignments.
+    matches = list(
+        Match.objects.published()
+        .filter(stage__league__tournament=tournament)
+        .select_related("field", "home_team", "away_team")
+        .prefetch_related("match_referees")
     )
+    assigned = {}
+    for match in matches:
+        snap = match.published_snapshot or {}
+        pairs = snap.get("referees")
+        if pairs is None:
+            pairs = [[mr.referee_id, mr.role] for mr in match.match_referees.all()]
+        assigned[match.pk] = pairs
+    referees = Referee.objects.in_bulk({rid for pairs in assigned.values() for rid, _role in pairs})
     items = []
-    views = {v.pk: v for v in published_view([r.match for r in rows])}
-    for row in rows:
-        match = views[row.match_id]
-        home = match.home_team.name if match.home_team else match.home_placeholder or "TBD"
-        away = match.away_team.name if match.away_team else match.away_placeholder or "TBD"
-        items.append(
-            Item(
-                key=f"soccer.assign:{match.pk}:{row.referee_id}",
-                scope=("referee", row.referee_id),
-                title=f"Refereeing {home} vs {away}",
-                start=match.scheduled_start,
-                fp={
-                    "start": _iso(match.scheduled_start),
-                    "field": match.field.name if match.field else "",
-                    "home": home,
-                    "away": away,
-                    "role": row.role,
-                    "status": match.status,
-                },
-                finished=match.status in match.REPORTED_STATUSES,
-                cancelled=match.status == match.Status.CANCELLED,
-                kind="shift",
+    for match in published_view(matches):
+        for referee_id, role in assigned[match.pk]:
+            referee = referees.get(referee_id)
+            if referee is None or not referee.active:
+                continue
+            if referee.user_id is None and not referee.login_email:
+                continue
+            home = _referee_side(match, "home")
+            away = _referee_side(match, "away")
+            items.append(
+                Item(
+                    key=f"soccer.assign:{match.pk}:{referee_id}",
+                    scope=("referee", referee_id),
+                    title=f"Refereeing {home} vs {away}",
+                    start=match.scheduled_start,
+                    fp={
+                        "start": _iso(match.scheduled_start),
+                        "field": match.field.name if match.field else "",
+                        "home": home,
+                        "away": away,
+                        "role": role,
+                        "status": match.status,
+                    },
+                    finished=match.status in match.REPORTED_STATUSES,
+                    cancelled=match.status == match.Status.CANCELLED,
+                    kind="shift",
+                )
             )
-        )
     return items
+
+
+def _referee_side(match, side: str) -> str:
+    """A side as the referee notice names it: the team, else the placeholder text, or
+    "Opponent to be decided" when the match hides its placeholders (V8-9)."""
+    team = getattr(match, f"{side}_team")
+    if team is not None:
+        return team.name
+    if match.hide_placeholders:
+        return "Opponent to be decided"
+    return getattr(match, f"{side}_placeholder") or "TBD"
 
 
 @provider
