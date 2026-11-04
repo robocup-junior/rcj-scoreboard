@@ -86,3 +86,17 @@ def test_v8_4_hiding_placeholders_is_limited_to_the_stage_of_the_publish_page(wo
     elsewhere.refresh_from_db()
     assert mine.hide_placeholders is True
     assert elsewhere.hide_placeholders is False
+
+
+def test_v8_5_the_opponent_fingerprint_keeps_the_raw_placeholder_text(world):
+    """A team's last known state from before this step has the raw placeholder; changing it to
+    the humanized text would read as "opponent changed" for every open slot at deploy."""
+    from core.notifications.items import display_opponent
+
+    m = world.match(1, home_team=world.mine, away_team=None, away_placeholder="Winner of SO#0:SF1")
+    publish(world, m)
+    item = next(i for i in soccer_team_items(world.t) if i.scope == ("team", world.mine.pk))
+    assert item.fp["opponent"] == "Winner of SO#0:SF1" and item.fp["opponent_known"] is False
+    assert item.title == "Soccer match against Winner SF1"
+    assert display_opponent("Winner of SO#0:SF1", False) == "Winner SF1"
+    assert display_opponent("Rival", True) == "Rival"

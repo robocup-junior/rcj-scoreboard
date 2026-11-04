@@ -66,11 +66,21 @@ def opponent_of(match, team_id) -> tuple[str, bool]:
     placeholder = match.away_placeholder if home else match.home_placeholder
     if other is not None:
         return other.name, True
+    # The fingerprint keeps the raw placeholder text, as before the publishing step: a person's
+    # last known state must not read as changed just because the wording of the page changed.
+    # Readable text is made where it is shown (``display_opponent``).
     if match.hide_placeholders or not placeholder:
         return "to be decided", False
+    return placeholder, False
+
+
+def display_opponent(name: str, known: bool) -> str:
+    """The opponent as a person reads it: a placeholder ("Winner of IR#2:SF1") humanized."""
+    if known:
+        return name
     from soccer.fixtures.labels import humanize_placeholder
 
-    return humanize_placeholder(placeholder), False
+    return humanize_placeholder(name)
 
 
 @provider
@@ -97,7 +107,7 @@ def soccer_team_items(tournament) -> list[Item]:
                 Item(
                     key=f"soccer.match:{match.pk}:{team}",
                     scope=("team", team),
-                    title=f"Soccer match against {name}",
+                    title=f"Soccer match against {display_opponent(name, known)}",
                     start=match.scheduled_start,
                     fp={
                         "start": _iso(match.scheduled_start),

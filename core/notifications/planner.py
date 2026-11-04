@@ -173,10 +173,13 @@ def _describe_change(state: NotifiedItemState, tz: ZoneInfo) -> str:
             f"{new.get('field') or 'none yet'}"
         )
     if "opponent" in new and new.get("opponent") != old.get("opponent"):
+        from core.notifications.items import display_opponent
+
+        opponent = display_opponent(new["opponent"], bool(new.get("opponent_known")))
         if new.get("opponent_known") and not old.get("opponent_known"):
-            parts.append(f"your opponent is {new['opponent']}")
+            parts.append(f"your opponent is {opponent}")
         else:
-            parts.append(f"opponent changed to {new['opponent']}")
+            parts.append(f"opponent changed to {opponent}")
     if new.get("role") != old.get("role"):
         parts.append(f"your role is now {new.get('role')}")
     if new.get("round") != old.get("round"):
