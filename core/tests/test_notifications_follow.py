@@ -222,3 +222,51 @@ def test_only_hosts_see_follower_addresses_in_the_log(client, world):
     assert b"v@example.test" not in client.get(log).content
     client.force_login(make_caller("host", world.tournament))
     assert b"v@example.test" in client.get(log).content
+
+
+def _confirmed_then_unsubscribed(client, world):
+    follow(client, world)
+    f = TeamFollow.objects.get()
+    client.post(reverse("core:notify_confirm", args=[f.token]))
+    client.post(reverse("core:notify_follow", args=[f.token]))
+    f.refresh_from_db()
+    assert f.confirmed_at and f.unsubscribed_at and not f.active
+    return f
+
+
+def test_refollowing_an_unsubscribed_address_needs_a_new_confirmation(client, world):
+    """V2-1: typing a stranger's address must not re-activate it."""
+    f = _confirmed_then_unsubscribed(client, world)
+    cache.clear()
+    follow(client, world)
+    f.refresh_from_db()
+    assert f.confirmed_at is None and f.unsubscribed_at is None and not f.active
+    assert OutboundEmail.objects.filter(kind="follow_confirm").count() == 2
+
+
+def test_an_old_confirm_link_does_not_resubscribe_after_unsubscribe(client, world):
+    """V2-12."""
+    f = _confirmed_then_unsubscribed(client, world)
+    client.post(reverse("core:notify_confirm", args=[f.token]))
+    f.refresh_from_db()
+    assert f.unsubscribed_at is not None and not f.active
+
+
+def test_archiving_blanks_a_followers_address_in_mail_rows_but_not_an_opted_in_one(world):
+    """V2-16."""
+    from core.models import NotificationOptIn
+    from core.notifications.archive import purge_for_archive
+
+    t = world.tournament
+    for email in ("v@example.test", "both@example.test"):
+        TeamFollow.objects.create(tournament=t, team=world.team, email=email)
+    NotificationOptIn.objects.create(tournament=t, email="both@example.test", source="self")
+    for email in ("v@example.test", "both@example.test"):
+        OutboundEmail.objects.create(
+            tournament=t, to_email=email, kind="reminder", subject="r", status="sent"
+        )
+    purge_for_archive(t)
+    assert sorted(OutboundEmail.objects.values_list("to_email", flat=True)) == [
+        "",
+        "both@example.test",
+    ]

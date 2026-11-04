@@ -31,6 +31,7 @@ from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
 from core.models import Field
 from core.nav import append_next
 from core.roles import Cap
+from soccer import warnings as registry
 from soccer.importance import ImportanceContext, match_importance
 from soccer.models import Match, Referee, ScheduleTemplate, SoccerStageConfig
 from soccer.scheduling import (
@@ -46,8 +47,8 @@ _UNPLACED_REASON_LABELS = {
     UnplacedReason.NO_VALID_SLOT.value: "No valid field + time slot",
     UnplacedReason.INSUFFICIENT_REFEREES.value: "Not enough eligible referees",
     UnplacedReason.WAITS_FOR_SCHEDULE.value: "Waits for earlier matches to get a time",
-    UnplacedReason.TEAM_REST.value: "A team would be below minimum rest",
-    UnplacedReason.TEAM_EVENT.value: "Would overlap a team event",
+    UnplacedReason.TEAM_REST.value: registry.get(registry.TEAM_REST).unplaced,
+    UnplacedReason.TEAM_EVENT.value: registry.get(registry.TEAM_EVENT_OVERLAP).unplaced,
 }
 
 

@@ -5,7 +5,7 @@ queue worker can all call it. See ``core.notifications.passes``.
 
     python manage.py send_due_notifications            # one pass
     python manage.py send_due_notifications --dry-run  # show what would go out, write nothing
-    python manage.py send_due_notifications --check    # exit 1 if no pass ran recently
+    python manage.py send_due_notifications --check    # exit 1 if no pass ran recently or the last one failed
 """
 
 import sys
@@ -32,6 +32,9 @@ class Command(BaseCommand):
             status = NotifierStatus.objects.filter(pk=1).first()
             if status is None or status.is_stale():
                 self.stderr.write("No recent notifier pass.")
+                sys.exit(1)
+            if status.planning_failed():
+                self.stderr.write(f"The last pass failed: {status.last_error}")
                 sys.exit(1)
             self.stdout.write("OK")
             return

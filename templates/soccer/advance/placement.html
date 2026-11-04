@@ -45,7 +45,7 @@
           </li>
           <li class="progress-row">
             <a class="btn" href="{% url 'soccer:stage_schedule' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Place them by hand</a>
-            <span class="muted">The stage schedule: choose a time and a field for each match. If a choice has a warning, you can place it anyway.</span>
+            <span class="muted">The stage schedule: choose a time and a field for each match. {% include "soccer/_warning_confirm.html" with part="legend" %}</span>
           </li>
           {% if calendar_url %}
             <li class="progress-row">

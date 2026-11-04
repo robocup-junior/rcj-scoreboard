@@ -16,18 +16,20 @@ from django.views import View
 from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
 from core.roles import Cap
 from soccer import ripple
+from soccer import warnings as registry
 from soccer.models import Match
 from soccer.schedule_changes import ScheduleChange, ScheduleChangeError, change_schedule
 from soccer.schedule_forms import BatchShiftForm
 from soccer.services.match_writes import parse_version
-from soccer.views.rest_clashes import PROBLEM_LABELS
 from soccer.views.schedule import stage_schedule_url
 
-PROBLEM_LABELS = {
-    **PROBLEM_LABELS,
-    "outside_window": "Outside the field's availability",
-    ripple.OFF_GRID: "Unaligned slot",
-}
+
+def _kind_lines(result) -> list[str]:
+    """One line per warning kind in the preview: "Team below minimum rest: 2"."""
+    counts: dict[str, int] = {}
+    for collision in result.collisions:
+        counts[collision.kind] = counts.get(collision.kind, 0) + 1
+    return [f"{registry.name(kind)}: {n}" for kind, n in counts.items()]
 
 
 class StageRippleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, View):
@@ -52,7 +54,7 @@ class StageRippleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixi
             rows.append(
                 {
                     "collision": collision,
-                    "label": PROBLEM_LABELS.get(collision.kind, collision.kind),
+                    "label": registry.name(collision.kind),
                     "can_pull": other is not None
                     and ripple.movable(other)
                     and other.pk not in selection
@@ -68,6 +70,8 @@ class StageRippleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixi
                 versions=sorted(selection.items()),
                 minutes=minutes,
                 ripple=result,
+                ripple_level=result.level,
+                ripple_lines=_kind_lines(result),
                 rows=rows,
                 preview_errors=[*result.errors, *errors],
                 back_url=stage_schedule_url(self.stage),
@@ -119,6 +123,13 @@ class StageRippleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixi
                     stage__league__tournament=self.tournament,
                 ).select_related("stage__league__tournament__schedule_template", "field")
             }
+            if any(kind == registry.TEAM_OVERLAP for _pk, kind in data["accepted"]) and (
+                request.POST.get("confirm_red") != "1"
+            ):
+                # A team in two places at once is the red level: only its own button applies it.
+                raise ScheduleChangeError(
+                    ["A team would play two matches at once. Preview the shift again to confirm."]
+                )
             changes = []
             for pk, version, start, field_pk in data["moves"]:
                 match = rows.get(pk)
