@@ -91,6 +91,7 @@ EXPECTED_GATES = {
         "tournament:team_create",
         "tournament:team_delete",
         "tournament:team_edit",
+        "tournament:team_reminders",
         "tournament:team_import",
         "tournament:team_import_confirm",
         "tournament:team_import_template",
@@ -336,7 +337,9 @@ EXPECTED_GATES = {
         "tournament:setup_step",
         "tournament:stage_series",
         "tournament:join_settings",
-        "tournament:event_block_from_template",
+        "tournament:setup_breaks_add",
+        "tournament:setup_inspection",
+        "tournament:notification_reminders",
     },
     "_VolunteerRequestDeciderMixin": {
         "tournament:volunteer_request_decide",

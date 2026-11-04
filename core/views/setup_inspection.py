@@ -61,6 +61,17 @@ class SetupInspectionView(TournamentLockedPostMixin, CapabilityRequiredMixin, Te
         )
         return ctx
 
+    @staticmethod
+    def _robots(profile, mode):
+        """Robots per team: what the category needs (the Entry leagues are 1v1), else what the
+        league has, else the profile's own default. The profile page changes it."""
+        by_category = LeagueInspectionProfile.default_robots_per_team_for_category(mode)
+        if by_category is not None:
+            return by_category
+        if profile is not None:
+            return profile.robots_per_team
+        return LeagueInspectionProfile._meta.get_field("robots_per_team").default
+
     def post(self, request, *args, **kwargs):
         saved, kept, problems = [], [], []
         with transaction.atomic():
@@ -76,7 +87,7 @@ class SetupInspectionView(TournamentLockedPostMixin, CapabilityRequiredMixin, Te
                 if profile is not None and profile.category == mode:
                     continue
                 form = LeagueInspectionProfileForm(
-                    {"category": mode, "robots_per_team": getattr(profile, "robots_per_team", "")},
+                    {"category": mode, "robots_per_team": self._robots(profile, mode)},
                     instance=profile,
                     league=league,
                 )
