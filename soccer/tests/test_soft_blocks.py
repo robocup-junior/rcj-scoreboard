@@ -214,6 +214,15 @@ def test_problem_scan_calls_soft_a_warning_and_blocked_an_error(tournament, stag
     assert found[inside_hard.pk].severity == "error"
 
 
+def test_v3_11_the_problem_scan_ignores_an_info_only_soft_block(tournament, stage):
+    scheduled_match(stage, field=open_field(tournament), start=at(tournament, 9, 10))
+    block = soft(tournament, T(9), T(9, 45))
+    assert [p.kind for p in problems.detect(tournament)] == [problems.SOFT_BLOCK]
+    block.info_only = True
+    block.save(update_fields=["info_only"])
+    assert problems.detect(tournament) == []
+
+
 # --- the lunch cascade stays out of it ----------------------------------------------------
 
 

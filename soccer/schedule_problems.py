@@ -191,6 +191,8 @@ def _blocked(tournament, matches) -> list[Problem]:
         for block, league_id in rows:
             if league_id is not None and league_id != match.stage.league_id:
                 continue
+            if block.info_only and block.kind == TeamEvent.Kind.SOFT:
+                continue  # an info-only soft block never warns (as auto-place reads it)
             if start < block.ends_at and block.starts_at < end:
                 kind = SOFT_BLOCK if block.kind == TeamEvent.Kind.SOFT else BLOCKED_PERIOD
                 found.append(
