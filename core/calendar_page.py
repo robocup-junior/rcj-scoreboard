@@ -246,6 +246,8 @@ class CalendarData:
                 "homeTeam": match.home_team_id,
                 "awayTeam": match.away_team_id,
                 "pending": match.is_pairing_pending,
+                # internal / published / changed: the publish state (soccer.published).
+                "pub": match.publish_state,
                 "version": match.version,
                 "done": match.status in Match.TERMINAL_STATUSES,
                 "edit": edit[league.pk] and not locked and match.status == Match.Status.SCHEDULED,
@@ -417,6 +419,7 @@ class CalendarData:
             "move": self._url("tournament:calendar_move"),
             "swap": self._url("tournament:calendar_swap"),
             "unplace": self._url("tournament:calendar_unplace"),
+            "publish": self._url("tournament:calendar_publish"),
             "eventMove": self._url("tournament:calendar_event_move"),
             "eventNew": self._url("tournament:team_event_create"),
             "eventEditTemplate": self._url("tournament:team_event_edit", pk=0).replace(

@@ -131,3 +131,7 @@
 .cal2-embed .cal2-host { max-height: 60vh; }
 .cal2-tray.over { outline: 2px dashed var(--bs-primary, #6b0f1a); }
 .cal2 .lg-fade { background: var(--surface); border: 1px solid var(--line); opacity: .55; }
+
+/* Publish state (step 8): internal matches are dashed, published ones with unpublished changes carry a dot. */
+.cal2-m[data-pub="internal"] { border-style: dashed; }
+.cal2-m[data-pub="changed"]::after { content: "\25CF"; position: absolute; right: 2px; bottom: 0; color: #b26a00; font-size: .6rem; }

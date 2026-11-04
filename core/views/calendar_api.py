@@ -40,9 +40,15 @@ from core.team_events import (
     summarise,
     unschedulable_leagues,
 )
-from soccer import calendar_moves
+from soccer import calendar_moves, publishing
 from soccer.models import Match
 from soccer.schedule_changes import ScheduleChange, ScheduleChangeError
+
+PUBLISH_LABELS = {
+    publishing.PUBLISH: "Published",
+    publishing.UNPUBLISH: "Made internal:",
+    publishing.REPUBLISH: "Republished",
+}
 
 
 def _json(payload, status=200):
@@ -342,6 +348,40 @@ class CalendarUnplaceView(TournamentLockedPostMixin, _Api):
         except ScheduleChangeError as exc:
             return _refuse(exc.errors, stale=exc.stale)
         return _json({"ok": True, "message": f"{match.code} is unplaced."})
+
+
+class CalendarPublishView(TournamentLockedPostMixin, _Api):
+    """The publish split button on the calendar and the fixtures page: one verb for the
+    selected matches, those of leagues the caller may schedule (``schedule.edit``)."""
+
+    required_caps = Cap.SCHEDULE_EDIT
+    verbs = (*publishing.ACTIONS, "hide_placeholders", "show_placeholders")
+
+    def post(self, request, *args, **kwargs):
+        body = self.body()
+        verb = body.get("verb")
+        if verb not in self.verbs:
+            raise _BadRequest("Choose Publish, Make internal or a placeholder setting.")
+        raw = body.get("matches")
+        ids = [int(i) for i in raw if str(i).isdigit()] if isinstance(raw, list) else []
+        rows = Match.objects.filter(
+            pk__in=ids, stage__league__tournament=self.tournament
+        ).select_related("stage__league")
+        mine = [m.pk for m in rows if Cap.SCHEDULE_EDIT in self.staff.caps(m.stage.league)]
+        if not mine:
+            raise _BadRequest("Select at least one match you may publish.")
+        if verb in ("hide_placeholders", "show_placeholders"):
+            changed = publishing.set_hide_placeholders(
+                self.tournament, mine, verb == "hide_placeholders", actor=request.user
+            )
+            return _json(
+                {"ok": True, "message": f"Placeholder settings saved ({changed} changed)."}
+            )
+        result = publishing.set_visibility(self.tournament, mine, verb, actor=request.user)
+        text = f"{PUBLISH_LABELS[verb]} {result.changed} match(es)."
+        if result.skipped:
+            text += " Skipped: " + "; ".join(result.skipped[:6]) + "."
+        return _json({"ok": True, "message": text})
 
 
 class CalendarEventMoveView(TournamentLockedPostMixin, _Api):

@@ -353,7 +353,7 @@
     else {
       for (const m of items) {
         const c = colOf(m.table), st = matchState(m);
-        const el = h('div', { class: 'cal2-m' + (m.done ? ' done' : '') + (m.pending ? ' pend' : '') + (m.kind === 'run' ? ' run' : '') + (S.sel.has(mkey(m)) ? ' sel' : '') + (st === 'grey' ? ' dim' : ''),
+        const el = h('div', { 'data-pub': m.pub || null, class: 'cal2-m' + (m.done ? ' done' : '') + (m.pending ? ' pend' : '') + (m.kind === 'run' ? ' run' : '') + (S.sel.has(mkey(m)) ? ' sel' : '') + (st === 'grey' ? ' dim' : ''),
           role: 'button', tabindex: '0', 'data-key': mkey(m), draggable: m.edit ? 'true' : null,
           'aria-label': m.code + ', ' + m.home + (m.away ? ' versus ' + m.away : '') + ', ' + TBL[m.table].name + ' ' + hhmm(m.start),
           title: m.code + ' · ' + m.home + (m.away ? ' - ' + m.away : '') + ' · ' + TBL[m.table].name + ' ' + hhmm(m.start),
@@ -807,6 +807,27 @@
     isSelected: (key) => S.sel.has(key),
     state: (key) => (MATCH[key] ? matchState(MATCH[key]) : null),
   };
+
+  /* ---- the publish split button (step 8): the same component as the publish table ---- */
+  (function wirePublish() {
+    const box = $('[data-calendar-publish]');
+    if (!box) return;
+    const verb = $('select', box), go = $('button', box);
+    const picked = () => selection().filter((s) => s.kind === 'match' && s.item.edit);
+    const sync = () => { go.disabled = picked().length === 0; };
+    root.addEventListener('rcj-calendar-selection', sync);
+    go.type = 'button';
+    go.addEventListener('click', async () => {
+      const ids = picked().map((s) => s.id);
+      if (!ids.length) return;
+      go.disabled = true;
+      const r = await post(D.urls.publish, { verb: verb.value, matches: ids });
+      if (r.status === 200 && r.json.ok) { toast(r.json.message || 'Saved', 'ok'); await reload(); }
+      else toast((r.json.errors && r.json.errors.join(' ')) || r.json.error || 'That did not work.', 'bad');
+      sync();
+    });
+    sync();
+  })();
 
   wire();
   renderAll();

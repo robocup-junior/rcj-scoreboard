@@ -44,15 +44,7 @@
   <form method="post" id="publish-form">
     {% csrf_token %}
     <div class="d-flex flex-wrap gap-2 mb-3 align-items-center" role="group" aria-label="Publishing actions">
-      <span class="btn-group" role="group" aria-label="Apply to the ticked matches" data-split-button>
-        <select name="verb" class="form-select" aria-label="What to do with the ticked matches" id="publish-verb">
-          <option value="publish">Publish</option>
-          <option value="unpublish">Make internal</option>
-          <option value="hide_placeholders">Hide placeholders</option>
-          <option value="show_placeholders">Show placeholders</option>
-        </select>
-        <button type="submit" name="action" value="selected" class="btn btn-primary" id="publish-selected" disabled>selected</button>
-      </span>
+      {% include "soccer/_publish_split.html" with verb_id="publish-verb" button_id="publish-selected" %}
       <button type="button" class="btn" id="publish-select-all" title="Tick every match in the table, so you see what you are about to publish">Select all</button>
     </div>
     {% for title, rows in sections %}

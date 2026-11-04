@@ -332,6 +332,7 @@ urlpatterns = [
     path("calendar/move/", calendar_api.CalendarMoveView.as_view(), name="calendar_move"),
     path("calendar/swap/", calendar_api.CalendarSwapView.as_view(), name="calendar_swap"),
     path("calendar/unplace/", calendar_api.CalendarUnplaceView.as_view(), name="calendar_unplace"),
+    path("calendar/publish/", calendar_api.CalendarPublishView.as_view(), name="calendar_publish"),
     path(
         "calendar/event-move/",
         calendar_api.CalendarEventMoveView.as_view(),

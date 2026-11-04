@@ -76,6 +76,8 @@ def app_page_context(tournament, staff, get, return_to, *, stage=None, data=None
         day_rows["shown"] = sum(1 for r in day_rows["rows"] if r["state"] != "hide")
     return {
         "data": data,
+        # The publish split button (step 8) shows when the caller may edit any match here.
+        "can_publish": any(m["edit"] for m in [*data["matches"], *data["unplaced"]]),
         "rows": rows,
         "filters": state,
         "view": view,

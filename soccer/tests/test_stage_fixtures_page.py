@@ -9,7 +9,7 @@ import pytest
 from django.urls import reverse
 
 from core.tests.factories import StageEntryFactory, StageFactory, TeamFactory
-from soccer import stage_fixtures_page
+from soccer import publishing, stage_fixtures_page
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from soccer.tests.scheduling_helpers import at, open_field, slot_25
@@ -286,13 +286,19 @@ def test_the_embed_dataset_has_the_unplace_endpoint(host_client, placed):
 def test_continue_names_the_next_stage(host_client, placed):
     _r, body = get(host_client, placed)
     assert "Continue to Knockout &rarr;" in body
-    advance = reverse("soccer:advance_preview", kwargs={**_kw(placed.other)})
-    assert f'id="fx-continue-btn" href="{advance}"' in body
+    fixtures = page_url(placed.other)
+    assert f'id="fx-continue-btn" href="{fixtures}"' in body
 
 
-def test_continue_from_the_last_stage_goes_to_progress(host_client, placed):
+def test_continue_from_the_last_stage_goes_to_the_league_page(host_client, placed):
+    league = placed.other.league
     _r, body = get(host_client, placed.other)
-    assert "Continue to Progress &rarr;" in body
+    page = reverse(
+        "tournament:league_detail",
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
+    )
+    assert f"Continue to {league.name} &rarr;" in body
+    assert f'id="fx-continue-btn" href="{page}"' in body
 
 
 def test_continue_lists_what_is_unfinished(host_client, placed):
@@ -333,6 +339,38 @@ def test_continue_is_quiet_when_everything_is_done(host_client, rr, tournament):
             field=table,
         )
     assert host_client.get(checks_url(rr)).json()["checks"] == []
+
+
+def test_continue_mentions_internal_matches_and_unpublished_changes(host_client, rr, tournament):
+    slot_25(tournament)
+    table = open_field(tournament)
+    first = MatchFactory(
+        stage=rr,
+        home_team=rr.teams[0],
+        away_team=rr.teams[1],
+        duration=MIN25,
+        scheduled_start=at(tournament, 9),
+        field=table,
+        visibility="internal",
+    )
+    MatchFactory(
+        stage=rr,
+        home_team=rr.teams[2],
+        away_team=rr.teams[3],
+        duration=MIN25,
+        scheduled_start=at(tournament, 9, 50),
+        field=table,
+        visibility="internal",
+    )
+    checks = host_client.get(checks_url(rr)).json()["checks"]
+    assert "2 matches are still internal (teams cannot see them)." in checks
+    publishing.set_visibility(tournament, [first.pk], "publish")
+    first.refresh_from_db()
+    first.scheduled_start = at(tournament, 9, 25)
+    first.save()
+    checks = host_client.get(checks_url(rr)).json()["checks"]
+    assert "1 match is still internal (teams cannot see them)." in checks
+    assert "1 match has unpublished changes." in checks
 
 
 def test_a_stage_with_no_fixtures_says_so(host_client, rr):

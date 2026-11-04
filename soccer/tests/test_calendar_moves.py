@@ -438,3 +438,52 @@ def test_unplace_respects_the_league_and_the_archive_lock(client_for, host_clien
     assert r.status_code == 423
     w.m.refresh_from_db()
     assert w.m.scheduled_start == at(w.t, 9)
+
+
+# --- the publish split button (step 8) ---------------------------------------------------------
+
+
+def _make_internal():
+    for match in Match.objects.all():
+        match.visibility, match.published_at, match.published_snapshot = "internal", None, None
+        match.save()
+
+
+def test_the_calendar_publishes_and_unpublishes_the_selection(host_client, w):
+    _make_internal()
+    url = api("calendar_publish", w.t)
+    r = post(host_client, url, {"verb": "publish", "matches": [w.m.pk, w.o.pk]})
+    assert r.status_code == 200 and "Published 2 match" in r.json()["message"]
+    w.m.refresh_from_db()
+    assert w.m.is_published
+    data = host_client.get(api("calendar_data", w.t)).json()
+    assert {m["id"]: m["pub"] for m in data["matches"]}[w.m.pk] == "published"
+    assert {m["id"]: m["pub"] for m in data["matches"]}[w.x.pk] == "internal"
+    r = post(host_client, url, {"verb": "unpublish", "matches": [w.m.pk]})
+    assert r.status_code == 200
+    w.m.refresh_from_db()
+    assert not w.m.is_published
+
+
+def test_the_calendar_publish_refuses_a_bad_verb_and_other_leagues(client_for, host_client, w):
+    _make_internal()
+    url = api("calendar_publish", w.t)
+    assert post(host_client, url, {"verb": "nope", "matches": [w.m.pk]}).status_code == 400
+    assert post(host_client, url, {"verb": "publish", "matches": []}).status_code == 400
+    committee = client_for("rescue.committee")
+    assert post(committee, url, {"verb": "publish", "matches": [w.m.pk]}).status_code in (
+        400,
+        403,
+        404,
+    )
+    w.m.refresh_from_db()
+    assert not w.m.is_published
+    w.t.is_archived = True
+    w.t.save()
+    assert post(host_client, url, {"verb": "publish", "matches": [w.m.pk]}).status_code == 423
+
+
+def test_the_calendar_page_carries_the_shared_publish_split_button(host_client, w):
+    html = host_client.get(api("calendar", w.t)).content.decode()
+    assert "data-calendar-publish" in html and "data-split-button" in html
+    assert 'value="hide_placeholders"' in html
