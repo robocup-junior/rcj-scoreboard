@@ -69,7 +69,14 @@ def detect(tournament) -> list[Problem]:
             and first.field_id == second.field_id
             and _overlap(first, second)
         ):
-            problems.append(Problem(FIELD_OVERLAP, first, second, "same field, overlapping times"))
+            problems.append(
+                Problem(
+                    FIELD_OVERLAP,
+                    first,
+                    second,
+                    "the field is used by both matches at the same time",
+                )
+            )
         teams = {first.home_team_id, first.away_team_id} & {
             second.home_team_id,
             second.away_team_id,
@@ -77,19 +84,32 @@ def detect(tournament) -> list[Problem]:
         teams.discard(None)
         if teams:
             if _overlap(first, second):
-                problems.append(Problem(TEAM_OVERLAP, first, second, "a team plays both at once"))
+                problems.append(
+                    Problem(
+                        TEAM_OVERLAP, first, second, "a team plays in both matches at the same time"
+                    )
+                )
             else:
                 gap = rest_gap(first.stage.league)
                 earlier, later = sorted((first, second), key=lambda m: m.scheduled_start)
                 if gap and later.scheduled_start - _span(earlier)[1] < gap:
                     problems.append(
-                        Problem(TEAM_REST, later, earlier, "less than the rest between matches")
+                        Problem(
+                            TEAM_REST,
+                            later,
+                            earlier,
+                            "the team gets less rest than the league allows",
+                        )
                     )
         refs = {r.referee_id for r in first.match_referees.all()} & {
             r.referee_id for r in second.match_referees.all()
         }
         if refs and _overlap(first, second):
-            problems.append(Problem(REFEREE_OVERLAP, first, second, "a referee is on both at once"))
+            problems.append(
+                Problem(
+                    REFEREE_OVERLAP, first, second, "a referee is on both matches at the same time"
+                )
+            )
     problems += _outside_window(tournament, matches)
     problems += _blocked(tournament, matches)
     problems += _before_feeders(matches)
@@ -117,7 +137,9 @@ def _outside_window(tournament, matches) -> list[Problem]:
         start, end = _span(match)
         if windows and not any(ws <= start and end <= we for ws, we in windows):
             found.append(
-                Problem(OUTSIDE_WINDOW, match, None, "not inside a field availability window")
+                Problem(
+                    OUTSIDE_WINDOW, match, None, "the match is outside the hours the field is open"
+                )
             )
     return found
 
@@ -148,6 +170,11 @@ def _before_feeders(matches) -> list[Problem]:
                     feeder = by_code.get(placeholder.removeprefix(prefix))
                     if feeder is not None and match.scheduled_start < _span(feeder)[1]:
                         found.append(
-                            Problem(BEFORE_FEEDERS, match, feeder, "starts before its feeder ends")
+                            Problem(
+                                BEFORE_FEEDERS,
+                                match,
+                                feeder,
+                                "starts before the match that feeds it has ended",
+                            )
                         )
     return found
