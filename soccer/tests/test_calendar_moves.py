@@ -494,3 +494,18 @@ def test_unplace_respects_the_league_and_the_archive_lock(client_for, host_clien
     assert r.status_code == 423
     w.m.refresh_from_db()
     assert w.m.scheduled_start == at(w.t, 9)
+
+
+def test_v3_19_the_write_views_do_not_pretend_to_lock_in_a_shadowed_mixin():
+    from core.archive_views import TournamentLockedPostMixin
+    from core.views import calendar_api
+
+    for name in (
+        "CalendarMoveView",
+        "CalendarSwapView",
+        "CalendarUnplaceView",
+        "CalendarEventMoveView",
+    ):
+        view = getattr(calendar_api, name)
+        # The mixin's post() would be shadowed by the view's own, so it must not be listed.
+        assert not issubclass(view, TournamentLockedPostMixin), name

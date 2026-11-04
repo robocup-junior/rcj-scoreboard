@@ -1,7 +1,8 @@
 """The tournament calendar's JSON endpoints: the data, the drag marks and the writes.
 
-Every write goes through the services the forms use, under the tournament lock (an archived
-tournament answers 423), with the audit log and the per-kind confirmations:
+Every write goes through the services the forms use, which take the tournament lock (an archived
+tournament answers 423 from the dispatch check, and again from the locked row), with the audit
+log and the per-kind confirmations:
 
 * ``calendar/move/`` moves one match: ``soccer.calendar_moves`` evaluates it with the schedule
   checks and ``change_schedule`` writes it;
@@ -24,7 +25,6 @@ from django.http import Http404, JsonResponse
 from django.views import View
 
 from core.archive import TournamentArchived
-from core.archive_views import TournamentLockedPostMixin
 from core.calendar_moves import event_marks, move_event
 from core.calendar_page import build_calendar_data, event_days
 from core.mixins import CapabilityRequiredMixin
@@ -220,7 +220,7 @@ def _refuse(errors, *, stale=False):
     )
 
 
-class CalendarMoveView(TournamentLockedPostMixin, _Api):
+class CalendarMoveView(_Api):
     """Move one match to a table and start (``schedule.edit`` in its league)."""
 
     required_caps = Cap.SCHEDULE_EDIT
@@ -272,7 +272,7 @@ class CalendarMoveView(TournamentLockedPostMixin, _Api):
         return _json({"ok": True, "message": f"Moved {match.code}."})
 
 
-class CalendarSwapView(TournamentLockedPostMixin, _Api):
+class CalendarSwapView(_Api):
     """Swap the slots of two matches in one audited operation. It always asks first."""
 
     required_caps = Cap.SCHEDULE_EDIT
@@ -340,7 +340,7 @@ class CalendarSwapView(TournamentLockedPostMixin, _Api):
         return f"{match.scheduled_start.astimezone(tz):%H:%M}"
 
 
-class CalendarUnplaceView(TournamentLockedPostMixin, _Api):
+class CalendarUnplaceView(_Api):
     """Take one match off the calendar: dropping it back on the fixtures box (``schedule.edit``).
 
     A match of another stage than the one the page works on is faded there, so it asks first."""
@@ -372,7 +372,7 @@ class CalendarUnplaceView(TournamentLockedPostMixin, _Api):
         return _json({"ok": True, "message": f"{match.code} is unplaced."})
 
 
-class CalendarEventMoveView(TournamentLockedPostMixin, _Api):
+class CalendarEventMoveView(_Api):
     """Move one event, keeping its length (anyone who may edit it, C-CAL-1)."""
 
     required_caps = Cap.SCHEDULE_EDIT
