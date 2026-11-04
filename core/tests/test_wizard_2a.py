@@ -143,7 +143,7 @@ def test_names_editor_access(client_for, tournament):
 def test_teams_step_says_registration_comes_and_can_be_completed_with_none(host_client, started):
     _at(started, "teams")
     html = host_client.get(_url("team_list_all", started)).content.decode()
-    assert "data-wizard-teams-note" in html and "#524" in html
+    assert "data-wizard-teams-note" in html and "#524" not in html and "is planned" in html
     # Continue with no teams marks the step done.
     host_client.post(
         _url("setup_move", started), {"action": "continue", "step": "teams", "league": ""}
