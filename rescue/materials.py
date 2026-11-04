@@ -11,11 +11,11 @@ from django.contrib.auth.views import redirect_to_login
 from django.db import transaction
 from django.db.models import Count
 from django.http import Http404
-from django.shortcuts import redirect
+from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.generic import TemplateView, View
 
-from core.archive import lock_tournament
+from core.archive import lock_tournament, locks_tournament
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, TournamentScopedMixin
 from core.models import League
 from core.roles import Cap, Sport
@@ -27,7 +27,7 @@ from rescue.documents import (
     document_config_for,
 )
 from rescue.forms import RescueDocumentConfigForm
-from rescue.review import review_path, sync_review_blocks
+from rescue.review import ReviewAssignment, review_path, sync_review_blocks
 from soccer.materials import CATALOGUE, KINDS, blocks_for, load_template
 
 
@@ -220,8 +220,7 @@ class MaterialsHubView(CapabilityRequiredMixin, TemplateView):
             )
         }
         handed_in = dict(
-            TeamDocument.objects.filter(config__in=configs.values())
-            .exclude(answers={})
+            TeamDocument.objects.filter(config__in=configs.values(), submitted_at__isnull=False)
             .values_list("config")
             .annotate(n=Count("pk"))
         )
@@ -317,12 +316,31 @@ class MaterialsHubView(CapabilityRequiredMixin, TemplateView):
         messages.success(request, f"Marked the hand-in links of {league.abbrev} as sent.")
         return redirect("materials:hub", slug=self.tournament.slug)
 
+    @locks_tournament
     def _save_conflict_rules(self, request):
         on = set(request.POST.getlist("rules")) & set(RULES)
         self.tournament.materials_conflicts_off = [rule for rule in RULES if rule not in on]
         self.tournament.save(update_fields=["materials_conflicts_off"])
         messages.success(request, "Reviewer conflict rules saved.")
         return redirect("materials:hub", slug=self.tournament.slug)
+
+
+def _question_shape(blocks):
+    """What the host can have changed in the team-facing questions: titles, ids, types and
+    the required flag. The visual builder adds keys the catalogue questions lack (block
+    weight, description, max length), so a plain ``==`` never matched after a visual save
+    and a hand-in mode change kept the old mode's questions (V4-2)."""
+    return [
+        (
+            block.get("block_id"),
+            block.get("title") or "",
+            [
+                (q.get("question_id"), q.get("type"), q.get("title") or "", bool(q.get("required")))
+                for q in block.get("questions") or []
+            ],
+        )
+        for block in blocks or []
+    ]
 
 
 class MaterialConfigForm(RescueDocumentConfigForm):
@@ -387,6 +405,17 @@ class MaterialConfigForm(RescueDocumentConfigForm):
             raise forms.ValidationError(f"Unknown format(s): {', '.join(unknown)}.")
         return formats
 
+    def clean(self):
+        cleaned = super().clean()
+        # An empty list used to fall back to pdf-only at upload time without saying so (V4-24).
+        if (
+            cleaned.get("hand_in") == DocumentConfig.HandIn.FILE
+            and "formats" in cleaned
+            and not cleaned["formats"]
+        ):
+            self.add_error("formats", "Name at least one file format for a file hand-in.")
+        return cleaned
+
     def clean_late_penalty_percent(self):
         return self.cleaned_data["late_penalty_percent"] or 0
 
@@ -395,7 +424,9 @@ class MaterialConfigForm(RescueDocumentConfigForm):
         previous_hand_in = (
             DocumentConfig.objects.filter(pk=instance.pk).values_list("hand_in", flat=True).first()
         )
-        unchanged_blocks = self.cleaned_data["blocks_json"] == (instance.blocks or [])
+        unchanged_blocks = _question_shape(self.cleaned_data["blocks_json"]) == _question_shape(
+            instance.blocks
+        )
         instance.file_formats = self.cleaned_data["formats"]
         instance.enabled = self.cleaned_data["requirement"] != DocumentConfig.Requirement.OFF
         scoring = dict(instance.scoring or {})
@@ -456,12 +487,31 @@ class MaterialConfigView(RescueDocumentConfigView):
             )
         return league, config
 
+    def get(self, request, *args, **kwargs):
+        # Opening a material that is not set up shows its defaults unsaved: nothing is
+        # created (and so nothing reaches the teams) until the host saves (V4-3).
+        league, config = self._existing_config()
+        form = self._form_class()(instance=config, tournament=self.tournament)
+        return render(request, self.template_name, self._context(league, config, form))
+
+    @locks_tournament
     def post(self, request, *args, **kwargs):
         if request.POST.get("action") == "load_template":
             league, config = self._get_or_create_config()
-            sync_review_blocks(league, rubric_payload(load_template(config.kind)), config=config)
+            with transaction.atomic():
+                dropped = ReviewAssignment.objects.filter(review_block__config=config).count()
+                sync_review_blocks(
+                    league, rubric_payload(load_template(config.kind)), config=config
+                )
+                kept = ReviewAssignment.objects.filter(review_block__config=config).count()
             messages.success(
-                request, "The published rubric was loaded. Your scoring settings stay."
+                request,
+                "The published rubric was loaded. Your scoring settings stay."
+                + (
+                    f" {dropped - kept} reviewer assignment(s) of blocks that are gone were removed."
+                    if dropped > kept
+                    else ""
+                ),
             )
             return self._redirect(league)
         return super().post(request, *args, **kwargs)
@@ -482,6 +532,7 @@ class MaterialConfigView(RescueDocumentConfigView):
                 "material_label": CATALOGUE[self._kind()].label,
                 "hub_url": reverse("materials:hub", kwargs={"slug": self.tournament.slug}),
                 "teams_url": None,
+                "not_set_up": config.pk is None,
                 "review_links": [
                     (label, review_path(page, self.tournament, league, kind=self._kind()))
                     for label, page in (

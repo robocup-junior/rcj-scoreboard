@@ -15,6 +15,7 @@ from django.db.models import F, Q
 
 from core.archive import TournamentArchived, lock_tournament
 from core.audit import audit_context, created_changes, log_bulk, updated_changes
+from soccer import warnings as registry
 from soccer.conflicts import conflict_map
 from soccer.models import (
     Match,
@@ -65,6 +66,28 @@ class ConflictNeedsConfirmation(AssignmentError):
         super().__init__(f"{referee} has a {label} in {match.code}. Confirm to assign anyway.")
 
 
+class PlayedNeedsConfirmation(AssignmentError):
+    """The match has been played: its referees change only with the red confirmation (W-3).
+
+    The result stays; only the record of who officiated changes. Never a refusal.
+    """
+
+    def __init__(self, match):
+        self.match = match
+        super().__init__(f"{match.code}: {registry.sentence(registry.PLAYED_MATCH)}")
+
+
+def _check_assignable(current, confirm_played: bool) -> None:
+    """Under the lock: the match takes referee changes (scheduled or played), and a played one
+    only with the red confirmation."""
+    if not current.is_assignable:
+        raise AssignmentError(
+            "Referees can only be changed on matches that are scheduled or played."
+        )
+    if current.is_played and not confirm_played:
+        raise PlayedNeedsConfirmation(current)
+
+
 class UnassignNeedsConfirmation(AssignmentError):
     """The new conflicts would unassign the referee from ``matches``; ask before doing it.
 
@@ -97,7 +120,13 @@ class AffiliationNeedsConfirmation(AssignmentError):
 
 
 def assign_referee(
-    match, referee, role: str = MatchReferee.Role.MAIN, *, actor=None, confirm_conflict=False
+    match,
+    referee,
+    role: str = MatchReferee.Role.MAIN,
+    *,
+    actor=None,
+    confirm_conflict=False,
+    confirm_played=False,
 ) -> MatchReferee:
     """Assign with the hard guards; ``bulk_create`` bypasses the soft ``clean()`` checks.
 
@@ -117,10 +146,7 @@ def assign_referee(
         with transaction.atomic():
             _lock_tournament(match)
             current = Match.objects.select_for_update().get(pk=match.pk)
-            if not current.is_assignable:
-                raise AssignmentError(
-                    "Referees can only be changed on matches that are scheduled or played."
-                )
+            _check_assignable(current, confirm_played)
             conflict = conflict_label(referee, current)
             if conflict and not confirm_conflict:
                 raise ConflictNeedsConfirmation(referee, current, conflict)
@@ -399,15 +425,14 @@ def needs_referee(match, assigned: int, required: int) -> bool:
     return match.status == Match.Status.SCHEDULED and not match.is_bye and assigned < required
 
 
-def remove_referee(match, mr_pk) -> bool:
-    """Delete the assignment row scoped to ``match``; True if one was removed."""
+def remove_referee(match, mr_pk, *, confirm_played=False) -> bool:
+    """Delete the assignment row scoped to ``match``; True if one was removed.
+
+    A played match asks for the red confirmation first (``confirm_played``)."""
     with transaction.atomic():
         _lock_tournament(match)
         current = Match.objects.select_for_update().get(pk=match.pk)
-        if not current.is_assignable:
-            raise AssignmentError(
-                "Referees can only be changed on matches that are scheduled or played."
-            )
+        _check_assignable(current, confirm_played)
         deleted, _ = MatchReferee.objects.filter(match=match, pk=mr_pk).delete()
         if deleted:
             Match.objects.filter(pk=match.pk).update(version=F("version") + 1)
@@ -423,10 +448,8 @@ def set_pinned(match, mr_pk, pinned: bool, *, actor=None) -> bool:
     with transaction.atomic():
         _lock_tournament(match)
         current = Match.objects.select_for_update().get(pk=match.pk)
-        if not current.is_assignable:
-            raise AssignmentError(
-                "Referees can only be changed on matches that are scheduled or played."
-            )
+        # A pin is the planner's flag, not who officiated: no confirmation, even when played.
+        _check_assignable(current, confirm_played=True)
         row = MatchReferee.objects.filter(match=match, pk=mr_pk).first()
         if row is None or row.pinned == pinned:
             return False

@@ -320,6 +320,17 @@ class Match(models.Model):
         withdrawn matches have no referees to change."""
         return self.status in (self.Status.SCHEDULED, self.Status.COMPLETED)
 
+    @property
+    def is_played(self) -> bool:
+        """Completed: its result stays when the schedule record is corrected (W-3)."""
+        return self.status == self.Status.COMPLETED
+
+    @property
+    def is_reschedulable(self) -> bool:
+        """The schedule (time, field, referees) can change: a match still to play or, with the
+        red confirmation, a played one (W-3). Byes have no slot to move."""
+        return not self.is_bye and self.is_assignable
+
     @classmethod
     def allowed_next_statuses(cls, current_status):
         return cls._ALLOWED_NEXT_STATUS.get(current_status, frozenset())

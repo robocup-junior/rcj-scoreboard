@@ -106,6 +106,12 @@
                       {{ level.label }} <span class="text-muted">({{ level.points }})</span>
                     </label>
                   {% endfor %}
+                  {% if not row.question.required %}
+                    <label class="level-option">
+                      <input type="radio" name="{{ row.question.id }}" value=""{% if row.value is None or row.value == "" %} checked{% endif %}>
+                      No score
+                    </label>
+                  {% endif %}
                 </fieldset>
                 {% if row.errors %}<div class="text-danger">{{ row.errors|join:", " }}</div>{% endif %}
                 {% if row.question.bonus %}<div class="muted">Bonus item</div>{% endif %}

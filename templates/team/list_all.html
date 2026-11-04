@@ -13,6 +13,14 @@
     Teams can be added now, by hand or by CSV import, or after setup. Registration with a landing
     page, sign-up with an existing account and a limit to teams qualified in earlier tournaments
     is planned. Until then, teams are added by import or by hand.
+    <div class="mt-2">
+      <strong>CSV import:</strong> one row per team. Only <code>name</code> is required; a school or
+      club (<code>organizations</code>) and contacts are optional, and other columns are ignored.
+      {% for league, teams, league_caps in teams_by_league %}{% if "league.configure" in league_caps %}
+        {% if forloop.first %}<a href="{% url 'tournament:team_import_example' slug=tournament.slug abbrev=league.abbrev %}">See an example to copy</a>. Import into:{% endif %}
+        <a href="{% url 'tournament:team_import' slug=tournament.slug abbrev=league.abbrev %}">{{ league.abbrev }}</a>
+      {% endif %}{% endfor %}
+    </div>
   </div>
 {% endif %}
 {% include "_saved_filter_bar.html" with controls="team/_filter_controls.html" %}

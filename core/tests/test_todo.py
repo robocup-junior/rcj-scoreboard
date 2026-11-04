@@ -241,6 +241,15 @@ def test_enter_results_is_a_during_the_event_item(soccer):
     assert _by_step(_items(soccer, now=now), "teams").urgency(now) == Urgency.BEFORE_EVENT
 
 
+def test_enter_results_item_opens_the_league_unscored(soccer):
+    """W-23: the to-do row lands on this league's unscored matches, not on every match."""
+    _setup_done(soccer)
+    stage = _swiss(soccer)
+    _schedule(stage)
+    item = _by_step(_items(soccer), "enter_results", stage)
+    assert item.url.endswith(f"?league={stage.league.abbrev}&unscored=1")
+
+
 def test_swiss_then_finals_after_round_3_offers_advance(soccer):
     _setup_done(soccer)
     stage = _swiss(soccer)

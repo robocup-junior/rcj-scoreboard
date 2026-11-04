@@ -1,5 +1,7 @@
 """Home page plus tournament dashboard / create / edit / delete / archive views."""
 
+from datetime import datetime
+
 from django.contrib import messages
 from django.db import IntegrityError, transaction
 from django.http import Http404, HttpResponseBadRequest
@@ -28,7 +30,7 @@ from core.mixins import (
     RegionAdminRequiredMixin,
     archived_response,
 )
-from core.models import Team, Tournament, TournamentMembership, VolunteerRequest
+from core.models import Team, Tournament, TournamentMembership, VolunteerRequest, tournament_tz
 from core.nav import NextUrlMixin
 from core.notifications.archive import purge_for_archive as purge_notifications_for_archive
 from core.roles import Cap
@@ -117,6 +119,10 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         from core.team_events import public_events
 
         ctx["other_events"] = list(public_events(self.tournament))
+        # A past event (a rerun, or a copy with last year's dates): every dated task is overdue.
+        ctx["dates_in_past"] = (
+            self.tournament.end_date < datetime.now(tournament_tz(self.tournament)).date()
+        )
         ctx["is_catigoal_import"] = bool(
             (self.tournament.external_ref or {}).get("catigoal", {}).get("slug")
         )

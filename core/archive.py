@@ -7,6 +7,10 @@ sees every archive that committed after dispatch: it either refuses or holds the
 archive off until the write commits.
 """
 
+from functools import wraps
+
+from django.db import transaction
+
 from core.models import Tournament
 
 ARCHIVED_MESSAGE = "This tournament is archived and read-only, so that change was not saved."
@@ -31,3 +35,17 @@ def lock_tournament(tournament_id, *, refuse_archived=True) -> Tournament:
     if refuse_archived and tournament.is_archived:
         raise TournamentArchived(tournament)
     return tournament
+
+
+def locks_tournament(method):
+    """Decorator for a view's ``post``: run it in a transaction that starts with the tournament
+    row lock, so an archive that committed after dispatch's check refuses the write
+    (``TournamentArchived``, answered 423 by the view mixins) and none can land mid-write."""
+
+    @wraps(method)
+    def wrapper(self, request, *args, **kwargs):
+        with transaction.atomic():
+            lock_tournament(self.tournament.pk)
+            return method(self, request, *args, **kwargs)
+
+    return wrapper

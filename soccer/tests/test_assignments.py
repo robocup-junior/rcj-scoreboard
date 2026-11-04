@@ -206,9 +206,9 @@ def test_referees_can_be_added_to_and_removed_from_a_played_match(match):
     with unlogged_writes("test data: a played match"):
         Match.objects.filter(pk=match.pk).update(status=Match.Status.COMPLETED)
     match.refresh_from_db()
-    mr = assignments.assign_referee(match, ref)
+    mr = assignments.assign_referee(match, ref, confirm_played=True)
     assert match.is_assignable and mr.match_id == match.pk
-    assert assignments.remove_referee(match, mr.pk)
+    assert assignments.remove_referee(match, mr.pk, confirm_played=True)
 
 
 def test_cancelled_matches_still_refuse_referee_changes(match):

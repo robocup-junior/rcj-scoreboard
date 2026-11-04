@@ -21,6 +21,7 @@ from collections import defaultdict
 
 from django.urls import reverse
 
+from core.availability import digest as availability_digest
 from core.numbering import natural_name_key
 from core.roles import Cap
 from core.team_event_models import TeamEvent
@@ -176,6 +177,13 @@ class CalendarData:
         ]
 
     def tables(self):
+        from core.views.calendar import may_write_field
+
+        def paintable(field):
+            return not self.tournament.is_archived and may_write_field(
+                self.staff, field, self.tournament
+            )
+
         out = []
         for field in self._fields:
             served = [lg.pk for lg in field.leagues.all()]
@@ -198,6 +206,9 @@ class CalendarData:
                     "test": bool(getattr(field, "is_test", False)),
                     "leagues": served,
                     "windows": dict(windows),
+                    # Painting playing times (W-11): the page may offer it for this table.
+                    "paintable": paintable(field),
+                    "digest": availability_digest(field.availability.all()),
                 }
             )
         return out
@@ -250,7 +261,7 @@ class CalendarData:
                 "pending": match.is_pairing_pending,
                 "version": match.version,
                 "done": match.status in Match.TERMINAL_STATUSES,
-                "edit": edit[league.pk] and not locked and match.status == Match.Status.SCHEDULED,
+                "edit": edit[league.pk] and not locked and match.is_reschedulable,
                 "url": self._url("soccer:match_schedule", code=match.code)
                 if edit[league.pk] and match.code
                 else None,
@@ -432,6 +443,7 @@ class CalendarData:
                 "/0/", "/{id}/"
             ),
             "series": self._url("tournament:team_event_series"),
+            "paint": self._url("tournament:calendar_paint"),
             "publishDrafts": self._url("tournament:team_event_publish"),
         }
 
@@ -471,6 +483,7 @@ class CalendarData:
             "events": events,
             "stages": self.stages(),
             "canAdd": can_add and not self.tournament.is_archived,
+            "canPaint": any(t["paintable"] for t in tables),
             "urls": self.urls(),
         }
 

@@ -11,6 +11,8 @@
 {% endblock %}
 
 {% block content %}
+  {# The first day: date and time boxes open their picker there (datetime_open_month.js). #}
+  <span hidden data-tournament-start="{{ tournament.start_date|date:'Y-m-d' }}"></span>
   <div class="main-head">
     <div>
       <div class="eyebrow">

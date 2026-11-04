@@ -445,6 +445,22 @@ def test_enter_results_loads_only_the_stage_steps(host_client, soccer, monkeypat
     assert all(call.get("leagues") == [soccer] for call in calls)
 
 
+def test_enter_results_next_step_follows_the_league_filter(host_client, soccer, monkeypatch):
+    # W-1: filtering to one league must not offer another league's next step.
+    other = LeagueFactory(tournament=soccer.tournament, league_type=soccer.league_type)
+    calls = []
+    real = TodoContext.load.__func__
+
+    def spy(cls, *args, **kwargs):
+        calls.append(kwargs)
+        return real(cls, *args, **kwargs)
+
+    monkeypatch.setattr(TodoContext, "load", classmethod(spy))
+    response = host_client.get(_results_url(soccer.tournament), {"league": other.abbrev})
+    assert response.status_code == 200
+    assert calls and all(call.get("leagues") == [other] for call in calls)
+
+
 def test_enter_results_builds_no_todo_list_for_a_scorekeeper(client_for, soccer, monkeypatch):
     def boom(*args, **kwargs):
         raise AssertionError("the to-do list was built for a scorekeeper")
