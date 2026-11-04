@@ -190,6 +190,22 @@ RED_CONFIRMABLE_KINDS = frozenset(
 )
 CONFIRMABLE_KINDS = AMBER_KINDS | RED_CONFIRMABLE_KINDS
 
+
+def confirmed_from_post(post) -> frozenset:
+    """The warning kinds a confirmation covers: those posted back with the confirm button.
+
+    The amber button (``confirm_blocked``) covers amber kinds only. A red kind (a team in two
+    places at once) needs the stronger button (``confirm_red``). A bare confirmation without
+    posted kinds accepts nothing, so only warnings the host was shown are ever waved through.
+    """
+    posted = frozenset(post.getlist("confirm_kinds"))
+    if post.get("confirm_red") == "1":
+        return posted & CONFIRMABLE_KINDS
+    if post.get("confirm_blocked") == "1":
+        return posted & AMBER_KINDS
+    return frozenset()
+
+
 HEADINGS = {
     AMBER: "This needs your confirmation",
     RED: "This needs a stronger confirmation",
