@@ -46,7 +46,7 @@ _UNPLACED_REASON_LABELS = {
     UnplacedReason.NO_VALID_SLOT.value: "No valid field + time slot",
     UnplacedReason.INSUFFICIENT_REFEREES.value: "Not enough eligible referees",
     UnplacedReason.WAITS_FOR_SCHEDULE.value: "Waits for earlier matches to get a time",
-    UnplacedReason.TEAM_REST.value: "Would break a team's rest",
+    UnplacedReason.TEAM_REST.value: "A team would get less rest than the league allows",
     UnplacedReason.TEAM_EVENT.value: "Would overlap a team event",
 }
 

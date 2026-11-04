@@ -33,7 +33,10 @@ class MovesNeedConfirmation(Exception):
 
     def __init__(self, moves: int):
         self.moves = moves
-        super().__init__(f"{moves} assignment{'s' if moves != 1 else ''} would be moved.")
+        super().__init__(
+            f"{moves} assigned referee{'s' if moves != 1 else ''} that "
+            f"{'are' if moves != 1 else 'is'} not pinned would be moved."
+        )
 
 
 @dataclass
@@ -80,7 +83,9 @@ def apply_draft(draft, match_ids, actor, *, confirm_moves: bool = False) -> Appl
                 match.status != Match.Status.SCHEDULED
                 or match_fingerprint(match, rows.get(match_id, [])) != entry["fingerprint"]
             ):
-                outcome.refused.append((entry["code"], "It changed since the plan. Re-run it."))
+                outcome.refused.append(
+                    (entry["code"], "It changed since the plan. Run the plan again.")
+                )
             else:
                 fresh.append(match)
         if not fresh:
