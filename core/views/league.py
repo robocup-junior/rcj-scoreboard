@@ -240,7 +240,8 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
                 ctx["featured_standings_rows"] = standings.compute(featured)
                 ctx.update(
                     counted_note_context(
-                        self.league.goal_diff_cap if self.league.league_type == "soccer" else None
+                        self.league.goal_diff_cap if self.league.league_type == "soccer" else None,
+                        self.league,
                     )
                 )
 

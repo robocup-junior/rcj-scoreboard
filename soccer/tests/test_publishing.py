@@ -518,7 +518,7 @@ def test_the_todo_list_links_unpublished_matches_to_the_publish_table(world):
         return next(i for i in league_todo(world.league, ctx=ctx) if i.step == "publish")
 
     todo = item()
-    assert todo.title == f"2 matches in {world.stage.name} are not published yet"
+    assert todo.title == f"The schedule of 2 matches in {world.stage.name} are not published yet"
     assert todo.url == url("stage_publish", world) and not todo.done and not todo.required
     publishing.set_visibility(world.t, list(Match.objects.values_list("pk", flat=True)), "publish")
     assert item().done

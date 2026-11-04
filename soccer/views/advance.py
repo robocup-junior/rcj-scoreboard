@@ -133,7 +133,7 @@ class AdvancePreviewView(_WizardView, TemplateView):
         ctx = super().get_context_data(**kwargs)
         token = _serialize_cut_snapshot(state.cut_snapshot) if state.cut_snapshot else ""
         ctx.update(state=state, confirmed_cut_token=token)
-        ctx.update(counted_note_context(self.stage.league.goal_diff_cap))
+        ctx.update(counted_note_context(self.stage.league.goal_diff_cap, self.stage.league))
         if state.plan is not None:
             entries = active_entries(self.stage)
             fresh = self.request.GET.get("qualifiers") == "1"

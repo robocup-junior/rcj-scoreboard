@@ -147,7 +147,16 @@ def test_cut_line_marks_qualifiers(client, public_tournament, league, stage):
 
 def test_fallback_tie_break_badge(client, public_tournament, stage):
     completed(stage, *entered_teams(stage, "Alpha", "Bravo"), 1, 1)
-    assert "tie broken by start number" in body(client, stage)
+    assert "listed by start no." in body(client, stage)
+    assert "Teams are ordered by points, goal difference, then head-to-head" in body(client, stage)
+
+
+def test_the_last_stage_table_is_labelled_final_ranking_once_complete(
+    client, public_tournament, stage
+):
+    """W-32: with no finals stage the table is the final ranking, and the page says so."""
+    completed(stage, *entered_teams(stage, "Alpha", "Bravo"), 2, 0)
+    assert "Final ranking" in body(client, stage)
 
 
 def test_multi_group_stage_renders_each_group_and_overall(client, public_tournament, stage):
@@ -302,3 +311,4 @@ def test_knockout_without_results_keeps_the_empty_state(client, public_tournamen
     html = body(client, _played_final(public_tournament, finish=False))
     assert "No results recorded yet" in html
     assert "Final ranking" not in html and "Ranking so far" not in html
+
