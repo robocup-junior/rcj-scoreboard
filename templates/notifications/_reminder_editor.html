@@ -41,7 +41,7 @@
       {% endfor %}
     </fieldset>
     <button type="submit" class="btn btn-primary">Save reminders</button>
-    <button type="submit" class="btn" name="action" value="defaults" formnovalidate data-confirm-button="Go back to the suggested reminders? Your changes to these lists are dropped.">Back to the suggested reminders</button>
+    {% include "_replace_confirm.html" with label="Back to the suggested reminders" replaces=reminder_reset.replaces by=reminder_reset.by confirm="Yes, use the suggested reminders" name="action" value="defaults" novalidate=True kind="secondary" %}
   </form>
 </section>
 <script src="{% static 'js/reminder_rows.js' %}" defer></script>

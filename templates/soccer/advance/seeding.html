@@ -58,7 +58,7 @@
       <form method="post" style="padding:0 18px 14px"
             action="{% url 'soccer:advance_seeding' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
         {% csrf_token %}
-        <button type="submit" class="btn" name="reset" value="1" id="seeding-reset">Use the ranking order again</button>
+        {% include "_replace_confirm.html" with label="Use the ranking order again" replaces=reset_confirm.replaces by=reset_confirm.by confirm="Yes, use the ranking order" name="reset" value="1" id="seeding-reset" kind="secondary" %}
       </form>
     {% endif %}
   </div>

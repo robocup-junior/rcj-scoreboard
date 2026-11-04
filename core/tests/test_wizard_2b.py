@@ -420,7 +420,8 @@ def test_reminder_lists_are_labelled_by_what_they_are_for(host_client, started):
     assert 'aria-label="Number"' not in html and 'aria-label="Unit"' not in html
     assert "Remove Match reminders" in html or "reminder 1, number" in html
     assert "Add a reminder to" in html
-    assert "data-confirm-button=" in html  # the suggested-reminders reset asks first
+    # the suggested-reminders reset asks first, in the page, and names what it replaces
+    assert "data-confirm-button=" not in html and "<strong>Replaces:</strong>" in html
 
 
 def test_a_refused_inspection_save_is_not_reported_as_saved_to_the_wizard(

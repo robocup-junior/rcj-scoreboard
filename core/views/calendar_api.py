@@ -375,7 +375,11 @@ class CalendarUnplaceView(_Api):
         if played and registry.PLAYED_MATCH not in confirm["kinds"]:
             lines.append(f"{match.code}: {registry.sentence(registry.PLAYED_MATCH)}")
         if assigned and confirm["referees"] != assigned:
-            lines.append(calendar_moves.removes_referees_sentence(assigned))
+            lines.append(
+                calendar_moves.removes_referees_sentence(
+                    match, assigned, zoneinfo.ZoneInfo(self.tournament.timezone)
+                )
+            )
         if lines:
             return _ask(
                 lines,

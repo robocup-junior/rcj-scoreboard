@@ -185,6 +185,19 @@ class TestPastDays:
             assert resp.status_code == 403
         assert not Inspection.objects.exists()
 
+    def test_the_delete_button_names_what_it_deletes_before_it_runs(
+        self, host_client, team, event_days
+    ):
+        inspection = self.make_past(team, event_days)
+        day = inspection.inspection_date.isoformat()
+        html = host_client.get(
+            url("soccer:robot_inspection", team) + f"?date={day}"
+        ).content.decode()
+        assert "<strong>Replaces:</strong>" in html
+        assert f"inspection of {team.name}, robot 1, result: Pass" in html
+        assert "measurements and conditions are deleted with it; the photos stay" in html
+        assert Inspection.objects.filter(pk=inspection.pk).exists()
+
     def test_delete_cascades_and_unlinks_photos_logged(self, host_client, team, event_days):
         inspection = self.make_past(team, event_days)
         condition = InspectionCondition.objects.create(inspection=inspection, text="x")

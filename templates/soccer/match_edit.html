@@ -42,7 +42,7 @@
   {% if has_revocable_app_tokens %}
     <form method="post" class="mb-3" action="{% url 'soccer:match_referee_app_revoke' slug=tournament.slug code=match.code %}">
       {% csrf_token %}
-      <button type="submit" class="btn btn-outline-danger">Revoke referee app links</button>
+      {% include "_replace_confirm.html" with label="Revoke referee app links" replaces=revocable_app_tokens_text by="nothing: the links stop working at once, and the match gets new ones only if someone creates them again" confirm="Yes, revoke these links" %}
     </form>
   {% endif %}
 
