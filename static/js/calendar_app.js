@@ -467,7 +467,7 @@
 
   /* ---- drag and drop ---- */
   function startDrag(e, d, el) {
-    if (S.area) { e.preventDefault(); return; }
+    if (S.area || S.paint) { e.preventDefault(); return; }
     S.drag = d; d.el = el; d.marks = null; d.idx = null;
     e.dataTransfer.setData('text/plain', d.key);
     e.dataTransfer.effectAllowed = 'move';
@@ -632,7 +632,7 @@
   }
   /* ---- painting a table's playing times (W-11): drag a range on a table column, then confirm ---- */
   function startPaint(e, body, day, cols) {
-    if (e.button !== 0 || S.view !== 'calendar' || e.target.closest('.cal2-m, .cal2-ev, .cal2-gb')) return;
+    if (e.button !== 0 || S.view !== 'calendar') return;
     const r = body.getBoundingClientRect(), x = e.clientX - r.left;
     const col = cols.find((c) => !c.col && x >= c.x && x < c.x + c.w);
     if (!col || !TBL[col.id].paintable) { if (col) toast('You may not change this table\'s playing times.', 'bad'); return; }

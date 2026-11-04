@@ -30,9 +30,9 @@
       <tr class="table-light">
         <th scope="row">All fields</th>
         {% for d in days %}<td>
-          <input type="time" step="300" name="all_start_{{ d|date:'Y-m-d' }}" aria-label="All fields, {{ d|date:'D j M' }}: opens" class="form-control form-control-sm d-inline-block" style="width:7rem">
+          <input type="time" step="300" name="all_start_{{ d|date:'Y-m-d' }}" aria-label="All fields, {{ d|date:'D j M' }}: opens" class="form-control form-control-sm d-inline-block" style="width:8.75rem">
           &ndash;
-          <input type="time" step="300" name="all_end_{{ d|date:'Y-m-d' }}" aria-label="All fields, {{ d|date:'D j M' }}: closes" class="form-control form-control-sm d-inline-block" style="width:7rem">
+          <input type="time" step="300" name="all_end_{{ d|date:'Y-m-d' }}" aria-label="All fields, {{ d|date:'D j M' }}: closes" class="form-control form-control-sm d-inline-block" style="width:8.75rem">
         </td>{% endfor %}
         <td class="text-muted small">&nbsp;</td>
       </tr>
@@ -44,9 +44,9 @@
           {% for cell in cells %}
             <td>
               {% if cell.editable %}
-                <input type="time" step="300" name="start_{{ field.pk }}_{{ cell.day|date:'Y-m-d' }}" value="{{ cell.start|time:'H:i' }}" aria-label="{{ field.name }}, {{ cell.day|date:'D j M' }}: opens" class="form-control form-control-sm d-inline-block" style="width:7rem">
+                <input type="time" step="300" name="start_{{ field.pk }}_{{ cell.day|date:'Y-m-d' }}" value="{{ cell.start|time:'H:i' }}" aria-label="{{ field.name }}, {{ cell.day|date:'D j M' }}: opens" class="form-control form-control-sm d-inline-block" style="width:8.75rem">
                 &ndash;
-                <input type="time" step="300" name="end_{{ field.pk }}_{{ cell.day|date:'Y-m-d' }}" value="{{ cell.end|time:'H:i' }}" aria-label="{{ field.name }}, {{ cell.day|date:'D j M' }}: closes" class="form-control form-control-sm d-inline-block" style="width:7rem">
+                <input type="time" step="300" name="end_{{ field.pk }}_{{ cell.day|date:'Y-m-d' }}" value="{{ cell.end|time:'H:i' }}" aria-label="{{ field.name }}, {{ cell.day|date:'D j M' }}: closes" class="form-control form-control-sm d-inline-block" style="width:8.75rem">
               {% else %}
                 <span class="mono" title="Several windows on this day. Change them by painting on the Calendar.">{{ cell.text }}</span>
                 <div class="small text-muted">several windows, left as they are</div>
@@ -54,9 +54,9 @@
             </td>
           {% endfor %}
           <td>
-            <input type="time" step="300" name="row_start_{{ field.pk }}" aria-label="{{ field.name }}, all days: opens" class="form-control form-control-sm d-inline-block" style="width:7rem">
+            <input type="time" step="300" name="row_start_{{ field.pk }}" aria-label="{{ field.name }}, all days: opens" class="form-control form-control-sm d-inline-block" style="width:8.75rem">
             &ndash;
-            <input type="time" step="300" name="row_end_{{ field.pk }}" aria-label="{{ field.name }}, all days: closes" class="form-control form-control-sm d-inline-block" style="width:7rem">
+            <input type="time" step="300" name="row_end_{{ field.pk }}" aria-label="{{ field.name }}, all days: closes" class="form-control form-control-sm d-inline-block" style="width:8.75rem">
           </td>
         </tr>
       {% endfor %}
