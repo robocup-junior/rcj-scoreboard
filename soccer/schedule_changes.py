@@ -116,7 +116,11 @@ def placement_problems(placement, state, *, allow_unconfigured_field=False):
         ws <= start and end <= we for ws, we in windows
     ):
         problems.append(
-            (OUTSIDE_WINDOW, "The whole match must fit inside one field availability window.")
+            (
+                OUTSIDE_WINDOW,
+                "The whole match must fit inside one field availability window. "
+                "Choose a time when the field is open.",
+            )
         )
     tournament = match.stage.league.tournament
     tz = zoneinfo.ZoneInfo(tournament.timezone)
@@ -129,10 +133,20 @@ def placement_problems(placement, state, *, allow_unconfigured_field=False):
             (None, f"The whole match must fit within the tournament dates ({tournament.timezone}).")
         )
     if field_slot_blockers(start, end, state.field_occupancy.get(pitch.pk, [])):
-        problems.append((FIELD_OVERLAP, "Field overlaps another match."))
+        problems.append(
+            (
+                FIELD_OVERLAP,
+                "The field is already used by another match at this time. Choose another field or time.",
+            )
+        )
     for label, team_id in (("Home", match.home_team_id), ("Away", match.away_team_id)):
         if team_id is not None and _overlaps(start, end, state.team_occupancy.get(team_id, [])):
-            problems.append((TEAM_OVERLAP, f"{label} team already has a match at this time."))
+            problems.append(
+                (
+                    TEAM_OVERLAP,
+                    f"The {label.lower()} team already plays at this time. Choose another time.",
+                )
+            )
     seen = set()
     # A conflicted referee already on the match was confirmed on the match page: keep them.
     assigned = {row.referee_id for row in match.match_referees.all()}
@@ -150,7 +164,8 @@ def placement_problems(placement, state, *, allow_unconfigured_field=False):
             problems.append(
                 (
                     REFEREE_OVERLAP,
-                    f"{ref}: inactive, unavailable, ineligible, or already assigned at this time.",
+                    f"{ref} cannot take this match at this time (inactive, unavailable, ineligible or "
+                    "already assigned). Choose another referee or time.",
                 )
             )
     return problems
@@ -371,19 +386,15 @@ def _apply_changes(
         by_pk = {p.match.pk: p.match for p in placements}
         warnings = (
             [
-                f"{by_pk[pk].code}: this is during a blocked period: {label}. "
-                "Confirm to place it there anyway."
+                f"{by_pk[pk].code}: this is during a blocked period: {label}."
                 for pk, label in open_blocked.items()
             ]
             + [
-                f"{by_pk[pk].code}: the {who} would get less rest than the {rest_slots_label(by_pk[pk])} "
-                "between matches. Confirm to place it there anyway."
+                f"{by_pk[pk].code}: the {who} would get less rest than the "
+                f"{rest_slots_label(by_pk[pk])} between matches."
                 for pk, who in open_rest.items()
             ]
-            + [
-                f"{by_pk[pk].code}: {label}. Confirm to place it there anyway."
-                for pk, label in open_grid.items()
-            ]
+            + [f"{by_pk[pk].code}: {label}." for pk, label in open_grid.items()]
         )
         shown = {
             kind
