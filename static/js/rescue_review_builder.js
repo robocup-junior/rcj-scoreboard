@@ -92,10 +92,16 @@
     const list = node.querySelector("[data-levels-list]");
     const sync = () => { editor.hidden = !!question.bonus; };
     bonusInput.checked = !!question.bonus;
+    // The levels a ticked Bonus replaces, so unticking brings them back (V4-20).
+    let stashedLevels = null;
     bonusInput.addEventListener("change", () => {
       question.bonus = bonusInput.checked;
-      if (question.bonus) {
+      if (!question.bonus && stashedLevels) {
+        question.levels = stashedLevels;
+        stashedLevels = null;
+      } else if (question.bonus) {
         const keep = (question.levels || []);
+        if (keep.length) stashedLevels = keep.map((l) => Object.assign({}, l));
         const no = keep.find((l) => Number(l.points) === 0) || { label: "No", points: 0 };
         const yes = keep.find((l) => Number(l.points) === 1) || { label: "Yes", points: 1 };
         question.levels = [no, yes];
