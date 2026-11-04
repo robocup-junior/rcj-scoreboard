@@ -44,6 +44,22 @@ def tournament(db):
 
 
 @pytest.fixture
+def system_mail_templates(db):
+    """Ensure the system MailTemplate rows seeded by migration 0022 exist.
+
+    Data-migration rows are wiped by any ``transaction=True`` test's flush, so later
+    tests on the same worker would find none. This calls the migration's own seeding
+    function, which is a no-op when system templates already exist.
+    """
+    import importlib
+
+    from django.apps import apps
+
+    seed = importlib.import_module("core.migrations.0022_seed_system_mail_templates")
+    seed.seed_system_mail_templates(apps, None)
+
+
+@pytest.fixture
 def public_tournament(tournament):
     tournament.is_public = True
     tournament.save(update_fields=["is_public"])
