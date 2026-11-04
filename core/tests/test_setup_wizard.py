@@ -2,8 +2,6 @@
 the tournament. Covers the bar, Continue / Back / Skip, the warnings, the league walk, the date
 range inputs, the dashboard banner and the sidebar badge."""
 
-import datetime
-
 import pytest
 from django.urls import reverse
 

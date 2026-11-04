@@ -296,7 +296,7 @@ def test_the_hand_in_step_is_the_materials_page_with_a_guide_and_the_bar(host_cl
 def test_the_guide_links_each_set_up_material_to_its_rubric_and_reviewers(
     host_client, started, two
 ):
-    sv, _ = two
+    _sv, _ = two
     url = reverse("materials:hub", kwargs={"slug": started.slug})
     host_client.post(url, {"deadline": ""})
     _at(started, "handin")
