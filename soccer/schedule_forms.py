@@ -16,9 +16,10 @@ from soccer.schedule_changes import KEEP_SLOT
 
 def table_label(field) -> str:
     """ "Table 5 · 1v1" for a typed table, the bare name for "other"."""
-    if field.table_type == "other":
-        return field.name
-    return f"{field.name} \u00b7 {field.get_table_type_display()}"
+    parts = [] if field.table_type == "other" else [field.get_table_type_display()]
+    if field.is_test:
+        parts.append("test table")
+    return " \u00b7 ".join([field.name, *parts])
 
 
 class MatchScheduleForm(forms.Form):

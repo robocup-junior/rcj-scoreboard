@@ -852,6 +852,14 @@ class Field(models.Model):
             "placed here (if it has a slot), before the other pairings."
         ),
     )
+    is_test = models.BooleanField(
+        "Test table",
+        default=False,
+        help_text=(
+            "A table for testing robots, not for matches. Auto-place never uses it; a host "
+            "can still put a match on it by hand, after a warning."
+        ),
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
