@@ -42,7 +42,7 @@ DATETIME_FORMAT = "D j M H:i"
 #: How many of a created object's values the Change column shows.
 SUMMARY_FIELDS = 3
 #: Values that say nothing about a created / deleted object (empty JSON included).
-_EMPTY_VALUES = frozenset({BLANK, "{}", "[]"})
+_EMPTY_VALUES = frozenset({BLANK, "{}", "[]", "null"})
 
 
 def tournament_entries(tournament: Tournament) -> QuerySet[LogEntry]:
