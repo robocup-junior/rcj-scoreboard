@@ -1,0 +1,60 @@
+"""Regression tests for the step 4 (Materials) review findings on the award ranking."""
+
+import pytest
+from django.urls import reverse
+
+from core.models import TournamentMembership
+from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
+from rescue.materials import ensure_soccer_materials
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture
+def league():
+    league = LeagueFactory(tournament=TournamentFactory(), abbrev="SOC", league_type="soccer")
+    ensure_soccer_materials(league)
+    return league
+
+
+@pytest.fixture
+def host(client, league):
+    user = UserFactory()
+    TournamentMembership.objects.create(user=user, tournament=league.tournament, role="host")
+    client.force_login(user)
+    return user
+
+
+def _settings_url(league):
+    return reverse(
+        "soccer:award_ranking_settings",
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev},
+    )
+
+
+def _ranking_url(league):
+    return reverse(
+        "soccer:award_ranking", kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev}
+    )
+
+
+# V4-8 ------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "post",
+    [
+        {"top_points": "NaN", "base": "10"},
+        {"top_points": "10, Infinity", "base": "10"},
+        {"top_points": "10", "base": "NaN"},
+        {"top_points": "10", "base": "Infinity"},
+        {"top_points": "10", "base": "1e999"},
+        {"top_points": "5000", "base": "10"},
+    ],
+)
+def test_non_finite_or_huge_ranking_points_are_refused(client, host, league, post):
+    before = dict(league.tournament.award_scoring or {})
+    response = client.post(_settings_url(league), post)
+    assert response.status_code == 302
+    league.tournament.refresh_from_db()
+    assert (league.tournament.award_scoring or {}) == before

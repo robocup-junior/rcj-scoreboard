@@ -45,6 +45,10 @@ class AwardRankingView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
         return ctx
 
 
+#: The largest value a ranking point setting may take (a typo guard, far above any real use).
+MAX_POINTS = 1000
+
+
 class AwardRankingSettingsView(CapabilityRequiredMixin, LeagueScopedMixin, View):
     """Table 1 conversion and disclosure of the tournament's award ranking."""
 
@@ -65,8 +69,14 @@ class AwardRankingSettingsView(CapabilityRequiredMixin, LeagueScopedMixin, View)
         except InvalidOperation:
             messages.error(request, "Points must be numbers, the first places comma-separated.")
             return self._back()
+        if not base.is_finite() or not all(p.is_finite() for p in top):
+            messages.error(request, "Points must be numbers, the first places comma-separated.")
+            return self._back()
         if base < 0 or any(p < 0 for p in top):
             messages.error(request, "Points cannot be negative.")
+            return self._back()
+        if base > MAX_POINTS or any(p > MAX_POINTS for p in top):
+            messages.error(request, f"Points cannot be above {MAX_POINTS}.")
             return self._back()
         maxima = {}
         for criterion in DEFAULT_MAXIMA:
