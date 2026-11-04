@@ -1,3 +1,4 @@
+import re
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
@@ -494,3 +495,32 @@ def test_form_ignores_a_bad_device_time(scorer_client, scorer, match):
     assert response.status_code == 302
     match.refresh_from_db()
     assert match.status == Match.Status.COMPLETED and match.device_submitted_at is None
+
+
+def test_conflict_page_shows_and_keeps_my_awarded_points(scorer_client, scorer, match):
+    # Another editor awarded 7:1 by hand; my stale entry awards 5:2 by hand.
+    _write_elsewhere(match, scorer, home_points=7, away_points=1)
+    stale = _post(
+        scorer_client, match, home_goals="6", away_goals="3", home_points="5", away_points="2"
+    )
+    assert stale.status_code == 409
+    page = stale.content.decode()
+    assert re.search(r'name="home_points"[^>]*value="5"', page)
+    assert "Home points</th><td>5</td>" in page
+    assert "Away points</th><td>2</td>" in page
+    assert not re.search(r'name="home_points"[^>]*value="7"', page)
+    match.refresh_from_db()
+    # "Keep mine" re-posts the form and must save my awarded points, not the other editor's.
+    response = _post(
+        scorer_client,
+        match,
+        home_goals="6",
+        away_goals="3",
+        home_points="5",
+        away_points="2",
+        resolution="keep_mine",
+        confirm=["points_mismatch"],
+    )
+    assert response.status_code == 302
+    match.refresh_from_db()
+    assert (match.home_points, match.away_points) == (5, 2)

@@ -305,7 +305,14 @@ class InspectionAdmin(admin.ModelAdmin):
 
 @admin.register(InspectionMeasurement)
 class InspectionMeasurementAdmin(admin.ModelAdmin):
-    list_display = ("inspection", "criterion_key", "value_number", "value_bool", "passed")
+    list_display = (
+        "inspection",
+        "criterion_key",
+        "value_number",
+        "value_bool",
+        "value_choice",
+        "passed",
+    )
     list_filter = ("passed", "criterion_key")
     list_select_related = ("inspection__robot__team",)
 

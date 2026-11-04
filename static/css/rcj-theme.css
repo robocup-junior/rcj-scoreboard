@@ -1779,6 +1779,8 @@ a.upnext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   }
 }
 
+.st-footnote { margin: 0; padding: .5rem 1rem; }
+
 /* Standings mobile card */
 .table.standings .st-meta { display: none; }
 @media (max-width: 760px) {

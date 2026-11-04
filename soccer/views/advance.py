@@ -23,6 +23,7 @@ from soccer.fixtures.errors import FixtureGenerationError
 from soccer.fixtures.proposal import GeneratedBracket
 from soccer.models import Match
 from soccer.run_state import IneligibilityReason as Reason
+from soccer.scoring import counted_note_context
 from soccer.services.advance import (
     AdvanceState,
     active_entries,
@@ -128,6 +129,7 @@ class AdvancePreviewView(_WizardView, TemplateView):
         ctx = super().get_context_data(**kwargs)
         token = _serialize_cut_snapshot(state.cut_snapshot) if state.cut_snapshot else ""
         ctx.update(state=state, confirmed_cut_token=token)
+        ctx.update(counted_note_context(self.stage.league.goal_diff_cap))
         if state.plan is not None:
             entries = active_entries(self.stage)
             fresh = self.request.GET.get("qualifiers") == "1"

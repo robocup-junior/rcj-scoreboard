@@ -104,6 +104,16 @@ def test_cut_names_the_criterion_that_decided_it():
     assert "start number" in tied.decided_by
 
 
+def test_cut_after_offset_names_the_criterion_at_its_own_boundary():
+    # A and B are level on points and goal difference; A scored more. The cut for places
+    # 2 only (offset 1) falls between B and the teams below, which points alone separate.
+    stage, _rows = _never_met(["goal_difference", "goals_scored", "head_to_head"])
+    info = cut_at(compute(stage), 1, offset=1)
+    assert info.qualifying_team_ids == (compute(stage)[1].team.id,)
+    assert info.decided_by == ""
+    assert not info.tie_at_cut
+
+
 def test_cut_decided_by_points_needs_no_note():
     stage, teams = _stage(names="AB")
     _play(stage, teams, ("A", "B", 2, 0))
