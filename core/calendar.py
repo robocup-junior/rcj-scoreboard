@@ -237,10 +237,10 @@ class BlockProvider:
 
 def _block_detail(block) -> str:
     kinds = {
-        EventBlock.Kind.BLOCKED: "Blocked: nothing is placed",
+        EventBlock.Kind.BLOCKED: "Blocked period: nothing is placed automatically",
         EventBlock.Kind.LUNCH: "Lunch window",
         EventBlock.Kind.INFO: "Note",
-        EventBlock.Kind.SOFT: "Avoided time: placing here needs a confirmation",
+        EventBlock.Kind.SOFT: "Soft block (a time to avoid): placing here by hand asks you to confirm",
     }
     return kinds.get(block.kind, "")
 

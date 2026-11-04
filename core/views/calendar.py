@@ -297,20 +297,18 @@ class CalendarView(CapabilityRequiredMixin, TemplateView):
 
 
 def _agenda(grid, by_lane):
-    """The list view: for each day, each column's items in time order."""
+    """The list view: for each day, one list in time order (start, then field). Whole-day rows
+    such as lunch sort before the fields that start at the same time."""
     columns = {c.index + 2: c for c in grid.columns}
     overlays = [p for p in grid.placed if p.item.lane == "*"]
     days = []
     for head in grid.day_heads:
-        lanes = []
-        for col in range(head.col, head.col + head.span):
-            rows = sorted(by_lane.get(col, ()), key=lambda p: p.row)
-            if rows:
-                lanes.append((columns[col].lane, rows))
-        notes = sorted(
-            (p for p in overlays if head.col <= p.col < head.col + head.span), key=lambda p: p.row
-        )
-        days.append((head.day, notes, lanes))
+        cols = range(head.col, head.col + head.span)
+        entries = [(p, None) for p in overlays if head.col <= p.col < head.col + head.span]
+        for col in cols:
+            entries.extend((p, columns[col].lane) for p in by_lane.get(col, ()))
+        entries.sort(key=lambda e: (e[0].row, e[1] is not None, e[0].col))
+        days.append((head.day, entries))
     return days
 
 
