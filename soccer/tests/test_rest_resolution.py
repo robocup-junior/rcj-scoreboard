@@ -255,3 +255,64 @@ def test_a_viewer_without_schedule_edit_is_refused(client, tournament, stage):
     client.force_login(UserFactory())
     assert client.get(_url(stage)).status_code in (403, 404)
     assert client.post(_url(stage), {}).status_code in (403, 404)
+
+
+def _place_post(stage, second, option, **extra):
+    return {
+        "match": second.pk,
+        "version": second.version,
+        "start": option.start.isoformat(),
+        "field": option.field.pk,
+        "confirm": "1",
+        **extra,
+    }
+
+
+def test_v1_10_the_placement_keeps_referees_and_does_not_pin_the_ones_it_adds(
+    client, host, tournament, league
+):
+    from soccer.models import MatchReferee
+
+    stage, _a, second = _clash(tournament, league)
+    [clash] = rest_clashes(stage)
+    option = clash.options[0]
+    client.force_login(host)
+
+    assert client.post(_url(stage), _place_post(stage, second, option)).status_code == 302
+
+    rows = MatchReferee.objects.filter(match=second)
+    assert rows.count() == 1 and not rows.get().pinned  # a machine pick, so re-plan may move it
+
+
+def test_v1_10_a_referee_already_on_the_match_is_kept_and_stays_pinned(
+    client, host, tournament, league
+):
+    from soccer.assignments import assign_referee
+    from soccer.models import MatchReferee
+
+    stage, _a, second = _clash(tournament, league)
+    chosen = eligible_referee(league, last_name="Chosen")
+    assign_referee(second, chosen)
+    [clash] = rest_clashes(stage)
+    option = clash.options[0]
+    second.refresh_from_db()
+    client.force_login(host)
+
+    assert client.post(_url(stage), _place_post(stage, second, option)).status_code == 302
+
+    [row] = MatchReferee.objects.filter(match=second)
+    assert row.referee == chosen and row.pinned
+
+
+def test_v1_10_a_slot_that_was_not_offered_is_refused(client, host, tournament, league):
+    stage, _a, second = _clash(tournament, league)
+    [clash] = rest_clashes(stage)
+    option = clash.options[0]
+    client.force_login(host)
+    forged = _place_post(stage, second, option, start=at(tournament, 9, 5).isoformat())
+
+    response = client.post(_url(stage), forged)
+
+    assert response.status_code == 409
+    second.refresh_from_db()
+    assert second.scheduled_start is None

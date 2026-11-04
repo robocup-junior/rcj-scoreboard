@@ -89,6 +89,14 @@ class StageRestClashesView(CapabilityRequiredMixin, SoccerStageMixin, StageScope
     def get(self, request, *args, **kwargs):
         return self.render_page()
 
+    def is_offered(self, match, start, pitch) -> bool:
+        """The posted slot is one of the options the page offers for this match."""
+        return any(
+            clash.match.pk == match.pk and option.start == start and option.field.pk == pitch.pk
+            for clash in rest_clashes(self.stage)
+            for option in clash.options
+        )
+
     def post(self, request, *args, **kwargs):
         if request.POST.get("confirm") != "1":
             return self.render_page(
@@ -110,11 +118,23 @@ class StageRestClashesView(CapabilityRequiredMixin, SoccerStageMixin, StageScope
         if version is None or start is None or start.tzinfo is None or pitch is None:
             return self.render_page(errors=["Reload this page before trying again."], status=400)
         try:
+            if not self.is_offered(match, start, pitch):
+                return self.render_page(
+                    errors=[
+                        "That option is not offered any more. Choose one of the options below."
+                    ],
+                    status=409,
+                )
             state = _build_preload(self.stage, exclude_match_ids=[match.pk])
             count = referees_per_match_for(self.stage)[0]
-            referees = [ref for ref, _ in _pick_referees(match, start, state, count)]
+            # Referees already on the match stay; a machine pick only fills what is missing,
+            # and it is not pinned, so "Re-plan unpinned" can still move it.
+            kept = [row.referee for row in match.match_referees.select_related("referee")]
+            kept_ids = {ref.pk for ref in kept}
+            picks = [ref for ref, _ in _pick_referees(match, start, state, count)]
+            fill = [ref for ref in picks if ref.pk not in kept_ids][: max(count - len(kept), 0)]
             change_schedule(
-                [ScheduleChange(match, version, start, pitch, referees)],
+                [ScheduleChange(match, version, start, pitch, kept + fill, pin_referees=False)],
                 actor=request.user,
                 accepted_problems={(match.pk, schedule_problems.TEAM_REST)},
             )
