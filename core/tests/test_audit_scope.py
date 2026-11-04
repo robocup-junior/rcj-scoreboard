@@ -381,10 +381,13 @@ def test_hand_written_update_stores_the_rest_of_the_record_without_its_changes()
 
 
 def _without_times(data):
-    """``data`` minus its timestamps, whose digits can hold a secret by chance (``…:27.6``)."""
+    """``data`` minus its timestamps and database ids, whose digits can hold a secret by chance
+    (``…:27.6``, ``tournament_id: 27``): a primary key depends on the tests that ran before."""
     if isinstance(data, dict):
         return {
-            k: _without_times(v) for k, v in data.items() if k not in ("created_at", "updated_at")
+            k: _without_times(v)
+            for k, v in data.items()
+            if k not in ("created_at", "updated_at", "id", "pk") and not k.endswith("_id")
         }
     if isinstance(data, list):
         return [_without_times(v) for v in data]
@@ -392,8 +395,15 @@ def _without_times(data):
 
 
 def test_volunteer_personal_data_stays_masked(tournament):
+    # Fixed names and email: the factory sequences count up over the whole test run, so
+    # ``Vol27`` or ``volunteer31@`` would hold a "secret" digit pair by chance.
     volunteer = factories.VolunteerFactory(
-        tournament=tournament, notes="allergic to peanuts", preferences="maze judge"
+        tournament=tournament,
+        first_name="Ada",
+        last_name="Lovelace",
+        email="ada@example.test",
+        notes="allergic to peanuts",
+        preferences="maze judge",
     )
     volunteer.age = 31
     volunteer.notes = ""
