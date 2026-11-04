@@ -637,3 +637,47 @@ def test_disabled_rejected_activated_and_opted_out_referees_are_never_emailed(wo
     assert optins.enroll_unactivated_referees(tournament) == 0
     assert set(NotificationOptIn.objects.values_list("email", flat=True)) == {"out@example.org"}
     assert NotificationOptIn.objects.get().opted_out_at is not None
+
+
+def _settings_form(**extra):
+    return {
+        "enabled": "on",
+        "reminders_enabled": "on",
+        "reminder_lead_minutes": "30",
+        "batch_minutes": "10",
+        **extra,
+    }
+
+
+def test_switching_the_referee_setting_on_shows_the_count_confirm_page_first(host_client, world):
+    tournament, _league, _team = world
+    _enable(tournament)
+    RefereeFactory(tournament=tournament, login_email="one@example.org")
+    RefereeFactory(tournament=tournament, login_email="two@example.org")
+    url = reverse("tournament:notification_settings", kwargs={"slug": tournament.slug})
+    form = _settings_form(email_unactivated_referees="on")
+    first = host_client.post(url, form)
+    assert first.status_code == 200
+    assert b"2 referees without an account yet" in first.content
+    assert not NotificationSettings.objects.get().email_unactivated_referees
+    assert not NotificationOptIn.objects.exists()
+    stale = host_client.post(url, {**form, "confirm_enable": "5"})
+    assert stale.status_code == 200
+    assert not NotificationOptIn.objects.exists()
+    done = host_client.post(url, {**form, "confirm_enable": "2"})
+    assert done.status_code == 302
+    assert NotificationSettings.objects.get().email_unactivated_referees
+    assert NotificationOptIn.objects.count() == 2
+
+
+def test_switching_notifications_on_counts_the_unactivated_referees_too(host_client, world):
+    tournament, _league, _team = world
+    RefereeFactory(tournament=tournament, login_email="one@example.org")
+    url = reverse("tournament:notification_settings", kwargs={"slug": tournament.slug})
+    form = _settings_form(email_unactivated_referees="on")
+    first = host_client.post(url, form)
+    assert first.status_code == 200 and b"1 referee without an account yet" in first.content
+    done = host_client.post(url, {**form, "confirm_enable": "1"})
+    assert done.status_code == 302
+    assert NotificationOptIn.objects.get().email == "one@example.org"
+    assert OutboundEmail.objects.filter(to_email="one@example.org").count() == 1

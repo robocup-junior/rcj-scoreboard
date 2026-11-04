@@ -145,6 +145,15 @@ def unactivated_referee_emails(tournament) -> list[str]:
     return sorted({e.lower() for e in emails} - rejected)
 
 
+def new_unactivated_referee_emails(tournament) -> list[str]:
+    """The addresses :func:`enroll_unactivated_referees` would add now (for the confirm page)."""
+    return [
+        email
+        for email in unactivated_referee_emails(tournament)
+        if not (has_active_optin(tournament, email) or has_opted_out(tournament, email))
+    ]
+
+
 def enroll_unactivated_referees(tournament, *, recorded_by=None) -> int:
     """With the tournament's setting on, opt the not-yet-activated referees in as a host would.
 

@@ -76,11 +76,27 @@ class NotificationSettingsView(
         conf = form.instance
         conf.tournament = self.tournament
         turning_on = conf.enabled and "enabled" in form.changed_data
-        if turning_on:
+        # Switching on "email referees who haven't activated yet" mails people too (D-W2b-1):
+        # the same count-confirm page, with how many referees it reaches.
+        referees_on = (
+            conf.enabled
+            and conf.email_unactivated_referees
+            and (turning_on or "email_unactivated_referees" in form.changed_data)
+        )
+        if turning_on or referees_on:
             counts = enable_counts(self.tournament)
-            # Switching on mails people: show who it reaches first (every mass mail is
-            # confirmed). The count is re-read here, so a stale confirm is shown again.
-            if self.request.POST.get(CONFIRM_FIELD) != str(counts["addresses"]):
+            counts["unactivated"] = (
+                len(optins.new_unactivated_referee_emails(self.tournament)) if referees_on else 0
+            )
+            counts["only_referees"] = not turning_on
+            # The count is re-read here, so a stale confirm is shown again.
+            token = (
+                counts["addresses"] + counts["unactivated"] if turning_on else counts["unactivated"]
+            )
+            counts["token"] = token
+            if (turning_on or counts["unactivated"]) and self.request.POST.get(
+                CONFIRM_FIELD
+            ) != str(token):
                 return render(
                     self.request,
                     "notifications/settings_confirm.html",
@@ -96,12 +112,13 @@ class NotificationSettingsView(
                         ],
                     },
                 )
+        if turning_on:
             conf.enabled_at = timezone.now()
             conf.enabled_by = self.request.user
         response = super().form_valid(form)
         if turning_on:
             optins.queue_pending_welcomes(self.tournament)
-        if conf.enabled and "email_unactivated_referees" in form.changed_data:
+        if referees_on:
             added = optins.enroll_unactivated_referees(
                 self.tournament, recorded_by=self.request.user
             )
