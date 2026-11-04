@@ -32,8 +32,10 @@
               <td class="stack-actions" style="text-align:right">
                 <button type="button" class="btn btn-sm btn-outline-secondary" onclick="navigator.clipboard.writeText('{{ row.url|escapejs }}')">Copy</button>
                 <a class="btn btn-sm btn-outline-secondary" href="{{ row.webcal }}">Open in calendar app</a>
+                {% if row.manage %}
                 <form method="post" action="{% url 'tournament:ical_link_rotate' slug=tournament.slug pk=row.link.pk %}" class="d-inline">{% csrf_token %}<button type="submit" class="btn btn-sm btn-outline-secondary">Rotate</button></form>
                 <form method="post" action="{% url 'tournament:ical_link_revoke' slug=tournament.slug pk=row.link.pk %}" class="d-inline">{% csrf_token %}<button type="submit" class="btn btn-sm btn-outline-danger">Revoke</button></form>
+                {% endif %}
               </td>
             {% else %}
               <td colspan="2" class="text-muted">No link yet.</td>
