@@ -350,6 +350,29 @@ def team_event_overlaps(placement, state, tz) -> list[str]:
     return found
 
 
+def event_overlap_labels(placement, state, tz) -> list[str]:
+    """Everything the ripple preview calls "overlaps an event" for a proposed slot: the events of
+    a team, table or referee, a lunch window and a soft block. All of them warn, none refuses."""
+    from soccer.scheduling import lunch_overlaps
+
+    found = [
+        registry.sentence(TEAM_EVENT_OVERLAP, what=what)
+        for what in team_event_overlaps(placement, state, tz)
+    ]
+    found += [
+        registry.sentence(
+            TEAM_EVENT_OVERLAP,
+            what=f"Lunch ({s.astimezone(tz):%H:%M}-{e.astimezone(tz):%H:%M})",
+        )
+        for s, e in lunch_overlaps(placement.match, placement.start, state)
+    ]
+    found += [
+        registry.sentence(SOFT_BLOCK, label=_block_label(b, tz))
+        for b in soft_blocked_overlaps(placement, state)
+    ]
+    return found
+
+
 def _block_label(block, tz):
     start, end = block.start.astimezone(tz), block.end.astimezone(tz)
     return f"{block.name} ({start:%H:%M}-{end:%H:%M})"

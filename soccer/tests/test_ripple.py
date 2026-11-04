@@ -203,3 +203,86 @@ def test_a_team_that_would_overlap_is_a_collision(tournament, stage, chain):
     )
     result = ripple.preview(stage, _select(chain[:1]), 25)
     assert ("team_overlap", clash) in [(c.kind, c.other) for c in result.collisions]
+
+
+# --- Q-RIPPLE (a): events in the ripple preview ---------------------------------------------
+
+
+def _event(tournament, **kwargs):
+    from core.tests.factories import make_event_block
+
+    kwargs.setdefault("date", tournament.start_date)
+    return make_event_block(tournament=tournament, **kwargs)
+
+
+def _event_rows(result):
+    return [c for c in result.collisions if c.kind == "team_event_overlap"]
+
+
+def test_a_ripple_into_lunch_warns_amber_and_confirming_applies_it(host_client, stage, chain):
+    tournament = stage.league.tournament
+    _event(
+        tournament,
+        kind="lunch",
+        name="Lunch",
+        starts_at=datetime.time(9, 25),
+        ends_at=datetime.time(9, 50),
+    )
+    result = ripple.preview(stage, _select(chain[2:]), 0)  # nothing moves: no overlap with 09:50
+    assert _event_rows(result) == []
+    result = ripple.preview(stage, _select(chain[:1]), 25)
+    rows = _event_rows(result)
+    assert [r.message.startswith("this overlaps a team event: Lunch") for r in rows] == [
+        True
+    ] and rows[0].warning
+
+    page = host_client.post(
+        _url(stage),
+        {
+            "action": "preview",
+            "minutes": 25,
+            "matches": [chain[0].pk],
+            f"version_{chain[0].pk}": chain[0].version,
+        },
+    )
+    html = page.content.decode()
+    assert (
+        'data-severity="warning"' in html
+        and "this overlaps a team event: Lunch" in html
+        and "Shift anyway" in html
+    )
+
+    host_client.post(_url(stage), {"action": "apply", "token": result.token})
+    chain[0].refresh_from_db()
+    assert chain[0].scheduled_start == at(tournament, 9, 25)
+
+
+def test_an_info_only_event_gives_no_warning(stage, chain):
+    tournament = stage.league.tournament
+    event = _event(
+        tournament,
+        kind="lunch",
+        name="Lunch",
+        starts_at=datetime.time(9, 25),
+        ends_at=datetime.time(9, 50),
+    )
+    event.info_only = True
+    event.save()
+    assert _event_rows(ripple.preview(stage, _select(chain[:1]), 25)) == []
+
+
+def test_a_team_event_only_warns_for_that_team(stage, chain):
+    from core.models import TeamEvent
+
+    tournament = stage.league.tournament
+    event = TeamEvent.objects.create(
+        tournament=tournament,
+        kind="interview",
+        name="Interview",
+        starts_at=at(tournament, 9, 25),
+        ends_at=at(tournament, 9, 50),
+    )
+    event.teams.set([chain[0].home_team])
+    assert len(_event_rows(ripple.preview(stage, _select(chain[:1]), 25))) == 1
+    event.teams.set([chain[2].home_team])
+    assert _event_rows(ripple.preview(stage, _select(chain[:1]), 25)) == []
