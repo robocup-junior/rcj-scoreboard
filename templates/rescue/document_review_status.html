@@ -15,6 +15,31 @@
 {% endblock %}
 
 {% block tournament_content %}
+{% if conflicted_reviews %}
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">Reviews with a conflict of interest <span class="muted">&middot; {{ conflicted_reviews|length }}</span></div>
+  </div>
+  <div class="panel-body muted">
+    These reviews were submitted before the reviewer had the conflict below. They still count in
+    the score and nothing was changed automatically.
+  </div>
+  <div class="table-wrap">
+    <table class="table table-sm" aria-label="Reviews by conflicted reviewers">
+      <thead><tr><th>Reviewer</th><th>Team</th><th>Conflict</th></tr></thead>
+      <tbody>
+        {% for item in conflicted_reviews %}
+          <tr>
+            <td>{{ item.reviewer.email }}</td>
+            <td>{{ item.team.name }}</td>
+            <td><span class="pill warn">{{ item.reasons|join:"; " }}</span></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
 <div class="panel">
   <div class="panel-head">
     <div class="panel-title">Reviewers <span class="muted">&middot; {{ rows|length }}</span></div>

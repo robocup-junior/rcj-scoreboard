@@ -159,8 +159,8 @@
           const neutral = j.swap && !j.strong && !j.faded && j.warnings.length === 1;
           const res = await ask(j.warnings, {
             strong: j.strong, neutral, silence: neutral,
-            title: j.strong ? 'Needs confirmation' : j.swap ? 'Swap these matches?' : 'Place it anyway?',
-            button: j.swap && neutral ? 'Swap' : j.swap && !j.strong ? 'Swap anyway' : j.strong ? 'Place it anyway (red)' : 'Place it anyway',
+            title: j.strong ? 'Needs confirmation' : j.swap ? 'Swap these matches?' : j.referees ? 'Remove the referees?' : 'Place it anyway?',
+            button: j.swap && neutral ? 'Swap' : j.swap && !j.strong ? 'Swap anyway' : j.strong ? (j.referees != null ? 'Unplace anyway (red)' : 'Place it anyway (red)') : j.referees ? 'Unplace and remove referees' : 'Place it anyway',
           });
           ok = res.ok;
           if (res.silence) S.silentUntil = Date.now() + 300000;
@@ -168,7 +168,7 @@
         if (!ok) return false;
         confirm = {
           kinds: j.kinds || [], strong: !!j.strong, accepted: j.accepted || [], faded: !!j.faded, swap: !!j.swap,
-          leagues: !!j.leagues || !!confirm.leagues, overlaps: !!j.overlaps || !!confirm.overlaps,
+          referees: j.referees != null ? j.referees : confirm.referees, leagues: !!j.leagues || !!confirm.leagues, overlaps: !!j.overlaps || !!confirm.overlaps,
         };
         continue;
       }
@@ -472,9 +472,10 @@
     e.dataTransfer.setData('text/plain', d.key);
     e.dataTransfer.effectAllowed = 'move';
     setTimeout(() => { el.classList.add('src'); }, 0);
+    if (d.kind === 'match' && d.obj.day) { const tray = $('[data-tray]'); if (tray) tray.hidden = false; } // a drop zone to unplace
     if (d.kind !== 'block') loadMarks(d);
   }
-  function endDrag() { S.drag = null; clearGhost(); $$('.cal2-mark').forEach((x) => x.remove()); $$('.src').forEach((x) => x.classList.remove('src')); }
+  function endDrag() { S.drag = null; renderTray(); clearGhost(); $$('.cal2-mark').forEach((x) => x.remove()); $$('.src').forEach((x) => x.classList.remove('src')); }
   let ghost = null;
   const clearGhost = () => { if (ghost) { ghost.remove(); ghost = null; } };
   async function loadMarks(d) {
@@ -487,7 +488,7 @@
       d.marks = j; d.idx = new Map();
       for (const m of j.marks) d.idx.set(d.kind === 'event' ? m.day + '|' + m.start : m.table + '|' + m.day + '|' + m.start, m);
       paintMarks(d);
-      if (d.last && ghost) { const t = target(d.last.e, d.last.body); if (t && t.takes !== false) showGhost(t, d.last.body); }
+      if (d.last && ghost) { const t = target(d.last.e, d.last.body); if (t) showGhost(t, d.last.body); }
     } catch (e) { /* the server still checks at the drop */ }
   }
   function paintMarks(d) {
@@ -555,7 +556,7 @@
   }
   function onOver(e, body) {
     const t = target(e, body);
-    if (!t || t.takes === false) { clearGhost(); return; }
+    if (!t) { clearGhost(); return; }
     e.preventDefault(); e.dataTransfer.dropEffect = 'move';
     S.drag.last = { e: { clientX: e.clientX, clientY: e.clientY }, body };
     t.over = matchUnder(e, S.drag);
@@ -584,7 +585,8 @@
       if (mk) {
         cls = mk.level === 'red' ? 'bad' : mk.level === 'swap' ? 'swap' : 'warn';
         text += ' ' + TBL[t.col.id].name + ' ' + (mk.level === 'red' ? 'NEEDS CONFIRMATION: ' : mk.level === 'swap' ? '' : 'WARN: ') + mk.reasons[0] + (mk.reasons.length > 1 ? ' (+' + (mk.reasons.length - 1) + ')' : '');
-      } else text += ' ' + TBL[t.col.id].name + (d.marks ? ' OK' : ' (checking...)');
+      } else if (t.takes === false) { cls = 'bad'; text += ' ' + TBL[t.col.id].name + ' NEEDS CONFIRMATION: does not serve this league'; }
+      else text += ' ' + TBL[t.col.id].name + (d.marks ? ' OK' : ' (checking...)');
       ghost.style.cssText = 'left:' + t.col.x + 'px;width:' + t.col.w + 'px;top:' + Y(t.start) + 'px;height:' + d.obj.dur * PXM + 'px';
     }
     ghost.className = 'cal2-ghost ' + cls;
@@ -594,7 +596,7 @@
     const t = target(e, body), d = S.drag;
     e.preventDefault();
     clearGhost();
-    if (!t || !d || t.takes === false) return;
+    if (!t || !d) return;
     const when = t.day + 'T' + hhmm(t.start);
     if (d.kind === 'event') {
       if (d.obj.segments[0].day === t.day && d.obj.segments[0].start === t.start) return;
@@ -727,18 +729,21 @@
   }
 
   /* A block stands for a whole round: dragging it moves every match of the round you may edit,
-     including those a filter hides, those in a collapsed column and those on other days. */
+     including those a filter hides: those are shown first and the user confirms (D-V3-7). */
   async function moveRound(g, delta) {
     const all = D.matches.filter((m) => m.kind === 'match' && m.groupKey === g.key && m.edit);
     const shown = new Set(g.ms.map((m) => m.id));
     const hidden = all.filter((m) => !shown.has(m.id));
     if (hidden.length) {
+      // D-V3-7: never move what the user cannot see. Show everything first, then ask.
+      clearFilters(true);
+      toast('The filters were cleared so that the whole round is visible.', 'bad');
       const names = hidden.slice(0, 12).map((m) => m.code + (m.day ? ' (' + m.day + ' ' + hhmm(m.start) + ')' : '')).join(', ') + (hidden.length > 12 ? ' and ' + (hidden.length - 12) + ' more' : '');
       const res = await ask([
-        'Moving ' + g.name + ' by ' + (delta > 0 ? '+' : '') + delta + ' minutes moves the whole round: ' + all.length + ' matches.',
-        hidden.length + ' of them are not shown in this block (hidden by a filter, in a collapsed column or on another day): ' + names + '.',
-        'You see a preview of the collisions before anything is saved.',
-      ], { title: 'Move the whole round?', button: 'Preview the move', neutral: true });
+        'Warning: ' + hidden.length + ' of the ' + all.length + ' matches of ' + g.name + ' were hidden by your filters: ' + names + '.',
+        'The filters are now cleared, so every match of the round is shown behind this window.',
+        'Move all ' + all.length + ' matches by ' + (delta > 0 ? '+' : '') + delta + ' minutes? You see a preview of the collisions before anything is saved.',
+      ], { title: 'Move the whole round, with everything shown?', button: 'Move all ' + all.length + ' (preview first)', strong: false });
       if (!res.ok) return;
     }
     shiftPost(all, delta);
@@ -835,6 +840,13 @@
     refreshSel(); syncUrl();
   }
 
+  function clearFilters(includeDay) {
+    S.chips = {}; S.teams.clear(); S.hideOthers = false;
+    if (includeDay === true) { S.day = 'tour'; const sel = $('[data-day-select]'); if (sel) sel.value = 'tour'; }
+    $$('[data-team]').forEach((b) => { b.checked = false; }); $('[data-hide-others]').checked = false;
+    renderAll();
+  }
+
   function wire() {
     $$('[data-view-btn]').forEach((b) => b.addEventListener('click', () => { S.view = b.dataset.viewBtn; renderAll(); }));
     $$('[data-level-btn]').forEach((b) => b.addEventListener('click', () => setLevel(b.dataset.levelBtn)));
@@ -855,11 +867,7 @@
       const q = e.target.value.toLowerCase();
       $$('[data-team-row]').forEach((r) => { r.hidden = !!q && !r.dataset.name.includes(q) && !$('input', r).checked; });
     });
-    $('[data-clear-filters]').addEventListener('click', () => {
-      S.chips = {}; S.teams.clear(); S.hideOthers = false;
-      $$('[data-team]').forEach((b) => { b.checked = false; }); $('[data-hide-others]').checked = false;
-      renderAll();
-    });
+    $('[data-clear-filters]').addEventListener('click', clearFilters);
     $('[data-select-all]').addEventListener('click', () => { selectable().forEach((k) => S.sel.add(k)); refreshSel(); });
     $('[data-select-none]').addEventListener('click', () => { S.sel.clear(); refreshSel(); });
     $('[data-select-area]').addEventListener('click', () => { if (S.paint) setPaint(false); setArea(!S.area); });
