@@ -500,3 +500,22 @@ def test_admin_inline_allows_a_duplicate_on_a_row_that_is_being_deleted(admin_cl
     url = reverse("admin:core_team_change", args=[team.pk])
     response = admin_client.post(url, data)
     assert response.status_code == 302, response.content.decode()[:500]
+
+
+def test_admin_inline_save_keeps_the_schedule_email_opt_in(admin_client, team):
+    from core.notifications import optin
+
+    contact = _contact(team, "kept@example.test", name="Kept")
+    tournament = team.league.tournament
+    optin.apply_host_choice(
+        tournament, contact.email, notify=True, recorded_by=None, note="test opt-in"
+    )
+    assert optin.has_active_optin(tournament.pk, contact.email)
+    data = _admin_contact_data(
+        team, id=str(contact.pk), email=contact.email, name="Kept Renamed"
+    )
+    data["contacts-0-team"] = str(team.pk)
+    data["contacts-INITIAL_FORMS"] = "1"
+    response = admin_client.post(reverse("admin:core_team_change", args=[team.pk]), data)
+    assert response.status_code == 302
+    assert optin.has_active_optin(tournament.pk, contact.email)

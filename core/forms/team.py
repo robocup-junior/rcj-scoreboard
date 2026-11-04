@@ -114,11 +114,16 @@ class TeamContactForm(forms.ModelForm):
         self.fields["consent"].initial = bool(self.instance.consent_at)
         self.recorded_by = recorded_by
         self._had_optin = False
+        if recorded_by is None:
+            # No host to attribute a choice to (the admin inline): the fields are not rendered,
+            # so an absent post must not read as "switched off".
+            del self.fields["notify"], self.fields["notify_consent"]
         if self.instance.pk:
             self._had_optin = optin.has_active_optin(
                 self.instance.team.league.tournament_id, self.instance.email
             )
-            self.initial["notify"] = self._had_optin
+            if "notify" in self.fields:
+                self.initial["notify"] = self._had_optin
 
     def save(self, commit=True):
         contact = super().save(commit=commit)
