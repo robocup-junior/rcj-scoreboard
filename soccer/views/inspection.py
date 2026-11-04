@@ -54,6 +54,7 @@ from soccer.models import (
     Robot,
     RobotPhoto,
 )
+from soccer.models.match import AmbiguousMatchCode, find_match
 
 
 def _requested_date(request, today):
@@ -535,15 +536,13 @@ class _RobotScopedMixin(CapabilityRequiredMixin, LeagueScopedMixin):
     def requested_match(self, code):
         """The match a pre-game inspection is for: ``(match, error)``; ``(None, None)`` without one."""
         from soccer.inspection_rules import pregame_match_error
-        from soccer.models import Match
 
         if not code:
             return None, None
-        match = (
-            Match.objects.filter(stage__league__tournament=self.tournament, code=code)
-            .select_related("stage__league")
-            .first()
-        )
+        try:
+            match = find_match(self.tournament, code)
+        except AmbiguousMatchCode as exc:
+            return None, str(exc)
         if match is None:
             return None, f"No match {code} in this tournament."
         correcting = (
