@@ -284,9 +284,11 @@ class StageNextRoundView(StageActionView):
                 "A database integrity error occurred while generating the round. The stage "
                 "state appears corrupted; please contact an operator before retrying."
             )
-        message = (
-            f"Generated round {round_.index} with {match_count(generated_match_count(round_))}."
-        )
+        # The written rows include the bye row; the host counts the matches in the table.
+        byes = round_.matches.filter(is_bye=True).count()
+        played = max(0, generated_match_count(round_) - byes)
+        message = f"Generated round {round_.index} with {match_count(played)}"
+        message += f" and {byes} bye{pluralize(byes)}." if byes else "."
         if deleted := getattr(round_, DELETED_ROW_COUNT_ATTR, 0):
             message += (
                 f" {deleted} planned match{pluralize(deleted, 'es')} no longer needed "

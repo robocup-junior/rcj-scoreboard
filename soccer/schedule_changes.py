@@ -39,6 +39,7 @@ from soccer.warnings import (
     FIELD_OVERLAP,
     OFF_GRID,
     OUTSIDE_WINDOW,
+    PLAYED_MATCH,
     REFEREE_OVERLAP,
     SOFT_BLOCK,
     TEAM_EVENT_OVERLAP,
@@ -98,6 +99,17 @@ class ScheduleChange:
     pin_referees: bool = True
 
 
+def _open_hours_hint(pitch, windows, start) -> str:
+    """ " The field is open Sat 14 Mar 09:20-12:40." for the day of ``start`` (W-9), or ``""``."""
+    tz = zoneinfo.ZoneInfo(pitch.tournament.timezone)
+    day = start.astimezone(tz).date()
+    same_day = sorted((ws, we) for ws, we in windows if ws.astimezone(tz).date() == day)
+    if not same_day:
+        return f" {pitch.name} has no opening hours on {day:%a %d %b}."
+    spans = ", ".join(f"{ws.astimezone(tz):%H:%M}-{we.astimezone(tz):%H:%M}" for ws, we in same_day)
+    return f" {pitch.name} is open {day:%a %d %b} {spans} ({pitch.tournament.timezone})."
+
+
 def placement_conflicts(placement, state, *, allow_unconfigured_field=False):
     """Report all hard conflicts, including the match's existing referee assignments."""
     return [
@@ -118,8 +130,8 @@ def placement_problems(placement, state, *, allow_unconfigured_field=False):
     tournament = match.stage.league.tournament
     if duration <= datetime.timedelta(0):
         return [(None, "Match duration must be positive.")]
-    if match.is_bye or match.status != Match.Status.SCHEDULED:
-        problems.append((None, "Only scheduled, non-bye matches can be rescheduled."))
+    if not match.is_reschedulable:
+        problems.append((None, "Only scheduled or played, non-bye matches can be rescheduled."))
     windows = next(
         (windows for field, windows in state.eligible_fields if field.pk == pitch.pk), None
     )
@@ -136,7 +148,7 @@ def placement_problems(placement, state, *, allow_unconfigured_field=False):
         problems.append(
             (
                 OUTSIDE_WINDOW,
-                registry.sentence(OUTSIDE_WINDOW),
+                registry.sentence(OUTSIDE_WINDOW) + _open_hours_hint(pitch, windows, start),
             )
         )
     tournament = match.stage.league.tournament
@@ -376,6 +388,20 @@ def team_event_overlaps(placement, state, tz, *, teams_and_table=True, referees=
     return found
 
 
+def _changes_played_record(placement) -> bool:
+    """A played match whose time, table or referees would change (W-3): its result stays, only
+    the schedule record changes, and the host is told so with the red confirmation."""
+    match = placement.match
+    if not match.is_played:
+        return False
+    return _moves_or_refields(placement) or _staffing_changes(placement) or _unstaffs(placement)
+
+
+def _unstaffs(placement) -> bool:
+    current = {row.referee_id for row in placement.match.match_referees.all()}
+    return current != {ref.pk for ref, _role in placement.assignments}
+
+
 def _moves_or_refields(placement) -> bool:
     """The slot changes, or the match goes to another table: what a team or table event cares about."""
     match = placement.match
@@ -467,6 +493,8 @@ def _apply_changes(
     soon = set()
     now = timezone.now()
     flagged: dict[int, list[str]] = {}
+    # Red (W-3): a played match is moved or re-staffed. Never refused; its result stays.
+    played = {p.match.pk for p in placements if _changes_played_record(p)}
     # Red: a team in two places at once. Asked about, not refused (M-C4b), unless the red
     # confirmation was posted back for it.
     double_booked: dict[int, list[str]] = {}
@@ -544,6 +572,7 @@ def _apply_changes(
     }
     open_soft = {pk: label for pk, label in soft_confirmed.items() if not _accepted(SOFT_BLOCK, pk)}
     open_soon = {pk for pk in soon if not _accepted(registry.SHORT_NOTICE, pk)}
+    open_played = {pk for pk in played if not _accepted(PLAYED_MATCH, pk)}
     open_grid = {} if confirm_grid or OFF_GRID in confirmed_kinds else dict(grid_confirmed)
     open_double = (
         {}
@@ -558,10 +587,12 @@ def _apply_changes(
         or open_events
         or open_soft
         or open_soon
+        or open_played
     ):
         by_pk = {p.match.pk: p.match for p in placements}
         warnings = (
-            [f"{by_pk[pk].code}: {line}" for pk, lines in open_double.items() for line in lines]
+            [f"{by_pk[pk].code}: {registry.sentence(PLAYED_MATCH)}" for pk in sorted(open_played)]
+            + [f"{by_pk[pk].code}: {line}" for pk, lines in open_double.items() for line in lines]
             + [
                 f"{by_pk[pk].code}: {registry.sentence(BLOCKED_PERIOD, label=label)}"
                 for pk, label in open_blocked.items()
@@ -596,6 +627,7 @@ def _apply_changes(
                 (TEAM_OVERLAP, open_double),
                 (TEAM_EVENT_OVERLAP, open_events),
                 (SOFT_BLOCK, open_soft),
+                (PLAYED_MATCH, open_played),
             )
             if found
         }
@@ -612,7 +644,9 @@ def _apply_changes(
             # Tournament/match locks serialize schedule writers. CAS also protects
             # against result writers, which deliberately do not take the tournament lock.
             updated = Match.objects.filter(
-                pk=match.pk, version=match.version, status=Match.Status.SCHEDULED
+                pk=match.pk,
+                version=match.version,
+                status__in=(Match.Status.SCHEDULED, Match.Status.COMPLETED),
             ).update(
                 scheduled_start=placement.start,
                 field=placement.field,
@@ -652,6 +686,8 @@ def _apply_changes(
                 slot_change["confirmed_team_overlap"] = ["", " ".join(double_booked[match.pk])]
             if match.pk in flagged:
                 slot_change["accepted_problems"] = ["", ", ".join(sorted(set(flagged[match.pk])))]
+            if match.pk in played:
+                slot_change["confirmed_played_match"] = ["", registry.sentence(PLAYED_MATCH)]
             if match.pk in grid_confirmed:
                 slot_change["confirmed_off_grid"] = ["", grid_confirmed[match.pk]]
             if match.pk in event_confirmed:

@@ -276,6 +276,7 @@ EXPECTED_GATES = {
     },
     "CapabilityRequiredMixin(TOURNAMENT_FIELDS_MANAGE)": {
         "tournament:calendar_paint",
+        "tournament:field_hours",
         "tournament:availability_create",
         "tournament:availability_delete",
         "tournament:availability_edit",
