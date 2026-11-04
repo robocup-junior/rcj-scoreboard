@@ -405,6 +405,17 @@ class MaterialConfigForm(RescueDocumentConfigForm):
             raise forms.ValidationError(f"Unknown format(s): {', '.join(unknown)}.")
         return formats
 
+    def clean(self):
+        cleaned = super().clean()
+        # An empty list used to fall back to pdf-only at upload time without saying so (V4-24).
+        if (
+            cleaned.get("hand_in") == DocumentConfig.HandIn.FILE
+            and "formats" in cleaned
+            and not cleaned["formats"]
+        ):
+            self.add_error("formats", "Name at least one file format for a file hand-in.")
+        return cleaned
+
     def clean_late_penalty_percent(self):
         return self.cleaned_data["late_penalty_percent"] or 0
 

@@ -347,3 +347,33 @@ def test_an_optional_leveled_question_can_be_cleared(client, host, league):
     assert client.post(url, {str(question.pk): "", "action": "draft"}).status_code == 302
     review.refresh_from_db()
     assert str(question.pk) not in review.scores
+
+
+# V4-24 -----------------------------------------------------------------------------------
+
+
+def test_a_file_hand_in_needs_a_named_format(client, host, league):
+    config, _ = ensure_material(league, "poster")
+    url = reverse(
+        "materials:config",
+        kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev, "kind": "poster"},
+    )
+    data = {
+        "requirement": "required",
+        "hand_in": "file",
+        "formats": " , ",
+        "late_policy": "accept_late",
+        "late_penalty_percent": "0",
+        "blocks_json": json.dumps(config.blocks),
+        "blocks_editor": "json",
+        "counts_toward_ranking": "on",
+        "ranking_points": "5",
+        "scoring_max_points": "5",
+        "scoring_bonus_points": "0",
+    }
+    response = client.post(url, data)
+    assert response.status_code == 400
+    assert "at least one file format" in response.content.decode()
+    assert client.post(url, {**data, "formats": "pdf, png"}).status_code == 302
+    config.refresh_from_db()
+    assert config.file_formats == ["pdf", "png"]
