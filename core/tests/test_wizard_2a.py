@@ -316,12 +316,10 @@ def test_the_old_get_set_up_checklist_is_hidden_for_wizard_tournaments(host_clie
 
 
 def test_every_page_loads_the_data_confirm_handler(host_client, started):
-    # V5-8: the join panel's "New link" / "Turn off" forms use data-confirm and the Participants
-    # step does not load join_link.js, so the handler must come from the base page.
+    # V5-8: data-confirm forms work on pages that do not load join_link.js, so the handler
+    # must come from the base page (the join links panel moved to the Referees page, step 7).
     _at(started, "people")
-    host_client.post(_url("referee_join_code", started), {"action": "enable"})
     html = host_client.get(_url("staff_roles", started)).content.decode()
-    assert "data-confirm=" in html
     assert "js/confirm_forms.js" in html
 
 
