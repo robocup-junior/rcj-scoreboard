@@ -107,7 +107,7 @@ class _LeagueAdminForm(forms.ModelForm):
     rescue_subleague = rescue_subleague_field()
     tiebreak_order = TiebreakOrderField(
         required=False,
-        help_text="goal_difference, goals_scored, head_to_head (in order); empty = default.",
+        help_text="In order; none chosen = points only.",
     )
 
     class Meta:

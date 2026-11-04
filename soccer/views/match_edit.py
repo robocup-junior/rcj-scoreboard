@@ -185,7 +185,10 @@ class MatchEditView(MatchEditAccessMixin, View):
             form = MatchResultForm(request.POST, instance=match, strict_choices=False)
             if not form.is_valid():
                 return self._render_conflict(request, match, _raw_user_submission(request.POST))
-            return self._commit(request, match, form)
+            # "Keep mine" keeps my submission's clock (the lost press), not this click's.
+            return self._commit(
+                request, match, form, request.POST.get("my_device_submitted_at", "")
+            )
         if stale:
             return self._render_conflict(request, match, _raw_user_submission(request.POST))
         form = MatchResultForm(request.POST, instance=match)
@@ -208,7 +211,7 @@ class MatchEditView(MatchEditAccessMixin, View):
         form = MatchResultForm(instance=current)
         form.initial.update({**user_submission, "version": current.version})
         other_editor, other_timestamp = self._last_editor_info(current, request.user)
-        # The clock of the press that lost the race goes along with "Keep mine" and the merge.
+        # The clock of the press that lost the race goes along with "Keep mine" only.
         device_time = parse_device_time(request.POST.get("device_submitted_at"))
         context = self.get_context_data(
             match=current,
@@ -220,7 +223,7 @@ class MatchEditView(MatchEditAccessMixin, View):
         )
         return render(request, "soccer/match_edit_conflict.html", context, status=409)
 
-    def _commit(self, request, match, form):
+    def _commit(self, request, match, form, device_time_raw=None):
         cleaned = form.cleaned_data
         completing = cleaned["status"] == Match.Status.COMPLETED
         warnings = []
@@ -238,8 +241,10 @@ class MatchEditView(MatchEditAccessMixin, View):
             return render(request, "soccer/match_edit.html", context)
         # Informational only: scores are never refused for an inspection (forfeits stay possible).
         blocks = match_block(match) if completing else []
+        if device_time_raw is None:
+            device_time_raw = request.POST.get("device_submitted_at")
         payload = self._build_payload(
-            cleaned, match, request.user, parse_device_time(request.POST.get("device_submitted_at"))
+            cleaned, match, request.user, parse_device_time(device_time_raw)
         )
         model_errors = shadow_validate_match_payload(match, payload)
         if model_errors:
