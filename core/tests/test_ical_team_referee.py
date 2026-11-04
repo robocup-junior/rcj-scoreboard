@@ -404,18 +404,18 @@ def test_team_feed_shows_info_blocks_only_when_public(world):
 
 
 def test_team_feed_follows_the_scope_and_keeps_the_old_block_uid(world):
-    _team_event(world, "Opening briefing", "teams")  # the whole competition
-    _team_event(world, "Soccer talk", "teams", disciplines="soccer")
-    _team_event(world, "Rescue talk", "teams", disciplines="rescue")
-    _team_event(world, "Draft talk", "draft", disciplines="soccer")
+    _team_event(world, "Opening briefing", "published")  # the whole competition
+    _team_event(world, "Soccer talk", "published", disciplines="soccer")
+    _team_event(world, "Rescue talk", "published", disciplines="rescue")
+    _team_event(world, "Draft talk", "internal", disciplines="soccer")
     _team_event(
         world,
         "Lunch",
-        "teams",
+        "published",
         kind="lunch",
         external_ref={"event_block_id": 77},
     )
-    _team_event(world, "Soft thing", "teams", kind="soft")
+    _team_event(world, "Soft thing", "published", kind="soft")
     _, events = feed(team_link(world))
     by_name = {str(e["SUMMARY"]): e for e in events}
     assert {"Opening briefing", "Soccer talk", "Lunch"} <= set(by_name)
