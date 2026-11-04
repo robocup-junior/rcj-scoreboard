@@ -51,9 +51,32 @@
     <h2 id="offer-title" class="visually-hidden">Standard materials to set up</h2>
     {% for league, offer in offers %}{% include "materials/_offer.html" with league=league offer=offer next="hub" %}{% endfor %}
     {% if offers|length > 1 %}
-      <form method="post" class="mt-3">{% csrf_token %}<button type="submit" class="btn">Set up the standard materials for all {{ offers|length }} leagues above</button></form>
+      <form method="post" class="mt-3">{% csrf_token %}
+        <label class="form-label" for="offer-deadline-all">Hand-in deadline for all of them</label>
+        <input type="datetime-local" class="form-control mb-1" id="offer-deadline-all" name="deadline" style="max-width: 16rem">
+        {% include "materials/_deadline_buttons.html" with input_id="offer-deadline-all" %}
+        <button type="submit" class="btn mt-2">Set up the standard materials for all {{ offers|length }} leagues above</button>
+      </form>
     {% endif %}
   </section>
+{% endif %}
+
+{% if links_rows and not tournament.is_archived %}
+<section class="panel mt-3" aria-labelledby="links-title">
+  <div class="panel-head"><div class="panel-title" id="links-title">Hand-in links for the teams</div></div>
+  <div class="panel-body">
+    <p class="muted">Each team has a private link where it hands in its materials. Send them with a team mail that contains <code>${portal_url}</code>, then mark them as sent here; the to-do "Send the hand-in links to teams" stays open until you do.</p>
+    <ul class="list-unstyled">
+      {% for row in links_rows %}
+        <li class="mb-2"><strong>{{ row.league.abbrev }}</strong>
+          {% if row.links_pending %}<span class="pill accent">Not sent yet</span>{% else %}<span class="pill ok">Sent{% if row.links_sent_at %} {% timezone tournament.timezone %}{{ row.links_sent_at|date:"j M H:i" }}{% endtimezone %}{% endif %}</span>{% endif %}
+          <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:mail_compose' slug=tournament.slug %}">Write the mail</a>
+          {% if row.links_pending %}<form method="post" class="d-inline">{% csrf_token %}<input type="hidden" name="action" value="links_sent"><input type="hidden" name="league" value="{{ row.league.pk }}"><button type="submit" class="btn btn-sm btn-primary">Mark as sent</button></form>{% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  </div>
+</section>
 {% endif %}
 
 {% if todo %}

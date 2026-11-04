@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from itertools import pairwise
 
 from django.db.models import Count, Exists, OuterRef
@@ -39,6 +40,36 @@ class SoccerData:
     referees_ready: bool
     referees_per_match: int
     inspection_leagues: frozenset[int]
+    #: ``{league_id: HandInLinks}`` for leagues with a soccer material that is on
+    hand_in_links: dict[int, HandInLinks]
+
+
+@dataclass
+class HandInLinks:
+    materials: int
+    unsent: int
+    required: bool
+    earliest_deadline: datetime | None
+
+
+def _hand_in_links(league_ids) -> dict[int, HandInLinks]:
+    from rescue.documents import DocumentConfig
+
+    out: dict[int, HandInLinks] = {}
+    configs = (
+        DocumentConfig.objects.filter(league_id__in=league_ids, enabled=True)
+        .exclude(kind=DocumentConfig.Kind.DOCUMENT)
+        .exclude(requirement=DocumentConfig.Requirement.OFF)
+        .values_list("league_id", "requirement", "default_deadline", "links_sent_at")
+    )
+    for league_id, requirement, deadline, sent_at in configs:
+        info = out.setdefault(league_id, HandInLinks(0, 0, False, None))
+        info.materials += 1
+        info.unsent += sent_at is None
+        info.required |= requirement == DocumentConfig.Requirement.REQUIRED
+        if deadline and (info.earliest_deadline is None or deadline < info.earliest_deadline):
+            info.earliest_deadline = deadline
+    return out
 
 
 def load(ctx: TodoContext) -> SoccerData:
@@ -85,6 +116,7 @@ def load(ctx: TodoContext) -> SoccerData:
         field_counts=field_counts,
         referees_ready=any(referee_flags),
         referees_per_match=1 if per_match is None else per_match,
+        hand_in_links=_hand_in_links(league_ids),
         inspection_leagues=frozenset(
             LeagueInspectionProfile.objects.filter(league__in=leagues).values_list(
                 "league_id", flat=True
@@ -181,6 +213,27 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
         done=bool(stages),
         step="plan",
     )
+
+    links = data.hand_in_links.get(league.pk)
+    if links is not None:
+        add(
+            key=f"league:{league.pk}:handin_links",
+            stage=None,
+            phase=PHASE_SETUP + 5,
+            title="Send the hand-in links to teams",
+            hint=(
+                "Each team has a private link to hand in its materials; send it with a team "
+                "mail, then mark the links as sent."
+                if links.unsent
+                else "The hand-in links were sent."
+            ),
+            url=reverse("materials:hub", kwargs={"slug": slug}),
+            cap=Cap.DOCS_CONFIGURE,
+            required=links.required,
+            due=links.earliest_deadline or ctx.event_start,
+            done=links.unsent == 0,
+            step="handin_links",
+        )
 
     # --- Each stage ---------------------------------------------------------------------
     follower = dict(pairwise(stages))
