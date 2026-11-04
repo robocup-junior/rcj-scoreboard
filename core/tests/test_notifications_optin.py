@@ -451,3 +451,11 @@ def test_audience_sources_and_role_checks_open_the_toggle_to_other_accounts(worl
         aud_mod.ROLE_CHECKS.remove(check)
     client.force_login(UserFactory())
     assert client.post(my_url(tournament), {"action": "on"}).status_code == 403
+
+
+def test_token_forms_are_csrf_exempt_by_design(client):
+    """V2-19: the token pages take POSTs without a CSRF token; templates say why."""
+    from django.template.loader import get_template
+
+    for name in ("notifications/manage.html", "notifications/follow_manage.html"):
+        assert "csrf_exempt" in get_template(name).template.source
