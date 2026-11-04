@@ -47,7 +47,9 @@
   <form method="post" class="match-edit-form" novalidate>
     {% csrf_token %}
     {{ form.version }}
-    <input type="hidden" name="device_submitted_at" value="{{ device_time }}" data-device-time data-device-time-keep>
+    {# "Keep mine" stores my submission's clock; the merge save stamps its own (filled on submit). #}
+    <input type="hidden" name="my_device_submitted_at" value="{{ device_time }}">
+    <input type="hidden" name="device_submitted_at" value="" data-device-time>
 
     <div class="mb-3 d-flex flex-wrap gap-2">
       <button type="submit" name="resolution" value="keep_mine" class="btn btn-warning">Keep mine (overwrite current)</button>

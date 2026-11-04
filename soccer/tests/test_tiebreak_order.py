@@ -1,9 +1,12 @@
 """Configurable tiebreak order (#432): the league's list, shared places, the cut's reason."""
 
+from urllib.parse import urlencode
+
 import pytest
 from django.core.exceptions import ValidationError
+from django.http import QueryDict
 
-from core.forms.tournament import TiebreakOrderField
+from core.forms.tournament import LeagueForm, TiebreakOrderField
 from core.models import StageEntry, validate_tiebreak_order
 from core.tests.factories import StageEntryFactory, StageFactory, TeamFactory
 from soccer import ranking
@@ -137,7 +140,7 @@ def test_validation_and_form_field():
             validate_tiebreak_order(bad)
     field = TiebreakOrderField(required=False)
     assert field.clean("goals scored, Head-to-head") == ["goals_scored", "head_to_head"]
-    assert field.clean("") == ["goal_difference", "head_to_head"]
+    assert field.clean("") == []  # points only
     with pytest.raises(ValidationError):
         field.clean("coin_toss")
 
@@ -157,3 +160,94 @@ def test_goals_scored_tiebreak_uses_the_counted_goals():
     rows = {r.team.name: r for r in compute(stage)}
     assert rows["A"].goals_for == rows["B"].goals_for == 12
     assert rows["A"].place == rows["B"].place
+
+
+def _form_data(**extra):
+    return QueryDict(urlencode(extra, doseq=True))
+
+
+def test_widget_reads_the_no_js_fallback_in_numbered_order():
+    widget = TiebreakOrderField().widget
+    data = _form_data(
+        tiebreak_order=["goal_difference", "head_to_head", "goals_scored"],
+        tiebreak_order__sent="1",
+        tiebreak_order__pos_goal_difference="3",
+        tiebreak_order__pos_head_to_head="1",
+        tiebreak_order__pos_goals_scored="2",
+    )
+    assert widget.value_from_datadict(data, {}, "tiebreak_order") == [
+        "head_to_head",
+        "goals_scored",
+        "goal_difference",
+    ]
+
+
+def test_widget_js_list_wins_and_may_be_empty():
+    widget = TiebreakOrderField().widget
+    data = _form_data(tiebreak_order__sent="1", tiebreak_order__list="goals_scored,head_to_head")
+    assert widget.value_from_datadict(data, {}, "tiebreak_order") == [
+        "goals_scored",
+        "head_to_head",
+    ]
+    data = _form_data(tiebreak_order__sent="1", tiebreak_order__list="")
+    assert widget.value_from_datadict(data, {}, "tiebreak_order") == []
+    # Nothing selected in the fallback posts only the marker: points only.
+    assert (
+        widget.value_from_datadict(_form_data(tiebreak_order__sent="1"), {}, "tiebreak_order") == []
+    )
+    assert not widget.value_omitted_from_data(
+        _form_data(tiebreak_order__sent="1"), {}, "tiebreak_order"
+    )
+    assert widget.value_omitted_from_data(_form_data(), {}, "tiebreak_order")
+
+
+def test_widget_renders_the_fallback_and_editor_hooks():
+    html = TiebreakOrderField().widget.render("tiebreak_order", ["head_to_head"], {"id": "id_t"})
+    assert "data-tiebreak-editor" in html and 'name="tiebreak_order__sent"' in html
+    assert 'id="id_t"' in html and 'name="tiebreak_order__pos_head_to_head" value="1"' in html
+
+
+def _league_form_data(league):
+    return {
+        "name": league.name,
+        "abbrev": league.abbrev,
+        "league_type": "soccer",
+        "points_win": 3,
+        "points_draw": 1,
+        "points_loss": 0,
+        "bye_home_goals": 10,
+    }
+
+
+def test_a_post_without_the_field_keeps_the_stored_order():
+    stage, _ = _stage(["goals_scored"])
+    league = stage.league
+    form = LeagueForm(_league_form_data(league), instance=league)
+    assert form.is_valid(), form.errors
+    form.save()
+    league.refresh_from_db()
+    assert league.tiebreak_order == ["goals_scored"]
+
+
+def test_league_form_saves_points_only_and_a_new_order():
+    league = StageFactory().league
+    data = _league_form_data(league)
+    form = LeagueForm(
+        {**data, "tiebreak_order__sent": "1", "tiebreak_order__list": ""}, instance=league
+    )
+    assert form.is_valid(), form.errors
+    form.save()
+    league.refresh_from_db()
+    assert league.tiebreak_order == []
+    form = LeagueForm(
+        {
+            **data,
+            "tiebreak_order__sent": "1",
+            "tiebreak_order__list": "goals_scored,goal_difference",
+        },
+        instance=league,
+    )
+    assert form.is_valid(), form.errors
+    form.save()
+    league.refresh_from_db()
+    assert league.tiebreak_order == ["goals_scored", "goal_difference"]
