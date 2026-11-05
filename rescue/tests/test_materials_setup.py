@@ -269,3 +269,11 @@ def test_opening_a_material_that_is_not_set_up_creates_nothing_until_saved(
     assert client.post(url, data).status_code == 302
     assert DocumentConfig.objects.filter(league=league, kind="tdp").count() == 1
     assert client.get(url).context["not_set_up"] is False
+
+
+def test_the_config_form_prefills_the_usual_file_formats(client, host, league):
+    config, _ = ensure_material(league, "poster")
+    config.file_formats = []
+    config.save()
+    html = client.get(_config_url(league, "poster")).content.decode()
+    assert "pdf, png, jpg, webp, mp4, zip" in html
