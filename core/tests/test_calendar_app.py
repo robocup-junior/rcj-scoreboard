@@ -5,6 +5,7 @@ import json
 import re
 
 import pytest
+from django.conf import settings
 from django.urls import reverse
 
 from core.calendar_filters import event_state, match_state, parse
@@ -296,6 +297,21 @@ def test_the_list_is_chronological_per_day_with_a_checkbox_per_row(host_client, 
     assert first_event < order.index(f"match:{w.m1.pk}") < order.index(f"match:{w.m2.pk}")
     assert html.count("data-row-select") >= 3  # events and matches can be selected
     assert "Select all" in html and "Select area" in html
+    assert "Clear selection" not in html  # Select all toggles to Unselect all instead
+    assert (
+        "Hours&hellip;" in html and "Playing times" not in html and "Field availability" not in html
+    )
+    assert "Hold Ctrl or Cmd and click to select or unselect events." in html
+    assert html.index("Select all") < html.index(
+        "Publish drafts"
+    )  # publish sits in the selection bar
+
+
+def test_the_calendar_script_toggles_select_all_and_tints_open_windows():
+    js = (settings.BASE_DIR / "static/js/calendar_app.js").read_text()
+    css = (settings.BASE_DIR / "static/css/calendar_app.css").read_text()
+    assert "'Unselect all'" in js
+    assert "cal2-open" in js and ".cal2-open" in css
 
 
 def test_the_list_hides_the_checkbox_where_the_caller_cannot_edit(client_for, w):

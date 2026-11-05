@@ -7,7 +7,6 @@
   {% if data.canAdd %}
     <a class="btn btn-primary" href="{{ data.urls.eventNew }}?next={{ return_to|urlencode }}">Add event</a>
     <a class="btn" href="{{ data.urls.series }}">Generate a series</a>
-    <a class="btn" href="{{ data.urls.publishDrafts }}">Publish drafts</a>
   {% endif %}
   <a class="btn" href="{% url 'tournament:ical_links' slug=tournament.slug %}">Calendar feeds</a>
 {% endblock %}

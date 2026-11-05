@@ -148,6 +148,14 @@ def test_compose_host_get_ok(host_client, tournament):
     assert b"Alpha Team" in resp.content
 
 
+def test_compose_get_ticks_every_team_by_default(host_client, tournament):
+    league = LeagueFactory(tournament=tournament)
+    teams = [TeamFactory(league=league, name=f"Team {i}") for i in range(3)]
+    resp = host_client.get(_compose_url(tournament))
+    assert set(resp.context["form"].initial["teams"]) == {t.pk for t in teams}
+    assert resp.content.count(b"checked") >= 3
+
+
 def test_compose_get_prefills_from_template_query_param(host_client, tournament):
     template = MailTemplateFactory(
         tournament=tournament, subject="A Unique Subject Line", html_body="Unique body text"

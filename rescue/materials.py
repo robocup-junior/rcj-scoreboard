@@ -152,6 +152,33 @@ def set_up_materials(league, kinds=None, deadline=None) -> int:
         )
 
 
+def handin_mail_default(league) -> tuple[str, str]:
+    """``(subject, html body)`` of the default mail that sends a league's hand-in links.
+    The body asks teams to submit by the earliest deadline of the league's active materials,
+    in the tournament's time zone, and leaves that sentence out when none has a deadline."""
+    from django.utils import timezone as dj_timezone
+
+    from core.models import tournament_tz
+
+    deadlines = [
+        c.default_deadline
+        for c in DocumentConfig.objects.filter(league=league, enabled=True)
+        .exclude(kind=DocumentConfig.Kind.DOCUMENT)
+        .exclude(requirement=DocumentConfig.Requirement.OFF)
+        if c.default_deadline
+    ]
+    body = (
+        "<p>Hi ${team_name},</p>"
+        "<p>Please hand in your materials for <strong>${tournament_name}</strong> "
+        "(${league_name}) through your private link.</p>"
+    )
+    if deadlines:
+        due = dj_timezone.localtime(min(deadlines), tournament_tz(league.tournament))
+        body += f"<p>Please submit by {due:%A %-d %B %Y, %H:%M} ({league.tournament.timezone}).</p>"
+    body += '<p><a href="${portal_url}">Hand in your materials</a></p>'
+    return "Hand in your materials - ${tournament_name}", body
+
+
 def parse_deadline(tournament, raw):
     """``(deadline, ok)``: the ``datetime-local`` text ``raw`` read in the tournament's time
     zone. Blank is ``(None, True)`` (no deadline); unreadable text is ``(None, False)``."""
@@ -297,6 +324,8 @@ class MaterialsHubView(CapabilityRequiredMixin, TemplateView):
             return self._save_conflict_rules(request)
         if request.POST.get("action") == "links_sent":
             return self._links_sent(request)
+        if request.POST.get("action") == "offers":
+            return self._set_up_offers(request)
         deadline, ok = parse_deadline(self.tournament, request.POST.get("deadline"))
         if not ok:
             messages.error(
@@ -307,6 +336,38 @@ class MaterialsHubView(CapabilityRequiredMixin, TemplateView):
         messages.success(
             request,
             f"Set up {created} material(s) with the defaults." if created else "Nothing to set up.",
+        )
+        return redirect("materials:hub", slug=self.tournament.slug)
+
+    def _set_up_offers(self, request):
+        """One form for every league's offer: each league sets up what was ticked in its own
+        block, with its own deadline or else the shared one. Every league is read, so filling
+        in several leagues saves all of them."""
+        shared, ok = parse_deadline(self.tournament, request.POST.get("deadline"))
+        plans = []
+        for league in self._leagues():
+            wanted = set(request.POST.getlist(f"kinds_{league.pk}")) & {
+                item["kind"] for item in materials_offer(league)
+            }
+            if not wanted:
+                continue
+            own_raw = (request.POST.get(f"deadline_{league.pk}") or "").strip()
+            own, own_ok = parse_deadline(self.tournament, own_raw)
+            if not own_ok or (not own_raw and not ok):
+                messages.error(
+                    request, "A deadline is not a valid date and time; nothing was set up."
+                )
+                return redirect("materials:hub", slug=self.tournament.slug)
+            plans.append((league, wanted, own if own_raw else shared))
+        if not plans:
+            messages.info(request, "No material was selected, so nothing was set up.")
+            return redirect("materials:hub", slug=self.tournament.slug)
+        created = sum(set_up_materials(lg, wanted, deadline=dl) for lg, wanted, dl in plans)
+        messages.success(
+            request,
+            f"Set up {created} material(s) for {', '.join(lg.abbrev for lg, _w, _d in plans)}."
+            if created
+            else "Nothing to set up.",
         )
         return redirect("materials:hub", slug=self.tournament.slug)
 
@@ -347,6 +408,11 @@ def _question_shape(blocks):
     ]
 
 
+#: Pre-filled in the file-formats box when a material has none, so a file hand-in saves
+#: without the host having to know the names.
+DEFAULT_FILE_FORMATS = ("pdf", "png", "jpg", "webp", "mp4", "zip")
+
+
 class MaterialConfigForm(RescueDocumentConfigForm):
     """One material's settings; the rubric points are the tournament's own copy of the
     published numbers."""
@@ -354,7 +420,7 @@ class MaterialConfigForm(RescueDocumentConfigForm):
     formats = forms.CharField(
         required=False,
         label="File formats",
-        help_text="Comma-separated, for file hand-in: pdf, png, jpg, webp, mp4, zip.",
+        help_text="Comma-separated, for file hand-in. Pre-filled with the usual ones; remove any you do not want.",
     )
     scoring_max_points = forms.DecimalField(
         label="Maximum points",
@@ -406,7 +472,7 @@ class MaterialConfigForm(RescueDocumentConfigForm):
     def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, tournament=tournament, **kwargs)
         instance = self.instance
-        self.fields["formats"].initial = ", ".join(instance.file_formats or [])
+        self.fields["formats"].initial = ", ".join(instance.file_formats or DEFAULT_FILE_FORMATS)
         scoring = instance.scoring or {}
         maximum = scoring.get("max_points")
         self.fields["scoring_max_points"].initial = (

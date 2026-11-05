@@ -42,7 +42,7 @@ class NotificationSettings(models.Model):
     )
     changes_enabled = models.BooleanField(default=True, verbose_name="Send change notices")
     batch_minutes = models.PositiveSmallIntegerField(
-        default=10,
+        default=3,
         verbose_name="Change batching window (minutes)",
         help_text=(
             "Changes are collected for this long and sent as one message; a change that is "
