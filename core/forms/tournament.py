@@ -204,6 +204,11 @@ class TournamentUpdateForm(forms.ModelForm):
         }
         labels = {
             **_DAY_WINDOW_LABELS,
+            "accept_volunteer_requests": "Show volunteer application on tournament page",
+            "volunteers_may_decide_requests": (
+                "Other volunteers may accept or decline volunteer requests"
+            ),
+            "referees_may_decide_requests": "Referees may accept or decline volunteer requests",
             "default_roles_for_self_added": (
                 "Also apply to people who added themselves or were added by another volunteer"
             ),
@@ -229,9 +234,7 @@ class TournamentUpdateForm(forms.ModelForm):
         label="Default roles for people added to this tournament",
         required=False,
         widget=forms.CheckboxSelectMultiple,
-        choices=[
-            (key, f"{role.label} ({role.sport.value.title()})") for key, role in ROLES.items()
-        ],
+        choices=[(key, role.display_label) for key, role in ROLES.items()],
         help_text=(
             "Pre-ticked wherever someone is added: the volunteer manager, its CSV import, "
             "Users & roles, and when a referee's login is linked. Whoever adds a person can "

@@ -202,6 +202,10 @@ def test_participants_page_has_the_join_panel(host_client, started):
     html = host_client.get(_url("staff_roles", started)).content.decode()
     assert "data-join-panel" in html and "Create a join link" in html and "Approvals" in html
     assert "data-wizard-bar" in html and "Give someone a role" in html
+    assert "Show volunteer application on tournament page" in html
+    assert "Accept volunteer requests" not in html
+    assert "Other volunteers may accept or decline volunteer requests" in html
+    assert "Rescue: Document reviewer" in html and "Soccer: Scorekeeper" in html
 
 
 def test_join_link_buttons_come_back_to_the_page(host_client, started):

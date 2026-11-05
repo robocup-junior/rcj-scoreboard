@@ -28,8 +28,8 @@
       <input type="hidden" name="panel" value="join">
       <input type="hidden" name="next" value="{{ request.get_full_path }}">
       <h4 class="h6">Approvals</h4>
-      <div class="form-check"><input class="form-check-input" type="checkbox" id="join-accept" name="accept_volunteer_requests"{% if tournament.accept_volunteer_requests %} checked{% endif %}><label class="form-check-label" for="join-accept">Accept volunteer requests</label></div>
-      <div class="form-check"><input class="form-check-input" type="checkbox" id="join-peers" name="volunteers_may_decide_requests"{% if tournament.volunteers_may_decide_requests %} checked{% endif %}><label class="form-check-label" for="join-peers">Volunteers may approve volunteer requests (hosts and committees always may)</label></div>
+      <div class="form-check"><input class="form-check-input" type="checkbox" id="join-accept" name="accept_volunteer_requests"{% if tournament.accept_volunteer_requests %} checked{% endif %}><label class="form-check-label" for="join-accept">Show volunteer application on tournament page</label></div>
+      <div class="form-check"><input class="form-check-input" type="checkbox" id="join-peers" name="volunteers_may_decide_requests"{% if tournament.volunteers_may_decide_requests %} checked{% endif %}><label class="form-check-label" for="join-peers">Other volunteers may accept or decline volunteer requests (hosts and committees always may)</label></div>
       <div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="join-show" name="show_join_link_to_members"{% if tournament.show_join_link_to_members %} checked{% endif %}><label class="form-check-label" for="join-show">Show the join links to members, so they can invite other referees</label></div>
       <button class="btn btn-sm btn-primary" type="submit">Save</button>
     </form>
