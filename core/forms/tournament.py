@@ -245,7 +245,7 @@ class TournamentUpdateForm(forms.ModelForm):
         ],
         help_text=(
             "Applies to every person added to this tournament by a host or by anyone else who "
-            "may add people: the volunteer manager, its CSV import, Users & roles, and when a "
+            "may add people: the volunteer manager, its CSV import, Volunteer Accounts, and when a "
             "referee's login is linked. These roles come pre-ticked; whoever adds a person can "
             "untick any, and can only give roles they may grant. Host is never a default."
         ),
