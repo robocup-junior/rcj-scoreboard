@@ -1,5 +1,7 @@
 """#402 follow-up: the standard soccer materials are offered, never created by themselves."""
 
+import datetime
+
 import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
@@ -176,3 +178,46 @@ def test_the_hub_lists_each_leagues_offer_and_can_set_one_up(client, tournament,
     assert not DocumentConfig.objects.filter(league=other).exists()
     client.post(hub)
     assert DocumentConfig.objects.filter(league=other).count() == len(KINDS)
+
+
+def test_the_hub_form_sets_up_every_league_that_was_filled_in(client, tournament, league):
+    other = LeagueFactory(tournament=tournament, abbrev="TWO", league_type="soccer")
+    _login(client, tournament)
+    hub = reverse("materials:hub", kwargs={"slug": tournament.slug})
+    html = client.get(hub).content.decode()
+    assert html.count("<form") == html.count("</form>")
+    assert f'name="kinds_{league.pk}"' in html and f'name="kinds_{other.pk}"' in html
+    client.post(
+        hub,
+        {
+            "action": "offers",
+            f"kinds_{league.pk}": ["tdp", "poster"],
+            f"kinds_{other.pk}": ["video"],
+            f"deadline_{other.pk}": "2027-03-30T12:00",
+            "deadline": "2027-03-29T12:00",
+        },
+    )
+    assert set(DocumentConfig.objects.filter(league=league).values_list("kind", flat=True)) == {
+        "tdp",
+        "poster",
+    }
+    assert set(DocumentConfig.objects.filter(league=other).values_list("kind", flat=True)) == {
+        "video"
+    }
+    assert DocumentConfig.objects.get(league=league, kind="tdp").default_deadline.day == 29
+    assert DocumentConfig.objects.get(league=other, kind="video").default_deadline.day == 30
+
+
+def test_the_default_hand_in_mail_names_the_deadline_only_when_one_is_set(
+    client, tournament, league
+):
+    _login(client, tournament)
+    mail = reverse("tournament:mail_compose", kwargs={"slug": tournament.slug})
+    set_up_materials(league, ["tdp"])
+    html = client.get(mail, {"handin": league.pk}).content.decode()
+    assert "Please submit by" not in html and "Hand in your materials" in html
+    config = DocumentConfig.objects.get(league=league, kind="tdp")
+    config.default_deadline = datetime.datetime(2027, 3, 29, 12, 0, tzinfo=datetime.UTC)
+    config.save()
+    html = client.get(mail, {"handin": league.pk}).content.decode()
+    assert "Please submit by" in html and "29 March 2027" in html

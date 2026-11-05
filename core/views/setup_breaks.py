@@ -25,11 +25,12 @@ class SetupBreaksAddView(TournamentLockedPostMixin, CapabilityRequiredMixin, Vie
             key: request.POST.get(f"start__{key}", "").strip()
             for key in request.POST.getlist("line")
         }
+        minutes = {key: request.POST.get(f"minutes__{key}", "").strip() for key in chosen}
         if not chosen:
             messages.info(request, "Nothing was ticked, so nothing was added.")
         else:
             with transaction.atomic():
-                created, errors = breaks_setup.create(self.tournament, chosen)
+                created, errors = breaks_setup.create(self.tournament, chosen, minutes)
             for error in errors:
                 messages.error(request, error)
             if created:

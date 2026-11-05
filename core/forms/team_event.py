@@ -87,7 +87,9 @@ class _EventFormBase(forms.Form):
 
 class TeamEventForm(_EventFormBase):
     name = forms.CharField(max_length=120)
-    kind = forms.ChoiceField(choices=TeamEvent.Kind.choices, initial=TeamEvent.Kind.INTERVIEW)
+    kind = forms.ChoiceField(
+        label="Event category", choices=TeamEvent.Kind.choices, initial=TeamEvent.Kind.INTERVIEW
+    )
     starts_at = TournamentDateTimeField()
     ends_at = TournamentDateTimeField()
     place = forms.CharField(
@@ -237,6 +239,7 @@ class SeriesForm(_EventFormBase):
         help_text="Each slot is named 'name: team', e.g. Interview: Team Alpha.",
     )
     kind = forms.ChoiceField(
+        label="Event category",
         choices=[c for c in TeamEvent.Kind.choices if c[0] not in VENUE_KINDS],
         initial=TeamEvent.Kind.INTERVIEW,
     )

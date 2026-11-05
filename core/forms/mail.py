@@ -50,6 +50,9 @@ class MailComposeForm(forms.Form):
             .prefetch_related("contacts")
             .order_by("league__abbrev", "name")
         )
+        # Teams start ticked so one mail reaches everyone; untick to narrow it down.
+        if not self.is_bound and "teams" not in self.initial:
+            self.initial["teams"] = list(self.fields["teams"].queryset.values_list("pk", flat=True))
 
 
 class MailTemplateForm(forms.ModelForm):

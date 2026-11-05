@@ -20,7 +20,9 @@ from core.todo import (
     URGENCY_LABELS,
     State,
     TodoContext,
+    TodoItem,
     Urgency,
+    _due_text,
     all_done,
     group_by_urgency,
     league_todo,
@@ -301,7 +303,7 @@ def test_finished_knockout_counts_final_ranking_as_done(soccer):
         _report_all(stage)
     items = _items(soccer)
     item = _by_step(items, "final_ranking")
-    assert (item.done, item.title) == (True, "Final ranking")
+    assert (item.done, item.title) == (True, "Check the final ranking")
     assert item.state == State.DONE
     # Nothing is left to do, and the list is complete.
     assert next_step(items, HOST) is None
@@ -652,3 +654,26 @@ def test_league_todo_queries_are_constant_in_stages(soccer):
             _items(soccer)
         counts.append(len(ctx))
     assert counts[0] == counts[1], counts
+
+
+def _item_due(due, tz="UTC"):
+    return TodoItem(
+        key="k", league=None, stage=None, phase=0, title="t", hint="", url=None, cap=None,
+        required=True, due=due, done=False, tz=ZoneInfo(tz),
+    )  # fmt: skip
+
+
+def test_due_text_says_overdue_since_when_the_date_has_passed():
+    now = datetime.datetime(2026, 11, 5, 12, 0, tzinfo=UTC)
+    assert _due_text(_item_due(datetime.datetime(2026, 11, 3, 0, 0, tzinfo=UTC)), now) == (
+        "overdue since Tue 3 Nov"
+    )
+    assert _due_text(_item_due(datetime.datetime(2026, 11, 5, 9, 30, tzinfo=UTC)), now) == (
+        "overdue since today 09:30"
+    )
+    assert _due_text(_item_due(datetime.datetime(2026, 11, 5, 15, 0, tzinfo=UTC)), now) == (
+        "due today 15:00"
+    )
+    assert _due_text(_item_due(datetime.datetime(2026, 11, 7, 0, 0, tzinfo=UTC)), now) == (
+        "due Sat 7 Nov"
+    )

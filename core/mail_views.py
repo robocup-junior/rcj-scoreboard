@@ -324,7 +324,20 @@ class MailComposeView(_MailScopeMixin, View):
             "hidden_fields": [(key, value) for key, values in resent for value in values],
         }
 
+    def _handin_initial(self, request):
+        """``?handin=<league pk>``: the default hand-in mail, to that league's teams."""
+        from rescue.materials import handin_mail_default
+
+        league = self.tournament.leagues.filter(pk=request.GET.get("handin") or 0).first()
+        if league is None:
+            return {}
+        subject, html_body = handin_mail_default(league)
+        teams = list(self.mail_teams().filter(league=league).values_list("pk", flat=True))
+        return {"subject": subject, "html_body": html_body, "teams": teams}
+
     def _initial(self, request):
+        if request.GET.get("handin"):
+            return self._handin_initial(request)
         template_id = request.GET.get("template")
         if not template_id:
             return {}

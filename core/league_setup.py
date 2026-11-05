@@ -3,9 +3,27 @@
 from django.db.models import Max
 
 from core.league_catalog import CatalogLeague
-from core.models import League
+from core.models import (
+    SOCCER_POINTS_DRAW_DEFAULT,
+    SOCCER_POINTS_LOSS_DEFAULT,
+    SOCCER_POINTS_WIN_DEFAULT,
+    League,
+)
 from rescue.league_provisioning import provision_rescue_league
 from soccer.league_provisioning import provision_catalog_league
+
+
+def _scoring_for(entry: CatalogLeague) -> dict:
+    """The soccer scoring a new soccer league starts with (the New league form shows the same);
+    other types keep it empty. A bye credits 10 goals (``League.bye_home_goals``' default)."""
+    if entry.league_type != League.Type.SOCCER:
+        return {}
+    return {
+        "points_win": SOCCER_POINTS_WIN_DEFAULT,
+        "points_draw": SOCCER_POINTS_DRAW_DEFAULT,
+        "points_loss": SOCCER_POINTS_LOSS_DEFAULT,
+        "bye_home_goals": 10,
+    }
 
 
 def create_catalog_leagues(tournament, entries: list[CatalogLeague]) -> list[League]:
@@ -27,6 +45,7 @@ def create_catalog_leagues(tournament, entries: list[CatalogLeague]) -> list[Lea
             league_type=entry.league_type,
             catalog_key=entry.key,
             table_type=entry.table_type,
+            **_scoring_for(entry),
         )
         if league.league_type == League.Type.RESCUE:
             # The same call New league makes: the subleague and the two stages every Rescue
