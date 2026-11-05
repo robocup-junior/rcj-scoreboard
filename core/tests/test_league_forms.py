@@ -1,11 +1,14 @@
 """LeagueForm."""
 
+import datetime
+
 import pytest
 
 from core.forms.tournament import LeagueForm
 from core.models import League
 from core.tests.factories import LeagueFactory
 from rescue.models import RescueLeagueConfig
+from soccer.models import LeagueScheduleOverrides
 
 pytestmark = pytest.mark.django_db
 
@@ -86,3 +89,46 @@ def test_scoring_fields_use_short_labels_and_no_soccer_only_hints():
 def test_edit_form_league_type_hint_says_it_is_fixed():
     hint = LeagueForm(instance=LeagueFactory()).fields["league_type"].help_text
     assert hint == "Fixed when the league was created."
+
+
+def _tournament_with_timing():
+    from core.tests.factories import TournamentFactory
+
+    tournament = TournamentFactory()
+    template = tournament.schedule_template
+    template.default_match_duration = datetime.timedelta(minutes=40)
+    template.grid_anchor = datetime.time(9)
+    template.save()
+    return tournament
+
+
+def test_new_league_form_shows_the_tournament_slot_length_and_grid_start():
+    form = LeagueForm(tournament=_tournament_with_timing())
+    assert form.initial["match_duration_minutes"] == 40
+    assert form.initial["grid_anchor"] == datetime.time(9)
+
+
+def test_saving_the_filled_in_timing_stores_no_override():
+    tournament = _tournament_with_timing()
+    form = LeagueForm(
+        data=_soccer(match_duration_minutes=40, grid_anchor="09:00"), tournament=tournament
+    )
+    assert form.is_valid(), form.errors
+    form.instance.tournament = tournament
+    form.instance.order = 1
+    league = form.save()
+    assert not LeagueScheduleOverrides.objects.filter(league=league).exists()
+
+
+def test_typed_timing_that_differs_is_kept():
+    tournament = _tournament_with_timing()
+    form = LeagueForm(
+        data=_soccer(match_duration_minutes=30, grid_anchor="10:00"), tournament=tournament
+    )
+    assert form.is_valid(), form.errors
+    form.instance.tournament = tournament
+    form.instance.order = 1
+    league = form.save()
+    override = LeagueScheduleOverrides.objects.get(league=league)
+    assert override.match_duration == datetime.timedelta(minutes=30)
+    assert override.grid_anchor == datetime.time(10)

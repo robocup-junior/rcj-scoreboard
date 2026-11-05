@@ -93,6 +93,20 @@ def test_save_creates_the_drafts_and_renames(host_client, started):
     assert not Field.objects.get(name="Table 3").leagues.exists()  # any league
 
 
+def test_a_new_field_takes_its_table_type_and_league_from_the_league_it_is_made_for(
+    host_client, started
+):
+    league = LeagueFactory(tournament=started, abbrev="SIR", table_type="2v2")
+    host_client.post(
+        _url("field_names_all", started), {"new": ["Table 2"], "new_league": [str(league.pk)]}
+    )
+    field = Field.objects.get(name="Table 2")
+    assert field.table_type == "2v2"
+    assert list(field.leagues.all()) == [league]
+    host_client.post(_url("field_names_all", started), {"new": ["Table 3"], "new_league": [""]})
+    assert Field.objects.get(name="Table 3").table_type == "other"
+
+
 def test_save_twice_does_not_duplicate_and_refuses_repeats(host_client, started):
     FieldFactory(tournament=started, name="Table 1", short_name="T1")
     response = host_client.post(_url("field_names_all", started), {"new": ["Table 1"]})

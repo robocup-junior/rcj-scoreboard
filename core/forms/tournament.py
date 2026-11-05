@@ -400,7 +400,21 @@ class LeagueForm(forms.ModelForm):
                 for field_name, default in _SOCCER_SCORING_DEFAULTS.items():
                     if getattr(self.instance, field_name) is None:
                         self.initial.setdefault(field_name, default)
+        self.inherited_minutes = None
+        self.inherited_anchor = None
         if tournament is not None:
+            template = ScheduleTemplate.objects.filter(tournament=tournament).first()
+            if template is not None:
+                self.inherited_minutes = self._override_minutes(template.default_match_duration)
+                self.inherited_anchor = template.grid_anchor
+            if not self.is_bound:
+                # The tournament's slot length and grid start are shown filled in. Saving one
+                # unchanged stores nothing (``save_schedule_overrides``), so a later change of
+                # the tournament's value still reaches this league.
+                if self.initial.get("match_duration_minutes") is None:
+                    self.initial["match_duration_minutes"] = self.inherited_minutes
+                if self.initial.get("grid_anchor") is None:
+                    self.initial["grid_anchor"] = self.inherited_anchor
             # "...leave both blank to use the tournament's (09:00-17:00)."
             field = self.fields["day_starts_at"]
             window = tournament.time_window() or "not set"
@@ -435,11 +449,15 @@ class LeagueForm(forms.ModelForm):
         stored = getattr(getattr(league, "schedule_overrides", None), "match_duration", None)
         if stored is not None and minutes == self._override_minutes(stored):
             duration = stored
+        elif minutes == self.inherited_minutes:
+            duration = None  # the tournament's slot length, shown filled in: no override
         else:
             duration = None if minutes is None else datetime.timedelta(minutes=minutes)
-        set_league_overrides(
-            league, match_duration=duration, grid_anchor=self.cleaned_data.get("grid_anchor")
-        )
+        anchor = self.cleaned_data.get("grid_anchor")
+        stored_anchor = getattr(getattr(league, "schedule_overrides", None), "grid_anchor", None)
+        if anchor == self.inherited_anchor and anchor != stored_anchor:
+            anchor = None
+        set_league_overrides(league, match_duration=duration, grid_anchor=anchor)
 
     def clean_abbrev(self):
         abbrev = self.cleaned_data["abbrev"].upper()
