@@ -89,3 +89,7 @@ def test_a_non_host_is_refused(client):
     client.force_login(make_caller("referee", tournament))
     url = reverse("tournament:notification_settings", kwargs={"slug": tournament.slug})
     assert client.get(url).status_code in (403, 404)
+
+
+def test_batching_window_defaults_to_three_minutes():
+    assert NotificationSettings._meta.get_field("batch_minutes").default == 3
