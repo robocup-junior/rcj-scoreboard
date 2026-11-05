@@ -75,7 +75,7 @@
       {% for row in links_rows %}
         <li class="mb-2"><strong>{{ row.league.abbrev }}</strong>
           {% if row.links_pending %}<span class="pill accent">Not sent yet</span>{% else %}<span class="pill ok">Sent{% if row.links_sent_at %} {% timezone tournament.timezone %}{{ row.links_sent_at|date:"j M H:i" }}{% endtimezone %}{% endif %}</span>{% endif %}
-          <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:mail_compose' slug=tournament.slug %}">Write the mail</a>
+          <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:mail_compose' slug=tournament.slug %}?handin={{ row.league.pk }}">Write the mail</a>
           {% if row.links_pending %}<form method="post" class="d-inline">{% csrf_token %}<input type="hidden" name="action" value="links_sent"><input type="hidden" name="league" value="{{ row.league.pk }}"><button type="submit" class="btn btn-sm btn-primary">Mark as sent</button></form>{% endif %}
         </li>
       {% endfor %}

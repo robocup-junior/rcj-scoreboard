@@ -1,5 +1,7 @@
 """#402 follow-up: the standard soccer materials are offered, never created by themselves."""
 
+import datetime
+
 import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
@@ -204,3 +206,18 @@ def test_the_hub_form_sets_up_every_league_that_was_filled_in(client, tournament
     }
     assert DocumentConfig.objects.get(league=league, kind="tdp").default_deadline.day == 29
     assert DocumentConfig.objects.get(league=other, kind="video").default_deadline.day == 30
+
+
+def test_the_default_hand_in_mail_names_the_deadline_only_when_one_is_set(
+    client, tournament, league
+):
+    _login(client, tournament)
+    mail = reverse("tournament:mail_compose", kwargs={"slug": tournament.slug})
+    set_up_materials(league, ["tdp"])
+    html = client.get(mail, {"handin": league.pk}).content.decode()
+    assert "Please submit by" not in html and "Hand in your materials" in html
+    config = DocumentConfig.objects.get(league=league, kind="tdp")
+    config.default_deadline = datetime.datetime(2027, 3, 29, 12, 0, tzinfo=datetime.UTC)
+    config.save()
+    html = client.get(mail, {"handin": league.pk}).content.decode()
+    assert "Please submit by" in html and "29 March 2027" in html

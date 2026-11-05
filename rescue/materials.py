@@ -152,6 +152,33 @@ def set_up_materials(league, kinds=None, deadline=None) -> int:
         )
 
 
+def handin_mail_default(league) -> tuple[str, str]:
+    """``(subject, html body)`` of the default mail that sends a league's hand-in links.
+    The body asks teams to submit by the earliest deadline of the league's active materials,
+    in the tournament's time zone, and leaves that sentence out when none has a deadline."""
+    from django.utils import timezone as dj_timezone
+
+    from core.models import tournament_tz
+
+    deadlines = [
+        c.default_deadline
+        for c in DocumentConfig.objects.filter(league=league, enabled=True)
+        .exclude(kind=DocumentConfig.Kind.DOCUMENT)
+        .exclude(requirement=DocumentConfig.Requirement.OFF)
+        if c.default_deadline
+    ]
+    body = (
+        "<p>Hi ${team_name},</p>"
+        "<p>Please hand in your materials for <strong>${tournament_name}</strong> "
+        "(${league_name}) through your private link.</p>"
+    )
+    if deadlines:
+        due = dj_timezone.localtime(min(deadlines), tournament_tz(league.tournament))
+        body += f"<p>Please submit by {due:%A %-d %B %Y, %H:%M} ({league.tournament.timezone}).</p>"
+    body += '<p><a href="${portal_url}">Hand in your materials</a></p>'
+    return "Hand in your materials - ${tournament_name}", body
+
+
 def parse_deadline(tournament, raw):
     """``(deadline, ok)``: the ``datetime-local`` text ``raw`` read in the tournament's time
     zone. Blank is ``(None, True)`` (no deadline); unreadable text is ``(None, False)``."""
@@ -393,7 +420,7 @@ class MaterialConfigForm(RescueDocumentConfigForm):
     formats = forms.CharField(
         required=False,
         label="File formats",
-        help_text="Comma-separated, for file hand-in: pdf, png, jpg, webp, mp4, zip.",
+        help_text="Comma-separated, for file hand-in. Pre-filled with the usual ones; remove any you do not want.",
     )
     scoring_max_points = forms.DecimalField(
         label="Maximum points",
