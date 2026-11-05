@@ -390,7 +390,11 @@ def _due_text(item: TodoItem, now: datetime) -> str:
     if item.due is None:
         return ""
     local, today = item.due.astimezone(item.tz), now.astimezone(item.tz).date()
+    if local.date() < today:
+        return f"overdue since {local:%a %-d %b}"
     if local.date() == today:
+        if local.time() != time.min and local < now.astimezone(item.tz):
+            return f"overdue since today {local:%H:%M}"
         return f"due today {local:%H:%M}"
     if local.time() == time.min:
         return f"due {local:%a %-d %b}"

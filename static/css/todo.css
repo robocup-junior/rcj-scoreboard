@@ -21,3 +21,5 @@
 @media (max-width: 760px) {
   .todo-row { flex-direction: column; gap: 4px; }
 }
+.todo-league[hidden], .todo-filter[hidden] { display: none; }
+.todo-filter { margin-left: auto; font-size: 13px; }
