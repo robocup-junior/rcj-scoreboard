@@ -434,8 +434,8 @@ class LeagueForm(forms.ModelForm):
                 # tournament's value still reaches this league.
                 window = self.tournament_window
                 if window is not None and self.instance.day_starts_at is None:
-                    self.initial.setdefault("day_starts_at", window.starts_at)
-                    self.initial.setdefault("day_ends_at", window.ends_at)
+                    self.initial["day_starts_at"] = window.starts_at
+                    self.initial["day_ends_at"] = window.ends_at
                 if self.initial.get("match_duration_minutes") is None:
                     self.initial["match_duration_minutes"] = self.inherited_minutes
                 if self.initial.get("grid_anchor") is None:

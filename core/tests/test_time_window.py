@@ -177,8 +177,11 @@ class TestForms:
 
         help_text = host_client.get(url).context["form"]["day_starts_at"].help_text
         assert "Set both times" in help_text
-        assert help_text.endswith("leave both blank to use the tournament's (not set).")
+        assert "tournament has no daily hours" in host_client.get(url).content.decode()
 
         tournament.day_starts_at, tournament.day_ends_at = NINE, FIVE_PM
         tournament.save()
-        assert "(09:00-17:00)." in host_client.get(url).content.decode()
+        # The hours are named under the heading and filled into the inputs.
+        html = host_client.get(url).content.decode()
+        assert "(09:00-17:00)" in html
+        assert 'value="09:00"' in html and 'value="17:00"' in html
