@@ -227,7 +227,11 @@ def placed(rr, tournament):
     ]
     ms[0].scheduled_start, ms[0].field = at(tournament, 9), table
     ms[0].save()
-    other = StageFactory(league=rr.league, name="Knockout", order=500, stage_type="single_elim")
+    # Always after ``rr``: the factory's order counts up over the whole test run, so a fixed
+    # number would sit before ``rr`` in a long-lived worker.
+    other = StageFactory(
+        league=rr.league, name="Knockout", order=rr.order + 1, stage_type="single_elim"
+    )
     foreign = MatchFactory(
         stage=other,
         home_team=rr.teams[0],
