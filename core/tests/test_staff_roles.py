@@ -719,3 +719,14 @@ def test_granting_host_with_roles_already_held_is_not_a_server_error(client, tou
     assert StaffGrant.objects.filter(user=person, tournament=tournament).count() == 1
     shown = [str(m) for m in response.context["messages"]]
     assert shown == ["both@example.org is now a host."]
+
+
+def test_display_labels_name_the_sport_once():
+    from core.roles import ROLES
+
+    labels = {key: role.display_label for key, role in ROLES.items()}
+    assert labels["rescue.reviewer"] == "Rescue: Document reviewer"
+    assert labels["soccer.reviewer"] == "Soccer: Materials reviewer"
+    assert labels["soccer.scorekeeper"] == "Soccer: Scorekeeper"
+    assert labels["soccer.committee"] == "Soccer committee"
+    assert all(label.startswith(("Rescue", "Soccer")) for label in labels.values())

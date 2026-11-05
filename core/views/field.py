@@ -511,11 +511,15 @@ class TournamentFieldNamesView(
             return self._show(state)
         parts = []
         if made:
-            parts.append(f"created {len(made)} field{pluralize(len(made))}")
+            names = ", ".join(f.name for f in made[:8])
+            if len(made) > 8:
+                names += f" and {len(made) - 8} more"
+            parts.append(f"created {len(made)} field{pluralize(len(made))} ({names})")
         if renamed:
             parts.append(f"renamed {len(renamed)}")
         messages.success(request, f"Saved: {', '.join(parts)}." if parts else "Nothing changed.")
-        return redirect(self.field_list_url())
+        # The anchor scrolls to the "Fields" heading, so the list of what now exists is in view.
+        return redirect(f"{self.field_list_url()}#fields-list")
 
     def _show(self, state):
         self.editor_state = state

@@ -121,6 +121,13 @@ class Role:
     caps: frozenset[Cap]
     committee: bool = False  # committee roles are granted by hosts only
 
+    @property
+    def display_label(self) -> str:
+        """The label with its sport in front ("Rescue: Document reviewer"), unless the label
+        already starts with the sport's name ("Soccer committee")."""
+        sport = self.sport.value.title()
+        return self.label if self.label.startswith(sport) else f"{sport}: {self.label}"
+
     def __post_init__(self):
         foreign = (SOCCER_CAPS if self.sport == Sport.RESCUE else RESCUE_CAPS) & self.caps
         if foreign:

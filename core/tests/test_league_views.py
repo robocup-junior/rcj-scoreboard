@@ -569,7 +569,7 @@ def test_final_ranking_is_offered_on_a_finished_last_stage(host_client, stage, s
     response = host_client.get(_league_url("league_detail", stage.league))
     assert _flags(response) == [(stage.name, offered)]
     body = response.content.decode()
-    assert ("Final ranking →" in body) is offered
+    assert ("Check the final ranking →" in body) is offered
     # Adding a stage after it is a secondary link under More, never the primary step.
     assert (_next_stage_link(stage) in body) is offered
     assert "Generate next stage<" not in body
@@ -679,7 +679,7 @@ def test_swiss_is_complete_once_every_round_is_reported(host_client, swiss_after
         _report_all(stage)
     response = host_client.get(_league_url("league_detail", stage.league))
     body = response.content.decode()
-    assert _steps(response) == {"Swiss": ("final_ranking", "Final ranking")}
+    assert _steps(response) == {"Swiss": ("final_ranking", "Check the final ranking")}
     assert "● Complete" in body
     assert "6 of 6 matches · round 3 of 3" in body
     assert _next_round_link(stage) not in body

@@ -56,6 +56,7 @@
 .cal2-col { position: absolute; top: 0; bottom: 0; border-left: 1px solid var(--line); }
 .cal2-col.test { background: repeating-linear-gradient(135deg, var(--hatch) 0 3px, transparent 3px 7px); opacity: .6; }
 .cal2-col.coll { background: repeating-linear-gradient(0deg, var(--surface-2) 0 4px, transparent 4px 8px); }
+.cal2-open { position: absolute; background: rgba(60, 170, 90, .12); pointer-events: none; }
 .cal2-closed { position: absolute; background: rgba(120, 110, 105, .13); pointer-events: none; }
 .cal2-blk { position: absolute; z-index: 2; background: repeating-linear-gradient(45deg, rgba(120,120,120,.45) 0 3px, transparent 3px 6px); border: 1px solid rgba(120,120,120,.6); font-size: .6rem; overflow: hidden; pointer-events: none; padding: 0 2px; }
 .cal2-band { position: absolute; z-index: 1; pointer-events: none; display: flex; align-items: center; justify-content: center; text-align: center; overflow: hidden; font-weight: 700;

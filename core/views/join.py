@@ -70,7 +70,7 @@ def join_link_context(request, link) -> dict:
         "entry_url": request.build_absolute_uri(reverse("core:join")),
         "code": link.code,
         "qr_svg": qr_svg(url, title=f"QR code for the join link {link.label}"),
-        "roles": [ROLES[key].label for key in link.role_keys if key in ROLES],
+        "roles": [ROLES[key].display_label for key in link.role_keys if key in ROLES],
     }
 
 

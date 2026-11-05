@@ -198,9 +198,15 @@
   <div class="panel-head">
     <div class="panel-title">To do <span class="muted">· from setup to winners</span></div>
     {% if tournament.is_archived %}<span class="pill mute">Archived: read-only</span>{% endif %}
+    <label class="todo-filter" data-todo-filter hidden>Show
+      <select class="form-select form-select-sm d-inline-block w-auto" data-todo-filter-select aria-label="Filter the to-do list by league">
+        <option value="">all leagues</option>
+        {% for group in todo_groups %}{% if group.abbrev %}<option value="{{ group.key }}">{{ group.label }}</option>{% endif %}{% endfor %}
+      </select>
+    </label>
   </div>
   {% for group in todo_groups %}
-    <section class="todo-league" data-todo-league="{{ group.key }}">
+    <section class="todo-league" data-todo-league="{{ group.key }}"{% if not group.abbrev %} data-todo-wide{% endif %}>
       <h2 class="todo-league-head panel-title" style="padding:10px 12px 0;font-size:14px">
         <button type="button" class="btn btn-sm btn-link todo-toggle" aria-expanded="true"
                 aria-controls="todo-body-{{ group.key }}">

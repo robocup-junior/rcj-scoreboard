@@ -581,7 +581,7 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
         add(
             "autoplace",
             3,
-            title=f"Auto-place {stage.name}",
+            title=f"Place {stage.name} on the calendar",
             hint=(
                 f"{summary.unscheduled_count} match(es) without a time."
                 if summary and summary.unscheduled_count
@@ -742,7 +742,7 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
         add(
             "final_ranking",
             7,
-            title="Final ranking",
+            title="Check the final ranking",
             hint=(
                 "The stage is complete and the final ranking is ready."
                 if ranked

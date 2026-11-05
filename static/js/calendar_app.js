@@ -315,6 +315,10 @@
       if (Object.keys(t.windows).length) { // closed outside the playing times
         const open = (spans || []).slice().sort((a, b) => a[0] - b[0]);
         let at = D.from;
+        for (const [a, b] of open) { // the field's available windows get a light green tint
+          const lo = Math.max(a, D.from), hi = Math.min(b, D.to);
+          if (hi > lo) body.append(h('div', { class: 'cal2-open', style: 'left:' + c.x + 'px;width:' + c.w + 'px;top:' + Y(lo) + 'px;height:' + (hi - lo) * PXM + 'px' }));
+        }
         for (const [a, b] of open.concat([[D.to, D.to]])) {
           if (a > at) body.append(h('div', { class: 'cal2-closed', style: 'left:' + c.x + 'px;width:' + c.w + 'px;top:' + Y(at) + 'px;height:' + (Math.min(a, D.to) - at) * PXM + 'px' }));
           at = Math.max(at, b);
@@ -454,7 +458,8 @@
     }
     const n = S.sel.size;
     $('[data-sel-count]').textContent = n ? n + ' selected' : 'Nothing selected';
-    $('[data-select-none]').disabled = !n;
+    const keys = selectable(), allOn = keys.length > 0 && keys.every((k) => S.sel.has(k));
+    $('[data-select-all]').textContent = allOn ? 'Unselect all' : 'Select all';
     const ms = selection().filter((s) => s.kind === 'match' || s.kind === 'run');
     const stages = new Set(ms.map((s) => s.item.stage));
     const okShift = ms.length > 0 && ms.every((s) => s.kind === 'match' && s.item.edit) && stages.size === 1 && D.stages.some((x) => x.id === [...stages][0]);
@@ -676,7 +681,7 @@
   }
   function openPaint(table, date, s, z) {
     const dlg = $('#cal2-paint');
-    $('[data-paint-title]').textContent = 'Playing times for ' + table.name;
+    $('[data-paint-title]').textContent = 'Hours for ' + table.name;
     $('[data-paint-start]').value = hhmm(s); $('[data-paint-end]').value = hhmm(z);
     const days = $('[data-paint-days]'); days.textContent = '';
     for (const d of D.days) days.append(h('label', {}, h('input', { type: 'checkbox', value: d.date, checked: d.date === date }), ' ' + d.short));
@@ -872,12 +877,15 @@
       $$('[data-team-row]').forEach((r) => { r.hidden = !!q && !r.dataset.name.includes(q) && !$('input', r).checked; });
     });
     $('[data-clear-filters]').addEventListener('click', clearFilters);
-    $('[data-select-all]').addEventListener('click', () => { selectable().forEach((k) => S.sel.add(k)); refreshSel(); });
-    $('[data-select-none]').addEventListener('click', () => { S.sel.clear(); refreshSel(); });
+    $('[data-select-all]').addEventListener('click', () => {
+      const keys = selectable();
+      if (keys.length && keys.every((k) => S.sel.has(k))) S.sel.clear(); else keys.forEach((k) => S.sel.add(k));
+      refreshSel();
+    });
     $('[data-select-area]').addEventListener('click', () => { if (S.paint) setPaint(false); setArea(!S.area); });
     const paintBtn = $('[data-paint-btn]');
     if (paintBtn) {
-      if (!D.canPaint) paintBtn.hidden = true;
+      if (!D.canPaint) { paintBtn.hidden = true; $('[data-paint-hint]').hidden = true; }
       else {
         paintBtn.addEventListener('click', () => setPaint(!S.paint));
         if (new URLSearchParams(location.search).has('painting')) setPaint(true);

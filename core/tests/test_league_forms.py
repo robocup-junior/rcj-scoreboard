@@ -1,11 +1,14 @@
 """LeagueForm."""
 
+import datetime
+
 import pytest
 
 from core.forms.tournament import LeagueForm
 from core.models import League
 from core.tests.factories import LeagueFactory
 from rescue.models import RescueLeagueConfig
+from soccer.models import LeagueScheduleOverrides
 
 pytestmark = pytest.mark.django_db
 
@@ -86,3 +89,55 @@ def test_scoring_fields_use_short_labels_and_no_soccer_only_hints():
 def test_edit_form_league_type_hint_says_it_is_fixed():
     hint = LeagueForm(instance=LeagueFactory()).fields["league_type"].help_text
     assert hint == "Fixed when the league was created."
+
+
+def _tournament_with_hours():
+    from core.tests.factories import TournamentFactory
+
+    tournament = TournamentFactory(day_starts_at=datetime.time(9), day_ends_at=datetime.time(17))
+    template = tournament.schedule_template
+    template.default_match_duration = datetime.timedelta(minutes=40)
+    template.grid_anchor = datetime.time(9)
+    template.save()
+    return tournament
+
+
+def test_new_league_form_shows_the_tournament_values_filled_in():
+    form = LeagueForm(tournament=_tournament_with_hours())
+    assert form.initial["day_starts_at"] == datetime.time(9)
+    assert form.initial["day_ends_at"] == datetime.time(17)
+    assert form.initial["match_duration_minutes"] == 40
+    assert form.initial["grid_anchor"] == datetime.time(9)
+
+
+def test_saving_the_filled_in_values_stores_nothing():
+    tournament = _tournament_with_hours()
+    data = _soccer(
+        day_starts_at="09:00",
+        day_ends_at="17:00",
+        match_duration_minutes=40,
+        grid_anchor="09:00",
+    )
+    form = LeagueForm(data=data, tournament=tournament)
+    assert form.is_valid(), form.errors
+    form.instance.tournament = tournament
+    form.instance.order = 1
+    league = form.save()
+    assert (league.day_starts_at, league.day_ends_at) == (None, None)
+    assert not LeagueScheduleOverrides.objects.filter(league=league).exists()
+
+
+def test_typed_values_differing_from_the_tournament_are_kept():
+    tournament = _tournament_with_hours()
+    data = _soccer(
+        day_starts_at="10:00", day_ends_at="15:00", match_duration_minutes=30, grid_anchor="10:00"
+    )
+    form = LeagueForm(data=data, tournament=tournament)
+    assert form.is_valid(), form.errors
+    form.instance.tournament = tournament
+    form.instance.order = 1
+    league = form.save()
+    assert (league.day_starts_at, league.day_ends_at) == (datetime.time(10), datetime.time(15))
+    override = LeagueScheduleOverrides.objects.get(league=league)
+    assert override.match_duration == datetime.timedelta(minutes=30)
+    assert override.grid_anchor == datetime.time(10)
