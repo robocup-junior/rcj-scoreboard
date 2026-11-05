@@ -528,3 +528,21 @@ def test_changing_the_defaults_is_audit_logged(host_client, tournament):
         content_type__model="tournament", object_pk=str(tournament.pk)
     ).first()
     assert entry is not None and "default_roles_excluded" in entry.changes
+
+
+def test_settings_form_groups_the_default_roles_by_sport_and_says_who_they_apply_to(
+    host_client, tournament
+):
+    html = host_client.get(_url("edit", tournament)).content.decode()
+    assert "Applies to every person added to this tournament" in html
+    group = html[html.index('id="id_default_roles"') :]
+    # The same sport order as the Users & roles panel.
+    assert group.index(">Soccer<") < group.index("Soccer committee") < group.index(">Rescue<")
+    assert group.index(">Rescue<") < group.index("Rescue committee")
+    assert "(Soccer)" not in html
+
+
+def test_settings_form_explains_the_daily_hours_apply_to_every_day(host_client, tournament):
+    html = host_client.get(_url("edit", tournament)).content.decode()
+    assert "blocking event to the calendar" in html
+    assert "Show volunteer application on tournament page" in html

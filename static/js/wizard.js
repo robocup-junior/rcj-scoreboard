@@ -5,6 +5,14 @@
 (function () {
   var bar = document.querySelector('[data-wizard-bar]');
   if (!bar) return;
+  // The bar sticks right under the sticky page heading (its height varies with wrapping).
+  function stickUnderHeading() {
+    var head = document.querySelector('.main-head');
+    var top = head ? head.getBoundingClientRect().bottom - head.getBoundingClientRect().top : 0;
+    bar.style.setProperty('--wizard-top', (48 + top) + 'px');
+  }
+  stickUnderHeading();
+  window.addEventListener('resize', stickUnderHeading);
   var dialog = bar.querySelector('[data-wizard-dialog]');
   var watched = [];
   var pending = null;

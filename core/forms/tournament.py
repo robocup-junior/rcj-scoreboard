@@ -28,7 +28,7 @@ from core.models import (
     validate_tiebreak_order,
 )
 from core.regions import timezone_aliases
-from core.roles import ROLES
+from core.roles import ROLES, Sport
 from core.scopes import tournaments_editable_by
 from rescue.models import RescueLeagueConfig
 from soccer.models import _SOCCER_TYPE_FIELD as _STAGE_TYPE_CONFIG_FIELD
@@ -55,6 +55,16 @@ _DAY_WINDOW_LABELS = {
     "day_starts_at": "Earliest match start",
     "day_ends_at": "Latest match end",
 }
+_DAY_WINDOW_HELP = {
+    "day_starts_at": (
+        "The same hours apply to every day of the tournament; different hours per day are not "
+        "supported. To block time on one day, add a blocking event to the calendar."
+    ),
+    "day_ends_at": (
+        "The same on every day. Set both times or neither. To block time on one day, add a "
+        "blocking event to the calendar."
+    ),
+}
 # The first and last day: plain date inputs, which ``js/date_range.js`` pairs with a small month
 # calendar to click the range in (S3). Without the script they are just date inputs.
 _DATE_RANGE_START = forms.DateInput(attrs={"type": "date", "data-date-range": "start"})
@@ -80,6 +90,7 @@ class TournamentCreateForm(RegionPickerMixin, forms.ModelForm):
             "description",
         ]
         labels = _DAY_WINDOW_LABELS
+        help_texts = _DAY_WINDOW_HELP
         widgets = {
             "start_date": _DATE_RANGE_START,
             "end_date": _DATE_RANGE_END,
@@ -203,11 +214,13 @@ class TournamentUpdateForm(forms.ModelForm):
         }
         labels = {
             **_DAY_WINDOW_LABELS,
+            "accept_volunteer_requests": "Show volunteer application on tournament page",
             "default_roles_for_self_added": (
                 "Also apply to people who added themselves or were added by another volunteer"
             ),
         }
         help_texts = {
+            **_DAY_WINDOW_HELP,
             "has_third_place_match": (
                 "The default for new knockout stages. Each stage keeps its own "
                 "setting, which you can change in the stage's settings."
@@ -229,11 +242,17 @@ class TournamentUpdateForm(forms.ModelForm):
         required=False,
         widget=forms.CheckboxSelectMultiple,
         choices=[
-            (key, f"{role.label} ({role.sport.value.title()})") for key, role in ROLES.items()
+            (
+                sport.value.title(),
+                [(key, role.label) for key, role in ROLES.items() if role.sport == sport],
+            )
+            for sport in Sport
+            if any(role.sport == sport for role in ROLES.values())
         ],
         help_text=(
-            "Pre-ticked wherever someone is added: the volunteer manager, its CSV import, "
-            "Users & roles, and when a referee's login is linked. Whoever adds a person can "
+            "Applies to every person added to this tournament by a host or by anyone else who "
+            "may add people: the volunteer manager, its CSV import, Volunteer Accounts, and when a "
+            "referee's login is linked. These roles come pre-ticked; whoever adds a person can "
             "untick any, and can only give roles they may grant. Host is never a default."
         ),
     )
@@ -537,11 +556,27 @@ class LeagueForm(forms.ModelForm):
                 for field_name, default in _SOCCER_SCORING_DEFAULTS.items():
                     if getattr(self.instance, field_name) is None:
                         self.initial.setdefault(field_name, default)
+        self.tournament_window = None
+        self.inherited_minutes = None
+        self.inherited_anchor = None
         if tournament is not None:
-            # "...leave both blank to use the tournament's (09:00-17:00)."
-            field = self.fields["day_starts_at"]
-            window = tournament.time_window() or "not set"
-            field.help_text = f"{field.help_text.removesuffix('.')} ({window})."
+            self.tournament_window = tournament.time_window()
+            template = ScheduleTemplate.objects.filter(tournament=tournament).first()
+            if template is not None:
+                self.inherited_minutes = self._override_minutes(template.default_match_duration)
+                self.inherited_anchor = template.grid_anchor
+            if not self.is_bound:
+                # The inherited values are shown filled in, so the host can type over them.
+                # Saving one unchanged stores nothing (see ``clean``), so a later change of the
+                # tournament's value still reaches this league.
+                window = self.tournament_window
+                if window is not None and self.instance.day_starts_at is None:
+                    self.initial["day_starts_at"] = window.starts_at
+                    self.initial["day_ends_at"] = window.ends_at
+                if self.initial.get("match_duration_minutes") is None:
+                    self.initial["match_duration_minutes"] = self.inherited_minutes
+                if self.initial.get("grid_anchor") is None:
+                    self.initial["grid_anchor"] = self.inherited_anchor
 
     def clean(self):
         cleaned = clean_league_type_scoring(
@@ -550,6 +585,15 @@ class LeagueForm(forms.ModelForm):
         # Tables are a soccer notion.
         if cleaned.get("league_type") != League.Type.SOCCER:
             cleaned["table_type"] = ""
+        # Hours equal to the tournament's are the same as none: store none, so the league keeps
+        # following the tournament.
+        window = self.tournament_window
+        if (
+            window is not None
+            and cleaned.get("day_starts_at") == window.starts_at
+            and cleaned.get("day_ends_at") == window.ends_at
+        ):
+            cleaned["day_starts_at"] = cleaned["day_ends_at"] = None
         return cleaned
 
     def save(self, commit=True):
@@ -572,11 +616,15 @@ class LeagueForm(forms.ModelForm):
         stored = getattr(getattr(league, "schedule_overrides", None), "match_duration", None)
         if stored is not None and minutes == self._override_minutes(stored):
             duration = stored
+        elif minutes == self.inherited_minutes:
+            duration = None  # the tournament's slot length, shown filled in: no override
         else:
             duration = None if minutes is None else datetime.timedelta(minutes=minutes)
-        set_league_overrides(
-            league, match_duration=duration, grid_anchor=self.cleaned_data.get("grid_anchor")
-        )
+        anchor = self.cleaned_data.get("grid_anchor")
+        stored_anchor = getattr(getattr(league, "schedule_overrides", None), "grid_anchor", None)
+        if anchor == self.inherited_anchor and anchor != stored_anchor:
+            anchor = None
+        set_league_overrides(league, match_duration=duration, grid_anchor=anchor)
 
     def clean_abbrev(self):
         abbrev = self.cleaned_data["abbrev"].upper()

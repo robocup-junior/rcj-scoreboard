@@ -177,8 +177,14 @@ def save_names(
         renamed.append(field)
     made = []
     for name, serves in created:
+        extra = {}
+        # A new field takes its table type from the league it is made for, as the field form
+        # does; with no league, or leagues of different types, it stays "other".
+        types = {lg.table_type for lg in serves if lg.table_type}
+        if len(types) == 1:
+            extra["table_type"] = types.pop()
         field = Field.objects.create(
-            tournament=tournament, name=name, short_name=derive_short_name(name)
+            tournament=tournament, name=name, short_name=derive_short_name(name), **extra
         )
         if serves:
             field.leagues.set(serves)

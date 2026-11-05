@@ -120,6 +120,15 @@ def test_ticking_a_league_sets_it_up_from_the_catalog(host_client, tournament):
     assert entry.inspection_profile.robots_per_team == 1
 
 
+def test_ticked_soccer_leagues_get_the_soccer_scoring_defaults(host_client, tournament):
+    host_client.post(_url(tournament), {"leagues": ["SIR", "RL"]})
+    soccer = tournament.leagues.get(abbrev="SIR")
+    assert (soccer.points_win, soccer.points_draw, soccer.points_loss) == (3, 1, 0)
+    assert soccer.bye_home_goals == 10
+    rescue = tournament.leagues.get(abbrev="RL")
+    assert (rescue.points_win, rescue.points_draw, rescue.points_loss) == (None, None, None)
+
+
 def test_a_league_made_by_hand_under_a_retired_name_is_recognised(host_client, tournament):
     LeagueFactory(tournament=tournament, abbrev="LW", name="Soccer Lightweight")
     row = _rows(host_client.get(_url(tournament)))["SIR"]

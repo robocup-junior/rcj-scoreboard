@@ -93,6 +93,34 @@ def test_save_creates_the_drafts_and_renames(host_client, started):
     assert not Field.objects.get(name="Table 3").leagues.exists()  # any league
 
 
+def test_save_names_the_created_fields_and_lands_on_the_fields_heading(host_client, started):
+    response = host_client.post(_url("field_names_all", started), {"new": ["Table 2", "Table 3"]})
+    assert response["Location"].endswith("#fields-list")
+    page = host_client.get(response["Location"].split("#")[0]).content.decode()
+    assert "created 2 fields (Table 2, Table 3)" in page
+    assert 'id="fields-list"' in page
+
+
+def test_a_new_field_takes_its_table_type_and_league_from_the_league_it_is_made_for(
+    host_client, started
+):
+    league = LeagueFactory(tournament=started, abbrev="SIR", table_type="2v2")
+    host_client.post(
+        _url("field_names_all", started), {"new": ["Table 2"], "new_league": [str(league.pk)]}
+    )
+    field = Field.objects.get(name="Table 2")
+    assert field.table_type == "2v2"
+    assert list(field.leagues.all()) == [league]
+    host_client.post(_url("field_names_all", started), {"new": ["Table 3"], "new_league": [""]})
+    assert Field.objects.get(name="Table 3").table_type == "other"
+
+
+def test_the_fields_list_comes_before_the_editor(host_client, started):
+    FieldFactory(tournament=started, name="Table 1", short_name="T1")
+    html = host_client.get(_url("field_list_all", started)).content.decode()
+    assert html.index('id="fields-list"') < html.index("<table") < html.index("data-field-names")
+
+
 def test_save_twice_does_not_duplicate_and_refuses_repeats(host_client, started):
     FieldFactory(tournament=started, name="Table 1", short_name="T1")
     response = host_client.post(_url("field_names_all", started), {"new": ["Table 1"]})

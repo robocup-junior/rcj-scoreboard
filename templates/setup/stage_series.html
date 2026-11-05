@@ -8,6 +8,23 @@
 {% block tournament_content %}
 <p class="text-muted">Each league plays a series of stages. Pick the first stage's type, then add more. Usually the stages without a knockout come first and the knockouts after, but any order works. Saving builds the stages, and the fixtures of the first stage when the league has teams. Saving again edits; it never repeats a stage.</p>
 
+{% if placement %}
+<section class="panel mb-3" aria-labelledby="place-title">
+  <div class="panel-head"><div class="panel-title" id="place-title">Place the fixtures on the calendar</div></div>
+  <div class="p-3">
+    <p class="text-muted">Each stage's Fixtures page has the calendar with its generated fixtures: press Auto-place on the calendar or drag the matches onto tables and times. Matches of other stages are faded and ask before they move.</p>
+    <ul class="list-unstyled mb-3">
+      {% for block in placement %}
+        {% for item in block.stages %}
+          <li class="mb-1"><strong>{{ block.league.abbrev }}</strong> {{ item.stage.name }}: {{ item.fixtures }} fixture{{ item.fixtures|pluralize }}{% if item.fixtures %}, {% if item.unplaced %}{{ item.unplaced }} not on the calendar yet{% else %}all placed{% endif %}{% endif %}
+            &middot; <a href="{{ item.url }}">Open the fixtures and calendar</a></li>
+        {% endfor %}
+      {% endfor %}
+    </ul>
+    <p class="mb-0 text-muted small">Reserving calendar slots for every core block of a stage (with a counter of the slots still needed) is the next step, Schedule blocks, which is not built yet.</p>
+  </div>
+</section>
+{% endif %}
 <form method="post" data-stage-series{% if unsaved %} data-wizard-unsaved{% endif %}>
   {% csrf_token %}
   {# Enter in a text box presses the first submit button: that must be Save, not "Add stage". #}
@@ -35,7 +52,7 @@
               </div>
               <div class="col-md-2" data-for="swiss">
                 <label class="form-label" for="{{ prefix }}rounds">Swiss rounds</label>
-                <input class="form-control form-control-sm" id="{{ prefix }}rounds" name="{{ prefix }}rounds" type="number" min="1" value="{{ row.rounds|default_if_none:'' }}" placeholder="auto">
+                <input class="form-control form-control-sm" id="{{ prefix }}rounds" name="{{ prefix }}rounds" type="number" min="1" value="{{ row.rounds|default_if_none:'' }}" placeholder="{{ section.rounds_hint }}">
               </div>
               <div class="col-md-2" data-for="round_robin group">
                 <label class="form-label" for="{{ prefix }}legs">Legs</label>
@@ -56,11 +73,11 @@
                   <label class="form-label" for="{{ prefix }}intake">Teams come from the stage before</label>
                   <select class="form-select form-select-sm" id="{{ prefix }}intake" name="{{ prefix }}intake">{% for value, label in intakes %}<option value="{{ value }}"{% if row.intake == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
                 </div>
-                <div class="col-md-3">
+                <div class="col-md-3" data-n-col>
                   <label class="form-label" for="{{ prefix }}n">How many teams advance</label>
-                  <input class="form-control form-control-sm" id="{{ prefix }}n" name="{{ prefix }}n" type="number" min="1" value="{{ row.n|default_if_none:'' }}" placeholder="all / by size">
+                  <input class="form-control form-control-sm" id="{{ prefix }}n" name="{{ prefix }}n" type="number" min="1" value="{{ row.n|default_if_none:'' }}" placeholder="all">
                 </div>
-                <p class="form-text col-12 mb-0">"The best N teams overall" takes the N best teams of the stage before. "The top K of each group" takes the K best teams of every group of a group phase just before this stage. A knockout always takes as many teams as it needs.</p>
+                <p class="form-text col-12 mb-0">"The best N teams overall" takes the N best teams of the stage before. "The top K of each group" takes the K best teams of every group of a group phase just before this stage. A knockout takes as many teams as its size needs, so the number is not asked for it (it is for the top K of each group).</p>
               </div>
             {% endif %}
             {% if row.locked %}<p class="form-text mb-0">This stage has fixtures: its type, size, groups and intake change on the stage page. Only its name can change here.</p>{% endif %}
@@ -81,36 +98,29 @@
   {% endif %}
 </form>
 
-{% if placement %}
-<section class="panel mt-4" aria-labelledby="place-title">
-  <div class="panel-head"><div class="panel-title" id="place-title">Place the fixtures on the calendar</div></div>
-  <div class="p-3">
-    <p class="text-muted">Each stage's Fixtures page has the calendar with its generated fixtures: press Auto-place on the calendar or drag the matches onto tables and times. Matches of other stages are faded and ask before they move.</p>
-    <ul class="list-unstyled mb-3">
-      {% for block in placement %}
-        {% for item in block.stages %}
-          <li class="mb-1"><strong>{{ block.league.abbrev }}</strong> {{ item.stage.name }}: {{ item.fixtures }} fixture{{ item.fixtures|pluralize }}{% if item.fixtures %}, {% if item.unplaced %}{{ item.unplaced }} not on the calendar yet{% else %}all placed{% endif %}{% endif %}
-            &middot; <a href="{{ item.url }}">Open the fixtures and calendar</a></li>
-        {% endfor %}
-      {% endfor %}
-    </ul>
-    <p class="mb-0 text-muted small">Reserving calendar slots for every core block of a stage (with a counter of the slots still needed) is the next step, Schedule blocks, which is not built yet.</p>
-  </div>
-</section>
-{% endif %}
 <script>
   (function () {
     function sync(row) {
       var kind = row.querySelector('[data-kind-select]').value;
       row.setAttribute('data-kind', kind);
+      var intake = row.querySelector('[name$=".intake"]');
+      var nCol = row.querySelector('[data-n-col]');
+      // A knockout that takes "the best N" takes exactly its size: only one value is valid.
+      if (nCol) { nCol.hidden = kind === 'knockout' && (!intake || intake.value === 'best_n'); }
       row.querySelectorAll('[data-for]').forEach(function (el) {
         el.hidden = el.getAttribute('data-for').split(' ').indexOf(kind) < 0;
       });
     }
     document.querySelectorAll('[data-stage-row]').forEach(function (row) {
       row.querySelector('[data-kind-select]').addEventListener('change', function () { sync(row); });
+      var intake = row.querySelector('[name$=".intake"]');
+      if (intake) { intake.addEventListener('change', function () { sync(row); }); }
       sync(row);
     });
+    var focus = "{{ focus|escapejs }}";
+    var target = focus && document.getElementById(focus);
+    // After "Add stage" the page is shown again: land on the new row instead of the top.
+    if (target) { target.scrollIntoView({block: 'center'}); target.focus({preventScroll: true}); }
   })();
 </script>
 {% endblock %}

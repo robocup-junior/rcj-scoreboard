@@ -499,7 +499,7 @@ class TestTournamentUpdateView:
         assert tournament.show_join_link_to_members is False
 
     def test_host_can_stop_volunteer_requests(self, host_client, tournament, url):
-        assert b"Accept volunteer requests" in host_client.get(url).content
+        assert b"Show volunteer application on tournament page" in host_client.get(url).content
         payload = _update_payload(tournament)
         del payload["accept_volunteer_requests"]  # an unticked checkbox is not submitted
         assert host_client.post(url, payload).status_code == 302
