@@ -118,7 +118,7 @@ class TournamentUpdateForm(forms.ModelForm):
         ],
         help_text=(
             "Pre-ticked wherever someone is added: the volunteer manager, its CSV import, "
-            "Users & roles, and when a referee's login is linked. Whoever adds a person can "
+            "Volunteer Accounts, and when a referee's login is linked. Whoever adds a person can "
             "untick any, and can only give roles they may grant. Host is never a default."
         ),
     )
