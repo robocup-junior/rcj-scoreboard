@@ -7,23 +7,24 @@
   <form method="post" action="{% url 'tournament:setup_breaks_add' slug=tournament.slug %}" class="p-3">
     {% csrf_token %}
     <input type="hidden" name="next" value="{{ return_to }}">
-    <p class="text-muted">Tick what the competition has and check the start time. The events land on the calendar, where you can move them, change their scope or draw more by dragging in the Events lane. A line that is already on the calendar is marked and left alone.</p>
+    <p class="text-muted">Tick what the competition has and check the start time and length. The events land on the calendar, where you can move them, change their scope or draw more by dragging in the Events lane. A line that is already on the calendar is marked and left alone.</p>
     <ul class="list-unstyled mb-2">
       {% for line in breaks_lines %}
         <li class="mb-1">
           <label><input type="checkbox" name="line" value="{{ line.key }}"{% if line.complete %} disabled{% else %} checked{% endif %}> {{ line.label }}</label>
-          <span class="text-muted">&middot; {{ line.days_label }}, {{ line.minutes }} min</span>
+          <span class="text-muted">&middot; {{ line.days_label }}{% if line.complete %}, {{ line.minutes }} min{% endif %}</span>
           {% if line.complete %}
             <span class="pill ok">on the calendar</span>
           {% else %}
             <label class="ms-2">starts <input type="time" name="start__{{ line.key }}" value="{{ line.start|time:'H:i' }}" class="form-control form-control-sm d-inline-block" style="width: 9rem"></label>
+            <label class="ms-2">lasts <input type="number" name="minutes__{{ line.key }}" value="{{ line.minutes }}" min="1" max="480" step="5" class="form-control form-control-sm d-inline-block" style="width: 5.5rem"> min</label>
             {% if line.present %}<span class="text-muted">({{ line.present|length }} day{{ line.present|length|pluralize }} already have it)</span>{% endif %}
           {% endif %}
         </li>
       {% endfor %}
     </ul>
     <button type="submit" class="btn btn-primary">Add the ticked events</button>
-    <a class="btn" href="{% url 'tournament:team_event_create' slug=tournament.slug %}?next={{ return_to|urlencode }}">Add an event with the form</a>
+    <a class="btn" href="{% url 'tournament:team_event_create' slug=tournament.slug %}?next={{ return_to|urlencode }}">Add Custom Event</a>
     <p class="text-muted small mt-2 mb-0">An event warns on matches in its scope and below it: a whole-competition event warns on everything, a Soccer event on every Soccer league, a Vision event on Vision only. A Soccer event never warns on OnStage.</p>
   </form>
 </section>
