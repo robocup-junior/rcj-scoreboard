@@ -215,7 +215,7 @@ class Migration(migrations.Migration):
                 (
                     "batch_minutes",
                     models.PositiveSmallIntegerField(
-                        default=10,
+                        default=3,
                         help_text="Changes are collected for this long and sent as one message; a change that is reverted inside the window sends nothing (0-60).",
                         verbose_name="Change batching window (minutes)",
                     ),
