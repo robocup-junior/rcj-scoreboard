@@ -10,7 +10,7 @@ from django.test import override_settings
 from django.utils import timezone
 
 from core.models import NotificationSettings, OutboundEmail
-from core.notifications import outbox
+from core.notifications import optin, outbox
 from core.tests.factories import TournamentFactory
 
 pytestmark = [
@@ -24,6 +24,8 @@ def test_parallel_drains_send_each_delivery_once():
         tournament = TournamentFactory()
         NotificationSettings.objects.create(tournament=tournament, enabled=True)
         for i in range(12):
+            # The send step drops mail to an address without an active opt-in (V2-4).
+            optin.record_optin(tournament, f"p{i}@example.test", source="host")
             OutboundEmail.objects.create(
                 tournament=tournament,
                 to_email=f"p{i}@example.test",
