@@ -17,7 +17,7 @@
       <button type="button" data-level-btn="blocks" aria-pressed="{% if level == 'blocks' %}true{% else %}false{% endif %}" title="One block per league and round">Blocks</button>
       <button type="button" data-level-btn="every" aria-pressed="{% if level == 'every' %}true{% else %}false{% endif %}" title="Every match">Every match</button>
     </div>
-    <span class="cal2-muted cal2-hint" data-paint-hint data-calendar-only{% if embed_stage %} hidden{% endif %}>Field availability: drag over a table column to mark when that field can be used.</span>
+    <span class="cal2-muted cal2-hint" data-paint-hint data-calendar-only{% if embed_stage %} hidden{% endif %}>Hours: drag over a table column to mark when that field can be used.</span>
     <span class="cal2-count" data-count role="status"></span>
   </div>
 
@@ -55,8 +55,9 @@
     <button type="button" class="btn btn-sm" data-select-all>Select all</button>
     {% if data.canAdd %}<a class="btn btn-sm" href="{{ data.urls.publishDrafts }}">Publish drafts</a>{% endif %}
     <button type="button" class="btn btn-sm" data-select-area aria-pressed="false" data-calendar-only>Select area</button>
-        <button type="button" class="btn btn-sm" data-paint-btn aria-pressed="false" data-calendar-only{% if embed_stage %} hidden{% endif %} title="Drag over a table column to say when that field is available (or closed)">Field availability&hellip;</button>
+    <button type="button" class="btn btn-sm" data-paint-btn aria-pressed="false" data-calendar-only{% if embed_stage %} hidden{% endif %} title="Drag over a table column to say when that field is available (or closed)">Hours&hellip;</button>
     <span class="cal2-count" data-sel-count>Nothing selected</span>
+    <span class="cal2-muted cal2-hint">Hold Ctrl or Cmd and click to select or unselect events.</span>
     <span class="cal2-bulk" data-bulk-actions>
       {# Step 8 hook: publishing actions register here (window.RCJCalendar.addBulkAction) #}
       <button type="button" class="btn btn-sm" data-shift-btn disabled title="Move the selected matches earlier or later, with a preview of what it collides with">Shift selected&hellip;</button>
@@ -70,7 +71,7 @@
     <span><i class="lg-fade"></i>faded: another stage or league (moving it asks first)</span>{% endif %}
     <span><i class="lg-blk"></i>blocked table range</span>
     <span><i class="lg-test"></i>test table</span>
-    <span class="cal2-muted">Drag matches and events. Ctrl/Cmd-click selects. Drag in the Events lane to draw a new event. Enter opens an item, Space selects it.</span>
+    <span class="cal2-muted">Drag matches and events. Drag in the Events lane to draw a new event. Enter opens an item, Space selects it.</span>
   </div>
 
   <div class="cal2-host" data-calendar-host{% if view != "calendar" %} hidden{% endif %}></div>
@@ -117,7 +118,7 @@
 
   <dialog id="cal2-paint" aria-labelledby="cal2-paint-h">
     <form method="dialog">
-      <h3 id="cal2-paint-h" data-paint-title>Field availability</h3>
+      <h3 id="cal2-paint-h" data-paint-title>Hours</h3>
       <p class="cal2-muted">Set when this table is open. A match has to fit inside the open hours. Matches already placed stay where they are.</p>
       <fieldset class="cal2-paintmode">
         <legend class="visually-hidden">Paint as</legend>

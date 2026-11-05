@@ -298,7 +298,10 @@ def test_the_list_is_chronological_per_day_with_a_checkbox_per_row(host_client, 
     assert html.count("data-row-select") >= 3  # events and matches can be selected
     assert "Select all" in html and "Select area" in html
     assert "Clear selection" not in html  # Select all toggles to Unselect all instead
-    assert "Field availability" in html and "Playing times" not in html
+    assert (
+        "Hours&hellip;" in html and "Playing times" not in html and "Field availability" not in html
+    )
+    assert "Hold Ctrl or Cmd and click to select or unselect events." in html
     assert html.index("Select all") < html.index(
         "Publish drafts"
     )  # publish sits in the selection bar

@@ -677,7 +677,7 @@
   }
   function openPaint(table, date, s, z) {
     const dlg = $('#cal2-paint');
-    $('[data-paint-title]').textContent = 'Field availability for ' + table.name;
+    $('[data-paint-title]').textContent = 'Hours for ' + table.name;
     $('[data-paint-start]').value = hhmm(s); $('[data-paint-end]').value = hhmm(z);
     const days = $('[data-paint-days]'); days.textContent = '';
     for (const d of D.days) days.append(h('label', {}, h('input', { type: 'checkbox', value: d.date, checked: d.date === date }), ' ' + d.short));
