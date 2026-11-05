@@ -403,6 +403,22 @@ def _without_times(data):
     return data
 
 
+_MASKED_OR_EMPTY = {"[redacted]", "", "None"}  # "None": the value before the row existed
+
+
+def _values_under(data, key):
+    """Every value stored under ``key`` anywhere in ``data``, lists flattened."""
+    if isinstance(data, dict):
+        for k, v in data.items():
+            if k == key:
+                yield from (v if isinstance(v, list) else [v])
+            else:
+                yield from _values_under(v, key)
+    elif isinstance(data, list):
+        for v in data:
+            yield from _values_under(v, key)
+
+
 def test_volunteer_personal_data_stays_masked(tournament):
     # Fixed names and email: the factory sequences count up over the whole test run, so
     # ``Vol27`` or ``volunteer31@`` would hold a "secret" digit pair by chance.
@@ -422,8 +438,19 @@ def test_volunteer_personal_data_stays_masked(tournament):
 
     entries = [created.changes, created.additional_data, updated.changes, updated.additional_data]
     text = json.dumps(_without_times(entries))
-    for secret in ("female", "27", "31", "SK", "peanuts", "maze"):
+    for secret in ("female", "peanuts", "maze"):
         assert secret not in text
+    # Short values (an age, a country code) are checked by field, not by searching the text:
+    # their digits and letters turn up in ids by chance (``tournament: "277"`` held "27").
+    for entry in entries:
+        for field in ("gender", "age", "country", "notes", "preferences"):
+            for value in _values_under(entry, field):
+                assert value in _MASKED_OR_EMPTY, (field, value)
+    # ...and the ages that were really written are among the masked ones, not just absent.
+    assert (created.changes["age"], updated.changes["age"]) == (
+        ["None", "[redacted]"],
+        ["[redacted]", "[redacted]"],
+    )
     assert updated.changes["age"] == ["[redacted]", "[redacted]"]
     assert updated.changes["notes"] == ["[redacted]", ""]  # cleared, still visible as cleared
     assert updated.changes["first_name"][1] == "Renamed"
