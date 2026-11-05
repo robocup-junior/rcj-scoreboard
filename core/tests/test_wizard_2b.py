@@ -443,3 +443,41 @@ def test_each_inspection_choice_has_a_one_line_hint(host_client, started):
     html = host_client.get(_url("setup_inspection", started)).content.decode()
     assert "For Soccer Infrared" in html and "For Soccer Entry Infrared" in html
     assert "This matches the league" in html
+
+
+def test_the_lines_have_editable_lengths(host_client, started):
+    response = host_client.post(
+        _url("setup_breaks_add", started),
+        {"line": ["lunch", "opening"], "minutes__lunch": "45", "minutes__opening": ""},
+    )
+    assert response.status_code == 302
+    for lunch in started.team_events.filter(name="Lunch"):
+        assert lunch.ends_at - lunch.starts_at == datetime.timedelta(minutes=45)
+    opening = started.team_events.get(name="Opening ceremony")
+    assert opening.ends_at - opening.starts_at == datetime.timedelta(minutes=30)  # the suggestion
+    _at(started, "breaks")
+    html = host_client.get(_url("calendar", started)).content.decode()
+    assert 'name="minutes__closing"' in html
+    assert "Add Custom Event" in html and "Add an event with the form" not in html
+
+
+def test_a_bad_length_adds_nothing(host_client, started):
+    host_client.post(_url("setup_breaks_add", started), {"line": ["lunch"], "minutes__lunch": "0"})
+    assert not started.team_events.filter(name="Lunch").exists()
+
+
+def test_the_stage_page_shows_the_fixture_panel_above_the_form(host_client, started):
+    _at(started, "stages")
+    html = host_client.get(_url("stage_series", started)).content.decode()
+    if "place-title" in html:
+        assert html.index("place-title") < html.index("data-stage-series")
+
+
+def test_add_stage_focuses_the_new_row_and_hides_the_count_of_a_knockout(host_client, started):
+    LeagueFactory(tournament=started, abbrev="SV", league_type="soccer")
+    _at(started, "stages")
+    post = {"add_stage": "SV", "s.SV.0.name": "Swiss", "s.SV.0.kind": "swiss"}
+    html = host_client.post(_url("stage_series", started), post).content.decode()
+    assert 'var focus = "s.SV.1.name"' in html
+    assert "data-n-col" in html
+    assert 'placeholder="5"' in html  # no teams: Swiss rounds shows 5, not "auto"
