@@ -346,7 +346,7 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
         add(
             "generate_fixtures",
             2,
-            title=f"(auto) Generate fixtures for {stage.name}",
+            title=f"Generate fixtures for {stage.name}",
             hint="" if (entries or summary) else "Add teams first.",
             url=reverse("tournament:stage_generate_fixtures_confirm", kwargs=kw),
             cap=Cap.SCHEDULE_EDIT,
@@ -358,7 +358,7 @@ def _stage_items(league, stage, index, following, stages, ctx, data) -> list[Tod
         add(
             "autoplace",
             3,
-            title=f"(auto) Place {stage.name} on the calendar",
+            title=f"Place {stage.name} on the calendar",
             hint=(
                 f"{summary.unscheduled_count} match(es) without a time."
                 if summary and summary.unscheduled_count

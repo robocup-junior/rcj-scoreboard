@@ -208,7 +208,7 @@ class TournamentUpdateForm(forms.ModelForm):
         }
         labels = {
             **_DAY_WINDOW_LABELS,
-            "accept_volunteer_requests": "Show volunteer form on tournament page",
+            "accept_volunteer_requests": "Show volunteer application on tournament page",
             "default_roles_for_self_added": (
                 "Also apply to people who added themselves or were added by another volunteer"
             ),
