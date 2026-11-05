@@ -159,6 +159,9 @@ def parse_rows(post, abbrev: str, *, keep_blank: bool = False) -> list[Row]:
             intake=get("intake", BEST_N),
             n=number("n"),
         )
+        if row.kind == KNOCKOUT and row.intake == BEST_N:
+            # A knockout takes exactly its size, so the count is never typed (the box is hidden).
+            row.n = None
         if row.name or row.stage_id or keep_blank:
             rows.append(row)
     return rows
@@ -428,8 +431,8 @@ def _enter_and_generate(league, first: Stage, row: Row, result: Result, actor) -
     teams = team_order(league)
     if not teams:
         result.notes.append(
-            "No teams yet, so no fixtures were made. Add teams, then open Fixtures on the "
-            "first stage to generate them."
+            "No teams yet, so no fixtures were made. Add teams, then open the fixtures and "
+            "calendar of the first stage to generate them."
         )
         return
     if row.kind == KNOCKOUT:
@@ -457,6 +460,26 @@ def _enter_and_generate(league, first: Stage, row: Row, result: Result, actor) -
     result.generated.append(first.name)
 
 
+def next_row(rows: list[Row]) -> Row:
+    """The row "Add stage" suggests after ``rows``. Only a default: every type stays on offer.
+
+    After a bigger knockout, the matching smaller one (semi-finals, then the final); after the
+    final, a round robin (never Swiss); otherwise a knockout after a stage that is not one.
+    """
+    if not rows or rows[-1].kind != KNOCKOUT:
+        return Row(name="", kind=KNOCKOUT if rows else SWISS)
+    last = rows[-1]
+    try:
+        teams = _knockout_teams(last.size)
+    except ValueError:
+        teams = 2
+    if teams <= 2:
+        return Row(name="", kind=ROUND_ROBIN)
+    half = max(2, teams // 2)
+    size = str(half) if str(half) in dict(knockout_choices()) else "2"
+    return Row(name="", kind=KNOCKOUT, size=size)
+
+
 def suggested_rounds(team_count: int) -> int:
     """Swiss rounds for ``team_count`` teams: enough to separate them, never a forced rematch."""
     if team_count < 2:
@@ -479,6 +502,7 @@ __all__ = [
     "apply_series",
     "check",
     "knockout_choices",
+    "next_row",
     "parse_rows",
     "rows_for",
     "takes",

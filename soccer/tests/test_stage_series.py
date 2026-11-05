@@ -233,3 +233,32 @@ def test_a_locked_stage_keeps_its_stored_intake_and_says_so(soccer_league):
     assert finals.soccer_config.takes_to_place == 4
     assert series.rows_for(soccer_league)[1].intake == series.GROUP_TOP
     assert any("intake" in note for note in result.notes)
+
+
+def test_add_stage_suggests_the_matching_next_stage_and_never_swiss_after_finals():
+    nxt = series.next_row
+    assert nxt([]).kind == series.SWISS
+    assert nxt([series.Row(name="S", kind=series.SWISS)]).kind == series.KNOCKOUT
+    semi = nxt([series.Row(name="K", kind=series.KNOCKOUT, size="8")])
+    assert (semi.kind, semi.size) == (series.KNOCKOUT, "4")
+    final = nxt([series.Row(name="K", kind=series.KNOCKOUT, size="4")])
+    assert (final.kind, final.size) == (series.KNOCKOUT, "2")
+    after_final = nxt([series.Row(name="K", kind=series.KNOCKOUT, size="2")])
+    assert after_final.kind != series.SWISS
+    assert nxt([series.Row(name="K", kind=series.KNOCKOUT, size="final_third")]).size == "2"
+
+
+def test_a_knockout_that_takes_the_best_n_ignores_a_posted_count():
+    post = {
+        "s.SR.0.name": "Swiss",
+        "s.SR.1.name": "Finals",
+        "s.SR.1.kind": "knockout",
+        "s.SR.1.size": "8",
+        "s.SR.1.intake": "best_n",
+        "s.SR.1.n": "4",  # stale value of a hidden box
+    }
+    rows = series.parse_rows(post, "SR")
+    assert rows[1].n is None
+    series.check(rows)  # no "takes 8 teams, not 4"
+    post["s.SR.1.intake"] = "group_top"
+    assert series.parse_rows(post, "SR")[1].n == 4  # K per group is still read
