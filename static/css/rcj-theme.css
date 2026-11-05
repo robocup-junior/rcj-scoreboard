@@ -1000,7 +1000,7 @@ textarea.form-control { line-height: 1.5; }
 
 /* Setup checklist (tournament dashboard) */
 /* Setup wizard bar: above the normal page of the current step */
-.wizard-bar { border: 1px solid var(--line-2); border-radius: 8px; background: var(--accent-soft); padding: 10px 14px; margin: 0 0 16px; }
+.wizard-bar { position: sticky; top: var(--wizard-top, 130px); z-index: 14; border: 1px solid var(--line-2); border-radius: 8px; background: var(--accent-soft); padding: 10px 14px; margin: 0 0 16px; }
 .wizard-row { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
 .wizard-name { font-size: 13px; }
 .wizard-title { flex: 1 1 260px; min-width: 0; font-size: 13px; color: var(--ink-2); }

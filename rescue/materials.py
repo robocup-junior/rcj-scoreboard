@@ -17,6 +17,7 @@ from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.generic import TemplateView, View
 
+from core import wizard
 from core.archive import lock_tournament, locks_tournament
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, TournamentScopedMixin
 from core.models import League
@@ -612,10 +613,14 @@ class MaterialConfigView(RescueDocumentConfigView):
                     else ""
                 ),
             )
-            return self._redirect(league)
+            return self._redirect(league, stay=True)
         return super().post(request, *args, **kwargs)
 
-    def _redirect(self, league):
+    def _redirect(self, league, *, stay=False):
+        # In the wizard's hand-in step a saved material goes back to the team materials list,
+        # where the other materials are set up (N81). Loading the template stays on the page.
+        if not stay and wizard.on_step(self.request, self.tournament, "handin"):
+            return redirect("materials:hub", slug=self.tournament.slug)
         return redirect(
             "materials:config",
             slug=self.tournament.slug,

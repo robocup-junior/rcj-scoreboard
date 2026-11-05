@@ -163,9 +163,20 @@ def parse_time(raw: str) -> datetime.time | None:
         return None
 
 
-def create(tournament, chosen: dict[str, str]) -> tuple[list[TeamEvent], list[str]]:
+def parse_minutes(raw) -> int | None:
+    """A length in minutes (1 to 480) from a form value; ``None`` when it is not one."""
+    raw = (raw or "").strip()
+    if not raw.isdigit() or not 1 <= int(raw) <= 480:
+        return None
+    return int(raw)
+
+
+def create(
+    tournament, chosen: dict[str, str], minutes: dict[str, str] | None = None
+) -> tuple[list[TeamEvent], list[str]]:
     """Make the ticked lines' missing events. ``chosen`` maps a line key to its start time
-    ("HH:MM", empty for the default). Returns ``(created events, errors)``; any error means
+    ("HH:MM", empty for the default); ``minutes`` maps a line key to its length in minutes
+    (empty or missing: the line's suggestion). Returns ``(created events, errors)``; any error means
     nothing is created. The caller holds the tournament lock inside a transaction."""
     by_key = {line.key: line for line in lines(tournament)}
     tz = zoneinfo.ZoneInfo(tournament.timezone)
@@ -178,7 +189,12 @@ def create(tournament, chosen: dict[str, str]) -> tuple[list[TeamEvent], list[st
         if at is None:
             errors.append(f"{line.label}: {raw!r} is not a time (use HH:MM).")
             continue
-        length = datetime.timedelta(minutes=line.minutes)
+        raw_minutes = (minutes or {}).get(key, "")
+        length_min = parse_minutes(raw_minutes) if raw_minutes else line.minutes
+        if length_min is None:
+            errors.append(f"{line.label}: {raw_minutes!r} is not a length in minutes (1 to 480).")
+            continue
+        length = datetime.timedelta(minutes=length_min)
         for day in line.missing:
             starts = datetime.datetime.combine(day, at, tzinfo=tz)
             ends = starts + length

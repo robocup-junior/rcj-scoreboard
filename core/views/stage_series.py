@@ -28,6 +28,8 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
     #: Set by ``post`` when it shows the page again: ``{abbrev: rows}`` and ``{abbrev: error}``.
     posted: dict | None = None
     errors: dict | None = None
+    #: Id of the field to focus (and scroll to) after "Add stage".
+    focus: str = ""
 
     def soccer_leagues(self):
         return list(
@@ -85,6 +87,7 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
                     ],
                     "error": (self.errors or {}).get(league.abbrev, ""),
                     "teams": league.teams.count(),
+                    "rounds_hint": series.suggested_rounds(league.teams.count()),
                 }
             )
         ctx.update(
@@ -92,6 +95,7 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
             sections=sections,
             # Rows added with "Add stage" (or a refused save) are not saved yet.
             unsaved=self.posted is not None,
+            focus=self.focus,
             kinds=series.KINDS,
             intakes=series.INTAKES,
             knockout_sizes=series.knockout_choices(),
@@ -108,11 +112,8 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
         }
         if add in posted:
             rows = posted[add]
-            nxt = series.Row(
-                name="",
-                kind=series.KNOCKOUT if rows and rows[-1].kind != series.KNOCKOUT else series.SWISS,
-            )
-            posted[add] = [*rows, nxt]
+            posted[add] = [*rows, series.next_row(rows)]
+            self.focus = f"s.{add}.{len(rows)}.name"
             return self._show(posted, {})
         errors: dict[str, str] = {}
         summary = []
