@@ -139,7 +139,9 @@ class StaffRolesView(CapabilityRequiredMixin, TemplateView):
         for sport in Sport:
             roles = [r for r in self.grantable.values() if r.sport == sport]
             if roles:
-                option_groups.append((sport.value.title(), [(r.key, r.label) for r in roles]))
+                option_groups.append(
+                    (sport.value.title(), [(r.key, r.display_label) for r in roles])
+                )
 
         advanced = self.request.GET.get("view") == "people"
         role_groups = [

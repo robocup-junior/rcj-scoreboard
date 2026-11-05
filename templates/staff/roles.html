@@ -109,7 +109,7 @@
       {% for row in grant_rows %}
         <tr data-sport="{{ row.role.sport }}" data-role="{{ row.role.label }}">
           <td class="stack-title">{{ row.user.email }}</td>
-          <td data-label="Role">{{ row.role.label }}{% if row.league %} <span class="text-muted">· {{ row.league.abbrev }}</span>{% endif %}</td>
+          <td data-label="Role">{{ row.role.display_label }}{% if row.league %} <span class="text-muted">· {{ row.league.abbrev }}</span>{% endif %}</td>
           <td data-label="League">{{ row.role.sport|title }}</td>
           <td data-label="Granted by">{% if row.granted_by %}{{ row.granted_by.email }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
           <td class="text-end stack-actions" data-label="">
@@ -165,7 +165,7 @@
         <th scope="col" rowspan="2" class="align-bottom" data-autosave-fallback><span class="visually-hidden">Save</span></th>
       </tr>
       <tr>
-        {% for group in role_groups %}{% for role in group.roles %}<th scope="col" class="small fw-normal">{{ role.label }}</th>{% endfor %}{% endfor %}
+        {% for group in role_groups %}{% for role in group.roles %}<th scope="col" class="small fw-normal">{{ role.display_label }}</th>{% endfor %}{% endfor %}
       </tr>
     </thead>
     <tbody>
@@ -175,7 +175,7 @@
           {% for cell in row.cells %}
             <td>
               <input class="form-check-input" type="checkbox" form="people-{{ row.user.pk }}" name="roles" value="{{ cell.role.key }}" id="people-{{ row.user.pk }}-{{ cell.role.key }}"{% if cell.checked %} checked{% endif %}{% if cell.disabled %} disabled{% endif %}>
-              <label class="visually-hidden" for="people-{{ row.user.pk }}-{{ cell.role.key }}">{{ row.user.email }}: {{ cell.role.label }}</label>
+              <label class="visually-hidden" for="people-{{ row.user.pk }}-{{ cell.role.key }}">{{ row.user.email }}: {{ cell.role.display_label }}</label>
               {% if cell.disabled and cell.checked %}<input type="hidden" form="people-{{ row.user.pk }}" name="roles" value="{{ cell.role.key }}">{% endif %}
             </td>
           {% endfor %}
@@ -253,7 +253,7 @@
       <th scope="col" rowspan="2" class="text-center">Hosts</th>
     </tr>
     <tr>
-      {% for group in role_groups %}{% for role in group.roles %}<th scope="col" class="text-center" title="{{ role.summary }}">{{ role.label }}</th>{% endfor %}{% endfor %}
+      {% for group in role_groups %}{% for role in group.roles %}<th scope="col" class="text-center" title="{{ role.summary }}">{{ role.display_label }}</th>{% endfor %}{% endfor %}
     </tr>
   </thead>
   <tbody>
