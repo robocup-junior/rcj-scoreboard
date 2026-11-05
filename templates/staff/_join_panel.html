@@ -1,5 +1,5 @@
 {% comment %} How people join (hosts): the referee join link, volunteer requests and who approves them.
-   This is the wizard's Participants step; the same panel is on Users & roles at any time. {% endcomment %}
+   This is the wizard's Users & roles step; the same panel is on Users & roles at any time. {% endcomment %}
 <section class="card mb-4" aria-labelledby="join-panel-title" data-join-panel>
   <div class="card-body">
     <h3 class="h6" id="join-panel-title">How people join</h3>
@@ -28,7 +28,8 @@
       <input type="hidden" name="panel" value="join">
       <input type="hidden" name="next" value="{{ request.get_full_path }}">
       <h4 class="h6">Approvals</h4>
-      <div class="form-check"><input class="form-check-input" type="checkbox" id="join-accept" name="accept_volunteer_requests"{% if tournament.accept_volunteer_requests %} checked{% endif %}><label class="form-check-label" for="join-accept">Accept volunteer requests</label></div>
+      <div class="form-check"><input class="form-check-input" type="checkbox" id="join-accept" name="accept_volunteer_requests"{% if tournament.accept_volunteer_requests %} checked{% endif %}><label class="form-check-label" for="join-accept">Show volunteer form on tournament page</label></div>
+      <p class="form-text mt-0 ms-4">While the tournament is public, its main page shows everyone a link and QR code to ask to volunteer. Requests wait for someone allowed to approve them.</p>
       <div class="form-check"><input class="form-check-input" type="checkbox" id="join-peers" name="volunteers_may_decide_requests"{% if tournament.volunteers_may_decide_requests %} checked{% endif %}><label class="form-check-label" for="join-peers">Volunteers may approve volunteer requests (hosts and committees always may)</label></div>
       <div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="join-show" name="show_join_link_to_members"{% if tournament.show_join_link_to_members %} checked{% endif %}><label class="form-check-label" for="join-show">Show the referee join link to members, so they can invite other referees</label></div>
       <button class="btn btn-sm btn-primary" type="submit">Save</button>

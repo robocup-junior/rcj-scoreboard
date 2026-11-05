@@ -23,8 +23,6 @@
           <input type="hidden" name="new_league" value="{{ draft.league }}">
           <span class="badge text-bg-info">new for {{ draft.label }}: created on Save</span>
         </li>
-      {% empty %}
-        {% if not editor.rows %}<li class="text-muted">No fields yet. Add one below, or several at once.</li>{% endif %}
       {% endfor %}
     </ul>
     <p class="mb-3"><button class="btn btn-sm btn-outline-primary" type="submit" name="add" value="one">Add</button>

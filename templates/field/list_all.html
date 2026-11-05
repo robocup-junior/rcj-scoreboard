@@ -13,9 +13,7 @@
 
 {% block tournament_content %}
 {% include "_back_link.html" %}
-<h2 class="h4 mb-3">Fields</h2>
-
-{% if editor %}{% include "field/_names_editor.html" %}{% endif %}
+<h2 class="h4 mb-3" id="fields-list">Fields</h2>
 
 {% if fields %}
   <div class="table-wrap">
@@ -53,7 +51,11 @@
     </tbody>
   </table>
   </div>
-{% else %}
+{% endif %}
+
+{% if editor %}{% include "field/_names_editor.html" %}{% endif %}
+
+{% if not fields %}
   <p class="text-muted">
     No fields yet.
     {% if "tournament.fields.manage" in caps %}
