@@ -507,7 +507,7 @@ class VolunteerDeleteView(_VolunteerScopedMixin, ConfirmDeleteView):
     def get_confirm_warning(self):
         return (
             "Their preferences, assignments and ticked experience go with them. Staff "
-            "roles stay with their login account: remove those under Users & roles."
+            "roles stay with their login account: remove those under Volunteer Accounts."
         )
 
 
