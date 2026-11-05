@@ -17,6 +17,7 @@
       <button type="button" data-level-btn="blocks" aria-pressed="{% if level == 'blocks' %}true{% else %}false{% endif %}" title="One block per league and round">Blocks</button>
       <button type="button" data-level-btn="every" aria-pressed="{% if level == 'every' %}true{% else %}false{% endif %}" title="Every match">Every match</button>
     </div>
+    <span class="cal2-muted cal2-hint" data-paint-hint data-calendar-only{% if embed_stage %} hidden{% endif %}>Field availability: drag over a table column to mark when that field can be used.</span>
     <span class="cal2-count" data-count role="status"></span>
   </div>
 
@@ -52,9 +53,9 @@
 
   <div class="cal2-bar cal2-selbar" role="toolbar" aria-label="Selection">
     <button type="button" class="btn btn-sm" data-select-all>Select all</button>
+    {% if data.canAdd %}<a class="btn btn-sm" href="{{ data.urls.publishDrafts }}">Publish drafts</a>{% endif %}
     <button type="button" class="btn btn-sm" data-select-area aria-pressed="false" data-calendar-only>Select area</button>
-    <button type="button" class="btn btn-sm" data-select-none disabled>Clear selection</button>
-    <button type="button" class="btn btn-sm" data-paint-btn aria-pressed="false" data-calendar-only{% if embed_stage %} hidden{% endif %} title="Drag over a table column to say when the table is open (or closed)">Playing times&hellip;</button>
+        <button type="button" class="btn btn-sm" data-paint-btn aria-pressed="false" data-calendar-only{% if embed_stage %} hidden{% endif %} title="Drag over a table column to say when that field is available (or closed)">Field availability&hellip;</button>
     <span class="cal2-count" data-sel-count>Nothing selected</span>
     <span class="cal2-bulk" data-bulk-actions>
       {# Step 8 hook: publishing actions register here (window.RCJCalendar.addBulkAction) #}
@@ -116,7 +117,7 @@
 
   <dialog id="cal2-paint" aria-labelledby="cal2-paint-h">
     <form method="dialog">
-      <h3 id="cal2-paint-h" data-paint-title>Playing times</h3>
+      <h3 id="cal2-paint-h" data-paint-title>Field availability</h3>
       <p class="cal2-muted">Set when this table is open. A match has to fit inside the open hours. Matches already placed stay where they are.</p>
       <fieldset class="cal2-paintmode">
         <legend class="visually-hidden">Paint as</legend>
