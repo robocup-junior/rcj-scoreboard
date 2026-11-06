@@ -405,6 +405,11 @@ urlpatterns = [
         name="mail_template_create",
     ),
     path(
+        "mail/templates/save-as/",
+        mail_views.SaveAsTemplateView.as_view(),
+        name="mail_template_save_as",
+    ),
+    path(
         "mail/templates/<int:pk>/edit/",
         mail_views.MailTemplateEditView.as_view(),
         name="mail_template_edit",

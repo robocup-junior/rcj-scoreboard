@@ -42,7 +42,7 @@ from django.conf import settings
 from django.contrib import messages
 from django.core.mail import EmailMultiAlternatives, get_connection
 from django.db.models import Q
-from django.http import HttpResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.html import escape
@@ -195,6 +195,35 @@ def _template_pool(tournament):
     """Every template usable by ``tournament``: its own rows plus every
     system (``tournament=None``) row."""
     return MailTemplate.objects.filter(Q(tournament=tournament) | Q(tournament__isnull=True))
+
+
+def template_groups(tournament) -> list[dict]:
+    """The three groups of the compose picker and the template list (MAIL-F note): the saved
+    texts by purpose, the tournament's own templates, the system templates. Each group is
+    ``{"key", "label", "templates"}``; empty groups are left out, so a picker never shows a
+    heading with nothing under it."""
+    pool = _template_pool(tournament)
+    order = {purpose: i for i, purpose in enumerate(MailTemplate.Purpose.values)}
+    saved = sorted(
+        pool.filter(tournament=tournament).exclude(purpose=""),
+        key=lambda t: order.get(t.purpose, len(order)),
+    )
+    groups = [
+        {"key": "saved", "label": "Saved texts", "templates": saved},
+        {
+            "key": "own",
+            "label": "Your templates",
+            "templates": list(
+                pool.filter(tournament=tournament, purpose="").select_related("created_by")
+            ),
+        },
+        {
+            "key": "system",
+            "label": "System templates",
+            "templates": list(pool.filter(tournament__isnull=True)),
+        },
+    ]
+    return [g for g in groups if g["templates"]]
 
 
 def _report_compose_result(request, *, sent, errors, skipped, unsent) -> None:
@@ -525,7 +554,8 @@ class MailTemplateListView(_MailTemplatesMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx["templates"] = _template_pool(self.tournament)
+        ctx["groups"] = template_groups(self.tournament)
+        ctx["templates"] = [t for g in ctx["groups"] for t in g["templates"]]
         return ctx
 
 
@@ -548,6 +578,46 @@ class MailTemplateCreateView(_MailTemplatesMixin, View):
             messages.success(request, "Template created.")
             return redirect("tournament:mail_template_list", slug=self.tournament.slug)
         return render(request, self.template_name, self._context(form), status=400)
+
+
+class SaveAsTemplateView(_MailTemplatesMixin, View):
+    """POST name + subject + body: a new template owned by the tournament, for the compose
+    screen's "Save as template…" (P-M14b). Answers JSON (``id``, ``name``) when the caller asks
+    for it, otherwise goes back to the template list. A name already used gets a number."""
+
+    http_method_names = ["post", "options"]
+
+    def post(self, request, *args, **kwargs):
+        name = " ".join((request.POST.get("name") or "").split())[:120]
+        subject = (request.POST.get("subject") or "").strip()[:255]
+        wants_json = "application/json" in request.headers.get("Accept", "")
+        if not name or not subject:
+            error = "Give the template a name and a subject."
+            if wants_json:
+                return JsonResponse({"error": error}, status=400)
+            messages.error(request, error)
+            return redirect("tournament:mail_template_list", slug=self.tournament.slug)
+        taken = set(
+            MailTemplate.objects.filter(Q(tournament=self.tournament) | Q(tournament__isnull=True))
+            .values_list("name", flat=True)
+        )
+        unique, n = name, 1
+        while unique in taken:
+            n += 1
+            suffix = f" ({n})"
+            unique = f"{name[: 120 - len(suffix)]}{suffix}"
+        template = MailTemplate.objects.create(
+            tournament=self.tournament,
+            name=unique,
+            subject=subject,
+            html_body=sanitize_host_html(request.POST.get("html_body") or ""),
+            is_system=False,
+            created_by=request.user if request.user.is_authenticated else None,
+        )
+        if wants_json:
+            return JsonResponse({"id": template.pk, "name": template.name}, status=201)
+        messages.success(request, f"Saved the template {template.name}.")
+        return redirect("tournament:mail_template_list", slug=self.tournament.slug)
 
 
 class MailTemplateEditView(_MailTemplatesMixin, View):

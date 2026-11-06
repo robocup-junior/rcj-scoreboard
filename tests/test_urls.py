@@ -109,6 +109,9 @@ EXPECTED_GATES = {
     },
     "CapabilityRequiredMixin(DOCS_CONFIGURE; sport=soccer)": {
         "materials:hub",
+        "materials:mail_texts",
+        "materials:reviewers",
+        "materials:use_standard",
         "materials:submissions",
         "materials:team_portal_create",
     },
@@ -117,6 +120,7 @@ EXPECTED_GATES = {
     },
     "CapabilityRequiredMixin(DOCS_CONFIGURE)": {
         "materials:delete",
+        "materials:reset_item",
         "materials:item_files",
         "materials:review_assignments",
         "soccer:award_ranking_settings",
@@ -251,6 +255,7 @@ EXPECTED_GATES = {
     },
     "CapabilityRequiredMixin(MAIL_TEMPLATES_MANAGE)": {
         "tournament:mail_template_create",
+        "tournament:mail_template_save_as",
         "tournament:mail_template_delete",
         "tournament:mail_template_edit",
         "tournament:mail_template_list",

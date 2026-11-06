@@ -128,13 +128,13 @@ def test_each_rule_is_configurable_per_tournament(world):
     assert conflict_reasons(world["reviewer"], world["league"]) == {}
 
 
-def test_hub_saves_the_conflict_rules(client, world):
+def test_the_reviewers_tab_saves_the_conflict_rules(client, world):
     host = UserFactory()
     TournamentMembership.objects.create(user=host, tournament=world["tournament"], role="host")
     client.force_login(host)
     response = client.post(
-        reverse("materials:hub", kwargs={"slug": world["tournament"].slug}),
-        {"action": "conflict_rules", "rules": ["contacts", "recorded"]},
+        reverse("materials:reviewers", kwargs={"slug": world["tournament"].slug}),
+        {"rules": ["contacts", "recorded"]},
     )
     assert response.status_code == 302
     world["tournament"].refresh_from_db()
